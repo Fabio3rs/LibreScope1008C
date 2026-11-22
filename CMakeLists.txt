@@ -58,6 +58,17 @@ target_include_directories(hantek_core PUBLIC
     ${LIBUSB_INCLUDE_DIRS}
 )
 
+# Recording & Headless Datalogging static library
+add_library(hantek_recording STATIC
+    src/recording/capture_writer.cpp
+    src/recording/capture_reader.cpp
+    src/recording/session_telemetry.cpp
+)
+target_include_directories(hantek_recording PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(hantek_recording PUBLIC hantek_core)
+
 # USB compatibility shim for legacy MSVCRT libusb on MinGW 32-bit
 if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_library(usb_compat OBJECT src/backends/usb_compat.cpp)
@@ -82,6 +93,10 @@ target_link_libraries(amr_validator PRIVATE hantek_core)
 
 add_executable(hantek_cli tools/hantek_cli.cpp ${USB_COMPAT_OBJ})
 target_link_libraries(hantek_cli PRIVATE hantek_core hantek_usb)
+
+# Headless Acquisition & Datalogging Daemon
+add_executable(librescope_acqd tools/librescope_acqd.cpp ${USB_COMPAT_OBJ})
+target_link_libraries(librescope_acqd PRIVATE hantek_core hantek_recording hantek_usb)
 
 # Qt 6 / Qt 5 Graphical Application Support
 set(CMAKE_AUTOMOC ON)
@@ -202,6 +217,10 @@ add_executable(test_usb tests/test_usb_device.cpp ${USB_COMPAT_OBJ})
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_executable(test_capture_rec tests/test_capture_recording.cpp)
+target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
+add_test(NAME TestCaptureRecording COMMAND test_capture_rec WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 if (TARGET test_gui_smoke)
     add_test(NAME TestGuiSmoke COMMAND test_gui_smoke WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
@@ -229,7 +248,7 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest")
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest/include
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest
     )
-    target_link_libraries(test_gtest_all PRIVATE hantek_core hantek_usb)
+    target_link_libraries(test_gtest_all PRIVATE hantek_core hantek_usb hantek_recording)
     add_test(NAME GoogleTestSuite COMMAND test_gtest_all WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
@@ -241,6 +260,7 @@ set_tests_properties(
     TestAutomotivePresets
     TestDSP
     TestUsbDevice
+    TestCaptureRecording
     PROPERTIES TIMEOUT 15
 )
 if (TARGET test_gui_smoke)

@@ -1,0 +1,85 @@
+#pragma once
+
+#include <filesystem>
+#include <fstream>
+#include <vector>
+#include <expected>
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/core/samples.hpp"
+
+namespace hantek::recording {
+
+enum class ReadError {
+    FileNotFound,
+    FileTooSmall,
+    InvalidMagic,
+    CorruptedHeader,
+    PayloadTruncated,
+    ChecksumMismatch,
+    EndOfFile
+};
+
+/// Leitor e validador de integridade de capturas binárias LibreScope (.lsrec)
+class CaptureReader {
+public:
+    CaptureReader();
+    ~CaptureReader();
+
+    // Proíbe cópia
+    CaptureReader(const CaptureReader&) = delete;
+    CaptureReader& operator=(const CaptureReader&) = delete;
+
+    // Permite movimento
+    CaptureReader(CaptureReader&&) noexcept;
+    CaptureReader& operator=(CaptureReader&&) noexcept;
+
+    /**
+     * @brief Abre arquivo de captura e valida cabeçalho
+     * 
+     * @param file_path Caminho do arquivo .lsrec
+     */
+    [[nodiscard]] std::expected<void, ReadError> open(const std::filesystem::path& file_path);
+
+    /// Fecha arquivo
+    void close();
+
+    /// Verifica se o arquivo está aberto
+    [[nodiscard]] bool is_open() const noexcept;
+
+    /// Obtém cabeçalho do arquivo validado
+    [[nodiscard]] const CaptureFileHeader& header() const noexcept { return header_; }
+
+    /**
+     * @brief Lê o próximo bloco de amostras do arquivo de forma resiliente
+     * 
+     * @return SampleBatch contendo as amostras do bloco, ou ReadError no fim de arquivo / erro
+     */
+    [[nodiscard]] std::expected<core::SampleBatch, ReadError> read_next_block();
+
+    /**
+     * @brief Lê e valida todos os blocos do arquivo
+     * 
+     * @return std::vector<core::SampleBatch> com todos os blocos válidos recuperados
+     */
+    [[nodiscard]] std::expected<std::vector<core::SampleBatch>, ReadError> read_all_batches();
+
+    // Métricas de leitura e validação
+    [[nodiscard]] uint64_t valid_blocks_read() const noexcept { return valid_blocks_read_; }
+    [[nodiscard]] uint64_t corrupted_blocks_count() const noexcept { return corrupted_blocks_; }
+    [[nodiscard]] uint64_t gaps_detected() const noexcept { return gaps_detected_; }
+    [[nodiscard]] bool is_truncated() const noexcept { return is_truncated_; }
+
+private:
+    std::ifstream file_;
+    std::filesystem::path path_;
+    CaptureFileHeader header_{};
+    bool is_open_{false};
+    uint64_t expected_seq_{0};
+    uint64_t valid_blocks_read_{0};
+    uint64_t corrupted_blocks_{0};
+    uint64_t gaps_detected_{0};
+    bool is_truncated_{false};
+    std::vector<uint8_t> payload_buffer_;
+};
+
+} // namespace hantek::recording

@@ -153,6 +153,12 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
 int main() {
     std::cout << "========================================================================================\n"
               << " Hantek 1008C Native - Renderer Benchmark: Qt Widgets (QPainter) vs. Qt Quick (Scene Graph)\n"
+              << "========================================================================================\n"
+              << " NOTA DE ARQUITETURA:\n"
+              << " Este teste afere o tempo de construcao de geometria na CPU (decimacao Min/Max adaptativa\n"
+              << " para alimentar nos QSGGeometry vs. caminho QPainter). No Scene Graph, o trabalho pesado de\n"
+              << " rasterizacao e transferido via hardware para a GPU (OpenGL ES / Vulkan), mantendo a CPU\n"
+              << " livre para o processamento de sinal em tempo real e a gravacao headless.\n"
               << "========================================================================================\n\n";
 
     const float screen_width = 1920.0f; // 1080p

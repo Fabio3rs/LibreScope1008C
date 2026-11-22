@@ -5,6 +5,22 @@
 
 namespace hantek::qml {
 
+namespace {
+/// Reutiliza instâncias existentes de QSGGeometry no nó para evitar alocações de heap por frame a 60 FPS
+QSGGeometry* ensure_geometry(QSGGeometryNode* node, int vertex_count, unsigned int draw_mode, float line_width) {
+    auto* geom = node->geometry();
+    if (!geom) {
+        geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), vertex_count);
+        node->setGeometry(geom);
+    } else if (geom->vertexCount() != vertex_count) {
+        geom->allocate(vertex_count);
+    }
+    geom->setDrawingMode(draw_mode);
+    geom->setLineWidth(line_width);
+    return geom;
+}
+} // namespace
+
 WaveformSceneGraphItem::WaveformSceneGraphItem(QQuickItem* parent)
     : QQuickItem(parent)
 {
@@ -128,8 +144,8 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
     if (show_grid_) {
         build_grid_geometry(gridNode, w, h);
     } else {
-        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
-        gridNode->setGeometry(geom);
+        ensure_geometry(gridNode, 0, QSGGeometry::DrawLines, 1.0f);
+        gridNode->markDirty(QSGNode::DirtyGeometry);
     }
 
     // Atualiza linha de trigger
@@ -139,8 +155,8 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
     if (show_ground_markers_) {
         build_ground_markers_geometry(gndNode, w, h);
     } else {
-        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
-        gndNode->setGeometry(geom);
+        ensure_geometry(gndNode, 0, QSGGeometry::DrawLines, 1.0f);
+        gndNode->markDirty(QSGNode::DirtyGeometry);
     }
 
     // Atualiza curvas dos 8 canais analógicos
@@ -155,8 +171,8 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
             double offset = controller_->getChannelOffset(i);
             build_channel_geometry(chNode, samples, v_div, offset, w, h);
         } else {
-            auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
-            chNode->setGeometry(geom);
+            ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+            chNode->markDirty(QSGNode::DirtyGeometry);
         }
     }
 
@@ -169,9 +185,7 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
     const int num_h_lines = 9;
     const int line_vertex_count = (num_v_lines + num_h_lines) * 2;
 
-    auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), line_vertex_count);
-    geom->setDrawingMode(QSGGeometry::DrawLines);
-    geom->setLineWidth(1.0f);
+    auto* geom = ensure_geometry(node, line_vertex_count, QSGGeometry::DrawLines, 1.0f);
 
     auto* v = geom->vertexDataAsPoint2D();
     int idx = 0;
@@ -192,15 +206,14 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
         v[idx++].set(width, y);
     }
 
-    node->setGeometry(geom);
     node->markDirty(QSGNode::DirtyGeometry);
 }
 
 void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const std::vector<float>& samples,
                                                    double volt_div, double offset_volts, float width, float height) {
     if (samples.empty()) {
-        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
-        node->setGeometry(geom);
+        ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        node->markDirty(QSGNode::DirtyGeometry);
         return;
     }
 
@@ -214,9 +227,7 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
     // Decimação Min/Max de alta performance (preserva picos e transientes estreitos)
     if (n_samples > target_pixels * 2) {
         size_t vertex_count = target_pixels * 2;
-        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(vertex_count));
-        geom->setDrawingMode(QSGGeometry::DrawLineStrip);
-        geom->setLineWidth(1.5f);
+        auto* geom = ensure_geometry(node, static_cast<int>(vertex_count), QSGGeometry::DrawLineStrip, 1.5f);
 
         auto* v = geom->vertexDataAsPoint2D();
         double samples_per_pixel = static_cast<double>(n_samples) / static_cast<double>(target_pixels);
@@ -243,13 +254,10 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
             v[px * 2 + 1].set(x, y2);
         }
 
-        node->setGeometry(geom);
         node->markDirty(QSGNode::DirtyGeometry);
     } else {
         // Amostragem direta 1:1
-        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(n_samples));
-        geom->setDrawingMode(QSGGeometry::DrawLineStrip);
-        geom->setLineWidth(1.5f);
+        auto* geom = ensure_geometry(node, static_cast<int>(n_samples), QSGGeometry::DrawLineStrip, 1.5f);
 
         auto* v = geom->vertexDataAsPoint2D();
         float dx = width / static_cast<float>(n_samples > 1 ? n_samples - 1 : 1);
@@ -261,7 +269,6 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
             v[i].set(x, y);
         }
 
-        node->setGeometry(geom);
         node->markDirty(QSGNode::DirtyGeometry);
     }
 }
@@ -287,16 +294,13 @@ void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node
         points.emplace_back(0.0f, y + 5.0f);
     }
 
-    auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(points.size()));
-    geom->setDrawingMode(QSGGeometry::DrawLines);
-    geom->setLineWidth(2.0f);
+    auto* geom = ensure_geometry(node, static_cast<int>(points.size()), QSGGeometry::DrawLines, 2.0f);
 
     auto* v = geom->vertexDataAsPoint2D();
     for (size_t i = 0; i < points.size(); ++i) {
         v[i].set(static_cast<float>(points[i].x()), static_cast<float>(points[i].y()));
     }
 
-    node->setGeometry(geom);
     node->markDirty(QSGNode::DirtyGeometry);
 }
 
@@ -313,16 +317,14 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
     float y = y_mid - static_cast<float>(trig_lvl - offset) * pixels_per_volt;
 
     if (y < 0.0f || y > height) {
-        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
-        node->setGeometry(geom);
+        ensure_geometry(node, 0, QSGGeometry::DrawLines, 1.0f);
+        node->markDirty(QSGNode::DirtyGeometry);
         return;
     }
 
     // Linha tracejada horizontal
     const int segments = 20;
-    auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), segments * 2);
-    geom->setDrawingMode(QSGGeometry::DrawLines);
-    geom->setLineWidth(1.0f);
+    auto* geom = ensure_geometry(node, segments * 2, QSGGeometry::DrawLines, 1.0f);
 
     auto* v = geom->vertexDataAsPoint2D();
     float seg_len = width / static_cast<float>(segments);
@@ -333,7 +335,6 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
         v[i * 2 + 1].set(x2, y);
     }
 
-    node->setGeometry(geom);
     node->markDirty(QSGNode::DirtyGeometry);
 }
 

@@ -1,0 +1,284 @@
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <cassert>
+#include <cstring>
+#include <filesystem>
+#include <thread>
+#include <chrono>
+
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/capture_reader.hpp"
+#include "hantek/backends/simulated_device.hpp"
+
+using namespace hantek;
+using namespace hantek::recording;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+#define TEST_ASSERT_NEAR(a, b, eps) \
+    do { \
+        if (std::abs((a) - (b)) > (eps)) { \
+            throw std::runtime_error(std::string("Assertion failed: |") + #a + " - " + #b + "| <= " + #eps + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+void test_crc32_calculation() {
+    std::string test_data = "123456789";
+    auto span = std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(test_data.data()), test_data.size());
+    // CRC-32 padrão de "123456789" é 0xCBF43926
+    uint32_t crc = Crc32::calculate(span);
+    TEST_ASSERT(crc == 0xCBF43926);
+}
+
+void test_basic_write_read_roundtrip() {
+    std::filesystem::path test_path = "temp_roundtrip_test.lsrec";
+    std::filesystem::remove(test_path);
+
+    // 1. Grava 5 blocos sintéticos
+    CaptureWriter writer;
+    auto wr_res = writer.open(test_path, 200'000.0, 0x03, SampleStorageFormat::Float32_Volts);
+    TEST_ASSERT(wr_res.has_value());
+    TEST_ASSERT(writer.is_open());
+
+    const size_t num_blocks = 5;
+    const size_t pts_per_block = 200;
+
+    for (size_t b = 0; b < num_blocks; ++b) {
+        core::SampleBatch batch{};
+        batch.sequence_id = b;
+        batch.timestamp_seconds = static_cast<double>(b) * 0.001;
+        batch.sample_rate_hz = 200'000.0;
+
+        batch.channels[0].resize(pts_per_block);
+        batch.channels[1].resize(pts_per_block);
+
+        for (size_t i = 0; i < pts_per_block; ++i) {
+            batch.channels[0][i] = static_cast<float>(b * 1000 + i);
+            batch.channels[1][i] = static_cast<float>(-(static_cast<int>(b * 1000 + i)));
+        }
+
+        auto w_res = writer.write_batch(batch);
+        TEST_ASSERT(w_res.has_value());
+    }
+
+    writer.close();
+    TEST_ASSERT(!writer.is_open());
+
+    // 2. Lê de volta e valida
+    CaptureReader reader;
+    auto rd_res = reader.open(test_path);
+    TEST_ASSERT(rd_res.has_value());
+    TEST_ASSERT(reader.is_open());
+    TEST_ASSERT(reader.header().channel_count == 2);
+    TEST_ASSERT(reader.header().sample_rate_hz == 200'000.0);
+
+    auto all_batches = reader.read_all_batches();
+    TEST_ASSERT(all_batches.has_value());
+    TEST_ASSERT(all_batches->size() == num_blocks);
+    TEST_ASSERT(reader.valid_blocks_read() == num_blocks);
+    TEST_ASSERT(reader.corrupted_blocks_count() == 0);
+    TEST_ASSERT(reader.gaps_detected() == 0);
+    TEST_ASSERT(!reader.is_truncated());
+
+    // Valida igualdade numérica exata
+    for (size_t b = 0; b < num_blocks; ++b) {
+        const auto& batch = (*all_batches)[b];
+        TEST_ASSERT(batch.sequence_id == b);
+        TEST_ASSERT(batch.channels[0].size() == pts_per_block);
+        TEST_ASSERT(batch.channels[1].size() == pts_per_block);
+        for (size_t i = 0; i < pts_per_block; ++i) {
+            TEST_ASSERT(batch.channels[0][i] == static_cast<float>(b * 1000 + i));
+            TEST_ASSERT(batch.channels[1][i] == static_cast<float>(-(static_cast<int>(b * 1000 + i))));
+        }
+    }
+
+    reader.close();
+    std::filesystem::remove(test_path);
+}
+
+void test_sequence_gap_detection() {
+    std::filesystem::path test_path = "temp_gap_test.lsrec";
+    std::filesystem::remove(test_path);
+
+    CaptureWriter writer;
+    (void)writer.open(test_path, 100'000.0, 0x01);
+
+    core::SampleBatch b0{};
+    b0.sequence_id = 0;
+    b0.channels[0] = {1.0f, 2.0f};
+    (void)writer.write_batch(b0);
+
+    core::SampleBatch b1{};
+    b1.sequence_id = 1;
+    b1.channels[0] = {3.0f, 4.0f};
+    (void)writer.write_batch(b1);
+
+    // Salta a sequência para 10 (GAP intencional)
+    core::SampleBatch b10{};
+    b10.sequence_id = 10;
+    b10.channels[0] = {5.0f, 6.0f};
+    (void)writer.write_batch(b10);
+
+    writer.close();
+
+    CaptureReader reader;
+    (void)reader.open(test_path);
+    auto batches = reader.read_all_batches();
+    TEST_ASSERT(batches.has_value());
+    TEST_ASSERT(batches->size() == 3);
+    TEST_ASSERT(reader.gaps_detected() == 1);
+
+    reader.close();
+    std::filesystem::remove(test_path);
+}
+
+void test_corrupted_crc_detection() {
+    std::filesystem::path test_path = "temp_crc_corrupt_test.lsrec";
+    std::filesystem::remove(test_path);
+
+    CaptureWriter writer;
+    (void)writer.open(test_path, 100'000.0, 0x01);
+
+    core::SampleBatch b{};
+    b.sequence_id = 0;
+    b.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f};
+    (void)writer.write_batch(b);
+    writer.close();
+
+    // Corrompe um byte do payload diretamente no disco
+    {
+        std::fstream file(test_path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(sizeof(CaptureFileHeader) + sizeof(BlockHeader) + 2);
+        file.put(static_cast<char>(0xFF));
+    }
+
+    CaptureReader reader;
+    (void)reader.open(test_path);
+    auto next = reader.read_next_block();
+    TEST_ASSERT(!next.has_value());
+    TEST_ASSERT(next.error() == ReadError::ChecksumMismatch);
+    TEST_ASSERT(reader.corrupted_blocks_count() == 1);
+
+    reader.close();
+    std::filesystem::remove(test_path);
+}
+
+void test_truncated_recovery_simulating_crash() {
+    std::filesystem::path test_path = "temp_trunc_test.lsrec";
+    std::filesystem::remove(test_path);
+
+    // Grava 4 blocos
+    CaptureWriter writer;
+    (void)writer.open(test_path, 100'000.0, 0x01);
+
+    for (int i = 0; i < 4; ++i) {
+        core::SampleBatch b{};
+        b.sequence_id = i;
+        b.channels[0] = {10.0f, 20.0f, 30.0f};
+        (void)writer.write_batch(b);
+    }
+    writer.close();
+
+    auto full_size = std::filesystem::file_size(test_path);
+    // Trunca o arquivo no meio do último bloco (apagando os últimos 10 bytes)
+    std::filesystem::resize_file(test_path, full_size - 10);
+
+    CaptureReader reader;
+    (void)reader.open(test_path);
+    auto batches = reader.read_all_batches();
+    TEST_ASSERT(batches.has_value());
+    // Deve ter recuperado com sucesso os primeiros 3 blocos intactos
+    TEST_ASSERT(batches->size() == 3);
+    TEST_ASSERT(reader.is_truncated());
+
+    reader.close();
+    std::filesystem::remove(test_path);
+}
+
+void test_simulated_streaming_to_writer() {
+    std::filesystem::path test_path = "temp_stream_sim.lsrec";
+    std::filesystem::remove(test_path);
+
+    CaptureWriter writer;
+    auto wr_res = writer.open(test_path, 200'000.0, 0x03);
+    TEST_ASSERT(wr_res.has_value());
+
+    backends::SimulatedDevice sim;
+    TEST_ASSERT(sim.open().has_value());
+
+    std::atomic<int> batches_received{0};
+    sim.set_data_callback([&writer, &batches_received](const core::SampleBatch& batch) {
+        (void)writer.write_batch(batch);
+        batches_received.fetch_add(1);
+    });
+
+    (void)sim.start_acquisition(core::AcquisitionMode::Triggered);
+
+    // Deixa rodar por ~250 ms
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+
+    (void)sim.stop_acquisition();
+    sim.close();
+    writer.close();
+
+    TEST_ASSERT(batches_received.load() >= 2);
+    TEST_ASSERT(std::filesystem::exists(test_path));
+
+    CaptureReader reader;
+    auto rd_res = reader.open(test_path);
+    TEST_ASSERT(rd_res.has_value());
+
+    auto batches = reader.read_all_batches();
+    TEST_ASSERT(batches.has_value());
+    TEST_ASSERT(batches->size() >= 2);
+    TEST_ASSERT(reader.corrupted_blocks_count() == 0);
+
+    reader.close();
+    std::filesystem::remove(test_path);
+}
+
+int main() {
+    std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
+
+    run_test("Standard IEEE 802.3 CRC32 Calculation", test_crc32_calculation);
+    run_test("Basic Write & Read Round-Trip (Multi-Block)", test_basic_write_read_roundtrip);
+    run_test("Monotonic Sequence Gap Detection", test_sequence_gap_detection);
+    run_test("Corrupted Payload CRC32 Detection", test_corrupted_crc_detection);
+    run_test("Truncated File Resilient Recovery (Crash simulation)", test_truncated_recovery_simulating_crash);
+    run_test("SimulatedDevice Live Streaming to CaptureWriter", test_simulated_streaming_to_writer);
+
+    std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
+    if (passed_tests != total_tests) {
+        return 1;
+    }
+    std::cout << "All Capture Recording tests passed successfully!\n";
+    return 0;
+}

@@ -1,0 +1,100 @@
+#pragma once
+
+#include <cstdint>
+#include <array>
+#include <string_view>
+#include <cstring>
+#include <span>
+
+namespace hantek::recording {
+
+/// Magic de cabeçalho do arquivo de captura LibreScope (8 bytes com terminador nulo)
+inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC = {
+    'L', 'S', 'R', 'E', 'C', '0', '1', '\0'
+};
+
+/// Marcador de sincronização de cada bloco (0xAA55BEEF em little-endian)
+inline constexpr uint32_t BLOCK_SYNC_MARKER = 0xAA55BEEF;
+
+/// Versão do formato
+inline constexpr uint32_t CAPTURE_FORMAT_VERSION = 1;
+
+/// Formato de representação das amostras no payload
+enum class SampleStorageFormat : uint8_t {
+    Float32_Volts = 0, ///< Amostras em ponto flutuante IEEE 754 (Volts calibrados)
+    RawAdc12_Int16 = 1 ///< Amostras brutas em inteiros de 16 bits (-2048 a +2047 ou 0 a 4095)
+};
+
+/// Flags de anomalia / estado por bloco
+enum BlockFlags : uint8_t {
+    Flag_Normal         = 0x00,
+    Flag_GapDetected    = 0x01, ///< Discontinuidade de sequência detectada no host
+    Flag_BufferOverrun  = 0x02, ///< Ocorrência de overrun no backend USB/ADC
+    Flag_Truncated      = 0x04, ///< Bloco recuperado de final de arquivo truncado
+    Flag_HardwareError  = 0x08  ///< Falha de comunicação ou timeout no hardware
+};
+
+#pragma pack(push, 1)
+
+/// Cabeçalho fixo do arquivo de captura (64 bytes exatos)
+struct CaptureFileHeader {
+    std::array<uint8_t, 8> magic;       ///< 'LSREC01\0'
+    uint32_t version{CAPTURE_FORMAT_VERSION}; ///< Versão do formato (1)
+    uint32_t header_size{sizeof(CaptureFileHeader)}; ///< Tamanho do cabeçalho (64)
+    uint64_t start_timestamp_ns{0};     ///< Timestamp Unix Epoch do início da captura (ns)
+    double sample_rate_hz{0.0};         ///< Taxa agregada de amostragem em Hz
+    uint8_t active_channels_mask{0};    ///< Máscara de bits dos canais ativos (bits 0..7)
+    uint8_t sample_format{0};           ///< SampleStorageFormat
+    uint8_t channel_count{0};           ///< Quantidade de canais ativos
+    uint8_t reserved_flags{0};          ///< Reservado para expansão futura
+    std::array<uint8_t, 24> reserved{}; ///< Preenchimento de alinhamento para 64 bytes
+    uint32_t header_crc32{0};           ///< CRC32 dos primeiros 60 bytes do cabeçalho
+};
+static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");
+
+/// Cabeçalho de bloco append-only (36 bytes exatos)
+struct BlockHeader {
+    uint32_t sync_marker{BLOCK_SYNC_MARKER}; ///< 0xAA55BEEF
+    uint64_t seq_id{0};                      ///< Número sequencial monotônico do bloco (0, 1, 2...)
+    uint64_t timestamp_ns{0};               ///< Timestamp Unix do host na emissão do bloco (ns)
+    uint32_t points_per_channel{0};         ///< Quantidade de amostras por canal neste bloco
+    uint32_t payload_bytes{0};              ///< Tamanho do payload de amostras em bytes
+    uint8_t channel_mask{0};                ///< Máscara dos canais presentes neste payload
+    uint8_t flags{0};                       ///< BlockFlags (Gap, Overrun, etc.)
+    uint16_t reserved{0};                   ///< Preenchimento
+    uint32_t block_crc32{0};                ///< CRC32 sobre o payload de amostras
+};
+static_assert(sizeof(BlockHeader) == 36, "BlockHeader deve possuir exatamente 36 bytes");
+
+#pragma pack(pop)
+
+/// Gerador de tabela CRC-32 (IEEE 802.3 padrão)
+constexpr std::array<uint32_t, 256> make_crc32_table() noexcept {
+    std::array<uint32_t, 256> t{};
+    for (uint32_t i = 0; i < 256; ++i) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; ++k) {
+            c = (c & 1) ? (0xEDB88320L ^ (c >> 1)) : (c >> 1);
+        }
+        t[i] = c;
+    }
+    return t;
+}
+
+/// Cálculo portátil e rápido de CRC32 (IEEE 802.3 padrão com lookup table)
+class Crc32 {
+public:
+    static uint32_t calculate(std::span<const uint8_t> data, uint32_t init_crc = 0xFFFFFFFF) noexcept {
+        uint32_t crc = init_crc;
+        for (uint8_t byte : data) {
+            uint8_t table_idx = static_cast<uint8_t>((crc ^ byte) & 0xFF);
+            crc = (crc >> 8) ^ TABLE[table_idx];
+        }
+        return ~crc;
+    }
+
+private:
+    static inline constexpr std::array<uint32_t, 256> TABLE = make_crc32_table();
+};
+
+} // namespace hantek::recording

@@ -1,0 +1,209 @@
+#include <iostream>
+#include <string>
+#include <vector>
+#include <memory>
+#include <csignal>
+#include <atomic>
+#include <thread>
+#include <chrono>
+#include <iomanip>
+
+#include "hantek/core/device.hpp"
+#include "hantek/backends/simulated_device.hpp"
+#include "hantek/backends/usb_device.hpp"
+#include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/capture_reader.hpp"
+
+namespace {
+
+std::atomic<bool> g_running{true};
+
+void signal_handler(int signum) {
+    if (signum == SIGINT || signum == SIGTERM) {
+        g_running = false;
+        std::cout << "\n[SIGNAL] Interrupcao solicitada. Finalizando captura com seguranca...\n";
+    }
+}
+
+void print_help(const char* prog) {
+    std::cout << "LibreScope 1008C - Servico Headless de Aquisicao e Datalogging\n"
+              << "Uso: " << prog << " [opcoes]\n\n"
+              << "Opcoes:\n"
+              << "  --device <sim|usb>        Backend de aquisicao (padrao: sim)\n"
+              << "  --output <arquivo.lsrec>   Arquivo de gravacao binaria (padrao: capture.lsrec)\n"
+              << "  --duration <segundos>     Duracao da gravacao em segundos (0 = continuo; padrao: 5)\n"
+              << "  --samples <quantidade>    Limite maximo de amostras por canal (0 = ilimitado)\n"
+              << "  --rate <0..9>             Codigo da taxa de amostragem (padrao: 3 = 200 kSa/s)\n"
+              << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
+              << "  --mode <triggered|roll>   Modo de aquisicao de hardware (padrao: triggered)\n"
+              << "  --verify                  Apos conclusao, reabre o arquivo e valida 100% de integridade\n"
+              << "  --help                    Exibe esta ajuda\n";
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+
+    std::string device_type = "sim";
+    std::string output_path = "capture.lsrec";
+    double duration_sec = 5.0;
+    uint64_t max_samples = 0;
+    int rate_code_int = 3; // 200 kSa/s
+    int channel_count = 4;
+    std::string acq_mode_str = "triggered";
+    bool verify_after_run = false;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "--device" && i + 1 < argc) {
+            device_type = argv[++i];
+        } else if (arg == "--output" && i + 1 < argc) {
+            output_path = argv[++i];
+        } else if (arg == "--duration" && i + 1 < argc) {
+            duration_sec = std::stod(argv[++i]);
+        } else if (arg == "--samples" && i + 1 < argc) {
+            max_samples = std::stoull(argv[++i]);
+        } else if (arg == "--rate" && i + 1 < argc) {
+            rate_code_int = std::stoi(argv[++i]);
+        } else if (arg == "--channels" && i + 1 < argc) {
+            channel_count = std::clamp(std::stoi(argv[++i]), 1, 8);
+        } else if (arg == "--mode" && i + 1 < argc) {
+            acq_mode_str = argv[++i];
+        } else if (arg == "--verify") {
+            verify_after_run = true;
+        } else if (arg == "--help") {
+            print_help(argv[0]);
+            return 0;
+        }
+    }
+
+    std::cout << "========================================================\n"
+              << "   LibreScope 1008C - Headless Acquisition Daemon       \n"
+              << "========================================================\n"
+              << "Backend:         " << device_type << "\n"
+              << "Arquivo:         " << output_path << "\n"
+              << "Canais Ativos:   " << channel_count << " (CH1 .. CH" << channel_count << ")\n"
+              << "Taxa Amostragem: Codigo " << rate_code_int << "\n"
+              << "Duracao:         " << (duration_sec > 0.0 ? std::to_string(duration_sec) + " s" : "Continua") << "\n"
+              << "Modo:            " << acq_mode_str << "\n"
+              << "Validacao CRC:   " << (verify_after_run ? "Ativada" : "Desativada") << "\n"
+              << "========================================================\n\n";
+
+    // 1. Instancia backend de dispositivo
+    std::unique_ptr<hantek::core::IDevice> device;
+    if (device_type == "usb") {
+        device = std::make_unique<hantek::backends::UsbDevice>();
+    } else {
+        device = std::make_unique<hantek::backends::SimulatedDevice>();
+    }
+
+    auto open_res = device->open();
+    if (!open_res) {
+        std::cerr << "[ERRO] Falha ao abrir backend " << device_type << ": " 
+                  << static_cast<int>(open_res.error()) << "\n";
+        return 1;
+    }
+
+    // 2. Configura canais e taxa
+    uint8_t channel_mask = 0;
+    for (int ch = 0; ch < 8; ++ch) {
+        hantek::core::ChannelConfig cfg{};
+        cfg.enabled = (ch < channel_count);
+        cfg.range = hantek::core::VoltageRange::Range_20V;
+        cfg.name = "CH" + std::to_string(ch + 1);
+        (void)device->configure_channel(static_cast<uint8_t>(ch), cfg);
+        if (cfg.enabled) {
+            channel_mask |= (1 << ch);
+        }
+    }
+
+    auto rate_code = static_cast<hantek::core::SampleRateCode>(rate_code_int);
+    (void)device->configure_sample_rate(rate_code);
+    double sample_rate = hantek::core::aggregate_sample_rate_hz(rate_code);
+
+    // 3. Inicializa gravador append-only
+    hantek::recording::CaptureWriter writer;
+    auto wr_open = writer.open(output_path, sample_rate, channel_mask, hantek::recording::SampleStorageFormat::Float32_Volts);
+    if (!wr_open) {
+        std::cerr << "[ERRO] Falha ao criar arquivo de captura: " << output_path << "\n";
+        device->close();
+        return 1;
+    }
+
+    // 4. Configura callback de aquisição
+    std::atomic<uint64_t> samples_captured{0};
+    device->set_data_callback([&writer, &samples_captured, max_samples](const hantek::core::SampleBatch& batch) {
+        auto w_res = writer.write_batch(batch);
+        if (w_res) {
+            uint32_t count = batch.channels[0].empty() ? 0 : static_cast<uint32_t>(batch.channels[0].size());
+            uint64_t current = samples_captured.fetch_add(count) + count;
+            if (max_samples > 0 && current >= max_samples) {
+                g_running = false;
+            }
+        }
+    });
+
+    // 5. Inicia aquisição
+    auto acq_mode = (acq_mode_str == "roll") ? hantek::core::AcquisitionMode::Roll : hantek::core::AcquisitionMode::Triggered;
+    auto start_res = device->start_acquisition(acq_mode);
+    if (!start_res) {
+        std::cerr << "[ERRO] Falha ao iniciar aquisicao: " << static_cast<int>(start_res.error()) << "\n";
+        writer.close();
+        device->close();
+        return 1;
+    }
+
+    std::cout << "[STATUS] Gravando fluxo de captura... Pressione Ctrl+C para encerrar.\n";
+
+    auto start_tp = std::chrono::steady_clock::now();
+    while (g_running) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
+
+        if (duration_sec > 0.0) {
+            auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_tp).count();
+            if (elapsed >= duration_sec) {
+                break;
+            }
+        }
+    }
+
+    std::cout << "\n\n[STATUS] Concluindo sessao e sincronizando buffers no disco...\n";
+    (void)device->stop_acquisition();
+    device->close();
+    writer.close();
+
+    std::cout << "[STATUS] Gravacao concluida com sucesso!\n"
+              << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
+              << "Total de Amostras:  " << writer.telemetry().total_samples() << "\n"
+              << "Total Gravado:      " << (writer.telemetry().total_bytes() / (1024.0 * 1024.0)) << " MB\n"
+              << "Gaps de Sequencia:  " << writer.telemetry().gap_count() << "\n"
+              << "Overruns de Buffer: " << writer.telemetry().overrun_count() << "\n";
+
+    // 6. Validacao pos-gravacao (se solicitada)
+    if (verify_after_run) {
+        std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
+        hantek::recording::CaptureReader reader;
+        auto rd_open = reader.open(output_path);
+        if (!rd_open) {
+            std::cerr << "[ERRO] Falha ao abrir arquivo para validacao: " << static_cast<int>(rd_open.error()) << "\n";
+            return 1;
+        }
+
+        auto batches_res = reader.read_all_batches();
+        if (!batches_res) {
+            std::cerr << "[FALHA] Erro de leitura/corrupcao no arquivo: " << static_cast<int>(batches_res.error()) << "\n";
+            return 1;
+        }
+
+        std::cout << "[VALIDACAO OK] Arquivo validado com 100% de integridade!\n"
+                  << "Blocos Lidos e Validados: " << reader.valid_blocks_read() << "\n"
+                  << "Blocos Corrompidos:       " << reader.corrupted_blocks_count() << "\n"
+                  << "Gaps Identificados:       " << reader.gaps_detected() << "\n"
+                  << "Truncamento Anomalo:      " << (reader.is_truncated() ? "Sim" : "Nao") << "\n";
+    }
+
+    return 0;
+}

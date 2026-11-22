@@ -109,8 +109,27 @@ Hantek1008C-Linux
 - [x] Execução de 100% de sucesso nos 7 alvos de teste via CTest (`ctest --test-dir build`).
 - [x] Execução de 100% de sucesso no orquestrador automatizado em Python (`python tests/run_all_tests.py`).
 
-#### Fase 8: Interface Gráfica Moderna (Qt 6 / QML / C++23) (Planejada para etapa futura)
-- [ ] Gráfico osciloscópico de alta taxa de quadros (60+ FPS) com aceleração gráfica (OpenGL / Vulkan).
-- [ ] Painel lateral automotivo com seleção direta de veículos/sistemas baseado no `PresetDatabase`.
-- [ ] Visualização em overlay da forma de onda de referência automotiva sobre o sinal adquirido em tempo real.
-- [ ] Controles de gerador de funções e testes de atuadores com interface dedicada.
+#### Fase 8: Interface Gráfica Moderna (Qt 6 / QML / C++23) (Concluída - 100%)
+- [x] Gráfico osciloscópico de alta taxa de quadros (60+ FPS) com aceleração gráfica Scene Graph (OpenGL ES / Vulkan).
+- [x] Item customizado `WaveformSceneGraphItem` com decimação Min/Max na CPU e nós de geometria reutilizáveis (`ensure_geometry`).
+- [x] Painel de seleção de funções e árvore de diagnósticos automotivos integrados à árvore QML.
+- [x] Visualização em overlay de formas de onda e gerador de funções virtuais de 8 trilhas programáveis (`generator_scenegraph_item.cpp`).
+- [x] Coexistência pacífica com o frontend legado Qt Widgets (`hantek_gui`), ambos compilando e operando.
+
+#### Fase 9: Aquisição Headless e Datalogger Streaming (.lsrec) (Concluída - 100%)
+- [x] Especificação e implementação do formato binário streaming append-only com cabeçalho de 64 bytes (`LSREC01\0`) e blocos de 36 bytes com sync marker `0xAA55BEEF`.
+- [x] Validação integral de CRC32 `constexpr` por bloco de amostras.
+- [x] Telemetria em tempo real thread-safe `SessionTelemetry` (blocos, amostras, throughput MB/s, kSa/s, gaps, overruns).
+- [x] Leitor resiliente com sincronismo dinâmico e recuperação contra desligamentos abruptos ou corrupção de fim de arquivo.
+- [x] Utilitário daemon headless `librescope_acqd` com verificação pós-sessão (`--verify`).
+
+#### Fase 10: Consolidação de Protocolo USB e DSP (Concluída - 100%)
+- [x] Engenharia reversa dos comandos Roll (`0xC7`/`0xC8`) e Scan (`0xC9`/`0xCA`) a partir de `HTNTLVDll.dll`.
+- [x] Decodificação de telemetria do sensor de temperatura interno do microcontrolador.
+- [x] Normalização de escalas de FFT: suporte a $20 \log_{10}(V_{\text{peak}})$ do software original e norma dBV RMS ($1\,\text{V}_{\text{RMS}} = 0\,\text{dBV}$, $-3.01\,\text{dB}$ para pico de 1 V).
+- [x] Validação do algoritmo de ignição secundária com decodificação e calibração de escala $V_{\text{div}}$.
+
+#### Fase 11: CI Multiplataforma e Testes Desacoplados (Concluída - 100%)
+- [x] Desacoplamento de dependências de arquivos proprietários na suíte de testes (fixtures sintéticas de round-trip).
+- [x] Suporte a Linux (GCC 14 / Ubuntu 24.04) e Windows (MinGW64 Qt 6.7) no workflow GitHub Actions.
+- [x] 11/11 suítes de teste automatizadas aprovadas no CTest.

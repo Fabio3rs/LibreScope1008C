@@ -1,0 +1,78 @@
+#pragma once
+
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <expected>
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/session_telemetry.hpp"
+#include "hantek/core/samples.hpp"
+#include "hantek/core/errors.hpp"
+
+namespace hantek::recording {
+
+/// Gravador append-only de captura contínua e streaming binário de alto desempenho
+class CaptureWriter {
+public:
+    CaptureWriter();
+    ~CaptureWriter();
+
+    // Proíbe cópia
+    CaptureWriter(const CaptureWriter&) = delete;
+    CaptureWriter& operator=(const CaptureWriter&) = delete;
+
+    // Permite movimento
+    CaptureWriter(CaptureWriter&&) noexcept;
+    CaptureWriter& operator=(CaptureWriter&&) noexcept;
+
+    /**
+     * @brief Inicializa e abre arquivo de gravação binária
+     * 
+     * @param file_path Caminho de saída (.lsrec)
+     * @param sample_rate Taxa agregada de amostragem
+     * @param channel_mask Máscara de canais ativos (bits 0..7)
+     * @param format Formato de amostra (Float32_Volts ou RawAdc12_Int16)
+     */
+    [[nodiscard]] std::expected<void, core::DeviceError> open(
+        const std::filesystem::path& file_path,
+        double sample_rate,
+        uint8_t channel_mask,
+        SampleStorageFormat format = SampleStorageFormat::Float32_Volts
+    );
+
+    /// Fecha arquivo gravado e descarrega buffers pendentes
+    void close();
+
+    /// Verifica se o arquivo está aberto para escrita
+    [[nodiscard]] bool is_open() const noexcept;
+
+    /**
+     * @brief Escreve um bloco de amostras no arquivo (thread-safe e append-only)
+     * 
+     * @param batch Lote de amostras recebido da aquisição
+     * @param extra_flags Flags adicionais de hardware/disparo
+     */
+    [[nodiscard]] std::expected<void, core::DeviceError> write_batch(
+        const core::SampleBatch& batch,
+        uint8_t extra_flags = Flag_Normal
+    );
+
+    /// Força descarga no sistema operacional
+    void flush();
+
+    /// Acesso à telemetria da sessão
+    [[nodiscard]] const SessionTelemetry& telemetry() const noexcept { return telemetry_; }
+    [[nodiscard]] SessionTelemetry& telemetry() noexcept { return telemetry_; }
+
+private:
+    std::ofstream file_;
+    std::filesystem::path path_;
+    CaptureFileHeader header_{};
+    uint64_t expected_seq_{0};
+    bool is_open_{false};
+    mutable std::mutex write_mutex_;
+    SessionTelemetry telemetry_;
+    std::vector<uint8_t> payload_buffer_;
+};
+
+} // namespace hantek::recording
