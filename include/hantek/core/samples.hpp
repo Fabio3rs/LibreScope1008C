@@ -1,0 +1,94 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+#include <array>
+#include <span>
+#include <cmath>
+#include <numeric>
+#include <algorithm>
+
+namespace hantek::core {
+
+using RawSample = uint16_t;      // Amostra crua do ADC de 12 bits (0..4095)
+using VoltageSample = float;     // Amostra convertida em Volts
+
+struct ChannelStatistics {
+    float min_volts{0.0f};
+    float max_volts{0.0f};
+    float vpp_volts{0.0f};
+    float mean_volts{0.0f};
+    float rms_volts{0.0f};
+    float estimated_freq_hz{0.0f};
+};
+
+struct SampleBatch {
+    uint64_t sequence_id{0};
+    double timestamp_seconds{0.0};
+    double sample_rate_hz{0.0};
+    std::array<std::vector<VoltageSample>, 8> channels;
+
+    [[nodiscard]] size_t sample_count(size_t ch) const noexcept {
+        if (ch >= 8) return 0;
+        return channels[ch].size();
+    }
+
+    [[nodiscard]] bool is_channel_active(size_t ch) const noexcept {
+        if (ch >= 8) return false;
+        return !channels[ch].empty();
+    }
+
+    [[nodiscard]] ChannelStatistics calculate_statistics(size_t ch) const noexcept {
+        ChannelStatistics stats{};
+        if (ch >= 8 || channels[ch].empty()) {
+            return stats;
+        }
+
+        const auto& s = channels[ch];
+        const size_t n = s.size();
+
+        float min_v = s[0];
+        float max_v = s[0];
+        double sum = 0.0;
+        double sum_sq = 0.0;
+
+        for (float v : s) {
+            if (v < min_v) min_v = v;
+            if (v > max_v) max_v = v;
+            sum += v;
+            sum_sq += static_cast<double>(v) * v;
+        }
+
+        stats.min_volts = min_v;
+        stats.max_volts = max_v;
+        stats.vpp_volts = max_v - min_v;
+        stats.mean_volts = static_cast<float>(sum / n);
+        stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / n));
+
+        // Estimativa simples de frequência por contagem de cruzamento por zero/média (com histerese)
+        if (stats.vpp_volts > 0.05f && sample_rate_hz > 0.0) {
+            const float threshold = stats.mean_volts;
+            const float hysteresis = stats.vpp_volts * 0.1f;
+            size_t edge_count = 0;
+            bool was_above = s[0] > (threshold + hysteresis);
+
+            for (size_t i = 1; i < n; ++i) {
+                if (!was_above && s[i] > (threshold + hysteresis)) {
+                    ++edge_count;
+                    was_above = true;
+                } else if (was_above && s[i] < (threshold - hysteresis)) {
+                    was_above = false;
+                }
+            }
+
+            if (edge_count > 1) {
+                const double duration = static_cast<double>(n) / sample_rate_hz;
+                stats.estimated_freq_hz = static_cast<float>(static_cast<double>(edge_count) / duration);
+            }
+        }
+
+        return stats;
+    }
+};
+
+} // namespace hantek::core

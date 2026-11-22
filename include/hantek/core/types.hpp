@@ -1,0 +1,125 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <array>
+
+namespace hantek::core {
+
+// Escalas analógicas suportadas pelo circuito frontal do Hantek 1008C (Comando 0xA2)
+enum class VoltageRange : uint8_t {
+    Range_400mV = 1, // ~ +/- 400 mV (0.0002 V / LSB)
+    Range_2V5   = 2, // ~ +/- 2.5 V  (0.00125 V / LSB)
+    Range_20V   = 3  // ~ +/- 20.0 V (0.01000 V / LSB)
+};
+
+[[nodiscard]] constexpr double volts_per_lsb(VoltageRange range) noexcept {
+    switch (range) {
+        case VoltageRange::Range_400mV: return 0.0002;
+        case VoltageRange::Range_2V5:   return 0.00125;
+        case VoltageRange::Range_20V:   return 0.01000;
+    }
+    return 0.01000;
+}
+
+[[nodiscard]] constexpr double range_span_volts(VoltageRange range) noexcept {
+    switch (range) {
+        case VoltageRange::Range_400mV: return 0.819; // 4095 * 0.0002
+        case VoltageRange::Range_2V5:   return 5.118; // 4095 * 0.00125
+        case VoltageRange::Range_20V:   return 40.95; // 4095 * 0.01
+    }
+    return 40.95;
+}
+
+[[nodiscard]] constexpr std::string_view to_string(VoltageRange range) noexcept {
+    switch (range) {
+        case VoltageRange::Range_400mV: return "+/- 400mV";
+        case VoltageRange::Range_2V5:   return "+/- 2.5V";
+        case VoltageRange::Range_20V:   return "+/- 20V";
+    }
+    return "Unknown Range";
+}
+
+// Divisores de taxa de amostragem no hardware (Comando 0xA3)
+enum class SampleRateCode : uint8_t {
+    Rate_2_4MSa = 0x0F, // 2.4 MSa/s agregado
+    Rate_800kSa = 0x11, // 800 kSa/s agregado
+    Rate_400kSa = 0x12, // 400 kSa/s agregado
+    Rate_200kSa = 0x13, // 200 kSa/s agregado
+    Rate_80kSa  = 0x14, // 80 kSa/s agregado
+    Rate_40kSa  = 0x15, // 40 kSa/s agregado
+    Rate_20kSa  = 0x16, // 20 kSa/s agregado
+    Rate_8kSa   = 0x17, // 8 kSa/s agregado
+    Rate_4kSa   = 0x18, // 4 kSa/s agregado
+    Rate_2kSa   = 0x19, // 2 kSa/s agregado
+    Rate_Roll   = 0x1A  // Modo contínuo (Roll / Scan)
+};
+
+[[nodiscard]] constexpr double aggregate_sample_rate_hz(SampleRateCode code) noexcept {
+    switch (code) {
+        case SampleRateCode::Rate_2_4MSa: return 2'400'000.0;
+        case SampleRateCode::Rate_800kSa: return   800'000.0;
+        case SampleRateCode::Rate_400kSa: return   400'000.0;
+        case SampleRateCode::Rate_200kSa: return   200'000.0;
+        case SampleRateCode::Rate_80kSa:  return    80'000.0;
+        case SampleRateCode::Rate_40kSa:  return    40'000.0;
+        case SampleRateCode::Rate_20kSa:  return    20'000.0;
+        case SampleRateCode::Rate_8kSa:   return     8'000.0;
+        case SampleRateCode::Rate_4kSa:   return     4'000.0;
+        case SampleRateCode::Rate_2kSa:   return     2'000.0;
+        case SampleRateCode::Rate_Roll:   return     1'000.0;
+    }
+    return 100'000.0;
+}
+
+// Modos de aquisição do osciloscópio
+enum class AcquisitionMode : uint8_t {
+    Triggered = 0x01, // Aquisição em bloco (buffer de 4000 amostras por canal)
+    Roll      = 0x02, // Amostragem contínua tipo registrador / rolo de papel
+    Scan      = 0x03  // Amostragem contínua com varredura periódica
+};
+
+[[nodiscard]] constexpr std::string_view to_string(AcquisitionMode mode) noexcept {
+    switch (mode) {
+        case AcquisitionMode::Triggered: return "Triggered";
+        case AcquisitionMode::Roll:      return "Roll";
+        case AcquisitionMode::Scan:      return "Scan";
+    }
+    return "Unknown Mode";
+}
+
+// Configuração de Trigger
+enum class TriggerSlope : uint8_t {
+    Rising = 0,
+    Falling = 1
+};
+
+struct TriggerConfig {
+    uint8_t channel{0}; // 0 a 7
+    TriggerSlope slope{TriggerSlope::Rising};
+    float level_volts{0.0f};
+    uint8_t pre_trigger_percent{50}; // Posição horizontal do trigger (0 a 100%)
+    bool auto_trigger{true};         // Se verdadeiro, dispara por timeout
+};
+
+// Configuração de um canal individual
+struct ChannelConfig {
+    bool enabled{false};
+    VoltageRange range{VoltageRange::Range_20V};
+    float probe_attenuation{1.0f}; // 1.0 (1:1), 10.0 (10:1), 20.0 (atenuador 20:1 automotivo)
+    float offset_volts{0.0f};
+    std::string name{""};
+};
+
+// Informações de identificação do hardware
+struct DeviceInfo {
+    uint16_t vid{0x0783};
+    uint16_t pid{0x5725};
+    std::string manufacturer{"Hantek"};
+    std::string product{"1008C"};
+    std::string serial_number{""};
+    std::string firmware_version{""};
+};
+
+} // namespace hantek::core
