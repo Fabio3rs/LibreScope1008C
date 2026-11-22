@@ -9,8 +9,6 @@ Dialog {
     height: 480
     anchors.centerIn: parent
 
-    property var scopeController: null
-
     background: Rectangle {
         color: "#181E29"
         border.color: "#37475A"

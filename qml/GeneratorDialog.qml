@@ -10,8 +10,6 @@ Dialog {
     height: 520
     anchors.centerIn: parent
 
-    property var generatorController: null
-
     background: Rectangle {
         color: "#141A24"
         border.color: "#37475A"

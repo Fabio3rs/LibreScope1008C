@@ -13,7 +13,8 @@
 using namespace hantek;
 
 int main(int argc, char* argv[]) {
-    // Configura atributos de apresentação gráfica para baixa latência
+    // Configura estilo cross-platform e atributos de apresentação gráfica para baixa latência
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     QQuickWindow::setDefaultAlphaBuffer(false);
 
     QGuiApplication app(argc, argv);

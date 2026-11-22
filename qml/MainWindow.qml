@@ -382,6 +382,7 @@ ApplicationWindow {
     // Diálogos Modais
     FunctionSelectorDialog {
         id: functionDialog
+        objectName: "functionDialog"
         onSelectOscilloscope: {}
         onSelectVehicleDiagnosis: vehicleDiagDialog.open()
         onSelectGenerator: generatorDialog.open()
@@ -389,12 +390,12 @@ ApplicationWindow {
 
     VehicleDiagnosisDialog {
         id: vehicleDiagDialog
-        scopeController: scopeController
+        objectName: "vehicleDiagDialog"
     }
 
     GeneratorDialog {
         id: generatorDialog
-        generatorController: generatorController
+        objectName: "generatorDialog"
     }
 
     FileDialog {

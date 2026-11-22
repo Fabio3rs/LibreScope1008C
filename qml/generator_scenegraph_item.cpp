@@ -167,6 +167,9 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
         cv[3].set(x2, h);
         cursorsNode->setGeometry(curGeom);
         cursorsNode->markDirty(QSGNode::DirtyGeometry);
+    } else {
+        auto* emptyGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+        cursorsNode->setGeometry(emptyGeom);
     }
 
     return root;

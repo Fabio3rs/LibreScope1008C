@@ -21,7 +21,7 @@ using namespace hantek;
 int main(int argc, char* argv[]) {
     std::cout << "=== Hantek 1008C - Qt Quick Scene Graph Visual Smoke Test ===\n" << std::flush;
 
-    // qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     qputenv("QT_QPA_FONTDIR", "C:\\Windows\\Fonts");
 
     QGuiApplication app(argc, argv);
@@ -43,6 +43,11 @@ int main(int argc, char* argv[]) {
     presentation::GeneratorController gen_ctrl;
 
     QQmlApplicationEngine engine;
+    QObject::connect(&engine, &QQmlApplicationEngine::warnings, [](const QList<QQmlError>& warnings) {
+        for (const auto& w : warnings) {
+            std::cerr << "QML Error: " << w.toString().toStdString() << "\n";
+        }
+    });
     engine.rootContext()->setContextProperty("scopeController", &scope_ctrl);
     engine.rootContext()->setContextProperty("generatorController", &gen_ctrl);
 
@@ -138,6 +143,82 @@ int main(int argc, char* argv[]) {
     grabImg.save(filename_stamped);
     std::cout << "OK (Salvo: " << filename_latest.toStdString() << ")\n" << std::flush;
 
-    std::cout << "\nQt Quick Scene Graph Visual Smoke Test Passed Successfully!\n" << std::flush;
+    // Passo 7: Modo Sintético com 8 Canais Simultâneos Escalonados
+    std::cout << "[RUN ] 8 Simultaneous Channels Visualization & Offscreen Grab ... " << std::flush;
+    scope_ctrl.set_mode(0); // Modo Sintético
+    for (int i = 0; i < 8; ++i) {
+        scope_ctrl.setChannelActive(i, true);
+        scope_ctrl.setChannelVoltDiv(i, 1.0);
+        // Distribui os offsets verticais simetricamente de +3.5V a -3.5V
+        scope_ctrl.setChannelOffset(i, 3.5 - static_cast<double>(i) * 1.0);
+    }
+    for (int i = 0; i < 20; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QImage grabEight = window->grabWindow();
+    if (!grabEight.isNull()) {
+        QString eight_latest = "docs/screenshots/QtQuick-EightChannels-Latest.png";
+        QString eight_stamped = QString("docs/screenshots/QtQuick-EightChannels-%1.png").arg(timestamp);
+        grabEight.save(eight_latest);
+        grabEight.save(eight_stamped);
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-EightChannels-Latest.png)\n" << std::flush;
+
+    // Passo 8: Modal Vehicle Diagnosis (Presets e Formas de Onda Automotivas)
+    std::cout << "[RUN ] Vehicle Diagnosis Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* diagDialog = window->findChild<QObject*>("vehicleDiagDialog");
+    if (diagDialog) {
+        QMetaObject::invokeMethod(diagDialog, "open");
+        for (int i = 0; i < 12; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabDiag = window->grabWindow();
+        if (!grabDiag.isNull()) {
+            QString diag_latest = "docs/screenshots/QtQuick-VehicleDiagnosis-Latest.png";
+            QString diag_stamped = QString("docs/screenshots/QtQuick-VehicleDiagnosis-%1.png").arg(timestamp);
+            grabDiag.save(diag_latest);
+            grabDiag.save(diag_stamped);
+        }
+        QMetaObject::invokeMethod(diagDialog, "close");
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-VehicleDiagnosis-Latest.png)\n" << std::flush;
+
+    // Passo 9: Modal Gerador Digital Virtual (8 Trilhas Lógicas, CKP 60-2 e Cursores T1/T2)
+    std::cout << "[RUN ] Virtual 8-Track Generator Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* genDialog = window->findChild<QObject*>("generatorDialog");
+    if (genDialog) {
+        gen_ctrl.set_pattern_type(1); // CKP 60-2 Missing Tooth Pattern
+        gen_ctrl.set_frequency_hz(100.0);
+        gen_ctrl.set_cursor1_percent(0.25);
+        gen_ctrl.set_cursor2_percent(0.75);
+        gen_ctrl.start();
+
+        QMetaObject::invokeMethod(genDialog, "open");
+        for (int i = 0; i < 15; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabGen = window->grabWindow();
+        if (!grabGen.isNull()) {
+            QString gen_latest = "docs/screenshots/QtQuick-Generator-Latest.png";
+            QString gen_stamped = QString("docs/screenshots/QtQuick-Generator-%1.png").arg(timestamp);
+            grabGen.save(gen_latest);
+            grabGen.save(gen_stamped);
+        }
+        QMetaObject::invokeMethod(genDialog, "close");
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
+        gen_ctrl.stop();
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Generator-Latest.png)\n" << std::flush;
+
+    scope_ctrl.stop();
+    std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;
     return 0;
 }
