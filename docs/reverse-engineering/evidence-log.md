@@ -252,11 +252,61 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
 ### Evidência EV-021: Leitura de Bancos de Memória no Modo Triggered (0xC6/0xA6)
 * **Binário:** `HTNTLVDll.dll`
 * **Endereço/RVA:** `0x10005480` (`dsoReadNormalData`)
-* **Código Desmontado:**
+* **Código Desmontado e Captura PCAP:**
   - Itera sobre os bancos de hardware `sVar5 = 2` e `sVar5 = 3`:
-    1. Consulta tamanho do banco: envia `[0xC6, bank_id]` (2 bytes), lê 2 bytes little-endian com a contagem disponível.
-    2. Drena dados do banco: para cada bloco de 64 bytes, envia `[0xA6, bank_id]` (2 bytes) e lê 64 bytes do Endpoint IN.
+    1. Consulta tamanho do banco: envia `[0xC6, bank_id]` (2 bytes).
+    2. Lê resposta de 2 bytes: **BIG-ENDIAN** comprovado em `captura1.pcapng` (frame 140: `[0x0F, 0xA0]`) e no assembly Ghidra (`uVar1 = CONCAT11(*_Dst, _Dst[1])`), resultando em $(0x0F \ll 8) | 0xA0 = 4000$ bytes por banco.
+    3. Drena dados do banco: para cada bloco de 64 bytes ($\lceil 4000/64 \rceil = 63$ pacotes), envia `[0xA6, bank_id]` (2 bytes) e lê 64 bytes do Endpoint IN. O último pacote contém 32 bytes válidos e 32 bytes de preenchimento que são truncados na contagem de 4000 bytes.
+* **Grau de Confiança:** **Confirmado** (100% - auditado em Ghidra e no barramento USB físico).
+
+---
+
+### Evidência EV-023: Consumo Obrigatório de ACKs em Comandos de Configuração
+* **Binário:** `HTNTLVDll.dll`
+* **Capturas USB:** `captura1.pcapng` e `captura2.pcapng`
+* **Comportamento Comprovado:**
+  - Todos os comandos de controle (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, `0xF5`, `0xF6`, etc.) geram uma resposta imediata de 1 byte no Endpoint IN `0x81`, contendo o próprio opcode como confirmação de recebimento (ACK).
+  - O driver host deve obrigatoriamente consumir o ACK de cada comando antes de prosseguir; caso contrário, os bytes de ACK permanecem na FIFO do endpoint e desincronizam as consultas subsequentes (`0xC6`, `0xA5`, etc.).
 * **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-024: Sensor de Temperatura Interno em Modo Normal (0xE4/0xE6)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10004310` (`dsoGetNowT`)
+* **Comportamento no Barramento:**
+  - Envia `[0xE4, 0x01]` e lê ACK de 1 byte `[0xE4]`.
+  - Envia `[0xE6, 0x01]` e lê 10 bytes do Endpoint IN `0x81` (5 palavras little-endian de 16 bits do ADC do STM32/ARM).
+  - Equação original do fabricante:
+    $$V_{\text{sense}} = \frac{\text{sum}(w_0..w_4) / 5 \times 3.3}{4095.0}$$
+    $$T(^\circ\text{C}) = \frac{1.42 - V_{\text{sense}}}{0.00435} + 15.0$$
+  - Validação experimental em `captura1.pcapng` (frame 1808: `[D3 06 CF 06 CD 06 CD 06 CE 06]`, média = 1742.8 counts, $V_{\text{sense}} = 1.4045\,\text{V}$) resultando em $18.6^\circ\text{C}$ (temperatura ambiente real de bancada).
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-025: Comandos de Diagnóstico e Calibração de Fábrica (0xE5/0xE9)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10003CE0` (`dsoGetARMVersion`), `0x10003E00` (`dsoGetCalT`)
+* **Comportamento Comprovado:**
+  - `0xE9`: Envia 1 byte, lê 2 bytes (`0x01, 0x09`) indicando a versão de firmware `1.9` do microcontrolador ARM.
+  - `0xE5`: Envia 1 byte, lê 2 bytes (`0xE4, 0x06` = 1764 counts) correspondentes à temperatura registrada durante a calibração de fábrica.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-026: Validação Física de Forma de Onda em CH1 (Batch 47)
+* **Captura:** `captura1.pcapng` (t = 71.058 s, frames 26270 a 26800)
+* **Condições do Hardware:**
+  - Sinal de teste: Onda quadrada externa de 1.0 kHz conectada ao canal 1.
+  - Configuração: Taxa de 100 kSa/s (`A3 = 0x11`), Faixa 1V/div (`A2 = 0x03`).
+  - Banco 2 (250 amostras/canal) + Banco 3 (250 amostras/canal) = 500 amostras contínuas por canal.
+* **Resultados Auditados:**
+  - CH1: Nível baixo em 1994 counts (0V), nível alto em 2217 counts (2V), excursão de 223 counts.
+  - Período: exatamente 100 amostras (50 amostras em nível alto, 50 amostras em nível baixo) = $1.000\,\text{ms} = 1.000\,\text{kHz}$, ciclo de trabalho exato de 50.0%.
+  - CH2..CH8: Completamente em repouso no nível do terra (1984..2009 counts, excursão máxima de ruído $\le 4$ counts = $0.09\%$ da escala).
+  - Continuidade de fase perfeitamente preservada na transição entre o Banco 2 e o Banco 3.
+* **Grau de Confiança:** **Confirmado** (100% - verificado experimentalmente e reproduzido na suíte `test_usb_replay`).
 
 ---
 
