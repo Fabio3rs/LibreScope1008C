@@ -9,7 +9,10 @@
 #include <atomic>
 #include <span>
 #include <algorithm>
+#include <memory>
 #include "hantek/backends/simulated_device.hpp"
+#include "hantek/backends/usb_device.hpp"
+
 
 using namespace hantek;
 
@@ -19,7 +22,7 @@ void print_help(const char* prog_name) {
     std::cout << "Hantek 1008C Linux Diagnostic & Simulation CLI (C++23)\n"
               << "Uso: " << prog_name << " [opcoes]\n\n"
               << "Opcoes:\n"
-              << "  --mode <sim|replay>      Modo de operacao (padrao: sim)\n"
+              << "  --mode <sim|replay|usb>  Modo de operacao: sim (sintetico), replay (arquivo AMR) ou usb (hardware real)\n"
               << "  --file <arquivo.amr>     Arquivo AMR automotivo para replay (modo replay)\n"
               << "  --channels <1-8>         Quantidade de canais ativos (padrao: 4)\n"
               << "  --rate <2.4M|800k|400k|200k|80k|40k|20k|8k|4k|2k>  Taxa base (padrao: 200k)\n"
@@ -29,7 +32,8 @@ void print_help(const char* prog_name) {
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
-              << "  " << prog_name << " --mode replay --file Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr --sparkline\n";
+              << "  " << prog_name << " --mode replay --file Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr --sparkline\n"
+              << "  " << prog_name << " --mode usb --channels 2 --duration 2.0 --sparkline\n";
 }
 
 std::string render_sparkline(std::span<const float> samples, size_t width = 24) {
@@ -103,17 +107,40 @@ int main(int argc, char* argv[]) {
     }
 
     std::cout << "=========================================================\n"
-              << "       HANTEK 1008C VIRTUAL / REPLAY DIAGNOSTIC CLI       \n"
+              << "          HANTEK 1008C LINUX NATIVE CLI (C++23)          \n"
               << "=========================================================\n";
 
-    backends::SimulatedDevice device;
-    auto open_res = device.open();
+    std::unique_ptr<core::IDevice> device;
+    if (mode == "usb") {
+        device = std::make_unique<backends::UsbDevice>();
+        std::cout << "Modo       : Hardware Fisico USB (libusb-1.0)\n";
+    } else {
+        auto sim = std::make_unique<backends::SimulatedDevice>();
+        if (mode == "replay") {
+            if (file_path.empty()) {
+                std::cerr << "ERRO: Modo 'replay' requer parametro --file <arquivo.amr>\n";
+                return 1;
+            }
+            std::cout << "Modo       : Replay de Arquivo AMR Automotivo\n"
+                      << "Arquivo    : " << file_path << "\n";
+            auto load_res = sim->load_amr_file(file_path);
+            if (!load_res) {
+                std::cerr << "ERRO: Falha ao carregar arquivo AMR: " << static_cast<int>(load_res.error()) << "\n";
+                return 1;
+            }
+        } else {
+            std::cout << "Modo       : Gerador Sintetico Multicanal\n";
+        }
+        device = std::move(sim);
+    }
+
+    auto open_res = device->open();
     if (!open_res) {
-        std::cerr << "ERRO: Falha ao inicializar dispositivo: " << core::to_string(open_res.error()) << "\n";
+        std::cerr << "ERRO: Falha ao abrir dispositivo: " << core::to_string(open_res.error()) << "\n";
         return 1;
     }
 
-    auto info = device.get_device_info();
+    auto info = device->get_device_info();
     if (info) {
         std::cout << "Dispositivo : " << info->manufacturer << " " << info->product << "\n"
                   << "Identificadores: VID 0x" << std::hex << std::setw(4) << std::setfill('0') << info->vid
@@ -122,21 +149,8 @@ int main(int argc, char* argv[]) {
                   << "Serial     : " << info->serial_number << "\n";
     }
 
-    if (mode == "replay") {
-        if (file_path.empty()) {
-            std::cerr << "ERRO: Modo 'replay' requer parametro --file <arquivo.amr>\n";
-            return 1;
-        }
-        std::cout << "Modo       : Replay de Arquivo AMR Automotivo\n"
-                  << "Arquivo    : " << file_path << "\n";
-        auto load_res = device.load_amr_file(file_path);
-        if (!load_res) {
-            std::cerr << "ERRO: Falha ao carregar arquivo AMR: " << static_cast<int>(load_res.error()) << "\n";
-            return 1;
-        }
-    } else {
-        std::cout << "Modo       : Gerador Sintetico Multicanal\n"
-                  << "Canais     : " << channels << " canais ativos\n"
+    if (mode != "replay") {
+        std::cout << "Canais     : " << channels << " canais ativos\n"
                   << "Taxa Base  : " << rate_str << " (" << core::aggregate_sample_rate_hz(parse_rate(rate_str)) << " Sa/s)\n";
 
         for (int ch = 0; ch < 8; ++ch) {
@@ -144,9 +158,9 @@ int main(int argc, char* argv[]) {
             cfg.enabled = (ch < channels);
             cfg.range = core::VoltageRange::Range_20V;
             cfg.name = "CH" + std::to_string(ch + 1);
-            (void)device.configure_channel(ch, cfg);
+            (void)device->configure_channel(ch, cfg);
         }
-        (void)device.configure_sample_rate(parse_rate(rate_str));
+        (void)device->configure_sample_rate(parse_rate(rate_str));
     }
 
     std::cout << "Duracao    : " << duration << " segundos\n"
@@ -161,7 +175,7 @@ int main(int argc, char* argv[]) {
     // Buffer de exportacao CSV se solicitado
     std::vector<std::vector<float>> recorded_channels(8);
 
-    device.set_data_callback([&](const core::SampleBatch& batch) {
+    device->set_data_callback([&](const core::SampleBatch& batch) {
         total_batches++;
         std::lock_guard<std::mutex> lock(batch_mutex);
         last_batch = batch;
@@ -178,7 +192,7 @@ int main(int argc, char* argv[]) {
     });
 
     std::cout << "Iniciando aquisicao...";
-    auto start_res = device.start_acquisition(core::AcquisitionMode::Triggered);
+    auto start_res = device->start_acquisition(core::AcquisitionMode::Triggered);
     if (!start_res) {
         std::cerr << "\nERRO ao iniciar aquisicao: " << core::to_string(start_res.error()) << "\n";
         return 1;
@@ -188,7 +202,7 @@ int main(int argc, char* argv[]) {
     const auto sleep_time = std::chrono::duration<double>(duration);
     std::this_thread::sleep_for(sleep_time);
 
-    (void)device.stop_acquisition();
+    (void)device->stop_acquisition();
     std::cout << "Aquisicao concluida!\n"
               << "Lotes processados: " << total_batches.load() << "\n"
               << "Amostras totais:   " << total_samples.load() << "\n\n";
@@ -265,6 +279,6 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    device.close();
+    device->close();
     return 0;
 }
