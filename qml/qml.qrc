@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/qml">
+        <file>MainWindow.qml</file>
+        <file>FunctionSelectorDialog.qml</file>
+        <file>VehicleDiagnosisDialog.qml</file>
+        <file>GeneratorDialog.qml</file>
+    </qresource>
+</RCC>

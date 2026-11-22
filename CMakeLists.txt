@@ -88,11 +88,13 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets QUIET)
+find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets Quick Qml QuickControls2 QUIET)
 if (QT_FOUND)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets REQUIRED)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Quick Qml QuickControls2 QUIET)
     message(STATUS "Found Qt ${QT_VERSION_MAJOR} (${QT_VERSION})")
 
+    # 1. Frontend Qt Widgets (Legado preservado)
     add_executable(hantek_gui
         ui/main.cpp
         ui/main_window.cpp
@@ -116,6 +118,61 @@ if (QT_FOUND)
         hantek_usb
         Qt${QT_VERSION_MAJOR}::Widgets
     )
+
+    # 2. Frontend Qt Quick / QML com Scene Graph Acelerado
+    if (Qt${QT_VERSION_MAJOR}Quick_FOUND AND Qt${QT_VERSION_MAJOR}Qml_FOUND)
+        message(STATUS "Configuring Qt Quick Scene Graph frontend (hantek_quick)")
+
+        set(PRESENTATION_SOURCES
+            include/hantek/presentation/oscilloscope_controller.hpp
+            include/hantek/presentation/generator_controller.hpp
+            qml/waveform_scenegraph_item.hpp
+            qml/generator_scenegraph_item.hpp
+            src/presentation/oscilloscope_controller.cpp
+            src/presentation/generator_controller.cpp
+            qml/waveform_scenegraph_item.cpp
+            qml/generator_scenegraph_item.cpp
+            qml/qml.qrc
+        )
+
+        add_executable(hantek_quick
+            qml/main.cpp
+            ${PRESENTATION_SOURCES}
+            ${USB_COMPAT_OBJ}
+        )
+        target_link_libraries(hantek_quick PRIVATE
+            hantek_core
+            hantek_usb
+            Qt${QT_VERSION_MAJOR}::Core
+            Qt${QT_VERSION_MAJOR}::Gui
+            Qt${QT_VERSION_MAJOR}::Quick
+            Qt${QT_VERSION_MAJOR}::Qml
+        )
+        if (TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
+            target_link_libraries(hantek_quick PRIVATE Qt${QT_VERSION_MAJOR}::QuickControls2)
+        endif()
+
+        add_executable(test_quick_smoke
+            tests/test_quick_smoke.cpp
+            ${PRESENTATION_SOURCES}
+            ${USB_COMPAT_OBJ}
+        )
+        target_link_libraries(test_quick_smoke PRIVATE
+            hantek_core
+            hantek_usb
+            Qt${QT_VERSION_MAJOR}::Core
+            Qt${QT_VERSION_MAJOR}::Gui
+            Qt${QT_VERSION_MAJOR}::Quick
+            Qt${QT_VERSION_MAJOR}::Qml
+        )
+        if (TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
+            target_link_libraries(test_quick_smoke PRIVATE Qt${QT_VERSION_MAJOR}::QuickControls2)
+        endif()
+
+        # Benchmark: QPainter vs. QSGGeometry Scene Graph
+        add_executable(benchmark_renderer tests/benchmark_renderer.cpp)
+        target_link_libraries(benchmark_renderer PRIVATE hantek_core)
+    endif()
 endif()
 
 # Testing
@@ -149,6 +206,14 @@ if (TARGET test_gui_smoke)
     add_test(NAME TestGuiSmoke COMMAND test_gui_smoke WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
+if (TARGET test_quick_smoke)
+    add_test(NAME TestQuickSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
+if (TARGET benchmark_renderer)
+    add_test(NAME TestBenchmarkRenderer COMMAND benchmark_renderer WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 # GoogleTest suite if available
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest")
     add_executable(test_gtest_all
@@ -180,6 +245,12 @@ set_tests_properties(
 )
 if (TARGET test_gui_smoke)
     set_tests_properties(TestGuiSmoke PROPERTIES TIMEOUT 15)
+endif()
+if (TARGET test_quick_smoke)
+    set_tests_properties(TestQuickSmoke PROPERTIES TIMEOUT 15)
+endif()
+if (TARGET benchmark_renderer)
+    set_tests_properties(TestBenchmarkRenderer PROPERTIES TIMEOUT 15)
 endif()
 if (TARGET test_gtest_all)
     set_tests_properties(GoogleTestSuite PROPERTIES TIMEOUT 15)

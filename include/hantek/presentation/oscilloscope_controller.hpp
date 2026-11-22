@@ -1,0 +1,144 @@
+#pragma once
+
+#include <QObject>
+#include <QColor>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QTimer>
+#include <vector>
+#include <array>
+#include <mutex>
+#include <memory>
+#include <string>
+#include "hantek/core/types.hpp"
+#include "hantek/backends/simulated_device.hpp"
+
+namespace hantek::presentation {
+
+struct ChannelPresentationConfig {
+    bool active{true};
+    double volt_div{1.0};
+    double offset_volts{0.0};
+    QColor color{0xFF, 0xE6, 0x00};
+};
+
+class OscilloscopeController : public QObject {
+    Q_OBJECT
+
+    Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
+    Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
+    Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
+    Q_PROPERTY(QString timebaseString READ timebase_string NOTIFY timebaseIndexChanged)
+    Q_PROPERTY(int triggerChannel READ trigger_channel WRITE set_trigger_channel NOTIFY triggerConfigChanged)
+    Q_PROPERTY(double triggerLevel READ trigger_level WRITE set_trigger_level NOTIFY triggerConfigChanged)
+    Q_PROPERTY(int triggerSlope READ trigger_slope WRITE set_trigger_slope NOTIFY triggerConfigChanged)
+    Q_PROPERTY(QString diagnosticText READ diagnostic_text NOTIFY diagnosticTextChanged)
+    Q_PROPERTY(QString currentAmrFile READ current_amr_file NOTIFY currentAmrFileChanged)
+    Q_PROPERTY(QString currentPresetName READ current_preset_name NOTIFY currentPresetNameChanged)
+    Q_PROPERTY(int channelCount READ channel_count CONSTANT)
+
+public:
+    explicit OscilloscopeController(QObject* parent = nullptr);
+    ~OscilloscopeController() override;
+
+    [[nodiscard]] bool is_running() const noexcept { return is_running_; }
+    [[nodiscard]] int mode() const noexcept { return mode_; }
+    void set_mode(int mode);
+
+    [[nodiscard]] int timebase_index() const noexcept { return timebase_index_; }
+    void set_timebase_index(int index);
+    [[nodiscard]] QString timebase_string() const;
+
+    [[nodiscard]] int trigger_channel() const noexcept { return trigger_channel_; }
+    void set_trigger_channel(int ch);
+
+    [[nodiscard]] double trigger_level() const noexcept { return trigger_level_; }
+    void set_trigger_level(double level);
+
+    [[nodiscard]] int trigger_slope() const noexcept { return trigger_slope_; }
+    void set_trigger_slope(int slope);
+
+    [[nodiscard]] QString diagnostic_text() const { return diagnostic_text_; }
+    [[nodiscard]] QString current_amr_file() const { return current_amr_file_; }
+    [[nodiscard]] QString current_preset_name() const { return current_preset_name_; }
+    [[nodiscard]] int channel_count() const noexcept { return 8; }
+
+    // Métodos invocáveis a partir do QML
+    Q_INVOKABLE void start();
+    Q_INVOKABLE void stop();
+    Q_INVOKABLE void single();
+    Q_INVOKABLE bool loadAmrFile(const QString& filePath);
+    Q_INVOKABLE bool applyPreset(const QString& presetId);
+    Q_INVOKABLE bool exportCsv(const QString& filePath);
+
+    Q_INVOKABLE bool isChannelActive(int ch) const;
+    Q_INVOKABLE void setChannelActive(int ch, bool active);
+
+    Q_INVOKABLE double getChannelVoltDiv(int ch) const;
+    Q_INVOKABLE void setChannelVoltDiv(int ch, double voltDiv);
+
+    Q_INVOKABLE double getChannelOffset(int ch) const;
+    Q_INVOKABLE void setChannelOffset(int ch, double offset);
+
+    Q_INVOKABLE QColor getChannelColor(int ch) const;
+
+    Q_INVOKABLE QString getMeasurement(int ch, const QString& param) const;
+
+    Q_INVOKABLE QVariantList getPresetCategories() const;
+    Q_INVOKABLE QVariantList getPresetsForCategory(int categoryIndex) const;
+
+    // Interface com o Scene Graph Renderer (thread-safe data extraction)
+    std::vector<float> get_channel_data_copy(size_t ch) const;
+    [[nodiscard]] double get_sample_rate() const;
+
+signals:
+    void runningChanged(bool running);
+    void modeChanged(int mode);
+    void timebaseIndexChanged(int index);
+    void triggerConfigChanged();
+    void diagnosticTextChanged(const QString& text);
+    void currentAmrFileChanged(const QString& file);
+    void currentPresetNameChanged(const QString& name);
+    void channelConfigChanged(int ch);
+    void dataUpdated();
+    void measurementsUpdated();
+
+private slots:
+    void on_timer_tick();
+
+private:
+    void update_channel_measurements(const core::SampleBatch& batch);
+    void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);
+
+    std::unique_ptr<backends::SimulatedDevice> sim_device_;
+    mutable std::mutex data_mutex_;
+    core::SampleBatch latest_batch_;
+
+    bool is_running_{false};
+    int mode_{0}; // 0 = Synthetic, 1 = Replay AMR, 2 = Hardware USB
+    int timebase_index_{3}; // 200 kSa/s por padrão
+    int trigger_channel_{0};
+    double trigger_level_{0.0};
+    int trigger_slope_{0}; // 0 = Rising, 1 = Falling
+
+    QString diagnostic_text_{"Diagnóstico: Aguardando sinal..."};
+    QString current_amr_file_{""};
+    QString current_preset_name_{"Padrão (Senoides Sintéticas)"};
+
+    std::array<ChannelPresentationConfig, 8> channels_{};
+    struct ChannelStats {
+        double vpp{0.0};
+        double vmax{0.0};
+        double vmin{0.0};
+        double vmean{0.0};
+        double vrms{0.0};
+        double freq{0.0};
+    };
+    std::array<ChannelStats, 8> stats_{};
+
+    QTimer* timer_{nullptr};
+};
+
+} // namespace hantek::presentation

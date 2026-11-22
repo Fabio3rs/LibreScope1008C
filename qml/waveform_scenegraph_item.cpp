@@ -1,0 +1,340 @@
+#include "qml/waveform_scenegraph_item.hpp"
+#include <iostream>
+#include <algorithm>
+#include <cmath>
+
+namespace hantek::qml {
+
+WaveformSceneGraphItem::WaveformSceneGraphItem(QQuickItem* parent)
+    : QQuickItem(parent)
+{
+    setFlag(ItemHasContents, true);
+}
+
+void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController* ctrl) {
+    if (controller_ != ctrl) {
+        if (controller_) {
+            disconnect(controller_, nullptr, this, nullptr);
+        }
+        controller_ = ctrl;
+        if (controller_) {
+            connect(controller_, &presentation::OscilloscopeController::dataUpdated,
+                    this, &QQuickItem::update);
+            connect(controller_, &presentation::OscilloscopeController::channelConfigChanged,
+                    this, &QQuickItem::update);
+            connect(controller_, &presentation::OscilloscopeController::triggerConfigChanged,
+                    this, &QQuickItem::update);
+        }
+        emit controllerChanged();
+        update();
+    }
+}
+
+void WaveformSceneGraphItem::set_zoom(double z) {
+    z = std::clamp(z, 0.1, 50.0);
+    if (std::abs(zoom_ - z) > 0.001) {
+        zoom_ = z;
+        emit zoomChanged();
+        update();
+    }
+}
+
+void WaveformSceneGraphItem::set_pan(double p) {
+    if (std::abs(pan_ - p) > 0.001) {
+        pan_ = p;
+        emit panChanged();
+        update();
+    }
+}
+
+void WaveformSceneGraphItem::set_show_grid(bool show) {
+    if (show_grid_ != show) {
+        show_grid_ = show;
+        emit showGridChanged();
+        update();
+    }
+}
+
+void WaveformSceneGraphItem::set_show_ground_markers(bool show) {
+    if (show_ground_markers_ != show) {
+        show_ground_markers_ = show;
+        emit showGroundMarkersChanged();
+        update();
+    }
+}
+
+QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* /*data*/) {
+    float w = static_cast<float>(width());
+    float h = static_cast<float>(height());
+
+    if (w <= 0.0f || h <= 0.0f) {
+        delete oldNode;
+        return nullptr;
+    }
+
+    QSGNode* root = oldNode;
+    if (!root) {
+        root = new QSGNode();
+
+        // 1. Grid Node
+        auto* gridNode = new QSGGeometryNode();
+        gridNode->setFlag(QSGNode::OwnsGeometry);
+        gridNode->setFlag(QSGNode::OwnsMaterial);
+        auto* gridMat = new QSGFlatColorMaterial();
+        gridMat->setColor(QColor(0x38, 0x48, 0x60));
+        gridNode->setMaterial(gridMat);
+        root->appendChildNode(gridNode);
+
+        // 2. Trigger Node
+        auto* trigNode = new QSGGeometryNode();
+        trigNode->setFlag(QSGNode::OwnsGeometry);
+        trigNode->setFlag(QSGNode::OwnsMaterial);
+        auto* trigMat = new QSGFlatColorMaterial();
+        trigMat->setColor(QColor(0xFF, 0x57, 0x22, 180));
+        trigNode->setMaterial(trigMat);
+        root->appendChildNode(trigNode);
+
+        // 3. Ground Markers Node
+        auto* gndNode = new QSGGeometryNode();
+        gndNode->setFlag(QSGNode::OwnsGeometry);
+        gndNode->setFlag(QSGNode::OwnsMaterial);
+        auto* gndMat = new QSGFlatColorMaterial();
+        gndMat->setColor(QColor(0xFA, 0xFA, 0xFA));
+        gndNode->setMaterial(gndMat);
+        root->appendChildNode(gndNode);
+
+        // 4. 8 Channel Waveform Nodes
+        for (int i = 0; i < 8; ++i) {
+            auto* chNode = new QSGGeometryNode();
+            chNode->setFlag(QSGNode::OwnsGeometry);
+            chNode->setFlag(QSGNode::OwnsMaterial);
+            auto* mat = new QSGFlatColorMaterial();
+            if (controller_) {
+                mat->setColor(controller_->getChannelColor(i));
+            } else {
+                mat->setColor(QColor(Qt::yellow));
+            }
+            chNode->setMaterial(mat);
+            root->appendChildNode(chNode);
+        }
+    }
+
+    // Identifica nós filhos
+    auto* gridNode = static_cast<QSGGeometryNode*>(root->childAtIndex(0));
+    auto* trigNode = static_cast<QSGGeometryNode*>(root->childAtIndex(1));
+    auto* gndNode = static_cast<QSGGeometryNode*>(root->childAtIndex(2));
+
+    // Atualiza geometria do Grid
+    if (show_grid_) {
+        build_grid_geometry(gridNode, w, h);
+    } else {
+        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+        gridNode->setGeometry(geom);
+    }
+
+    // Atualiza linha de trigger
+    build_trigger_line_geometry(trigNode, w, h);
+
+    // Atualiza marcadores de terra
+    if (show_ground_markers_) {
+        build_ground_markers_geometry(gndNode, w, h);
+    } else {
+        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+        gndNode->setGeometry(geom);
+    }
+
+    // Atualiza curvas dos 8 canais analógicos
+    for (int i = 0; i < 8; ++i) {
+        auto* chNode = static_cast<QSGGeometryNode*>(root->childAtIndex(3 + i));
+        if (controller_ && controller_->isChannelActive(i)) {
+            auto* mat = static_cast<QSGFlatColorMaterial*>(chNode->material());
+            mat->setColor(controller_->getChannelColor(i));
+
+            auto samples = controller_->get_channel_data_copy(i);
+            double v_div = controller_->getChannelVoltDiv(i);
+            double offset = controller_->getChannelOffset(i);
+            build_channel_geometry(chNode, samples, v_div, offset, w, h);
+        } else {
+            auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+            chNode->setGeometry(geom);
+        }
+    }
+
+    return root;
+}
+
+void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float width, float height) {
+    // 10 divisões horizontais (11 linhas) e 8 divisões verticais (9 linhas)
+    const int num_v_lines = 11;
+    const int num_h_lines = 9;
+    const int line_vertex_count = (num_v_lines + num_h_lines) * 2;
+
+    auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), line_vertex_count);
+    geom->setDrawingMode(QSGGeometry::DrawLines);
+    geom->setLineWidth(1.0f);
+
+    auto* v = geom->vertexDataAsPoint2D();
+    int idx = 0;
+
+    // Linhas verticais
+    float dx = width / 10.0f;
+    for (int i = 0; i < num_v_lines; ++i) {
+        float x = i * dx;
+        v[idx++].set(x, 0.0f);
+        v[idx++].set(x, height);
+    }
+
+    // Linhas horizontais
+    float dy = height / 8.0f;
+    for (int i = 0; i < num_h_lines; ++i) {
+        float y = i * dy;
+        v[idx++].set(0.0f, y);
+        v[idx++].set(width, y);
+    }
+
+    node->setGeometry(geom);
+    node->markDirty(QSGNode::DirtyGeometry);
+}
+
+void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const std::vector<float>& samples,
+                                                   double volt_div, double offset_volts, float width, float height) {
+    if (samples.empty()) {
+        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+        node->setGeometry(geom);
+        return;
+    }
+
+    float y_mid = height * 0.5f;
+    float pixels_per_volt = (height / 8.0f) / static_cast<float>(volt_div);
+
+    size_t n_samples = samples.size();
+    size_t target_pixels = static_cast<size_t>(width);
+    if (target_pixels < 10) target_pixels = 10;
+
+    // Decimação Min/Max de alta performance (preserva picos e transientes estreitos)
+    if (n_samples > target_pixels * 2) {
+        size_t vertex_count = target_pixels * 2;
+        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(vertex_count));
+        geom->setDrawingMode(QSGGeometry::DrawLineStrip);
+        geom->setLineWidth(1.5f);
+
+        auto* v = geom->vertexDataAsPoint2D();
+        double samples_per_pixel = static_cast<double>(n_samples) / static_cast<double>(target_pixels);
+
+        for (size_t px = 0; px < target_pixels; ++px) {
+            size_t start_idx = static_cast<size_t>(px * samples_per_pixel);
+            size_t end_idx = std::min(n_samples, static_cast<size_t>((px + 1) * samples_per_pixel));
+
+            float min_val = samples[start_idx];
+            float max_val = samples[start_idx];
+            for (size_t i = start_idx + 1; i < end_idx; ++i) {
+                if (samples[i] < min_val) min_val = samples[i];
+                if (samples[i] > max_val) max_val = samples[i];
+            }
+
+            float x = static_cast<float>(px);
+            float y1 = y_mid - (min_val - static_cast<float>(offset_volts)) * pixels_per_volt;
+            float y2 = y_mid - (max_val - static_cast<float>(offset_volts)) * pixels_per_volt;
+
+            y1 = std::clamp(y1, 0.0f, height);
+            y2 = std::clamp(y2, 0.0f, height);
+
+            v[px * 2].set(x, y1);
+            v[px * 2 + 1].set(x, y2);
+        }
+
+        node->setGeometry(geom);
+        node->markDirty(QSGNode::DirtyGeometry);
+    } else {
+        // Amostragem direta 1:1
+        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(n_samples));
+        geom->setDrawingMode(QSGGeometry::DrawLineStrip);
+        geom->setLineWidth(1.5f);
+
+        auto* v = geom->vertexDataAsPoint2D();
+        float dx = width / static_cast<float>(n_samples > 1 ? n_samples - 1 : 1);
+
+        for (size_t i = 0; i < n_samples; ++i) {
+            float x = i * dx;
+            float y = y_mid - (samples[i] - static_cast<float>(offset_volts)) * pixels_per_volt;
+            y = std::clamp(y, 0.0f, height);
+            v[i].set(x, y);
+        }
+
+        node->setGeometry(geom);
+        node->markDirty(QSGNode::DirtyGeometry);
+    }
+}
+
+void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node, float /*width*/, float height) {
+    if (!controller_) return;
+
+    // Marcadores pentagonais pequenos na borda esquerda para cada canal ativo
+    std::vector<QPointF> points;
+    float y_mid = height * 0.5f;
+
+    for (int i = 0; i < 8; ++i) {
+        if (!controller_->isChannelActive(i)) continue;
+        double offset = controller_->getChannelOffset(i);
+        double v_div = controller_->getChannelVoltDiv(i);
+        float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
+        float y = y_mid - static_cast<float>(offset) * pixels_per_volt;
+
+        // Triângulo apontando para o grid
+        points.emplace_back(0.0f, y - 5.0f);
+        points.emplace_back(10.0f, y);
+        points.emplace_back(10.0f, y);
+        points.emplace_back(0.0f, y + 5.0f);
+    }
+
+    auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(points.size()));
+    geom->setDrawingMode(QSGGeometry::DrawLines);
+    geom->setLineWidth(2.0f);
+
+    auto* v = geom->vertexDataAsPoint2D();
+    for (size_t i = 0; i < points.size(); ++i) {
+        v[i].set(static_cast<float>(points[i].x()), static_cast<float>(points[i].y()));
+    }
+
+    node->setGeometry(geom);
+    node->markDirty(QSGNode::DirtyGeometry);
+}
+
+void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, float width, float height) {
+    if (!controller_) return;
+
+    double trig_lvl = controller_->trigger_level();
+    int trig_ch = controller_->trigger_channel();
+    double v_div = controller_->getChannelVoltDiv(trig_ch);
+    double offset = controller_->getChannelOffset(trig_ch);
+
+    float y_mid = height * 0.5f;
+    float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
+    float y = y_mid - static_cast<float>(trig_lvl - offset) * pixels_per_volt;
+
+    if (y < 0.0f || y > height) {
+        auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
+        node->setGeometry(geom);
+        return;
+    }
+
+    // Linha tracejada horizontal
+    const int segments = 20;
+    auto* geom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), segments * 2);
+    geom->setDrawingMode(QSGGeometry::DrawLines);
+    geom->setLineWidth(1.0f);
+
+    auto* v = geom->vertexDataAsPoint2D();
+    float seg_len = width / static_cast<float>(segments);
+    for (int i = 0; i < segments; ++i) {
+        float x1 = i * seg_len;
+        float x2 = x1 + seg_len * 0.5f;
+        v[i * 2].set(x1, y);
+        v[i * 2 + 1].set(x2, y);
+    }
+
+    node->setGeometry(geom);
+    node->markDirty(QSGNode::DirtyGeometry);
+}
+
+} // namespace hantek::qml
