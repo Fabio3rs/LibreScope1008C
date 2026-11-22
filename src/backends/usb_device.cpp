@@ -376,11 +376,94 @@ void UsbDevice::triggered_acquisition_loop(std::stop_token stop_tok) {
 }
 
 void UsbDevice::roll_acquisition_loop(std::stop_token stop_tok) {
-    [[maybe_unused]] uint64_t seq = 0;
+    uint64_t seq = 0;
+
+    // 1. Arma captura em modo Roll (0xA4 0x02)
+    auto start_pkt = protocol::encode_start_capture(core::AcquisitionMode::Roll);
+    if (!transport_->write_bulk(start_pkt, 500)) return;
+
+    std::array<uint8_t, 64> rx_buf{};
+
     while (!stop_tok.stop_requested() && acquiring_) {
-        // Modo roll/scan: amostragem contínua via C7/C8 ou C9/CA
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        ++seq;
+        // 2. Consulta contagem de bytes disponíveis (0xC7)
+        auto query_pkt = protocol::encode_query_roll_count();
+        if (!transport_->write_bulk(query_pkt, 200)) break;
+
+        auto r_res = transport_->read_bulk(rx_buf, 200);
+        if (!r_res || *r_res < 2) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+
+        uint16_t avail_bytes = protocol::decode_roll_count_response(std::span(rx_buf.data(), *r_res));
+        if (avail_bytes == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+
+        if (avail_bytes > 8000) avail_bytes = 8000;
+        const size_t packet_count = (avail_bytes / 64) + ((avail_bytes % 64) != 0 ? 1 : 0);
+
+        std::vector<uint8_t> roll_raw;
+        roll_raw.reserve(packet_count * 64);
+
+        auto drain_pkt = protocol::encode_drain_roll_chunk();
+        bool read_ok = true;
+        for (size_t p = 0; p < packet_count && !stop_tok.stop_requested(); ++p) {
+            if (!transport_->write_bulk(drain_pkt, 200)) {
+                read_ok = false;
+                break;
+            }
+            auto d_res = transport_->read_bulk(rx_buf, 200);
+            if (!d_res || *d_res == 0) {
+                read_ok = false;
+                break;
+            }
+            roll_raw.insert(roll_raw.end(), rx_buf.begin(), rx_buf.begin() + *d_res);
+        }
+
+        if (!read_ok || roll_raw.empty() || stop_tok.stop_requested()) continue;
+
+        // 3. Desentrelaça amostras do modo Roll
+        std::vector<uint8_t> active_indices;
+        std::array<core::ChannelConfig, 8> local_cfg;
+        DataCallback local_callback = nullptr;
+
+        {
+            std::lock_guard<std::mutex> lock(config_mutex_);
+            local_cfg = channels_config_;
+            local_callback = data_callback_;
+            for (size_t i = 0; i < 8; ++i) {
+                if (local_cfg[i].enabled) active_indices.push_back(static_cast<uint8_t>(i));
+            }
+        }
+
+        if (!local_callback || active_indices.empty()) continue;
+
+        std::array<std::vector<core::RawSample>, 8> raw_channels;
+        protocol::deinterleave_roll_samples(roll_raw, active_indices, raw_channels);
+
+        // 4. Cria e emite SampleBatch
+        core::SampleBatch batch{};
+        batch.sequence_id = seq++;
+        batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_);
+
+        for (uint8_t ch : active_indices) {
+            const auto& raw_s = raw_channels[ch];
+            auto& out_v = batch.channels[ch];
+            out_v.resize(raw_s.size());
+
+            const double lsb_v = core::volts_per_lsb(local_cfg[ch].range);
+            const float atten = local_cfg[ch].probe_attenuation;
+            const float offset = local_cfg[ch].offset_volts;
+
+            for (size_t i = 0; i < raw_s.size(); ++i) {
+                float unscaled = (static_cast<float>(raw_s[i]) - 2048.0f) * static_cast<float>(lsb_v);
+                out_v[i] = unscaled * atten + offset;
+            }
+        }
+
+        local_callback(batch);
     }
 }
 

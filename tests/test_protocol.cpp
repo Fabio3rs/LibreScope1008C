@@ -261,6 +261,30 @@ void test_mock_transport_handshake_flow() {
     TEST_ASSERT((mock.recorded_writes[2] == std::vector<uint8_t>{0xA5, 0x5A}));
 }
 
+void test_roll_scan_packet_encoders_and_decoders() {
+    // Teste de codificadores Roll (0xC7, 0xC8)
+    auto roll_q = encode_query_roll_count();
+    TEST_ASSERT(roll_q.size() == 1 && roll_q[0] == 0xC7);
+
+    auto roll_drain = encode_drain_roll_chunk();
+    TEST_ASSERT(roll_drain.size() == 1 && roll_drain[0] == 0xC8);
+
+    // Decodificação de contagem Roll (Little-Endian: 4000 bytes = 0x0FA0 -> [0xA0, 0x0F])
+    std::array<uint8_t, 2> roll_resp = {0xA0, 0x0F};
+    TEST_ASSERT(decode_roll_count_response(roll_resp) == 4000);
+
+    // Teste de codificadores Scan (0xC9, 0xCA)
+    auto scan_q = encode_query_scan_count();
+    TEST_ASSERT(scan_q.size() == 1 && scan_q[0] == 0xC9);
+
+    auto scan_drain = encode_drain_scan_chunk();
+    TEST_ASSERT(scan_drain.size() == 1 && scan_drain[0] == 0xCA);
+
+    // Decodificação de contagem Scan
+    std::array<uint8_t, 2> scan_resp = {0x40, 0x00}; // 64 bytes
+    TEST_ASSERT(decode_scan_count_response(scan_resp) == 64);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Protocol Packets & Deinterleaving Tests ===\n";
 
@@ -270,6 +294,7 @@ int main() {
     run_test("Channel Voltage Ranges Packet (0xA2)", test_channel_voltage_ranges);
     run_test("Horizontal Trigger Position Big-Endian (0xAC)", test_h_trig_pos_big_endian);
     run_test("Poll Status and Bank Length Decoders", test_poll_and_bank_length_decoders);
+    run_test("Roll and Scan Protocol Encoders & Decoders", test_roll_scan_packet_encoders_and_decoders);
     run_test("Triggered Mode Deinterleaving with Dummy Lane Stripping", test_deinterleave_triggered_with_dummy_lanes);
     run_test("Roll Mode Deinterleaving with Aux Word Stripping", test_deinterleave_roll_with_aux_word);
     run_test("Mock Transport Full Handshake Sequence", test_mock_transport_handshake_flow);

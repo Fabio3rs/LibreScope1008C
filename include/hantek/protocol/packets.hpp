@@ -135,6 +135,38 @@ namespace hantek::protocol {
     return {static_cast<uint8_t>(CommandOpcode::ReadBankChunk), bank_id};
 }
 
+// 0xC7 - Consulta de bytes disponíveis no buffer do modo Roll (199 dec)
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_query_roll_count() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ReadRollChunk)};
+}
+
+// Decodificação da resposta da contagem do modo Roll (2 bytes Little-Endian)
+[[nodiscard]] inline uint16_t decode_roll_count_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 2) return 0;
+    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+}
+
+// 0xC8 - Drena pacote de 64 bytes de amostras do modo Roll (200 dec)
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_drain_roll_chunk() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ReadRollAux)};
+}
+
+// 0xC9 - Consulta de bytes disponíveis no buffer do modo Scan
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_query_scan_count() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ReadScanChunk)};
+}
+
+// Decodificação da resposta da contagem do modo Scan (2 bytes Little-Endian)
+[[nodiscard]] inline uint16_t decode_scan_count_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 2) return 0;
+    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+}
+
+// 0xCA - Drena pacote de 64 bytes de amostras do modo Scan
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_drain_scan_chunk() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ReadScanAux)};
+}
+
 // Desentrelaçamento de dados no modo Triggered (bancos 0x02 e 0x03)
 // Transforma fluxo de palavras de 16 bits little-endian (12-bit ADC) nos 8 canais
 inline void deinterleave_triggered_samples(

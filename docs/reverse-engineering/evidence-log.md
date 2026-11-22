@@ -221,3 +221,50 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
   - Mapeamento: $Y = (\text{v\_zero\_ref} - \text{sample}) \times dy + \text{top}$.
   - Fator horizontal: $dx = (\text{width} / \text{points}) / \text{time\_zoom}$.
 * **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-020: Semântica dos Protocolos Roll (0xC7/0xC8) e Scan (0xC9/0xCA)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x100055E0` (`dsoReadScanRollData`), `0x10004C00` (`dsoHTMiniReadRollData`), `0x10004E30` (`dsoHTMiniReadScanData`)
+* **Código Desmontado:**
+  - `dsoReadScanRollData` implementa a máquina de drenagem de buffers circulares USB contínuos:
+    - Modo Scan (`param_4 == 1`):
+      1. Envia comando `0xC9` (1 byte).
+      2. Lê resposta de 2 bytes: `avail = buf[0] | (buf[1] << 8)` (contagem little-endian).
+      3. Limita contagem a 8.000 bytes.
+      4. Calcula pacotes de 64 bytes: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
+      5. Para cada pacote: envia comando `0xCA` (1 byte) e lê 64 bytes (`0x40`) do Endpoint IN.
+      6. Amostras desempacotadas como palavras de 16 bits little-endian: `sample = buf[2*i] | (buf[2*i+1] << 8)`.
+    - Modo Roll (`param_4 == 2`):
+      1. Envia comando `0xC7` (199 dec, 1 byte).
+      2. Lê resposta de 2 bytes: `avail = buf[0] | (buf[1] << 8)` (contagem little-endian).
+      3. Limita contagem a 8.000 bytes.
+      4. Calcula pacotes de 64 bytes: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
+      5. Para cada pacote: envia comando `0xC8` (200 dec, 1 byte) e lê 64 bytes (`0x40`) do Endpoint IN.
+  - `dsoHTMiniReadRollData`:
+    - Estrutura de dados multiplexada no buffer: linha de amostras com largura `user_ch_count + 1`. A última palavra da linha é a leitura analógica do sensor de temperatura interno do microcontrolador Cypress/ARM:
+      $\text{V}_{\text{sense}} = \frac{\text{adc} \times 3.3}{4095.0}$, $T(^\circ\text{C}) = \frac{1.42 - \text{V}_{\text{sense}}}{0.00435} + 15.0$.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-021: Leitura de Bancos de Memória no Modo Triggered (0xC6/0xA6)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10005480` (`dsoReadNormalData`)
+* **Código Desmontado:**
+  - Itera sobre os bancos de hardware `sVar5 = 2` e `sVar5 = 3`:
+    1. Consulta tamanho do banco: envia `[0xC6, bank_id]` (2 bytes), lê 2 bytes little-endian com a contagem disponível.
+    2. Drena dados do banco: para cada bloco de 64 bytes, envia `[0xA6, bank_id]` (2 bytes) e lê 64 bytes do Endpoint IN.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-022: Polling de Estado de Disparo de Hardware (0xA5 0x5A)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10003520` (`dsoCaptureFinish`)
+* **Código Desmontado:**
+  - Envia pacote de 2 bytes `[0xA5, 0x5A]` (palavra `0x5AA5` em little-endian).
+  - Executa leitura de 2 bytes do Endpoint IN.
+  - O byte 1 (`buf[1]`) é extraído como status: `0x02` ou `0x03` indica captura concluída e dados prontos nos bancos 2 e 3.
+* **Grau de Confiança:** **Confirmado** (100%).
