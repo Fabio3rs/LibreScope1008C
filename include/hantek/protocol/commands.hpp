@@ -17,7 +17,9 @@ enum class CommandOpcode : uint8_t {
     SetChannelVolt     = 0xA2, // Faixa de ganho/tensao dos 8 canais (1, 2 ou 3)
     SetSampleRate      = 0xA3, // Divisor de taxa de amostragem
     SetHTrigPos        = 0xAC, // Posicao horizontal / timebase (3 inteiros big-endian)
-    SetTriggerSource   = 0xAB, // Canal de trigger e polaridade
+    SetTriggerSource   = 0xAB, // Alias para SetTrigLevel
+    SetTrigLevel       = 0xAB, // Nivel de trigger DAC 12-bit (high, low)
+    SetTriggerInfo     = 0xC1, // Fonte e borda de subida/descida do trigger
     TriggerEnable      = 0xC0, // Habilita trigger por hardware
     ForceTrigger       = 0xC2, // Disparo forcado por software
     StartCapture       = 0xA4, // Disparo de aquisicao (0x01: normal, 0x02: roll)
@@ -30,7 +32,16 @@ enum class CommandOpcode : uint8_t {
     ReadScanAux        = 0xCA, // Leitura auxiliar do modo Scan
     SetGeneratorTimeUS = 0xB9, // Temporizacao do gerador em microssegundos
     SetGeneratorOut    = 0xB7, // Padrao de saida digital do gerador
-    DdsDownload        = 0xBB  // Download de tabela de forma de onda DDS
+    DdsDownload        = 0xBB, // Download de tabela de forma de onda DDS
+    ReadCalDataBank1   = 0xB5, // Leitura de calibracao de offset (banco 1)
+    ReadCalDataBank2   = 0xB6, // Leitura de calibracao de offset (banco 2)
+    GetCalTemperature  = 0xE5, // Leitura de temperatura de calibracao de fabrica
+    StartTemperature   = 0xE4, // Inicia amostragem do sensor de temperatura
+    ReadTemperature    = 0xE6, // Leitura de palavras do sensor de temperatura
+    GetArmVersion      = 0xE9, // Consulta versao do microcontrolador ARM
+    ReadAmpCalBank1    = 0xF7, // Leitura calibracao de ganho (bloco 1)
+    ReadAmpCalBank2    = 0xF8, // Leitura calibracao de ganho (bloco 2)
+    ReadAmpCalBank3    = 0xFA  // Leitura calibracao de ganho (bloco 3)
 };
 
 [[nodiscard]] constexpr std::string_view to_string(CommandOpcode op) noexcept {
@@ -45,7 +56,8 @@ enum class CommandOpcode : uint8_t {
         case CommandOpcode::SetChannelVolt: return "SetChannelVolt (0xA2)";
         case CommandOpcode::SetSampleRate: return "SetSampleRate (0xA3)";
         case CommandOpcode::SetHTrigPos: return "SetHTrigPos (0xAC)";
-        case CommandOpcode::SetTriggerSource: return "SetTriggerSource (0xAB)";
+        case CommandOpcode::SetTrigLevel: return "SetTrigLevel (0xAB)";
+        case CommandOpcode::SetTriggerInfo: return "SetTriggerInfo (0xC1)";
         case CommandOpcode::TriggerEnable: return "TriggerEnable (0xC0)";
         case CommandOpcode::ForceTrigger: return "ForceTrigger (0xC2)";
         case CommandOpcode::StartCapture: return "StartCapture (0xA4)";
@@ -59,6 +71,15 @@ enum class CommandOpcode : uint8_t {
         case CommandOpcode::SetGeneratorTimeUS: return "SetGeneratorTimeUS (0xB9)";
         case CommandOpcode::SetGeneratorOut: return "SetGeneratorOut (0xB7)";
         case CommandOpcode::DdsDownload: return "DdsDownload (0xBB)";
+        case CommandOpcode::ReadCalDataBank1: return "ReadCalDataBank1 (0xB5)";
+        case CommandOpcode::ReadCalDataBank2: return "ReadCalDataBank2 (0xB6)";
+        case CommandOpcode::GetCalTemperature: return "GetCalTemperature (0xE5)";
+        case CommandOpcode::StartTemperature: return "StartTemperature (0xE4)";
+        case CommandOpcode::ReadTemperature: return "ReadTemperature (0xE6)";
+        case CommandOpcode::GetArmVersion: return "GetArmVersion (0xE9)";
+        case CommandOpcode::ReadAmpCalBank1: return "ReadAmpCalBank1 (0xF7)";
+        case CommandOpcode::ReadAmpCalBank2: return "ReadAmpCalBank2 (0xF8)";
+        case CommandOpcode::ReadAmpCalBank3: return "ReadAmpCalBank3 (0xFA)";
     }
     return "Unknown Opcode";
 }

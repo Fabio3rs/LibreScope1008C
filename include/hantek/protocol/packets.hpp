@@ -101,6 +101,78 @@ namespace hantek::protocol {
     };
 }
 
+// 0xAB - Nível de trigger (DAC 12 bits)
+[[nodiscard]] constexpr std::array<uint8_t, 3> encode_set_trigger_level(uint16_t level) noexcept {
+    return {
+        static_cast<uint8_t>(CommandOpcode::SetTrigLevel),
+        static_cast<uint8_t>((level >> 8) & 0xFF),
+        static_cast<uint8_t>(level & 0xFF)
+    };
+}
+
+// 0xC1 - Informação do trigger (source 0..7, slope 0=rising, 1=falling)
+[[nodiscard]] constexpr std::array<uint8_t, 3> encode_set_trigger_info(uint8_t source, uint8_t slope) noexcept {
+    return {
+        static_cast<uint8_t>(CommandOpcode::SetTriggerInfo),
+        source,
+        slope
+    };
+}
+
+// 0xE4 0x01 - Inicia leitura do sensor de temperatura interno
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_start_temperature() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::StartTemperature), 0x01};
+}
+
+// 0xE6 0x01 - Requisita leitura do sensor de temperatura (retorna 10 bytes = 5 palavras de 16 bits)
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_read_temperature() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ReadTemperature), 0x01};
+}
+
+// Decodificação de temperatura interna (°C) conforme fórmula original de dsoGetNowT
+// V_sense = (avg_adc * 3.3) / 4095.0 (ADC interno 12-bit do microcontrolador ARM @ 3.3V)
+// T(°C) = (1.42 - V_sense) / 0.00435 + 15.0
+[[nodiscard]] inline std::expected<double, core::DeviceError> decode_temperature_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 10) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
+    uint32_t sum = 0;
+    for (size_t i = 0; i < 5; ++i) {
+        uint16_t word = static_cast<uint16_t>(resp[i * 2] | (static_cast<uint16_t>(resp[i * 2 + 1]) << 8));
+        sum += word;
+    }
+    double v_sense = ((static_cast<double>(sum / 5) * 3.3) / 4095.0);
+    double temp_c = (1.42 - v_sense) / 0.00435 + 15.0;
+    return temp_c;
+}
+
+// 0xE5 - Consulta de temperatura de calibração de fábrica
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_get_cal_temperature() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::GetCalTemperature)};
+}
+
+[[nodiscard]] inline uint16_t decode_cal_temperature_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 2) return 0;
+    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+}
+
+// 0xE9 - Consulta de versão de firmware ARM
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_get_arm_version() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::GetArmVersion)};
+}
+
+struct ArmVersion {
+    uint8_t major{0};
+    uint8_t minor{0};
+};
+
+[[nodiscard]] inline std::expected<ArmVersion, core::DeviceError> decode_arm_version_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 2) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
+    return ArmVersion{.major = resp[0], .minor = resp[1]};
+}
+
 // 0xA4 - Disparo de Captura (0x01: normal, 0x02: roll)
 [[nodiscard]] constexpr std::array<uint8_t, 2> encode_start_capture(core::AcquisitionMode mode) noexcept {
     uint8_t mode_val = (mode == core::AcquisitionMode::Roll) ? 0x02 : 0x01;
@@ -124,10 +196,10 @@ namespace hantek::protocol {
     return {static_cast<uint8_t>(CommandOpcode::QueryBankLength), bank_id};
 }
 
-// Decodificação do tamanho do banco (2 bytes em Little-Endian)
+// Decodificação do tamanho do banco (2 bytes em Big-Endian comprovado em captura física PCAP e Ghidra CONCAT11)
 [[nodiscard]] inline uint16_t decode_bank_length_response(std::span<const uint8_t> resp) noexcept {
     if (resp.size() < 2) return 0;
-    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+    return static_cast<uint16_t>((static_cast<uint16_t>(resp[0]) << 8) | resp[1]);
 }
 
 // 0xA6 - Leitura de Pacote de 64 Bytes do Banco

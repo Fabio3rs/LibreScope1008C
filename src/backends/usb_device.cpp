@@ -161,25 +161,43 @@ std::expected<void, core::DeviceError> UsbDevice::sync_hardware_configuration() 
         mask[0] = true;
     }
 
+    std::array<uint8_t, 64> ack_buf{};
+
     // 0xA0: Quantidade de canais fisicos
     auto ch_count_pkt = protocol::encode_set_channel_count(active_count);
     auto res = transport_->write_bulk(ch_count_pkt);
     if (!res) return res;
+    auto ack_res = transport_->read_bulk(ack_buf, 500);
+    if (!ack_res || *ack_res < 1 || ack_buf[0] != 0xA0) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
 
     // 0xAA: Mascara de canais
     auto open_pkt = protocol::encode_set_channel_open(mask);
     res = transport_->write_bulk(open_pkt);
     if (!res) return res;
+    ack_res = transport_->read_bulk(ack_buf, 500);
+    if (!ack_res || *ack_res < 1 || ack_buf[0] != 0xAA) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
 
     // 0xA2: Faixas de tensao
     auto volt_pkt = protocol::encode_set_channel_volt(ranges);
     res = transport_->write_bulk(volt_pkt);
     if (!res) return res;
+    ack_res = transport_->read_bulk(ack_buf, 500);
+    if (!ack_res || *ack_res < 1 || ack_buf[0] != 0xA2) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
 
     // 0xA3: Taxa de amostragem
     auto rate_pkt = protocol::encode_set_sample_rate(sample_rate_);
     res = transport_->write_bulk(rate_pkt);
     if (!res) return res;
+    ack_res = transport_->read_bulk(ack_buf, 500);
+    if (!ack_res || *ack_res < 1 || ack_buf[0] != 0xA3) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
 
     return {};
 }
@@ -267,7 +285,7 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::read_bank(uint
     // Calcula quantidade de pacotes de 64 bytes
     const size_t packet_count = (length / 64) + ((length % 64) != 0 ? 1 : 0);
     std::vector<uint8_t> bank_bytes;
-    bank_bytes.reserve(packet_count * 64);
+    bank_bytes.reserve(length);
 
     auto read_pkt = protocol::encode_read_bank_chunk(bank_id);
     for (size_t p = 0; p < packet_count; ++p) {
@@ -279,7 +297,9 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::read_bank(uint
         r_res = transport_->read_bulk(rx_buf, 500);
         if (!r_res) return std::unexpected(r_res.error());
 
-        bank_bytes.insert(bank_bytes.end(), rx_buf.begin(), rx_buf.begin() + *r_res);
+        // Corta bytes excedentes do último pacote de 64 bytes (padding da FIFO USB)
+        size_t bytes_to_add = std::min(*r_res, static_cast<size_t>(length - bank_bytes.size()));
+        bank_bytes.insert(bank_bytes.end(), rx_buf.begin(), rx_buf.begin() + bytes_to_add);
     }
 
     return bank_bytes;
@@ -289,18 +309,23 @@ void UsbDevice::triggered_acquisition_loop(std::stop_token stop_tok) {
     uint64_t seq = 0;
 
     while (!stop_tok.stop_requested() && acquiring_) {
+        std::array<uint8_t, 64> rx_buf{};
+
         // 1. Arma captura (0xA4 0x01)
         auto start_pkt = protocol::encode_start_capture(core::AcquisitionMode::Triggered);
         if (!transport_->write_bulk(start_pkt, 500)) break;
+        auto ack_a4 = transport_->read_bulk(rx_buf, 500);
+        if (!ack_a4 || *ack_a4 < 1 || rx_buf[0] != 0xA4) break;
 
         // 2. Habilita hardware trigger (0xC0)
         auto trig_pkt = protocol::encode_trigger_enable();
         if (!transport_->write_bulk(trig_pkt, 500)) break;
+        auto ack_c0 = transport_->read_bulk(rx_buf, 500);
+        if (!ack_c0 || *ack_c0 < 1 || rx_buf[0] != 0xC0) break;
 
         // 3. Polling de status (0xA5 0x5A)
         auto poll_pkt = protocol::encode_poll_capture();
         bool ready = false;
-        std::array<uint8_t, 64> rx_buf{};
 
         for (int retry = 0; retry < 100 && !stop_tok.stop_requested(); ++retry) {
             if (!transport_->write_bulk(poll_pkt, 200)) break;
@@ -465,6 +490,76 @@ void UsbDevice::roll_acquisition_loop(std::stop_token stop_tok) {
 
         local_callback(batch);
     }
+}
+
+std::expected<double, core::DeviceError> UsbDevice::read_temperature() {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    std::lock_guard<std::mutex> lock(config_mutex_);
+
+    // Inicia amostragem do sensor de temperatura interno (0xE4 0x01)
+    auto start_pkt = protocol::encode_start_temperature();
+    auto w_res = transport_->write_bulk(start_pkt, 500);
+    if (!w_res) return std::unexpected(w_res.error());
+
+    std::array<uint8_t, 64> rx_buf{};
+    auto r_res = transport_->read_bulk(rx_buf, 500);
+    if (!r_res || *r_res < 1 || rx_buf[0] != 0xE4) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
+
+    // Lê palavras de 16 bits do sensor (0xE6 0x01, 10 bytes)
+    auto read_pkt = protocol::encode_read_temperature();
+    w_res = transport_->write_bulk(read_pkt, 500);
+    if (!w_res) return std::unexpected(w_res.error());
+
+    r_res = transport_->read_bulk(rx_buf, 500);
+    if (!r_res || *r_res < 10) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
+
+    return protocol::decode_temperature_response(std::span(rx_buf.data(), *r_res));
+}
+
+std::expected<protocol::ArmVersion, core::DeviceError> UsbDevice::read_arm_version() {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    std::lock_guard<std::mutex> lock(config_mutex_);
+
+    // 0xE9: Consulta versão de firmware ARM
+    auto pkt = protocol::encode_get_arm_version();
+    auto w_res = transport_->write_bulk(pkt, 500);
+    if (!w_res) return std::unexpected(w_res.error());
+
+    std::array<uint8_t, 64> rx_buf{};
+    auto r_res = transport_->read_bulk(rx_buf, 500);
+    if (!r_res || *r_res < 2) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
+
+    return protocol::decode_arm_version_response(std::span(rx_buf.data(), *r_res));
+}
+
+std::expected<uint16_t, core::DeviceError> UsbDevice::read_cal_temperature() {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    std::lock_guard<std::mutex> lock(config_mutex_);
+
+    // 0xE5: Consulta temperatura de calibração de fábrica
+    auto pkt = protocol::encode_get_cal_temperature();
+    auto w_res = transport_->write_bulk(pkt, 500);
+    if (!w_res) return std::unexpected(w_res.error());
+
+    std::array<uint8_t, 64> rx_buf{};
+    auto r_res = transport_->read_bulk(rx_buf, 500);
+    if (!r_res || *r_res < 2) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
+
+    return protocol::decode_cal_temperature_response(std::span(rx_buf.data(), *r_res));
 }
 
 } // namespace hantek::backends

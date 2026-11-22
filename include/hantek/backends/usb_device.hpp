@@ -44,6 +44,11 @@ public:
     std::expected<void, core::DeviceError> stop_generator() override;
     [[nodiscard]] bool is_generator_running() const noexcept override;
 
+    // Diagnósticos e propriedades de hardware auditadas no protocolo USB
+    std::expected<double, core::DeviceError> read_temperature();
+    std::expected<protocol::ArmVersion, core::DeviceError> read_arm_version();
+    std::expected<uint16_t, core::DeviceError> read_cal_temperature();
+
 private:
     void triggered_acquisition_loop(std::stop_token stop_tok);
     void roll_acquisition_loop(std::stop_token stop_tok);
