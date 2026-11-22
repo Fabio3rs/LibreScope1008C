@@ -40,6 +40,9 @@ public:
     /// Retorna ponteiro para o widget de waveform para testes
     [[nodiscard]] WaveformView* get_waveform_view() const { return waveform_view_; }
 
+public slots:
+    void on_timer_tick();
+
 private slots:
     void on_start_clicked();
     void on_stop_clicked();
@@ -53,7 +56,6 @@ private slots:
     void on_automotive_category_changed(int index);
     void on_preset_selected(QListWidgetItem* current, QListWidgetItem* previous);
     void on_load_reference_clicked();
-    void on_timer_tick();
 
 private:
     void setup_ui();

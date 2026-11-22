@@ -1,0 +1,7 @@
+# udev rule for Hantek 1008C 8-Channel USB Automotive Oscilloscope
+# Vendor ID:  0x0783
+# Product ID: 0x5725
+# Endpoints:  0x81 (Bulk IN), 0x02 (Bulk OUT)
+
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0783", ATTRS{idProduct}=="5725", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb_device", ATTRS{idVendor}=="0783", ATTRS{idProduct}=="5725", MODE="0666", GROUP="plugdev", TAG+="uaccess"

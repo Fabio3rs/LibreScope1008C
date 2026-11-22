@@ -1,0 +1,72 @@
+name: Hantek 1008C C++23 CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  build-linux:
+    name: Linux Native (GCC 14, C++23, Qt 6, libusb)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          build-essential \
+          cmake \
+          ninja-build \
+          g++-14 \
+          libusb-1.0-0-dev \
+          qt6-base-dev \
+          qt6-base-dev-tools \
+          libgl1-mesa-dev \
+          xvfb
+
+    - name: Configure CMake
+      run: |
+        cmake -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_CXX_COMPILER=g++-14 \
+          -DCMAKE_C_COMPILER=gcc-14
+
+    - name: Build
+      run: cmake --build build
+
+    - name: Run Tests (CTest with xvfb)
+      run: |
+        xvfb-run --auto-servernum ctest --test-dir build --output-on-failure
+
+  build-windows:
+    name: Windows (MinGW64, Qt 6.7, C++23)
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v3
+      with:
+        version: '6.7.0'
+        arch: 'win64_mingw'
+
+    - name: Setup MinGW
+      uses: egor-tensin/setup-mingw@v2
+      with:
+        version: 13.2.0
+
+    - name: Configure CMake
+      run: |
+        cmake -B build -G "Ninja" `
+          -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build
+      run: cmake --build build
+
+    - name: Run Tests
+      run: ctest --test-dir build --output-on-failure

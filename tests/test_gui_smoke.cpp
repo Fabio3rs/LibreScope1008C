@@ -1,9 +1,12 @@
 #include <QApplication>
 #include <QPixmap>
 #include <QDateTime>
+#include <QFontDatabase>
 #include <iostream>
 #include <cassert>
 #include <filesystem>
+#include <thread>
+#include <chrono>
 #include "ui/main_window.hpp"
 
 using namespace hantek::ui;
@@ -13,8 +16,18 @@ int main(int argc, char* argv[]) {
 
     // Executa em modo offscreen para automação sem servidor X11/janela visível
     qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_QPA_FONTDIR", "C:\\Windows\\Fonts");
 
     QApplication app(argc, argv);
+
+    // Carrega fontes TrueType do sistema para renderização nítida no backend offscreen
+    if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) {
+        QFontDatabase::addApplicationFont("C:/Windows/Fonts/segoeui.ttf");
+        app.setFont(QFont("Segoe UI", 9));
+    } else if (std::filesystem::exists("C:/Windows/Fonts/arial.ttf")) {
+        QFontDatabase::addApplicationFont("C:/Windows/Fonts/arial.ttf");
+        app.setFont(QFont("Arial", 9));
+    }
 
     MainWindow window;
     window.resize(1200, 750);
@@ -47,8 +60,14 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "OK\n" << std::flush;
 
-    // Passo 4: Processa eventos pendentes para renderização completa da interface
-    app.processEvents();
+    // Passo 4: Processa eventos e bombeia dados para renderização completa das curvas
+    std::cout << "[RUN ] Waveform Streaming and Buffer Refresh ... " << std::flush;
+    for (int i = 0; i < 5; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        app.processEvents();
+        window.on_timer_tick();
+    }
+    std::cout << "OK\n" << std::flush;
 
     // Passo 5: Captura screenshot offscreen da janela
     std::cout << "[RUN ] Offscreen Screenshot Capture ... " << std::flush;
