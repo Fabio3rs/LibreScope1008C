@@ -7,3 +7,7 @@ build/
 *.obj
 *.o
 *.pdb
+.work
+libusb-1.0.30
+*.7z
+

@@ -1,0 +1,69 @@
+# Mapeamento de Fontes e Repositórios de Referência (Upstream Sources)
+
+Este documento registra as implementações abertas e projetos de pesquisa utilizados para validação cruzada do protocolo USB, calibração e arquitetura do Hantek 1008C.
+
+---
+
+## 1. Repositórios Consultados
+
+### 1.1. vk4tmz / hantek-1008c
+* **URL:** `https://github.com/vk4tmz/hantek-1008c.git`
+* **Branch:** `main`
+* **Commit SHA:** `23d4c23577d70fa7285a2ce2b509eb3ae39455eb`
+* **Licença:** GNU General Public License v3.0 (GPL-3.0)
+* **Componentes Relevantes:**
+  - `docs/protocol.md`: Registro de comandos USB, pacotes e respostas confirmadas em hardware físico.
+  - `docs/windows-official-timebase-map.md`: Mapeamento da escada de time/div (`A3=00` até `A3=28`) e estrutura do comando `AC`.
+  - `docs/a2-range-analysis.md` e `docs/a2-range-calibration.md`: Análise da escala de entrada e persistência de calibração por canal.
+  - `docs/acquisition-modes.md`: Modos Triggered (amostragem em bloco na RAM interna), Scan e Roll contínuos.
+  - `tools/`: Scripts em Python (`probe_queries.py`, `ping.py`, `decode_reply.py`) para interação e captura JSONL.
+  - `udev/60-hantek-1008c.rules`: Regras de permissão no Linux.
+* **Observações em Hardware:** Desenvolvido e validado diretamente contra uma unidade de bancada Hantek 1008C (`0783:5725`).
+
+---
+
+### 1.2. vk4tmz / libsigrok-forked (PR #301)
+* **URL:** `https://github.com/vk4tmz/libsigrok-forked.git`
+* **Branch:** `feature/hantek-1008c-upstream`
+* **Commit SHA:** `cc935c7e191b7e6f6631ad0ec2840d21a719d3f1`
+* **Pull Request:** [sigrokproject/libsigrok#301](https://github.com/sigrokproject/libsigrok/pull/301)
+* **Licença:** GNU General Public License v3.0 or later (GPL-3.0-or-later)
+* **Caminhos de Código Importantes:**
+  - `src/hardware/hantek-1008c/api.c`: Implementação da API do driver libsigrok (scan, config, acquisition start/stop).
+  - `src/hardware/hantek-1008c/protocol.c`: Máquina de estados do protocolo USB, montagem de comandos (`A0`, `AA`, `A2`, `A3`, `AC`, `A4`, `A5`, `A6`, `C6`, `F3`), recepção e desentrelaçamento de dados.
+  - `src/hardware/hantek-1008c/protocol.h`: Definições de constantes, estruturas de contexto e opcodes.
+  - `tests/hantek_1008c.c`: Suíte de testes de regressão de aquisição e calibração.
+  - `contrib/sigrok-hantek-1008c-calibrate`: Utilitário de calibração individual por canal.
+* **Destaques Técnicos:**
+  - Tratamento de canais ímpares (3, 5, 7): o hardware transfere "dummy lanes" arredondando para números pares, que o driver descarta.
+  - Remoção de palavra auxiliar final no modo Roll.
+  - Keepalive periódico via opcode `0xF3` a cada ~250 ms.
+
+---
+
+### 1.3. mfg92 / hantek1008py
+* **URL:** `https://github.com/mfg92/hantek1008py.git`
+* **Branch:** `master`
+* **Commit SHA:** `302e45a27cfcf0ebf6e7275d27b9c9f7a5538eef`
+* **Licença:** Apache License 2.0
+* **Componentes Relevantes:**
+  - `hantek1008/hantek1008.py`: Implementação em Python puro utilizando `pyusb` para configuração e leitura de canais.
+  - `csvexport.py`: Script de exportação simples para CSV.
+* **Ressalvas:** Implementação inicial com foco primário em aquisição contínua simples de canais selecionados; não contempla calibração persistente fina ou máquina de estados do gerador.
+
+---
+
+### 1.4. vk4tmz / pulseview_forked (PR #132)
+* **URL:** `https://github.com/vk4tmz/pulseview_forked.git`
+* **Branch:** `feature/device-mode-selector`
+* **Commit SHA:** `a0f58525b5974c449c25bb2a4ad689531aa772ef`
+* **Pull Request:** [sigrokproject/pulseview#132](https://github.com/sigrokproject/pulseview/pull/132)
+* **Licença:** GNU General Public License v3.0 or later (GPL-3.0-or-later)
+* **Componentes Relevantes:**
+  - Modificações na interface gráfica Qt do PulseView para expor seletores de modo de aquisição (`Triggered`, `Scan`, `Roll`), faixas de tensão por canal e ajuste de nível de trigger em ponto flutuante.
+
+---
+
+## 2. Diretrizes de Licenciamento e Separação de Código
+- O código desenvolvido nesta reconstrução C++23 é uma implementação nova e limpa (*clean room*), guiada pelas evidências da engenharia reversa e especificações de protocolo.
+- Os repositórios em `.work/references/` são utilizados estritamente para consulta e validação cruzada, mantidos isolados e fora do versionamento do repositório principal.

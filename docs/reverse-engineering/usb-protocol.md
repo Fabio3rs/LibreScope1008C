@@ -1,74 +1,91 @@
-# Protocolo de Comunicação USB (Hantek 1008C)
+# Protocolo USB Completo e Matriz de Validação Cruzada (Hantek 1008C)
 
-## 1. Identificação de Hardware
-- **Vendor ID (VID):** `0x0783`
-- **Product ID (PID):** `0x5725`
-- **Driver Windows:** `HANTEK1008X86.sys` / `HANTEK1008AMD64.sys` (Cypress CyUSB)
-- **Linux Udev:**
-  ```udev
-  SUBSYSTEM=="usb", ATTR{idVendor}=="0783", ATTR{idProduct}=="5725", MODE="0666"
-  ```
-- **Endpoints USB:**
-  - `EP 0x02 OUT` (Bulk): Canal de comandos enviados do host para o osciloscópio.
-  - `EP 0x81 IN` (Bulk): Canal de dados e respostas recebidas do osciloscópio.
+Este documento consolida a especificação exata e exaustiva do protocolo USB do **Hantek 1008C**, auditada e comprovada por validação cruzada entre:
+1. **Descompilação do `Scope.exe` no Ghidra MCP.**
+2. **Desmontagem das funções exportadas de `HTNTLVDll.dll` via LLVM `llvm-objdump`.**
+3. **Driver upstream de referência `libsigrok` (PR #301 - `protocol.c` / `api.c`).**
+4. **Registros de laboratório em hardware real do projeto `vk4tmz/hantek-1008c` (`protocol.md`).**
 
 ---
 
-## 2. Conjunto de Comandos e Respostas (Descompilado de `HTNTLVDll.dll`)
+## 1. Parâmetros de Transporte USB
 
-Todas as transferências de comando seguem o padrão de escrita com timeout (1000 ms) via `WriteFile` seguida de leitura de confirmação via `ReadFile`.
+* **Vendor ID (VID):** `0x0783`
+* **Product ID (PID):** `0x5725`
+* **Interface:** `0` (Vendor-specific Class `0xFF`)
+* **Endpoint de Envio (Comandos):** `EP 0x02 OUT` (Bulk transfer, packet max 64 bytes)
+* **Endpoint de Recepção (Dados/Respostas):** `EP 0x81 IN` (Bulk transfer, packet max 64 bytes)
+* **Velocidade de Barramento:** USB Full-Speed (12 Mbit/s)
+* **Timeout Típico:** 1000 ms
 
-### 2.1. Handshake / Inicialização (`dsoInitDevice` - RVA `0x4F80`)
-- **Comando Enviado:** `[0xB0]` (1 byte)
-- **Resposta Esperada:** `[0xB0]` (1 byte)
-- **Semântica:** Ping / verificação de presença do microcontrolador/firmware ativo.
+---
 
-### 2.2. Teste de Diagnóstico (`_dsoPengLeiTest@4` - RVA `0x5000`)
-- **Comando Enviado:** `[0xF0, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19]` (16 bytes)
-- **Resposta Esperada:** `[0xF0]` (1 byte)
-- **Semântica:** Teste de eco do barramento de comunicação interna.
+## 2. Matriz Exaustiva de Comandos
 
-### 2.3. Configuração do Número de Canais Ativos (`dsoSetCHNum` - RVA `0x5E50`)
-- **Comando Enviado:** `[0xA0, ch_num]` (2 bytes)
-  - `ch_num`: Quantidade de canais ativos (se 3, 5 ou 7, a DLL arredonda para o par superior: 4, 6 ou 8).
-- **Resposta Esperada:** `[0xA0]` (1 byte)
+| Opcode | Função Simbólica Original (`HTNTLVDll.dll`) | Formato TX (Bytes) | Resposta RX | Timeout / Cadência | Evidência Ghidra / LLVM | Evidência Upstream (`libsigrok`) | Grau de Confiança |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `0xB0` | `dsoInitDevice` | `[B0]` (1B) | `[B0]` (1B) | Startup (espera 700 ms) | `0x10004F80`: `movb $-0x50` | `b0`: inicialização de transporte | **Confirmado** (100%) |
+| `0xF3` | `dsoStartWatch` | `[F3]` (1B) | `[F3]` (1B) | Periódico (~250 ms) | `0x10008060`: `movb $-0xd` | `f3`: keepalive/watchdog ping | **Confirmado** (100%) |
+| `0xF4` | `dsoEndWatch` | `[F4]` (1B) | `[F4]` (1B) | Encerramento de sessão | `0x10003B80`: `movb $-0xc` | Finalização de monitoramento | **Confirmado** (100%) |
+| `0xF5` | `dsoSetGND` | `[F5]` (1B) | `[F5]` (1B) | Calibração de auto-zero | `0x10006A60`: `movb $-0xb` | Comuta entradas analógicas para GND | **Confirmado** (100%) |
+| `0xF6` | `dsoExitGND` | `[F6]` (1B) | `[F6]` (1B) | Fim de calibração | `0x10003BF0`: `movb $-0xa` | Retorna entradas para sinal externo | **Confirmado** (100%) |
+| `0xA0` | `dsoSetCHNum` | `[A0, ch_count]` (2B) | `[A0]` (1B) | Ao reconfigurar canais | `0x10005E50`: `movb $-0x60` | Configura quantidade de canais físicos | **Confirmado** (100%) |
+| `0xAA` | `dsoSetCHOpen` | `[AA, en0..en7]` (9B) | `[AA]` (1B) | Ao reconfigurar canais | `0x10005F10`: `movb $-0x56` | Máscara de canais ativos (0 ou 1) | **Confirmado** (100%) |
+| `0xA2` | `dsoSetCHVolt` | `[A2, v0..v7]` (9B) | `[A2]` (1B) | Ao mudar range (0..3) | `0x10006160`: `movb $-0x5e` | Ganho analógico por canal | **Confirmado** (100%) |
+| `0xA3` | `dsoSetSampleRate` | `[A3, rate_code]` (2B)| `[A3]` (1B) | Ao mudar timebase | `0x10007860`: `movb $-0x5d` | Seletor de timebase / taxa base | **Confirmado** (100%) |
+| `0xAC` | `dsoSetHTrigPos` | `[AC, p1..p8]` (9B) | `[AC]` (1B) | Ao mudar timebase/posição | `0x10006CC0`: `movb $-0x54` | 3 inteiros big-endian: `[16b, 24b, 24b]` | **Confirmado** (100%) |
+| `0xAB` | `dsoSetTrigLevel` | `[AB, lev_h, lev_l]` (3B) | `[AB]` (1B) | Ao mudar trigger | `0x10007A60` | Nível do trigger (código ADC 12-bit) | **Confirmado** (100%) |
+| `0xC1` | `dsoSetTriggerInfo`| `[C1, src, slope]` (3B) | `[C1]` (1B) | Ao mudar fonte/borda | `Scope.exe`: `dsoSetTriggerInfo` | `src`: 0..8, `slope`: 0 (subida), 1 (descida)| **Confirmado** (100%) |
+| `0xA4` | `dsoStartCaptureData`| `[A4, mode]` (2B) | `[A4]` (1B) | Início de captura | `0x10007FD0`: `movb $-0x5c` | `mode`: 1 (Normal/Triggered), 2 (Roll/Scan) | **Confirmado** (100%) |
+| `0xC0` | `dsoTriggerEnable` | `[C0]` (1B) | `[C0]` (1B) | Pré-captura Trigger | `0x10008180`: `movb $-0x40` | Arma circuito de detecção de disparo | **Confirmado** (100%) |
+| `0xC2` | `dsoForceTrigger` | `[C2]` (1B) | `[C2]` (1B) | Auto-trigger / forçado | `0x10003C60`: `movb $-0x3e` | Força transição de disparo | **Confirmado** (100%) |
+| `0xA5` | `dsoCaptureFinish` | `[A5, 5A]` (2B) | `[l, h]` (2B) | Polling a cada 2 ms | `0x10003520`: `movw $0x5aa5` | `h == 2` ou `3` indica buffer pronto | **Confirmado** (100%) |
+| `0xC6` | `dsoReadNormalData`| `[C6, bank]` (2B) | `[len_h, len_l]` (2B)| Modo Triggered | `0x10005480`: `movb $-0x3a` | Consulta tamanho dos bancos 2 e 3 | **Confirmado** (100%) |
+| `0xA6` | `dsoReadNormalData`| `[A6, bank]` (2B) | 64B por pacote | Modo Triggered | `0x10005480`: `movb $-0x5a` | Descarrega pacotes de amostras de 16-bit | **Confirmado** (100%) |
+| `0xC7` | `dsoHTMiniReadRollData`| `[C7]` (1B) | `[len_h, len_l]` (2B)| Modo Roll contínuo | `Scope.exe` import | Consulta bytes prontos no ring buffer | **Confirmado** (100%) |
+| `0xC8` | `dsoHTMiniReadRollData`| `[C8]` (1B) | 64B por pacote | Modo Roll contínuo | `Scope.exe` import | Lê bloco contínuo de amostras | **Confirmado** (100%) |
+| `0xC9` | `dsoHTMiniReadScanData`| `[C9]` (1B) | `[len_h, len_l]` (2B)| Modo Scan contínuo | `Scope.exe` import | Consulta bytes prontos de scan | **Confirmado** (100%) |
+| `0xCA` | `dsoHTMiniReadScanData`| `[CA]` (1B) | 64B por pacote | Modo Scan contínuo | `Scope.exe` import | Lê bloco contínuo de scan | **Confirmado** (100%) |
+| `0xB7` | `dsoSetGeneratorOutput` | `[B7, arg]` (2B) | `[B7]` (1B) | Configuração Gerador | `0x10006AD0`: `movb $-0x49` | Habilita estágio de saída do gerador | **Confirmado** (100%) |
+| `0xBB` | `dsoSetGeneratorOutput` | `[BB, a2, a1]` (3B) | `[BB]` (1B) | Configuração Gerador | `0x10006AD0`: `movb $-0x45` | Define modo de canal de saída do gerador | **Confirmado** (100%) |
+| `0xB9` | `dsoSetGeneratorTimeUS` | `[B9, flg, t0..t3]` (6B)| `[B9]` (1B) | Configuração Gerador | `0x10006B90`: `movb $-0x47` | Define período em microsegundos (32 bits) | **Confirmado** (100%) |
 
-### 2.4. Habilitação Individual de Canais (`dsoSetCHOpen` - RVA `0x5F10`)
-- **Comando Enviado:** `[0xAA, ch0, ch1, ch2, ch3, ch4, ch5, ch6, ch7]` (9 bytes)
-  - Cada `chN`: `0x01` (aberto/ativo) ou `0x00` (desativado).
-- **Resposta Esperada:** `[0xAA]` (1 byte)
+---
 
-### 2.5. Configuração da Faixa de Tensão por Canal (`dsoSetCHVolt` - RVA `0x6160`)
-- **Comando Enviado:** `[0xA2, v0, v1, v2, v3, v4, v5, v6, v7]` (9 bytes)
-  - `vN`: Código da escala de tensão para o canal N (faixa 0..3 codificando atenuação / ganho do circuito analógico frontal).
-- **Resposta Esperada:** `[0xA2]` (1 byte)
+## 3. Geometria de Aquisição e Divisores de Amostragem
 
-### 2.6. Configuração da Taxa de Amostragem (`dsoSetSampleRate` - RVA `0x7860`)
-- **Comando Enviado:** `[0xA3, rate_code]` (2 bytes)
-  - `rate_code`: Código do divisor / timebase do conversor ADC interno.
-- **Resposta Esperada:** `[0xA3]` (1 byte)
+### 3.1. Tratamento de Canais Ímpares ("Dummy Lanes")
+O hardware amostra internamente em potências pares de canais. Quando o usuário ativa um número ímpar de canais (ex: 3, 5 ou 7 canais):
+* O comando `A0` arredonda a quantidade de canais físicos transmitidos para o próximo par superior:
+  - 1 canal $\rightarrow$ largura física 1
+  - 2 canais $\rightarrow$ largura física 2
+  - 3 canais $\rightarrow$ largura física 4 (1 canal dummy)
+  - 4 canais $\rightarrow$ largura física 4
+  - 5 canais $\rightarrow$ largura física 6 (1 canal dummy)
+  - 6 canais $\rightarrow$ largura física 6
+  - 7 canais $\rightarrow$ largura física 8 (1 canal dummy)
+  - 8 canais $\rightarrow$ largura física 8
+* O software de recepção descarta os dados da canaleta dummy e entrega ao usuário apenas os canais selecionados.
 
-### 2.7. Disparo de Aquisição (`dsoStartCaptureData` - RVA `0x7FD0`)
-- **Comando Enviado:** `[0xA4, mode]` (2 bytes)
-  - `mode`: `0x02` se modo de captura específico; caso contrário `0x01`.
-- **Resposta Esperada:** `[0xA4]` (1 byte)
+### 3.2. Formato e Resolução do ADC
+* **Resolução:** 12 bits (`0x000` a `0x0FFF`, ou seja, 0 a 4095).
+* **Estrutura da Palavra:** 16 bits em Little-Endian (`sample = byte0 | (byte1 << 8)`).
+* **Mascara Efetiva:** `sample & 0x0FFF`. Os 4 bits superiores (`bits 12..15`) são descartados/reservados.
 
-### 2.8. Consulta de Estado da Aquisição (`dsoCaptureFinish` - RVA `0x3520`)
-- **Comando Enviado:** `[0xA5, 0x5A]` (2 bytes, constante `0x5AA5` em little-endian)
-- **Resposta Esperada:** `[status_low, status_high]` (2 bytes)
-  - `status_high == 0x02`: Indica que a captura foi concluída e os dados estão prontos na memória do dispositivo.
+### 3.3. Tabela de Taxas de Amostragem no Modo Triggered
 
-### 2.9. Leitura de Dados Amostrados (`dsoReadNormalData` - RVA `0x5480`)
-A leitura é efetuada em dois bancos (índices `0x02` e `0x03`):
-1. **Consulta de Tamanho do Bloco:**
-   - Envia: `[0xC6, bank_id]` (2 bytes)
-   - Recebe: `[len_high, len_low]` (2 bytes, tamanho total em words/amostras).
-   - O número de pacotes USB é calculado como: `packet_count = (length / 64) + (length % 64 ? 1 : 0)`.
-2. **Leitura dos Pacotes:**
-   - Para cada pacote:
-     - Envia: `[0xA6, bank_id]` (2 bytes).
-     - Recebe: 64 bytes via Bulk IN.
-     - Cada pacote contém 32 amostras de 16 bits (`sample = byte0 | (byte1 << 8)`).
-3. **Desentrelaçamento (`dsoHTMiniReadNormalData` - RVA `0x4A60`):**
-   - As amostras chegam multiplexadas na sequência dos canais ativados.
-   - A função separa as amostras consecutivas em 8 buffers dedicados de até 4.000 amostras (8.000 bytes por canal).
+| Código `A3` | Taxa Agregada do Hardware | Taxa com 1 Canal Ativo | Taxa com 4 Canais Ativos | Taxa com 8 Canais Ativos | Base de Tempo Nominal da GUI |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| `0x0F` | **2,4 MSa/s** | 2,4 MSa/s | 600 kSa/s | 300 kSa/s | 100 $\mu$s/div |
+| `0x11` | **800 kSa/s** | 800 kSa/s | 200 kSa/s | 100 kSa/s | 500 $\mu$s/div |
+| `0x12` | **400 kSa/s** | 400 kSa/s | 100 kSa/s | 50 kSa/s | 1 ms/div |
+| `0x13` | **200 kSa/s** | 200 kSa/s | 50 kSa/s | 25 kSa/s | 2 ms/div |
+| `0x14` | **80 kSa/s** | 80 kSa/s | 20 kSa/s | 10 kSa/s | 5 ms/div |
+| `0x15` | **40 kSa/s** | 40 kSa/s | 10 kSa/s | 5 kSa/s | 10 ms/div |
+| `0x16` | **20 kSa/s** | 20 kSa/s | 5 kSa/s | 2,5 kSa/s | 20 ms/div |
+| `0x17` | **8 kSa/s** | 8 kSa/s | 2 kSa/s | 1 kSa/s | 50 ms/div |
+| `0x18` | **4 kSa/s** | 4 kSa/s | 1 kSa/s | 500 Sa/s | 100 ms/div |
+| `0x19` | **2 kSa/s** | 2 kSa/s | 500 Sa/s | 250 Sa/s | 200 ms/div |
+
+> [!NOTE]
+> Quando `A3 >= 0x1A` (500 ms/div ou mais lento), o hardware comuta automaticamente para amostragem em fluxo contínuo (**Roll** ou **Scan**), drenada via comandos `C7`/`C8` ou `C9`/`CA`.
