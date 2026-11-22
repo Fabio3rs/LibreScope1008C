@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cstring>
 #include "hantek/core/amr_parser.hpp"
+#include "hantek/core/amr_writer.hpp"
+
 
 using namespace hantek::core;
 
@@ -232,6 +234,44 @@ void test_synthetic_raw_adc() {
     TEST_ASSERT_NEAR(doc.channels[0].samples[2], 10.0f, 1e-3);
 }
 
+void test_roundtrip_serialization() {
+    // 1. Carrega um arquivo real
+    auto orig_res = AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
+    TEST_ASSERT(orig_res.has_value());
+    const auto& orig_doc = *orig_res;
+
+    // 2. Serializa para buffer binário
+    auto bytes = AmrWriter::serialize(orig_doc);
+    TEST_ASSERT(!bytes.empty());
+
+    // 3. Lê de volta a partir dos bytes serializados
+    auto roundtrip_res = AmrParser::parse_bytes(bytes);
+    TEST_ASSERT(roundtrip_res.has_value());
+    const auto& rt_doc = *roundtrip_res;
+
+    // 4. Compara integridade exata
+    TEST_ASSERT(rt_doc.channel_count == orig_doc.channel_count);
+    TEST_ASSERT(rt_doc.points_per_channel == orig_doc.points_per_channel);
+    for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
+        TEST_ASSERT_NEAR(rt_doc.channels[ch].calibration.max_voltage, orig_doc.channels[ch].calibration.max_voltage, 1e-9);
+        TEST_ASSERT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
+        TEST_ASSERT(rt_doc.channels[ch].samples.size() == orig_doc.channels[ch].samples.size());
+        for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
+            TEST_ASSERT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-7f);
+        }
+    }
+
+    // 5. Gravação em disco e re-leitura
+    std::filesystem::path temp_file = "temp_roundtrip_test.amr";
+    auto write_res = AmrWriter::write_file(temp_file, orig_doc);
+    TEST_ASSERT(write_res.has_value());
+
+    auto file_read_res = AmrParser::parse_file(temp_file);
+    std::filesystem::remove(temp_file);
+    TEST_ASSERT(file_read_res.has_value());
+    TEST_ASSERT(file_read_res->points_per_channel == orig_doc.points_per_channel);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - AMR Parser Unit Tests ===\n";
 
@@ -246,6 +286,7 @@ int main() {
     run_test("Truncated Data Payload", test_truncated_payload);
     run_test("Synthetic Standard Float Parsing", test_synthetic_standard_float);
     run_test("Synthetic Raw ADC Conversion", test_synthetic_raw_adc);
+    run_test("Full Round-Trip Serialization & File Writing", test_roundtrip_serialization);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

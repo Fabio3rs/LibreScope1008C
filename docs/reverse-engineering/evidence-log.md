@@ -105,3 +105,61 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
   - O ADC de 12 bits armazena dados em palavras little-endian de 16 bits; os 4 bits superiores são mascarados com `& 0x0FFF`.
 * **Grau de Confiança:** **Confirmado** (100%).
 
+
+---
+
+### Evidência EV-010: Nível de Trigger de Hardware via DAC (0xAB)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10007A60` (`dsoSetTrigLevel`)
+* **Código Desmontado:**
+  - `movb $-0x55, (%esi)` -> Carrega o byte `0xAB`.
+  - `shr $8, %eax; and $0x0F, %al` -> Byte 1: 4 bits superiores do nível (DAC 12-bit).
+  - `movb %dl, 2(%esi)` -> Byte 2: 8 bits inferiores do nível.
+* **Interpretação:** Programa a tensão de limiar de disparo analógico enviando a palavra de 12 bits para o conversor D/A interno do trigger de hardware.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-011: Leitura de Versão do Firmware ARM (0xE9)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10003CE0` (`dsoGetARMVersion`)
+* **Código Desmontado:**
+  - Envia pacote de 1 byte `0xE9`.
+  - Executa `ReadFile` no Endpoint IN aguardando 2 bytes de resposta.
+  - Retorna `major_version = buffer[0]` e `minor_version = buffer[1]`.
+* **Interpretação:** Identificação formal do firmware do microcontrolador ARM Cypress/NXP embarcado.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-012: Upload de Padrão Arbitrário para Gerador DDS (0xA1)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x100035C0` (`dsoDownload`)
+* **Código Desmontado:**
+  - Envia cabeçalho `[0xA1, len_low, len_high | 0x80]`.
+  - Transfere os dados da forma de onda em blocos de até 64 bytes com confirmação por eco.
+  - Envia pacote terminador com o bit 15 (`0x80`) zerado para comitar o padrão na SRAM do gerador.
+* **Interpretação:** Protocolo de streaming de formas de onda arbitrárias e simulação de sensores para as 8 saídas lógicas/geradoras.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-013: Leitura de Tabelas de Calibração da EEPROM (0xB5/0xB6 e 0xF7/0xF8/0xFA)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x100050A0` (`dsoReadCalData`) e `0x10005360` (`dsoReadAmpCalData`)
+* **Código Desmontado:**
+  - `dsoReadCalData`: Opcodes `0xB5` e `0xB6` leem 2 bancos de 64 bytes de calibração de zero/offset.
+  - `dsoReadAmpCalData`: Opcodes `0xF7` (64 bytes), `0xF8` (64 bytes) e `0xFA` (56 bytes) recuperam as matrizes de ganho da memória não-volátil.
+* **Interpretação:** O dispositivo armazena calibrações de fábrica por canal e faixa de tensão na EEPROM I2C acessível através destes comandos.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-014: Distinção entre Modos Scan (0xC9/0xCA) e Roll (0xC7/0xC8)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x100055E0` (`dsoReadScanRollData`)
+* **Código Desmontado:**
+  - Se modo Scan: consulta contagem disponível via `0xC9` e drena blocos com `0xCA`.
+  - Se modo Roll: consulta contagem disponível via `0xC7` (199) e drena blocos com `0xC8` (200).
+* **Interpretação:** Confirmação definitiva da existência de buffers e caminhos de hardware dedicados no firmware para o modo contínuo tipo registrador de deslocamento (Roll) e varredura contínua de baixa frequência (Scan).
+* **Grau de Confiança:** **Confirmado** (100%).

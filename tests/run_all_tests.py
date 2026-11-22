@@ -28,6 +28,23 @@ TESTS = [
         "exe": "./test_protocol.exe"
     },
     {
+        "name": "Automotive Preset Database Tests",
+        "cmd": [
+            "g++", "-std=c++23", "-Wall", "-Wextra", "-Werror", "-O2", "-static",
+            "-Iinclude", "src/automotive/preset_database.cpp", "tests/test_automotive_presets.cpp",
+            "-o", "test_automotive_presets.exe"
+        ],
+        "exe": "./test_automotive_presets.exe"
+    },
+    {
+        "name": "DSP & Measurements Tests",
+        "cmd": [
+            "g++", "-std=c++23", "-Wall", "-Wextra", "-Werror", "-O2", "-static",
+            "-Iinclude", "tests/test_dsp.cpp", "-o", "test_dsp.exe"
+        ],
+        "exe": "./test_dsp.exe"
+    },
+    {
         "name": "UsbDevice Mock & libusb Integration Tests",
         "cmd": [
             "g++", "-std=c++23", "-Wall", "-Wextra", "-Werror", "-O2", "-static",
@@ -37,6 +54,20 @@ TESTS = [
             "-o", "test_usb_device.exe"
         ],
         "exe": "./test_usb_device.exe"
+    },
+    {
+        "name": "GoogleTest Complete Integration Suite",
+        "cmd": [
+            "g++", "-std=c++23", "-O2", "-static",
+            "-Iinclude", "-Ilibusb-1.0.30/include",
+            "-Ivendor/googletest/googletest/include", "-Ivendor/googletest/googletest",
+            "src/backends/simulated_device.cpp", "src/automotive/preset_database.cpp",
+            "src/backends/usb_compat.cpp", "src/backends/usb_device.cpp",
+            "tests/gtest_main.cpp", "vendor/googletest/googletest/src/gtest-all.cc",
+            "libusb-1.0.30/MinGW32/static/libusb-1.0.a",
+            "-o", "test_gtest.exe"
+        ],
+        "exe": "./test_gtest.exe"
     }
 ]
 

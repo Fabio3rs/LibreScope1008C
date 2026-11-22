@@ -1,0 +1,118 @@
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <cassert>
+#include "hantek/dsp/measurements.hpp"
+
+using namespace hantek;
+using namespace hantek::dsp;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+#define TEST_ASSERT_NEAR(a, b, eps) \
+    do { \
+        if (std::abs((a) - (b)) > (eps)) { \
+            throw std::runtime_error(std::string("Assertion failed: |") + #a + " - " + #b + "| <= " + #eps + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+void test_duty_cycle_measurement() {
+    // 1 kHz square wave sampled at 100 kSa/s (100 samples per period)
+    // 50 samples HIGH (5V), 50 samples LOW (0V) -> 50% duty cycle
+    std::vector<float> samples;
+    samples.reserve(300);
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        for (int i = 0; i < 50; ++i) samples.push_back(5.0f);
+        for (int i = 0; i < 50; ++i) samples.push_back(0.0f);
+    }
+
+    auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
+    TEST_ASSERT(meas.has_value());
+    TEST_ASSERT_NEAR(meas->duty_cycle_percent, 50.0f, 1.0f);
+    TEST_ASSERT_NEAR(meas->period_sec, 0.001f, 1e-4f);
+}
+
+void test_pulse_width_25_percent() {
+    // 25 samples HIGH, 75 samples LOW -> 25% duty cycle
+    std::vector<float> samples;
+    samples.reserve(300);
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        for (int i = 0; i < 25; ++i) samples.push_back(12.0f);
+        for (int i = 0; i < 75; ++i) samples.push_back(0.0f);
+    }
+
+    auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
+    TEST_ASSERT(meas.has_value());
+    TEST_ASSERT_NEAR(meas->duty_cycle_percent, 25.0f, 1.0f);
+}
+
+void test_soft_trigger_detection() {
+    std::vector<float> sine = {-2.0f, -1.0f, 0.1f, 1.5f, 2.0f, 1.5f, -0.5f, -2.0f};
+
+    // Trigger de subida no nível 0.0V
+    auto trig_rise = SignalProcessor::find_trigger_point(sine, core::TriggerSlope::Rising, 0.0f);
+    TEST_ASSERT(trig_rise.has_value());
+    TEST_ASSERT(*trig_rise == 2); // Transição de -1.0V para +0.1V
+
+    // Trigger de descida no nível 0.0V
+    auto trig_fall = SignalProcessor::find_trigger_point(sine, core::TriggerSlope::Falling, 0.0f);
+    TEST_ASSERT(trig_fall.has_value());
+    TEST_ASSERT(*trig_fall == 6); // Transição de +1.5V para -0.5V
+}
+
+void test_decimation_and_interpolation() {
+    std::vector<float> in = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+
+    auto dec = SignalProcessor::decimate(in, 2);
+    TEST_ASSERT(dec.size() == 3);
+    TEST_ASSERT(dec[0] == 1.0f && dec[1] == 3.0f && dec[2] == 5.0f);
+
+    std::vector<float> pair = {0.0f, 10.0f};
+    auto interp = SignalProcessor::interpolate_linear_2x(pair);
+    TEST_ASSERT(interp.size() == 3);
+    TEST_ASSERT_NEAR(interp[0], 0.0f, 1e-6f);
+    TEST_ASSERT_NEAR(interp[1], 5.0f, 1e-6f); // Ponto intermediário interpolado
+    TEST_ASSERT_NEAR(interp[2], 10.0f, 1e-6f);
+}
+
+int main() {
+    std::cout << "=== Hantek 1008C - DSP & Measurements Tests ===\n";
+
+    run_test("Square Wave 50% Duty Cycle Measurement", test_duty_cycle_measurement);
+    run_test("Pulse 25% Duty Cycle & Width Measurement", test_pulse_width_25_percent);
+    run_test("Software Trigger Point Edge Detection", test_soft_trigger_detection);
+    run_test("Signal Decimation and Linear Interpolation", test_decimation_and_interpolation);
+
+    std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
+    if (passed_tests != total_tests) {
+        return 1;
+    }
+    std::cout << "All DSP tests passed successfully!\n";
+    return 0;
+}
