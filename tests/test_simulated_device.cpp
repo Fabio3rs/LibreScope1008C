@@ -1,0 +1,154 @@
+#include <iostream>
+#include <chrono>
+#include <thread>
+#include <atomic>
+#include <cassert>
+#include "hantek/backends/simulated_device.hpp"
+
+using namespace hantek;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+void test_lifecycle_and_info() {
+    backends::SimulatedDevice dev;
+    TEST_ASSERT(!dev.is_connected());
+
+    auto open_res = dev.open();
+    TEST_ASSERT(open_res.has_value());
+    TEST_ASSERT(dev.is_connected());
+
+    auto info_res = dev.get_device_info();
+    TEST_ASSERT(info_res.has_value());
+    TEST_ASSERT(info_res->vid == 0x0783);
+    TEST_ASSERT(info_res->pid == 0x5725);
+    TEST_ASSERT(info_res->product == "1008C Virtual DSO");
+
+    dev.close();
+    TEST_ASSERT(!dev.is_connected());
+}
+
+void test_synthetic_streaming() {
+    backends::SimulatedDevice dev;
+    auto open_res = dev.open();
+    TEST_ASSERT(open_res.has_value());
+
+    std::atomic<int> batch_count{0};
+    std::atomic<bool> stats_valid{false};
+
+    dev.set_data_callback([&](const core::SampleBatch& batch) {
+        ++batch_count;
+        if (batch.is_channel_active(0)) {
+            auto stats = batch.calculate_statistics(0);
+            // Sine amplitude 2.5V, so Vpp should be around 5.0V (+/- 0.5V)
+            if (stats.vpp_volts > 4.0f && stats.vpp_volts < 6.0f) {
+                stats_valid = true;
+            }
+        }
+    });
+
+    auto start_res = dev.start_acquisition(core::AcquisitionMode::Triggered);
+    TEST_ASSERT(start_res.has_value());
+    TEST_ASSERT(dev.is_acquiring());
+
+    // Espera receber alguns lotes
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+
+    auto stop_res = dev.stop_acquisition();
+    TEST_ASSERT(stop_res.has_value());
+    TEST_ASSERT(!dev.is_acquiring());
+
+    TEST_ASSERT(batch_count.load() > 0);
+    TEST_ASSERT(stats_valid.load());
+
+    dev.close();
+}
+
+void test_amr_replay_streaming() {
+    backends::SimulatedDevice dev;
+    auto open_res = dev.open();
+    TEST_ASSERT(open_res.has_value());
+
+    auto load_res = dev.load_amr_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
+    TEST_ASSERT(load_res.has_value());
+
+    std::atomic<int> batch_count{0};
+    std::atomic<size_t> received_samples{0};
+
+    dev.set_data_callback([&](const core::SampleBatch& batch) {
+        ++batch_count;
+        if (batch.is_channel_active(0)) {
+            received_samples += batch.sample_count(0);
+        }
+    });
+
+    auto start_res = dev.start_acquisition(core::AcquisitionMode::Roll);
+    TEST_ASSERT(start_res.has_value());
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    auto stop_res = dev.stop_acquisition();
+    TEST_ASSERT(stop_res.has_value());
+    dev.close();
+
+    TEST_ASSERT(batch_count.load() > 0);
+    TEST_ASSERT(received_samples.load() >= 1000);
+}
+
+void test_concurrency_rapid_restart() {
+    backends::SimulatedDevice dev;
+    auto open_res = dev.open();
+    TEST_ASSERT(open_res.has_value());
+
+    for (int i = 0; i < 5; ++i) {
+        auto start_res = dev.start_acquisition(core::AcquisitionMode::Triggered);
+        TEST_ASSERT(start_res.has_value());
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        auto stop_res = dev.stop_acquisition();
+        TEST_ASSERT(stop_res.has_value());
+    }
+
+    dev.close();
+    TEST_ASSERT(!dev.is_connected());
+}
+
+int main() {
+    std::cout << "=== Hantek 1008C - Simulated Device Unit Tests ===\n";
+
+    run_test("Device Lifecycle and Info", test_lifecycle_and_info);
+    run_test("Synthetic Signal Streaming and Statistics", test_synthetic_streaming);
+    run_test("AMR File Replay Streaming", test_amr_replay_streaming);
+    run_test("Rapid Start/Stop Concurrency", test_concurrency_rapid_restart);
+
+    std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
+    if (passed_tests != total_tests) {
+        return 1;
+    }
+    std::cout << "All Simulated Device tests passed successfully!\n";
+    return 0;
+}

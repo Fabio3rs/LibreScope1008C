@@ -1,0 +1,309 @@
+#include "hantek/backends/simulated_device.hpp"
+#include <numbers>
+#include <random>
+#include <chrono>
+
+namespace hantek::backends {
+
+SimulatedDevice::SimulatedDevice() {
+    // Inicialização padrão dos canais sintéticos
+    for (size_t i = 0; i < 8; ++i) {
+        channels_config_[i].enabled = (i < 2); // Ch0 e Ch1 ativados por padrão
+        channels_config_[i].range = core::VoltageRange::Range_20V;
+        channels_config_[i].name = "CH" + std::to_string(i + 1);
+
+        synthetic_params_[i].waveform = (i % 2 == 0) ? SyntheticWaveform::Sine : SyntheticWaveform::Square;
+        synthetic_params_[i].frequency_hz = 50.0f * static_cast<float>(i + 1);
+        synthetic_params_[i].amplitude_volts = 2.5f * static_cast<float>(i + 1);
+        synthetic_params_[i].offset_volts = 0.0f;
+    }
+}
+
+SimulatedDevice::~SimulatedDevice() {
+    close();
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::open() {
+    if (connected_) {
+        return std::unexpected(core::DeviceError::DeviceBusy);
+    }
+    connected_ = true;
+    return {};
+}
+
+void SimulatedDevice::close() {
+    if (acquiring_) {
+        (void)stop_acquisition();
+    }
+    generator_running_ = false;
+    connected_ = false;
+}
+
+bool SimulatedDevice::is_connected() const noexcept {
+    return connected_;
+}
+
+std::expected<core::DeviceInfo, core::DeviceError> SimulatedDevice::get_device_info() const {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    core::DeviceInfo info{};
+    info.vid = 0x0783;
+    info.pid = 0x5725;
+    info.manufacturer = "Hantek (Simulated)";
+    info.product = "1008C Virtual DSO";
+    info.serial_number = "SIM1008C202611";
+    info.firmware_version = "v1.0.14-SIM";
+    return info;
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::configure_channel(uint8_t ch, const core::ChannelConfig& config) {
+    if (ch >= 8) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+    std::lock_guard<std::mutex> lock(config_mutex_);
+    channels_config_[ch] = config;
+    return {};
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::configure_sample_rate(core::SampleRateCode rate) {
+    std::lock_guard<std::mutex> lock(config_mutex_);
+    sample_rate_code_ = rate;
+    return {};
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::configure_trigger(const core::TriggerConfig& trigger) {
+    if (trigger.channel >= 8) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+    std::lock_guard<std::mutex> lock(config_mutex_);
+    trigger_config_ = trigger;
+    return {};
+}
+
+void SimulatedDevice::set_data_callback(DataCallback callback) {
+    std::lock_guard<std::mutex> lock(config_mutex_);
+    data_callback_ = std::move(callback);
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::start_acquisition(core::AcquisitionMode mode) {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    if (acquiring_) {
+        return std::unexpected(core::DeviceError::DeviceBusy);
+    }
+
+    mode_ = mode;
+    acquiring_ = true;
+    acquisition_thread_ = std::jthread([this](std::stop_token stop_tok) {
+        acquisition_loop(stop_tok);
+    });
+
+    return {};
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::stop_acquisition() {
+    if (!acquiring_) {
+        return {};
+    }
+    acquiring_ = false;
+    if (acquisition_thread_.joinable()) {
+        acquisition_thread_.request_stop();
+        acquisition_thread_.join();
+    }
+    return {};
+}
+
+bool SimulatedDevice::is_acquiring() const noexcept {
+    return acquiring_;
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::configure_generator([[maybe_unused]] uint32_t period_us, [[maybe_unused]] std::span<const uint8_t> pattern) {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    return {};
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::start_generator() {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    generator_running_ = true;
+    return {};
+}
+
+std::expected<void, core::DeviceError> SimulatedDevice::stop_generator() {
+    generator_running_ = false;
+    return {};
+}
+
+bool SimulatedDevice::is_generator_running() const noexcept {
+    return generator_running_;
+}
+
+std::expected<void, core::ParseError> SimulatedDevice::load_amr_file(const std::filesystem::path& file_path) {
+    auto parsed = core::AmrParser::parse_file(file_path);
+    if (!parsed) {
+        return std::unexpected(parsed.error());
+    }
+
+    std::lock_guard<std::mutex> lock(config_mutex_);
+    replay_doc_ = std::move(*parsed);
+    replay_cursor_ = 0;
+    synthetic_mode_ = false;
+
+    // Habilita canais conforme presentes no arquivo
+    for (size_t i = 0; i < 8; ++i) {
+        channels_config_[i].enabled = (i < replay_doc_.channel_count);
+    }
+
+    return {};
+}
+
+void SimulatedDevice::set_synthetic_channel(uint8_t ch, const SyntheticChannelParams& params) {
+    if (ch >= 8) return;
+    std::lock_guard<std::mutex> lock(config_mutex_);
+    synthetic_params_[ch] = params;
+}
+
+void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
+    uint64_t sequence = 0;
+    const size_t batch_size = (mode_ == core::AcquisitionMode::Triggered) ? 4000 : 1000;
+    double sim_time = 0.0;
+
+    while (!stop_tok.stop_requested() && acquiring_) {
+        auto start_time = std::chrono::steady_clock::now();
+
+        if (synthetic_mode_) {
+            emit_synthetic_batch(sequence++, sim_time, batch_size);
+        } else {
+            emit_replay_batch(sequence++, sim_time, batch_size);
+        }
+
+        const double sample_rate = core::aggregate_sample_rate_hz(sample_rate_code_);
+        const double batch_duration_sec = static_cast<double>(batch_size) / sample_rate;
+        sim_time += batch_duration_sec;
+
+        // Limita a cadência em modo realista de streaming (mínimo 10 ms para renderização gráfica e CPU)
+        const auto sleep_duration = std::chrono::milliseconds(
+            std::clamp(static_cast<int>(batch_duration_sec * 1000.0), 10, 100)
+        );
+
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_time);
+        if (elapsed < sleep_duration) {
+            std::this_thread::sleep_for(sleep_duration - elapsed);
+        }
+    }
+}
+
+void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size) {
+    core::SampleBatch batch{};
+    batch.sequence_id = seq;
+    batch.timestamp_seconds = timestamp;
+    batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_code_);
+
+    std::array<core::ChannelConfig, 8> local_cfg;
+    std::array<SyntheticChannelParams, 8> local_params;
+    DataCallback local_callback = nullptr;
+
+    {
+        std::lock_guard<std::mutex> lock(config_mutex_);
+        local_cfg = channels_config_;
+        local_params = synthetic_params_;
+        local_callback = data_callback_;
+    }
+
+    if (!local_callback) return;
+
+    static std::mt19937 rng(1337);
+    std::normal_distribution<float> noise_dist(0.0f, 1.0f);
+
+    const double dt = 1.0 / batch.sample_rate_hz;
+
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (!local_cfg[ch].enabled) continue;
+
+        batch.channels[ch].resize(batch_size);
+        const auto& p = local_params[ch];
+        const double two_pi_f = 2.0 * std::numbers::pi * p.frequency_hz;
+
+        for (size_t i = 0; i < batch_size; ++i) {
+            const double t = timestamp + static_cast<double>(i) * dt;
+            float val = 0.0f;
+
+            switch (p.waveform) {
+                case SyntheticWaveform::Sine:
+                    val = p.amplitude_volts * std::sin(static_cast<float>(two_pi_f * t + p.phase_rad));
+                    break;
+                case SyntheticWaveform::Square:
+                    val = (std::sin(static_cast<float>(two_pi_f * t + p.phase_rad)) >= 0.0f) ? p.amplitude_volts : -p.amplitude_volts;
+                    break;
+                case SyntheticWaveform::Triangle: {
+                    double phase = std::fmod(p.frequency_hz * t, 1.0);
+                    val = static_cast<float>(p.amplitude_volts * (2.0 * std::abs(2.0 * phase - 1.0) - 1.0));
+                    break;
+                }
+                case SyntheticWaveform::Sawtooth: {
+                    double phase = std::fmod(p.frequency_hz * t, 1.0);
+                    val = static_cast<float>(p.amplitude_volts * (2.0 * phase - 1.0));
+                    break;
+                }
+                case SyntheticWaveform::Pulse: {
+                    double phase = std::fmod(p.frequency_hz * t, 1.0);
+                    val = (phase < 0.2) ? p.amplitude_volts : 0.0f;
+                    break;
+                }
+                case SyntheticWaveform::Noise:
+                    val = p.amplitude_volts * noise_dist(rng);
+                    break;
+            }
+
+            batch.channels[ch][i] = val + p.offset_volts;
+        }
+    }
+
+    local_callback(batch);
+}
+
+void SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size) {
+    core::SampleBatch batch{};
+    batch.sequence_id = seq;
+    batch.timestamp_seconds = timestamp;
+    batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_code_);
+
+    DataCallback local_callback = nullptr;
+    size_t cur = 0;
+    size_t total_points = 0;
+    uint16_t num_ch = 0;
+
+    {
+        std::lock_guard<std::mutex> lock(config_mutex_);
+        local_callback = data_callback_;
+        cur = replay_cursor_;
+        total_points = replay_doc_.points_per_channel;
+        num_ch = replay_doc_.channel_count;
+    }
+
+    if (!local_callback || total_points == 0 || num_ch == 0) return;
+
+    for (size_t ch = 0; ch < std::min<size_t>(num_ch, 8); ++ch) {
+        batch.channels[ch].resize(batch_size);
+        const auto& src = replay_doc_.channels[ch].samples;
+
+        for (size_t i = 0; i < batch_size; ++i) {
+            size_t idx = (cur + i) % total_points;
+            batch.channels[ch][i] = src[idx];
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(config_mutex_);
+        replay_cursor_ = (cur + batch_size) % total_points;
+    }
+
+    local_callback(batch);
+}
+
+} // namespace hantek::backends
