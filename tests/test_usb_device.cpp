@@ -76,10 +76,56 @@ void test_usb_device_mock_lifecycle() {
     TEST_ASSERT(!dev.is_connected());
 }
 
+void test_usb_device_mock_diagnostics() {
+    auto mock = std::make_unique<protocol::MockTransport>();
+    auto* mock_ptr = mock.get();
+
+    // Handshake e sync
+    mock_ptr->queue_response({0xB0});
+    mock_ptr->queue_response({0xF3});
+    mock_ptr->queue_response({0xA0});
+    mock_ptr->queue_response({0xAA});
+    mock_ptr->queue_response({0xA2});
+    mock_ptr->queue_response({0xA3});
+
+    backends::UsbDevice dev(std::move(mock));
+    auto open_res = dev.open();
+    TEST_ASSERT(open_res.has_value());
+
+    // 1. Temperatura interna (0xE4 -> 0xE4, 0xE6 -> 10 bytes)
+    mock_ptr->queue_response({0xE4});
+    // 5 palavras de ADC: 1740 counts cada (0x06CC)
+    std::vector<uint8_t> temp_bytes;
+    for (int i = 0; i < 5; ++i) {
+        temp_bytes.push_back(0xCC);
+        temp_bytes.push_back(0x06);
+    }
+    mock_ptr->queue_response(temp_bytes);
+    auto temp_res = dev.read_temperature();
+    TEST_ASSERT(temp_res.has_value());
+    TEST_ASSERT(*temp_res >= 15.0 && *temp_res <= 30.0);
+
+    // 2. Versão do ARM (0xE9 -> 0x01, 0x09)
+    mock_ptr->queue_response({0x01, 0x09});
+    auto arm_res = dev.read_arm_version();
+    TEST_ASSERT(arm_res.has_value());
+    TEST_ASSERT(arm_res->major == 0x01);
+    TEST_ASSERT(arm_res->minor == 0x09);
+
+    // 3. Temperatura de calibração de fábrica (0xE5 -> 0xE4, 0x06)
+    mock_ptr->queue_response({0xE4, 0x06});
+    auto cal_t_res = dev.read_cal_temperature();
+    TEST_ASSERT(cal_t_res.has_value());
+    TEST_ASSERT(*cal_t_res == 0x06E4);
+
+    dev.close();
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - UsbDevice Mock Backend Tests ===\n";
 
     run_test("UsbDevice Mock Lifecycle and Protocol Handshake", test_usb_device_mock_lifecycle);
+    run_test("UsbDevice Mock Diagnostics (Temperature and ARM Version)", test_usb_device_mock_diagnostics);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

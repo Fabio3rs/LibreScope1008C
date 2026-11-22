@@ -147,7 +147,7 @@ void test_poll_and_bank_length_decoders() {
     uint8_t resp_ready[2] = {0x00, 0x02};
     TEST_ASSERT(decode_poll_capture_response(resp_ready));
 
-    uint8_t resp_bank_len[2] = {0xA0, 0x0F}; // 0x0FA0 = 4000
+    uint8_t resp_bank_len[2] = {0x0F, 0xA0}; // Big-Endian: (0x0F << 8) | 0xA0 = 4000 bytes
     TEST_ASSERT(decode_bank_length_response(resp_bank_len) == 4000);
 }
 

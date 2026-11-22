@@ -217,6 +217,10 @@ add_executable(test_usb tests/test_usb_device.cpp ${USB_COMPAT_OBJ})
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_executable(test_usb_replay tests/test_usb_replay.cpp ${USB_COMPAT_OBJ})
+target_link_libraries(test_usb_replay PRIVATE hantek_core hantek_usb)
+add_test(NAME TestUsbReplay COMMAND test_usb_replay WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_executable(test_capture_rec tests/test_capture_recording.cpp)
 target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRecording COMMAND test_capture_rec WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -260,6 +264,7 @@ set_tests_properties(
     TestAutomotivePresets
     TestDSP
     TestUsbDevice
+    TestUsbReplay
     TestCaptureRecording
     PROPERTIES TIMEOUT 15
 )
