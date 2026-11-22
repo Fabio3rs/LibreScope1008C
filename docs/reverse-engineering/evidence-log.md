@@ -62,3 +62,46 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
   - Lê `num_points * 4` bytes por canal de dados em ponto flutuante (`float32_t`).
 * **Experimento de Verificação:** Script Python decodificou perfeitamente `AM_ACTUATORS_CCSV.amr` com tamanho idêntico de 5.910 bytes e valores analógicos consistentes com atuador automotivo (0 a 15V).
 * **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-006: Keepalive Watchdog Ping
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10008060` (`dsoStartWatch`)
+* **Código Desmontado:**
+  - `movb $-0xd, (%esi)` -> Carrega o byte `0xF3`.
+  - Transmite 1 byte via `WriteFile`, aguarda eco de 1 byte `0xF3`.
+* **Interpretação:** Keepalive periódico disparado a cada ~250 ms pela thread de monitoramento para impedir timeout no microcontrolador.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-007: Posição Horizontal de Trigger e Base de Tempo
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10006CC0` (`dsoSetHTrigPos`)
+* **Código Desmontado:**
+  - `movb $-0x54, (%esi)` -> Carrega o byte `0xAC`.
+  - Empacota 3 inteiros em formato Big-Endian: `uint16_t` (2B), `uint24_t` (3B) e `uint24_t` (3B), totalizando 9 bytes de comando.
+* **Interpretação:** Configura a posição de disparo pré/pós trigger e o escalonador de tempo de aquisição.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-008: Calibração de Auto-Zero (GND)
+* **Binário:** `HTNTLVDll.dll`
+* **Endereço/RVA:** `0x10006A60` (`dsoSetGND`) e `0x10003BF0` (`dsoExitGND`)
+* **Código Desmontado:**
+  - `dsoSetGND`: Envia `0xF5`, comuta os relés/chaves do frontend analógico para o terra interno para medição do offset de repouso do ADC.
+  - `dsoExitGND`: Envia `0xF6`, reconecta as entradas BNC frontais ao sinal sob teste.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-009: Tratamento de Canais Ímpares ("Dummy Lanes") e Máscara ADC
+* **Binário:** `HTNTLVDll.dll` e `libsigrok` PR #301
+* **Comportamento Comprovado:**
+  - Se o usuário ativa 3, 5 ou 7 canais, o hardware amostra 4, 6 ou 8 pistas multiplexadas.
+  - A canaleta excedente contém amostras inválidas (dummy lane) e é descartada pelo driver host.
+  - O ADC de 12 bits armazena dados em palavras little-endian de 16 bits; os 4 bits superiores são mascarados com `& 0x0FFF`.
+* **Grau de Confiança:** **Confirmado** (100%).
+

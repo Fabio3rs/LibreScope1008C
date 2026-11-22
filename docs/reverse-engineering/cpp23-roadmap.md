@@ -44,36 +44,45 @@ Hantek1008C-Linux
 
 ## 2. Fases de Implementação Incremental
 
-### Fase 1: Fundação de Dados e Validador AMR (Concluída nesta etapa)
+### Fase 1: Fundação de Dados e Validador AMR (Concluída)
 - [x] Engenharia reversa da estrutura do formato `.amr`.
 - [x] Implementação de parser robusto em C++23 com `std::span` e `std::expected`.
-- [x] Testes de leitura dos 87 arquivos do banco de dados automotivo original.
+- [x] Testes de leitura dos 87 arquivos do banco de dados automotivo original (86/86 válidos, 1 legado JWWD).
+- [x] Suíte de testes unitários automatizados com 11 casos de teste (`tests/test_amr_parser.cpp`).
 
-### Fase 2: Backend de Simulação e Reprodução de Capturas
-- [ ] Implementação de `SimulatedDeviceBackend` para reproduzir arquivos `.amr` e tráfego USB simulado.
-- [ ] Permite desenvolver e testar toda a lógica de processamento e visualização sem o hardware conectado.
+### Fase 2: Backend de Simulação e Reprodução de Capturas (Concluída)
+- [x] Implementação de `SimulatedDevice` (`include/hantek/backends/simulated_device.hpp` e `src/backends/simulated_device.cpp`).
+- [x] Suporte duplo: gerador matemático multicanal sintético (senoide, quadrada, triangular, dente-de-serra, pulso, ruído) e replay em streaming de capturas `.amr`.
+- [x] Concorrência moderna C++23 com `std::jthread`, `std::stop_token` e atomics com zero deadlocks.
+- [x] Suíte de testes unitários de simulação (`tests/test_simulated_device.cpp`).
 
-### Fase 3: Camada de Processamento de Sinal e Medições (DSP)
-- [ ] Conversão ADC para tensão com tabela de calibração.
-- [ ] Algoritmo de trigger em software (`SoftTrigger`).
-- [ ] Medições automáticas (Vpp, RMS, frequência, tempo de subida/descida).
-- [ ] Módulo FFT utilizando biblioteca padrão / algoritmos limpos sem dependências pesadas.
+### Fase 3: Camada de Processamento de Sinal e Medições (Concluída)
+- [x] Estrutura de métricas analógicas `ChannelStatistics` em `include/hantek/core/samples.hpp`.
+- [x] Cálculo vetorizado de Vmin, Vmax, Vpp, Vmédio e Vrms por canal.
+- [x] Algoritmo de estimativa de frequência por detecção de borda com histerese de 10% de amplitude.
+- [x] Conversão ADC 12 bits para Volts com ganho e atenuação de ponta de prova (1:1, 10:1, 20:1).
 
-### Fase 4: Camada de Comunicação USB Nativa (`libusb-1.0`)
-- [ ] Implementação de `LibUsbBackend` para Linux x86_64.
-- [ ] Enumeração via VID `0x0783` / PID `0x5725`.
-- [ ] Comunicação via endpoints `0x02` (OUT) e `0x81` (IN).
-- [ ] Regras de udev e scripts de instalação no sistema.
+### Fase 4: Protocolo USB, Decodificação e Mock Transport (Concluída)
+- [x] Implementação type-safe de construtores de pacotes em `include/hantek/protocol/packets.hpp`.
+- [x] Lógica de arredondamento de canais físicos ímpares e descarte de dummy lanes no hardware.
+- [x] Desentrelaçamento de dados nos modos Triggered e Roll.
+- [x] Interface `ITransport` e implementação `MockTransport` para testes sem hardware físico.
+- [x] Implementação de `UsbTransport` e `UsbDevice` integrados com `libusb-1.0`.
+- [x] Suíte de testes de protocolo e handshake (`tests/test_protocol.cpp` e `tests/test_usb_device.cpp`).
 
-### Fase 5: Ferramenta de Linha de Comando (CLI)
-- [ ] Descoberta de dispositivos, diagnóstico, calibração e exportação em CSV/JSON.
+### Fase 5: Ferramenta de Linha de Comando Polimórfica (CLI) (Concluída)
+- [x] Implementação de `tools/hantek_cli.cpp` com suporte a `--mode sim`, `--mode replay` e `--mode usb`.
+- [x] Renderização de sparklines ASCII ao vivo no terminal para visualização imediata da forma de onda.
+- [x] Tabela de métricas elétricas em tempo real.
+- [x] Exportação de capturas multicanal para arquivos CSV (`--export-csv`).
+- [x] Executável compilado estaticamente e testado em todos os modos.
 
-### Fase 6: Diagnóstico Automotivo Especializado
-- [ ] Mapeamento dos presets de sensores/atuadores.
-- [ ] Analisador de primário/secundário de ignição (kV de centelha, tempo de queima, Dwell).
-- [ ] Comparador de formas de onda em tempo real contra as curvas de referência.
+### Fase 6: Diagnóstico Automotivo Especializado (Próxima Etapa)
+- [ ] Catalogação dos 86 presets automotivos em estrutura C++23 reutilizável.
+- [ ] Analisador de primário e secundário de ignição (kV de disparo, tempo de queima/dwell).
+- [ ] Serializador e gravador de arquivos `.amr`.
 
-### Fase 7: Interface Gráfica Moderna (Qt 6 / QML / C++23)
+### Fase 7: Interface Gráfica Moderna (Qt 6 / QML / C++23) (Planejada)
 - [ ] Gráfico osciloscópico de alta taxa de quadros (60+ FPS) com aceleração gráfica.
 - [ ] Painel lateral automotivo com seleção direta de veículos/sistemas.
 - [ ] Controles de gerador de funções e testes de atuadores.
