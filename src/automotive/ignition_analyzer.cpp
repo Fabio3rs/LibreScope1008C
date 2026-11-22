@@ -3,6 +3,7 @@
 #include <sstream>
 #include <iomanip>
 #include <algorithm>
+#include <vector>
 
 namespace hantek::automotive {
 
@@ -96,6 +97,28 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
 
     result.valid = (result.peak_adc_counts > 50 && result.burn_time_seconds > 0.0);
     return result;
+}
+
+SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
+    std::span<const float> voltage_samples,
+    double dt,
+    double volt_div
+) {
+    if (voltage_samples.empty() || volt_div <= 0.0) {
+        return SecondaryIgnitionResult{};
+    }
+
+    std::vector<int16_t> adc_samples;
+    adc_samples.reserve(voltage_samples.size());
+    const double scale = 4095.0 / (volt_div * 8.0);
+
+    for (float v : voltage_samples) {
+        double counts = std::round(static_cast<double>(v) * scale);
+        counts = std::clamp(counts, -4095.0, 4095.0);
+        adc_samples.push_back(static_cast<int16_t>(counts));
+    }
+
+    return analyze_secondary(adc_samples, dt, volt_div);
 }
 
 std::string SecondaryIgnitionResult::format_diagnosis(int channel_number) const {

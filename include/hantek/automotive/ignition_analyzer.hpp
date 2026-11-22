@@ -43,6 +43,18 @@ public:
         double dt,
         double volt_div = 1.0
     );
+
+    /**
+     * @brief Analisa buffer de tensões em ponto flutuante (Volts calibrados)
+     * 
+     * Converte as tensões para contagens equivalentes de ADC via relação de escala exata:
+     * adc_counts = (voltage * 4095.0) / (volt_div * 8.0)
+     */
+    [[nodiscard]] static SecondaryIgnitionResult analyze_secondary(
+        std::span<const float> voltage_samples,
+        double dt,
+        double volt_div = 1.0
+    );
 };
 
 } // namespace hantek::automotive

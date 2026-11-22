@@ -1,4 +1,6 @@
 #include <gtest/gtest.h>
+#include <filesystem>
+#include <cmath>
 #include "hantek/core/amr_parser.hpp"
 #include "hantek/core/amr_writer.hpp"
 #include "hantek/core/types.hpp"
@@ -13,7 +15,11 @@ using namespace hantek;
 
 // 1. Testes de Parser e Serialização AMR
 TEST(AmrCoreTest, ValidFileParsingAndProperties) {
-    auto res = core::AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
+    const char* path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr";
+    if (!std::filesystem::exists(path)) {
+        GTEST_SKIP() << "Proprietary Hantek AMR file not present on this system (deferred in CI)";
+    }
+    auto res = core::AmrParser::parse_file(path);
     ASSERT_TRUE(res.has_value());
     EXPECT_EQ(res->channel_count, 1);
     EXPECT_EQ(res->points_per_channel, 1467u);
@@ -21,8 +27,41 @@ TEST(AmrCoreTest, ValidFileParsingAndProperties) {
     EXPECT_EQ(res->channels[0].samples.size(), 1467u);
 }
 
+TEST(AmrCoreTest, SyntheticRoundTripAccuracy) {
+    core::AmrDocument orig_doc{};
+    orig_doc.format_type = core::AmrFormatType::StandardFloat;
+    orig_doc.channel_count = 2;
+    orig_doc.points_per_channel = 500;
+
+    for (size_t ch = 0; ch < 2; ++ch) {
+        core::AmrChannel channel{};
+        channel.calibration.max_voltage = 12.0;
+        channel.calibration.min_voltage = -12.0;
+        channel.samples.resize(500);
+        for (size_t i = 0; i < 500; ++i) {
+            channel.samples[i] = static_cast<float>(std::sin(i * 0.1) * 5.0);
+        }
+        orig_doc.channels.push_back(channel);
+    }
+
+    auto bytes = core::AmrWriter::serialize(orig_doc);
+    ASSERT_FALSE(bytes.empty());
+
+    auto re_read = core::AmrParser::parse_bytes(bytes);
+    ASSERT_TRUE(re_read.has_value());
+    EXPECT_EQ(re_read->channel_count, orig_doc.channel_count);
+    EXPECT_EQ(re_read->points_per_channel, orig_doc.points_per_channel);
+    EXPECT_NEAR(re_read->channels[0].calibration.max_voltage, orig_doc.channels[0].calibration.max_voltage, 1e-6);
+    EXPECT_NEAR(re_read->channels[0].samples[0], orig_doc.channels[0].samples[0], 1e-6f);
+    EXPECT_NEAR(re_read->channels[0].samples[10], orig_doc.channels[0].samples[10], 1e-6f);
+}
+
 TEST(AmrCoreTest, RoundTripSerializationAccuracy) {
-    auto res = core::AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
+    const char* path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr";
+    if (!std::filesystem::exists(path)) {
+        GTEST_SKIP() << "Proprietary Hantek AMR file not present on this system (deferred in CI)";
+    }
+    auto res = core::AmrParser::parse_file(path);
     ASSERT_TRUE(res.has_value());
 
     auto bytes = core::AmrWriter::serialize(*res);

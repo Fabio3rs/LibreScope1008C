@@ -8,11 +8,14 @@ on:
 
 jobs:
   build-linux:
-    name: Linux Native (GCC 14, C++23, Qt 6, libusb)
+    name: Linux Native (GCC 14, C++23, Qt Quick, libusb)
     runs-on: ubuntu-24.04
 
     steps:
-    - uses: actions/checkout@v4
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
 
     - name: Install Dependencies
       run: |
@@ -22,9 +25,16 @@ jobs:
           cmake \
           ninja-build \
           g++-14 \
+          gcc-14 \
           libusb-1.0-0-dev \
           qt6-base-dev \
           qt6-base-dev-tools \
+          qt6-declarative-dev \
+          qml6-module-qtquick \
+          qml6-module-qtquick-controls \
+          qml6-module-qtquick-layouts \
+          qml6-module-qtquick-window \
+          qml6-module-qtqml-workerscript \
           libgl1-mesa-dev \
           xvfb
 
@@ -43,27 +53,38 @@ jobs:
         xvfb-run --auto-servernum ctest --test-dir build --output-on-failure
 
   build-windows:
-    name: Windows (MinGW64, Qt 6.7, C++23)
+    name: Windows (MinGW64, Qt 6.7 Quick, C++23)
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
 
-    - name: Install Qt
+    - name: Install Qt & MinGW Toolchain
       uses: jurplel/install-qt-action@v3
       with:
         version: '6.7.0'
         arch: 'win64_mingw'
+        tools: 'tools_ninja tools_mingw1310'
 
-    - name: Setup MinGW
-      uses: egor-tensin/setup-mingw@v2
-      with:
-        version: 13.2.0
+    - name: Add Tools to PATH
+      shell: pwsh
+      run: |
+        $qtRoot = "${{ env.Qt6_DIR }}/../../.."
+        $mingwBin = (Resolve-Path "$qtRoot/Tools/mingw1310_64/bin").Path
+        $ninjaBin = (Resolve-Path "$qtRoot/Tools/Ninja").Path
+        echo "$mingwBin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        echo "$ninjaBin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
     - name: Configure CMake
+      shell: pwsh
       run: |
         cmake -B build -G "Ninja" `
-          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_BUILD_TYPE=Release `
+          -DCMAKE_C_COMPILER=gcc `
+          -DCMAKE_CXX_COMPILER=g++
 
     - name: Build
       run: cmake --build build

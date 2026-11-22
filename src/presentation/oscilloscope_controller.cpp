@@ -361,13 +361,10 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
-    std::vector<int16_t> adc_pts;
-    adc_pts.reserve(ch1_samples.size());
-    for (float val : ch1_samples) {
-        adc_pts.push_back(static_cast<int16_t>(val * 100.0f));
-    }
+    if (ch1_samples.empty()) return;
     double dt = (sample_rate > 0.0) ? (1.0 / sample_rate) : (1.0 / 200'000.0);
-    auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(adc_pts, dt, 10.0);
+    double volt_div = getChannelVoltDiv(0);
+    auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(ch1_samples, dt, volt_div);
     if (ign_res.valid) {
         diagnostic_text_ = QString::fromStdString(ign_res.format_diagnosis(1));
         emit diagnosticTextChanged(diagnostic_text_);

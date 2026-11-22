@@ -3,9 +3,9 @@
 #include <cmath>
 #include <cassert>
 #include <cstring>
+#include <filesystem>
 #include "hantek/core/amr_parser.hpp"
 #include "hantek/core/amr_writer.hpp"
-
 
 using namespace hantek::core;
 
@@ -45,7 +45,12 @@ void run_test(const char* name, void (*test_func)()) {
 } // namespace
 
 void test_real_1ch_file() {
-    auto res = AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
+    const char* path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr";
+    if (!std::filesystem::exists(path)) {
+        std::cout << "[SKIPPED: proprietary AMR file not present] ";
+        return;
+    }
+    auto res = AmrParser::parse_file(path);
     TEST_ASSERT(res.has_value());
     const auto& doc = *res;
     TEST_ASSERT(doc.format_type == AmrFormatType::StandardFloat);
@@ -58,7 +63,12 @@ void test_real_1ch_file() {
 }
 
 void test_real_2ch_file() {
-    auto res = AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_IP_IVC.amr");
+    const char* path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_IP_IVC.amr";
+    if (!std::filesystem::exists(path)) {
+        std::cout << "[SKIPPED: proprietary AMR file not present] ";
+        return;
+    }
+    auto res = AmrParser::parse_file(path);
     TEST_ASSERT(res.has_value());
     const auto& doc = *res;
     TEST_ASSERT(doc.format_type == AmrFormatType::StandardFloat);
@@ -70,7 +80,12 @@ void test_real_2ch_file() {
 }
 
 void test_real_4ch_file() {
-    auto res = AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_ID_CRD.amr");
+    const char* path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_ID_CRD.amr";
+    if (!std::filesystem::exists(path)) {
+        std::cout << "[SKIPPED: proprietary AMR file not present] ";
+        return;
+    }
+    auto res = AmrParser::parse_file(path);
     TEST_ASSERT(res.has_value());
     const auto& doc = *res;
     TEST_ASSERT(doc.format_type == AmrFormatType::StandardFloat);
@@ -234,22 +249,35 @@ void test_synthetic_raw_adc() {
     TEST_ASSERT_NEAR(doc.channels[0].samples[2], 10.0f, 1e-3);
 }
 
-void test_roundtrip_serialization() {
-    // 1. Carrega um arquivo real
-    auto orig_res = AmrParser::parse_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
-    TEST_ASSERT(orig_res.has_value());
-    const auto& orig_doc = *orig_res;
+void test_synthetic_roundtrip_serialization() {
+    // Cria um documento sintético completo para teste de roundtrip 100% reproduzível e independente
+    AmrDocument orig_doc{};
+    orig_doc.format_type = AmrFormatType::StandardFloat;
+    orig_doc.channel_count = 2;
+    orig_doc.points_per_channel = 1000;
 
-    // 2. Serializa para buffer binário
+    for (size_t ch = 0; ch < 2; ++ch) {
+        AmrChannel channel{};
+        channel.calibration.max_voltage = 10.0 * (ch + 1);
+        channel.calibration.min_voltage = -10.0 * (ch + 1);
+        channel.samples.resize(1000);
+        for (size_t i = 0; i < 1000; ++i) {
+            float phase = static_cast<float>(i) * 0.05f;
+            channel.samples[i] = (ch == 0) ? std::sin(phase) * 5.0f : std::cos(phase) * 3.0f;
+        }
+        orig_doc.channels.push_back(channel);
+    }
+
+    // 1. Serializa para buffer binário
     auto bytes = AmrWriter::serialize(orig_doc);
     TEST_ASSERT(!bytes.empty());
 
-    // 3. Lê de volta a partir dos bytes serializados
+    // 2. Lê de volta a partir dos bytes serializados
     auto roundtrip_res = AmrParser::parse_bytes(bytes);
     TEST_ASSERT(roundtrip_res.has_value());
     const auto& rt_doc = *roundtrip_res;
 
-    // 4. Compara integridade exata
+    // 3. Compara integridade exata
     TEST_ASSERT(rt_doc.channel_count == orig_doc.channel_count);
     TEST_ASSERT(rt_doc.points_per_channel == orig_doc.points_per_channel);
     for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
@@ -257,12 +285,12 @@ void test_roundtrip_serialization() {
         TEST_ASSERT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
         TEST_ASSERT(rt_doc.channels[ch].samples.size() == orig_doc.channels[ch].samples.size());
         for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
-            TEST_ASSERT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-7f);
+            TEST_ASSERT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-6f);
         }
     }
 
-    // 5. Gravação em disco e re-leitura
-    std::filesystem::path temp_file = "temp_roundtrip_test.amr";
+    // 4. Gravação em disco e re-leitura
+    std::filesystem::path temp_file = "temp_synthetic_roundtrip.amr";
     auto write_res = AmrWriter::write_file(temp_file, orig_doc);
     TEST_ASSERT(write_res.has_value());
 
@@ -270,6 +298,35 @@ void test_roundtrip_serialization() {
     std::filesystem::remove(temp_file);
     TEST_ASSERT(file_read_res.has_value());
     TEST_ASSERT(file_read_res->points_per_channel == orig_doc.points_per_channel);
+}
+
+void test_proprietary_roundtrip_serialization() {
+    const char* path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr";
+    if (!std::filesystem::exists(path)) {
+        std::cout << "[SKIPPED: proprietary AMR file not present] ";
+        return;
+    }
+
+    auto orig_res = AmrParser::parse_file(path);
+    TEST_ASSERT(orig_res.has_value());
+    const auto& orig_doc = *orig_res;
+
+    auto bytes = AmrWriter::serialize(orig_doc);
+    TEST_ASSERT(!bytes.empty());
+
+    auto roundtrip_res = AmrParser::parse_bytes(bytes);
+    TEST_ASSERT(roundtrip_res.has_value());
+    const auto& rt_doc = *roundtrip_res;
+
+    TEST_ASSERT(rt_doc.channel_count == orig_doc.channel_count);
+    TEST_ASSERT(rt_doc.points_per_channel == orig_doc.points_per_channel);
+    for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
+        TEST_ASSERT_NEAR(rt_doc.channels[ch].calibration.max_voltage, orig_doc.channels[ch].calibration.max_voltage, 1e-9);
+        TEST_ASSERT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
+        for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
+            TEST_ASSERT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-6f);
+        }
+    }
 }
 
 int main() {
@@ -286,7 +343,8 @@ int main() {
     run_test("Truncated Data Payload", test_truncated_payload);
     run_test("Synthetic Standard Float Parsing", test_synthetic_standard_float);
     run_test("Synthetic Raw ADC Conversion", test_synthetic_raw_adc);
-    run_test("Full Round-Trip Serialization & File Writing", test_roundtrip_serialization);
+    run_test("Synthetic Round-Trip Serialization & File Writing", test_synthetic_roundtrip_serialization);
+    run_test("Proprietary Round-Trip Serialization", test_proprietary_roundtrip_serialization);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

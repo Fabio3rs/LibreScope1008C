@@ -12,5 +12,7 @@ libusb-1.0.30
 *.7z
 *.csv
 SmokeTest-*.png
+docs/screenshots/*-20*.png
+*.lsrec
 
 

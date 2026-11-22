@@ -142,6 +142,35 @@ void test_fft_sine_peak() {
     TEST_ASSERT(res.peak_magnitude > 1.0); // Sinal forte
 }
 
+void test_fft_dbv_scaling_and_windows() {
+    // 1 V peak sine wave at 1000 Hz, sample rate 16000 Hz, 1024 points
+    const double fs = 16000.0;
+    const double f_target = 1000.0;
+    const size_t n = 1024;
+    std::vector<float> sine_1v_peak(n);
+    for (size_t i = 0; i < n; ++i) {
+        double t = static_cast<double>(i) / fs;
+        sine_1v_peak[i] = static_cast<float>(1.0 * std::sin(2.0 * std::numbers::pi * f_target * t));
+    }
+
+    // 1. Escala HTFFTDll (20 * log10(V_peak)): senoide de 1 V de pico deve medir ~0.0 dB (com Flattop)
+    auto res_flattop_peak = FftProcessor::compute(sine_1v_peak, fs, FftWindowType::Flattop, FftScaleType::Decibels, n);
+    TEST_ASSERT_NEAR(res_flattop_peak.peak_magnitude, 0.0, 0.2); // ~0 dB (margem de interpolação da janela)
+
+    // 2. Escala Padrão dBV (20 * log10(V_rms)): senoide de 1 V de pico (V_rms = 1 / sqrt(2) = 0.7071 V) deve medir -3.01 dBV
+    auto res_flattop_rms = FftProcessor::compute(sine_1v_peak, fs, FftWindowType::Flattop, FftScaleType::DecibelsRms, n);
+    TEST_ASSERT_NEAR(res_flattop_rms.peak_magnitude, -3.0103, 0.2); // ~ -3.01 dBV
+
+    // 3. Diferença entre HTFFTDll peak dB e RMS dBV deve ser exatamente ~3.01 dB
+    double delta_db = res_flattop_peak.peak_magnitude - res_flattop_rms.peak_magnitude;
+    TEST_ASSERT_NEAR(delta_db, 3.0103, 0.05);
+
+    // 4. Teste de componente DC: 2.0 V constante
+    std::vector<float> dc_signal(n, 2.0f);
+    auto res_dc = FftProcessor::compute(dc_signal, fs, FftWindowType::Rectangular, FftScaleType::Linear, n);
+    TEST_ASSERT_NEAR(res_dc.magnitudes[0], 2.0, 1e-4); // Bin 0 (DC) deve medir exatamente 2.0 V
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - DSP & Measurements Tests ===\n";
 
@@ -151,6 +180,7 @@ int main() {
     run_test("Signal Decimation and Linear Interpolation", test_decimation_and_interpolation);
     run_test("PreMeas Outlier Rejection and Calibrated Vpp", test_pre_meas_and_calibrated_vpp);
     run_test("FFT 1000 Hz Sine Peak Detection (Hanning)", test_fft_sine_peak);
+    run_test("FFT dBV Scaling (Peak vs RMS -3.01 dB) & DC Validation", test_fft_dbv_scaling_and_windows);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

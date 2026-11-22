@@ -171,11 +171,19 @@ FftResult FftProcessor::compute(
         }
 
         if (scale == FftScaleType::Decibels) {
-            // HTFFTDll: 20 * log10(magnitude)
+            // HTFFTDll: 20 * log10(magnitude_peak)
             if (mag <= 1e-12) {
                 mag = -120.0;
             } else {
                 mag = 20.0 * std::log10(mag);
+            }
+        } else if (scale == FftScaleType::DecibelsRms) {
+            // Padrão dBV referenciado a 1 V RMS (senoide V_rms = V_peak / sqrt(2) para AC)
+            double mag_rms = (k == 0) ? mag : (mag / std::numbers::sqrt2);
+            if (mag_rms <= 1e-12) {
+                mag = -120.0;
+            } else {
+                mag = 20.0 * std::log10(mag_rms);
             }
         }
 
