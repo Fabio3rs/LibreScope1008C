@@ -1,0 +1,196 @@
+#include "hantek/dsp/fft_processor.hpp"
+#include <cmath>
+#include <numbers>
+#include <algorithm>
+
+namespace hantek::dsp {
+
+namespace {
+
+// Inversão de bits para ordenação Radix-2
+size_t reverse_bits(size_t val, int bits) {
+    size_t result = 0;
+    for (int i = 0; i < bits; ++i) {
+        result = (result << 1) | (val & 1);
+        val >>= 1;
+    }
+    return result;
+}
+
+// Próxima potência de 2
+size_t next_power_of_two(size_t n) {
+    if (n <= 1) return 1;
+    size_t p = 1;
+    while (p < n) {
+        p <<= 1;
+    }
+    return p;
+}
+
+} // namespace
+
+std::vector<double> FftProcessor::generate_window(size_t n, FftWindowType type) {
+    std::vector<double> w(n, 1.0);
+    if (n <= 1) return w;
+
+    const double n_minus_1 = static_cast<double>(n - 1);
+    const double pi2 = 2.0 * std::numbers::pi;
+    const double dVar1 = pi2 / n_minus_1;
+
+    switch (type) {
+    case FftWindowType::Rectangular:
+        // Todos coeficientes = 1.0
+        break;
+
+    case FftWindowType::Hanning:
+        // HTFFTDll: 0.5 - 0.5 * cos(i * dVar1)
+        for (size_t i = 0; i < n; ++i) {
+            w[i] = 0.5 - 0.5 * std::cos(static_cast<double>(i) * dVar1);
+        }
+        break;
+
+    case FftWindowType::Hamming:
+        // HTFFTDll: 0.54 - 0.46 * cos(i * dVar1)
+        for (size_t i = 0; i < n; ++i) {
+            w[i] = 0.54 - 0.46 * std::cos(static_cast<double>(i) * dVar1);
+        }
+        break;
+
+    case FftWindowType::Blackman:
+        // HTFFTDll: 0.42 - 0.5 * cos(x) + 0.08 * cos(2x)
+        for (size_t i = 0; i < n; ++i) {
+            double x = static_cast<double>(i) * dVar1;
+            w[i] = 0.42 - 0.5 * std::cos(x) + 0.08 * std::cos(2.0 * x);
+        }
+        break;
+
+    case FftWindowType::Bartlett:
+        // HTFFTDll: Triangular window
+        for (size_t i = 0; i < n / 2; ++i) {
+            w[i] = (2.0 * static_cast<double>(i)) / n_minus_1;
+        }
+        for (size_t i = n / 2; i < n; ++i) {
+            w[i] = 2.0 - (2.0 * static_cast<double>(i)) / n_minus_1;
+        }
+        break;
+
+    case FftWindowType::Flattop:
+        // HTFFTDll formula: flat-top response for accurate peak measurement
+        for (size_t i = 0; i < n; ++i) {
+            double x = static_cast<double>(i) * dVar1;
+            w[i] = 0.5 * (1.0 - 1.93 * std::cos(x) + 1.29 * std::cos(2.0 * x)
+                         - 0.388 * std::cos(3.0 * x) + 0.0322 * std::cos(4.0 * x));
+        }
+        break;
+    }
+
+    return w;
+}
+
+FftResult FftProcessor::compute(
+    std::span<const float> samples,
+    double sample_rate,
+    FftWindowType window,
+    FftScaleType scale,
+    size_t target_size
+) {
+    FftResult result;
+    if (samples.empty() || sample_rate <= 0.0) {
+        return result;
+    }
+
+    size_t n = target_size;
+    if (n == 0 || (n & (n - 1)) != 0) {
+        n = next_power_of_two(samples.size());
+        if (n < 256) n = 256;
+        if (n > 4096) n = 4096;
+    }
+
+    // Calcula estágios log2
+    int stages = 0;
+    for (size_t temp = n; temp > 1; temp >>= 1) {
+        stages++;
+    }
+
+    // Gerar janela e calcular a soma da janela para normalização
+    auto w = generate_window(n, window);
+    double window_sum = 0.0;
+    for (double val : w) {
+        window_sum += val;
+    }
+    if (window_sum <= 0.0) window_sum = 1.0;
+
+    // Preencher buffer complexo com janela aplicada
+    std::vector<std::complex<double>> buffer(n, std::complex<double>(0.0, 0.0));
+    size_t copy_len = std::min(samples.size(), n);
+    for (size_t i = 0; i < copy_len; ++i) {
+        buffer[i] = std::complex<double>(static_cast<double>(samples[i]) * w[i], 0.0);
+    }
+
+    // Reordenação de bits (Bit-reversal)
+    for (size_t i = 0; i < n; ++i) {
+        size_t j = reverse_bits(i, stages);
+        if (j > i) {
+            std::swap(buffer[i], buffer[j]);
+        }
+    }
+
+    // Borboletas Cooley-Tukey (Decimation In Time)
+    for (size_t len = 2; len <= n; len <<= 1) {
+        double angle = -2.0 * std::numbers::pi / static_cast<double>(len);
+        std::complex<double> wlen(std::cos(angle), std::sin(angle));
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<double> w_factor(1.0, 0.0);
+            for (size_t j = 0; j < len / 2; ++j) {
+                std::complex<double> u = buffer[i + j];
+                std::complex<double> v = buffer[i + j + len / 2] * w_factor;
+                buffer[i + j] = u + v;
+                buffer[i + j + len / 2] = u - v;
+                w_factor *= wlen;
+            }
+        }
+    }
+
+    // Extrair magnitudes dos bins positivos (0 até N/2)
+    const size_t num_bins = n / 2;
+    result.magnitudes.resize(num_bins, 0.0);
+    result.frequency_step = sample_rate / static_cast<double>(n);
+    result.nyquist_frequency = sample_rate * 0.5;
+
+    // Normalizador de escala do HTFFTDll: SQRT(Re^2 + Im^2) / (window_sum * 0.5)
+    const double norm = 1.0 / (window_sum * 0.5);
+
+    double max_mag = -1e9;
+    size_t max_idx = 0;
+
+    for (size_t k = 0; k < num_bins; ++k) {
+        double mag = std::abs(buffer[k]) * norm;
+        if (k == 0) {
+            // DC component normalizado
+            mag = std::abs(buffer[k]) / window_sum;
+        }
+
+        if (scale == FftScaleType::Decibels) {
+            // HTFFTDll: 20 * log10(magnitude)
+            if (mag <= 1e-12) {
+                mag = -120.0;
+            } else {
+                mag = 20.0 * std::log10(mag);
+            }
+        }
+
+        result.magnitudes[k] = mag;
+        if (mag > max_mag) {
+            max_mag = mag;
+            max_idx = k;
+        }
+    }
+
+    result.peak_bin_index = max_idx;
+    result.peak_frequency = static_cast<double>(max_idx) * result.frequency_step;
+    result.peak_magnitude = max_mag;
+
+    return result;
+}
+
+} // namespace hantek::dsp

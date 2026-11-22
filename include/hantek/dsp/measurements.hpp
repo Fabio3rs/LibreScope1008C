@@ -5,6 +5,7 @@
 #include <cmath>
 #include <optional>
 #include <algorithm>
+#include <array>
 #include "hantek/core/types.hpp"
 
 namespace hantek::dsp {
@@ -16,8 +17,125 @@ struct PulseMeasurements {
     float period_sec{0.0f};         // Período total (t_high + t_low)
 };
 
+/// Estrutura para os 5 maiores picos e 5 menores vales (algoritmo PreMeas de MeasDll.dll)
+struct PeakTroughArray {
+    std::array<int16_t, 5> top_peaks{-32767, -32767, -32767, -32767, -32767};
+    std::array<int16_t, 5> top_troughs{32767, 32767, 32767, 32767, 32767};
+
+    [[nodiscard]] int16_t trimmed_peak() const { return top_peaks[4]; }
+    [[nodiscard]] int16_t trimmed_trough() const { return top_troughs[4]; }
+    [[nodiscard]] int16_t max_peak() const { return top_peaks[0]; }
+    [[nodiscard]] int16_t min_trough() const { return top_troughs[0]; }
+};
+
 class SignalProcessor {
 public:
+    /**
+     * @brief Algoritmo PreMeas reconstruído de MeasDll.dll: 0x10001240
+     * Rastreia os 5 maiores picos e os 5 menores vales em uma única passada.
+     */
+    static PeakTroughArray pre_meas(std::span<const int16_t> samples) {
+        PeakTroughArray pt;
+        for (int16_t s : samples) {
+            if (s > pt.top_peaks[0]) {
+                pt.top_peaks[4] = pt.top_peaks[3];
+                pt.top_peaks[3] = pt.top_peaks[2];
+                pt.top_peaks[2] = pt.top_peaks[1];
+                pt.top_peaks[1] = pt.top_peaks[0];
+                pt.top_peaks[0] = s;
+            } else if (s > pt.top_peaks[1]) {
+                pt.top_peaks[4] = pt.top_peaks[3];
+                pt.top_peaks[3] = pt.top_peaks[2];
+                pt.top_peaks[2] = pt.top_peaks[1];
+                pt.top_peaks[1] = s;
+            } else if (s > pt.top_peaks[2]) {
+                pt.top_peaks[4] = pt.top_peaks[3];
+                pt.top_peaks[3] = pt.top_peaks[2];
+                pt.top_peaks[2] = s;
+            } else if (s > pt.top_peaks[3]) {
+                pt.top_peaks[4] = pt.top_peaks[3];
+                pt.top_peaks[3] = s;
+            } else if (s > pt.top_peaks[4]) {
+                pt.top_peaks[4] = s;
+            } else if (s < pt.top_troughs[0]) {
+                pt.top_troughs[4] = pt.top_troughs[3];
+                pt.top_troughs[3] = pt.top_troughs[2];
+                pt.top_troughs[2] = pt.top_troughs[1];
+                pt.top_troughs[1] = pt.top_troughs[0];
+                pt.top_troughs[0] = s;
+            } else if (s < pt.top_troughs[1]) {
+                pt.top_troughs[4] = pt.top_troughs[3];
+                pt.top_troughs[3] = pt.top_troughs[2];
+                pt.top_troughs[2] = pt.top_troughs[1];
+                pt.top_troughs[1] = s;
+            } else if (s < pt.top_troughs[2]) {
+                pt.top_troughs[4] = pt.top_troughs[3];
+                pt.top_troughs[3] = pt.top_troughs[2];
+                pt.top_troughs[2] = s;
+            } else if (s < pt.top_troughs[3]) {
+                pt.top_troughs[4] = pt.top_troughs[3];
+                pt.top_troughs[3] = s;
+            } else if (s < pt.top_troughs[4]) {
+                pt.top_troughs[4] = s;
+            }
+        }
+        return pt;
+    }
+
+    /**
+     * @brief CalVpp reconstruído de MeasDll.dll: 0x10001830
+     * Vpp = ((volt_div * 8.0) / 4095.0) * (peak - trough)
+     */
+    static double calculate_calibrated_vpp(
+        int16_t peak,
+        int16_t trough,
+        double volt_div = 1.0,
+        int16_t adc_span = 4095
+    ) {
+        if (adc_span <= 0) return 0.0;
+        return ((volt_div * 8.0) / static_cast<double>(adc_span)) * static_cast<double>(peak - trough);
+    }
+
+    /**
+     * @brief CalRiseTime reconstruído de MeasDll.dll: 0x100013C0
+     * Mede o tempo de transição de 10% a 90% da amplitude.
+     */
+    static std::optional<double> calculate_rise_time(
+        std::span<const float> samples,
+        double dt
+    ) {
+        if (samples.size() < 4 || dt <= 0.0) return std::nullopt;
+        float vmin = *std::min_element(samples.begin(), samples.end());
+        float vmax = *std::max_element(samples.begin(), samples.end());
+        float vpp = vmax - vmin;
+        if (vpp < 0.1f) return std::nullopt;
+
+        float low_thresh = vmin + vpp * 0.10f;
+        float high_thresh = vmin + vpp * 0.90f;
+
+        size_t t_10 = 0;
+        size_t t_90 = 0;
+        bool found_10 = false;
+        bool found_90 = false;
+
+        for (size_t i = 1; i < samples.size(); ++i) {
+            if (!found_10 && samples[i - 1] <= low_thresh && samples[i] > low_thresh) {
+                t_10 = i;
+                found_10 = true;
+            }
+            if (found_10 && !found_90 && samples[i - 1] <= high_thresh && samples[i] >= high_thresh) {
+                t_90 = i;
+                found_90 = true;
+                break;
+            }
+        }
+
+        if (found_10 && found_90 && t_90 > t_10) {
+            return static_cast<double>(t_90 - t_10) * dt;
+        }
+        return std::nullopt;
+    }
+
     // Calcula Duty Cycle e larguras de pulso com limiar de 50% entre Vmin e Vmax
     static std::optional<PulseMeasurements> measure_pulse(
         std::span<const float> samples,
@@ -106,38 +224,65 @@ public:
                 }
             }
         }
-
         return std::nullopt;
     }
 
-    // Decimação simples por fator N
-    static std::vector<float> decimate(std::span<const float> in, size_t factor) {
-        if (factor <= 1 || in.empty()) {
-            return std::vector<float>(in.begin(), in.end());
+    // Decimação por média de bloco para renderização responsiva
+    static std::vector<float> decimate(std::span<const float> input, size_t target_points) {
+        if (input.empty() || target_points == 0) return {};
+        if (input.size() <= target_points) {
+            return std::vector<float>(input.begin(), input.end());
         }
 
-        std::vector<float> out;
-        out.reserve((in.size() / factor) + 1);
-        for (size_t i = 0; i < in.size(); i += factor) {
-            out.push_back(in[i]);
+        std::vector<float> output;
+        output.reserve(target_points);
+
+        double step = static_cast<double>(input.size()) / static_cast<double>(target_points);
+        for (size_t i = 0; i < target_points; ++i) {
+            size_t start = static_cast<size_t>(i * step);
+            size_t end = std::min(static_cast<size_t>((i + 1) * step), input.size());
+            if (start >= end) start = end - 1;
+
+            float sum = 0.0f;
+            for (size_t j = start; j < end; ++j) {
+                sum += input[j];
+            }
+            output.push_back(sum / static_cast<float>(end - start));
         }
-        return out;
+
+        return output;
     }
 
-    // Interpolação linear 2x
-    static std::vector<float> interpolate_linear_2x(std::span<const float> in) {
-        if (in.size() < 2) {
-            return std::vector<float>(in.begin(), in.end());
+    // Interpolação linear para aumento de resolução visual
+    static std::vector<float> interpolate_linear(std::span<const float> input, size_t target_points) {
+        if (input.size() < 2 || target_points <= input.size()) {
+            return std::vector<float>(input.begin(), input.end());
         }
 
-        std::vector<float> out;
-        out.reserve(in.size() * 2 - 1);
-        for (size_t i = 0; i < in.size() - 1; ++i) {
-            out.push_back(in[i]);
-            out.push_back(0.5f * (in[i] + in[i + 1]));
+        std::vector<float> output;
+        output.reserve(target_points);
+
+        double step = static_cast<double>(input.size() - 1) / static_cast<double>(target_points - 1);
+        for (size_t i = 0; i < target_points; ++i) {
+            double pos = i * step;
+            size_t idx = static_cast<size_t>(pos);
+            double frac = pos - idx;
+
+            if (idx + 1 < input.size()) {
+                float val = static_cast<float>((1.0 - frac) * input[idx] + frac * input[idx + 1]);
+                output.push_back(val);
+            } else {
+                output.push_back(input.back());
+            }
         }
-        out.push_back(in.back());
-        return out;
+
+        return output;
+    }
+
+    static std::vector<float> interpolate_linear_2x(std::span<const float> input) {
+        if (input.empty()) return {};
+        if (input.size() == 1) return {input[0]};
+        return interpolate_linear(input, input.size() * 2 - 1);
     }
 };
 

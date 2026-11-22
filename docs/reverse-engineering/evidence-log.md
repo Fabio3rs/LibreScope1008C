@@ -163,3 +163,61 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
   - Se modo Roll: consulta contagem disponível via `0xC7` (199) e drena blocos com `0xC8` (200).
 * **Interpretação:** Confirmação definitiva da existência de buffers e caminhos de hardware dedicados no firmware para o modo contínuo tipo registrador de deslocamento (Roll) e varredura contínua de baixa frequência (Scan).
 * **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-015: Algoritmo de Ignição Secundária (AMCalSecondaryIgnitionPlugLead)
+* **Binário:** `MeasDll.dll`
+* **Endereço/RVA:** `0x10001D00` (`AMCalSecondaryIgnitionPlugLead`)
+* **Código Desmontado:**
+  - Varredura de amostras com inversão de polaridade dinâmica para suportar bobinas convencionais e waste-spark.
+  - Pico de tensão da centelha: `*param_5 = abs(max - min)`.
+  - Tempo de subida do disparo: `*param_4 = (idx_peak - idx_start) * dt`.
+  - Avança 50 amostras para superar o ringing do arco e busca a oscilação de fim de queima.
+  - Tempo de queima (burn time): `*param_6 = (idx_end_burn - idx_start) * dt`.
+  - Tensão média da centelha: `*param_7 = sum(samples[idx_start+1..idx_end_burn]) / (idx_end_burn - idx_start)`.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-016: Conversão e Apresentação de Diagnóstico Automotivo no GUI
+* **Binário:** `Scope.exe`
+* **Endereço/RVA:** `0x00401360` (`CAutomotive::FormatDiagnosis`)
+* **Código Desmontado:**
+  - Invoca `AMCalSecondaryIgnitionPlugLead`.
+  - Converte código ADC para kV e Volts: `V = (adc_counts * volt_div * 8.0) / 4095.0`.
+  - Formata string de diagnóstico: `CH%d Automitve: FIRE=%s, BURN VOLT=%s, BURN TIME=%s, DUR=%s`.
+  - Se valor $\le 0.0$, emite `******` indicando ausência de centelha detectada.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-017: Algoritmo de Medição de Pico e Vpp
+* **Binário:** `MeasDll.dll`
+* **Endereço/RVA:** `0x10001240` (`PreMeas`) e `0x10001830` (`CalVpp`)
+* **Código Desmontado:**
+  - `PreMeas` rastreia os 5 maiores picos e os 5 menores vales em uma única passada para filtragem de espúrios.
+  - `CalVpp` aplica: `((volt_div * 8.0) / 4095.0) * (top_max - top_min)`.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-018: Motor FFT Radix-2 e 6 Janelas de Ponderação
+* **Binário:** `HTFFTDll.dll`
+* **Endereço/RVA:** `0x10001350` (`dsoHTFFT`) e `0x100010C0` (`SetFFTWindow`)
+* **Código Desmontado:**
+  - FFT Radix-2 Cooley-Tukey com reversão de bits e cálculo de borboleta complexa.
+  - 6 janelas suportadas: Retangular (0), Hanning (1), Hamming (2), Blackman (3), Triangular (4), Flattop (5).
+  - Escala em dBV: `20.0 * log10(magnitude)`.
+* **Grau de Confiança:** **Confirmado** (100%).
+
+---
+
+### Evidência EV-019: Pipeline de Mapeamento Amostra-Pixel
+* **Binário:** `HTDisplayDll.dll`
+* **Endereço/RVA:** `0x10003460` (`HTDrawWaveInYTNew`)
+* **Código Desmontado:**
+  - Fator vertical: `dy = (height * 0.0002442002442) / v_zoom` (onde $0.0002442 \approx 1/4095$).
+  - Mapeamento: $Y = (\text{v\_zero\_ref} - \text{sample}) \times dy + \text{top}$.
+  - Fator horizontal: $dx = (\text{width} / \text{points}) / \text{time\_zoom}$.
+* **Grau de Confiança:** **Confirmado** (100%).

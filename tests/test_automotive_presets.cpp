@@ -2,6 +2,7 @@
 #include <cassert>
 #include <filesystem>
 #include "hantek/automotive/preset_database.hpp"
+#include "hantek/automotive/ignition_analyzer.hpp"
 #include "hantek/core/amr_parser.hpp"
 
 using namespace hantek;
@@ -84,12 +85,43 @@ void test_preset_reference_waveforms_exist_and_parse() {
     TEST_ASSERT(verified_count >= 4);
 }
 
+void test_secondary_ignition_analysis() {
+    const std::string file_path = "Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr";
+    TEST_ASSERT(std::filesystem::exists(file_path));
+
+    auto doc = core::AmrParser::parse_file(file_path);
+    TEST_ASSERT(doc.has_value());
+    TEST_ASSERT(doc->channel_count >= 1);
+    TEST_ASSERT(!doc->channels[0].samples.empty());
+
+    // Converte float para int16_t (ADC counts em torno de 0) para o algoritmo
+    std::vector<int16_t> adc_samples;
+    adc_samples.reserve(doc->channels[0].samples.size());
+    for (float v : doc->channels[0].samples) {
+        adc_samples.push_back(static_cast<int16_t>(v * 100.0f));
+    }
+
+    double dt = 1.0 / 100'000.0; // 100 kSa/s típico
+    auto res = IgnitionAnalyzer::analyze_secondary(adc_samples, dt, 10.0);
+
+    TEST_ASSERT(res.valid);
+    TEST_ASSERT(res.fire_peak_voltage > 0.0);
+    TEST_ASSERT(res.burn_time_seconds > 0.0);
+
+    std::string diag = res.format_diagnosis(1);
+    TEST_ASSERT(!diag.empty());
+    TEST_ASSERT(diag.find("CH1 Automotive: FIRE=") != std::string::npos);
+    TEST_ASSERT(diag.find("BURN VOLT=") != std::string::npos);
+    TEST_ASSERT(diag.find("BURN TIME=") != std::string::npos);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Automotive Preset Database Tests ===\n";
 
     run_test("All Presets and Category Filtering", test_all_presets_and_categories);
     run_test("Preset Lookup by Identifier", test_preset_lookup);
     run_test("Reference Waveform Loading & Validation", test_preset_reference_waveforms_exist_and_parse);
+    run_test("Secondary Ignition Waveform Analysis", test_secondary_ignition_analysis);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

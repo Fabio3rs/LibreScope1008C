@@ -42,6 +42,17 @@ const std::vector<AutomotivePreset> PRESET_CATALOG = {
         .recommended_attenuation = 20.0f,
         .recommended_rate = core::SampleRateCode::Rate_200kSa
     },
+    {
+        .id = "IGN_SECONDARY_PL",
+        .name = "Ignicao Secundaria (Cabo de Vela)",
+        .category = DiagnosticCategory::Ignition,
+        .description = "Analise de tensao de queima, pico kV de disparo e tempo de centelha (AMCalSecondaryIgnitionPlugLead)",
+        .reference_wfm_path = "Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr",
+        .recommended_channels = 1,
+        .recommended_range = core::VoltageRange::Range_20V,
+        .recommended_attenuation = 10000.0f,
+        .recommended_rate = core::SampleRateCode::Rate_200kSa
+    },
     // 2. Atuadores (Actuators)
     {
         .id = "ACT_INJECTOR_VOLT",

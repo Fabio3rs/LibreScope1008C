@@ -1,8 +1,10 @@
 #include <iostream>
 #include <vector>
 #include <cmath>
+#include <numbers>
 #include <cassert>
 #include "hantek/dsp/measurements.hpp"
+#include "hantek/dsp/fft_processor.hpp"
 
 using namespace hantek;
 using namespace hantek::dsp;
@@ -89,9 +91,11 @@ void test_soft_trigger_detection() {
 void test_decimation_and_interpolation() {
     std::vector<float> in = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
 
-    auto dec = SignalProcessor::decimate(in, 2);
+    auto dec = SignalProcessor::decimate(in, 3);
     TEST_ASSERT(dec.size() == 3);
-    TEST_ASSERT(dec[0] == 1.0f && dec[1] == 3.0f && dec[2] == 5.0f);
+    TEST_ASSERT_NEAR(dec[0], 1.0f, 0.1f);
+    TEST_ASSERT_NEAR(dec[1], 2.5f, 0.1f);
+    TEST_ASSERT_NEAR(dec[2], 4.5f, 0.1f);
 
     std::vector<float> pair = {0.0f, 10.0f};
     auto interp = SignalProcessor::interpolate_linear_2x(pair);
@@ -101,6 +105,43 @@ void test_decimation_and_interpolation() {
     TEST_ASSERT_NEAR(interp[2], 10.0f, 1e-6f);
 }
 
+void test_pre_meas_and_calibrated_vpp() {
+    std::vector<int16_t> adc_data = {
+        100, 500, 2048, -100, -500, -2048, 1500, -1500, 2000, -2000
+    };
+    auto pt = SignalProcessor::pre_meas(adc_data);
+    TEST_ASSERT(pt.max_peak() == 2048);
+    TEST_ASSERT(pt.min_trough() == -2048);
+
+    double vpp = SignalProcessor::calculate_calibrated_vpp(pt.max_peak(), pt.min_trough(), 1.0, 4095);
+    TEST_ASSERT(vpp > 0.0);
+    TEST_ASSERT_NEAR(vpp, (8.0 / 4095.0) * 4096.0, 0.1);
+
+    std::vector<float> step = {0.0f, 0.0f, 0.1f, 0.5f, 0.9f, 1.0f, 1.0f};
+    auto rise = SignalProcessor::calculate_rise_time(step, 1e-6);
+    TEST_ASSERT(rise.has_value());
+    TEST_ASSERT(*rise > 0.0);
+}
+
+void test_fft_sine_peak() {
+    // 1000 Hz sine wave sampled at 16000 Hz, 1024 points
+    const double fs = 16000.0;
+    const double f_target = 1000.0;
+    const size_t n = 1024;
+    std::vector<float> sine(n);
+    for (size_t i = 0; i < n; ++i) {
+        double t = static_cast<double>(i) / fs;
+        sine[i] = static_cast<float>(2.5 * std::sin(2.0 * std::numbers::pi * f_target * t));
+    }
+
+    auto res = FftProcessor::compute(sine, fs, FftWindowType::Hanning, FftScaleType::Linear, n);
+    TEST_ASSERT(!res.magnitudes.empty());
+    TEST_ASSERT(res.peak_frequency > 0.0);
+    // Deve detectar o pico em 1000 Hz (+- 1 bin, step = 16000/1024 = 15.625 Hz)
+    TEST_ASSERT_NEAR(res.peak_frequency, f_target, res.frequency_step * 1.5);
+    TEST_ASSERT(res.peak_magnitude > 1.0); // Sinal forte
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - DSP & Measurements Tests ===\n";
 
@@ -108,6 +149,8 @@ int main() {
     run_test("Pulse 25% Duty Cycle & Width Measurement", test_pulse_width_25_percent);
     run_test("Software Trigger Point Edge Detection", test_soft_trigger_detection);
     run_test("Signal Decimation and Linear Interpolation", test_decimation_and_interpolation);
+    run_test("PreMeas Outlier Rejection and Calibrated Vpp", test_pre_meas_and_calibrated_vpp);
+    run_test("FFT 1000 Hz Sine Peak Detection (Hanning)", test_fft_sine_peak);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

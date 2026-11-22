@@ -1,6 +1,6 @@
 ﻿# Gitignore for Hantek 1008C Linux C++23 reconstruction
 Hantek1008C/
-build/
+build*/
 *.exe
 *.dll
 *.sys
@@ -11,5 +11,6 @@ build/
 libusb-1.0.30
 *.7z
 *.csv
+SmokeTest-*.png
 
 

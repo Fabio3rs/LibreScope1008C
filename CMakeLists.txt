@@ -11,7 +11,7 @@ if (MSVC)
 else()
     add_compile_options(-Wall -Wextra)
     if (MINGW)
-        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static -static-libgcc -static-libstdc++")
+        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static-libgcc -static-libstdc++ -Wl,--allow-multiple-definition")
     endif()
 endif()
 
@@ -29,22 +29,27 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30")
 endif()
 
 include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${LIBUSB_INCLUDE_DIRS}
 )
+if (LIBUSB_INCLUDE_DIRS)
+    include_directories(SYSTEM ${LIBUSB_INCLUDE_DIRS})
+endif()
 
 # Core static library
 add_library(hantek_core STATIC
     src/backends/simulated_device.cpp
     src/automotive/preset_database.cpp
+    src/automotive/ignition_analyzer.cpp
+    src/dsp/fft_processor.cpp
 )
 target_include_directories(hantek_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${LIBUSB_INCLUDE_DIRS}
 )
 
-# USB compatibility shim for legacy MSVCRT libusb on MinGW
-if (WIN32)
+# USB compatibility shim for legacy MSVCRT libusb on MinGW 32-bit
+if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_library(usb_compat OBJECT src/backends/usb_compat.cpp)
     set(USB_COMPAT_OBJ $<TARGET_OBJECTS:usb_compat>)
 else()
@@ -61,12 +66,47 @@ if (LIBUSB_FOUND)
     target_link_libraries(hantek_usb PUBLIC ${LIBUSB_LIBRARIES})
 endif()
 
-# Executables
+# Executables (CLI e Validador)
 add_executable(amr_validator tools/amr_validator.cpp)
 target_link_libraries(amr_validator PRIVATE hantek_core)
 
 add_executable(hantek_cli tools/hantek_cli.cpp ${USB_COMPAT_OBJ})
 target_link_libraries(hantek_cli PRIVATE hantek_core hantek_usb)
+
+# Qt 6 / Qt 5 Graphical Application Support
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_AUTOUIC ON)
+
+find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets QUIET)
+if (QT_FOUND)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets REQUIRED)
+    message(STATUS "Found Qt ${QT_VERSION_MAJOR} (${QT_VERSION})")
+
+    add_executable(hantek_gui
+        ui/main.cpp
+        ui/main_window.cpp
+        ui/waveform_view.cpp
+        ${USB_COMPAT_OBJ}
+    )
+    target_link_libraries(hantek_gui PRIVATE
+        hantek_core
+        hantek_usb
+        Qt${QT_VERSION_MAJOR}::Widgets
+    )
+
+    add_executable(test_gui_smoke
+        tests/test_gui_smoke.cpp
+        ui/main_window.cpp
+        ui/waveform_view.cpp
+        ${USB_COMPAT_OBJ}
+    )
+    target_link_libraries(test_gui_smoke PRIVATE
+        hantek_core
+        hantek_usb
+        Qt${QT_VERSION_MAJOR}::Widgets
+    )
+endif()
 
 # Testing
 enable_testing()
@@ -95,6 +135,10 @@ add_executable(test_usb tests/test_usb_device.cpp ${USB_COMPAT_OBJ})
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+if (TARGET test_gui_smoke)
+    add_test(NAME TestGuiSmoke COMMAND test_gui_smoke WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 # GoogleTest suite if available
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest")
     add_executable(test_gtest_all
@@ -104,10 +148,29 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest")
     )
     target_include_directories(test_gtest_all PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_include_directories(test_gtest_all SYSTEM PRIVATE
         ${LIBUSB_INCLUDE_DIRS}
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest/include
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest
     )
     target_link_libraries(test_gtest_all PRIVATE hantek_core hantek_usb)
     add_test(NAME GoogleTestSuite COMMAND test_gtest_all WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
+# Global Test Properties: define timeout de 15 segundos para todos os testes
+set_tests_properties(
+    TestAmrParser
+    TestSimulatedDevice
+    TestProtocol
+    TestAutomotivePresets
+    TestDSP
+    TestUsbDevice
+    PROPERTIES TIMEOUT 15
+)
+if (TARGET test_gui_smoke)
+    set_tests_properties(TestGuiSmoke PROPERTIES TIMEOUT 15)
+endif()
+if (TARGET test_gtest_all)
+    set_tests_properties(GoogleTestSuite PROPERTIES TIMEOUT 15)
 endif()
