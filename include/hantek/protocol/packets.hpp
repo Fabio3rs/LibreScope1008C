@@ -1,0 +1,198 @@
+#pragma once
+
+#include <cstdint>
+#include <array>
+#include <span>
+#include <vector>
+#include <expected>
+#include "hantek/protocol/commands.hpp"
+#include "hantek/core/types.hpp"
+#include "hantek/core/errors.hpp"
+#include "hantek/core/samples.hpp"
+
+
+namespace hantek::protocol {
+
+// Arredonda canais ímpares para largura física par do hardware
+[[nodiscard]] constexpr uint8_t round_physical_channels(uint8_t user_channels) noexcept {
+    if (user_channels <= 1) return 1;
+    if (user_channels % 2 != 0) return user_channels + 1;
+    return user_channels;
+}
+
+// 0xB0 - Handshake / Inicialização
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_init() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::Init)};
+}
+
+// 0xF3 - Watchdog Keepalive Ping
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_watchdog_ping() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::StartWatch)};
+}
+
+// 0xF4 - Encerramento de monitoramento
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_end_watch() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::EndWatch)};
+}
+
+// 0xF5 - Conecta canais ao GND para auto-zero
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_set_gnd() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::SetGND)};
+}
+
+// 0xF6 - Retorna canais para entrada externa
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_exit_gnd() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ExitGND)};
+}
+
+// 0xC0 - Habilita Trigger por Hardware
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_trigger_enable() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::TriggerEnable)};
+}
+
+// 0xC2 - Disparo Forçado por Software
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_force_trigger() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ForceTrigger)};
+}
+
+// 0xA0 - Quantidade de Canais Físicos
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_set_channel_count(uint8_t user_channels) noexcept {
+    uint8_t physical = round_physical_channels(user_channels);
+    return {static_cast<uint8_t>(CommandOpcode::SetChannelCount), physical};
+}
+
+// 0xAA - Máscara de 8 canais abertos (0 ou 1)
+[[nodiscard]] constexpr std::array<uint8_t, 9> encode_set_channel_open(const std::array<bool, 8>& open_mask) noexcept {
+    std::array<uint8_t, 9> pkt{};
+    pkt[0] = static_cast<uint8_t>(CommandOpcode::SetChannelOpen);
+    for (size_t i = 0; i < 8; ++i) {
+        pkt[1 + i] = open_mask[i] ? 1 : 0;
+    }
+    return pkt;
+}
+
+// 0xA2 - Faixas de Tensão (Ranges 1, 2 ou 3)
+[[nodiscard]] constexpr std::array<uint8_t, 9> encode_set_channel_volt(const std::array<core::VoltageRange, 8>& ranges) noexcept {
+    std::array<uint8_t, 9> pkt{};
+    pkt[0] = static_cast<uint8_t>(CommandOpcode::SetChannelVolt);
+    for (size_t i = 0; i < 8; ++i) {
+        pkt[1 + i] = static_cast<uint8_t>(ranges[i]);
+    }
+    return pkt;
+}
+
+// 0xA3 - Divisor de Taxa de Amostragem
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_set_sample_rate(core::SampleRateCode code) noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::SetSampleRate), static_cast<uint8_t>(code)};
+}
+
+// 0xAC - Posição Horizontal de Trigger (3 inteiros em Big-Endian: 16-bit, 24-bit, 24-bit)
+[[nodiscard]] constexpr std::array<uint8_t, 9> encode_set_h_trig_pos(uint16_t v1, uint32_t v2, uint32_t v3) noexcept {
+    return {
+        static_cast<uint8_t>(CommandOpcode::SetHTrigPos),
+        static_cast<uint8_t>((v1 >> 8) & 0xFF),
+        static_cast<uint8_t>(v1 & 0xFF),
+        static_cast<uint8_t>((v2 >> 16) & 0xFF),
+        static_cast<uint8_t>((v2 >> 8) & 0xFF),
+        static_cast<uint8_t>(v2 & 0xFF),
+        static_cast<uint8_t>((v3 >> 16) & 0xFF),
+        static_cast<uint8_t>((v3 >> 8) & 0xFF),
+        static_cast<uint8_t>(v3 & 0xFF)
+    };
+}
+
+// 0xA4 - Disparo de Captura (0x01: normal, 0x02: roll)
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_start_capture(core::AcquisitionMode mode) noexcept {
+    uint8_t mode_val = (mode == core::AcquisitionMode::Roll) ? 0x02 : 0x01;
+    return {static_cast<uint8_t>(CommandOpcode::StartCapture), mode_val};
+}
+
+// 0xA5 - Polling de Conclusão da Captura
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_poll_capture() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::PollCapture), 0x5A};
+}
+
+// Decodificação de resposta do Polling (2 bytes recebidos via EP 0x81)
+[[nodiscard]] inline bool decode_poll_capture_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 2) return false;
+    // status_high == 0x02 ou 0x03 indica dados prontos na memória do dispositivo
+    return (resp[1] == 0x02 || resp[1] == 0x03);
+}
+
+// 0xC6 - Consulta do Tamanho do Banco (bank_id: 0x02 ou 0x03)
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_query_bank_length(uint8_t bank_id) noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::QueryBankLength), bank_id};
+}
+
+// Decodificação do tamanho do banco (2 bytes em Little-Endian)
+[[nodiscard]] inline uint16_t decode_bank_length_response(std::span<const uint8_t> resp) noexcept {
+    if (resp.size() < 2) return 0;
+    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+}
+
+// 0xA6 - Leitura de Pacote de 64 Bytes do Banco
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_read_bank_chunk(uint8_t bank_id) noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::ReadBankChunk), bank_id};
+}
+
+// Desentrelaçamento de dados no modo Triggered (bancos 0x02 e 0x03)
+// Transforma fluxo de palavras de 16 bits little-endian (12-bit ADC) nos 8 canais
+inline void deinterleave_triggered_samples(
+    std::span<const uint8_t> raw_bytes,
+    const std::vector<uint8_t>& active_channel_indices,
+    std::array<std::vector<core::RawSample>, 8>& out_channels
+) {
+    if (raw_bytes.size() < 2 || active_channel_indices.empty()) return;
+
+    const size_t word_count = raw_bytes.size() / 2;
+    const uint8_t user_ch_count = static_cast<uint8_t>(active_channel_indices.size());
+    const uint8_t physical_width = round_physical_channels(user_ch_count);
+
+    size_t lane_slot = 0;
+    for (size_t i = 0; i < word_count; ++i) {
+        uint16_t word = static_cast<uint16_t>(raw_bytes[i * 2] | (static_cast<uint16_t>(raw_bytes[i * 2 + 1]) << 8));
+        core::RawSample adc_12bit = word & 0x0FFF;
+
+        if (lane_slot < user_ch_count) {
+            uint8_t ch = active_channel_indices[lane_slot];
+            if (ch < 8) {
+                out_channels[ch].push_back(adc_12bit);
+            }
+        }
+        // Se lane_slot >= user_ch_count, é canaleta dummy descartada
+
+        lane_slot = (lane_slot + 1) % physical_width;
+    }
+}
+
+// Desentrelaçamento de dados no modo Roll (contínuo)
+// Cada linha de amostra contém os canais habilitados + 1 palavra de cabeçalho/status auxiliar descartada
+inline void deinterleave_roll_samples(
+    std::span<const uint8_t> raw_bytes,
+    const std::vector<uint8_t>& active_channel_indices,
+    std::array<std::vector<core::RawSample>, 8>& out_channels
+) {
+    if (raw_bytes.size() < 2 || active_channel_indices.empty()) return;
+
+    const size_t word_count = raw_bytes.size() / 2;
+    const size_t user_ch_count = active_channel_indices.size();
+    const size_t row_width = user_ch_count + 1; // canais + 1 trailing aux word
+
+    size_t col = 0;
+    for (size_t i = 0; i < word_count; ++i) {
+        uint16_t word = static_cast<uint16_t>(raw_bytes[i * 2] | (static_cast<uint16_t>(raw_bytes[i * 2 + 1]) << 8));
+        core::RawSample adc_12bit = word & 0x0FFF;
+
+        if (col < user_ch_count) {
+            uint8_t ch = active_channel_indices[col];
+            if (ch < 8) {
+                out_channels[ch].push_back(adc_12bit);
+            }
+        }
+        // Se col == user_ch_count, é a palavra auxiliar de fim de linha
+
+        col = (col + 1) % row_width;
+    }
+}
+
+} // namespace hantek::protocol

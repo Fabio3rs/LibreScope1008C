@@ -1,0 +1,283 @@
+#include <iostream>
+#include <vector>
+#include <array>
+#include <cassert>
+#include <cstring>
+#include "hantek/protocol/commands.hpp"
+#include "hantek/protocol/packets.hpp"
+#include "hantek/protocol/transport.hpp"
+
+using namespace hantek;
+using namespace hantek::protocol;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+void test_packet_encoders() {
+    auto init = encode_init();
+    TEST_ASSERT(init.size() == 1);
+    TEST_ASSERT(init[0] == 0xB0);
+
+    auto ping = encode_watchdog_ping();
+    TEST_ASSERT(ping.size() == 1);
+    TEST_ASSERT(ping[0] == 0xF3);
+
+    auto gnd = encode_set_gnd();
+    TEST_ASSERT(gnd[0] == 0xF5);
+
+    auto exit_gnd = encode_exit_gnd();
+    TEST_ASSERT(exit_gnd[0] == 0xF6);
+
+    auto trig_en = encode_trigger_enable();
+    TEST_ASSERT(trig_en[0] == 0xC0);
+
+    auto force_trig = encode_force_trigger();
+    TEST_ASSERT(force_trig[0] == 0xC2);
+}
+
+void test_channel_count_and_odd_rounding() {
+    TEST_ASSERT(round_physical_channels(1) == 1);
+    TEST_ASSERT(round_physical_channels(2) == 2);
+    TEST_ASSERT(round_physical_channels(3) == 4);
+    TEST_ASSERT(round_physical_channels(4) == 4);
+    TEST_ASSERT(round_physical_channels(5) == 6);
+    TEST_ASSERT(round_physical_channels(6) == 6);
+    TEST_ASSERT(round_physical_channels(7) == 8);
+    TEST_ASSERT(round_physical_channels(8) == 8);
+
+    auto p1 = encode_set_channel_count(1);
+    TEST_ASSERT(p1[0] == 0xA0 && p1[1] == 1);
+
+    auto p3 = encode_set_channel_count(3);
+    TEST_ASSERT(p3[0] == 0xA0 && p3[1] == 4);
+
+    auto p7 = encode_set_channel_count(7);
+    TEST_ASSERT(p7[0] == 0xA0 && p7[1] == 8);
+}
+
+void test_channel_open_mask() {
+    std::array<bool, 8> mask = {true, false, true, false, false, false, false, true};
+    auto pkt = encode_set_channel_open(mask);
+    TEST_ASSERT(pkt.size() == 9);
+    TEST_ASSERT(pkt[0] == 0xAA);
+    TEST_ASSERT(pkt[1] == 1);
+    TEST_ASSERT(pkt[2] == 0);
+    TEST_ASSERT(pkt[3] == 1);
+    TEST_ASSERT(pkt[4] == 0);
+    TEST_ASSERT(pkt[5] == 0);
+    TEST_ASSERT(pkt[6] == 0);
+    TEST_ASSERT(pkt[7] == 0);
+    TEST_ASSERT(pkt[8] == 1);
+}
+
+void test_channel_voltage_ranges() {
+    std::array<core::VoltageRange, 8> ranges = {
+        core::VoltageRange::Range_400mV,
+        core::VoltageRange::Range_2V5,
+        core::VoltageRange::Range_20V,
+        core::VoltageRange::Range_20V,
+        core::VoltageRange::Range_400mV,
+        core::VoltageRange::Range_2V5,
+        core::VoltageRange::Range_400mV,
+        core::VoltageRange::Range_20V
+    };
+    auto pkt = encode_set_channel_volt(ranges);
+    TEST_ASSERT(pkt.size() == 9);
+    TEST_ASSERT(pkt[0] == 0xA2);
+    TEST_ASSERT(pkt[1] == 1);
+    TEST_ASSERT(pkt[2] == 2);
+    TEST_ASSERT(pkt[3] == 3);
+    TEST_ASSERT(pkt[4] == 3);
+    TEST_ASSERT(pkt[5] == 1);
+    TEST_ASSERT(pkt[6] == 2);
+    TEST_ASSERT(pkt[7] == 1);
+    TEST_ASSERT(pkt[8] == 3);
+}
+
+void test_h_trig_pos_big_endian() {
+    uint16_t v1 = 0x1234;
+    uint32_t v2 = 0x00A1B2C3;
+    uint32_t v3 = 0x00D4E5F6;
+
+    auto pkt = encode_set_h_trig_pos(v1, v2, v3);
+    TEST_ASSERT(pkt.size() == 9);
+    TEST_ASSERT(pkt[0] == 0xAC);
+    TEST_ASSERT(pkt[1] == 0x12);
+    TEST_ASSERT(pkt[2] == 0x34);
+    TEST_ASSERT(pkt[3] == 0xA1);
+    TEST_ASSERT(pkt[4] == 0xB2);
+    TEST_ASSERT(pkt[5] == 0xC3);
+    TEST_ASSERT(pkt[6] == 0xD4);
+    TEST_ASSERT(pkt[7] == 0xE5);
+    TEST_ASSERT(pkt[8] == 0xF6);
+}
+
+void test_poll_and_bank_length_decoders() {
+    auto poll_cmd = encode_poll_capture();
+    TEST_ASSERT(poll_cmd[0] == 0xA5 && poll_cmd[1] == 0x5A);
+
+    uint8_t resp_not_ready[2] = {0x00, 0x01};
+    TEST_ASSERT(!decode_poll_capture_response(resp_not_ready));
+
+    uint8_t resp_ready[2] = {0x00, 0x02};
+    TEST_ASSERT(decode_poll_capture_response(resp_ready));
+
+    uint8_t resp_bank_len[2] = {0xA0, 0x0F}; // 0x0FA0 = 4000
+    TEST_ASSERT(decode_bank_length_response(resp_bank_len) == 4000);
+}
+
+void test_deinterleave_triggered_with_dummy_lanes() {
+    // 3 canais ativos: CH0, CH1, CH2.
+    // O hardware amostra 4 pistas (1 dummy): [CH0, CH1, CH2, DUMMY, CH0, CH1, CH2, DUMMY]
+    std::vector<uint8_t> active_ch = {0, 1, 2};
+
+    // Amostras:
+    // Ch0: 100, 101
+    // Ch1: 200, 201
+    // Ch2: 300, 301
+    // Dummy: 999, 999
+    // Palavras com 12-bit mask: e.g. bit 15 setado (0xF000 | 100) deve ser mascarado para 100!
+    uint16_t words[] = {
+        static_cast<uint16_t>(0xF000 | 100),
+        static_cast<uint16_t>(0xA000 | 200),
+        static_cast<uint16_t>(0x3000 | 300),
+        static_cast<uint16_t>(0x5000 | 999), // Dummy
+        static_cast<uint16_t>(0x1000 | 101),
+        static_cast<uint16_t>(0x2000 | 201),
+        static_cast<uint16_t>(0x4000 | 301),
+        static_cast<uint16_t>(0x6000 | 999)  // Dummy
+    };
+
+    std::vector<uint8_t> raw_bytes(sizeof(words));
+    std::memcpy(raw_bytes.data(), words, sizeof(words));
+
+    std::array<std::vector<core::RawSample>, 8> out_channels;
+    deinterleave_triggered_samples(raw_bytes, active_ch, out_channels);
+
+    TEST_ASSERT(out_channels[0].size() == 2);
+    TEST_ASSERT(out_channels[0][0] == 100);
+    TEST_ASSERT(out_channels[0][1] == 101);
+
+    TEST_ASSERT(out_channels[1].size() == 2);
+    TEST_ASSERT(out_channels[1][0] == 200);
+    TEST_ASSERT(out_channels[1][1] == 201);
+
+    TEST_ASSERT(out_channels[2].size() == 2);
+    TEST_ASSERT(out_channels[2][0] == 300);
+    TEST_ASSERT(out_channels[2][1] == 301);
+
+    // Dummy descartado, CH3 vazio
+    TEST_ASSERT(out_channels[3].empty());
+}
+
+void test_deinterleave_roll_with_aux_word() {
+    // 2 canais ativos: CH0, CH1.
+    // Linha tem 3 palavras: [CH0, CH1, AUX]
+    std::vector<uint8_t> active_ch = {0, 1};
+
+    uint16_t words[] = {
+        50, 75, 0xFFFF, // Linha 0 (CH0=50, CH1=75, AUX descartada)
+        51, 76, 0xEEEE  // Linha 1 (CH0=51, CH1=76, AUX descartada)
+    };
+
+    std::vector<uint8_t> raw_bytes(sizeof(words));
+    std::memcpy(raw_bytes.data(), words, sizeof(words));
+
+    std::array<std::vector<core::RawSample>, 8> out_channels;
+    deinterleave_roll_samples(raw_bytes, active_ch, out_channels);
+
+    TEST_ASSERT(out_channels[0].size() == 2);
+    TEST_ASSERT(out_channels[0][0] == 50);
+    TEST_ASSERT(out_channels[0][1] == 51);
+
+    TEST_ASSERT(out_channels[1].size() == 2);
+    TEST_ASSERT(out_channels[1][0] == 75);
+    TEST_ASSERT(out_channels[1][1] == 76);
+}
+
+void test_mock_transport_handshake_flow() {
+    MockTransport mock;
+
+    // Simula fila de respostas USB do dispositivo
+    mock.queue_response({0xB0});       // Resposta do handshake
+    mock.queue_response({0xA0});       // Resposta de set channel count
+    mock.queue_response({0x00, 0x02}); // Resposta do polling (dados prontos)
+
+    // 1. Envia Init (0xB0)
+    auto init_pkt = encode_init();
+    auto w1 = mock.write_bulk(init_pkt);
+    TEST_ASSERT(w1.has_value());
+
+    std::array<uint8_t, 64> rx_buf{};
+    auto r1 = mock.read_bulk(rx_buf);
+    TEST_ASSERT(r1.has_value() && *r1 == 1 && rx_buf[0] == 0xB0);
+
+    // 2. Envia Set Channels (0xA0)
+    auto ch_pkt = encode_set_channel_count(2);
+    auto w2 = mock.write_bulk(ch_pkt);
+    TEST_ASSERT(w2.has_value());
+
+    auto r2 = mock.read_bulk(rx_buf);
+    TEST_ASSERT(r2.has_value() && *r2 == 1 && rx_buf[0] == 0xA0);
+
+    // 3. Envia Poll (0xA5 0x5A)
+    auto poll_pkt = encode_poll_capture();
+    auto w3 = mock.write_bulk(poll_pkt);
+    TEST_ASSERT(w3.has_value());
+
+    auto r3 = mock.read_bulk(rx_buf);
+    TEST_ASSERT(r3.has_value() && *r3 == 2);
+    TEST_ASSERT(decode_poll_capture_response(std::span(rx_buf.data(), *r3)));
+
+    // Verifica gravações registradas
+    TEST_ASSERT(mock.recorded_writes.size() == 3);
+    TEST_ASSERT((mock.recorded_writes[0] == std::vector<uint8_t>{0xB0}));
+    TEST_ASSERT((mock.recorded_writes[1] == std::vector<uint8_t>{0xA0, 0x02}));
+    TEST_ASSERT((mock.recorded_writes[2] == std::vector<uint8_t>{0xA5, 0x5A}));
+}
+
+int main() {
+    std::cout << "=== Hantek 1008C - Protocol Packets & Deinterleaving Tests ===\n";
+
+    run_test("Basic Packet Encoders", test_packet_encoders);
+    run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
+    run_test("Channel Open Mask Packet (0xAA)", test_channel_open_mask);
+    run_test("Channel Voltage Ranges Packet (0xA2)", test_channel_voltage_ranges);
+    run_test("Horizontal Trigger Position Big-Endian (0xAC)", test_h_trig_pos_big_endian);
+    run_test("Poll Status and Bank Length Decoders", test_poll_and_bank_length_decoders);
+    run_test("Triggered Mode Deinterleaving with Dummy Lane Stripping", test_deinterleave_triggered_with_dummy_lanes);
+    run_test("Roll Mode Deinterleaving with Aux Word Stripping", test_deinterleave_roll_with_aux_word);
+    run_test("Mock Transport Full Handshake Sequence", test_mock_transport_handshake_flow);
+
+    std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
+    if (passed_tests != total_tests) {
+        return 1;
+    }
+    std::cout << "All Protocol & Transport tests passed successfully!\n";
+    return 0;
+}
