@@ -325,3 +325,9 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
 O GhidrAssistMCP identificou as exportações pelos endereços de entrada na DLL. Em `0x10005360`, a rotina envia B5 e B6 separadamente e lê 64 bytes após cada comando. Em `0x100050A0`, as três transações são F7/64, F8/64 e FA/56. Uma sessão física retornou todos os cinco comprimentos previstos. Duas sessões independentes produziram respostas idênticas para B5, B6, F7 e F8. Os bytes das respostas desta unidade estão em `.work/driver-backup/diagnostic-reads.json`.
 
 Para o sensor interno, E4 01 recebeu ACK E4. E6 01 devolveu BF 06 BB 06 BA 06 BB 06 BB 06, equivalentes a 1727, 1723, 1722, 1723 e 1723 contagens. A fórmula nominal aplicada à média fornece 22,13 °C. A temperatura absoluta não foi comparada com um termômetro de referência.
+
+### Evidência EV-023: Download de padrão digital no slot 0
+
+Em `captura_tela_gerador.pcapng` (barramento 1, dispositivo 2), os quadros 416048–416075 registram B7, BF e cinco blocos B8, todos confirmados pelo instrumento. Os 300 bytes úteis coincidem byte a byte com as 300 posições ativas de `teste4.squ`. SHA-256 do SQU: `0a4a6c042a9e5a550e5e81b87b346b548c2cfc11cd5a8a7999c73d6841088db9`. Os originais estão em `.work/generator-evidence`. O fixture C++ em `tests/fixtures/generator_upload_fixture.hpp` reproduz os pacotes de comprimento e dados.
+
+O limite medido é de pelo menos 300 posições aceitas no slot 0. O limite de 1.440 posições vem do editor no Scope.exe e segue pendente de confirmação no instrumento. A captura não inclui leitura BA ou ciclo de alimentação. Com a saída configurada como ativa, a alteração independente de B9 recebeu ACK e as consultas A5 continuaram respondendo no modo de 100 µs. A reprodução elétrica e a persistência exigem outro ensaio. O relatório reúne os [quadros, endereços e condições de teste](generator.md).
