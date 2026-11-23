@@ -33,6 +33,8 @@ bool poll(Fn check, int ms = 6000) {
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     if (argc != 2) return 2;
+    if (!hantek::service::socket_name("../escape").isEmpty() ||
+        !hantek::service::socket_name("service\n").isEmpty()) return 1;
     QTemporaryDir dir;
     const auto name = "ls-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     qputenv("LIBRESCOPE_ENDPOINT", name.toLatin1());

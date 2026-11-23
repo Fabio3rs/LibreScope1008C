@@ -9,7 +9,6 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
-#include <QRegularExpression>
 #include <QTimer>
 #include <QUuid>
 #include <iostream>
@@ -142,11 +141,9 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
     }
     const auto name = QString::fromLocal8Bit(argv[2]);
     QDir directory(app.arguments().at(3));
-    if (!directory.exists() || !QRegularExpression("^[a-zA-Z0-9_-]{1,64}$").match(name).hasMatch()) {
-        std::cerr << "Invalid endpoint name or recording directory\n"; return 1;
-    }
+    if (!directory.exists()) { std::cerr << "Invalid recording directory\n"; return 1; }
     const auto endpoint = socket_name(name);
-    if (endpoint.isEmpty()) { std::cerr << "Private local socket directory unavailable\n"; return 1; }
+    if (endpoint.isEmpty()) { std::cerr << "Private local socket directory or endpoint name unavailable\n"; return 1; }
 #ifdef Q_OS_WIN
     const auto lock_dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (!QDir().mkpath(lock_dir)) { std::cerr << "Cannot create service lock directory\n"; return 1; }

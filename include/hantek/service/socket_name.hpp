@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QString>
 #include <QStandardPaths>
 #ifndef Q_OS_WIN
@@ -30,6 +31,8 @@ inline QString socket_directory() {
 #endif
 
 inline QString socket_name(const QString& name) {
+    static const QRegularExpression valid_name(QStringLiteral("\\A[a-zA-Z0-9_-]{1,64}\\z"));
+    if (!valid_name.match(name).hasMatch()) return {};
 #ifdef Q_OS_WIN
     return "librescope-v1-" + name;
 #else
