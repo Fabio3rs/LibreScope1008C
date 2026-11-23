@@ -24,6 +24,10 @@ Em seis sessões físicas Triggered alternadas no Windows, as duas versões grav
 
 ## Compatibilidade
 
+Para consultar uma captura sem abrir o aparelho, execute `librescope_acqd --inspect-file sessao.lsrec`. O comando lê os 64 bytes do cabeçalho, valida sua estrutura e CRC e exibe JSON. Funciona também enquanto o arquivo aguarda o primeiro bloco. Para verificar amostras, sequência e CRCs de todos os blocos, use `--verify-file`.
+
+Em uma gravação USB, `sample_rate_hz` traz a taxa agregada registrada e `channel_rate_hz` traz a taxa nominal por canal quando disponível. `channel_ranges` associa os números físicos de canal às faixas registradas. `null` indica metadado ausente. O timestamp em nanossegundos e a primeira sequência usam strings decimais, preservando inteiros de 64 bits em clientes JSON. O campo `storage` informa a representação efetiva dos blocos, inclusive nos arquivos V1 que marcavam como bruto um payload em volts.
+
 Na CLI USB, use por exemplo `--channel-mask 129 --range 1=2.5V --range 8=20V` para selecionar CH1 e CH8 com faixas diferentes. Cada canal ativo aceita `400mV`, `2.5V` ou `20V`; o padrão é ±20 V. No cabeçalho V2, o bit de valor 4 no byte 35 indica que os bytes 52 a 59 contêm os códigos A2 de CH1 a CH8. Os códigos 1, 2 e 3 correspondem, respectivamente, a ±400 mV, ±2,5 V e ±20 V. Canais inativos recebem zero. A ausência do bit indica faixa desconhecida no arquivo. O CRC do cabeçalho inclui os oito códigos.
 
 Na VM Windows com a referência em CH1, a CLI gravou três blocos brutos por faixa mantendo CH8 em ±20 V. Os nove blocos passaram na verificação. A diferença entre os percentis 90 e 10 de CH1 foi de 2.198–2.199, 1.686–1.687 e 197 contagens, respectivamente. Esses valores verificam a resposta relativa à troca de faixa. A última sessão restaurou CH1 a ±20 V. Gravações e leitor independente em `.work/cli-range-20261123-102916/`.

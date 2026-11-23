@@ -23,6 +23,7 @@
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/recording_queue.hpp"
 #include "hantek/protocol/packets.hpp"
+#include "vendor/json11/json11.hpp"
 
 namespace {
 
@@ -73,6 +74,35 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
     return 0;
 }
 
+int inspect_capture(const std::filesystem::path& path) {
+    using namespace hantek::recording;
+    using json11::Json;
+    CaptureReader reader;
+    if (auto result = reader.open(path); !result) {
+        std::cerr << "[ERRO] Cabecalho LSREC: " << to_string(result.error()) << '\n';
+        return 1;
+    }
+    const auto& h = reader.header();
+    const bool v2 = h.version == CAPTURE_FORMAT_VERSION_2;
+    const bool raw = v2 && h.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    Json::object result{{"version", static_cast<int>(h.version)}, {"storage", raw ? "raw" : "volts"},
+        {"channel_mask", h.active_channels_mask}, {"channels", h.channel_count},
+        {"start_timestamp_ns", std::to_string(h.start_timestamp_ns)}, {"sample_rate_hz", h.sample_rate_hz},
+        {"channel_rate_hz", nullptr}, {"channel_ranges", nullptr}, {"first_sequence", nullptr}};
+    if (v2 && (h.reserved_flags & HAS_CHANNEL_RATE)) result["channel_rate_hz"] = double(h.channel_rate_hz);
+    if (v2 && (h.reserved_flags & HAS_FIRST_SEQUENCE)) result["first_sequence"] = std::to_string(h.first_sequence);
+    if (v2 && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
+        Json::object ranges;
+        for (size_t ch = 0; ch < h.channel_ranges.size(); ++ch) {
+            const auto code = h.channel_ranges[ch];
+            if (code) ranges[std::to_string(ch + 1)] = code == 1 ? "400mV" : code == 2 ? "2.5V" : "20V";
+        }
+        result["channel_ranges"] = std::move(ranges);
+    }
+    std::cout << Json(std::move(result)).dump() << '\n';
+    return 0;
+}
+
 void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Servico Headless de Aquisicao e Datalogging\n"
               << "Uso: " << prog << " [opcoes]\n\n"
@@ -93,6 +123,7 @@ void print_help(const char* prog) {
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
+              << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
               << "  --help                    Exibe esta ajuda\n";
@@ -471,6 +502,13 @@ static int run_command(int argc, char** argv) {
 #ifdef SIGBREAK
     std::signal(SIGBREAK, signal_handler);
 #endif
+    if (argc > 1 && std::string_view(argv[1]) == "--inspect-file") {
+        if (argc != 3 || !*argv[2]) {
+            std::cerr << "Uso: --inspect-file <arquivo.lsrec>\n";
+            return 1;
+        }
+        return inspect_capture(hantek::service::argument_path(argv[2]));
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--verify-file") {
         std::optional<uint64_t> expected;
         if (argc == 5 && std::string_view(argv[3]) == "--expect-blocks") {

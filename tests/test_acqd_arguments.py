@@ -2,6 +2,7 @@
 from pathlib import Path
 import subprocess
 import struct
+import json
 import sys
 import tempfile
 import zlib
@@ -99,6 +100,26 @@ with tempfile.TemporaryDirectory() as temp:
         assert result.returncode == 1 and b"Uso:" in result.stderr
     damaged = directory / "truncated.lsrec"
     damaged.write_bytes(original[:64])
+    inspected = run(directory, "--inspect-file", str(damaged))
+    assert inspected.returncode == 0, inspected.stderr
+    metadata = json.loads(inspected.stdout)
+    assert metadata["channel_rate_hz"] > 0 and metadata["channel_mask"] == 255
+    assert metadata["storage"] == "volts" and metadata["channel_ranges"] is None
+    assert metadata["first_sequence"] == "0" and int(metadata["start_timestamp_ns"]) > 2**53
+    legacy_header = bytearray(original[:64])
+    legacy_header[6] = ord("1")
+    struct.pack_into("<I", legacy_header, 8, 1)
+    legacy_header[33] = 1  # Legacy raw-labelled files contain floats.
+    legacy_header[60:] = struct.pack("<I", zlib.crc32(legacy_header[:60]))
+    legacy_path = directory / "old-header.lsrec"
+    legacy_path.write_bytes(legacy_header)
+    legacy_info = json.loads(run(directory, "--inspect-file", str(legacy_path)).stdout)
+    assert legacy_info["version"] == 1 and legacy_info["storage"] == "volts"
+    assert all(legacy_info[k] is None for k in ("channel_rate_hz", "channel_ranges", "first_sequence"))
+    legacy_header[60] ^= 1
+    legacy_path.write_bytes(legacy_header)
+    invalid_header = run(directory, "--inspect-file", str(legacy_path))
+    assert invalid_header.returncode == 1 and not invalid_header.stdout
     result = run(directory, "--verify-file", str(damaged))
     if (result.returncode != 1 or b"nao contem blocos" not in result.stderr
             or b"[VALIDACAO OK]" in result.stdout or damaged.read_bytes() != original[:64]):
