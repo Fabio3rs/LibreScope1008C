@@ -150,6 +150,8 @@ Com CH5 desabilitado e CH1, CH4 e CH8 ativos (máscara 137), Roll ainda entregou
 
 Com o decodificador de linhas de `ed595e6`, Roll e Scan com máscara 145 gravaram ADC bruto em sessões físicas de cinco segundos. Roll (índice 8) verificou 350 blocos e 3965 pontos por canal. Scan (índice 10) verificou 199 blocos e 777 pontos por canal. Os payloads continham exatamente três canais. As excursões de CH1, CH5 e CH8 foram 223, 4 e 3 contagens em Roll e 219, 4 e 3 em Scan. As gravações passaram na validação de estrutura, sequência e CRC. Artefatos em `.work/continuous-decoder-20261123-141214/`.
 
+Com o build `e5299c4`, três sessões físicas headless de quatro segundos em ADC bruto com máscara 145 gravaram 268 blocos em Roll, 134 em Scan e 50 em Triggered normal. A verificação independente com `--expect-blocks` encontrou as três contagens, com estrutura e CRC válidos e zero lacunas de sequência. Em Triggered, 950 intervalos entre bordas ascendentes de CH1 tiveram mediana de 50 amostras a 50 kSa/s por canal, equivalente a 1 kHz. Gravações e logs em `.work/usb-final-20261123-141648/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
