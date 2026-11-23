@@ -40,6 +40,8 @@ In the Qt integration test at 200 kSa/s, the controller reported 100 Hz on simul
 
 ### Selecting physical inputs
 
+While Qt is waiting for a service reply, a newer pending configuration replaces the preceding unsent configuration. Start and stop retain their order relative to configuration changes. If the daemon rejects a configuration, Qt discards a start queued immediately after it and displays the error. In the Windows integration test, three rapid channel-mask edits followed by Start previously left the recorder idle. The test now verifies the final selection (CH2 and CH8) in the daemon status and the LSREC header. It also checks that rejecting a simulated Scan configuration leaves the service idle.
+
 A configure request accepts either `channels` (a count starting at CH1) or `channel_mask` (an integer from 1 through 255). Bit 0 selects CH1 and bit 7 selects CH8. For example, `{"v":1,"op":"configure","device":"usb","channel_mask":138,"rate":1,"storage":"raw","mode":"triggered"}` selects CH2, CH4 and CH8. The equivalent CLI option is `--channel-mask 138`. USB Triggered uses the lowest selected input as its trigger source. Status returns both the effective mask and the active count. Preview and measurement arrays retain their eight physical positions.
 
 In Qt Quick, open **Aquisição** while the service is idle and select the individual CH1–CH8 checkboxes. The dialog opens with the service device, rate and input selection. Editing the channel mask on the same device preserves its storage format, acquisition mode and trigger options. The trace controls outside the dialog affect this viewer only. A viewer that attaches to an ongoing session uses the physical inputs reported by the service.

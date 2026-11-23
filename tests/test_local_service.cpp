@@ -115,10 +115,21 @@ int main(int argc, char** argv) {
             require(!gui.isChannelActive(7) && op("status")["channel_mask"].toInt() == 130,
                     "hiding a trace changed the recording");
             gui.setChannelActive(7, true);
+            gui.configureServiceMask("sim", 130, 10, "scan");
+            gui.start();
+            require(poll([&] { return gui.service_status().contains("unsupported"); }),
+                    "rejected configuration did not reach the viewer");
+            require(op("status")["state"] == "idle", "start ran after a rejected configuration");
+            // No event processing between edits: the last selection restores
+            // the previously confirmed mask and start must use it.
+            gui.configureServiceMask("sim", 137, 3);
+            gui.configureServiceMask("sim", 129, 3);
+            gui.configureServiceMask("sim", 130, 3);
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
             auto data = op("latest");
+            require(data["channel_mask"].toInt() == 130, "recording used an intermediate selection");
             require(data["latest"].toArray()[1].toArray().size() == 512, "missing CH2");
             require(data["latest"].toArray()[2].toArray().isEmpty(), "inactive CH3 has data");
             require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
@@ -138,6 +149,7 @@ int main(int argc, char** argv) {
         require(poll([&] { return op("status")["state"] == "finished"; }), "service did not finalize file");
         hantek::recording::CaptureReader reader;
         require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");
+        require(reader.header().active_channels_mask == 130, "file header lost the final channel selection");
         require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written,
                 "recording failed verification");
         reader.close();

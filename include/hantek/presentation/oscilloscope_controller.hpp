@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QLocalSocket>
 #include <QJsonObject>
+#include <QList>
 #include <vector>
 #include <array>
 #include <mutex>
@@ -132,8 +133,9 @@ private:
     void service_reply();
     void detach_service();
     QLocalSocket service_;
-    QJsonObject deferred_;
-    QString pending_, service_status_, service_device_, service_error_;
+    QList<QJsonObject> deferred_;
+    QJsonObject pending_;
+    QString service_status_, service_device_, service_error_;
     QString preview_revision_;
     QJsonObject service_config_;
     int service_hidden_mask_{};

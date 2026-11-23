@@ -70,7 +70,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
         if (mode_ != 2) return;
         service_status_ = service_.errorString();
         timer_->stop();
-        pending_.clear(); deferred_ = {};
+        pending_ = {}; deferred_.clear();
         is_running_ = false;
         emit runningChanged(false);
         emit serviceChanged();
@@ -122,7 +122,7 @@ void OscilloscopeController::stop() {
 
 void OscilloscopeController::detach_service() {
     timer_->stop();
-    pending_.clear(); deferred_ = {}; service_error_.clear();
+    pending_ = {}; deferred_.clear(); service_error_.clear();
     service_.abort();
     is_running_ = false;
     emit runningChanged(false);
@@ -158,8 +158,6 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
 void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate, const QString& mode) {
     if (mask < 1 || mask > 255 || service_config_.isEmpty()) return;
     const auto selected_mode = mode.isEmpty() ? (device == service_device_ ? service_mode() : QString("triggered")) : mode;
-    if (service_device_ == device && service_channel_mask() == mask && service_rate() == rate &&
-        service_mode() == selected_mode) return;
     QJsonObject config = device == service_device_ ? service_config_ :
         QJsonObject{{"mode", "triggered"}, {"storage", "volts"}};
     config["op"] = "configure";
@@ -178,8 +176,18 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     if (!service_ready()) return;
     const auto op = request.value("op").toString();
     if (!pending_.isEmpty()) {
-        if (op != "latest" && deferred_.isEmpty()) deferred_ = request;
+        if (op == "latest") return;
+        if (!deferred_.isEmpty() && op == "configure" && deferred_.last().value("op") == op)
+            deferred_.removeLast();
+        const auto& last = deferred_.isEmpty() ? pending_ : deferred_.last();
+        if (last != request) deferred_.append(request);
         return;
+    }
+    if (op == "configure" && request.value("device") == service_device_) {
+        auto settings = request;
+        settings.remove("op");
+        settings.remove("device");
+        if (settings == service_config_) return;
     }
     if (op != "latest") service_error_.clear();
     auto message = request;
@@ -188,7 +196,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
         if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
     }
     message["v"] = 1;
-    pending_ = op;
+    pending_ = request;
     service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
@@ -198,8 +206,9 @@ void OscilloscopeController::service_reply() {
         return;
     }
     const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
-    pending_.clear();
     if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {
+        if (pending_.value("op") == "configure" && !deferred_.isEmpty() &&
+            deferred_.first().value("op") == "start") deferred_.removeFirst();
         service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
         service_status_ = service_error_;
     } else {
@@ -250,11 +259,9 @@ void OscilloscopeController::service_reply() {
         }
     }
     emit serviceChanged();
-    if (!deferred_.isEmpty()) {
-        const auto next = deferred_;
-        deferred_ = {};
-        service_request(next);
-    }
+    pending_ = {};
+    while (pending_.isEmpty() && !deferred_.isEmpty())
+        service_request(deferred_.takeFirst());
 }
 
 void OscilloscopeController::single() {
