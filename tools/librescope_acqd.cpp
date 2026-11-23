@@ -13,7 +13,8 @@
 #include <chrono>
 #include <iomanip>
 #include <optional>
-#include <semaphore>
+#include <condition_variable>
+#include <mutex>
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -398,9 +399,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return result;
     });
     uint64_t samples_submitted = 0;
-    std::binary_semaphore stop_event{0};
+    std::mutex stop_mutex;
+    std::condition_variable stop_event;
     auto request_stop = [&] {
-        if (running.exchange(false)) stop_event.release();
+        {
+            std::lock_guard lock(stop_mutex);
+            running = false;
+        }
+        stop_event.notify_one();
     };
     std::stop_callback service_stop(stop, request_stop);
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
@@ -448,7 +454,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (remaining <= Seconds::zero()) break;
             wait = std::min(wait, remaining);
         }
-        if (stop_event.try_acquire_for(wait)) break;
+        {
+            std::unique_lock lock(stop_mutex);
+            if (stop_event.wait_for(lock, wait, [&] { return !running.load(); })) break;
+        }
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
     }
 

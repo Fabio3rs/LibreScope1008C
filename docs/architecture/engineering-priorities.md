@@ -16,6 +16,17 @@ Na VM Windows x64, um microbenchmark MinGW GCC 16.2 (`-O3 -DNDEBUG`) reproduziu 
 
 Para 310.000 blocos, a mediana de CPU da thread (`GetThreadTimes`) caiu de 984,4 ms para 578,1 ms, redução de 41% nesse trecho, ou 1,31 µs por bloco. O ensaio exclui agendamento da fila, transações USB, cálculo de CRC, disco e serialização JSON. O ganho absoluto de CPU por bloco é pequeno nessa carga de um canal. Fonte, resultados individuais e parâmetros em `.work/preview-cpu-20261123-101144/` (`bench.cpp` e `runs-long.csv`).
 
+### CPU e continuidade em CH1 a 2,4 MSa/s
+
+Em duas sessões físicas de 60 s, o daemon Windows headless gravou CH1 em ADC bruto, disparo natural, índice 0 e faixa de ±20 V. O processo anterior usou 74,83 s de CPU. Uma thread consumiu 3,016 s de CPU durante uma observação de aproximadamente três segundos. Substituímos a espera temporizada do semáforo da thread de controle por uma variável de condição, mantendo os avisos de parada e o intervalo de telemetria. A sessão seguinte consumiu 14,92 s de CPU. Ambas tiveram pico de fila de 1/8, zero gaps ou overruns reportados, e passaram na releitura independente de todos os blocos. Na simulação de três segundos, em ordem anterior/novo/novo/anterior, os tempos de CPU foram 2,984/0,031/0,375/3,000 s e os arquivos tiveram 97/97/95/97 blocos verificados. Os tempos incluem todas as threads do processo. No IPC físico com o novo binário, parar em espera pelo CH2 levou 12,9 e 7,2 ms. Em CH1, com um bloco gravado e verificado, levou 13,0 ms.
+
+| Espera | Blocos | Amostras gravadas | Taxa média entregue em 60 s | Intervalo entre blocos, mediana / P99 |
+| --- | ---: | ---: | ---: | ---: |
+| Semáforo | 1.131 | 4.524.000 | 75.400 Sa/s | 52,42 / 72,86 ms |
+| Variável de condição | 1.121 | 4.484.000 | 74.733 Sa/s | 52,49 / 76,23 ms |
+
+Cada janela contém 4.000 amostras em 1,667 ms nominais. Somadas, correspondem a cerca de 3,1% dos 60 s. Os intervalos entre blocos usam timestamps do host. Medimos o período da referência quadrada de CH1 pelas bordas de mesma polaridade com histerese a 35% e 65% da distância entre os quartis. Em cada execução, **13 blocos** apresentaram pelo menos um período fora de 2.400 ±2 pontos. O desvio mais frequente foi 1.680 pontos. Os CRCs desses blocos estavam corretos. A comparação de todos os blocos das duas sessões não encontrou pares com sufixo idêntico de 128 palavras ou mais. A origem da descontinuidade no índice 0 continua em investigação. Arquivos, contadores e scripts em `.work/peak-ch1-20261123-105321/`.
+
 ### Triggered físico de 60 segundos em seis canais
 
 Na VM Windows, o daemon headless gravou a referência de CH1 com disparo natural, máscara 63, ADC bruto e A3=11. As duas verificações do LSREC confirmaram 1.123 blocos, 747.918 pontos por canal e 4.492 palavras finais de varreduras parciais. A fila alcançou 1/8, com zero gaps e overruns reportados. Todos os blocos permitiram medir pelo menos um período de CH1 entre bordas da mesma polaridade. Dos 8.100 intervalos medidos, 5.433 tinham 133 pontos e 2.667 tinham 134, compatíveis com 133,33 kSa/s por canal e a referência interna de 1 kHz. A distância temporal entre as escritas foi de 53,12 ms na mediana e 75,21 ms no P99. Esses intervalos incluem o tempo entre janelas. Gravação e análise em `.work/long-trigger-20261123-092445/`.
