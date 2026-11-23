@@ -1,6 +1,10 @@
 # Protocolo do Gerador de Sinais (Signal Generator)
 
-O Hantek 1008C possui saídas para geração de sinais analógicos e simulação de sensores automotivos (virabrequim/CKP, comando de válvulas/CMP, sinal de rotação, etc.).
+O manual do Hantek 1008 descreve um gerador programável de ondas quadradas com oito saídas digitais D0–D7, nível LVTTL e faixa nominal de 0 a 250 kHz. O conector digital e a saída de compensação da ponta de prova aparecem separados na seção 1.9, p. 9. As especificações do gerador estão no apêndice, p. 43.
+
+A seção 3.13, pp. 31–33, descreve padrões com 3, 5 ou 8 trilhas, número de pulsos, nível inicial alto ou baixo e largura editável por pulso. O manual apresenta essas funções do aplicativo. A correspondência com argumentos USB, unidades e limites de tabela vem da análise da DLL e dos PCAPs. Neste projeto, o gerador virtual permanece disponível e o backend USB retorna `NotSupported` para configuração e início da geração.
+
+Fonte local: `Hantek1008_Manual.pdf`, SHA-256 `66a921dd17dd17a5d06395007d63bbfd494564acf6231553ec929a48f562a577`. A numeração impressa começa duas páginas depois da abertura do PDF.
 
 ## 1. Comandos de Hardware (`HTNTLVDll.dll`)
 
@@ -21,7 +25,7 @@ A ativação envia dois comandos sequenciais ao dispositivo:
 - **Resposta Esperada:** `[0xB9]` (1 byte de confirmação).
 
 ### 1.3. Ajuste de Frequência (`dsoSetFrequency` - RVA `0x6630`)
-- Configura a frequência padrão para formas de onda convencionais (onda quadrada, senoidal, dente de serra) e sinais PWM de teste.
+- A DLL exporta uma rotina de ajuste de frequência. Sua presença por si só não caracteriza quais formas de onda o hardware produz.
 
 ## 2. Padrões de Diagnóstico Automotivo
 Os sinais de simulação de sensores utilizam tabelas de pulsos pré-calculadas enviadas ao microcontrolador ou alternadas via temporizador em hardware, garantindo sincronismo adequado para testes de bancada de centrais de injeção eletrônica (ECU).
