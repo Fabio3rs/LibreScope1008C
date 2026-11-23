@@ -46,10 +46,15 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 | `0xC8` | `dsoHTMiniReadRollData`| `[C8]` (1B) | 64B por pacote | Modo Roll contínuo | `Scope.exe` import | Lê bloco contínuo de amostras | **Confirmado** (100%) |
 | `0xC9` | `dsoHTMiniReadScanData`| `[C9]` (1B) | `[len_h, len_l]` (2B)| Modo Scan contínuo | `Scope.exe` import | Consulta bytes prontos de scan | **Confirmado** (100%) |
 | `0xCA` | `dsoHTMiniReadScanData`| `[CA]` (1B) | 64B por pacote | Modo Scan contínuo | `Scope.exe` import | Lê bloco contínuo de scan | **Confirmado** (100%) |
-| `0xB7` | `dsoSetGeneratorOutput` | `[B7, arg]` (2B) | `[B7]` (1B) | Configuração Gerador | `0x10006AD0`: `movb $-0x49` | Habilita estágio de saída do gerador | **Confirmado** (100%) |
-| `0xBB` | `dsoSetGeneratorOutput` | `[BB, a2, a1]` (3B) | `[BB]` (1B) | Configuração Gerador | `0x10006AD0`: `movb $-0x45` | Define modo de canal de saída do gerador | **Confirmado** (100%) |
-| `0xB9` | `dsoSetGeneratorTimeUS` | `[B9, flg, t0..t3]` (6B)| `[B9]` (1B) | Configuração Gerador | `0x10006B90`: `movb $-0x47` | Define período em microsegundos (32 bits) | **Confirmado** (100%) |
-| `0xA1` | `dsoDownload` | `[A1, l, h]` + 64B chunk | `[A1]` (1B) | Configuração DDS | `0x100035C0`: `movb $-0x5f` | Upload de formas de onda arbitrárias p/ gerador | **Confirmado** (100%) |
+| `0xB7` | `dsoSetGeneratorOutput`, `dsoHTMiniFlash` | `[B7, seletor]` (2B) | `[B7]` (1B) | Gerador | `0x10006AD0`, `0x10004630` | Seleciona slot | Binário e PCAP para slot 0 |
+| `0xBB` | `dsoSetGeneratorOutput` | `[BB, trilhas, habilitar]` (3B) | `[BB]` (1B) | Gerador | `0x10006AD0` | Configura o estado de saída | Binário e PCAP para oito trilhas, ON e OFF |
+| `0xB9` | `dsoSetGeneratorTimeUS` | `[B9, modo, contagem LE32]` (6B) | `[B9]` (1B) | Gerador | `0x10006B90` | Ajusta a temporização sem reenviar os estados | Binário e PCAP no modo 1; modo 2 no binário |
+| `0xBF` | `dsoHTMiniFlash` | `[BF, posições LE16]` (3B) | `[BF]` (1B) | Download do gerador | `0x10004630` | Anuncia o comprimento | Binário e PCAP para 40 e 300 posições |
+| `0xB8` | `dsoHTMiniFlash` | `[B8, índice, dados]` (64B) | `[B8]` (1B) | Download do gerador | `0x10004630` | Índice começa em 1, até 62 posições úteis por bloco | Binário e PCAP, inclusive preenchimento zero no último bloco |
+| `0xBA` | `dsoHTMiniFlash` | `[BA]` (1B) | 64B por solicitação | Leitura do gerador | `0x10004630` | Primeira resposta começa com comprimento LE16 | Binário; pendente em PCAP |
+| `0xBC` | `dsoSetIOEnableProgram` | `[BC, modo]` (2B) | `[BC]` (1B) | Gerador | Ver relatório do gerador | Envia o bit menos significativo do argumento | Binário; efeito físico pendente |
+| `0xEA` | `dsoSaveToDevice` | `[EA]` (1B) | `[EA]` (1B) | Save Speed to device | `0x10005AF0` | Comando separado do Download | Binário e PCAP; persistência pendente |
+| `0xA1` | `dsoDownload` | `[A1, l, h]` + blocos de 64B | `[A1]` (1B) | Fluxo separado do Download do editor | `0x100035C0` | Palavras de 16 bits com 12 bits de dados e flags | Binário; função na interface pendente |
 | `0xE9` | `dsoGetARMVersion` | `[E9]` (1B) | `[maj, min]` (2B) | Identificação | `0x10003CE0`: `movb $-0x17` | Versão de firmware do ARM (Major, Minor) | **Confirmado** (100%) |
 | `0xB5` | `dsoReadCalData` (Banco 1) | `[B5]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Primeiras 32 palavras de calibração | **Confirmado** (100%) |
 | `0xB6` | `dsoReadCalData` (Banco 2) | `[B6]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Últimas 32 palavras de calibração | **Confirmado** (100%) |
@@ -58,6 +63,8 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 | `0xFA` | `dsoReadAmpCalData` (B3) | `[FA]` (1B) | 56B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | Últimas 28 palavras de calibração de amplitude | **Confirmado** (100%) |
 
 ---
+
+O relatório do gerador reúne as fórmulas de B9, as condições de interrupção e a validação dos pacotes BF/B8 em captura. [Gerador digital](generator.md)
 
 ## 3. Geometria de Aquisição e Divisores de Amostragem
 
