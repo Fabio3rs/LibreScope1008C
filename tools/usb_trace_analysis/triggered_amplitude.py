@@ -28,10 +28,10 @@ def windows(lines, lanes):
             size = min(remaining[bank], len(reply))
             data.extend(reply[:size])
             remaining[bank] -= size
-            if remaining == {2: 0, 3: 0}:
-                if len(data) == 8000:
-                    yield int(frame), struct.unpack("<4000H", data)[::lanes]
-                data = None
+        if remaining == {2: 0, 3: 0}:
+            if len(data) == 8000:
+                yield int(frame), struct.unpack("<4000H", data)[::lanes]
+            data = None
 
 
 def main():
@@ -39,6 +39,8 @@ def main():
     parser.add_argument("capture")
     parser.add_argument("first_frame", type=int)
     parser.add_argument("last_frame", type=int)
+    parser.add_argument("--bus", type=int, default=1)
+    parser.add_argument("--address", type=int, default=2)
     parser.add_argument("--lanes", type=int, choices=range(1, 9), required=True)
     parser.add_argument("--points", type=int, required=True)
     parser.add_argument("--zero", type=int, required=True)
@@ -48,13 +50,17 @@ def main():
     args = parser.parse_args()
     if args.first_frame < 1 or args.last_frame < args.first_frame or args.points < 1:
         parser.error("provide an ordered frame interval and a positive sample count")
-    selection = (f"frame.number >= {args.first_frame} && usb.device_address == 2 && usb.capdata "
+    selection = (f"frame.number >= {args.first_frame} && usb.bus_id == {args.bus} "
+                 f"&& usb.device_address == {args.address} && usb.capdata "
                  "&& (usb.endpoint_address == 2 || usb.endpoint_address == 0x81)")
     command = [args.tshark, "-r", args.capture, "-c", str(args.last_frame), "-Y", selection,
                "-T", "fields", "-e", "frame.number", "-e", "usb.endpoint_address", "-e", "usb.capdata"]
     trace = subprocess.run(command, capture_output=True, text=True, check=True)
+    captures = list(windows(trace.stdout.splitlines(), args.lanes))
+    if not captures:
+        parser.exit(1, "No complete Triggered windows in the selected frames.\n")
     print("frame,plateau_vpp,extrema_vpp")
-    for frame, samples in windows(trace.stdout.splitlines(), args.lanes):
+    for frame, samples in captures:
         samples = samples[:args.points]
         corrected = [int((sample - args.zero) * args.gain) for sample in samples]
         low, high = min(corrected), max(corrected)
