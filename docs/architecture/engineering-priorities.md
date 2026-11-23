@@ -33,7 +33,7 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 | P0 | Sessões curtas corretas | Executar captura crescente em ADC bruto e repetir stop/start. Conferir CRC, sequência, resíduos e cobertura temporal. Realizar a desconexão controlada, reconectar e confirmar nova aquisição. |
 | P0 | Instrumento disponível em exclusividade | Validar separadamente as sequências Roll e Scan, faixas de taxa, periodicidade no CH1, linhas incompletas e erros de FIFO. As evidências atuais para esses modos são estáticas e de replay. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
-| P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB; validar o cliente Qt durante a gravação USB pelo serviço. |
+| P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB. A visualização Qt durante a gravação USB pelo serviço já passou na bancada Windows. [Ensaio do cliente](local-service.md#observing-a-physical-usb-session-from-qt-quick) |
 | P1 | Host Linux e publicação pelo usuário | Compilar e executar os testes do socket Unix, da libusb e de I/O, e consultar o resultado do GitHub Actions após a publicação. |
 | P3 | Captura física estável e mensurada | Perfilar CPU por etapa e throughput de drenagem. Só adotar transferências em voo ou SIMD se o perfil e o comportamento do protocolo justificarem. |
 
