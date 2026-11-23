@@ -10,6 +10,7 @@
 #endif
 #include <QDateTime>
 #include <QFontDatabase>
+#include <QTemporaryDir>
 #include <iostream>
 #include <bit>
 #include <filesystem>
@@ -17,6 +18,7 @@
 #include <chrono>
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/presentation/generator_controller.hpp"
+#include "hantek/recording/capture_writer.hpp"
 #include "qml/waveform_scenegraph_item.hpp"
 #include "qml/generator_scenegraph_item.hpp"
 
@@ -453,6 +455,28 @@ int main(int argc, char* argv[]) {
 #endif
     if (!window->grabWindow().save("docs/screenshots/QtQuick-Compact.png")) return 1;
 
+#ifdef QT_TESTLIB_LIB
+    QTemporaryDir gapDir;
+    const auto gapFile = gapDir.filePath("gap.lsrec");
+    recording::CaptureWriter writer;
+    core::SampleBatch block{};
+    block.channels[0] = {1, 2};
+    if (!writer.open(QFileInfo(gapFile).filesystemFilePath(), 1000, 1) || !writer.write_batch(block)) return 1;
+    block.sequence_id = 2;
+    block.channels[0] = {3, 4};
+    if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.loadLsrecFile(gapFile)) return 1;
+    if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position() == "Bloco 0"; })) return 1;
+    scope_ctrl.single();
+    auto* neighbor = window->findChild<QQuickItem*>("gapNeighborButton");
+    if (!neighbor || !QTest::qWaitFor([&]{ return neighbor->isVisible() && neighbor->height() >= 44; })) return 1;
+    for (const auto sequence : {0, 2}) {
+        const auto pos = neighbor->mapToScene(neighbor->boundingRect().center()).toPoint();
+        QTest::touchEvent(window, touchscreen).press(0, pos, window);
+        QTest::touchEvent(window, touchscreen).release(0, pos, window);
+        if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position().startsWith(QString("Bloco %1").arg(sequence)); }))
+            return 1;
+    }
+#endif
     scope_ctrl.stop();
     std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;
     return 0;

@@ -477,7 +477,7 @@ ApplicationWindow {
             // Banner de Diagnóstico Automotivo em Tempo Real (MeasDll.dll)
             Rectangle {
                 Layout.fillWidth: true
-                height: 30
+                implicitHeight: gapNeighborButton.visible ? 48 : 30
                 color: "#161B22"
                 border.color: "#30363D"
                 radius: 3
@@ -501,6 +501,14 @@ ApplicationWindow {
                         font.pixelSize: 11
                         Layout.fillWidth: true
                         elide: Text.ElideRight
+                    }
+                    Button {
+                        id: gapNeighborButton
+                        objectName: "gapNeighborButton"
+                        Layout.minimumHeight: 44
+                        visible: scopeController && scopeController.gapNeighborAction.length > 0
+                        text: scopeController ? scopeController.gapNeighborAction : ""
+                        onClicked: scopeController.showGapNeighbor()
                     }
                 }
             }

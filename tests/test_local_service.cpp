@@ -228,10 +228,34 @@ int main(int argc, char** argv) {
             hantek::presentation::OscilloscopeController inspect;
             require(inspect.loadLsrecFile(corrupt.fileName()), "LSREC replay open failed");
             require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "first replay window missing");
+            const auto before = inspect.get_channel_data_copy(1);
+            const auto before_rms = inspect.getMeasurement(1, "vrms");
             inspect.single();
             require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
                 inspect.replay_position().contains("Lacuna") && !inspect.get_channel_data_copy(1).empty(); }),
                 "manual replay failed to show and cross a damaged block");
+            const auto after = inspect.get_channel_data_copy(1);
+            inspect.showGapNeighbor();
+            require(inspect.replay_position().startsWith("Bloco 0") && inspect.replay_position().contains("Lacuna") &&
+                    inspect.get_channel_data_copy(1) == before && inspect.getMeasurement(1, "vrms") == before_rms,
+                    "previous waveform or measurements were lost at the gap");
+            inspect.single();
+            require(inspect.replay_position().startsWith("Bloco 2") && inspect.get_channel_data_copy(1) == after,
+                    "stepping from the previous window skipped the resumed waveform");
+            QFile terminal(dir.filePath("terminal.lsrec"));
+            require(terminal.open(QIODevice::WriteOnly) && terminal.write(bytes.constData(), block2) == block2 &&
+                    terminal.write("LSGAP01\0", 8) == 8, "writing terminal gap fixture failed");
+            terminal.close();
+            require(inspect.loadLsrecFile(terminal.fileName()) && inspect.gap_neighbor_action().isEmpty(),
+                    "loading another file retained a gap from the previous recording");
+            require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "terminal fixture not ready");
+            inspect.single();
+            require(poll([&] { return inspect.replay_position().startsWith("Fim da captura") &&
+                    inspect.get_channel_data_copy(1).empty(); }), "terminal gap drew stale samples");
+            inspect.showGapNeighbor();
+            require(inspect.get_channel_data_copy(1) == before, "last good waveform missing at terminal gap");
+            inspect.showGapNeighbor();
+            require(inspect.get_channel_data_copy(1).empty(), "terminal gap displayed invented samples");
         }
         require(op("error")["error"].toString().isEmpty(), "unexpected error");
         require(op("start")["file"].toString() != file, "repeat recording reused path");

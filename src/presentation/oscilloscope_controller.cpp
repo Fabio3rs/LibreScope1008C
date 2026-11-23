@@ -92,6 +92,7 @@ OscilloscopeController::~OscilloscopeController() {
 
 void OscilloscopeController::start() {
     if (mode_ == 1 && replay_reader_) {
+        if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
         if (replay_eof_ && !loadLsrecFile(replay_path_)) return;
         is_running_ = true;
         timer_->start(100);
@@ -324,7 +325,12 @@ void OscilloscopeController::service_reply() {
 
 void OscilloscopeController::single() {
     if (mode_ == 2) return;
-    if (replay_reader_) { stop(); advance_replay(); return; }
+    if (replay_reader_) {
+        stop();
+        if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
+        else advance_replay();
+        return;
+    }
     start();
     QTimer::singleShot(150, this, [this]() {
         if (mode_ != 2) stop();
@@ -339,6 +345,7 @@ void OscilloscopeController::set_mode(int mode) {
     mode_ = mode;
     replay_stop_.request_stop();
     replay_reader_.reset();
+    gap_neighbor_.reset();
     replay_position_.clear();
     emit replayPositionChanged();
     service_config_ = {};
@@ -493,6 +500,7 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     replay_reader_ = std::move(reader);
     replay_path_ = local;
     replay_pending_ = replay_eof_ = false;
+    gap_neighbor_.reset();
     replay_gap_.clear();
     replay_position_ = tr("Lendo captura");
     { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
@@ -510,8 +518,33 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     return true;
 }
 
+QString OscilloscopeController::gap_neighbor_action() const {
+    if (!gap_neighbor_) return {};
+    if (!gap_neighbor_->showing_before) return tr("Antes da lacuna");
+    return replay_eof_ ? tr("Fim da captura") : tr("Após a lacuna");
+}
+
+void OscilloscopeController::showGapNeighbor() {
+    if (!gap_neighbor_ || replay_pending_) return;
+    if (is_running_) stop();
+    {
+        std::lock_guard lock(data_mutex_);
+        std::swap(latest_batch_, gap_neighbor_->batch);
+    }
+    std::swap(stats_, gap_neighbor_->stats);
+    replay_position_.swap(gap_neighbor_->position);
+    gap_neighbor_->showing_before = !gap_neighbor_->showing_before;
+    emit replayPositionChanged();
+    emit dataUpdated();
+    emit measurementsUpdated();
+}
+
 void OscilloscopeController::advance_replay() {
     if (!replay_reader_ || replay_pending_ || replay_eof_) return;
+    if (gap_neighbor_) {
+        gap_neighbor_.reset();
+        emit replayPositionChanged();
+    }
     struct Frame {
         std::expected<core::SampleBatch, recording::ReadError> batch;
         std::array<core::ChannelStatistics, 8> stats{};
@@ -525,7 +558,14 @@ void OscilloscopeController::advance_replay() {
         watcher->deleteLater();
         if (reader != replay_reader_) return;
         replay_pending_ = false;
-        if (!frame->gap.isEmpty()) replay_gap_ = frame->gap;
+        if (!frame->gap.isEmpty()) {
+            replay_gap_ = frame->gap;
+            std::lock_guard lock(data_mutex_);
+            if (latest_batch_.max_voltage_sample_count()) {
+                gap_neighbor_.emplace(GapNeighbor{std::move(latest_batch_), stats_,
+                    replay_position_.section(" | ", 0, 0) + " | " + replay_gap_});
+            }
+        }
         if (frame->batch) {
             auto& batch = *frame->batch;
             replay_position_ = tr("Bloco %1").arg(batch.sequence_id);
@@ -595,6 +635,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     else stop();
     replay_stop_.request_stop();
     replay_reader_.reset();
+    gap_neighbor_.reset();
     replay_position_.clear();
     emit replayPositionChanged();
     auto load_res = sim_device_->load_amr_file(path);

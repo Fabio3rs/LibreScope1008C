@@ -41,6 +41,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
+    Q_PROPERTY(QString gapNeighborAction READ gap_neighbor_action NOTIFY replayPositionChanged)
     Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
     Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
     Q_PROPERTY(QString timebaseString READ timebase_string NOTIFY timebaseIndexChanged)
@@ -70,6 +71,8 @@ public:
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     QString replay_position() const { return replay_position_; }
+    QString gap_neighbor_action() const;
+    Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
@@ -142,6 +145,13 @@ private:
     std::shared_ptr<recording::CaptureReader> replay_reader_;
     std::stop_source replay_stop_;
     QString replay_position_, replay_gap_, replay_path_;
+    struct GapNeighbor {
+        core::SampleBatch batch;
+        std::array<core::ChannelStatistics, 8> stats;
+        QString position;
+        bool showing_before{};
+    };
+    std::optional<GapNeighbor> gap_neighbor_;
     bool replay_pending_{}, replay_eof_{};
     void service_request(const QJsonObject& request);
     void service_reply();
