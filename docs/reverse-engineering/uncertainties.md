@@ -51,6 +51,8 @@ Na DLL, dsoHTMiniReadNormalData (0x10004A60) lê 4000 palavras de transporte e s
 
 No código de máquina da DLL, 0x10001679 inicializa o par de entradas 0x14/0x15 com 0x0EA6/0x0E77 e 0x100016BF lê a palavra indexada. Para A3=0x14 e oito canais, dsoHTMiniReadNormalData divide 3750 por 8 e copia 468 pontos por canal do buffer de 4000 palavras. Com o relógio estimado de 75 kSa/s agregados, esse prefixo contém 49,92 períodos da referência de 1 kHz, consistente com a janela de aproximadamente 50 períodos da imagem 13. Usar todos os 500 pontos por canal do transporte inclui amostras que a DLL descarta nesse caminho. A seleção subsequente do Scope ainda precisa ser verificada.
 
+Repetindo o cálculo de extremos das 29 janelas sobre os primeiros 468 pontos de CH1, duas janelas mudaram. A maior diferença em relação aos 500 pontos foi 9,77 mV, equivalente a uma contagem corrigida. A mediana permaneceu em 2,139 Vpp. Para este sinal, o recorte da DLL sozinho não explica a diferença entre o cálculo pelos extremos e a altura dos patamares na tela.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
