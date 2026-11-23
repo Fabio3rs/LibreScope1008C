@@ -228,14 +228,38 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 #ifdef QT_TESTLIB_LIB
+    scope_ctrl.stop();
     auto* touchscreen = QTest::createTouchDevice();
     const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
     const auto initialZoom = wave->property("zoom").toDouble();
+    // Compare only the interior of the frozen waveform, excluding controls.
+    const auto interior = wave->mapRectToScene(wave->boundingRect()).adjusted(32, 12, -110, -12);
+    auto traceImage = [&] {
+        auto image = window->grabWindow();
+        const auto dpr = image.devicePixelRatio();
+        return image.copy(QRectF(interior.topLeft() * dpr, interior.size() * dpr).toAlignedRect());
+    };
+    const auto beforeZoom = traceImage();
     QTest::touchEvent(window, touchscreen).press(0, center, window);
     QTest::touchEvent(window, touchscreen).release(0, center, window);
     app.processEvents();
     if (wave->property("zoom").toDouble() <= initialZoom) {
         std::cerr << "FAIL: touchscreen zoom button\n";
+        return 1;
+    }
+    const auto afterZoom = traceImage();
+    if (beforeZoom.isNull() || beforeZoom == afterZoom) {
+        std::cerr << "FAIL: zoom did not change the rendered trace\n";
+        return 1;
+    }
+    wave->setProperty("pan", 0.2);
+    if (traceImage() == afterZoom) {
+        std::cerr << "FAIL: pan did not change the rendered trace\n";
+        return 1;
+    }
+    wave->setProperty("zoom", initialZoom);
+    if (traceImage() != beforeZoom) {
+        std::cerr << "FAIL: full trace did not return after resetting zoom\n";
         return 1;
     }
     const auto from = panel->mapToScene(QPointF(panel->width()/2, panel->height()-24)).toPoint();

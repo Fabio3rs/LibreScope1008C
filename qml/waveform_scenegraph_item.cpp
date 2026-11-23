@@ -49,14 +49,20 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
 void WaveformSceneGraphItem::set_zoom(double z) {
     z = std::clamp(z, 0.1, 50.0);
     if (std::abs(zoom_ - z) > 0.001) {
+        // Preserve the center sample while changing horizontal scale.
+        const double new_pan = pan_ * z / zoom_;
         zoom_ = z;
+        set_pan(new_pan);
         emit zoomChanged();
         update();
     }
 }
 
 void WaveformSceneGraphItem::set_pan(double p) {
-    if (std::abs(pan_ - p) > 0.001) {
+    if (!std::isfinite(p)) return;
+    const double limit = std::abs(zoom_ - 1.0) * 0.5;
+    p = std::clamp(p, -limit, limit);
+    if (pan_ != p) {
         pan_ = p;
         emit panChanged();
         update();
@@ -220,9 +226,18 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
     float y_mid = height * 0.5f;
     float pixels_per_volt = (height / 8.0f) / static_cast<float>(volt_div);
 
-    size_t n_samples = samples.size();
-    size_t target_pixels = static_cast<size_t>(width);
-    if (target_pixels < 10) target_pixels = 10;
+    // pan is measured in viewport widths. Include the adjacent samples so a
+    // line crossing either viewport edge is still drawn.
+    const size_t last = samples.size() - 1;
+    const double left = 0.5 + (pan_ - 0.5) / zoom_;
+    const auto x_at = [&](size_t sample) {
+        const double position = last ? static_cast<double>(sample) / last : 0.0;
+        return static_cast<float>((position - left) * zoom_ * width);
+    };
+    const size_t begin = static_cast<size_t>(std::floor(std::clamp(left, 0.0, 1.0) * last));
+    const size_t end = static_cast<size_t>(std::ceil(std::clamp(left + 1.0 / zoom_, 0.0, 1.0) * last)) + 1;
+    const size_t n_samples = end - begin;
+    const size_t target_pixels = std::max<size_t>(1, static_cast<size_t>(std::ceil(width * std::min(zoom_, 1.0))));
 
     // Decimação Min/Max de alta performance (preserva picos e transientes estreitos)
     if (n_samples > target_pixels * 2) {
@@ -230,11 +245,10 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
         auto* geom = ensure_geometry(node, static_cast<int>(vertex_count), QSGGeometry::DrawLineStrip, 1.5f);
 
         auto* v = geom->vertexDataAsPoint2D();
-        double samples_per_pixel = static_cast<double>(n_samples) / static_cast<double>(target_pixels);
 
         for (size_t px = 0; px < target_pixels; ++px) {
-            size_t start_idx = static_cast<size_t>(px * samples_per_pixel);
-            size_t end_idx = std::min(n_samples, static_cast<size_t>((px + 1) * samples_per_pixel));
+            size_t start_idx = begin + static_cast<uint64_t>(px) * n_samples / target_pixels;
+            size_t end_idx = begin + static_cast<uint64_t>(px + 1) * n_samples / target_pixels;
 
             float min_val = samples[start_idx];
             float max_val = samples[start_idx];
@@ -243,7 +257,7 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
                 if (samples[i] > max_val) max_val = samples[i];
             }
 
-            float x = static_cast<float>(px);
+            float x = x_at(start_idx);
             float y1 = y_mid - (min_val - static_cast<float>(offset_volts)) * pixels_per_volt;
             float y2 = y_mid - (max_val - static_cast<float>(offset_volts)) * pixels_per_volt;
 
@@ -260,11 +274,10 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
         auto* geom = ensure_geometry(node, static_cast<int>(n_samples), QSGGeometry::DrawLineStrip, 1.5f);
 
         auto* v = geom->vertexDataAsPoint2D();
-        float dx = width / static_cast<float>(n_samples > 1 ? n_samples - 1 : 1);
 
         for (size_t i = 0; i < n_samples; ++i) {
-            float x = i * dx;
-            float y = y_mid - (samples[i] - static_cast<float>(offset_volts)) * pixels_per_volt;
+            float x = x_at(begin + i);
+            float y = y_mid - (samples[begin + i] - static_cast<float>(offset_volts)) * pixels_per_volt;
             y = std::clamp(y, 0.0f, height);
             v[i].set(x, y);
         }
