@@ -35,6 +35,8 @@ O caminho de exibição em Scope.exe 0x00406910 aplica `dsoGetVoltZoom` ao intei
 
 O cálculo de Vpp em Scope.exe 0x0044C500 chama `MeasDll.dll!CalVpp` (0x10001830). A DLL retorna a diferença entre máximo e mínimo de 16 bits multiplicada por `8 * Vdiv / 4095`. O chamador lê Vdiv da tabela de doubles em `base+0x11600+8*índice`, com o índice do canal obtido em 0x004380D0. Depois, 0x00437660 formata o resultado usando a configuração do canal lida em 0x00438010. Essa fórmula fornece a escala da rotina de Vpp. Ainda falta conferir os valores da tabela e a origem do par máximo/mínimo para reproduzir a medição de ponta a ponta.
 
+O construtor CHard em 0x00434170 inicializa a tabela em 0x11600 com os valores 10, 20, 50, 100, 200, 500, 1000, 2000 e 5000 nos índices 0–8. A formatação em 0x004376C0 apresenta valores entre 1 e 1000 como mV e divide por 1000 ao passar para V. Para os índices 2–4, o produto da tabela com dsoGetVoltZoom é sempre 500 mV. Para 5–8, é sempre 5000 mV. Assim, antes do arredondamento para a amostra de exibição, a escala de Vpp por contagem já corrigida é aproximadamente 0,977 mV em A2=2 e 9,768 mV em A2=3 (sem fator adicional de sonda). Isso explica por que multiplicar a escala nominal pelo ganho linear isolado não reproduz o caminho do Scope. Ainda falta confirmar a origem do máximo e do mínimo usados na chamada.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
