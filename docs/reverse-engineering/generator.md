@@ -142,3 +142,21 @@ Ao cruzar de pelo menos 20 µs para menos de 20 µs, com a saída ativa, o diál
 O mapa de mensagens MFC de `Scope.exe` contém duas entradas `WM_COMMAND` (`0x111`) em `0x0048EBA8` e `0x0048EBC0`. O ID `0x80CC` chama `0x00428CD0`, que grava zero em `pai + 0x17D50` (seletor `CHard + 0x17C78`) e enfileira `0x34` com operação 1. O ID `0x80CD` chama `0x00428D50`, que pede confirmação e, se aceita, grava o seletor escolhido e enfileira `0x34` com operação 0.
 
 O dispatcher executa `0x00439F60` incondicionalmente dentro do ramo `0x34` (call site `0x0043BFAB`). O estado de saída em `CHard + 0x1712C` só condiciona as chamadas que desativam e restauram uma saída já ativa com intervalo inferior a 20 µs. Assim, uma vez acionado o manipulador de escrita, com a saída desativada o aplicativo segue para B7/BF/B8 sem enviar BB para habilitá-la. Isso estabelece a condição no binário. A disponibilidade visual do item de menu e a aceitação da transferência pelo instrumento ainda podem ser verificadas na captura do aplicativo.
+
+### Rótulos do menu e correlação com o PCAP
+
+O recurso PE `RT_MENU` de ID `0xDB`, idioma `0x0409`, contém os rótulos abaixo. Os RVAs apontam para o texto UTF-16LE em `.rsrc`. Os endereços dos manipuladores vêm das entradas `WM_COMMAND` em `.rdata`.
+
+| Rótulo | ID | RVA do rótulo | VA do manipulador | Operação observada no binário |
+| --- | --- | --- | --- | --- |
+| Load From File | `0x80DD` | `0x44AE64` | `0x00428E90` | Abre arquivo local `.squ`. |
+| Save to File | `0x80DC` | `0x44AE86` | `0x004291C0` | Salva arquivo local `.squ`. |
+| Edit On / Edit Off | `0x80CE` / `0x80CF` | `0x44AEB6` / `0x44AEEC` | `0x00428D40` / `0x00428D30` | Comandos de edição. |
+| Set Parameters | `0x80DE` | `0x44AECA` | `0x00428AF0` | Atualiza a tabela local ao confirmar. |
+| Default Set | `0x80DF` | `0x44AF08` | `0x00428BD0` | Gera o padrão de 40 posições, enfileira escrita e despacha `0x80D1` (Output ON). |
+| Download | `0x80CC` | `0x44AF24` | `0x00428CD0` | Enfileira escrita B7/BF/B8 com seletor zero. |
+| Output ON / OFF | `0x80D1` / `0x80D2` | `0x44AF5C` / `0x44AF66` | `0x00429010` / `0x00428FC0` | Comandos de estado da saída. |
+| Set Speed | `0x80D0` | `0x44AF72` | `0x00429350` | Abre o ajuste de velocidade. |
+| Save Speed to device | `0x80E0` | `0x44AF8A` | `0x00429170` | Enfileira `0x38`, que chama a exportação `dsoSaveToDevice` e envia EA. |
+
+O manipulador de atualização de Download em `0x00429A80` é apenas `ret 4`. O recurso inclui Download, mas não inclui o ID `0x80CD` do manipulador de leitura. O nome **Save Speed to device** liga EA à velocidade na interface e não demonstra que EA grave a tabela. Para a captura com saída desligada, a ação identificada no recurso é **Download**. **Default Set** aciona Output ON após enfileirar a escrita e fica fora desse ensaio.
