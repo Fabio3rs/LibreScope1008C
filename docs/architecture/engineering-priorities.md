@@ -5,6 +5,14 @@
 
 O Hantek voltou a aparecer na VM com WinUSB. O daemon Windows compilado com `LIBRESCOPE_BUILD_GUI=OFF` completou os ensaios físicos de Scan em oito canais por 3, 10 e 30 s. Na sessão de 30 s, drenou uma contagem de 80 bytes e verificou 992 blocos. O Windows ainda enumerava o instrumento após o fechamento. Roll já havia completado 30 s com 1.144 blocos verificados. Após Scan, o Hantek permaneceu em espera pelo disparo. O backend passou a honrar o disparo automático por timeout. O daemon confirmou a referência de aproximadamente 1 kHz em CH1 antes e depois de Scan e também em cinco, seis e sete canais. A bancada também isolou o efeito do nível AB. Aplicar o nível nominal de CH1 antes do armamento recuperou o disparo natural após deixar o DAC fora da excursão do sinal. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
 
+### Scan físico de 120 segundos
+
+Na VM Windows, o daemon headless de `c04738f` gravou ADC bruto no índice 10 com oito canais. Em 120 s solicitados, o arquivo de 341.820 bytes continha 4.171 blocos e 11.975 pontos por canal (95.800 amostras agregadas). A verificação durante o fechamento e uma segunda leitura independente confirmaram sequência, dimensões e CRCs. A fila atingiu 1/8, com zero gaps e overruns reportados. O Hantek continuou enumerado após o fechamento.
+
+O primeiro bloco, gravado 1,939 s após o cabeçalho, continha 139 pontos por canal. Os demais tinham de dois a cinco. Entre a escrita do primeiro e do último bloco decorreram 118,429 s. Os 11.836 pontos por canal posteriores ao primeiro correspondem a 99,942 Sa/s por canal entregues, para 100 Sa/s nominais. O intervalo de escrita entre blocos foi de 31,11 ms na mediana, 34,75 ms no P99 e 47,61 ms no máximo. Esses tempos vêm do relógio do host. A origem temporal dos 139 pontos iniciais requer um ensaio de transição com referência externa adequada à faixa de Scan.
+
+Em amostragens do processo a cada segundo durante 118,66 s, o tempo de CPU correspondeu a 3,99% de um núcleo e o maior conjunto de trabalho observado foi 7,17 MiB. O ensaio mede esta VM, incluindo a atividade de compilação e testes que ocorreu em paralelo. Registros e script de medição locais em `.work/scan-120s-20261123-011108/`.
+
 ### Validação headless em Linux
 
 Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.
