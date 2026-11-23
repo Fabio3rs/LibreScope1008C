@@ -151,20 +151,47 @@ ApplicationWindow {
 
     Dialog {
         id: serviceConfig
+        objectName: "serviceConfig"
+        property int selectedMask: 0
         title: "Configurar aquisição do serviço"
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
+        onAboutToShow: {
+            selectedMask = scopeController.serviceChannelMask
+            remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
+            remoteRate.currentIndex = scopeController.serviceRate
+            standardButton(Dialog.Ok).enabled = selectedMask !== 0
+        }
+        onSelectedMaskChanged: {
+            const ok = standardButton(Dialog.Ok)
+            if (ok) ok.enabled = selectedMask !== 0
+        }
         contentItem: GridLayout {
             columns: 2
             Label { text: "Dispositivo" }
             ComboBox { id: remoteDevice; model: ["sim", "usb"] }
-            Label { text: "Canais a partir de CH1" }
-            SpinBox { id: remoteChannels; from: 1; to: 8; value: 4 }
+            Label { text: "Canais" }
+            GridLayout {
+                objectName: "serviceInputs"
+                columns: 4
+                Repeater {
+                    model: 8
+                    CheckBox {
+                        objectName: "serviceInput" + (index + 1)
+                        text: "CH" + (index + 1)
+                        Layout.minimumHeight: 44
+                        checked: (serviceConfig.selectedMask & (1 << index)) !== 0
+                        onToggled: serviceConfig.selectedMask = checked
+                            ? serviceConfig.selectedMask | (1 << index)
+                            : serviceConfig.selectedMask & ~(1 << index)
+                    }
+                }
+            }
             Label { text: "Taxa agregada" }
-            ComboBox { id: remoteRate; model: timebaseCombo.model; currentIndex: 3 }
+            ComboBox { id: remoteRate; model: timebaseCombo.model.concat(["Roll / Scan"]) }
         }
-        onAccepted: scopeController.configureService(remoteDevice.currentText, remoteChannels.value, remoteRate.currentIndex)
+        onAccepted: scopeController.configureServiceMask(remoteDevice.currentText, selectedMask, remoteRate.currentIndex)
     }
 
     // 2. Área Central com Divisão: Osciloscópio (Esquerda) + Utility (Direita)
@@ -430,6 +457,8 @@ ApplicationWindow {
                             }
                             CheckBox {
                                 id: channelToggle
+                                enabled: scopeController && (scopeController.mode !== 2 ||
+                                    (scopeController.serviceChannelMask & (1 << index)) !== 0)
                                 Layout.minimumHeight: 44
                                 text: "CH" + (index + 1)
                                 checked: scopeController ? scopeController.isChannelActive(index) : false

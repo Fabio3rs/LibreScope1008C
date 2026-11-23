@@ -31,6 +31,8 @@ class OscilloscopeController : public QObject {
 
     Q_PROPERTY(QString serviceStatus READ service_status NOTIFY serviceChanged)
     Q_PROPERTY(QString serviceDevice READ service_device NOTIFY serviceChanged)
+    Q_PROPERTY(int serviceChannelMask READ service_channel_mask NOTIFY serviceChanged)
+    Q_PROPERTY(int serviceRate READ service_rate NOTIFY serviceChanged)
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
@@ -51,8 +53,11 @@ public:
 
     QString service_status() const { return service_status_; }
     QString service_device() const { return service_device_; }
+    int service_channel_mask() const { return service_config_.value("channel_mask").toInt(); }
+    int service_rate() const { return service_config_.value("rate").toInt(3); }
     bool service_ready() const { return service_.state() == QLocalSocket::ConnectedState; }
     Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
+    Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate);
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
@@ -126,6 +131,8 @@ private:
     QLocalSocket service_;
     QJsonObject deferred_;
     QString pending_, service_status_, service_device_, service_error_;
+    QJsonObject service_config_;
+    int service_hidden_mask_{};
     void update_channel_measurements(const core::SampleBatch& batch);
     void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);
 

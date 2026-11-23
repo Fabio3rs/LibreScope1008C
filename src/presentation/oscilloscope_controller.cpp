@@ -130,6 +130,18 @@ void OscilloscopeController::configureService(const QString& device, int channel
                      {"rate", rate}, {"storage", "volts"}, {"mode", "triggered"}});
 }
 
+void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate) {
+    if (mask < 1 || mask > 255 || service_config_.isEmpty()) return;
+    if (service_device_ == device && service_channel_mask() == mask && service_rate() == rate) return;
+    QJsonObject config = device == service_device_ ? service_config_ :
+        QJsonObject{{"mode", "triggered"}, {"storage", "volts"}};
+    config["op"] = "configure";
+    config["device"] = device;
+    config["channel_mask"] = mask;
+    config["rate"] = rate;
+    service_request(config);
+}
+
 void OscilloscopeController::service_request(const QJsonObject& request) {
     if (!service_ready()) return;
     const auto op = request.value("op").toString();
@@ -159,6 +171,17 @@ void OscilloscopeController::service_reply() {
         const auto detail = reply.value("error").toString();
         service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);
         service_device_ = reply.value("device").toString();
+        const int old_mask = service_channel_mask();
+        int mask = reply.value("channel_mask").toInt();
+        const int count = reply.value("channels").toInt();
+        if (!mask && count >= 1 && count <= 8) mask = (1 << count) - 1;
+        service_config_ = {{"channel_mask", mask}, {"rate", reply.value("rate")},
+                           {"mode", reply.value("mode")}, {"storage", reply.value("storage")}};
+        for (const auto field : {"trigger", "pre_trigger_percent"})
+            if (reply.contains(field)) service_config_[field] = reply.value(field);
+        service_hidden_mask_ &= mask;
+        for (int ch = 0; ch < 8; ++ch)
+            if ((old_mask ^ mask) & (1 << ch)) emit channelConfigChanged(ch);
         const bool active = state == "starting" || state == "recording" || state == "stopping";
         if (active != is_running_) { is_running_ = active; emit runningChanged(active); }
         const auto data = reply.value("latest").toArray();
@@ -201,6 +224,9 @@ void OscilloscopeController::set_mode(int mode) {
     else stop();
     { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
     mode_ = mode;
+    service_config_ = {};
+    service_hidden_mask_ = 0;
+    for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
 
     if (mode_ == 0) {
         // Sintético
@@ -254,11 +280,21 @@ void OscilloscopeController::set_trigger_slope(int slope) {
 }
 
 bool OscilloscopeController::isChannelActive(int ch) const {
+    if (mode_ == 2 && ch >= 0 && ch < 8)
+        return (service_channel_mask() & ~service_hidden_mask_ & (1 << ch)) != 0;
     if (ch >= 0 && ch < 8) return channels_[ch].active;
     return false;
 }
 
 void OscilloscopeController::setChannelActive(int ch, bool active) {
+    if (mode_ == 2) {
+        if (ch >= 0 && ch < 8 && (service_channel_mask() & (1 << ch)) && isChannelActive(ch) != active) {
+            if (active) service_hidden_mask_ &= ~(1 << ch);
+            else service_hidden_mask_ |= 1 << ch;
+            emit channelConfigChanged(ch);
+        }
+        return;
+    }
     if (ch >= 0 && ch < 8 && channels_[ch].active != active) {
         channels_[ch].active = active;
         emit channelConfigChanged(ch);

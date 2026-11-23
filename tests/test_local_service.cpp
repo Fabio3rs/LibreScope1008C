@@ -83,17 +83,35 @@ int main(int argc, char** argv) {
             hantek::presentation::OscilloscopeController gui;
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
+            require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
+                             {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
+                             {"trigger", "normal"}, {"pre_trigger_percent", 37}})["ok"].toBool(),
+                    "failed to seed USB configuration");
+            require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
+                                     && !gui.isChannelActive(0); }), "GUI did not follow remote mask");
+            gui.configureServiceMask("usb", 137, 2);
+            require(poll([&] { auto s = op("status"); return s["channel_mask"].toInt() == 137 &&
+                s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
+                s["pre_trigger_percent"].toInt() == 37; }), "GUI lost trigger or storage selection");
             gui.configureService("sim", 2, 3);
             require(poll([&] { return op("status")["channels"].toInt() == 2; }), "GUI configure failed");
+            require(poll([&] { return gui.service_channel_mask() == 3; }), "GUI did not update mask");
+            gui.configureServiceMask("sim", 130, 3);
+            require(poll([&] { return gui.isChannelActive(7) && !gui.isChannelActive(0); }),
+                    "CH2/CH8 configuration failed");
+            gui.setChannelActive(7, false);
+            require(!gui.isChannelActive(7) && op("status")["channel_mask"].toInt() == 130,
+                    "hiding a trace changed the recording");
+            gui.setChannelActive(7, true);
             gui.start();
-            require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(0).size() == 512; }),
+            require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
             auto data = op("latest");
             require(data["latest"].toArray()[1].toArray().size() == 512, "missing CH2");
             require(data["latest"].toArray()[2].toArray().isEmpty(), "inactive CH3 has data");
             require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
             auto stats = op("measurements");
-            require(stats["measurements"].toArray()[0].toObject()["vpp"].toDouble() > 0, "missing measurements");
+            require(stats["measurements"].toArray()[7].toObject()["vpp"].toDouble() > 0, "missing measurements");
             require(!op("start")["ok"].toBool(), "duplicate start accepted");
             file = data["file"].toString();
         }

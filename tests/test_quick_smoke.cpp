@@ -11,6 +11,7 @@
 #include <QDateTime>
 #include <QFontDatabase>
 #include <iostream>
+#include <bit>
 #include <filesystem>
 #include <thread>
 #include <chrono>
@@ -76,8 +77,13 @@ int main(int argc, char* argv[]) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
         while (std::chrono::steady_clock::now() < deadline) {
             app.processEvents();
-            const auto ch1 = scope_ctrl.get_channel_data_copy(0);
-            if (scope_ctrl.service_status() == "recording" && !ch1.empty()) {
+            const int mask = scope_ctrl.service_channel_mask();
+            if (mask == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); continue; }
+            const int channel = std::countr_zero(static_cast<unsigned>(mask));
+            const auto samples = scope_ctrl.get_channel_data_copy(channel);
+            if (scope_ctrl.service_status() == "recording" && !samples.empty()) {
+                for (int ch = 0; ch < 8; ++ch)
+                    if (scope_ctrl.isChannelActive(ch) != bool(mask & (1 << ch))) return 1;
                 auto* wave = window->findChild<QQuickItem*>("waveformItem");
                 if (!wave) return 1;
                 auto* rate = window->findChild<QQuickItem*>("serviceChannelRate");
@@ -86,18 +92,18 @@ int main(int argc, char* argv[]) {
                 std::cout << "Displayed rate: " << rate->property("text").toString().toStdString() << "\n";
                 for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
                 const auto hidden = window->grabWindow();
-                scope_ctrl.setChannelActive(0, true);
+                scope_ctrl.setChannelActive(channel, true);
                 const auto frame = window->grabWindow();
                 if (hidden.isNull() || frame.isNull()) return 1;
                 const auto area = wave->mapRectToScene(wave->boundingRect()).adjusted(32, 12, -110, -12);
                 const auto dpr = frame.devicePixelRatio();
                 const auto pixels = QRectF(area.topLeft() * dpr, area.size() * dpr).toAlignedRect();
                 if (pixels.isEmpty() || hidden.copy(pixels) == frame.copy(pixels)) {
-                    std::cerr << "No rendered CH1 trace in service preview\n";
+                    std::cerr << "No rendered trace in service preview\n";
                     return 1;
                 }
-                std::cout << "Preview " << scope_ctrl.service_device().toStdString() << " CH1: "
-                          << ch1.size() << " points at " << scope_ctrl.get_sample_rate()
+                std::cout << "Preview " << scope_ctrl.service_device().toStdString() << " CH" << channel + 1 << ": "
+                          << samples.size() << " points at " << scope_ctrl.get_sample_rate()
                           << " Sa/s, frame " << frame.width() << "x" << frame.height() << "\n";
                 return window->close() ? 0 : 1;
             }
@@ -332,6 +338,24 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: channel controls did not scroll on touch\n";
         return 1;
     }
+    auto* dialog = window->findChild<QObject*>("serviceConfig");
+    if (!dialog || !QMetaObject::invokeMethod(dialog, "open")) return 1;
+    QTest::qWait(150);
+    auto* inputs = dialog->findChild<QQuickItem*>("serviceInputs");
+    if (!inputs) return 1;
+    for (auto* input : inputs->childItems()) {
+        if (input->objectName() != "serviceInput8") continue;
+        const auto pos = input->mapToScene(input->boundingRect().center()).toPoint();
+        QTest::touchEvent(window, touchscreen).press(0, pos, window);
+        QTest::touchEvent(window, touchscreen).release(0, pos, window);
+        app.processEvents();
+    }
+    if (dialog->property("selectedMask").toInt() != 128) {
+        std::cerr << "FAIL: CH8 touch selection did not update the service mask\n";
+        return 1;
+    }
+    QMetaObject::invokeMethod(dialog, "close");
+    QTest::qWait(150);
 #endif
     if (!window->grabWindow().save("docs/screenshots/QtQuick-Compact.png")) return 1;
 
