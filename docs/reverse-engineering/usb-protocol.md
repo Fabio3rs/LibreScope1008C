@@ -304,6 +304,8 @@ Na sessão Roll com máscara 145 em `.work/roll-sparse-wire/`, o dump bruto `rol
 
 Nas nove capturas de mudança de faixa com máscaras 145 e 25, a mesma comparação amostra a amostra cobriu 63.801 valores gravados. Usamos 0,2 mV por contagem apenas na coluna configurada para ±400 mV e 10 mV por contagem nas demais. A diferença máxima entre o LSREC e o cálculo a partir do dump foi de 8,59 × 10⁻⁸ V. Os dumps e LSREC estão em `.work/roll-sparse-wire/ranges/`, `reordered/` e `ch8-control/`.
 
+Um microbenchmark Windows com MinGW em `-O3` repetiu 12.000 vezes a separação do dump Roll de máscara 145 (3966 linhas por iteração), reutilizando os buffers de saída. A mediana de três execuções foi 451,44 ms antes e 149,28 ms depois de percorrer as linhas e pular as palavras adicionais. Os seis resultados tiveram o mesmo checksum. O ensaio mede a rotina isolada e não inclui transporte USB ou escrita LSREC. Fonte, executáveis e log em `.work/roll-deinterleave-ab/`.
+
 ### Scan com três, cinco e sete canais
 
 Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
