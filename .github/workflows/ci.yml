@@ -7,6 +7,17 @@ on:
     branches: [ master, main ]
 
 jobs:
+  headless-linux:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        submodules: recursive
+    - run: sudo apt-get update && sudo apt-get install -y g++-14 ninja-build libusb-1.0-0-dev
+    - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14 -DLIBRESCOPE_BUILD_GUI=OFF
+    - run: cmake --build build
+    - run: ctest --test-dir build --output-on-failure
+
   build-linux:
     name: Linux Native (GCC 14, C++23, Qt Quick, libusb)
     runs-on: ubuntu-24.04

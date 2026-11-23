@@ -13,7 +13,7 @@ import uuid
 
 def check_daemon(executable, directory, fail):
     name = "signal-" + uuid.uuid4().hex[:8]
-    output = directory / name
+    output = directory / (name + "-\u03a9")
     output.mkdir()
     env = dict(os.environ, XDG_RUNTIME_DIR=str(directory))
     args = [executable, "--serve", name, str(output)]
@@ -41,12 +41,16 @@ def check_daemon(executable, directory, fail):
                         raise RuntimeError("service endpoint unavailable")
                     time.sleep(.04)
             with peer:
-                def request(op):
-                    peer.write(json.dumps({"v": 1, "op": op}).encode() + b"\n")
+                def request(op, **fields):
+                    peer.write(json.dumps({"v": 1, "op": op, **fields}).encode() + b"\n")
                     response = json.loads(peer.readline())
                     assert response["ok"], response
                     return response
 
+                assert request("status")["state"] == "idle"
+                settings = request("configure", device="sim", channels=2, rate=3,
+                                   storage="volts", mode="triggered")
+                assert settings["channels"] == 2
                 if fail:
                     output.rmdir()
                 recorded = Path(request("start")["file"])
@@ -61,6 +65,11 @@ def check_daemon(executable, directory, fail):
                     if time.monotonic() >= end:
                         raise RuntimeError(f"unexpected worker state {status}")
                     time.sleep(.05)
+                if not fail:
+                    latest = request("latest")
+                    assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
+                    assert latest["latest"][2:] == [[]] * 6
+                    assert request("measurements")["measurements"][0]["vpp"] > 0
                 daemon.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
                 code = daemon.wait(timeout=10)
                 assert code == int(fail), (code, fail)

@@ -80,9 +80,7 @@ void print_help(const char* prog) {
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo>   Verifica um arquivo existente em modo somente leitura\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
-#ifdef HANTEK_LOCAL_SERVICE
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
-#endif
               << "  --help                    Exibe esta ajuda\n";
 }
 
@@ -350,9 +348,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     return 0;
 }
 
-#ifdef HANTEK_LOCAL_SERVICE
 namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
-#endif
 
 int main(int argc, char** argv) {
     std::signal(SIGINT, signal_handler);
@@ -368,12 +364,7 @@ int main(int argc, char** argv) {
         return verify_capture(argv[2], std::cerr);
     }
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
-#ifdef HANTEK_LOCAL_SERVICE
         return hantek::service::serve(argc, argv, g_running);
-#else
-        std::cerr << "Local service mode requires Qt Core and Network at build time.\n";
-        return 1;
-#endif
     }
     return hantek::service::run_acquisition(argc, argv, g_running, nullptr, std::cerr);
 }

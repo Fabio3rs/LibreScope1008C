@@ -8,11 +8,11 @@ librescope_acqd --serve librescope .
 
 The service starts idle. In Qt Quick select **Serviço local**, open **Aquisição**, choose the simulated or USB source and click **Iniciar**. Closing the window or switching to replay disconnects the viewer while recording continues. The **Parar gravação** button requests a flush and streaming verification. A new start creates a unique capture file. Press Ctrl+C to stop the service. It drains and verifies any active recording before exiting. Exit code 1 and a diagnostic on stderr indicate a failed last recording.
 
-The service requires Qt 6 Core and Network. The ordinary acquisition CLI also builds on systems without Qt. The GUI defaults to the service named `librescope`. Set `LIBRESCOPE_ENDPOINT` for another name.
+The daemon and its local control protocol build with C++23 and libusb. To build only headless tools even on a system with Qt installed, configure with `cmake -S . -B build -DLIBRESCOPE_BUILD_GUI=OFF` and build `librescope_acqd`. Windows uses native named pipes and Linux uses Unix domain sockets. The JSON codec is the bundled MIT-licensed json11 library (upstream commit `2df9473fb3605980db55ecddf34392a2e832ad35`). The GUI defaults to the service named `librescope`. Set `LIBRESCOPE_ENDPOINT` for another name.
 
 ## Wire format
 
-Use a local socket with one UTF-8 JSON object per line and a maximum request size of 4096 bytes including the newline. On Windows the named pipe is `\\.\pipe\librescope-v1-NAME`. On Unix the socket and lock share the user-private directory `$XDG_RUNTIME_DIR/librescope-v1/` (or Qt’s validated per-user runtime fallback). The socket filename is `NAME`. Both directories must belong to the current user with mode 0700. The server restricts access to the current user. Replies are ordered per connection and contain `v`, `ok` and the operation result. Clients should wait for a reply before sending their next request.
+Use a local socket with one UTF-8 JSON object per line and a maximum request size of 4096 bytes including the newline. On Windows the named pipe is `\\.\pipe\librescope-v1-NAME`. On Unix the socket and lock share the user-private directory `$XDG_RUNTIME_DIR/librescope-v1/` (or a private per-user runtime directory under the system temporary directory). The socket filename is `NAME`. Both directories must belong to the current user with mode 0700. The server restricts access to the current user. Replies are ordered per connection and contain `v`, `ok` and the operation result. Clients should wait for a reply before sending their next request.
 
 | Request | Reply or effect |
 |---|---|
