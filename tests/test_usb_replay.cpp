@@ -221,6 +221,7 @@ void test_batch47_triggered_waveform_replay() {
         TEST_ASSERT(received_batch.channels[c].size() == 500);
     }
 
+    TEST_ASSERT(received_batch.sample_rate_hz == 100'000.0);
     // CH1: Sinal quadrado real de 1.0 kHz
     const auto& ch1 = received_batch.channels[0];
     float min_ch1 = ch1[0];
@@ -247,6 +248,8 @@ void test_batch47_triggered_waveform_replay() {
         size_t period_samples = rising_edges[e] - rising_edges[e - 1];
         // Período deve ser exatamente 100 amostras (+-1 de jitter do ADC)
         TEST_ASSERT(period_samples >= 98 && period_samples <= 102);
+        const double frequency = received_batch.sample_rate_hz / period_samples;
+        TEST_ASSERT(frequency >= 980.0 && frequency <= 1021.0);
     }
 
     // CH2..CH8 devem estar planos (nível GND, ruído < 0.1V)

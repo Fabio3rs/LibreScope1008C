@@ -70,6 +70,12 @@ void test_channel_count_and_odd_rounding() {
     TEST_ASSERT(round_physical_channels(7) == 8);
     TEST_ASSERT(round_physical_channels(8) == 8);
 
+    constexpr std::array<double, 8> rates = {800000, 400000, 200000, 200000,
+                                             800000.0 / 6, 800000.0 / 6, 100000, 100000};
+    for (uint8_t channels = 1; channels <= 8; ++channels) {
+        TEST_ASSERT(triggered_channel_rate_hz(core::SampleRateCode::Rate_800kSa, channels) == rates[channels - 1]);
+    }
+
     auto p1 = encode_set_channel_count(1);
     TEST_ASSERT(p1[0] == 0xA0 && p1[1] == 1);
 

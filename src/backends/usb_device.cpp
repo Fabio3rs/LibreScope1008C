@@ -357,9 +357,11 @@ void UsbDevice::triggered_acquisition_loop(std::stop_token stop_tok) {
         std::vector<uint8_t> active_indices;
         std::array<core::ChannelConfig, 8> local_cfg;
         DataCallback local_callback = nullptr;
+        core::SampleRateCode local_rate;
 
         {
             std::lock_guard<std::mutex> lock(config_mutex_);
+            local_rate = sample_rate_;
             local_cfg = channels_config_;
             local_callback = data_callback_;
             for (size_t i = 0; i < 8; ++i) {
@@ -378,7 +380,7 @@ void UsbDevice::triggered_acquisition_loop(std::stop_token stop_tok) {
         // 7. Conversão para Volts e criação do SampleBatch
         core::SampleBatch batch{};
         batch.sequence_id = seq++;
-        batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_);
+        batch.sample_rate_hz = protocol::triggered_channel_rate_hz(local_rate, static_cast<uint8_t>(active_indices.size()));
 
         for (uint8_t ch : active_indices) {
             const auto& raw_s = raw_channels[ch];

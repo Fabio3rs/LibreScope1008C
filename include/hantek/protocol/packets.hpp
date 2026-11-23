@@ -20,6 +20,11 @@ namespace hantek::protocol {
     return user_channels;
 }
 
+[[nodiscard]] constexpr double triggered_channel_rate_hz(core::SampleRateCode rate, uint8_t active_channels) noexcept {
+    if (active_channels == 0 || active_channels > 8) return 0.0;
+    return core::aggregate_sample_rate_hz(rate) / round_physical_channels(active_channels);
+}
+
 // 0xB0 - Handshake / Inicialização
 [[nodiscard]] constexpr std::array<uint8_t, 1> encode_init() noexcept {
     return {static_cast<uint8_t>(CommandOpcode::Init)};

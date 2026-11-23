@@ -1,4 +1,6 @@
 #include <iostream>
+#include <array>
+#include <string_view>
 #include <string>
 #include <vector>
 #include <memory>
@@ -33,7 +35,7 @@ void print_help(const char* prog) {
               << "  --output <arquivo.lsrec>   Arquivo de gravacao binaria (padrao: capture.lsrec)\n"
               << "  --duration <segundos>     Duracao da gravacao em segundos (0 = continuo; padrao: 5)\n"
               << "  --samples <quantidade>    Limite maximo de amostras por canal (0 = ilimitado)\n"
-              << "  --rate <0..9>             Codigo da taxa de amostragem (padrao: 3 = 200 kSa/s)\n"
+              << "  --rate <0..9>             Indice da taxa agregada (padrao: 3 = 200 kSa/s)\n"
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
               << "  --mode <triggered|roll>   Modo de aquisicao de hardware (padrao: triggered)\n"
               << "  --verify                  Apos conclusao, reabre o arquivo e valida 100% de integridade\n"
@@ -50,7 +52,14 @@ int main(int argc, char* argv[]) {
     std::string output_path = "capture.lsrec";
     double duration_sec = 5.0;
     uint64_t max_samples = 0;
-    int rate_code_int = 3; // 200 kSa/s
+    using hantek::core::SampleRateCode;
+    constexpr std::array rates{
+        SampleRateCode::Rate_2_4MSa, SampleRateCode::Rate_800kSa, SampleRateCode::Rate_400kSa,
+        SampleRateCode::Rate_200kSa, SampleRateCode::Rate_80kSa, SampleRateCode::Rate_40kSa,
+        SampleRateCode::Rate_20kSa, SampleRateCode::Rate_8kSa, SampleRateCode::Rate_4kSa,
+        SampleRateCode::Rate_2kSa
+    };
+    auto rate_code = SampleRateCode::Rate_200kSa;
     int channel_count = 4;
     std::string acq_mode_str = "triggered";
     bool verify_after_run = false;
@@ -65,8 +74,13 @@ int main(int argc, char* argv[]) {
             duration_sec = std::stod(argv[++i]);
         } else if (arg == "--samples" && i + 1 < argc) {
             max_samples = std::stoull(argv[++i]);
-        } else if (arg == "--rate" && i + 1 < argc) {
-            rate_code_int = std::stoi(argv[++i]);
+        } else if (arg == "--rate") {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            if (value.size() != 1 || value.front() < '0' || value.front() > '9') {
+                std::cerr << "[ERRO] --rate requer um indice de 0 a 9.\n";
+                return 1;
+            }
+            rate_code = rates[value.front() - '0'];
         } else if (arg == "--channels" && i + 1 < argc) {
             channel_count = std::clamp(std::stoi(argv[++i]), 1, 8);
         } else if (arg == "--mode" && i + 1 < argc) {
@@ -85,7 +99,7 @@ int main(int argc, char* argv[]) {
               << "Backend:         " << device_type << "\n"
               << "Arquivo:         " << output_path << "\n"
               << "Canais Ativos:   " << channel_count << " (CH1 .. CH" << channel_count << ")\n"
-              << "Taxa Amostragem: Codigo " << rate_code_int << "\n"
+              << "Taxa agregada:   " << hantek::core::aggregate_sample_rate_hz(rate_code) << " Sa/s" << "\n"
               << "Duracao:         " << (duration_sec > 0.0 ? std::to_string(duration_sec) + " s" : "Continua") << "\n"
               << "Modo:            " << acq_mode_str << "\n"
               << "Validacao CRC:   " << (verify_after_run ? "Ativada" : "Desativada") << "\n"
@@ -119,8 +133,11 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    auto rate_code = static_cast<hantek::core::SampleRateCode>(rate_code_int);
-    (void)device->configure_sample_rate(rate_code);
+    if (auto result = device->configure_sample_rate(rate_code); !result) {
+        std::cerr << "[ERRO] Falha ao configurar taxa: " << static_cast<int>(result.error()) << "\n";
+        device->close();
+        return 1;
+    }
     double sample_rate = hantek::core::aggregate_sample_rate_hz(rate_code);
 
     // 3. Inicializa gravador append-only
