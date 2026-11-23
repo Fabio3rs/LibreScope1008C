@@ -884,7 +884,8 @@ void test_idle_watchdog_error() {
     TEST_ASSERT(tr.complete());
 }
 
-class DelayedBankTransport : public protocol::CaptureReplayTransport {
+template<class Replay = protocol::CaptureReplayTransport>
+class DelayedBankTransport : public Replay {
 public:
     explicit DelayedBankTransport(uint8_t opcode = 0xA6) : delayed_opcode(opcode) {}
     const uint8_t delayed_opcode;
@@ -893,7 +894,7 @@ public:
 
     std::expected<void, core::DeviceError> write_bulk(std::span<const uint8_t> command,
                                                      uint32_t timeout) override {
-        auto result = CaptureReplayTransport::write_bulk(command, timeout);
+        auto result = Replay::write_bulk(command, timeout);
         if (result && command[0] == delayed_opcode && !std::exchange(delayed, true)) {
             chunk_started.set_value();
             if (release_chunk.get_future().wait_for(std::chrono::seconds(2)) != std::future_status::ready)
@@ -906,7 +907,7 @@ private:
 };
 
 void check_stop_during_roll_read(uint8_t available) {
-    auto replay = std::make_unique<DelayedBankTransport>(0xC8);
+    auto replay = std::make_unique<DelayedBankTransport<>>(0xC8);
     auto& tr = *replay;
     auto started = tr.chunk_started.get_future();
     queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_Roll);
@@ -941,8 +942,43 @@ void test_stop_during_roll_read() {
     check_stop_during_roll_read(72);
 }
 
+void test_stop_during_scan_read() {
+    auto replay = std::make_unique<DelayedBankTransport<ScanWarmupReplay>>(0xCA);
+    auto& tr = *replay;
+    auto started = tr.chunk_started.get_future();
+    queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_Roll);
+    tr.add_transaction(0, {0xAC, 0,0,0,0,1,0,0,1}, {0xAC});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA4, 1}, {0xA4});
+    tr.add_transaction(0, {0xE4, 1}, {0xE4});
+    tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(10));
+    tr.add_transaction(0, {0xC0}, {0xC0});
+    tr.add_transaction(0, {0xC2}, {0xC2});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+    tr.add_transaction(0, {0xC9}, {0, 62});
+    tr.add_transaction(0, {0xCA}, std::vector<uint8_t>(64, 1));
+    tr.add_transaction(0, {0xF4}, {0xF4});
+
+    backends::UsbDevice dev(std::move(replay));
+    core::SampleBatch final;
+    dev.set_data_callback([&](const auto& batch){ final = batch; });
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Scan));
+    TEST_ASSERT(started.wait_for(std::chrono::seconds(4)) == std::future_status::ready);
+    auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
+    wait_for_worker_exit(dev);
+    tr.release_chunk.set_value();
+    TEST_ASSERT(stopped.get());
+    const std::vector<core::RawSample> expected(15, 0x101);
+    TEST_ASSERT(final.raw_channels[0] == expected && final.raw_channels[1] == expected);
+    TEST_ASSERT(dev.unpublished_stream_bytes() == 2);
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 void check_stop_during_bank_transfer(bool final_packet) {
-    auto replay = std::make_unique<DelayedBankTransport>();
+    auto replay = std::make_unique<DelayedBankTransport<>>();
     auto& tr = *replay;
     auto started = tr.chunk_started.get_future();
     queue_standard_handshake(tr);
@@ -1079,6 +1115,7 @@ int main() {
     run_test("Idle watchdog ACK failure is observable", test_idle_watchdog_error);
     run_test("Cancellation drains the in-flight response without a partial batch", test_stop_during_bank_transfer);
     run_test("Roll stop publishes complete rows from an in-flight read", test_stop_during_roll_read);
+    run_test("Scan stop publishes complete rows from an in-flight read", test_stop_during_scan_read);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {
