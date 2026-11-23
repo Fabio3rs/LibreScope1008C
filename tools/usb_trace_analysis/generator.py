@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Report generator packets and compare complete BF/B8 and BA patterns."""
+
+import argparse
+import json
+import subprocess
+
+
+COMMAND_LENGTHS = {0xB7: 2, 0xB8: 64, 0xB9: 6, 0xBA: 1, 0xBB: 3, 0xBC: 2, 0xBF: 3}
+
+
+def analyze(rows):
+    pending = None
+    upload = None
+    readback = None
+    last_pattern = None
+    selector = None
+    for frame, endpoint, payload in rows:
+        if endpoint == "0x02":
+            if pending:
+                yield {"event": "missing_reply", "out_frame": pending[0]}
+                upload = readback = last_pattern = None
+            if payload in (b"\xb0", b"\xf4", b"\xea"):
+                upload = readback = last_pattern = selector = None
+            pending = (frame, payload) if COMMAND_LENGTHS.get(payload[0]) == len(payload) else None
+            continue
+        if pending is None:
+            continue
+        out_frame, command = pending
+        pending = None
+        opcode = command[0]
+        valid = len(payload) == 64 if opcode == 0xBA else payload == command[:1]
+        yield {"event": "transaction", "command": command.hex(), "reply": payload.hex(),
+               "out_frame": out_frame, "in_frame": frame, "valid_reply": valid}
+        if opcode == 0xB7:
+            upload = readback = None
+            next_selector = command[1] if valid else None
+            if selector != next_selector or not valid:
+                last_pattern = None
+            selector = next_selector
+        elif opcode == 0xBF:
+            count = int.from_bytes(command[1:], "little")
+            upload = (count, bytearray(), 1) if valid and count else None
+            readback = last_pattern = None
+        elif opcode == 0xB8 and upload:
+            count, positions, index = upload
+            if not valid or command[1] != index:
+                yield {"event": "invalid_chunk", "out_frame": out_frame, "expected_index": index}
+                upload = None
+                continue
+            part = command[2:]
+            length = min(len(part), count - len(positions))
+            positions.extend(part[:length])
+            if len(positions) == count:
+                last_pattern = bytes(positions)
+                yield {"event": "upload", "positions": count, "chunks": index,
+                       "final_padding_zero": not any(part[length:]), "out_frame": out_frame}
+                upload = None
+            else:
+                upload = (count, positions, index + 1)
+        elif opcode == 0xBA:
+            if not valid:
+                readback = None
+                continue
+            if readback is None:
+                count = int.from_bytes(payload[:2], "little")
+                readback = (count, bytearray(), frame)
+                payload = payload[2:]
+            count, positions, first_frame = readback
+            positions.extend(payload[:count - len(positions)])
+            if len(positions) == count:
+                yield {"event": "readback", "positions": count, "first_in_frame": first_frame,
+                       "last_in_frame": frame,
+                       "matches_upload": bytes(positions) == last_pattern if last_pattern is not None else None}
+                readback = None
+    if pending:
+        yield {"event": "missing_reply", "out_frame": pending[0]}
+    for event, state in (("incomplete_upload", upload), ("incomplete_readback", readback)):
+        if state:
+            yield {"event": event, "positions": state[0], "received": len(state[1])}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("capture")
+    parser.add_argument("--bus", required=True, type=int)
+    parser.add_argument("--device", required=True, type=int)
+    parser.add_argument("--tshark", default="tshark")
+    args = parser.parse_args()
+    display_filter = (f"usb.bus_id == {args.bus} && usb.device_address == {args.device} && "
+                      "usb.capdata && (usb.endpoint_address == 0x02 || usb.endpoint_address == 0x81)")
+    command = [args.tshark, "-r", args.capture, "-Y", display_filter, "-T", "fields",
+               "-e", "frame.number", "-e", "usb.endpoint_address", "-e", "usb.capdata"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as proc:
+        rows = ((int(frame), endpoint, bytes.fromhex(payload))
+                for frame, endpoint, payload in (line.split() for line in proc.stdout))
+        for event in analyze(rows):
+            print(json.dumps(event))
+        return proc.wait()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
