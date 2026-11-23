@@ -296,6 +296,10 @@ O daemon passou a usar a mesma largura para montar as linhas entre pacotes USB, 
 
 A taxa de entrega divide os pontos posteriores ao primeiro bloco pelo intervalo de escrita entre o primeiro e o último bloco. Com oito canais, sessões de dez segundos entregaram 442,656 Sa/s por canal no índice 8 e 221,743 no índice 9. O desvio entre entrega e taxa nominal nestes testes curtos não constitui calibração de clock. Dados e logs em `.work/roll-rates-20261123-011437/`.
 
+#### Palavras adicionais em máscaras esparsas
+
+Em A3=18 com três canais ativos, o agrupamento de cinco palavras preservou a referência apenas na coluna de CH1. As palavras 4 e 5 ficam fora dos canais publicados. A quinta acompanhou a mudança de faixa do CH5 nas máscaras 145 e 25, inclusive quando a posição publicada desse canal mudou da segunda para a terceira. Em nove capturas, a diferença absoluta entre a quinta palavra e a palavra de CH5 ficou em até 3 contagens na faixa ±20 V e até 9 na faixa ±400 mV. As palavras nem sempre eram iguais. No controle, mudar a faixa do CH8 deslocou somente sua coluna. Com CH5 fora da máscara, a quinta palavra continuou presente. Essas medições mostram uma associação com a faixa de CH5 nesta unidade. A origem e o instante de amostragem das palavras adicionais ainda não foram determinados. [Ensaios de bancada](../architecture/engineering-priorities.md#próximos-ensaios-em-ordem-de-prioridade)
+
 ### Scan com três, cinco e sete canais
 
 Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
