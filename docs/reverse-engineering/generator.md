@@ -205,3 +205,17 @@ O recurso inglês `RT_DIALOG` de ID `0xE4` começa no RVA `0x4437D0` de Scope.ex
 | Start Level | Rótulo `0x562`, combo `0x563`, botões `0x565` e `0x564` | Seleção de trilha e nível inicial. `0x0042F080` consulta o bit da trilha na primeira palavra para atualizar o estado visual dos botões. A confirmação copia os níveis locais de `diálogo + 0x390` para o vetor em `pai + 0x17D5C`. |
 
 Ao confirmar, `0x00428AF0` reconstrói o padrão alternado por meio de `0x0043A160`. Assim, Pulse define o comprimento da tabela. A largura de um pulso no desenho é dada pelas posições consecutivas no mesmo nível, conforme a quantização acima. O diálogo `0xE4` não contém um campo numérico de largura individual.
+
+### Captura do aplicativo original com Download confirmado
+
+O PCAP `captura_tela_gerador.pcapng` (SHA-256 `a9ccc9ac9540aeee82604251749473ae60f4c55bdaef0d5b15e96791bd72af35`) foi preservado em `.work/generator-evidence` junto com os arquivos SQU. O analisador foi executado com `--bus 1 --device 2`. Cada comando abaixo recebeu um ACK de um byte correspondente, três quadros após o OUT.
+
+| Posições | B7 OUT | BF OUT | B8 OUT | Correspondência com arquivo |
+| ---: | ---: | --- | --- | --- |
+| 40 | 204812 | 204816 (`BF 28 00`) | 204820 | `hantek_save_generator_screen.squ` |
+| 40 | 217704 | 217708 (`BF 28 00`) | 217712 | Mesmo padrão de 40 posições |
+| 300 | 416048 | 416052 (`BF 2C 01`) | 416056, 416060, 416064, 416068, 416072 | `teste4.squ` |
+
+A concatenação das áreas úteis B8 coincide byte a byte com o byte baixo de cada palavra ativa nos arquivos indicados. Os últimos blocos dos três Downloads têm 22, 22 e 10 bytes de preenchimento zero, respectivamente. O padrão de 300 posições tem quatro blocos completos de 62 e um de 52 posições. `teste3.squ` contém 100 posições e 100 µs, sem BF de 100 posições observado. A captura confirma aceitação no protocolo de pelo menos 300 bytes úteis no slot 0. Ainda faltam BA de leitura de volta e um Download de 1.440 posições para verificar armazenamento e a fronteira do editor.
+
+O último BB confirmado anterior aos três Downloads indica saída habilitada (`BB 08 01`). Portanto, essa captura não verifica a transferência física com saída desligada. Também aparecem B9 em modo 1 com contagem 2.400 (100 µs), e EA com ACK nos quadros 414124/414127. O ACK de EA estabelece que o comando foi aceito e não determina a persistência ou o conteúdo gravado. As capturas de tela mostram oito trilhas, uma grade de 0° a 720° e os dois cursores angulares. Como o CH1 estava ligado ao sinal de calibração na configuração relatada, o traço analógico não foi usado como medição da saída digital.
