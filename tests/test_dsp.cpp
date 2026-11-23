@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <cassert>
+#include "hantek/core/samples.hpp"
 #include "hantek/dsp/measurements.hpp"
 #include "hantek/dsp/fft_processor.hpp"
 
@@ -171,9 +172,24 @@ void test_fft_dbv_scaling_and_windows() {
     TEST_ASSERT_NEAR(res_dc.magnitudes[0], 2.0, 1e-4); // Bin 0 (DC) deve medir exatamente 2.0 V
 }
 
+void test_batch_frequency_partial_periods() {
+    core::SampleBatch batch{};
+    batch.sample_rate_hz = 100000;
+    for (size_t phase : {0, 25, 73}) {
+        auto& samples = batch.channels[0];
+        samples.clear();
+        for (size_t i = 0; i < 348; ++i)
+            samples.push_back((i + phase) % 100 < 50 ? 1.8f : -0.2f);
+        TEST_ASSERT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 1000.0, 0.01);
+    }
+    batch.channels[0] = {-0.2f, 1.8f, 1.8f, -0.2f};
+    TEST_ASSERT(batch.calculate_statistics(0).estimated_freq_hz == 0);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - DSP & Measurements Tests ===\n";
 
+    run_test("Frequency in windows with partial periods", test_batch_frequency_partial_periods);
     run_test("Square Wave 50% Duty Cycle Measurement", test_duty_cycle_measurement);
     run_test("Pulse 25% Duty Cycle & Width Measurement", test_pulse_width_25_percent);
     run_test("Software Trigger Point Edge Detection", test_soft_trigger_detection);

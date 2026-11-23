@@ -74,20 +74,24 @@ struct SampleBatch {
             const float threshold = stats.mean_volts;
             const float hysteresis = stats.vpp_volts * 0.1f;
             size_t edge_count = 0;
-            bool was_above = s[0] > (threshold + hysteresis);
+            size_t first_edge = 0;
+            size_t last_edge = 0;
+            bool armed = s[0] < threshold - hysteresis;
 
             for (size_t i = 1; i < n; ++i) {
-                if (!was_above && s[i] > (threshold + hysteresis)) {
+                if (armed && s[i] > threshold + hysteresis) {
+                    if (edge_count == 0) first_edge = i;
+                    last_edge = i;
                     ++edge_count;
-                    was_above = true;
-                } else if (was_above && s[i] < (threshold - hysteresis)) {
-                    was_above = false;
+                    armed = false;
+                } else if (s[i] < threshold - hysteresis) {
+                    armed = true;
                 }
             }
 
             if (edge_count > 1) {
-                const double duration = static_cast<double>(n) / sample_rate_hz;
-                stats.estimated_freq_hz = static_cast<float>(static_cast<double>(edge_count) / duration);
+                const double periods_per_sample = static_cast<double>(edge_count - 1) / (last_edge - first_edge);
+                stats.estimated_freq_hz = static_cast<float>(sample_rate_hz * periods_per_sample);
             }
         }
 
