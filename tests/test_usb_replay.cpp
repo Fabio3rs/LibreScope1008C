@@ -692,17 +692,39 @@ void test_auto_trigger_deadline() {
 void test_short_bank_fails_closed_and_reopens() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
-    queue_standard_handshake(tr);
-    queue_ready_trigger(tr);
+    auto open_and_arm = [&] {
+        // Sparse CH1/CH8, CH1 at 2.5 V, falling trigger on CH8 at +1 V and 25% pre-trigger.
+        tr.add_transaction(0, {0xB0}, {0xB0});
+        tr.add_transaction(0, {0xF3}, {0xF3});
+        tr.add_transaction(0, {0xA0, 2}, {0xA0});
+        tr.add_transaction(0, {0xAA, 1,0,0,0,0,0,0,1}, {0xAA});
+        tr.add_transaction(0, {0xA3, 0x13}, {0xA3});
+        tr.add_transaction(0, {0xA2, 2,3,3,3,3,3,3,3}, {0xA2});
+        tr.add_transaction(0, {0xAC, 3,0xE8,0,0x13,0x89,0,0x3A,0x99}, {0xAC});
+        tr.add_transaction(0, {0xC1, 7,1}, {0xC1});
+        tr.add_transaction(0, {0xAB, 8,100}, {0xAB});
+        tr.add_transaction(0, {0xA4, 1}, {0xA4});
+        tr.add_transaction(0, {0xC0}, {0xC0});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+    };
+    open_and_arm();
     tr.add_transaction(10, {0xC6, 2}, {0, 64});
     tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
     tr.add_transaction(12, {0xC6, 3}, {0, 64});
     tr.add_transaction(13, {0xA6, 3}, std::vector<uint8_t>(63));
-    queue_standard_handshake(tr);
+    open_and_arm();
+    tr.add_transaction(0, {0xC6, 2}, {0, 0});
+    tr.add_transaction(0, {0xC6, 3}, {0, 4});
+    tr.add_transaction(0, {0xA6, 3}, {0x11,0x08,0x22,0x08});
     tr.add_transaction(20, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
-    std::atomic<size_t> callbacks{0};
-    dev.set_data_callback([&](const auto&){ ++callbacks; });
+    TEST_ASSERT(dev.configure_channel(0, {.enabled = true, .range = core::VoltageRange::Range_2V5}));
+    TEST_ASSERT(dev.configure_channel(1, {.enabled = false}));
+    TEST_ASSERT(dev.configure_channel(7, {.enabled = true}));
+    TEST_ASSERT(dev.configure_trigger({.channel = 7, .slope = core::TriggerSlope::Falling,
+                                      .level_volts = 1.0f, .pre_trigger_percent = 25}));
+    std::vector<core::SampleBatch> delivered;
+    dev.set_data_callback([&](const auto& batch) { delivered.push_back(batch); (void)dev.stop_acquisition(); });
     TEST_ASSERT(dev.open());
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
     wait_for_worker_exit(dev);
@@ -710,10 +732,15 @@ void test_short_bank_fails_closed_and_reopens() {
     TEST_ASSERT(!failure && failure.error() == core::DeviceError::CommunicationFailed);
     TEST_ASSERT(dev.unpublished_stream_bytes() == 127);
     TEST_ASSERT(!dev.is_connected() && !dev.start_acquisition(core::AcquisitionMode::Triggered));
-    TEST_ASSERT(callbacks == 0);
+    TEST_ASSERT(delivered.empty());
     dev.close();
     TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered, 1));
+    wait_for_worker_exit(dev);
     TEST_ASSERT(dev.stop_acquisition() && dev.stop_acquisition());
+    TEST_ASSERT(delivered.size() == 1 && delivered.front().sequence_id == 1);
+    TEST_ASSERT(delivered.front().raw_channels[0] == std::vector<core::RawSample>{0x811});
+    TEST_ASSERT(delivered.front().raw_channels[7] == std::vector<core::RawSample>{0x822});
     dev.close();
     TEST_ASSERT(tr.complete());
 }

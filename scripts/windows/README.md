@@ -2,6 +2,8 @@
 
 O script `inspect-hantek-driver.ps1` consulta a instância USB presente de VID/PID 0783:5725. Se houver dois instrumentos, passe o caminho exato com `-InstanceId`. Rode a inspeção antes e depois de cada troca.
 
+Para investigar uma queda do passthrough, execute `.\scripts\windows\inspect-hantek-driver.ps1 -History`. A consulta inclui instâncias ausentes e informa a presença atual, o hub pai e os horários locais da última chegada e remoção conhecidos pelo Windows. Use `-InstanceId` para selecionar uma delas. O modo de histórico é somente leitura.
+
 ## Preparar o backup
 
 Feche Scope, LibreScope e os programas de captura USB. Com o driver Hantek associado ao aparelho, use uma nova pasta local para cada exportação. O parâmetro `-WhatIf` apresenta a operação prevista.

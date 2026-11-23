@@ -1,35 +1,46 @@
-[CmdletBinding(SupportsShouldProcess)]
+[CmdletBinding(SupportsShouldProcess, DefaultParameterSetName='Present')]
 param(
     [string]$InstanceId,
-    [string]$ExportVendorDriver
+    [Parameter(ParameterSetName='Present')][string]$ExportVendorDriver,
+    [Parameter(Mandatory, ParameterSetName='History')][switch]$History
 )
 
 $ErrorActionPreference = 'Stop'
 $hardwareId = 'USB\VID_0783&PID_5725'
-$matchesFound = @(Get-PnpDevice -PresentOnly | Where-Object {
+$matchesFound = @(Get-PnpDevice -PresentOnly:(-not $History) | Where-Object {
     $_.InstanceId.StartsWith($hardwareId + '\', [StringComparison]::OrdinalIgnoreCase)
 })
 if ($InstanceId) {
     $matchesFound = @($matchesFound | Where-Object InstanceId -eq $InstanceId)
 }
-if ($matchesFound.Count -ne 1) {
+if (!$History -and $matchesFound.Count -ne 1) {
     throw "Expected one present Hantek 0783:5725, found $($matchesFound.Count). Check passthrough or specify -InstanceId."
 }
-$device = $matchesFound[0]
-$properties = @{}
-Get-PnpDeviceProperty -InstanceId $device.InstanceId | ForEach-Object {
-    $properties[$_.KeyName] = $_.Data
+function Get-DriverState($device) {
+    $properties = @{}
+    Get-PnpDeviceProperty -InstanceId $device.InstanceId | ForEach-Object {
+        $properties[$_.KeyName] = $_.Data
+    }
+    return [ordered]@{
+        InstanceId = $device.InstanceId
+        Present = $device.Present
+        LastArrival = $properties['DEVPKEY_Device_LastArrivalDate']
+        LastRemoval = $properties['DEVPKEY_Device_LastRemovalDate']
+        Parent = $properties['DEVPKEY_Device_Parent']
+        Status = [string]$device.Status
+        ProblemCode = $properties['DEVPKEY_Device_ProblemCode']
+        Service = $properties['DEVPKEY_Device_Service']
+        Provider = $properties['DEVPKEY_Device_DriverProvider']
+        Version = $properties['DEVPKEY_Device_DriverVersion']
+        PublishedInf = $properties['DEVPKEY_Device_DriverInfPath']
+    }
 }
-$inf = $properties['DEVPKEY_Device_DriverInfPath']
-$state = [ordered]@{
-    InstanceId = $device.InstanceId
-    Status = [string]$device.Status
-    ProblemCode = $properties['DEVPKEY_Device_ProblemCode']
-    Service = $properties['DEVPKEY_Device_Service']
-    Provider = $properties['DEVPKEY_Device_DriverProvider']
-    Version = $properties['DEVPKEY_Device_DriverVersion']
-    PublishedInf = $inf
+if ($History) {
+    foreach ($device in $matchesFound) { [pscustomobject](Get-DriverState $device) }
+    return
 }
+$state = Get-DriverState $matchesFound[0]
+$inf = $state.PublishedInf
 [pscustomobject]$state
 if (-not $ExportVendorDriver) { return }
 if ($state.Service -ne 'DSO6CDE' -or $state.Provider -notmatch 'Hantek' -or $inf -notmatch '^oem[0-9]+\.inf$') {
