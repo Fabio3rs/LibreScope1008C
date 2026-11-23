@@ -519,6 +519,35 @@ void test_six_lane_partial_final_scan() {
     }
 }
 
+void test_auto_trigger_deadline() {
+    for (bool automatic : {false, true}) {
+        auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+        auto& tr = *replay;
+        queue_standard_handshake(tr);
+        tr.add_transaction(0, {0xA4, 1}, {0xA4});
+        tr.add_transaction(0, {0xC0}, {0xC0});
+        tr.add_transaction({.expected_tx = {0xA5, 0x5A}, .response_rx = {0xA5, 0},
+                            .description = "Pending at host deadline",
+                            .response_delay = std::chrono::milliseconds(500)});
+        if (automatic) tr.add_transaction(0, {0xC2}, {0xC2});
+        tr.add_transaction(0, {0xF3}, {0xF3});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 0});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+        tr.add_transaction(0, {0xC6, 2}, {0, 0});
+        tr.add_transaction(0, {0xC6, 3}, {0, 4});
+        tr.add_transaction(0, {0xA6, 3}, {1, 0, 2, 0});
+        tr.add_transaction(0, {0xF4}, {0xF4});
+        backends::UsbDevice dev(std::move(replay));
+        dev.set_data_callback([&](const auto&){ (void)dev.stop_acquisition(); });
+        TEST_ASSERT(dev.configure_trigger({.auto_trigger = automatic}));
+        TEST_ASSERT(dev.open() && dev.start_acquisition(core::AcquisitionMode::Triggered));
+        wait_for_worker_exit(dev);
+        TEST_ASSERT(dev.stop_acquisition());
+        dev.close();
+        TEST_ASSERT(tr.complete());
+    }
+}
+
 void test_short_bank_fails_closed_and_reopens() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
@@ -682,6 +711,7 @@ int main() {
     run_test("Strict Roll and Scan protocol and row framing", test_continuous_modes);
     run_test("Partial continuous input remains accounted after error", test_roll_unpublished_partial_row_on_error);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
+    run_test("Auto trigger falls back once and normal trigger waits", test_auto_trigger_deadline);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
     run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);
     run_test("Host preemption does not inject commands into a frozen trace", test_host_delay_does_not_advance_trace);

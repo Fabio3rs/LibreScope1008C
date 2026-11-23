@@ -302,7 +302,8 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
             if (result) result = acknowledge(protocol::encode_trigger_enable());
             if (!result) return result;
         }
-        // A pending trigger is a valid state. Keep polling until ready or stopped.
+        const auto auto_deadline = transport_->monotonic_now() + 500ms;
+        bool force_sent = false;
         while (!stop.stop_requested() && acquiring_) {
             std::array<uint8_t, 64> reply{};
             {
@@ -311,6 +312,11 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
                 auto size = exchange(protocol::encode_poll_capture(), reply, 2, 200);
                 if (!size) return std::unexpected(size.error());
                 if (*size != 2 || reply[0] != 0xA5) return std::unexpected(DeviceError::CommunicationFailed);
+                if (reply[1] == 0 && trigger_config_.auto_trigger && !force_sent &&
+                    transport_->monotonic_now() >= auto_deadline && !stop.stop_requested() && acquiring_) {
+                    if (auto forced = acknowledge(protocol::encode_force_trigger()); !forced) return forced;
+                    force_sent = true;
+                }
             }
             if (protocol::decode_poll_capture_response(reply)) break;
             std::this_thread::sleep_for(5ms);

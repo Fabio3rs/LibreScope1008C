@@ -149,3 +149,20 @@ Após reconectar a VM, três processos independentes do daemon Windows sem Qt gr
 | 30 s | 992 | 22.616 |
 
 Na sessão de 30 s, o daemon registrou 80 bytes na última contagem C9 superior a 64. O aparelho permaneceu enumerado após fechar. A seguir, Triggered a 800 kSa/s agregados terminou sem blocos em duas janelas: cinco canais por 2 s e CH1 sozinho por 6 s. O daemon retornou 1 em ambas, com fila vazia. O Windows ainda enumerava o Hantek após o teste de cinco canais. Os logs não contêm as respostas individuais de A5. Para distinguir espera pelo disparo de estado residual do modo anterior, a próxima medição deve comparar as respostas A5 antes e depois de Scan com os mesmos parâmetros de CH1. Arquivos e logs locais em `.work/scan-headless-20261123-005645/`.
+
+### Espera pelo disparo e retorno de Scan para Triggered
+
+Na mesma bancada, uma sonda libusb armou Triggered a 800 kSa/s agregados e registrou 80 respostas consecutivas `A5 00` em cada configuração (1, 5, 6 e 7 canais). Depois de um único `C2` com ACK, os dois polls seguintes retornaram `A5 01` e `A5 02` em todas as quatro sessões. C6 anunciou zero bytes no banco 2 e 8.000 no banco 3. A sonda drenou o banco 3 e encontrou a onda quadrada de CH1. A origem da espera natural após Scan continua indeterminada.
+
+O backend usa o relógio monotônico para aplicar a opção existente `TriggerConfig::auto_trigger`. Cada janela espera pelo disparo natural. Se, decorridos 500 ms desde o armamento, A5 ainda indicar estado zero, o modo automático envia C2 uma vez e segue consultando A5 até a memória estar pronta. Os 500 ms são uma escolha do software. Com `auto_trigger=false`, o backend aguarda o disparo natural ou a parada pelo cliente. O replay estrito cobre ambos os caminhos e uma nova resposta pendente após C2.
+
+O daemon headless gravou e verificou sessões físicas de 3 s na ordem CH1 Triggered, Scan em oito canais e CH1 Triggered novamente, seguidas por Triggered em cinco, seis e sete canais. Scan produziu 40 blocos. Cada sessão Triggered produziu cinco blocos. Medimos os períodos entre bordas ascendentes dentro de cada bloco usando histerese de 25% a 75% da excursão de CH1. Cada sessão forneceu vinte períodos.
+
+| Canais ativos | Pontos por canal e bloco | Palavras da última linha parcial por bloco | Período medido de CH1 (pontos) |
+| ---: | ---: | ---: | --- |
+| 1 (antes e depois de Scan) | 4.000 | 0 | 800 |
+| 5 | 666 | 4 | 133 ou 134 |
+| 6 | 666 | 4 | 133 ou 134 |
+| 7 | 500 | 0 | 100 |
+
+Os períodos correspondem à referência de aproximadamente 1 kHz usando a largura física de 1, 6, 6 e 8 posições, respectivamente. Em cinco e seis canais o arquivo preservou as quatro palavras restantes de cada última linha. O instrumento permaneceu presente após o fechamento. Logs, bancos brutos e arquivos LSREC em `.work/trigger-poll-20261123-010001/`.
