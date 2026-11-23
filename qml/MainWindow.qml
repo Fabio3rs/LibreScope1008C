@@ -286,7 +286,7 @@ ApplicationWindow {
                 visible: serviceConfig.usbTrigger && remoteRate.currentValue === 0
                 color: "#E3B341"
                 wrapMode: Text.Wrap
-                text: qsTr("A 2,4 MSa/s, algumas janelas do CH1 apresentaram pulsos encurtados.")
+                text: qsTr("A 2,4 MSa/s, o sinal de referência do CH1 apresentou pulsos encurtados em capturas dos dois aplicativos.")
             }
             Label { text: "Faixa de entrada"; visible: serviceConfig.showRanges }
             RowLayout {

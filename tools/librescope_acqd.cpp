@@ -218,7 +218,7 @@ void print_help(const char* prog) {
               << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa (padrao: 3, ou 10 em USB continuo)\n"
               << "  --describe-rate           Mostra em JSON a taxa do modo e dos canais selecionados, sem gravar\n"
               << "                            USB triggered: a taxa vale dentro da janela. No indice 0 foram\n"
-              << "                            observados pulsos encurtados em algumas janelas do CH1 a 2,4 MSa/s.\n"
+              << "                            observados pulsos encurtados no CH1 a 2,4 MSa/s, tambem no software original.\n"
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
               << "  --channel-mask <1..255>   Mascara decimal de canais; bit 0 = CH1, bit 7 = CH8\n"
               << "  --range CH=FAIXA          Faixa USB por canal ativo: 400mV, 2.5V ou 20V (padrao)\n"
@@ -424,7 +424,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (device_type == "usb") {
             result[continuous_usb ? "aggregate_words_per_second" : "window_aggregate_samples_per_second"] = sample_rate;
             if (rate_code == SampleRateCode::Rate_2_4MSa)
-                result["note"] = "Some CH1 calibration pulses were shortened within windows at peak rate in Windows USB captures";
+                result["note"] = "Shortened CH1 calibration pulses at peak rate were observed in USB captures from both the LibreScope and original Windows software";
         }
         std::cout << json11::Json(result).dump() << '\n';
         return 0;
