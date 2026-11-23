@@ -497,12 +497,13 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     if (row_width == 0) return std::unexpected(DeviceError::InvalidParameter);
     std::vector<uint8_t> bytes;
     uint64_t sequence = first_sequence;
+    bool scan_has_data = false;
     while (!stop.stop_requested() && acquiring_) {
         {
             std::lock_guard io(io_mutex_);
             std::array<uint8_t, 64> reply{};
             if (auto result = ping(); !result) return result;
-            if (scan) {
+            if (scan && !scan_has_data) {
                 auto n = exchange(protocol::encode_poll_capture(), reply, 2, 200);
                 if (!n) return std::unexpected(n.error());
                 if (*n != 2 || reply[0] != 0xA5) return std::unexpected(DeviceError::CommunicationFailed);
@@ -545,6 +546,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
         if (complete) {
             auto result = publish(std::span(bytes).first(complete), sequence++, mode, start);
             if (!result) return result;
+            scan_has_data = scan;
             bytes.erase(bytes.begin(), bytes.begin() + complete);
             unpublished_stream_bytes_ = bytes.size();
         } else if (!stop.stop_requested() && acquiring_) {

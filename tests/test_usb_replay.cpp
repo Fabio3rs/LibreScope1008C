@@ -400,9 +400,9 @@ void test_continuous_modes() {
         }
         tr.add_transaction(0, {0xC0}, {0xC0});
         tr.add_transaction(0, {0xC2}, {0xC2});
-        auto poll = [&](uint16_t avail, std::vector<uint8_t> data) {
+        auto poll = [&](uint16_t avail, std::vector<uint8_t> data, bool startup = true) {
             tr.add_transaction(0, {0xF3}, {0xF3});
-            if (scan) tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+            if (scan && startup) tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
             tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xC9 : 0xC7)},
                                {static_cast<uint8_t>(avail >> 8), static_cast<uint8_t>(avail)});
             data.resize(64, 0xEE);
@@ -413,7 +413,7 @@ void test_continuous_modes() {
         if (scan) poll(6, {0x56, 0x04, 0x89, 0x07, 0xBC, 0x0A});
         else poll(10, {0x56, 0x04, 0xFF, 0x06, 0x89, 0x07, 0xBC, 0x0A, 0xFF, 0x06});
         if (oversize) {
-            poll(96, std::vector<uint8_t>(64, 1));
+            poll(96, std::vector<uint8_t>(64, 1), false);
             std::vector<uint8_t> tail(64, 0xEE);
             std::fill_n(tail.begin(), 32, 2);
             tr.add_transaction(0, {0xCA}, std::move(tail));
