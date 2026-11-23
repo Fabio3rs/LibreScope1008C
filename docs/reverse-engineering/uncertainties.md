@@ -57,6 +57,8 @@ No caminho normal de Scope.exe 0x0043E3A0, a chamada em 0x0043E443 passa à DLL 
 
 Para os primeiros 468 pontos das 29 janelas pareadas, todos os valores de CH1 ficaram acima do primeiro limiar não linear de A2=3 após subtrair qualquer zero inteiro entre 2005 e 2009. Repetir a correção linear e truncar cada amostra para inteiro antes de calcular os extremos produziu exatamente o mesmo Vpp em cada janela para os cinco zeros, com mediana de 2,139 Vpp. A incerteza de zero nesse intervalo não explica a diferença entre extremos e patamares.
 
+Para reproduzir a comparação linear de A2=3 nos frames associados à imagem 13, execute `python tools/usb_trace_analysis/triggered_amplitude.py captura1.pcapng 222981 239457 --lanes 8 --points 468 --zero 2008 --gain 1.015841584158416 --volts-per-count 0.009768009768009768`. O CSV lista o frame final e as estimativas por patamar e extremos. O script usa bancos 2 e 3 completos do dispositivo 2 e recebe os parâmetros de calibração como entrada. Ele não implementa as correções não lineares do Scope.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
