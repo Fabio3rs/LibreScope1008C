@@ -157,6 +157,11 @@ void test_h_trig_pos_big_endian() {
     TEST_ASSERT(triggered_position(R::Rate_8kSa, 8, 50) == encode_set_h_trig_pos(500, 251985, 251985));
     TEST_ASSERT(triggered_position(R::Rate_2_4MSa, 3, 0) == encode_set_h_trig_pos(1000, 834, 834));
     TEST_ASSERT(triggered_position(R::Rate_4kSa, 3, 100) == encode_set_h_trig_pos(2666, 1, 1));
+    TEST_ASSERT(triggered_position(R::Rate_800kSa, 1, 100) == encode_set_h_trig_pos(7996, 4998, 3));
+    TEST_ASSERT(triggered_position(R::Rate_800kSa, 8, 100) == encode_set_h_trig_pos(996, 4981, 21));
+    TEST_ASSERT(triggered_position(R::Rate_800kSa, 5, 100) == encode_set_h_trig_pos(1332, 4996, 6));
+    TEST_ASSERT(triggered_position(R::Rate_800kSa, 1, 99) == encode_set_h_trig_pos(7920, 4951, 51));
+    TEST_ASSERT(triggered_position(R::Rate_4kSa, 1, 100) == encode_set_h_trig_pos(8000, 1, 1));
 }
 
 void test_poll_and_bank_length_decoders() {

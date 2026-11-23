@@ -168,7 +168,15 @@ namespace hantek::protocol {
         default: break; // Both timing fields are 1 for 0x18 and higher.
     }
     const unsigned lanes = rate < R::Rate_4kSa ? round_physical_channels(channels) : channels;
-    const unsigned offset = lanes ? 2 * ((depth / lanes) * percent / 100) : 0;
+    unsigned offset = lanes ? 2 * ((depth / lanes) * percent / 100) : 0;
+    // A full first bank stalls these timed bases. The smallest working
+    // adjustment is two points per lane. Give the remaining words time to fill.
+    if (percent == 100 && tick > 0 && depth == 4000 && lanes) {
+        if (offset * lanes == 2u * depth) offset -= 4;
+        const unsigned pre_words = offset / 2 * lanes;
+        return encode_set_h_trig_pos(offset, 1u + static_cast<uint32_t>(pre_words * tick),
+            1u + static_cast<uint32_t>((depth - pre_words) * tick));
+    }
     const auto duration = [=](unsigned share) {
         return 1u + static_cast<uint32_t>((depth * share / 100.0) * tick);
     };
