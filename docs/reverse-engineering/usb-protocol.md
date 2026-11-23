@@ -85,6 +85,8 @@ Em Triggered com A3=0F e seis vias físicas (cinco ou seis canais ativos), o bac
 
 No replay dos comprimentos C6 e dos pacotes A6 reais da aquisição de máscara 63, a primeira janela entregou 666 pontos por canal e quatro palavras finais. A segunda terminou em erro com 8.000 bytes recebidos e não publicados. Um teste sintético cobre o limite de 4095 e uma palavra inválida na cauda. Em uma nova aquisição física de quatro segundos, o daemon gravou e verificou 70 blocos e 280 palavras finais, com zero gaps e overruns reportados. Registro local em `.work/adc-reject-20261123-091738/`.
 
+Após `InvalidAdcData`, os dois bancos já foram drenados e o protocolo permite finalizar a sessão com F4. O backend reserva essa transação para o fechamento. Um erro prévio de transporte continua impedindo comandos posteriores porque pode restar uma resposta pendente. O replay estrito cobre F4 e a reabertura no mesmo objeto. Para testar a recuperação física no Windows, uma sonda alterou no host um bit da resposta A6 do segundo bloco, depois que a libusb retornou. O daemon informou `InvalidAdcData` e 8.000 bytes não publicados, preservou um bloco verificado e obteve exatamente um eco F4 do aparelho. Em seguida, o executável de produção reabriu o Hantek na mesma configuração e verificou 58 blocos. Sonda, transações e registros em `.work/adc-endwatch-20261123-092023/`.
+
 ### 3.3. Tabela de Taxas de Amostragem no Modo Triggered
 
 | Código `A3` | Taxa Agregada do Hardware | Taxa com 1 Canal Ativo | Taxa com 4 Canais Ativos | Taxa com 8 Canais Ativos | Base de Tempo Nominal da GUI |

@@ -616,6 +616,9 @@ void test_peak_rate_invalid_adc_window() {
         tr.add_transaction(0, {0xC6, 3}, {0, 2});
         tr.add_transaction(0, {0xA6, 3}, {0xff, static_cast<uint8_t>(invalid ? 0x1f : 0x0f)});
     }
+    tr.add_transaction(0, {0xF4}, {0xF4});
+    queue_standard_handshake(tr, 6, rate);
+    tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
     for (uint8_t ch = 0; ch < 6; ++ch) {
         core::ChannelConfig cfg{};
@@ -634,6 +637,8 @@ void test_peak_rate_invalid_adc_window() {
     TEST_ASSERT(delivered == 1 && last.sequence_id == 0);
     TEST_ASSERT(last.trailing_adc_words == std::vector<core::RawSample>{4095});
     TEST_ASSERT(dev.unpublished_stream_bytes() == 14);
+    dev.close();
+    TEST_ASSERT(dev.open());
     dev.close();
     TEST_ASSERT(tr.complete());
 }

@@ -65,8 +65,13 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
         std::span<uint8_t> reply, size_t minimum_size, uint32_t timeout_ms) {
     // After a failed OUT/IN exchange an old response may still be pending.
     // Require reopening instead of consuming that response as the next ACK.
-    if (const auto error = session_error_.load(); error != DeviceError::None)
-        return std::unexpected(error);
+    if (const auto error = session_error_.load(); error != DeviceError::None) {
+        // ADC validation runs after both bank transactions have finished.
+        // close() clears connected_ before sending the final command.
+        if (error != DeviceError::InvalidAdcData || connected_ ||
+            !std::ranges::equal(command, protocol::encode_end_watch()))
+            return std::unexpected(error);
+    }
     auto written = transport_->write_bulk(command, timeout_ms);
     if (!written) {
         note_error(written.error());
@@ -168,7 +173,7 @@ void UsbDevice::close() {
         // Allow the active callback to close without joining itself.
         std::lock_guard io(io_mutex_);
         if (connected_.exchange(false)) {
-            if (session_error_ == DeviceError::None) (void)acknowledge(protocol::encode_end_watch());
+            (void)acknowledge(protocol::encode_end_watch());
             if (auto* usb = dynamic_cast<UsbTransport*>(transport_.get())) usb->close();
         }
         return;
@@ -180,7 +185,7 @@ void UsbDevice::close() {
     if (watchdog_.joinable()) watchdog_.join();
     std::lock_guard io(io_mutex_);
     if (!connected_.exchange(false)) return;
-    if (session_error_ == DeviceError::None) (void)acknowledge(protocol::encode_end_watch());
+    (void)acknowledge(protocol::encode_end_watch());
     if (auto* usb = dynamic_cast<UsbTransport*>(transport_.get())) usb->close();
 }
 
@@ -305,7 +310,12 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
     acquiring_ = true;
     worker_thread_ = std::jthread([this, mode](std::stop_token stop) {
         auto result = mode == AcquisitionMode::Triggered ? triggered_acquisition_loop(stop) : continuous_acquisition_loop(mode, stop);
-        if (!result) note_error(result.error());
+        if (!result) {
+            // Let any in-flight diagnostic or keepalive record a transport
+            // failure before deciding whether the session is synchronized.
+            std::lock_guard io(io_mutex_);
+            note_error(result.error());
+        }
         acquiring_ = false;
     });
     return {};
