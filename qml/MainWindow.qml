@@ -153,6 +153,8 @@ ApplicationWindow {
         id: serviceConfig
         objectName: "serviceConfig"
         property int selectedMask: 0
+        property int triggerChannel: 0
+        readonly property bool usbTrigger: remoteDevice.currentText === "usb" && remoteMode.currentText === "triggered"
         title: "Configurar aquisição do serviço"
         anchors.centerIn: parent
         modal: true
@@ -171,9 +173,14 @@ ApplicationWindow {
             remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
             selectMode(scopeController.serviceMode)
             selectRates(scopeController.serviceRate)
+            const settings = scopeController.serviceSettings
+            triggerMode.currentIndex = settings.trigger === "normal" ? 1 : 0
+            triggerEdge.currentIndex = settings.trigger_edge === "falling" ? 1 : 0
+            triggerChannel = settings.trigger_channel || 0
             standardButton(Dialog.Ok).enabled = selectedMask !== 0
         }
         onSelectedMaskChanged: {
+            if (triggerChannel && !(selectedMask & (1 << (triggerChannel - 1)))) triggerChannel = 0
             const ok = standardButton(Dialog.Ok)
             if (ok) ok.enabled = selectedMask !== 0
         }
@@ -220,9 +227,43 @@ ApplicationWindow {
                 textRole: "label"
                 valueRole: "id"
             }
+            Label { text: "Disparo"; visible: serviceConfig.usbTrigger }
+            RowLayout {
+                visible: serviceConfig.usbTrigger
+                ComboBox {
+                    id: triggerMode
+                    Accessible.name: "Modo de disparo"
+                    model: ["Automático", "Normal"]
+                    Layout.minimumHeight: 44
+                }
+                ComboBox {
+                    id: triggerEdge
+                    Accessible.name: "Borda de disparo"
+                    model: ["Subida", "Descida"]
+                    Layout.minimumHeight: 44
+                }
+                ComboBox {
+                    objectName: "serviceTriggerSource"
+                    Accessible.name: "Canal de disparo"
+                    model: {
+                        let inputs = [{ch: 0, label: "Primeiro ativo"}]
+                        for (let ch = 1; ch <= 8; ++ch)
+                            if (serviceConfig.selectedMask & (1 << (ch - 1))) inputs.push({ch: ch, label: "CH" + ch})
+                        return inputs
+                    }
+                    textRole: "label"
+                    currentIndex: model.findIndex(input => input.ch === serviceConfig.triggerChannel)
+                    onActivated: index => serviceConfig.triggerChannel = model[index].ch
+                    Layout.minimumHeight: 44
+                }
+            }
         }
         onAccepted: scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,
-                                                        remoteRate.currentValue, remoteMode.currentText)
+            remoteRate.currentValue, remoteMode.currentText, usbTrigger ? {
+                trigger: triggerMode.currentIndex === 1 ? "normal" : "auto",
+                trigger_edge: triggerEdge.currentIndex === 1 ? "falling" : "rising",
+                trigger_channel: triggerChannel
+            } : {})
     }
 
     // 2. Área Central com Divisão: Osciloscópio (Esquerda) + Utility (Direita)

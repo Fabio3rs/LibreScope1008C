@@ -103,6 +103,14 @@ int main(int argc, char** argv) {
                 s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
                 s["pre_trigger_percent"].toInt() == 37 && s["trigger_edge"] == "falling" &&
                 s["trigger_channel"].toInt() == 8; }), "GUI lost trigger or storage selection");
+            gui.configureServiceMask("usb", 137, 2, "triggered",
+                                     {{"trigger", "auto"}, {"trigger_edge", "rising"}, {"trigger_channel", 4}});
+            require(poll([&] { const auto s = gui.service_settings(); return s["trigger"] == "auto" &&
+                s["trigger_edge"] == "rising" && s["trigger_channel"].toInt() == 4 &&
+                s["pre_trigger_percent"].toInt() == 37; }), "GUI trigger edit did not round trip");
+            gui.configureServiceMask("usb", 137, 2, "triggered", {{"trigger_channel", 0}});
+            require(poll([&] { return !gui.service_settings().contains("trigger_channel"); }),
+                    "GUI failed to restore first active trigger source");
             gui.configureServiceMask("usb", 137, 10, "scan");
             require(poll([&] { auto s = op("status"); return s["mode"] == "scan" && s["rate"].toInt() == 10 &&
                     !s.contains("trigger") && s["storage"] == "raw"; }), "GUI could not configure Scan");

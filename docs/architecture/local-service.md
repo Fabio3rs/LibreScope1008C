@@ -54,6 +54,8 @@ A configure request accepts either `channels` (a count starting at CH1) or `chan
 
 In Qt Quick, open **Aquisição** while the service is idle and select the individual CH1–CH8 checkboxes. The dialog opens with the service device, rate and input selection. Editing the channel mask on the same device preserves its storage format, acquisition mode and trigger options. The trace controls outside the dialog affect this viewer only. A viewer that attaches to an ongoing session uses the physical inputs reported by the service.
 
+For USB Triggered acquisition, the **Disparo** row selects automatic or normal triggering, rising or falling edges, and an active physical input. **Primeiro ativo** follows the lowest enabled channel as the mask changes. Confirm the dialog to apply the selections together.
+
 The acquisition dialog selects the service mode and lists the rate indices that the recorder accepts for that device and mode. USB Triggered uses the measured aggregate clock table. Roll and Scan show aggregate words per second. The live preview shows samples per second for each active channel. A Triggered configuration with pre-trigger other than 50% omits the fixed-center 2.4 MSa/s setting.
 
 With CH1, CH4 and CH8 active on the Windows bench, the Qt viewer displayed 802.4 Sa/s per channel in Roll at 4012 words/s and 200 Sa/s per channel in Scan at 800 words/s. Closing the viewer allowed both recordings to continue. Independent verification found 96 Roll blocks and 108 Scan blocks with matching counts, sequence and CRC. Bench files are in `.work/qt-modes-20261123-083940/`.

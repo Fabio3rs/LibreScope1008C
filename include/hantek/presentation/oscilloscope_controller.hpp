@@ -35,6 +35,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(int serviceChannelMask READ service_channel_mask NOTIFY serviceChanged)
     Q_PROPERTY(int serviceRate READ service_rate NOTIFY serviceChanged)
     Q_PROPERTY(QString serviceMode READ service_mode NOTIFY serviceChanged)
+    Q_PROPERTY(QJsonObject serviceSettings READ service_settings NOTIFY serviceChanged)
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
@@ -58,9 +59,11 @@ public:
     int service_channel_mask() const { return service_config_.value("channel_mask").toInt(); }
     int service_rate() const { return service_config_.value("rate").toInt(3); }
     QString service_mode() const { return service_config_.value("mode").toString("triggered"); }
+    QJsonObject service_settings() const { return service_config_; }
     bool service_ready() const { return service_.state() == QLocalSocket::ConnectedState; }
     Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
-    Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {});
+    Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {},
+                                         const QJsonObject& triggerSettings = {});
     Q_INVOKABLE QVariantList serviceRateOptions(const QString& device, const QString& mode) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     [[nodiscard]] int mode() const noexcept { return mode_; }

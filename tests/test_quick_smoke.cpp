@@ -360,9 +360,15 @@ int main(int argc, char* argv[]) {
     if (!device || !mode || !rate) return 1;
     device->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(device, "activated", Q_ARG(int, 1));
+    auto* source = dialog->findChild<QQuickItem*>("serviceTriggerSource");
+    if (!source || !source->isVisible() || source->property("count").toInt() != 2) return 1;
+    QMetaObject::invokeMethod(source, "activated", Q_ARG(int, 1));
+    if (dialog->property("triggerChannel").toInt() != 8) return 1;
+    dialog->setProperty("selectedMask", 1);
+    if (dialog->property("triggerChannel").toInt() != 0) return 1;
     mode->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 1));
-    if (rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
+    if (source->isVisible() || rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
         std::cerr << "FAIL: Roll rate selector lost the USB rate index\n";
         return 1;
     }
