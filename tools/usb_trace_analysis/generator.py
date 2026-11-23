@@ -19,6 +19,9 @@ def analyze(rows):
         if endpoint == "0x02":
             if pending:
                 yield {"event": "missing_reply", "out_frame": pending[0]}
+                if upload:
+                    yield {"event": "incomplete_upload", "positions": upload[0],
+                           "received": len(upload[1])}
                 upload = readback = last_pattern = None
             if payload in (b"\xb0", b"\xf4", b"\xea"):
                 upload = readback = last_pattern = selector = None
@@ -27,9 +30,13 @@ def analyze(rows):
         if pending is None:
             continue
         out_frame, command = pending
-        pending = None
         opcode = command[0]
         valid = len(payload) == 64 if opcode == 0xBA else payload == command[:1]
+        if opcode == 0xB8 and not valid:
+            yield {"event": "unexpected_chunk_reply", "out_frame": out_frame,
+                   "in_frame": frame, "reply": payload.hex()}
+            continue
+        pending = None
         yield {"event": "transaction", "command": command.hex(), "reply": payload.hex(),
                "out_frame": out_frame, "in_frame": frame, "valid_reply": valid}
         if opcode == 0xB7:
@@ -44,7 +51,7 @@ def analyze(rows):
             readback = last_pattern = None
         elif opcode == 0xB8 and upload:
             count, positions, index = upload
-            if not valid or command[1] != index:
+            if command[1] != index:
                 yield {"event": "invalid_chunk", "out_frame": out_frame, "expected_index": index}
                 upload = None
                 continue
