@@ -29,6 +29,8 @@ inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
 inline constexpr uint8_t HAS_FIRST_SEQUENCE = 2;
 inline constexpr uint8_t HAS_CHANNEL_RANGES = 4;
+// Optional V2 trailer at EOF. The first missing sequence follows the last block.
+inline constexpr std::array<uint8_t, 8> USB_GAP_TRAILER{'L','S','G','A','P','0','1',0};
 using ChannelRanges = std::array<uint8_t, 8>;
 
 constexpr bool valid_channel_ranges(uint8_t mask, const ChannelRanges& ranges) {

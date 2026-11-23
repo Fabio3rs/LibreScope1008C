@@ -51,7 +51,7 @@ public:
     );
 
     /// Fecha arquivo gravado e descarrega buffers pendentes
-    std::expected<void, core::DeviceError> close();
+    std::expected<void, core::DeviceError> close(bool terminal_usb_gap = false);
 
     /// Verifica se o arquivo está aberto para escrita
     [[nodiscard]] bool is_open() const noexcept;

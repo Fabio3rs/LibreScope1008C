@@ -133,14 +133,16 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     return {};
 }
 
-std::expected<void, core::DeviceError> CaptureWriter::close() {
+std::expected<void, core::DeviceError> CaptureWriter::close(bool terminal_usb_gap) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
+        const bool trailer_written = !terminal_usb_gap ||
+            std::fwrite(USB_GAP_TRAILER.data(), 1, USB_GAP_TRAILER.size(), file_) == USB_GAP_TRAILER.size();
         const bool flushed = std::fflush(file_) == 0 && !std::ferror(file_);
         if (flushed) flushed_blocks_ = telemetry_.total_blocks();
         const bool closed = std::fclose(std::exchange(file_, nullptr)) == 0;
         is_open_ = false;
-        if (!flushed || !closed) {
+        if (!trailer_written || !flushed || !closed) {
             telemetry_.record_error();
             return std::unexpected(core::DeviceError::IoError);
         }

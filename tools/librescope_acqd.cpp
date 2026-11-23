@@ -61,6 +61,10 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
     }
 
     auto batches_res = reader.verify_remaining();
+    if (batches_res && expected_gaps) {
+        errors << "[FALHA] Marcacao de lacuna ausente no arquivo.\n";
+        return 1;
+    }
     const bool recorded_gaps = !batches_res && batches_res.error() == hantek::recording::ReadError::SequenceGap &&
         reader.gaps_detected() == expected_gaps && !reader.acquisition_errors().first_sequence;
     if (!batches_res && !recorded_gaps) {
@@ -523,6 +527,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     const auto start_tp = std::chrono::steady_clock::now();
     auto* usb_device = dynamic_cast<hantek::backends::UsbDevice*>(device.get());
     bool reopening = false;
+    std::optional<uint64_t> recovery_sequence;
+    const auto recoverable_usb_error = [](hantek::core::DeviceError error) {
+        using hantek::core::DeviceError;
+        return error == DeviceError::Timeout || error == DeviceError::CommunicationFailed ||
+               error == DeviceError::DeviceNotFound || error == DeviceError::BufferOverflow ||
+               error == DeviceError::IoError;
+    };
     size_t recovery_bytes = 0;
     while (running && queue.error() == hantek::core::DeviceError::None) {
         Seconds wait = std::chrono::milliseconds(500);
@@ -536,13 +547,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (!usb_device) break;
             if (!reopening) {
                 const auto ended = usb_device->stop_acquisition();
-                using hantek::core::DeviceError;
-                if (ended || (ended.error() != DeviceError::Timeout && ended.error() != DeviceError::CommunicationFailed &&
-                              ended.error() != DeviceError::DeviceNotFound && ended.error() != DeviceError::BufferOverflow &&
-                              ended.error() != DeviceError::IoError)) break;
+                if (ended || !recoverable_usb_error(ended.error())) break;
                 recovery_bytes += usb_device->unpublished_stream_bytes();
                 usb_device->close();
                 reopening = true;
+                recovery_sequence = next_sequence;
                 if (preview) preview->begin_usb_recovery(next_sequence);
                 std::cout << "\n[LACUNA] Leitura USB interrompida; reabrindo a sessao.\n";
             }
@@ -565,6 +574,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "\n\n[STATUS] Concluindo sessao e sincronizando buffers no disco...\n";
     const bool stopped_early = !device->is_acquiring();
     auto stopped = device->stop_acquisition();
+    // The producer has joined. A successful rearm can still have delivered no data.
+    const bool final_read_failed = usb_device && !stopped && recoverable_usb_error(stopped.error());
+    const bool terminal_gap = recovery_sequence == next_sequence || final_read_failed;
+    if (final_read_failed && preview) preview->begin_usb_recovery(next_sequence);
     size_t unpublished_bytes = 0;
     if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
         unpublished_bytes = reopening ? 0 : usb->unpublished_stream_bytes();
@@ -581,13 +594,15 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     device->close();
     queue.finish();
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
-    auto closed = writer.close();
+    if (terminal_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
+    auto closed = writer.close(terminal_gap);
     update_diagnostics(recovery_bytes + unpublished_bytes);
     if (preview) {
         preview->blocks = writer.flushed_blocks();
         preview->recording = false;
     }
-    if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None) {
+    const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
+    if (device_failed || !closed || queue.error() != hantek::core::DeviceError::None) {
         const auto stats = queue.statistics();
         errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
                   << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
@@ -621,7 +636,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 6. Validacao pos-gravacao (se solicitada)
     if (verify_after_run) {
         std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), writer.telemetry().gap_count()); result)
+        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), writer.telemetry().gap_count() + terminal_gap); result)
             return result;
     }
 

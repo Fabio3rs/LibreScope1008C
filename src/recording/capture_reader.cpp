@@ -14,7 +14,7 @@ std::string_view to_string(ReadError error) noexcept {
     case ReadError::InvalidBlock: return "Inconsistent block layout or sample";
     case ReadError::ExtraData: return "Unexpected bytes between blocks or after final block";
     case ReadError::SequenceGap: return "Sequence discontinuity";
-    case ReadError::AcquisitionError: return "Acquisition error recorded in block flags";
+    case ReadError::AcquisitionError: return "Acquisition error recorded during capture";
     case ReadError::IoError: return "File I/O error";
     case ReadError::EndOfFile: return "End of file";
     case ReadError::Cancelled: return "Inspection cancelled";
@@ -199,6 +199,11 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
             continue;
         }
         if (result.error() == ReadError::IoError) return std::unexpected(result.error());
+        if (result.error() == ReadError::SequenceGap) {
+            on_gap({uint64_t(begin), uint64_t(offset) + USB_GAP_TRAILER.size(), expected,
+                    std::nullopt, reason.value_or(ReadError::AcquisitionError)});
+            return std::unexpected(ReadError::EndOfFile);
+        }
         if (result.error() != ReadError::EndOfFile) {
             if (!reason) reason = result.error();
             if (!first_read_error_) first_read_error_ = result.error();
@@ -224,6 +229,11 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (file_.bad()) return std::unexpected(ReadError::IoError);
     const auto count = file_.gcount();
     if (count == 0 && file_.eof()) return std::unexpected(ReadError::EndOfFile);
+    if (header_.version == CAPTURE_FORMAT_VERSION_2 && count == USB_GAP_TRAILER.size() &&
+        file_.eof() && std::memcmp(&b_hdr, USB_GAP_TRAILER.data(), USB_GAP_TRAILER.size()) == 0) {
+        ++gaps_detected_;
+        return std::unexpected(ReadError::SequenceGap);
+    }
     const auto marker = BLOCK_SYNC_MARKER;
     if (std::memcmp(&b_hdr, &marker, std::min<size_t>(count, sizeof(marker))) != 0) {
         ++corrupted_blocks_;

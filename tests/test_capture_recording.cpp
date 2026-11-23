@@ -595,6 +595,32 @@ void test_idle_queue_flush() {
     TEST_ASSERT(failing.dropped() == 0);
 }
 
+void test_terminal_usb_gap() {
+    const std::filesystem::path path = "test_terminal_gap.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 1000, 1));
+    core::SampleBatch batch{};
+    batch.sequence_id = 41;
+    batch.channels[0] = {1.5f};
+    TEST_ASSERT(writer.write_batch(batch) && writer.close(true));
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    TEST_ASSERT(reader.verify_remaining().error() == ReadError::SequenceGap);
+    TEST_ASSERT(reader.valid_blocks_read() == 1 && reader.gaps_detected() == 1);
+    TEST_ASSERT(reader.open(path));
+    std::vector<CaptureGap> gaps;
+    auto collect = [&](const CaptureGap& gap) { gaps.push_back(gap); };
+    TEST_ASSERT(reader.read_next_recovering(collect)->sequence_id == 41);
+    TEST_ASSERT(reader.read_next_recovering(collect).error() == ReadError::EndOfFile);
+    TEST_ASSERT(reader.read_next_recovering(collect).error() == ReadError::EndOfFile);
+    TEST_ASSERT(gaps.size() == 1 && gaps[0].expected_sequence == 42 && !gaps[0].resumed_sequence);
+    reader.close();
+    std::ofstream(path, std::ios::binary | std::ios::app).put('x');
+    TEST_ASSERT(reader.open(path) && reader.verify_remaining().error() == ReadError::ExtraData);
+    reader.close();
+    std::filesystem::remove(path);
+}
+
 void test_raw_preview() {
     service::Preview preview;
     std::array<core::ChannelConfig, 8> config{};
@@ -616,6 +642,7 @@ int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
     run_test("Partial USB scan survives raw and volt storage", test_partial_physical_scans);
+    run_test("USB interruption at end of recording", test_terminal_usb_gap);
     run_test("Raw preview converts only the measurement window using channel settings", test_raw_preview);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
     run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
