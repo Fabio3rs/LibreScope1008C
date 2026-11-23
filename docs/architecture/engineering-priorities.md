@@ -40,6 +40,14 @@ A leitura dos bancos ocupou 67,3% do tempo somado dessas etapas. Cada banco de 4
 
 Em três sessões adicionais, 186 blocos passaram pela mesma verificação. Cada bloco exigiu duas consultas A5. A mediana da soma das duas transações foi 0,776 ms. A pausa solicitada de 5 ms entre elas durou 16,48 ms na mediana e 27,50 ms no P95, medidos ao redor de `sleep_for`. O instante exato em que o instrumento ficou pronto fica entre as duas respostas. Uma comparação de temporizadores pode usar o mesmo intervalo solicitado e medir também CPU e número de consultas. Scripts, marcações por bloco e capturas locais em `.work/trigger-phases-20261123-014505/` e `.work/trigger-wait-20261123-014538/`.
 
+#### Temporizador da primeira espera no Windows
+
+Na mesma bancada, oito sessões instrumentadas de quatro segundos alternaram a pausa padrão de 5 ms com um temporizador Windows de alta resolução e prazo idêntico. As medianas de espera por sessão ficaram entre 16,57 e 16,78 ms com a pausa padrão e entre 5,52 e 5,59 ms com o temporizador. As médias por sessão foram de 2,00 consultas A5 por bloco com a pausa padrão e de 2,03 a 2,05 com o temporizador.
+
+O backend Windows usa o temporizador somente na primeira espera após armar cada captura. Consultas pendentes subsequentes seguem a cadência anterior. Se o SDK ou o sistema não oferecerem o recurso, o backend usa a pausa portátil. O temporizador pertence à thread de aquisição e é reutilizado durante a sessão.
+
+Em outras oito sessões alternadas, com executáveis sem instrumentação, oito canais a 800 kSa/s agregados e a referência natural no CH1, a mediana passou de 15,00 para 18,19 blocos/s (+21,3%). A taxa inclui abertura e fechamento do processo. O custo mediano por bloco passou de 14,91 para 15,82 ms de CPU e a utilização mediana passou de 21,94% para 28,55% de um núcleo. Os 259 blocos da versão anterior e os 315 da nova passaram na verificação de contagem, sequência e CRC. A mudança atua no intervalo entre capturas. Scripts, logs e gravações em `.work/timer-ab-20261123-014707/`.
+
 ### Validação headless em Linux
 
 Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.

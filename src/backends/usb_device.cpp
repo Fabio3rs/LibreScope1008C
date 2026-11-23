@@ -4,6 +4,14 @@
 #include <chrono>
 #include <cmath>
 #include <thread>
+#include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace hantek::backends {
 using core::AcquisitionMode;
@@ -13,6 +21,21 @@ using namespace std::chrono_literals;
 namespace {
 // A data callback may request a stop without joining its own thread.
 thread_local UsbDevice* delivering_device = nullptr;
+
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+struct FirstPollTimer {
+    HANDLE handle = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                            SYNCHRONIZE | TIMER_MODIFY_STATE);
+    ~FirstPollTimer() { if (handle) CloseHandle(handle); }
+
+    bool wait() const {
+        LARGE_INTEGER due{};
+        due.QuadPart = -50'000; // Relative time in 100 ns units: 5 ms.
+        return handle && SetWaitableTimer(handle, &due, 0, nullptr, nullptr, FALSE) &&
+               WaitForSingleObject(handle, INFINITE) == WAIT_OBJECT_0;
+    }
+};
+#endif
 }
 
 UsbDevice::UsbDevice(Samples samples) : UsbDevice(std::make_unique<UsbTransport>(), samples) {}
@@ -320,6 +343,9 @@ UsbDevice::Result UsbDevice::append_bank(uint8_t bank, std::vector<uint8_t>& byt
 }
 
 UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+    FirstPollTimer timer;
+#endif
     uint64_t sequence = 0;
     std::vector<uint8_t> bytes;
     const auto start = std::chrono::steady_clock::now();
@@ -332,6 +358,9 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
         }
         const auto auto_deadline = transport_->monotonic_now() + 500ms;
         bool force_sent = false;
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        bool first_wait = true;
+#endif
         while (!stop.stop_requested() && acquiring_) {
             std::array<uint8_t, 64> reply{};
             {
@@ -347,6 +376,10 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
                 }
             }
             if (protocol::decode_poll_capture_response(reply)) break;
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+            // Recheck a prompt trigger without increasing the sustained idle polling rate.
+            if (std::exchange(first_wait, false) && timer.wait()) continue;
+#endif
             std::this_thread::sleep_for(5ms);
         }
         if (stop.stop_requested() || !acquiring_) break;
