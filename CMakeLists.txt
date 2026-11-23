@@ -326,3 +326,9 @@ if(TARGET test_quick_smoke AND TARGET Qt6::Network)
     add_test(NAME TestLocalService COMMAND test_local_service $<TARGET_FILE:librescope_acqd>)
     set_tests_properties(TestLocalService PROPERTIES TIMEOUT 30)
 endif()
+
+if(TARGET Qt6::Network AND Python3_Interpreter_FOUND)
+    add_test(NAME TestServiceShutdown COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service_shutdown.py" $<TARGET_FILE:librescope_acqd>)
+    set_tests_properties(TestServiceShutdown PROPERTIES TIMEOUT 45)
+endif()

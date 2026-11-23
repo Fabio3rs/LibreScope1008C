@@ -1,0 +1,149 @@
+"""Exercise local daemon signal shutdown in an isolated process group."""
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+
+def check_daemon(executable, directory, fail):
+    name = "signal-" + uuid.uuid4().hex[:8]
+    output = directory / name
+    output.mkdir()
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(directory))
+    args = [executable, "--serve", name, str(output)]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    with tempfile.TemporaryFile() as log, subprocess.Popen(
+        args, stdout=log, stderr=log, env=env, creationflags=flags
+    ) as daemon:
+        try:
+            end = time.monotonic() + 8
+            while True:
+                try:
+                    if os.name == "nt":
+                        peer = open(r"\\.\pipe\librescope-v1-" + name, "r+b", buffering=0)
+                    else:
+                        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                        connection.settimeout(4)
+                        try:
+                            connection.connect(str(directory / "librescope-v1" / name))
+                            peer = connection.makefile("rwb", buffering=0)
+                        finally:
+                            connection.close()
+                    break
+                except OSError:
+                    if daemon.poll() is not None or time.monotonic() >= end:
+                        raise RuntimeError("service endpoint unavailable")
+                    time.sleep(.04)
+            with peer:
+                def request(op):
+                    peer.write(json.dumps({"v": 1, "op": op}).encode() + b"\n")
+                    response = json.loads(peer.readline())
+                    assert response["ok"], response
+                    return response
+
+                if fail:
+                    output.rmdir()
+                recorded = Path(request("start")["file"])
+                end = time.monotonic() + 6
+                while True:
+                    status = request("status")
+                    if fail and status["state"] == "error":
+                        assert status["error"]
+                        break
+                    if not fail and int(status["blocks"]) > 0:
+                        break
+                    if time.monotonic() >= end:
+                        raise RuntimeError(f"unexpected worker state {status}")
+                    time.sleep(.05)
+                daemon.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
+                code = daemon.wait(timeout=10)
+                assert code == int(fail), (code, fail)
+            log.seek(0)
+            text = log.read()
+            if fail:
+                assert status["error"].encode() in text, text
+            else:
+                assert recorded.stat().st_size > 64 and b"[VALIDACAO OK]" in text, text
+        finally:
+            if daemon.poll() is None:
+                daemon.kill()
+                daemon.wait()
+            if sys.exc_info()[0]:
+                log.seek(0)
+                print(log.read().decode(errors="replace"), file=sys.stderr)
+
+
+def check_private_socket(executable, directory):
+    namespace = directory / "librescope-v1"
+    namespace.mkdir(mode=0o755)
+    namespace.chmod(0o755)
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(directory))
+    args = [executable, "--serve", "private", str(directory)]
+    result = subprocess.run(args, env=env, capture_output=True, timeout=5)
+    assert result.returncode == 1 and b"Private local socket" in result.stderr
+    namespace.chmod(0o700)
+    protected = namespace / "private"
+    protected.write_text("keep")
+    result = subprocess.run(args, env=env, capture_output=True, timeout=5)
+    assert result.returncode == 1 and protected.read_text() == "keep"
+    protected.unlink()
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        listener.bind(str(protected))
+        listener.listen(1)
+        result = subprocess.run(args, env=env, capture_output=True, timeout=5)
+        assert result.returncode == 1 and protected.is_socket()
+    finally:
+        listener.close()
+    # Closing a Unix listener without unlinking it leaves a stale socket.
+    assert protected.is_socket()
+    with subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as service:
+        try:
+            end = time.monotonic() + 4
+            while time.monotonic() < end:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    if probe.connect_ex(str(protected)) == 0:
+                        break
+                if service.poll() is not None:
+                    raise RuntimeError(service.stderr.read().decode(errors="replace"))
+                time.sleep(.03)
+            else:
+                raise RuntimeError("stale socket was not reclaimed")
+            service.send_signal(signal.SIGTERM)
+            assert service.wait(timeout=5) == 0
+        finally:
+            if service.poll() is None:
+                service.kill()
+                service.wait()
+
+
+def main():
+    if os.name == "nt" and "--console-child" not in sys.argv:
+        # A process group can receive Ctrl+Break only within the sender's console.
+        # Start the test in a private hidden console even on a headless CI runner.
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 0
+        child = subprocess.run([sys.executable, __file__, sys.argv[1], "--console-child"],
+                               creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
+                               capture_output=True, timeout=40)
+        if child.returncode:
+            sys.stderr.buffer.write(child.stdout + child.stderr)
+        return child.returncode
+    with tempfile.TemporaryDirectory() as root:
+        directory = Path(root)
+        if os.name != "nt":
+            check_private_socket(sys.argv[1], directory)
+        check_daemon(sys.argv[1], directory, False)
+        check_daemon(sys.argv[1], directory, True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

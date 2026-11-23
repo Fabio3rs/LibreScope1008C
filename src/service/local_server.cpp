@@ -2,6 +2,7 @@
 #include "hantek/protocol/packets.hpp"
 #include "hantek/service/socket_name.hpp"
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -144,17 +145,35 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
     if (!directory.exists() || !QRegularExpression("^[a-zA-Z0-9_-]{1,64}$").match(name).hasMatch()) {
         std::cerr << "Invalid endpoint name or recording directory\n"; return 1;
     }
-    auto lock_dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto endpoint = socket_name(name);
+    if (endpoint.isEmpty()) { std::cerr << "Private local socket directory unavailable\n"; return 1; }
+#ifdef Q_OS_WIN
+    const auto lock_dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (!QDir().mkpath(lock_dir)) { std::cerr << "Cannot create service lock directory\n"; return 1; }
+#else
+    const auto lock_dir = QFileInfo(endpoint).absolutePath();
+#endif
     QLockFile lock(QDir(lock_dir).filePath(name + ".lock"));
     lock.setStaleLockTime(0);
     if (!lock.tryLock()) { std::cerr << "Endpoint already in use\n"; return 1; }
     Session session(directory);
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);
-    const QString endpoint = socket_name(name);
 #ifndef Q_OS_WIN
-    QLocalServer::removeServer(endpoint);
+    struct stat info{};
+    if (::lstat(QFile::encodeName(endpoint).constData(), &info) == 0) {
+        if (!S_ISSOCK(info.st_mode) || info.st_uid != ::geteuid()) {
+            std::cerr << "Endpoint exists and is not an owned socket\n"; return 1;
+        }
+        QLocalSocket probe;
+        probe.connectToServer(endpoint);
+        if (probe.waitForConnected(500) || probe.error() != QLocalSocket::ConnectionRefusedError ||
+            !QLocalServer::removeServer(endpoint)) {
+            std::cerr << "Existing endpoint is active or unavailable\n"; return 1;
+        }
+    } else if (errno != ENOENT) {
+        std::cerr << "Cannot inspect local socket path\n"; return 1;
+    }
 #endif
     if (!server.listen(endpoint)) { std::cerr << server.errorString().toStdString() << "\n"; return 1; }
     QObject::connect(&server, &QLocalServer::newConnection, [&] {
@@ -179,7 +198,17 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, [&] {
         session.refresh();
-        if (!keep_serving) app.quit();
+        if (!keep_serving) {
+            server.close();
+            session.running = false;
+            if (session.worker.joinable()) {
+                session.worker.join();
+                session.done = false;
+                session.last_error = session.worker_error;
+            }
+            if (!session.last_error.isEmpty()) std::cerr << session.last_error.toStdString() << "\n";
+            app.exit(session.last_error.isEmpty() ? 0 : 1);
+        }
     });
     timer.start(100);
     std::cout << "Listening on " << endpoint.toStdString() << std::endl;
