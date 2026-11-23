@@ -106,6 +106,20 @@ Os valores de 15 a 19 na tabela são nominais. Com A3=15 em quatro e oito canais
 
 ### Temporização e integridade de uma aquisição Triggered
 
+#### Amostras da captura anterior nos bancos lentos
+
+Em 23/11/2026, uma sonda libusb gravou a referência de CH1 primeiro em ±400 mV (patamar superior saturado) e em seguida em ±20 V (patamar superior próximo de 2.200 contagens). Procuramos palavras ADC acima de 3.000 nos dois bancos da segunda captura. Em oito canais, apenas CH1 mudou de faixa. Cada resultado abaixo corresponde a 4.000 palavras. A sonda manteve o mesmo handle e usou disparo natural.
+
+| Canais | Marcadores com AC anterior, A3=16 | Marcadores com AC anterior, A3=17 | Marcadores com AC da base selecionada |
+| --- | ---: | ---: | ---: |
+| 1 | 1.722 | 1.635 | 0 em quatro capturas |
+| 4 | 340 | 378 | 0 em quatro capturas |
+| 8 | 121 | 51 | 0 em quatro capturas |
+
+A captura inicial usou `AC 01 F4 00 09 C5 00 09 C5` e A3=11. A sonda deixou esse AC aplicado no controle. Nas repetições, antes de armar a segunda captura, aplicou os três campos AC registrados na varredura oficial para A3=16 (0, 1, 199777) ou A3=17 (0, 1, 503969). Para um canal, a prontidão passou de 31 para 229–233 ms em A3=16 e de 56 para 515–517 ms em A3=17. Em um ensaio separado, retardar a leitura dos bancos em 350 ou 650 ms **após** A5 indicar prontidão ainda deixou marcadores.
+
+Uma gravação Triggered do backend atual nesses dois códigos pode conter amostras anteriores mesmo com sequência, dimensões e CRC válidos. A ausência do marcador nos ensaios com AC específico demonstra a remoção da contaminação detectável por esse método. Ainda falta validar a posição da borda para o pré-trigger padrão e a transição de volta a uma base rápida antes de adotar esses AC no backend. A3=15 precisa de investigação separada. Os registros da varredura oficial estão em `.work/references/hantek-1008c/docs/windows-official-timebase-map.md`. Sondas e bancos deste ensaio em `.work/bank-marker-20261123-022031/`, `.work/bank-ac-20261123-022120/` e `.work/bank-ac-widths-20261123-022144/`.
+
 As listagens de comandos das capturas 1 e 2 contêm 4.643 e 871 transferências OUT de `F3`, respectivamente. As medianas dos intervalos entre envios consecutivos foram 15,829 ms e 30,131 ms. O prazo de expiração do firmware permanece desconhecido. O backend usa 30 ms como intervalo nominal de keepalive e conclui o par OUT/IN em andamento antes de enviar outro comando. Uma leitura dos dois bancos pode adiar o próximo ping.
 
 Na captura 1, os frames 26269–26288 registram `A4 01 → A4`, `C0 → C0`, `A5 5A → A5 00`, `F3 → F3` e `A5 5A → A5 02`. Os bancos 2 e 3 vêm a seguir, sem comandos de diagnóstico entre seus pacotes. No Ghidra, `HTNTLVDll.dll` em `0x10005480` lê dois bytes após `C6` e 64 bytes por `A6`. As funções em `0x10008060` e `0x10003B80` verificam os ecos de um byte de `F3` e `F4`. A finalização `F4` do replay se baseia no binário. As duas listagens de comandos terminam sem registrar esse opcode.
