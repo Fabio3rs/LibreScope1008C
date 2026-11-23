@@ -110,6 +110,8 @@ Nas quatro sessões de três segundos com oito canais, os blocos após o primeir
 
 Os dois PCAPs locais `captura1` e `captura2` não têm comandos C9 no endpoint OUT 0x02. Nas referências Windows USBPcap de 2026-08-29 em `.work/references/hantek-1008c/evidence/`, os arquivos Horizontal_TriggerScan_Boundary e HorizontalTimeDivRanges têm 122 e 444 comandos C9. Cruzando o OUT A4 01 com a primeira resposta C9 IN de dois bytes e valor diferente de zero, o primeiro arquivo deu 38, 14 e 40 bytes (frames 4923, 6817 e 7962). O segundo deu 36, 4, 4, 2, 2, 12 e 26 bytes. Essas sequências de troca de base no software oficial demonstram variação e mostram primeiros anúncios de até 64 bytes. A bancada recente usou abertura do dispositivo a cada sessão, de modo que a comparação direta dos tamanhos depende de reproduzir a mesma transição.
 
+Em Horizontal_TriggerScan_Boundary, os três primeiros C9 positivos chegaram 30,49–31,41 ms após o ACK de C2, sempre no segundo C9. O intervalo desde o OUT A4 01 foi de 1,899–1,903 s. Isso localiza a espera principal antes de C2 nessas três transições. Em HorizontalTimeDivRanges, os sete primeiros C9 positivos apareceram 30,47–1110,84 ms após A4 01, sem ACK de C2 observado nesse intervalo. Para comparar a bancada com a sequência oficial de disparo por software, a referência mais direta é Horizontal_TriggerScan_Boundary, frames 4923, 6817 e 7962.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
