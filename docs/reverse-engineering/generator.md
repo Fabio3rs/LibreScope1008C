@@ -25,7 +25,11 @@ A ativação envia dois comandos sequenciais ao dispositivo:
 - **Resposta Esperada:** `[0xB9]` (1 byte de confirmação).
 
 ### 1.3. Ajuste de Frequência (`dsoSetFrequency` - RVA `0x6630`)
-- A DLL exporta uma rotina de ajuste de frequência. Sua presença por si só não caracteriza quais formas de onda o hardware produz.
+Em `HTNTLVDll.dll:0x10006630`, a exportação `dsoSetFrequency` calcula a geometria de uma tabela de até 4.096 palavras. Grava o número de palavras e o número de ciclos no registro de 12 bytes por dispositivo em `DAT_1004FA60`, nos offsets +4 e +8. `dsoDownload` (`0x100035C0`) lê os mesmos campos e usa o quociente para calcular a fase do bit 12 de cada palavra A1.
+
+A função envia um pacote de sete bytes iniciado por A0 e solicita 10 bytes de resposta. A palavra de divisor nos offsets 5–6 do pacote é zerada para frequência acima de 100.000. No ramo inferior, o cálculo usa `trunc(200.000.000 / frequência / 4.096)`, convertido para 16 bits. Os fatores numéricos documentam a aritmética da DLL. A frequência do clock físico requer medição.
+
+O `Scope.exe` analisado importa `dsoSetGeneratorTimeUS` pelo IAT `0x00486258`, e **Set Speed** segue pelo evento `0x35` até B9. `dsoSetFrequency` não consta da tabela de importação do executável. O estado compartilhado vincula a exportação à família de transferência A1 no binário, com uso no instrumento e na interface ainda sem confirmação.
 
 ## 2. Padrões de Diagnóstico Automotivo
 Os sinais de simulação de sensores utilizam tabelas de pulsos pré-calculadas enviadas ao microcontrolador ou alternadas via temporizador em hardware, garantindo sincronismo adequado para testes de bancada de centrais de injeção eletrônica (ECU).
