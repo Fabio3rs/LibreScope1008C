@@ -59,7 +59,8 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
         return 1;
     }
     if (expected_blocks && reader.valid_blocks_read() != *expected_blocks) {
-        errors << "[FALHA] Contagem de blocos diverge da sessao de gravacao\n";
+        errors << "[FALHA] Contagem de blocos divergente: esperados " << *expected_blocks
+               << ", encontrados " << reader.valid_blocks_read() << "\n";
         return 1;
     }
     std::cout << "[VALIDACAO OK] Estrutura, sequencia e CRC dos blocos presentes verificados.\n"
@@ -83,7 +84,7 @@ void print_help(const char* prog) {
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
-              << "  --verify-file <arquivo>   Verifica um arquivo existente em modo somente leitura\n"
+              << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
               << "  --help                    Exibe esta ajuda\n";
@@ -378,11 +379,16 @@ static int run_command(int argc, char** argv) {
     std::signal(SIGBREAK, signal_handler);
 #endif
     if (argc > 1 && std::string_view(argv[1]) == "--verify-file") {
-        if (argc != 3 || !*argv[2]) {
-            std::cerr << "Uso: --verify-file <arquivo.lsrec>\n";
+        std::optional<uint64_t> expected;
+        if (argc == 5 && std::string_view(argv[3]) == "--expect-blocks") {
+            uint64_t count{};
+            if (parse_nonnegative(std::string_view(argv[4]), count)) expected = count;
+        }
+        if ((argc != 3 && !expected) || !*argv[2]) {
+            std::cerr << "Uso: --verify-file <arquivo.lsrec> [--expect-blocks N]\n";
             return 1;
         }
-        return verify_capture(hantek::service::argument_path(argv[2]), std::cerr);
+        return verify_capture(hantek::service::argument_path(argv[2]), std::cerr, expected);
     }
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
         return hantek::service::serve(argc, argv, g_running);

@@ -52,6 +52,9 @@ with tempfile.TemporaryDirectory() as temp:
     result = run(directory, "--verify-file", str(output))
     if result.returncode or b"Blocos Lidos e Validados: 1" not in result.stdout or output.read_bytes() != original:
         raise AssertionError(f"read-only verification failed: {result.stderr!r}")
+    for value in ("", "-1", "1.5", "18446744073709551616"):
+        result = run(directory, "--verify-file", str(output), "--expect-blocks", value)
+        assert result.returncode == 1 and b"Uso:" in result.stderr
     damaged = directory / "truncated.lsrec"
     damaged.write_bytes(original[:64])
     result = run(directory, "--verify-file", str(damaged))
@@ -72,6 +75,19 @@ with tempfile.TemporaryDirectory() as temp:
     first_payload_size = int.from_bytes(multi[88:92], "little")
     second = 64 + 36 + first_payload_size
     assert len(multi) > second
+    offsets = []
+    pos = 64
+    while pos < len(multi):
+        offsets.append(pos)
+        pos += 36 + int.from_bytes(multi[pos + 24:pos + 28], "little")
+    assert pos == len(multi)
+    result = run(directory, "--verify-file", str(directory / "fractional.lsrec"),
+                 "--expect-blocks", str(len(offsets)))
+    assert result.returncode == 0
+    damaged.write_bytes(multi[:offsets[-1]])
+    result = run(directory, "--verify-file", str(damaged), "--expect-blocks", str(len(offsets)))
+    assert result.returncode == 1 and f"encontrados {len(offsets)-1}".encode() in result.stderr
+    assert damaged.read_bytes() == multi[:offsets[-1]]
     damaged.write_bytes(multi[:64] + multi[second:])
     result = run(directory, "--verify-file", str(damaged))
     if result.returncode != 1 or b"sequence" not in result.stderr.lower():
