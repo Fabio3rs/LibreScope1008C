@@ -18,6 +18,21 @@ else()
     add_compile_options(-Wall -Wextra)
 endif()
 
+# Win32 callers guarantee only four-byte alignment. GCC 16's i686 default
+# can also place local chrono objects on four-byte boundaries despite their
+# eight-byte requirement. Realign our frames while accepting Win32 callers.
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
+   CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("#ifndef __i386__
+#error wrong target
+#endif
+int main() {}" LIBRESCOPE_I386)
+    if(LIBRESCOPE_I386)
+        add_compile_options(-mincoming-stack-boundary=2 -mpreferred-stack-boundary=4)
+    endif()
+endif()
+
 # LIBUSB_ROOT points to an extracted official Windows binary release.
 set(LIBUSB_ROOT "" CACHE PATH "Directory containing the libusb Windows SDK")
 if(WIN32 AND NOT LIBUSB_ROOT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30")

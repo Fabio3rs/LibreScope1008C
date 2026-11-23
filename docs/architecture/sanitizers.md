@@ -9,3 +9,5 @@ ctest --test-dir build-san -C RelWithDebInfo --output-on-failure
 ```
 
 Com GCC ou Clang, a preferÃªncia Ã© ASan + UBSan. Se esse conjunto nÃ£o linkar, o CMake tenta UBSan com runtime e depois UBSan em modo trap. Nesse Ãºltimo modo, uma operaÃ§Ã£o invÃ¡lida interrompe o processo e pode ser localizada pelo depurador. Em MSVC, a opÃ§Ã£o seleciona AddressSanitizer. Execute os testes em um terminal de desenvolvimento do Visual Studio para que a DLL do ASan esteja no PATH. O pacote libusb para Visual Studio deve corresponder Ã  arquitetura do executÃ¡vel.
+
+Na compilação i686 com MinGW GCC 16.2, UBSan detectou uma referência a um temporário de `std::chrono` alinhada a 4 bytes quando eram necessários 8. Um programa independente de LibreScope reproduziu a interrupção. A configuração x86 aceita alinhamento de entrada de 4 bytes e solicita alinhamento preferido de 16 bytes para as chamadas geradas. A mesma configuração conservou as verificações de alinhamento no backend USB e no gravador. [Mudança de alinhamento padrão no GCC para i686 Windows](https://gcc.gnu.org/pipermail/gcc-bugs/2025-May/913878.html)
