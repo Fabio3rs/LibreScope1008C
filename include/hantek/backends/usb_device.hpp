@@ -17,7 +17,7 @@ namespace hantek::backends {
 
 class UsbDevice : public core::IDevice {
 public:
-    enum class Samples { RawAndVolts, RawOnly };
+    enum class Samples { RawAndVolts, RawOnly, VoltsOnly };
     explicit UsbDevice(Samples samples = Samples::RawAndVolts,
                        core::AcquisitionMode initial_mode = core::AcquisitionMode::Triggered);
     explicit UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples = Samples::RawAndVolts);

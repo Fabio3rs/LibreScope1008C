@@ -511,50 +511,60 @@ void test_roll_preserves_rows_before_failed_drain() {
     TEST_ASSERT(tr.complete());
 }
 
+void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Samples samples) {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr, count);
+    queue_ready_trigger(tr, 666);
+    for (uint8_t bank : {2, 3}) {
+        tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
+        for (size_t off = 0; off < 2000; off += 32) {
+            std::vector<uint8_t> chunk(64);
+            for (size_t j = 0; j < 32 && off + j < 2000; ++j) {
+                const size_t word = (bank - 2) * 2000 + off + j;
+                chunk[2 * j] = static_cast<uint8_t>(word);
+                chunk[2 * j + 1] = static_cast<uint8_t>(word >> 8);
+            }
+            tr.add_transaction(0, {0xA6, bank}, std::move(chunk));
+        }
+    }
+    tr.add_transaction(0, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay), samples);
+    for (uint8_t ch = 0; ch < count; ++ch) {
+        core::ChannelConfig cfg{};
+        cfg.enabled = true;
+        cfg.range = core::VoltageRange::Range_20V;
+        TEST_ASSERT(dev.configure_channel(ch, cfg));
+    }
+    core::SampleBatch received;
+    dev.set_data_callback([&](const auto& batch){
+        received = batch;
+        (void)dev.stop_acquisition();
+    });
+    TEST_ASSERT(dev.open() && dev.start_acquisition(core::AcquisitionMode::Triggered));
+    wait_for_worker_exit(dev);
+    TEST_ASSERT(dev.stop_acquisition());
+    dev.close();
+    TEST_ASSERT(tr.complete());
+    for (uint8_t ch = 0; ch < count; ++ch) {
+        const auto last = 665 * 6 + ch;
+        if (samples == backends::UsbDevice::Samples::RawOnly) {
+            TEST_ASSERT(received.raw_channels[ch].size() == 666 && received.channels[ch].empty());
+            TEST_ASSERT(received.raw_channels[ch].back() == last);
+        } else {
+            TEST_ASSERT(received.channels[ch].size() == 666 && received.raw_channels[ch].empty());
+            TEST_ASSERT(std::abs(received.channels[ch].back() - (last - 2048) * 0.01f) < 1e-5f);
+        }
+    }
+    const std::vector<core::RawSample> tail{3996, 3997, 3998, 3999};
+    TEST_ASSERT(received.trailing_adc_words == tail);
+    TEST_ASSERT(received.physical_scan_width == 6);
+}
+
 void test_six_lane_partial_final_scan() {
     for (uint8_t count : {5, 6}) {
-        auto replay = std::make_unique<protocol::CaptureReplayTransport>();
-        auto& tr = *replay;
-        queue_standard_handshake(tr, count);
-        queue_ready_trigger(tr, 666);
-        for (uint8_t bank : {2, 3}) {
-            tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
-            for (size_t off = 0; off < 2000; off += 32) {
-                std::vector<uint8_t> chunk(64);
-                for (size_t j = 0; j < 32 && off + j < 2000; ++j) {
-                    const size_t word = (bank - 2) * 2000 + off + j;
-                    chunk[2 * j] = static_cast<uint8_t>(word);
-                    chunk[2 * j + 1] = static_cast<uint8_t>(word >> 8);
-                }
-                tr.add_transaction(0, {0xA6, bank}, std::move(chunk));
-            }
-        }
-        tr.add_transaction(0, {0xF4}, {0xF4});
-        backends::UsbDevice dev(std::move(replay), backends::UsbDevice::Samples::RawOnly);
-        for (uint8_t ch = 0; ch < count; ++ch) {
-            core::ChannelConfig cfg{};
-            cfg.enabled = true;
-            cfg.range = core::VoltageRange::Range_20V;
-            TEST_ASSERT(dev.configure_channel(ch, cfg));
-        }
-        core::SampleBatch received;
-        dev.set_data_callback([&](const auto& batch){
-            received = batch;
-            (void)dev.stop_acquisition();
-        });
-        TEST_ASSERT(dev.open() && dev.start_acquisition(core::AcquisitionMode::Triggered));
-        wait_for_worker_exit(dev);
-        TEST_ASSERT(dev.stop_acquisition());
-        dev.close();
-        TEST_ASSERT(tr.complete());
-        for (uint8_t ch = 0; ch < count; ++ch) {
-            TEST_ASSERT(received.raw_channels[ch].size() == 666);
-            TEST_ASSERT(received.channels[ch].empty());
-            TEST_ASSERT(received.raw_channels[ch].back() == 665 * 6 + ch);
-        }
-        const std::vector<core::RawSample> tail{3996, 3997, 3998, 3999};
-        TEST_ASSERT(received.trailing_adc_words == tail);
-        TEST_ASSERT(received.physical_scan_width == 6);
+        check_six_lane_partial_final_scan(count, backends::UsbDevice::Samples::RawOnly);
+        check_six_lane_partial_final_scan(count, backends::UsbDevice::Samples::VoltsOnly);
     }
 }
 

@@ -14,7 +14,9 @@ O escritor envia o cabeçalho de 64 bytes ao sistema operacional antes de inform
 
 No Windows, deixamos o Hantek aguardando disparo normal no CH2 por dois segundos. Antes da alteração, o arquivo permaneceu com zero bytes nas 41 observações feitas durante a sessão. Na repetição, um leitor independente verificou os 64 bytes, a máscara do CH2 e o CRC nas 41 observações. Ambas as sessões terminaram com erro por ausência de amostras. A captura de controle em CH1 produziu três blocos válidos. Registros em `.work/start-header-20261123-084040/`.
 
-### Aquisição USB exclusivamente em ADC bruto
+### Dados enviados à fila na aquisição USB
+
+Na gravação USB em volts, a fila recebe as tensões dos canais e as palavras ADC finais da varredura incompleta. As contagens das varreduras completas servem à conversão no backend. Em uma sessão física de cinco canais, a fila evitou copiar 6.660 bytes de contagens já convertidas por bloco (666 pontos × 5 canais × 2 bytes). O arquivo de 454.440 bytes passou na verificação dos 34 blocos, incluindo quatro palavras ADC finais em cada um. Na sequência 32, os 512 pontos de CH1 enviados à interface e os extremos sobre 666 pontos coincidiram com as tensões do mesmo bloco no arquivo dentro de 10 µV. Dados em `.work/volts-only-20261123-101406/`.
 
 Na CLI do daemon, `--device usb --storage raw` entrega somente os vetores ADC à fila de gravação. Com oito canais e 500 pontos por canal, isso evita criar 16.000 bytes de floats por lote e copiá-los para a fila. O serviço IPC conserva a representação em volts usada por `latest` e `measurements`, inclusive durante gravações raw.
 
