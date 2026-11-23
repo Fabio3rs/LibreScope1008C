@@ -74,6 +74,10 @@ int main(int argc, char** argv) {
         cfg.range = core::VoltageRange::Range_20V;
         if (!sim.configure_channel(ch, cfg)) return 1;
     }
+#ifdef _WIN32
+    IO_COUNTERS io_before{};
+    const bool have_io_before = GetProcessIoCounters(GetCurrentProcess(), &io_before);
+#endif
     recording::CaptureWriter writer;
     if (!writer.open(argv[2], hz, 0x0f, recording::SampleStorageFormat::Float32_Volts, hz)) return 1;
     // At most capacity batches can be resident. A failed submit stops the
@@ -107,6 +111,13 @@ int main(int argc, char** argv) {
     queue.finish();
     const auto closed = writer.close();
     const double elapsed = Seconds(Clock::now() - start).count();
+#ifdef _WIN32
+    IO_COUNTERS io_after{};
+    if (have_io_before && GetProcessIoCounters(GetCurrentProcess(), &io_after)) {
+        std::cout << "process_write_operations=" << io_after.WriteOperationCount - io_before.WriteOperationCount
+                  << "\nprocess_write_bytes=" << io_after.WriteTransferCount - io_before.WriteTransferCount << '\n';
+    }
+#endif
     const auto& stats = writer.telemetry();
     std::cout << "elapsed_seconds=" << elapsed << "\nblocks=" << stats.total_blocks()
               << "\nsamples=" << stats.total_samples() << "\nbytes=" << std::filesystem::file_size(argv[2])
