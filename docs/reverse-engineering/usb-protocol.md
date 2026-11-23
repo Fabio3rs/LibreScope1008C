@@ -88,9 +88,9 @@ O hardware amostra internamente em potências pares de canais. Quando o usuário
 | `0x12` | **400 kSa/s** | 400 kSa/s | 100 kSa/s | 50 kSa/s | 1 ms/div |
 | `0x13` | **200 kSa/s** | 200 kSa/s | 50 kSa/s | 25 kSa/s | 2 ms/div |
 | `0x14` | **75 kSa/s** | 75 kSa/s | 18,75 kSa/s | 9,375 kSa/s | 5 ms/div |
-| `0x15` | **40 kSa/s** | 40 kSa/s | 10 kSa/s | 5 kSa/s | 10 ms/div |
-| `0x16` | **20 kSa/s** | 20 kSa/s | 5 kSa/s | 2,5 kSa/s | 20 ms/div |
-| `0x17` | **8 kSa/s** | 8 kSa/s | 2 kSa/s | 1 kSa/s | 50 ms/div |
+| `0x15` | **37,037 kSa/s** | 37,037 kSa/s | 9,259 kSa/s | 4,630 kSa/s | 10 ms/div |
+| `0x16` | **17,857 kSa/s** | 17,857 kSa/s | 4,464 kSa/s | 2,232 kSa/s | 20 ms/div |
+| `0x17` | **7,937 kSa/s** | 7,937 kSa/s | 1,984 kSa/s | 992,063 Sa/s | 50 ms/div |
 | `0x18` | **4 kSa/s** | 4 kSa/s | 1 kSa/s | 500 Sa/s | 100 ms/div |
 | `0x19` | **2 kSa/s** | 2 kSa/s | 500 Sa/s | 250 Sa/s | 200 ms/div |
 
@@ -101,7 +101,9 @@ Em 23/11/2026, o daemon Windows gravou quatro blocos Triggered por configuraçã
 
 No índice 4 (rótulo histórico 80k, A3=14), a série de repetição encontrou médias de 75, 37,5, 18,75 e 9,375 pontos por período. A aquisição USB agora usa 75.000 Sa/s agregados para esse código. Na releitura de 16 novos blocos, o cabeçalho LSREC registrou a taxa agregada e a taxa por canal correspondentes. Arquivos USB anteriores que gravaram 80.000 Sa/s nessa configuração superestimam frequências derivadas em cerca de 6,67%. O simulador mantém o relógio sintético de 80.000 Sa/s.
 
-Os valores de 15 a 19 na tabela são nominais. Com A3=15 em quatro e oito canais, as médias foram de 9,258 e 4,630 pontos por período. Com um canal surgiram bordas adicionais, e em A3=16 e 17 houve trechos com periodicidades distintas dentro do mesmo bloco. Esses blocos passaram no CRC. Antes de corrigir outros índices, comparar a sequência de aquisição com a do software original e verificar se trechos do banco conservam dados da captura anterior. Registros em `.work/clock-matrix-20261123-021649/`, `.work/clock-repeat-20261123-021809/` e `.work/clock-verified-20261123-021911/`.
+Com a janela horizontal configurada por base, medimos quatro bancos completos por combinação de A3=15/16/17 e um, dois, quatro ou oito canais. Em dois canais, as médias entre subidas de CH1, multiplicadas pela largura, ficaram em 37,028–37,047, 17,857 e 7,936 palavras agregadas por período da referência interna de 1 kHz. Os cabeçalhos USB usam os intervalos correspondentes de 27, 56 e 126 µs. Gravações anteriores que usaram 40, 20 e 8 kSa/s superestimam frequências derivadas em aproximadamente 8%, 12% e 0,8%. As bases 18 e 19 continuam nominais.
+
+Em um canal, trocar as palavras adjacentes de cada par durante a análise recuperou os mesmos períodos nos 12 bancos. Na ordem USB, havia subidas separadas por apenas duas amostras. A ordem cronológica entregue ao usuário requer validação em outras bases e fases do disparo. Com quatro e oito canais em 0x17, a referência excede Nyquist. Essas larguras não servem para estimar diretamente o clock pela distância entre bordas. Bancos e medições em `.work/center-vendor-20261123-075540/` e `.work/clock-position-20261123-080100/`.
 
 
 ### Temporização e integridade de uma aquisição Triggered

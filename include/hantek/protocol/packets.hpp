@@ -21,9 +21,15 @@ namespace hantek::protocol {
 }
 
 [[nodiscard]] constexpr double triggered_aggregate_rate_hz(core::SampleRateCode rate) noexcept {
-    // The 0x14 timebase delivers 75 samples per 1 kHz reference period on one channel.
-    if (rate == core::SampleRateCode::Rate_80kSa) return 75'000.0;
-    return core::aggregate_sample_rate_hz(rate);
+    // USB Triggered timebases measured against the CH1 calibration output.
+    using R = core::SampleRateCode;
+    switch (rate) {
+        case R::Rate_80kSa: return 75'000.0;
+        case R::Rate_40kSa: return 1e6 / 27;
+        case R::Rate_20kSa: return 1e6 / 56;
+        case R::Rate_8kSa:  return 1e6 / 126;
+        default: return core::aggregate_sample_rate_hz(rate);
+    }
 }
 
 [[nodiscard]] constexpr double triggered_channel_rate_hz(core::SampleRateCode rate, uint8_t active_channels) noexcept {
