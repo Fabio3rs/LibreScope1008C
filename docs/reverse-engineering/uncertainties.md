@@ -17,6 +17,16 @@ O hardware devolveu cinco tabelas pelos comandos de leitura descritos em EV-013.
 
 Em `Scope.exe:0x00406910`, o código subtrai um offset e chama `0x00406380`. Esta segunda função seleciona trechos de interpolação com base no sinal, na faixa e em pontos de calibração por canal. Aplicar um único fator ou assumir a ordem das faixas na tabela pode introduzir erro de escala. Na chamada em `0x0043E923`, o offset vem de `base+0x118AA+2*(8*faixa+canal)`. Na inicialização em `0x00435020`, o aplicativo comuta as entradas para GND, calcula médias por canal em três configurações e grava 24 valores a partir de `base+0x118BA`. O estado de GND é liberado antes de ler a tabela de amplitude em `base+0x17DF8`. O ganho linear inicial calculado em `0x004378D0` usa uma entrada da tabela em `base+0x118EA`; a correção posterior pode depender da polaridade e amplitude. Esses dados explicam por que ler B5/B6 por si só é insuficiente para reproduzir a conversão do Scope. A validação por faixa ainda requer sinais de amplitude e zero conhecidos. A conversão em volts do LibreScope permanece nominal.
 
+Nos PCAPs do software oficial, três ciclos F5–F6 permitem medir o zero interno diretamente no barramento. Os comandos de início e fim estão nos frames 61–1773 e 21221–22869 de `captura1.pcapng` e 13714–15378 de `captura2.pcapng`. Em cada ciclo, AA habilitou oito canais, A3 selecionou 0x11 e A2 aplicou sucessivamente os códigos 1, 2 e 3 aos oito canais. Para reproduzir a média, concatene os dados A6 dos bancos 2 e 3 até o comprimento de cada C6 (big-endian), descartando o preenchimento do último pacote. Interprete os 8000 bytes como 4000 palavras little-endian e faça a média de cada oitava palavra a partir do índice do canal.
+
+| Faixa CH1 | Primeiro ciclo | Segundo ciclo | Terceiro ciclo | Offset lido em B5 |
+|---|---:|---:|---:|---:|
+| ±400 mV | 1912,9 | 1913,2 | 1911,2 | 1909 |
+| ±2,5 V | 1942,3 | 1942,3 | 1940,7 | 1939 |
+| ±20 V | 2008,2 | 2008,1 | 2006,4 | 2005 |
+
+Cada média resume 500 amostras físicas por canal. A equivalência numérica com a média calculada pelo Scope sobre seu buffer de 4000 pontos por canal ainda depende da reconstrução desse buffer. O resíduo também varia por canal. Em ±20 V, o terceiro ciclo deu 1989,8 no CH8 frente a 2014 em B5, diferença de −24,2 contagens. Esse ensaio verifica o zero interno nesta unidade. A escala em volts por contagem e a interpolação de ganho exigem referências externas de amplitude conhecida.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas

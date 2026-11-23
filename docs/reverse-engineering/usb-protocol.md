@@ -51,11 +51,11 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 | `0xB9` | `dsoSetGeneratorTimeUS` | `[B9, flg, t0..t3]` (6B)| `[B9]` (1B) | Configuração Gerador | `0x10006B90`: `movb $-0x47` | Define período em microsegundos (32 bits) | **Confirmado** (100%) |
 | `0xA1` | `dsoDownload` | `[A1, l, h]` + 64B chunk | `[A1]` (1B) | Configuração DDS | `0x100035C0`: `movb $-0x5f` | Upload de formas de onda arbitrárias p/ gerador | **Confirmado** (100%) |
 | `0xE9` | `dsoGetARMVersion` | `[E9]` (1B) | `[maj, min]` (2B) | Identificação | `0x10003CE0`: `movb $-0x17` | Versão de firmware do ARM (Major, Minor) | **Confirmado** (100%) |
-| `0xB5` | `dsoReadCalData` (Banco 1) | `[B5]` (1B) | 64B pacote | Calibração de fábrica | `0x100050A0`: `movb $-0x4b` | Leitura EEPROM do banco 1 de zero/offset | **Confirmado** (100%) |
-| `0xB6` | `dsoReadCalData` (Banco 2) | `[B6]` (1B) | 64B pacote | Calibração de fábrica | `0x100050A0`: `movb $-0x4a` | Leitura EEPROM do banco 2 de zero/offset | **Confirmado** (100%) |
-| `0xF7` | `dsoReadAmpCalData` (B1) | `[F7]` (1B) | 64B pacote | Calibração amplitude | `0x10005360`: `movb $-0x9` | Coeficientes de escala/ganho EEPROM (bloco 1) | **Confirmado** (100%) |
-| `0xF8` | `dsoReadAmpCalData` (B2) | `[F8]` (1B) | 64B pacote | Calibração amplitude | `0x10005360`: `movb $-0x8` | Coeficientes de escala/ganho EEPROM (bloco 2) | **Confirmado** (100%) |
-| `0xFA` | `dsoReadAmpCalData` (B3) | `[FA]` (1B) | 56B pacote | Calibração amplitude | `0x10005360`: `movb $-0x6` | Coeficientes de escala/ganho EEPROM (bloco 3) | **Confirmado** (100%) |
+| `0xB5` | `dsoReadCalData` (Banco 1) | `[B5]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Primeiras 32 palavras de calibração | **Confirmado** (100%) |
+| `0xB6` | `dsoReadCalData` (Banco 2) | `[B6]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Últimas 32 palavras de calibração | **Confirmado** (100%) |
+| `0xF7` | `dsoReadAmpCalData` (B1) | `[F7]` (1B) | 64B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | Primeiras 32 palavras de calibração de amplitude | **Confirmado** (100%) |
+| `0xF8` | `dsoReadAmpCalData` (B2) | `[F8]` (1B) | 64B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | 32 palavras intermediárias | **Confirmado** (100%) |
+| `0xFA` | `dsoReadAmpCalData` (B3) | `[FA]` (1B) | 56B pacote | Calibração amplitude | `dsoReadAmpCalData @ 0x100050A0` | Últimas 28 palavras de calibração de amplitude | **Confirmado** (100%) |
 
 ---
 
