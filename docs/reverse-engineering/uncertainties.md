@@ -55,6 +55,8 @@ Repetindo o cálculo de extremos das 29 janelas sobre os primeiros 468 pontos de
 
 No caminho normal de Scope.exe 0x0043E3A0, a chamada em 0x0043E443 passa à DLL o bloco CHard+0x170B0. O campo +0x44 preenchido pela DLL coincide com CHard+0x170F4. Para A3=0x14, o ramo a partir do teste de A3 mantém esse comprimento, copia-o para o campo por canal CHard+0x17EE4+0xA0*canal e chama a correção com a mesma contagem. A etapa dsoSoftCopy pertence ao ramo A3 abaixo de 0x10. PreMeas lê a contagem por canal por meio de 0x00438080. Essa cadeia confirma o comprimento de 468 pontos no caminho normal da captura pareada. A leitura numérica do Scope ainda não foi observada diretamente.
 
+Para os primeiros 468 pontos das 29 janelas pareadas, todos os valores de CH1 ficaram acima do primeiro limiar não linear de A2=3 após subtrair qualquer zero inteiro entre 2005 e 2009. Repetir a correção linear e truncar cada amostra para inteiro antes de calcular os extremos produziu exatamente o mesmo Vpp em cada janela para os cinco zeros, com mediana de 2,139 Vpp. A incerteza de zero nesse intervalo não explica a diferença entre extremos e patamares.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
