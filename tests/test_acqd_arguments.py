@@ -198,6 +198,20 @@ with tempfile.TemporaryDirectory() as temp:
         assert (gap["previous_block_time_ns"], gap["resumed_block_time_ns"]) == (before, after)
         assert gap["previous_block_time_s"] == (int(before) / 1e9 if before else None)
         assert gap["resumed_block_time_s"] == (int(after) / 1e9 if after else None)
+    # Two adjacent bad blocks form one unreadable region. A later terminal
+    # failure must be reported separately, retaining the last good timestamp.
+    bad = stamps.copy()
+    for lost in (0, 1, len(offsets) - 1):
+        bad[offsets[lost] + 36] ^= 1
+    first_gap, terminal_gap, summary = scan(bad)
+    assert first_gap["reason"] == terminal_gap["reason"] == "Payload CRC mismatch"
+    assert (first_gap["begin_offset"], first_gap["end_offset"]) == ("64", str(offsets[2]))
+    assert (first_gap["expected_sequence"], first_gap["resumed_sequence"]) == ("0", "2")
+    assert first_gap["resumed_block_time_ns"] == str(base_ns + 2)
+    assert (terminal_gap["begin_offset"], terminal_gap["end_offset"]) == (str(offsets[-1]), str(len(bad)))
+    assert terminal_gap["previous_block_time_ns"] == str(base_ns + len(offsets) - 2)
+    assert terminal_gap["resumed_sequence"] is None and terminal_gap["resumed_block_time_ns"] is None
+    assert summary == {"event": "summary", "readable_blocks": str(len(offsets) - 3), "gap_regions": "2"}
     for damage in ("crc", "layout", "missing", "flag", "junk", "tail"):
         bad = bytearray(multi)
         start, end = offsets[1:3]
