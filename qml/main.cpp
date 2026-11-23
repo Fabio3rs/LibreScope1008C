@@ -17,9 +17,37 @@ int main(int argc, char* argv[]) {
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     QQuickWindow::setDefaultAlphaBuffer(false);
 
+    const QStringList raw_args = [argc, argv]() {
+        QStringList list;
+        for (int i = 0; i < argc; ++i) list.append(QString::fromLocal8Bit(argv[i]));
+        return list;
+    }();
+
+    if (raw_args.contains("--help") || raw_args.contains("-h")) {
+        std::cout << "Uso: hantek_quick [opções]\n\n"
+                  << "Opções de interface e execução:\n"
+                  << "  --kiosk          Inicia em modo tela cheia dedicado (kiosk touch-first)\n"
+                  << "  --no-cursor      Oculta o cursor do mouse (para telas exclusivamente touch)\n"
+                  << "  --software       Força o backend de renderização por software do Scene Graph\n"
+                  << "  --help, -h       Exibe esta mensagem de ajuda\n\n"
+                  << "Variáveis de ambiente suportadas:\n"
+                  << "  QSG_RHI_BACKEND  opengl | vulkan | d3d11 | software\n";
+        return 0;
+    }
+
+    if (raw_args.contains("--software")) {
+        qputenv("QSG_RHI_BACKEND", "software");
+    }
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("Hantek 1008C Native (Qt Quick)");
     app.setOrganizationName("HantekLinux");
+
+    const bool is_kiosk = app.arguments().contains("--kiosk");
+    const bool no_cursor = app.arguments().contains("--no-cursor");
+    if (no_cursor) {
+        QGuiApplication::setOverrideCursor(Qt::BlankCursor);
+    }
 
     // Diagnóstico RHI e API gráfica do Scene Graph
     const char* rhi_env = std::getenv("QSG_RHI_BACKEND");
@@ -38,11 +66,12 @@ int main(int argc, char* argv[]) {
         app.setFont(QFont("Arial", 9));
     }
 
-    // Registra os componentes C++ Scene Graph para uso no QML
+    // Registra os componentes C++ Scene Graph e Singletons para uso no QML
     qmlRegisterType<qml::WaveformSceneGraphItem>("HantekQml", 1, 0, "WaveformSceneGraphItem");
     qmlRegisterType<qml::GeneratorSceneGraphItem>("HantekQml", 1, 0, "GeneratorSceneGraphItem");
     qmlRegisterType<presentation::OscilloscopeController>("HantekQml", 1, 0, "OscilloscopeController");
     qmlRegisterType<presentation::GeneratorController>("HantekQml", 1, 0, "GeneratorController");
+    qmlRegisterSingletonType(QUrl("qrc:/qml/ScopeTheme.qml"), "HantekQml", 1, 0, "ScopeTheme");
 
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl;
@@ -66,9 +95,13 @@ int main(int argc, char* argv[]) {
     // Registra backend RHI efetivamente ativo
     auto* rootWin = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (rootWin) {
+        if (is_kiosk) {
+            rootWin->showFullScreen();
+        }
         std::cout << " Active Graphics API: " << rootWin->graphicsApi() << "\n"
                   << " Render Window Size: " << rootWin->width() << "x" << rootWin->height() << "\n"
                   << " Device Pixel Ratio: " << rootWin->devicePixelRatio() << "\n"
+                  << " Kiosk Mode: " << (is_kiosk ? "ENABLED" : "disabled") << "\n"
                   << "========================================================\n" << std::flush;
     }
 

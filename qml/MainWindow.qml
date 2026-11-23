@@ -12,8 +12,31 @@ ApplicationWindow {
     minimumWidth: 800
     minimumHeight: 480
     readonly property bool compact: width < 1050 || height < 600
+    readonly property bool isVeryNarrow: width < 850
+    readonly property bool isShort: height < 550
+    property bool showCursorsToggle: false
+    property bool channelPanelCollapsed: false
     title: "Hantek 1008C Native - Qt Quick Scene Graph Oscilloscope (Linux/RPi)"
     color: "#0D1117"
+
+    function toggleKiosk() {
+        if (visibility === Window.FullScreen) {
+            showNormal()
+        } else {
+            showFullScreen()
+        }
+    }
+
+    Shortcut {
+        sequence: "F11"
+        onActivated: appWindow.toggleKiosk()
+    }
+
+    Shortcut {
+        sequence: "Esc"
+        enabled: appWindow.visibility === Window.FullScreen
+        onActivated: appWindow.showNormal()
+    }
 
     function channelRateText(hz) {
         if (!(hz > 0)) return "—"
@@ -82,7 +105,7 @@ ApplicationWindow {
             Rectangle { width: 1; height: 24; color: "#30363D" }
 
             Text {
-                visible: !appWindow.compact
+                visible: appWindow.width >= 960
                 text: "Taxa:"
                 color: "#8B949E"
                 font.pixelSize: 11
@@ -109,25 +132,25 @@ ApplicationWindow {
                 text: appWindow.channelRateText(hz)
             }
 
-            Rectangle { width: 1; height: 24; color: "#30363D" }
+            Rectangle { width: 1; height: 24; color: "#30363D"; visible: appWindow.width >= 960 }
 
             Button {
                 Layout.minimumHeight: 44
-                visible: !appWindow.compact
+                visible: appWindow.width >= 960
                 text: "Diagnóstico 🚗"
                 onClicked: vehicleDiagDialog.open()
             }
 
             Button {
                 Layout.minimumHeight: 44
-                visible: !appWindow.compact
+                visible: appWindow.width >= 960
                 text: "Gerador ⚡"
                 onClicked: generatorDialog.open()
             }
 
             Button {
                 Layout.minimumHeight: 44
-                visible: !appWindow.compact
+                visible: appWindow.width >= 960
                 text: "Abrir AMR..."
                 onClicked: fileDialog.open()
             }
@@ -142,6 +165,19 @@ ApplicationWindow {
 
             Item { Layout.fillWidth: true }
 
+            StatusBadge {
+                visible: scopeController && scopeController.mode === 2
+                stateType: scopeController.running ? "recording" : (scopeController.serviceReady ? "run" : "warning")
+                text: scopeController.running ? "Gravando" : (scopeController.serviceReady ? "Conectado" : "Desconectado")
+                iconSymbol: scopeController.running ? "●" : (scopeController.serviceReady ? "✓" : "⚠")
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        if (scopeController && !scopeController.serviceReady) scopeController.start()
+                    }
+                }
+            }
+
             Text {
                 text: scopeController ? (scopeController.mode === 2 ? scopeController.serviceDevice + " · " + scopeController.serviceStatus : scopeController.currentPresetName) : ""
                 color: "#58A6FF"
@@ -150,6 +186,15 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 elide: Text.ElideLeft
+            }
+
+            Button {
+                id: kioskBtn
+                Layout.minimumHeight: 44
+                text: appWindow.visibility === Window.FullScreen ? "🗗 Janela" : "⛶ Kiosk"
+                highlighted: appWindow.visibility === Window.FullScreen
+                Accessible.name: "Alternar modo kiosk em tela cheia"
+                onClicked: appWindow.toggleKiosk()
             }
         }
     }
@@ -169,7 +214,10 @@ ApplicationWindow {
             if (ok) ok.enabled = canApply
         }
         title: "Configurar aquisição do serviço"
-        anchors.centerIn: parent
+        x: Math.round((parent.width - width) / 2)
+        y: Math.round((parent.height - height) / 2)
+        width: Math.min(680, parent.width - 24)
+        height: Math.min(520, parent.height - 24)
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         function selectRates(preferred) {
@@ -199,9 +247,18 @@ ApplicationWindow {
         onSelectedMaskChanged: {
             if (triggerChannel && !(selectedMask & (1 << (triggerChannel - 1)))) triggerChannel = 0
         }
-        contentItem: GridLayout {
-            columns: 2
-            Label { text: "Dispositivo" }
+        contentItem: Flickable {
+            clip: true
+            contentWidth: width
+            contentHeight: serviceGrid.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            GridLayout {
+                id: serviceGrid
+                width: parent.width
+                columns: 2
+                Label { text: "Dispositivo" }
             RowLayout {
                 ComboBox {
                     id: remoteDevice
@@ -351,16 +408,50 @@ ApplicationWindow {
                 }
             }
             Label { text: "Nível de disparo (V)"; visible: serviceConfig.usbTrigger }
-            TextField {
-                id: triggerLevel
-                objectName: "serviceTriggerLevel"
-                Accessible.name: "Nível de disparo em volts"
+            RowLayout {
                 visible: serviceConfig.usbTrigger
-                text: "0"
-                readonly property real volts: Number(text.replace(",", "."))
-                validator: RegularExpressionValidator { regularExpression: /[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?/ }
-                inputMethodHints: Qt.ImhFormattedNumbersOnly
-                Layout.minimumHeight: 44
+                spacing: 4
+                TextField {
+                    id: triggerLevel
+                    objectName: "serviceTriggerLevel"
+                    Accessible.name: "Nível de disparo em volts"
+                    visible: serviceConfig.usbTrigger
+                    text: "0"
+                    readonly property real volts: Number(text.replace(",", "."))
+                    validator: RegularExpressionValidator { regularExpression: /[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?/ }
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    Layout.minimumHeight: 44
+                    Layout.fillWidth: true
+                }
+                Button {
+                    implicitWidth: 44
+                    implicitHeight: 44
+                    text: "⌨"
+                    font.pixelSize: 14
+                    Accessible.name: "Teclado numérico"
+                    onClicked: keypadPopup.open()
+                }
+            }
+        }
+        }
+
+        Popup {
+            id: keypadPopup
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - height) / 2)
+            modal: true
+            focus: true
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+            padding: 0
+            TouchKeypad {
+                title: "Nível de Disparo"
+                unit: "V"
+                currentValue: triggerLevel.text
+                onAccepted: (val) => {
+                    triggerLevel.text = val
+                    keypadPopup.close()
+                }
+                onCanceled: keypadPopup.close()
             }
         }
         onAccepted: {
@@ -460,11 +551,41 @@ ApplicationWindow {
                         }
                     }
                 }
+                WaveformCursors {
+                    id: waveformCursors
+                    anchors.fill: parent
+                    controller: scopeController
+                    showCursors: appWindow.showCursorsToggle
+                }
+
+                PinchHandler {
+                    target: null
+                    property real initialZoom: 1.0
+                    onGrabChanged: (transition, point) => {
+                        if (transition === PointerDevice.GrabExclusive || transition === PointerDevice.GrabPassive) {
+                            initialZoom = waveformItem.zoom
+                        }
+                    }
+                    onScaleChanged: (delta) => {
+                        waveformItem.zoom = Math.max(0.1, Math.min(50.0, initialZoom * scale))
+                    }
+                }
+
+                TapHandler {
+                    acceptedButtons: Qt.LeftButton
+                    onDoubleTapped: {
+                        waveformItem.zoom = 1.0
+                        waveformItem.pan = 0.0
+                    }
+                }
+
                 Row {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     anchors.margins: 4
-                    visible: appWindow.compact
+                    spacing: 2
+                    visible: appWindow.compact || appWindow.width <= 1280
+
                     Button {
                         width: 48; height: 44
                         text: "−"
@@ -528,8 +649,10 @@ ApplicationWindow {
 
             // Tabela de Medições Automáticas Inferior
             Rectangle {
+                id: measurementsBox
                 Layout.fillWidth: true
-                height: 120
+                property bool collapsed: false
+                height: collapsed ? 30 : 120
                 color: "#161B22"
                 border.color: "#30363D"
                 radius: 3
@@ -540,7 +663,7 @@ ApplicationWindow {
                     anchors.margins: 4
                     spacing: 2
 
-                    // Cabeçalho da Tabela
+                    // Cabeçalho da Tabela com botão de recolher
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
@@ -551,6 +674,15 @@ ApplicationWindow {
                         Text { text: "Vmean"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
                         Text { text: "Vrms"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
                         Text { text: "Freq"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        Button {
+                            implicitWidth: 32
+                            implicitHeight: 22
+                            text: measurementsBox.collapsed ? "▲" : "▼"
+                            font.pixelSize: 10
+                            padding: 0
+                            Accessible.name: measurementsBox.collapsed ? "Expandir medições" : "Recolher medições"
+                            onClicked: measurementsBox.collapsed = !measurementsBox.collapsed
+                        }
                     }
 
                     Flickable {
@@ -609,7 +741,8 @@ ApplicationWindow {
 
         // 3. Barra Lateral Direita: Controles dos Canais Analógicos
         Rectangle {
-            Layout.preferredWidth: 220
+            id: channelPanelContainer
+            Layout.preferredWidth: appWindow.channelPanelCollapsed ? 42 : 220
             Layout.fillHeight: true
             color: "#161B22"
             border.color: "#30363D"
@@ -619,7 +752,7 @@ ApplicationWindow {
                 id: channelPanel
                 objectName: "channelPanel"
                 anchors.fill: parent
-                anchors.margins: 8
+                anchors.margins: 6
                 clip: true
                 contentWidth: width
                 contentHeight: channelControls.implicitHeight
@@ -627,14 +760,27 @@ ApplicationWindow {
                 ScrollBar.vertical: ScrollBar {}
                 ColumnLayout {
                     id: channelControls
-                    width: channelPanel.width - 8
+                    width: channelPanel.width - 6
                     spacing: 6
 
-                    Text {
-                        text: "Canais Analógicos (CH1 - CH8)"
-                        color: "#ECEFF1"
-                        font.bold: true
-                        font.pixelSize: 12
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: appWindow.channelPanelCollapsed ? "CH" : "Canais Analógicos"
+                            color: "#ECEFF1"
+                            font.bold: true
+                            font.pixelSize: 12
+                            Layout.fillWidth: true
+                        }
+                        Button {
+                            implicitWidth: 28
+                            implicitHeight: 24
+                            text: appWindow.channelPanelCollapsed ? "◀" : "▶"
+                            font.pixelSize: 10
+                            padding: 0
+                            Accessible.name: appWindow.channelPanelCollapsed ? "Expandir painel de canais" : "Recolher painel de canais"
+                            onClicked: appWindow.channelPanelCollapsed = !appWindow.channelPanelCollapsed
+                        }
                     }
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: "#30363D" }
@@ -666,6 +812,7 @@ ApplicationWindow {
                             }
 
                             ComboBox {
+                                visible: !appWindow.channelPanelCollapsed
                                 Layout.minimumHeight: 44
                                 model: ["100 mV", "500 mV", "1.0 V", "2.0 V", "5.0 V"]
                                 currentIndex: 2 // 1.0 V por padrão
@@ -673,6 +820,33 @@ ApplicationWindow {
                                 onActivated: (comboIdx) => {
                                     var divs = [0.1, 0.5, 1.0, 2.0, 5.0]
                                     if (scopeController) scopeController.setChannelVoltDiv(index, divs[comboIdx])
+                                }
+                            }
+
+                            Row {
+                                visible: !appWindow.channelPanelCollapsed
+                                spacing: 1
+                                Button {
+                                    implicitWidth: 20
+                                    implicitHeight: 36
+                                    text: "▲"
+                                    font.pixelSize: 9
+                                    padding: 0
+                                    Accessible.name: "Offset + CH" + (index + 1)
+                                    onClicked: {
+                                        if (scopeController) scopeController.setChannelOffset(index, scopeController.getChannelOffset(index) + 0.5)
+                                    }
+                                }
+                                Button {
+                                    implicitWidth: 20
+                                    implicitHeight: 36
+                                    text: "▼"
+                                    font.pixelSize: 9
+                                    padding: 0
+                                    Accessible.name: "Offset - CH" + (index + 1)
+                                    onClicked: {
+                                        if (scopeController) scopeController.setChannelOffset(index, scopeController.getChannelOffset(index) - 0.5)
+                                    }
                                 }
                             }
                         }
@@ -722,6 +896,10 @@ ApplicationWindow {
         onSelectOscilloscope: {}
         onSelectVehicleDiagnosis: vehicleDiagDialog.open()
         onSelectGenerator: generatorDialog.open()
+        onSelectOpenFile: fileDialog.open()
+        onSelectExportCsv: exportFileDialog.open()
+        onSelectAcquisition: serviceConfig.open()
+        onSelectToggleKiosk: appWindow.toggleKiosk()
     }
 
     VehicleDiagnosisDialog {
@@ -744,6 +922,19 @@ ApplicationWindow {
                 var file = selectedFile.toString()
                 if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
                 else scopeController.loadAmrFile(file)
+            }
+        }
+    }
+
+    FileDialog {
+        id: exportFileDialog
+        title: "Exportar dados para CSV"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Arquivos CSV (*.csv)"]
+        onAccepted: {
+            if (scopeController) {
+                var path = selectedFile.toString().replace(/^file:\/\/\/?/, "")
+                scopeController.exportCsv(path)
             }
         }
     }

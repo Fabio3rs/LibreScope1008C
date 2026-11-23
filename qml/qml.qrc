@@ -4,5 +4,15 @@
         <file>FunctionSelectorDialog.qml</file>
         <file>VehicleDiagnosisDialog.qml</file>
         <file>GeneratorDialog.qml</file>
+        <file>ScopeTheme.qml</file>
+        <file>TouchButton.qml</file>
+        <file>TouchIconButton.qml</file>
+        <file>TouchComboBox.qml</file>
+        <file>TouchSpinBox.qml</file>
+        <file>StatusBadge.qml</file>
+        <file>TouchDrawer.qml</file>
+        <file>TouchKeypad.qml</file>
+        <file>WaveformCursors.qml</file>
+        <file>qmldir</file>
     </qresource>
 </RCC>

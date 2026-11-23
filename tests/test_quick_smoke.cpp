@@ -44,6 +44,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<qml::GeneratorSceneGraphItem>("HantekQml", 1, 0, "GeneratorSceneGraphItem");
     qmlRegisterType<presentation::OscilloscopeController>("HantekQml", 1, 0, "OscilloscopeController");
     qmlRegisterType<presentation::GeneratorController>("HantekQml", 1, 0, "GeneratorController");
+    qmlRegisterSingletonType(QUrl("qrc:/qml/ScopeTheme.qml"), "HantekQml", 1, 0, "ScopeTheme");
 
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl;
@@ -487,6 +488,53 @@ int main(int argc, char* argv[]) {
             return 1;
     }
 #endif
+
+    // Teste e Capturas Multi-Resolução Responsivas (UX-03 & UX-11)
+    std::cout << "[RUN ] Responsive Layout & Multi-Resolution Screenshots ... " << std::flush;
+    window->grabWindow().save("docs/screenshots/QtQuick-800x480.png");
+
+    // Validação de Cursores T1/T2 e V1/V2 (UX-04 e UX-05)
+    window->setProperty("showCursorsToggle", true);
+    for (int i = 0; i < 5; ++i) app.processEvents();
+    window->grabWindow().save("docs/screenshots/QtQuick-Cursors.png");
+    window->setProperty("showCursorsToggle", false);
+
+    // Resolução 1024x600 (Raspberry Pi Alvo Prioritário)
+    window->resize(1024, 600);
+    for (int i = 0; i < 8; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        app.processEvents();
+    }
+    if (window->size() != QSize(1024, 600)) {
+        std::cerr << "FAIL: 1024x600 resize failed\n";
+        return 1;
+    }
+    window->grabWindow().save("docs/screenshots/QtQuick-1024x600.png");
+
+    // Teste de Painel Lateral Recolhido (Touch Drawer / Collapsible)
+    window->setProperty("channelPanelCollapsed", true);
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    window->grabWindow().save("docs/screenshots/QtQuick-1024x600-Collapsed.png");
+    window->setProperty("channelPanelCollapsed", false);
+
+    // Resolução 1280x720 (Desktop HD)
+    window->resize(1280, 720);
+    for (int i = 0; i < 6; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        app.processEvents();
+    }
+    window->grabWindow().save("docs/screenshots/QtQuick-1280x720.png");
+
+    // Resolução 1920x1080 (Desktop Full HD)
+    window->resize(1920, 1080);
+    for (int i = 0; i < 6; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        app.processEvents();
+    }
+    window->grabWindow().save("docs/screenshots/QtQuick-1920x1080.png");
+
+    std::cout << "OK (800x480, 1024x600, 1280x720, 1920x1080 e Cursores)\n" << std::flush;
+
     scope_ctrl.stop();
     std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;
     return 0;

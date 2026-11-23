@@ -3,152 +3,100 @@ import QtQuick.Controls
 
 Dialog {
     id: root
-    title: "Select Function"
+    title: "Menu de Funções"
     modal: true
-    width: 680
-    height: 440
-    anchors.centerIn: parent
+    width: Math.min(720, parent.width - 20)
+    height: Math.min(480, parent.height - 20)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.round((parent.height - height) / 2)
 
     background: Rectangle {
         color: "#181E29"
         border.color: "#37475A"
         border.width: 1
-        radius: 4
+        radius: 6
     }
 
     header: Rectangle {
-        height: 36
+        height: 44
         color: "#1F2837"
         border.color: "#37475A"
-        Text {
+        border.width: 1
+
+        Row {
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: parent.left
-            anchors.leftMargin: 12
-            text: "Select Function"
-            color: "#E0E6ED"
+            anchors.leftMargin: 16
+            spacing: 8
+            Text {
+                text: "☰ Funções e Ferramentas"
+                color: "#E0E6ED"
+                font.bold: true
+                font.pixelSize: 14
+            }
+        }
+
+        Button {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            width: 38
+            height: 34
+            text: "✕"
+            font.pixelSize: 14
             font.bold: true
-            font.pixelSize: 13
+            onClicked: root.close()
         }
     }
 
     signal selectOscilloscope()
     signal selectVehicleDiagnosis()
     signal selectGenerator()
+    signal selectOpenFile()
+    signal selectExportCsv()
+    signal selectAcquisition()
+    signal selectToggleKiosk()
 
-    contentItem: Row {
-        spacing: 12
+    contentItem: Flickable {
+        clip: true
+        contentWidth: width
+        contentHeight: cardsGrid.implicitHeight + 20
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-        // Painel Esquerdo: Árvore de navegação
-        Rectangle {
-            width: 180
-            height: parent.height
-            color: "#121720"
-            border.color: "#2C384B"
-            radius: 2
-
-            Column {
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 6
-
-                Text {
-                    text: "Categorias:"
-                    color: "#90A4AE"
-                    font.pixelSize: 11
-                    font.bold: true
-                }
-
-                Button {
-                    width: parent.width
-                    text: "Oscilloscope"
-                    onClicked: { root.selectOscilloscope(); root.close(); }
-                }
-                Button {
-                    width: parent.width
-                    text: "Vehicle Diagnosis"
-                    onClicked: { root.selectVehicleDiagnosis(); root.close(); }
-                }
-                Button {
-                    width: parent.width
-                    text: "Signal Generator"
-                    onClicked: { root.selectGenerator(); root.close(); }
-                }
-            }
-        }
-
-        // Painel Direito: Cartões de ícones grandes (estilo original Hantek)
         Grid {
-            columns: 3
-            spacing: 16
-            anchors.verticalCenter: parent.verticalCenter
+            id: cardsGrid
+            anchors.horizontalCenter: parent.horizontalCenter
+            columns: root.width > 540 ? 3 : 2
+            spacing: 12
+            topPadding: 10
 
-            // Cartão 1: Vehicle Diagnosis
+            // Cartão 1: Oscilloscope
             Rectangle {
                 width: 130
-                height: 130
+                height: 120
                 color: "#1E2736"
-                border.color: "#4A6572"
+                border.color: cardOsc.pressed ? "#FFE600" : "#4A6572"
+                border.width: cardOsc.pressed ? 2 : 1
                 radius: 6
 
                 Column {
                     anchors.centerIn: parent
                     spacing: 8
                     Rectangle {
-                        width: 50
-                        height: 50
-                        radius: 8
-                        color: "#007ACC"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        Text {
-                            anchors.centerIn: parent
-                            text: "🚗"
-                            font.pixelSize: 26
-                        }
-                    }
-                    Text {
-                        text: "Vehicle Diagnosis"
-                        color: "#ECEFF1"
-                        font.pixelSize: 11
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: parent.border.color = "#00E5FF"
-                    onExited: parent.border.color = "#4A6572"
-                    onClicked: { root.selectVehicleDiagnosis(); root.close(); }
-                }
-            }
-
-            // Cartão 2: Oscilloscope
-            Rectangle {
-                width: 130
-                height: 130
-                color: "#1E2736"
-                border.color: "#4A6572"
-                radius: 6
-
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 8
-                    Rectangle {
-                        width: 50
-                        height: 50
+                        width: 44
+                        height: 44
                         radius: 8
                         color: "#2E7D32"
                         anchors.horizontalCenter: parent.horizontalCenter
                         Text {
                             anchors.centerIn: parent
                             text: "📈"
-                            font.pixelSize: 26
+                            font.pixelSize: 22
                         }
                     }
                     Text {
-                        text: "Oscilloscope"
+                        text: "Osciloscópio"
                         color: "#ECEFF1"
                         font.pixelSize: 11
                         font.bold: true
@@ -157,40 +105,38 @@ Dialog {
                 }
 
                 MouseArea {
+                    id: cardOsc
                     anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: parent.border.color = "#FFE600"
-                    onExited: parent.border.color = "#4A6572"
                     onClicked: { root.selectOscilloscope(); root.close(); }
                 }
             }
 
-            // Cartão 3: Generator
+            // Cartão 2: Vehicle Diagnosis
             Rectangle {
                 width: 130
-                height: 130
+                height: 120
                 color: "#1E2736"
-                border.color: "#4A6572"
+                border.color: cardVeh.pressed ? "#00E5FF" : "#4A6572"
+                border.width: cardVeh.pressed ? 2 : 1
                 radius: 6
 
                 Column {
                     anchors.centerIn: parent
                     spacing: 8
                     Rectangle {
-                        width: 50
-                        height: 50
+                        width: 44
+                        height: 44
                         radius: 8
-                        color: "#D81B60"
+                        color: "#007ACC"
                         anchors.horizontalCenter: parent.horizontalCenter
                         Text {
                             anchors.centerIn: parent
-                            text: "⚡"
-                            font.pixelSize: 26
+                            text: "🚗"
+                            font.pixelSize: 22
                         }
                     }
                     Text {
-                        text: "Generator"
+                        text: "Diagnóstico"
                         color: "#ECEFF1"
                         font.pixelSize: 11
                         font.bold: true
@@ -199,12 +145,209 @@ Dialog {
                 }
 
                 MouseArea {
+                    id: cardVeh
                     anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onEntered: parent.border.color = "#FF007F"
-                    onExited: parent.border.color = "#4A6572"
+                    onClicked: { root.selectVehicleDiagnosis(); root.close(); }
+                }
+            }
+
+            // Cartão 3: Generator
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardGen.pressed ? "#FF007F" : "#4A6572"
+                border.width: cardGen.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#D81B60"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "⚡"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Gerador 8-Ch"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardGen
+                    anchors.fill: parent
                     onClicked: { root.selectGenerator(); root.close(); }
+                }
+            }
+
+            // Cartão 4: Abrir Arquivo AMR / LSREC
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardFile.pressed ? "#FF9100" : "#4A6572"
+                border.width: cardFile.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#E65100"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "📁"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Abrir Captura..."
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardFile
+                    anchors.fill: parent
+                    onClicked: { root.selectOpenFile(); root.close(); }
+                }
+            }
+
+            // Cartão 5: Exportar CSV
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardExport.pressed ? "#00E676" : "#4A6572"
+                border.width: cardExport.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#1B5E20"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "💾"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Exportar CSV"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardExport
+                    anchors.fill: parent
+                    onClicked: { root.selectExportCsv(); root.close(); }
+                }
+            }
+
+            // Cartão 6: Configuração de Aquisição USB
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardAcq.pressed ? "#2979FF" : "#4A6572"
+                border.width: cardAcq.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#0D47A1"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "⚙"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Config. Aquisição"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardAcq
+                    anchors.fill: parent
+                    onClicked: { root.selectAcquisition(); root.close(); }
+                }
+            }
+
+            // Cartão 7: Modo Kiosk (Tela Cheia)
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardKiosk.pressed ? "#00E5FF" : "#4A6572"
+                border.width: cardKiosk.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#4A148C"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "⛶"
+                            font.pixelSize: 24
+                        }
+                    }
+                    Text {
+                        text: "Modo Kiosk"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardKiosk
+                    anchors.fill: parent
+                    onClicked: { root.selectToggleKiosk(); root.close(); }
                 }
             }
         }
