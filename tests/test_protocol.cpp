@@ -76,7 +76,9 @@ void test_channel_count_and_odd_rounding() {
         for (auto rate : {core::SampleRateCode::Rate_4kSa, core::SampleRateCode::Rate_2kSa}) {
             TEST_ASSERT(encode_set_channel_count(count, rate)[1] == count);
             TEST_ASSERT(encode_set_channel_count(count, rate, core::AcquisitionMode::Roll)[1] == count + 1);
-            TEST_ASSERT(triggered_channel_rate_hz(rate, count) == core::aggregate_sample_rate_hz(rate) / count);
+            const double expected = core::aggregate_sample_rate_hz(rate) / count;
+            const double actual = triggered_channel_rate_hz(rate, count);
+            TEST_ASSERT(std::abs(actual - expected) <= std::numeric_limits<double>::epsilon() * expected);
         }
     }
 
