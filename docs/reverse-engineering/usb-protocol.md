@@ -126,6 +126,8 @@ A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os doi
 
 As sequências completas e os valores nominais acima vêm do projeto independente `hantek-1008c` em `23d4c23` e de seu driver libsigrok em `cc935c7`. Na bancada Linux desse projeto, uma primeira resposta `C9 = 0B B0` foi consumida por um único `CA`. O backend descarta um pacote inicial desse tipo e sinaliza erro de integridade se uma condição semelhante interromper dados já recebidos. Só o prefixo indicado por uma contagem de 1 a 64 bytes entra no fluxo Scan. Uma linha repartida entre leituras é reunida antes da publicação.
 
+A DLL do fabricante usa outra regra para contagens grandes. No Ghidra, `dsoHTMiniReadScanData` em `0x10004E30` chama `dsoReadScanRollData` em `0x100055E0` com modo 1. Essa rotina limita a contagem de bytes de `C9` a 8.000 e envia um `CA` por grupo de até 64 bytes, incluindo o último grupo parcial. Assim, para uma resposta de 96 bytes, solicita dois pacotes de 64 bytes e devolve 48 palavras. A leitura de vários pacotes consecutivos e o alinhamento das amostras ainda precisam ser conferidos nesta unidade. Para correlacionar o próximo ensaio com o protocolo, o daemon informa a última contagem acima de 64 bytes, inclusive se falhar a leitura de `CA`.
+
 Nas duas capturas do aplicativo proprietário fornecidas não constam comandos `C7`, `C8`, `C9` ou `CA`. O replay estrito verifica a ordem das transações. A bancada Windows com WinUSB também exercitou os dois modos em oito canais com `A3 1A`, ADC bruto e gravação headless.
 
 | Modo | Duração solicitada | Blocos verificados | Amostras somadas dos oito canais | Pico da fila |

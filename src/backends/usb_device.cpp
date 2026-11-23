@@ -244,6 +244,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
     unpublished_stream_bytes_ = 0;
     quarantined_scan_packets_ = 0;
+    last_oversize_scan_count_ = 0;
     acquiring_ = true;
     worker_thread_ = std::jthread([this, mode](std::stop_token stop) {
         auto result = mode == AcquisitionMode::Triggered ? triggered_acquisition_loop(stop) : continuous_acquisition_loop(mode, stop);
@@ -405,6 +406,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             if (*n != 2) return std::unexpected(DeviceError::CommunicationFailed);
             size_t remaining = protocol::decode_roll_count_response(reply);
             if (scan && remaining > reply.size()) {
+                last_oversize_scan_count_ = static_cast<uint16_t>(remaining);
                 // A startup C9 oversize condition clears on one CA. Its payload
                 // is unclassified. A discontinuity after streaming is an error.
                 n = exchange(drain, reply, reply.size(), 200);

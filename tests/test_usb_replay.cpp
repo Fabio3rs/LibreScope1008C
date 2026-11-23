@@ -373,7 +373,9 @@ private:
 };
 
 void test_continuous_modes() {
-    for (auto mode : {core::AcquisitionMode::Roll, core::AcquisitionMode::Scan}) {
+    for (const auto& [mode, oversize] : {std::pair{core::AcquisitionMode::Roll, false},
+                                        std::pair{core::AcquisitionMode::Scan, false},
+                                        std::pair{core::AcquisitionMode::Scan, true}}) {
         const bool scan = mode == core::AcquisitionMode::Scan;
         std::unique_ptr<protocol::CaptureReplayTransport> replay;
         if (scan) replay = std::make_unique<ScanWarmupReplay>();
@@ -397,14 +399,20 @@ void test_continuous_modes() {
             data.resize(64, 0xEE);
             tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xCA : 0xC8)}, std::move(data));
         };
-        if (scan) poll(2992, {}); // Startup condition consumes exactly one quarantined CA packet.
+        if (scan && !oversize) poll(2992, {}); // Startup condition consumes exactly one quarantined CA packet.
         poll(2, {0x23, 0x01});   // Incomplete row spans two replies.
         if (scan) poll(6, {0x56, 0x04, 0x89, 0x07, 0xBC, 0x0A});
         else poll(10, {0x56, 0x04, 0xFF, 0x06, 0x89, 0x07, 0xBC, 0x0A, 0xFF, 0x06});
-        tr.add_transaction(0, {0xF4}, {0xF4});
+        if (oversize) poll(96, {}); // A midstream count must be reported even on its first occurrence.
+        else tr.add_transaction(0, {0xF4}, {0xF4});
         backends::UsbDevice dev(std::move(replay));
         core::SampleBatch received;
-        dev.set_data_callback([&](const auto& b){ received = b; (void)dev.stop_acquisition(); });
+        unsigned callbacks = 0;
+        dev.set_data_callback([&](const auto& b){
+            ++callbacks;
+            received = b;
+            if (!oversize) (void)dev.stop_acquisition();
+        });
         TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
         TEST_ASSERT(dev.start_acquisition(mode));
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -412,11 +420,14 @@ void test_continuous_modes() {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         TEST_ASSERT(!dev.is_acquiring());
         auto stopped = dev.stop_acquisition();
-        if (!stopped) throw std::runtime_error(std::string(core::to_string(mode)) + " stopped: " +
+        if (oversize) {
+            TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::BufferOverflow);
+        } else if (!stopped) throw std::runtime_error(std::string(core::to_string(mode)) + " stopped: " +
             std::string(core::to_string(stopped.error())) + ", trace index " +
             std::to_string(tr.current_tx_index()) + ", " + tr.last_divergence_error());
         dev.close();
-        TEST_ASSERT(tr.complete());
+        TEST_ASSERT(tr.complete() && callbacks == 1);
+        TEST_ASSERT(dev.last_oversize_scan_count() == (oversize ? 96 : scan ? 2992 : 0));
         TEST_ASSERT((received.raw_channels[0] == std::vector<core::RawSample>{0x123, 0x789}));
         TEST_ASSERT((received.raw_channels[1] == std::vector<core::RawSample>{0x456, 0xABC}));
         const double expected_rate = scan ? 800.0 / 2 : 802.0 / 3;

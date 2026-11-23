@@ -275,6 +275,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     size_t unpublished_bytes = 0;
     if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
         unpublished_bytes = usb->unpublished_stream_bytes();
+        if (auto bytes = usb->last_oversize_scan_count())
+            errors << "Ultima contagem C9 acima de 64 bytes: " << bytes << "\n";
         if (auto count = usb->quarantined_scan_packets()) {
             std::cout << "Pacotes Scan isolados: " << count << "\n";
         }
