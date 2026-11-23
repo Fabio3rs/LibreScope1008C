@@ -175,3 +175,9 @@ O manipulador de atualização de Download em `0x00429A80` é apenas `ret 4`. O 
 | `0x2E` | 2.880 | 1.440 palavras de 16 bits little-endian | `+0x17206` |
 
 O arquivo local `hantek_save_generator_screen.squ` (SHA-256 `686f379547a499694de8ca54d0232759b5e0f9c57ad2577708ff01acff6efea9`) confirma assinatura, tamanho, 50 µs, oito trilhas, 40 posições e oito níveis iniciais iguais a zero. As 40 palavras ativas alternam `0x0000` e `0x00FF`. As 1.400 palavras restantes são zero nesta amostra. A regra de gravação do Scope salva toda a área reservada, independentemente da contagem. Para esse arquivo, a previsão do Download é `BF 28 00` seguido de um B8 de índice 1 com 40 bytes úteis alternando `00` e `FF`. Essa previsão combina evidência de arquivo com o decompilado. Uma captura dessa operação ainda é necessária para verificar os bytes no barramento.
+
+### Cobertura adicional das capturas do workspace
+
+O analisador `tools/usb_trace_analysis/generator.py`, executado sobre `teste.pcap` com `--bus 1 --device 2`, confirmou mais duas sequências de inicialização. Os pares OUT/IN foram 25/28, 29/32 e 33/36 na primeira sequência, e 14509/14512, 14513/14516 e 14517/14520 na segunda. Os comandos foram `B9 01 B0 04 00 00`, `B7 00` e `BB 08 00`, todos com ACK do mesmo opcode.
+
+A inspeção com TShark dos payloads OUT do endpoint `0x02` confirmou que `teste.pcap` só contém essas ocorrências entre A1, B7, B8, B9, BA, BB, BF e EA. O mesmo filtro não encontrou nenhum desses opcodes em `.work/profile-20261122-233423/hantek.pcap`. Assim, as capturas adicionais ainda deixam em aberto a primeira observação de uma tabela enviada ou lida pelo instrumento.
