@@ -632,6 +632,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (auto lost = usb->discarded_windows())
             std::cout << "Janelas USB descartadas nesta sessao: " << lost << "\n";
         if (recovery_bytes) std::cout << "Bytes descartados ao reabrir USB: " << recovery_bytes << "\n";
+        if (auto cancelled = usb->cancelled_window_bytes())
+            std::cout << "Bytes da janela interrompida pela parada: " << cancelled << "\n";
         if (auto bytes = usb->first_nonzero_scan_count())
             errors << "Primeira contagem C9 diferente de zero: " << bytes << "\n";
         if (auto bytes = usb->last_oversize_scan_count())

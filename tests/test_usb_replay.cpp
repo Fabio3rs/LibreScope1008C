@@ -969,6 +969,7 @@ void test_stop_during_bank_transfer() {
     tr.release_chunk.set_value();
     TEST_ASSERT(stopped.get() && dev.stop_acquisition());
     TEST_ASSERT(dev.discarded_windows() == 1 && dev.discarded_since(41) && !dev.discarded_since(42));
+    TEST_ASSERT(dev.cancelled_window_bytes() == 64 && dev.unpublished_stream_bytes() == 0);
     dev.close();
     TEST_ASSERT(callbacks == 0 && tr.complete());
 }

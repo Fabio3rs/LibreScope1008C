@@ -307,6 +307,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
         }
     }
     unpublished_stream_bytes_ = 0;
+    cancelled_window_bytes_ = 0;
     quarantined_scan_packets_ = 0;
     discarded_windows_ = 0;
     first_nonzero_scan_count_ = 0;
@@ -413,7 +414,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
             // The physical trace drains both bank cursors without intervening commands.
             std::lock_guard io(io_mutex_);
             for (uint8_t bank : {2, 3}) {
-                if (stop.stop_requested()) return {};
+                if (stop.stop_requested()) break;
                 if (auto result = append_bank(bank, bytes, stop); !result) {
                     unpublished_stream_bytes_ = bytes.size();
                     return result;
@@ -422,6 +423,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
         }
         if (stop.stop_requested() || !acquiring_) {
             if (session_error_ != DeviceError::None) unpublished_stream_bytes_ = bytes.size();
+            else cancelled_window_bytes_ = bytes.size();
             break;
         }
         auto result = publish(bytes, sequence++, AcquisitionMode::Triggered, start);
