@@ -361,17 +361,18 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "[STATUS] Gravando fluxo de captura... Pressione Ctrl+C para encerrar.\n";
 
     if (preview) preview->recording = true;
-    auto start_tp = std::chrono::steady_clock::now();
+    using Seconds = std::chrono::duration<double>;
+    const auto start_tp = std::chrono::steady_clock::now();
     while (running && device->is_acquiring() && queue.error() == hantek::core::DeviceError::None) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(500));
-        std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
-
+        Seconds wait = std::chrono::milliseconds(500);
         if (duration_sec > 0.0) {
-            auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start_tp).count();
-            if (elapsed >= duration_sec) {
-                break;
-            }
+            const auto elapsed = Seconds(std::chrono::steady_clock::now() - start_tp);
+            const auto remaining = Seconds(duration_sec) - elapsed;
+            if (remaining <= Seconds::zero()) break;
+            wait = std::min(wait, remaining);
         }
+        std::this_thread::sleep_for(wait);
+        std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
     }
 
     std::cout << "\n\n[STATUS] Concluindo sessao e sincronizando buffers no disco...\n";

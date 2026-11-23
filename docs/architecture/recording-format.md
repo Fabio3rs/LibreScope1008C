@@ -4,6 +4,8 @@ O daemon grava blocos por canal. `--storage volts` guarda valores IEEE 754 de 32
 
 ### Abertura enquanto o hardware aguarda disparo
 
+O prazo de `--duration` começa após o início da aquisição. O daemon limita a espera entre atualizações de status ao tempo restante. O tempo total de execução inclui também abrir o dispositivo, parar a aquisição, drenar a fila e, com `--verify`, reler o arquivo. Na VM Windows, três sessões simuladas de 50 ms com verificação levaram 547–582 ms antes do ajuste e 91–123 ms depois. Uma captura USB de CH1 com duração solicitada de 250 ms gravou 16.000 amostras brutas em quatro blocos, todos verificados.
+
 A CLI cria o arquivo de saída com exclusividade, inclusive ao usar o nome padrão `capture.lsrec`. Quando duas sessões escolhem o mesmo caminho, somente a que o cria pode gravá-lo. Para substituir uma gravação existente pela CLI, informe `--overwrite`. O serviço IPC cria um nome novo para cada sessão.
 
 O escritor envia o cabeçalho de 64 bytes ao sistema operacional antes de informar que o arquivo está aberto. Assim, um leitor pode validar a configuração e o CRC do cabeçalho enquanto a primeira amostra ainda está pendente. A operação ocorre uma vez por arquivo. A persistência física em caso de queda de energia depende do sistema de arquivos e do dispositivo de armazenamento.

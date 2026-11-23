@@ -102,8 +102,16 @@ with tempfile.TemporaryDirectory() as temp:
                  "--output", str(directory / "fractional.lsrec"), "--verify")
     if result.returncode or b"[VALIDACAO OK]" not in result.stdout:
         raise AssertionError(f"fractional duration or uint64 maximum rejected: {result.stderr!r}")
-    # Remove an entire first block. All remaining payload CRCs are still valid.
     multi = (directory / "fractional.lsrec").read_bytes()
+    # At this simulated rate successive blocks are at least 100 ms apart.
+    # A 50 ms session used to run to the first 500 ms status tick.
+    assert len(multi) < 64 + 4 * (36 + 1000 * 4)
+    # Produce a known number of blocks for the whole-block removal tests.
+    multi_path = directory / "multi.lsrec"
+    result = run(directory, "--mode", "roll", "--samples", "3001", "--duration", "0",
+                 "--output", str(multi_path), "--verify")
+    assert result.returncode == 0, result.stderr
+    multi = multi_path.read_bytes()
     first_payload_size = int.from_bytes(multi[88:92], "little")
     second = 64 + 36 + first_payload_size
     assert len(multi) > second
@@ -113,7 +121,7 @@ with tempfile.TemporaryDirectory() as temp:
         offsets.append(pos)
         pos += 36 + int.from_bytes(multi[pos + 24:pos + 28], "little")
     assert pos == len(multi)
-    result = run(directory, "--verify-file", str(directory / "fractional.lsrec"),
+    result = run(directory, "--verify-file", str(multi_path),
                  "--expect-blocks", str(len(offsets)))
     assert result.returncode == 0
     damaged.write_bytes(multi[:offsets[-1]])
