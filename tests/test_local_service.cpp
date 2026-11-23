@@ -61,6 +61,14 @@ int main(int argc, char** argv) {
         require(!request({{"v", 99}, {"op", "start"}})["ok"].toBool(), "unsupported version accepted");
         require(!op("configure")["ok"].toBool(), "invalid config accepted");
         require(op("status")["state"] == "idle", "expected idle");
+        auto configure = [&](QString device, QString mode, int rate) {
+            return request({{"v", 1}, {"op","configure"}, {"device", device}, {"mode", mode},
+                            {"rate", rate}, {"channels", 1}, {"storage","volts"}})["ok"].toBool();
+        };
+        require(configure("usb", "scan", 10) && configure("usb", "roll", 8), "valid continuous mode rejected");
+        require(!configure("sim", "scan", 10) && !configure("usb", "scan", 8) &&
+                !configure("usb", "triggered", 10) && !configure("usb","roll", 3), "invalid mode/rate accepted");
+        require(configure("sim", "triggered", 3), "failed to restore simulation");
         QString file;
         {
             hantek::presentation::OscilloscopeController gui;

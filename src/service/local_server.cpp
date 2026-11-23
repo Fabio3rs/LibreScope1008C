@@ -1,4 +1,5 @@
 #include "hantek/service/acquisition.hpp"
+#include "hantek/protocol/packets.hpp"
 #include "hantek/service/socket_name.hpp"
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -91,9 +92,15 @@ struct Session {
             const auto r = request.value("rate").toInt(-1);
             const auto c = request.value("channels").toInt(-1);
             if ((d != "sim" && d != "usb") || (s != "volts" && s != "raw") ||
-                (s == "raw" && d != "usb") || (m != "triggered" && m != "roll") ||
-                r < 0 || r > 9 || c < 1 || c > 8)
+                (s == "raw" && d != "usb") || (m != "triggered" && m != "roll" && m != "scan") ||
+                r < 0 || static_cast<size_t>(r) >= core::selectable_sample_rates.size() || c < 1 || c > 8)
                 return error("invalid acquisition configuration");
+            const auto acquisition_mode = m == "scan" ? core::AcquisitionMode::Scan :
+                (m == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered);
+            const auto code = core::selectable_sample_rates[r];
+            if ((d == "usb" && !protocol::supports_usb_rate(acquisition_mode, code)) ||
+                (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
+                return error("unsupported rate or mode for selected device");
             device = d; storage = s; mode = m; rate = r; channels = c;
             return status();
         }
