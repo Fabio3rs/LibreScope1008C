@@ -1,5 +1,6 @@
 """Exercise local daemon signal shutdown in an isolated process group."""
 import json
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import signal
@@ -9,6 +10,15 @@ import sys
 import tempfile
 import time
 import uuid
+
+
+def connect_peer(directory, name):
+    if os.name == "nt":
+        return open(r"\\.\pipe\librescope-v1-" + name, "r+b", buffering=0)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(4)
+        connection.connect(str(directory / "librescope-v1" / name))
+        return connection.makefile("rwb", buffering=0)
 
 
 def check_daemon(executable, directory, fail):
@@ -25,22 +35,13 @@ def check_daemon(executable, directory, fail):
             end = time.monotonic() + 8
             while True:
                 try:
-                    if os.name == "nt":
-                        peer = open(r"\\.\pipe\librescope-v1-" + name, "r+b", buffering=0)
-                    else:
-                        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                        connection.settimeout(4)
-                        try:
-                            connection.connect(str(directory / "librescope-v1" / name))
-                            peer = connection.makefile("rwb", buffering=0)
-                        finally:
-                            connection.close()
+                    peer = connect_peer(directory, name)
                     break
                 except OSError:
                     if daemon.poll() is not None or time.monotonic() >= end:
                         raise RuntimeError("service endpoint unavailable")
                     time.sleep(.04)
-            with peer:
+            with peer, ExitStack() as observers:
                 def request(op, expected_ok=True, **fields):
                     peer.write(json.dumps({"v": 1, "op": op, **fields}).encode() + b"\n")
                     response = json.loads(peer.readline())
@@ -113,6 +114,18 @@ def check_daemon(executable, directory, fail):
                     assert latest["latest"][2:] == [[]] * 6
                     measured = request("measurements")["measurements"][0]
                     assert measured["vpp"] > 0 and 512 < measured["points"] <= 4000
+                    stalled = observers.enter_context(connect_peer(directory, name))
+                    query = b'{"v":1,"op":"latest"}\n'
+                    stalled.write(query)
+                    assert len(json.loads(stalled.readline())["latest"][0]) == 512
+                    # Leave more waveform replies pending than the stream can buffer.
+                    stalled.write(query * 96)
+                    assert request("stop")["ok"]
+                    finished = wait_status(lambda s: s["state"] == "finished")
+                    subprocess.run([executable, "--verify-file", str(recorded), "--expect-blocks",
+                                    finished["blocks"]], check=True, timeout=5)
+                    recorded = Path(request("start")["file"])
+                    wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
                 daemon.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
                 code = daemon.wait(timeout=10)
                 assert code == int(fail), (code, fail)

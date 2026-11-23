@@ -267,10 +267,15 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
         listen_local(name, keep_serving, [&](const std::string& line) {
             std::string parse_error;
             const auto request = Json::parse(line, parse_error);
-            std::lock_guard lock(mutex);
-            auto reply = parse_error.empty() && request.is_object() ? session.handle(request) : error("invalid JSON request");
+            Json::object reply;
+            if (parse_error.empty() && request.is_object()) {
+                std::lock_guard lock(mutex);
+                reply = session.handle(request);
+            } else reply = error("invalid JSON request");
             reply["v"] = 1;
-            return Json(reply).dump() + '\n';
+            auto line_out = Json(std::move(reply)).dump();
+            line_out.push_back('\n');
+            return line_out;
         });
         if (session.worker.joinable()) {
             session.worker.request_stop();
