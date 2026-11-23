@@ -76,3 +76,15 @@ O ganho de memória depende do maior bloco do arquivo. O ensaio mede leitura com
 O executável mede o tempo desde a entrada do callback de aquisição até o retorno da escrita de cada bloco, incluindo espera na fila e cópia dos dados. Os percentis P95 e P99 usam os valores observados por bloco. A escrita passa pelos buffers do sistema operacional. CPU, pico de memória residente e throughput são medidos antes da verificação final. O throughput inclui a drenagem e o fechamento da gravação.
 
 Na VM Windows x86-64 (MinGW-w64 GCC 13.1, otimização `-O2`), uma execução sintética de 120,043 s produziu 3.811 blocos e 60.976.000 amostras em 244.041.260 bytes. A releitura validou os 3.811 blocos. A taxa observada foi 1,939 MiB/s, com zero gaps, overruns e descartes. O P95 foi 0,343 ms e o P99 foi 0,440 ms. O processo usou 1,641 s de CPU e chegou a 5.033.984 bytes residentes. A cadência observada inclui o temporizador e o escalonamento do simulador nesta VM. As medidas se aplicam ao backend sintético com a carga descrita.
+### Visibilidade dos blocos em Scan lento no Windows
+
+Um segundo ensaio reproduziu uma gravação Scan física de 144 blocos, usando os intervalos entre os timestamps do arquivo. O produtor abriu um novo arquivo, enviou o cabeçalho inicial e escreveu cada bloco em duas partes. Outro processo consultou o tamanho do arquivo a cada 5 ms e registrou o instante em que o fim de cada bloco ficou visível. Cada política foi repetida três vezes, em ordem variada. Os arquivos finais coincidiram byte a byte com a entrada. Em execuções separadas, um leitor de pipe nomeado fechou a conexão 500 ms após ler o cabeçalho, e o produtor mediu quando o fluxo C++ indicou falha.
+
+| Buffer e política | Operações de escrita | P95 até o bloco ficar visível | Falha detectada após fechar o pipe |
+| --- | ---: | ---: | ---: |
+| Padrão, flush ao fechar | 8 | 1.362 ms | 271 ms |
+| 64 KiB, flush ao fechar | 2 | 4.013 ms | 3.687 ms |
+| 64 KiB, flush após 250 ms | 17 | 252 ms | 21 ms |
+| 64 KiB, flush após 1.000 ms | 6 | 957 ms | 521 ms |
+
+Os valores são medianas por condição. O teste verificou o prazo após cada bloco recebido. Com o fluxo parado, essa estratégia pode adiar a publicação do último bloco até o fechamento. O atraso de erro também depende do instante da desconexão dentro do intervalo de flush. A consulta do tamanho mede a visibilidade no Windows, sem medir persistência após falta de energia. O candidato para ensaio no daemon é 64 KiB com flush por prazo, incluindo o caso de um disparo que deixa de chegar. Fontes e resultados em `.work/paced-buffer-20261123-085730/`.
