@@ -202,7 +202,9 @@ std::expected<core::DeviceInfo, DeviceError> UsbDevice::get_device_info() const 
 }
 
 UsbDevice::Result UsbDevice::configure_channel(uint8_t ch, const core::ChannelConfig& config) {
-    if (ch >= channels_config_.size()) return std::unexpected(DeviceError::InvalidParameter);
+    if (ch >= channels_config_.size() || config.range < core::VoltageRange::Range_400mV ||
+        config.range > core::VoltageRange::Range_20V)
+        return std::unexpected(DeviceError::InvalidParameter);
     std::lock_guard io(io_mutex_);
     if (acquiring_) return std::unexpected(DeviceError::DeviceBusy);
     channels_config_[ch] = config;
@@ -211,6 +213,8 @@ UsbDevice::Result UsbDevice::configure_channel(uint8_t ch, const core::ChannelCo
 }
 
 UsbDevice::Result UsbDevice::configure_sample_rate(core::SampleRateCode rate) {
+    if (std::ranges::find(core::selectable_sample_rates, rate) == core::selectable_sample_rates.end())
+        return std::unexpected(DeviceError::InvalidParameter);
     std::lock_guard io(io_mutex_);
     if (acquiring_) return std::unexpected(DeviceError::DeviceBusy);
     sample_rate_ = rate;

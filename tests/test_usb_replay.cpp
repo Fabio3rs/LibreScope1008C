@@ -1045,6 +1045,12 @@ void test_configuration_deltas() {
     TEST_ASSERT(dev.open());
     core::ChannelConfig channel{};
     channel.enabled = true;
+    channel.range = static_cast<core::VoltageRange>(0xff);
+    const auto invalid_range = dev.configure_channel(0, channel);
+    const auto invalid_rate = dev.configure_sample_rate(static_cast<core::SampleRateCode>(0x10));
+    TEST_ASSERT(!invalid_range && invalid_range.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(!invalid_rate && invalid_rate.error() == core::DeviceError::InvalidParameter);
+    channel.range = core::VoltageRange::Range_20V;
     channel.name = "calibration";
     channel.offset_volts = 0.25;
     TEST_ASSERT(dev.configure_channel(0, channel));
