@@ -93,7 +93,8 @@ void test_strict_handshake_and_config() {
 void test_temperature_and_version_replay() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>(true);
     auto* tr_ptr = replay.get();
-    queue_standard_handshake(*tr_ptr, 2);
+    tr_ptr->add_transaction(0, {0xb0}, {0xb0});
+    tr_ptr->add_transaction(0, {0xf3}, {0xf3});
 
     // Frame 1845: 0xE9 -> 0x01 0x09 (Firmware ARM v1.9)
     tr_ptr->add_transaction(1845, {0xE9}, {0x01, 0x09}, "Get ARM Version");
@@ -111,8 +112,7 @@ void test_temperature_and_version_replay() {
 
     tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
     backends::UsbDevice dev(std::move(replay));
-    auto open_res = dev.open();
-    TEST_ASSERT(open_res.has_value());
+    TEST_ASSERT(dev.open_for_diagnostics());
 
     TEST_ASSERT(dev.get_device_info()->firmware_version.empty());
     TEST_ASSERT(dev.get_device_info()->serial_number.empty());

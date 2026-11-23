@@ -134,7 +134,7 @@ int inspect_usb(bool include_calibration) {
         std::cerr << operation << ": " << to_string(error) << '\n';
         return 1;
     };
-    if (auto opened = device.open(); !opened) return report_error("USB", opened.error());
+    if (auto opened = device.open_for_diagnostics(); !opened) return report_error("USB", opened.error());
     const auto version = device.read_arm_version();
     if (!version) return report_error("Firmware ARM", version.error());
     const auto calibration = device.read_cal_temperature();

@@ -92,7 +92,11 @@ UsbDevice::Result UsbDevice::acknowledge(std::span<const uint8_t> command) {
     return {};
 }
 
-UsbDevice::Result UsbDevice::open() {
+UsbDevice::Result UsbDevice::open() { return open_session(true); }
+
+UsbDevice::Result UsbDevice::open_for_diagnostics() { return open_session(false); }
+
+UsbDevice::Result UsbDevice::open_session(bool apply_configuration) {
     if (delivering_device == this) return std::unexpected(DeviceError::DeviceBusy);
     std::lock_guard lifecycle(lifecycle_mutex_);
     if (connected_) return std::unexpected(DeviceError::DeviceBusy);
@@ -115,7 +119,7 @@ UsbDevice::Result UsbDevice::open() {
     firmware_version_.clear();
     auto result = acknowledge(protocol::encode_init());
     if (result) result = acknowledge(protocol::encode_watchdog_ping());
-    if (result) result = sync_hardware_configuration();
+    if (result && apply_configuration) result = sync_hardware_configuration();
     if (!result) {
         if (usb) usb->close();
         return result;
@@ -279,7 +283,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
         return std::unexpected(DeviceError::NotSupported);
     if (std::none_of(channels_config_.begin(), channels_config_.end(),
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
-    if (mode != configuration_mode_) {
+    if (!applied_ || mode != configuration_mode_) {
         configuration_mode_ = mode;
         if (auto result = sync_hardware_configuration(); !result) return result;
     }

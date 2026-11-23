@@ -28,6 +28,7 @@ public:
     UsbDevice& operator=(const UsbDevice&) = delete;
 
     std::expected<void, core::DeviceError> open() override;
+    std::expected<void, core::DeviceError> open_for_diagnostics();
     void close() override;
     [[nodiscard]] bool is_connected() const noexcept override;
 
@@ -74,6 +75,7 @@ private:
     Result start_continuous(core::AcquisitionMode mode, std::stop_token stop);
     Result continuous_acquisition_loop(core::AcquisitionMode mode, std::stop_token stop, uint64_t first_sequence);
     Result ping();
+    std::expected<void, core::DeviceError> open_session(bool apply_configuration);
     std::expected<void, core::DeviceError> sync_hardware_configuration();
     Result append_bank(uint8_t bank_id, std::vector<uint8_t>& bytes, std::stop_token stop_tok);
 
