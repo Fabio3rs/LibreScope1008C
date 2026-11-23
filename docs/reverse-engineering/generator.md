@@ -80,7 +80,7 @@ A inspeção dos payloads OUT no endpoint 0x02 não encontrou A1, B8, BA, BC, BF
 
 ## 6. Limite e representação no Scope.exe
 
-O construtor de CHard (`0x00434170`) inicializa exatamente `0xB40` bytes no buffer `+0x1712E` (call site `0x0043457B`) e escreve o comprimento inicial de 40 em `+0x17C80` (`0x00434597`). As rotinas de serialização `0x0043F5E0` e `0x00442FC0` também usam `0xB40` bytes para esse buffer e quatro bytes separados para o comprimento. São 2.880 bytes de armazenamento no aplicativo, suficientes para 1.440 palavras de 16 bits. A rotina em `0x0042ECB0` limita o campo local `+0x280` ao intervalo 1–1.440, com comparação em `0x0042ECC4`. O vínculo desse campo local com o objeto CHard ainda precisa ser confirmado.
+O construtor de CHard (`0x00434170`) inicializa exatamente `0xB40` bytes no buffer `+0x1712E` (call site `0x0043457B`) e escreve o comprimento inicial de 40 em `+0x17C80` (`0x00434597`). As rotinas de serialização `0x0043F5E0` e `0x00442FC0` também usam `0xB40` bytes para esse buffer e quatro bytes separados para o comprimento. São 2.880 bytes de armazenamento no aplicativo, suficientes para 1.440 palavras de 16 bits. A rotina em `0x0042ECB0` limita o campo local `+0x280` ao intervalo 1–1.440, com comparação em `0x0042ECC4`. O campo pertence a CDlgSetParameters e é copiado para o objeto que contém CHard, conforme a seção 10.
 
 Em `0x0043A160`, Scope percorre as trilhas, lê o nível inicial de cada uma em `+0x17C84 + 2 × trilha` e alterna esse nível a cada posição ao inicializar a tabela. A trilha de índice zero usa o bit zero, a seguinte usa o bit um e assim por diante. A rotina usa a contagem `+0x17C80` para avançar pelas palavras de 16 bits em `+0x1712E`. Esse é o mesmo buffer passado a `dsoHTMiniFlash`, que transporta apenas o byte baixo por posição. Assim, 1.440 posições correspondem a 2.880 bytes no host e 1.440 bytes úteis em BF/B8. A capacidade de memória do hardware segue sem confirmação.
 
@@ -118,3 +118,9 @@ Para medir capacidade acessível ao editor, o próximo ensaio deve capturar o ap
 | 1.440 | 24 | 14 |
 
 Os números são previsões do ramo BF/B8, condicionadas aos tamanhos que a interface permitir. Uma leitura correta em 1.440 estabeleceria um limite inferior de 1.440 bytes para uma tabela acessível. Para distinguir a capacidade total da memória, persistência e tecnologia do armazenamento, seriam necessárias evidência de firmware, inspeção da placa ou medições posteriores autorizadas. Manter Save to Device e a ativação da saída fora desse ensaio.
+
+## 10. Da caixa Set Parameters ao comprimento BF
+
+O construtor de `CDlgSetParameters` fica em `Scope.exe:0x0042EA80` (RVA `0x2EA80`) e usa o recurso de diálogo `0xE4`. O DDX em `0x0042EBF0` liga o campo inteiro `+0x280` ao controle `0x566`; o clamp em `0x0042ECB0` impõe 1–1.440. A rotina em `0x0042EF60` copia esse campo para `+0x17D58` do objeto pai (instrução `0x0042EF7F`). O manipulador em `0x00428AF0` passa o subobjeto CHard em `pai + 0xD8` para a rotina de montagem `0x0043A160`. Logo, `pai + 0x17D58` é o mesmo endereço que `CHard + 0x17C80`, a contagem usada para montar a tabela e passada à DLL no wrapper `0x00439F60`. Isso fecha a cadeia estática entre o campo limitado no diálogo e a contagem BF.
+
+O construtor CHard grava zero em `+0x1712C` na instrução `0x004345C2`. O estado corresponde ao de saída desabilitada no caminho B7/BB documentado. É evidência do valor inicial em memória. A captura de uma operação concreta ainda deve confirmar o estado no tráfego.
