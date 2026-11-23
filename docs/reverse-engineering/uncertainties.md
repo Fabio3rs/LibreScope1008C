@@ -29,6 +29,8 @@ Cada média resume 500 amostras físicas por canal. A equivalência numérica co
 
 Uma leitura de diagnóstico no Windows, com o Hantek conectado via WinUSB, retornou firmware ARM 1.9 e palavra de temperatura de calibração 1764. Cinco consultas de temperatura em intervalos de aproximadamente 250 ms retornaram 21,686 na conversão atual do protocolo. A unidade física e a relação entre a palavra de calibração e o ganho/offset ainda precisam de validação independente. Fonte e log em `.work/calibration-temperature-current/`.
 
+Como teste da hipótese de usar apenas o ganho linear de Scope.exe 0x004378D0, tomamos os valores B6 de CH1 para os códigos de faixa 2 e 3 (139 e 505). Multiplicar a escala nominal por 205,2/139 e 513/505, respectivamente, transforma os patamares físicos de 1685 e 196 contagens em 3,109 e 1,991 Vpp. Antes desses fatores, as escalas nominais deram 2,106 e 1,960 Vpp para o mesmo sinal. A razão entre as estimativas piora de 1,075 para 1,562 com a hipótese linear. O teste rejeita aplicar isoladamente esses fatores às escalas nominais. A correção por amplitude e polaridade e a escala usada pelo Scope ainda precisam ser reconstruídas e validadas. Amostras em `.work/relative-gain-20261123-085449/summary.txt`.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
