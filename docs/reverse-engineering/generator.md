@@ -181,3 +181,9 @@ O arquivo local `hantek_save_generator_screen.squ` (SHA-256 `686f379547a499694de
 O analisador `tools/usb_trace_analysis/generator.py`, executado sobre `teste.pcap` com `--bus 1 --device 2`, confirmou mais duas sequências de inicialização. Os pares OUT/IN foram 25/28, 29/32 e 33/36 na primeira sequência, e 14509/14512, 14513/14516 e 14517/14520 na segunda. Os comandos foram `B9 01 B0 04 00 00`, `B7 00` e `BB 08 00`, todos com ACK do mesmo opcode.
 
 A inspeção com TShark dos payloads OUT do endpoint `0x02` confirmou que `teste.pcap` só contém essas ocorrências entre A1, B7, B8, B9, BA, BB, BF e EA. O mesmo filtro não encontrou nenhum desses opcodes em `.work/profile-20261122-233423/hantek.pcap`. Assim, as capturas adicionais ainda deixam em aberto a primeira observação de uma tabela enviada ou lida pelo instrumento.
+
+### ACKs, falhas e progresso parcial
+
+Em `HTNTLVDll.dll:0x10004630`, seletor acima de 19, falha ao abrir o dispositivo ou resposta diferente do opcode em B7/BF encerram a operação. Para cada bloco B8, a DLL escreve uma vez em `0x100048A8` e repete a leitura de um byte em `0x100048C6`. O contador é testado depois de incrementar (`0x100048CF`). Se atingir 1.001 leituras, o ramo retorna falha antes de testar o byte dessa última leitura. O índice só avança após ACK B8. Esse laço repete leituras, sem retransmitir o bloco ou enviar rollback para os blocos anteriores.
+
+O helper `0x10002A80` usa `ReadFile` com I/O sobreposto e uma espera de 1.000 ms. Esse valor é da espera no helper, e não uma medição do tempo total do Download. O wrapper de Scope em `0x00439F60` descarta o retorno de `dsoHTMiniFlash`. Pelo caminho analisado, uma interface que pareça ter concluído o Download é evidência insuficiente de sucesso. Para medir aceitação no PCAP, contar cada B8 confirmado e registrar em qual índice a conversa parou. Após falha parcial, o conteúdo que o dispositivo preserva continua desconhecido.
