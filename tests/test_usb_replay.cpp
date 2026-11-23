@@ -150,6 +150,7 @@ void test_batch47_triggered_waveform_replay() {
 
     // Ciclo de disparo Triggered:
     // 1. Start Capture (0xA4 0x01)
+    tr_ptr->add_transaction(0, {0xAB, 7, 0xD8}, {0xAB});
     tr_ptr->add_transaction(26269, {0xA4, 0x01}, {0xA4});
     // 2. Enable Trigger (0xC0)
     tr_ptr->add_transaction(26273, {0xC0}, {0xC0});
@@ -203,6 +204,7 @@ void test_batch47_triggered_waveform_replay() {
         (void)dev.configure_channel(c, cfg);
     }
     (void)dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa);
+    TEST_ASSERT(dev.configure_trigger({.level_volts = -0.4f}));
 
     auto open_res = dev.open();
     TEST_ASSERT(open_res.has_value());
@@ -331,6 +333,7 @@ void wait_for_worker_exit(backends::UsbDevice& dev) {
 }
 
 void queue_ready_trigger(protocol::CaptureReplayTransport& tr) {
+    tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
     tr.add_transaction(26269, {0xA4, 1}, {0xA4});
     tr.add_transaction(26273, {0xC0}, {0xC0});
     tr.add_transaction(26285, {0xA5, 0x5A}, {0xA5, 2});
@@ -524,6 +527,7 @@ void test_auto_trigger_deadline() {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
         auto& tr = *replay;
         queue_standard_handshake(tr);
+        tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
         tr.add_transaction(0, {0xA4, 1}, {0xA4});
         tr.add_transaction(0, {0xC0}, {0xC0});
         tr.add_transaction({.expected_tx = {0xA5, 0x5A}, .response_rx = {0xA5, 0},

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 namespace hantek::backends {
@@ -82,6 +83,7 @@ UsbDevice::Result UsbDevice::open() {
     }
     session_error_ = DeviceError::None;
     applied_.reset();
+    applied_trigger_level_.reset();
     scan_position_applied_ = false;
     firmware_version_.clear();
     auto result = acknowledge(protocol::encode_init());
@@ -242,6 +244,18 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
         return std::unexpected(DeviceError::NotSupported);
     if (std::none_of(channels_config_.begin(), channels_config_.end(),
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
+    if (mode == AcquisitionMode::Triggered) {
+        const auto& ch = channels_config_[trigger_config_.channel];
+        const double gain = core::volts_per_lsb(ch.range) * ch.probe_attenuation;
+        if (!(gain > 0) || !std::isfinite(gain)) return std::unexpected(DeviceError::InvalidParameter);
+        const double level = 2048.0 + (double(trigger_config_.level_volts) - ch.offset_volts) / gain;
+        if (!(level >= 0 && level <= 4095)) return std::unexpected(DeviceError::InvalidParameter);
+        const auto code = static_cast<uint16_t>(std::lround(level));
+        if (applied_trigger_level_ != code) {
+            if (auto result = acknowledge(protocol::encode_set_trigger_level(code)); !result) return result;
+            applied_trigger_level_ = code;
+        }
+    }
     unpublished_stream_bytes_ = 0;
     quarantined_scan_packets_ = 0;
     last_oversize_scan_count_ = 0;

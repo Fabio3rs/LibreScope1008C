@@ -3,7 +3,7 @@
 
 ## Atualização da bancada em 23 de novembro de 2026
 
-O Hantek voltou a aparecer na VM com WinUSB. O daemon Windows compilado com `LIBRESCOPE_BUILD_GUI=OFF` completou os ensaios físicos de Scan em oito canais por 3, 10 e 30 s. Na sessão de 30 s, drenou uma contagem de 80 bytes e verificou 992 blocos. O Windows ainda enumerava o instrumento após o fechamento. Roll já havia completado 30 s com 1.144 blocos verificados. Após Scan, o Hantek permaneceu em espera pelo disparo. O backend passou a honrar o disparo automático por timeout. O daemon confirmou a referência de aproximadamente 1 kHz em CH1 antes e depois de Scan e também em cinco, seis e sete canais. O motivo da espera pelo disparo natural continua em investigação. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
+O Hantek voltou a aparecer na VM com WinUSB. O daemon Windows compilado com `LIBRESCOPE_BUILD_GUI=OFF` completou os ensaios físicos de Scan em oito canais por 3, 10 e 30 s. Na sessão de 30 s, drenou uma contagem de 80 bytes e verificou 992 blocos. O Windows ainda enumerava o instrumento após o fechamento. Roll já havia completado 30 s com 1.144 blocos verificados. Após Scan, o Hantek permaneceu em espera pelo disparo. O backend passou a honrar o disparo automático por timeout. O daemon confirmou a referência de aproximadamente 1 kHz em CH1 antes e depois de Scan e também em cinco, seis e sete canais. A bancada também isolou o efeito do nível AB. Aplicar o nível nominal de CH1 antes do armamento recuperou o disparo natural após deixar o DAC fora da excursão do sinal. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
 
 ### Validação headless em Linux
 
@@ -21,7 +21,7 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
-| P0 | Reanexar 0783:5725 à VM | Comparar o disparo natural em CH1 após início a frio e após Scan, com os mesmos parâmetros de fonte, posição e nível. |
+| P0 | Reanexar 0783:5725 à VM | Medir os limiares de disparo nas outras faixas e validar a seleção de fonte e borda com referência física. |
 | P0 | Sessões curtas corretas | Executar captura crescente em ADC bruto e repetir stop/start. Conferir CRC, sequência, resíduos e cobertura temporal. Realizar a desconexão controlada, reconectar e confirmar nova aquisição. |
 | P0 | Instrumento disponível em exclusividade | Validar separadamente as sequências Roll e Scan, faixas de taxa, periodicidade no CH1, linhas incompletas e erros de FIFO. As evidências atuais para esses modos são estáticas e de replay. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |

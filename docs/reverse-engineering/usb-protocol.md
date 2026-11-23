@@ -166,3 +166,13 @@ O daemon headless gravou e verificou sessões físicas de 3 s na ordem CH1 Trigg
 | 7 | 500 | 0 | 100 |
 
 Os períodos correspondem à referência de aproximadamente 1 kHz usando a largura física de 1, 6, 6 e 8 posições, respectivamente. Em cinco e seis canais o arquivo preservou as quatro palavras restantes de cada última linha. O instrumento permaneceu presente após o fechamento. Logs, bancos brutos e arquivos LSREC em `.work/trigger-poll-20261123-010001/`.
+
+### Nível de disparo natural no CH1
+
+No ensaio seguinte, mantivemos a referência quadrada em CH1, oito canais ativos, faixa de ±20 V e 800 kSa/s agregados. A sonda armou e consultou A5 até 80 vezes por janela, sem disparo forçado. A posição horizontal do frame 22933 de captura1 e a seleção de borda/fonte do frame 22925 ainda deixaram A5 em zero. Com o nível do frame 22937 (`AB 07 D8`, código 2008), a memória ficou pronta no segundo poll, com 4.000 bytes em cada banco e período de 100 pontos no CH1. Alternamos apenas o nível entre 2400 e 2008 duas vezes. Ambas as janelas a 2400 ficaram pendentes e ambas a 2008 dispararam.
+
+Na varredura discreta com passo de 32 códigos entre 1952 e 2208, houve disparo de 1984 até 2176 inclusive. Nas duas extremidades (1952 e 2208), os 80 polls terminaram em espera. Esses limites pertencem à unidade, à faixa e ao sinal ensaiados. O valor anterior do DAC na sessão que originalmente ficou pendente é desconhecido.
+
+Ao iniciar Triggered, o backend agora converte o nível em volts pelo inverso da conversão nominal das amostras do canal (faixa, atenuação e offset), valida o intervalo de 12 bits e aplica AB. A confirmação por ACK é reutilizada durante a mesma conexão enquanto o código calculado permanece igual. Na configuração padrão, 0 V corresponde ao código 2048. A calibração absoluta do limiar nas demais faixas e canais segue pendente.
+
+Partindo do código 2400, com a espera confirmada, o daemon corrigido adquiriu 49 blocos de Triggered normal, 42 de Scan e 48 ao retornar para Triggered normal. Cada sessão durou 3 s e cada arquivo passou na verificação de sequência e CRC. Arquivos locais em `.work/natural-trigger-20261123-010602/`.

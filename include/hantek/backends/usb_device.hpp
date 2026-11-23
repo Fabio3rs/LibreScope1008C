@@ -97,6 +97,7 @@ private:
         std::array<uint8_t, 9> ranges;
     };
     std::optional<HardwareConfiguration> applied_;
+    std::optional<uint16_t> applied_trigger_level_;
     bool scan_position_applied_{false};
 
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};
