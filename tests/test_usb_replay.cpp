@@ -615,7 +615,14 @@ void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Sampl
         received = batch;
         (void)dev.stop_acquisition();
     });
-    TEST_ASSERT(dev.open() && dev.start_acquisition(core::AcquisitionMode::Triggered));
+    if (samples == backends::UsbDevice::Samples::RawOnly) {
+        TEST_ASSERT(dev.open_for_diagnostics());
+        TEST_ASSERT(tr.current_tx_index() == 2); // Only B0 and F3 before starting.
+    } else {
+        TEST_ASSERT(dev.open());
+        TEST_ASSERT(tr.current_tx_index() == 6);
+    }
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
     wait_for_worker_exit(dev);
     TEST_ASSERT(dev.stop_acquisition());
     dev.close();
