@@ -244,3 +244,11 @@ Com a correção, três sessões headless de seis segundos passaram na verifica�
 | 7 | 8 | 152 | 100,000 | 100,157 |
 
 A taxa observada usa os pontos posteriores ao primeiro bloco e o intervalo de escrita entre o primeiro e o último bloco. O primeiro bloco continha respectivamente 140, 244 e 77 pontos por canal. O ensaio comprova o alinhamento desses lotes; a origem temporal das primeiras amostras continua em investigação. Arquivos locais em `.work/scan-width-20261123-011819/`.
+
+## Janela horizontal em Triggered
+
+A chamada do Scope.exe em `00435135` passa base 0x11, oito canais e posição de 50% a `dsoSetHTrigPos`. Na DLL, a rotina em `10006CC0` calcula os três campos de AC. A profundidade usada nesse cálculo vale 3750, 3703 e 3571 nas bases 0x14, 0x15 e 0x16, respectivamente, e 4000 nas demais bases Triggered suportadas. O primeiro campo é o dobro da posição inteira por canal. Abaixo de 0x18, os grupos de três, cinco e sete canais ocupam quatro, seis e oito vias. A base 0x0F fixa a posição em 50%. A partir de 0x18, ambos os campos temporais valem 1. Esses parâmetros descrevem a janela de disparo. A medição do clock do ADC continua separada.
+
+Em 23/11/2026, a sonda marcou a memória com uma captura rápida em ±400 mV, retornou a ±20 V e aplicou o AC calculado para 50%. Nas bases 0x15, 0x16 e 0x17, fez duas capturas por borda com um e oito canais. As 24 janelas continham 4000 palavras cada, sem nenhum código ADC acima do limiar do marcador (3000). A captura de controle na base rápida 0x11 também completou nas duas larguras. Com oito canais em 0x17, a referência de 1 kHz é insuficiente para validar a posição absoluta da borda por causa do aliasing.
+
+O daemon headless gravou três blocos por combinação das mesmas três bases, um e oito canais, disparo normal e automático. Os 12 arquivos passaram pela verificação de estrutura, sequência e CRC. Bancos brutos, resultados por borda e gravações em `.work/center-vendor-20261123-075540/`. O backend reutiliza o último AC confirmado por ACK até que uma nova janela exija outros bytes ou que a conexão seja reaberta.

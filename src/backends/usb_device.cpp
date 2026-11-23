@@ -108,7 +108,7 @@ UsbDevice::Result UsbDevice::open() {
     applied_.reset();
     applied_trigger_level_.reset();
     applied_trigger_info_.reset();
-    scan_position_applied_ = false;
+    applied_position_.reset();
     firmware_version_.clear();
     auto result = acknowledge(protocol::encode_init());
     if (result) result = acknowledge(protocol::encode_watchdog_ping());
@@ -210,7 +210,7 @@ UsbDevice::Result UsbDevice::configure_sample_rate(core::SampleRateCode rate) {
 }
 
 UsbDevice::Result UsbDevice::configure_trigger(const core::TriggerConfig& trigger) {
-    if (trigger.channel >= 8 ||
+    if (trigger.channel >= 8 || trigger.pre_trigger_percent > 100 ||
         (trigger.slope != core::TriggerSlope::Rising && trigger.slope != core::TriggerSlope::Falling))
         return std::unexpected(DeviceError::InvalidParameter);
     std::lock_guard io(io_mutex_);
@@ -277,6 +277,10 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
         const double level = 2048.0 + (double(trigger_config_.level_volts) - ch.offset_volts) / gain;
         if (!(level >= 0 && level <= 4095)) return std::unexpected(DeviceError::InvalidParameter);
         const auto code = static_cast<uint16_t>(std::lround(level));
+        const auto channels = std::count_if(channels_config_.begin(), channels_config_.end(),
+                                            [](const auto& config){ return config.enabled; });
+        if (auto result = apply_position(protocol::triggered_position(sample_rate_, channels,
+                trigger_config_.pre_trigger_percent)); !result) return result;
         const auto info = protocol::encode_set_trigger_info(trigger_config_.channel,
             static_cast<uint8_t>(trigger_config_.slope));
         if (applied_trigger_info_ != info) {
@@ -408,16 +412,20 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
     return {};
 }
 
+UsbDevice::Result UsbDevice::apply_position(const std::array<uint8_t, 9>& position) {
+    if (applied_position_ == position) return {};
+    auto result = acknowledge(position);
+    if (result) applied_position_ = position;
+    return result;
+}
+
 UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_token stop) {
     const bool scan = mode == AcquisitionMode::Scan;
     std::array<uint8_t, 64> reply{};
     {
         std::lock_guard io(io_mutex_);
         Result result{};
-        if (scan && !scan_position_applied_) {
-            result = acknowledge(protocol::encode_set_h_trig_pos(0, 1, 1));
-            scan_position_applied_ = result.has_value();
-        }
+        if (scan) result = apply_position(protocol::encode_set_h_trig_pos(0, 1, 1));
         if (!scan) std::this_thread::sleep_for(10ms);
         if (result) result = ping();
         if (result) result = acknowledge(protocol::encode_start_capture(mode));

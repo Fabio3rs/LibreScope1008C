@@ -69,6 +69,7 @@ private:
     std::expected<size_t, core::DeviceError> exchange(std::span<const uint8_t> command,
         std::span<uint8_t> reply, size_t minimum_size, uint32_t timeout_ms = 500);
     Result acknowledge(std::span<const uint8_t> command);
+    Result apply_position(const std::array<uint8_t, 9>& position);
     void watchdog_loop(std::stop_token stop);
     Result keepalive_if_due();
     std::chrono::steady_clock::time_point next_keepalive_;
@@ -101,7 +102,7 @@ private:
     std::optional<HardwareConfiguration> applied_;
     std::optional<uint16_t> applied_trigger_level_;
     std::optional<std::array<uint8_t, 3>> applied_trigger_info_;
-    bool scan_position_applied_{false};
+    std::optional<std::array<uint8_t, 9>> applied_position_;
 
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};
     core::TriggerConfig trigger_config_{};

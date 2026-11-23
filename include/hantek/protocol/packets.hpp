@@ -143,6 +143,31 @@ namespace hantek::protocol {
     };
 }
 
+// Horizontal window parameters used by dsoSetHTrigPos on the supported timebases.
+[[nodiscard]] constexpr std::array<uint8_t, 9> triggered_position(core::SampleRateCode rate,
+        uint8_t channels, uint8_t percent) noexcept {
+    uint16_t depth = 4000;
+    double tick = 0;
+    using R = core::SampleRateCode;
+    switch (rate) {
+        case R::Rate_2_4MSa: tick = 1.0 / 2.4; percent = 50; break;
+        case R::Rate_800kSa: tick = 1.25; break;
+        case R::Rate_400kSa: tick = 2.5; break;
+        case R::Rate_200kSa: tick = 5; break;
+        case R::Rate_80kSa: depth = 3750; tick = 1e6 / 75000; break;
+        case R::Rate_40kSa: depth = 3703; tick = 1e6 / 37037; break;
+        case R::Rate_20kSa: depth = 3571; tick = 1e6 / 17875; break;
+        case R::Rate_8kSa: tick = 1e6 / 7937; break;
+        default: break; // Both timing fields are 1 for 0x18 and higher.
+    }
+    const unsigned lanes = rate < R::Rate_4kSa ? round_physical_channels(channels) : channels;
+    const unsigned offset = lanes ? 2 * ((depth / lanes) * percent / 100) : 0;
+    const auto duration = [=](unsigned share) {
+        return 1u + static_cast<uint32_t>((depth * share / 100.0) * tick);
+    };
+    return encode_set_h_trig_pos(offset, duration(percent), duration(100 - percent));
+}
+
 // 0xAB - Nível de trigger (DAC 12 bits)
 [[nodiscard]] constexpr std::array<uint8_t, 3> encode_set_trigger_level(uint16_t level) noexcept {
     return {

@@ -151,6 +151,7 @@ void test_batch47_triggered_waveform_replay() {
 
     // Ciclo de disparo Triggered:
     // 1. Start Capture (0xA4 0x01)
+    tr_ptr->add_transaction(22933, {0xAC, 1, 0xF4, 0, 9, 0xC5, 0, 9, 0xC5}, {0xAC});
     tr_ptr->add_transaction(77, {0xC1, 0, 0}, {0xC1});
     tr_ptr->add_transaction(0, {0xAB, 7, 0xD8}, {0xAB});
     tr_ptr->add_transaction(26269, {0xA4, 0x01}, {0xA4});
@@ -334,7 +335,9 @@ void wait_for_worker_exit(backends::UsbDevice& dev) {
     TEST_ASSERT(!dev.is_acquiring());
 }
 
-void queue_ready_trigger(protocol::CaptureReplayTransport& tr) {
+void queue_ready_trigger(protocol::CaptureReplayTransport& tr, uint16_t offset = 2000) {
+    tr.add_transaction(0, {0xAC, static_cast<uint8_t>(offset >> 8), static_cast<uint8_t>(offset),
+                          0, 0x27, 0x11, 0, 0x27, 0x11}, {0xAC});
     tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
     tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
     tr.add_transaction(26269, {0xA4, 1}, {0xA4});
@@ -511,7 +514,7 @@ void test_six_lane_partial_final_scan() {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
         auto& tr = *replay;
         queue_standard_handshake(tr, count);
-        queue_ready_trigger(tr);
+        queue_ready_trigger(tr, 666);
         for (uint8_t bank : {2, 3}) {
             tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
             for (size_t off = 0; off < 2000; off += 32) {
@@ -557,17 +560,21 @@ void test_trigger_configuration_deltas() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
     queue_standard_handshake(tr);
-    const std::array<core::TriggerConfig, 5> configs{{
+    const std::array<core::TriggerConfig, 7> configs{{
         {}, {.slope = core::TriggerSlope::Falling}, {.slope = core::TriggerSlope::Falling},
         {.channel = 1, .slope = core::TriggerSlope::Falling},
-        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f}
+        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f},
+        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f, .pre_trigger_percent = 25},
+        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f, .pre_trigger_percent = 25}
     }};
     for (size_t i = 0; i < configs.size(); ++i) {
+        if (i == 0) tr.add_transaction(0, {0xAC, 7, 0xD0, 0, 0x27, 0x11, 0, 0x27, 0x11}, {0xAC});
         if (i == 0) tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
         if (i == 1) tr.add_transaction(0, {0xC1, 0, 1}, {0xC1});
         if (i == 3) tr.add_transaction(0, {0xC1, 1, 1}, {0xC1});
         if (i == 0) tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
         if (i == 4) tr.add_transaction(0, {0xAB, 8, 100}, {0xAB});
+        if (i == 5) tr.add_transaction(0, {0xAC, 3, 0xE8, 0, 0x13, 0x89, 0, 0x3A, 0x99}, {0xAC});
         tr.add_transaction(0, {0xA4, 1}, {0xA4});
         tr.add_transaction(0, {0xC0}, {0xC0});
         tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
@@ -580,6 +587,7 @@ void test_trigger_configuration_deltas() {
     dev.set_data_callback([&](const auto&){ (void)dev.stop_acquisition(); });
     TEST_ASSERT(dev.open());
     for (const auto& config : configs) {
+        TEST_ASSERT(!dev.configure_trigger({.pre_trigger_percent = 101}));
         TEST_ASSERT(dev.configure_trigger(config));
         TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
         wait_for_worker_exit(dev);
@@ -594,6 +602,7 @@ void test_auto_trigger_deadline() {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
         auto& tr = *replay;
         queue_standard_handshake(tr);
+        tr.add_transaction(0, {0xAC, 7, 0xD0, 0, 0x27, 0x11, 0, 0x27, 0x11}, {0xAC});
         tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
         tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
         tr.add_transaction(0, {0xA4, 1}, {0xA4});
