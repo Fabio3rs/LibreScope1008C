@@ -63,7 +63,7 @@ public:
     bool service_ready() const { return service_.state() == QLocalSocket::ConnectedState; }
     Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
     Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {},
-                                         const QJsonObject& triggerSettings = {});
+                                         const QJsonObject& settings = {});
     Q_INVOKABLE QVariantList serviceRateOptions(const QString& device, const QString& mode) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     [[nodiscard]] int mode() const noexcept { return mode_; }

@@ -114,9 +114,14 @@ int main(int argc, char** argv) {
             gui.configureServiceMask("usb", 137, 10, "scan");
             require(poll([&] { auto s = op("status"); return s["mode"] == "scan" && s["rate"].toInt() == 10 &&
                     !s.contains("trigger") && s["storage"] == "raw"; }), "GUI could not configure Scan");
+            gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "volts"}});
+            require(poll([&] { return gui.service_settings()["storage"] == "volts"; }), "GUI volts edit failed");
+            gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "raw"}});
+            require(poll([&] { return gui.service_settings()["storage"] == "raw"; }), "GUI raw edit failed");
             gui.configureService("sim", 2, 3);
             require(poll([&] { return op("status")["channels"].toInt() == 2; }), "GUI configure failed");
-            require(poll([&] { return gui.service_channel_mask() == 3; }), "GUI did not update mask");
+            require(poll([&] { return gui.service_channel_mask() == 3 && gui.service_settings()["storage"] == "volts"; }),
+                    "GUI did not restore simulated storage and mask");
             gui.configureServiceMask("sim", 130, 3);
             require(poll([&] { return gui.isChannelActive(7) && !gui.isChannelActive(0); }),
                     "CH2/CH8 configuration failed");

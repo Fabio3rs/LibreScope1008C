@@ -156,7 +156,7 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
 }
 
 void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate, const QString& mode,
-                                                 const QJsonObject& triggerSettings) {
+                                                 const QJsonObject& settings) {
     if (mask < 1 || mask > 255 || service_config_.isEmpty()) return;
     const auto selected_mode = mode.isEmpty() ? (device == service_device_ ? service_mode() : QString("triggered")) : mode;
     QJsonObject config = device == service_device_ ? service_config_ :
@@ -164,9 +164,10 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     config["op"] = "configure";
     config["device"] = device;
     config["mode"] = selected_mode;
+    if (device == "usb" && settings.contains("storage")) config["storage"] = settings.value("storage");
     if (device == "usb" && selected_mode == "triggered") {
         for (const auto field : {"trigger", "trigger_edge", "trigger_channel"})
-            if (triggerSettings.contains(field)) config[field] = triggerSettings.value(field);
+            if (settings.contains(field)) config[field] = settings.value(field);
     }
     const int source = config.value("trigger_channel").toInt();
     if (selected_mode != "triggered" || source < 1 || source > 8 || !(mask & (1 << (source - 1))))

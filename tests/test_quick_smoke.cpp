@@ -357,10 +357,25 @@ int main(int argc, char* argv[]) {
     auto* device = dialog->findChild<QObject*>("serviceAcquisitionDevice");
     auto* mode = dialog->findChild<QObject*>("serviceAcquisitionMode");
     auto* rate = dialog->findChild<QObject*>("serviceAcquisitionRate");
-    if (!device || !mode || !rate) return 1;
+    auto* raw = dialog->findChild<QQuickItem*>("serviceRawStorage");
+    if (!device || !mode || !rate || !raw || raw->isVisible()) return 1;
     device->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(device, "activated", Q_ARG(int, 1));
+    // Wait for the newly visible USB controls to be laid out before hit testing.
+    if (!QTest::qWaitFor([&] { return raw->width() > 0 && raw->height() >= 44; })) {
+        std::cerr << "FAIL: USB storage selector did not acquire touch geometry\n";
+        return 1;
+    }
     auto* source = dialog->findChild<QQuickItem*>("serviceTriggerSource");
+    if (!raw->isVisible()) return 1;
+    const auto rawPos = raw->mapToScene(raw->boundingRect().center()).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, rawPos, window);
+    QTest::touchEvent(window, touchscreen).release(0, rawPos, window);
+    app.processEvents();
+    if (!raw->property("checked").toBool()) {
+        std::cerr << "FAIL: touch did not select raw storage at " << rawPos.x() << ',' << rawPos.y() << '\n';
+        return 1;
+    }
     if (!source || !source->isVisible() || source->property("count").toInt() != 2) return 1;
     QMetaObject::invokeMethod(source, "activated", Q_ARG(int, 1));
     if (dialog->property("triggerChannel").toInt() != 8) return 1;

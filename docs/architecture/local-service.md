@@ -56,6 +56,10 @@ In Qt Quick, open **Aquisição** while the service is idle and select the indiv
 
 For USB Triggered acquisition, the **Disparo** row selects automatic or normal triggering, rising or falling edges, and an active physical input. **Primeiro ativo** follows the lowest enabled channel as the mask changes. Confirm the dialog to apply the selections together.
 
+In all three USB modes, select **Gravar ADC bruto** to store each 12-bit ADC reading in a 16-bit word for later reprocessing. Clear the checkbox to store floating-point volts. The simulator records volts.
+
+Two physical CH1 sessions from the Windows headless CLI each recorded 8,000 points in two naturally triggered blocks at 800 kSa/s. Raw storage used 16,136 bytes and volts used 32,136 bytes, including 136 bytes of headers in each file. Both passed sequence and CRC checks with zero reported overruns. Bench files are in `.work/storage-pair-20261123-094756/`.
+
 The acquisition dialog selects the service mode and lists the rate indices that the recorder accepts for that device and mode. USB Triggered uses the measured aggregate clock table. Roll and Scan show aggregate words per second. The live preview shows samples per second for each active channel. A Triggered configuration with pre-trigger other than 50% omits the fixed-center 2.4 MSa/s setting.
 
 With CH1, CH4 and CH8 active on the Windows bench, the Qt viewer displayed 802.4 Sa/s per channel in Roll at 4012 words/s and 200 Sa/s per channel in Scan at 800 words/s. Closing the viewer allowed both recordings to continue. Independent verification found 96 Roll blocks and 108 Scan blocks with matching counts, sequence and CRC. Bench files are in `.work/qt-modes-20261123-083940/`.

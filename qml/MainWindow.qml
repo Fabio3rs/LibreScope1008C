@@ -174,6 +174,7 @@ ApplicationWindow {
             selectMode(scopeController.serviceMode)
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
+            rawStorage.checked = settings.storage === "raw"
             triggerMode.currentIndex = settings.trigger === "normal" ? 1 : 0
             triggerEdge.currentIndex = settings.trigger_edge === "falling" ? 1 : 0
             triggerChannel = settings.trigger_channel || 0
@@ -187,14 +188,23 @@ ApplicationWindow {
         contentItem: GridLayout {
             columns: 2
             Label { text: "Dispositivo" }
-            ComboBox {
-                id: remoteDevice
-                objectName: "serviceAcquisitionDevice"
-                model: ["sim", "usb"]
-                onActivated: {
-                    const rate = remoteRate.currentValue
-                    serviceConfig.selectMode(currentText === scopeController.serviceDevice ? scopeController.serviceMode : "triggered")
-                    serviceConfig.selectRates(rate)
+            RowLayout {
+                ComboBox {
+                    id: remoteDevice
+                    objectName: "serviceAcquisitionDevice"
+                    model: ["sim", "usb"]
+                    onActivated: {
+                        const rate = remoteRate.currentValue
+                        serviceConfig.selectMode(currentText === scopeController.serviceDevice ? scopeController.serviceMode : "triggered")
+                        serviceConfig.selectRates(rate)
+                    }
+                }
+                CheckBox {
+                    id: rawStorage
+                    objectName: "serviceRawStorage"
+                    visible: remoteDevice.currentText === "usb"
+                    text: "Gravar ADC bruto"
+                    Layout.minimumHeight: 44
                 }
             }
             Label { text: "Modo" }
@@ -258,12 +268,17 @@ ApplicationWindow {
                 }
             }
         }
-        onAccepted: scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,
-            remoteRate.currentValue, remoteMode.currentText, usbTrigger ? {
-                trigger: triggerMode.currentIndex === 1 ? "normal" : "auto",
-                trigger_edge: triggerEdge.currentIndex === 1 ? "falling" : "rising",
-                trigger_channel: triggerChannel
-            } : {})
+        onAccepted: {
+            let settings = {}
+            if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"
+            if (usbTrigger) {
+                settings.trigger = triggerMode.currentIndex === 1 ? "normal" : "auto"
+                settings.trigger_edge = triggerEdge.currentIndex === 1 ? "falling" : "rising"
+                settings.trigger_channel = triggerChannel
+            }
+            scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,
+                remoteRate.currentValue, remoteMode.currentText, settings)
+        }
     }
 
     // 2. Área Central com Divisão: Osciloscópio (Esquerda) + Utility (Direita)
