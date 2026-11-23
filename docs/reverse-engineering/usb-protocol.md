@@ -306,6 +306,8 @@ Nas nove capturas de mudança de faixa com máscaras 145 e 25, a mesma comparaç
 
 Um microbenchmark Windows com MinGW em `-O3` repetiu 12.000 vezes a separação do dump Roll de máscara 145 (3966 linhas por iteração), reutilizando os buffers de saída. A mediana de três execuções foi 451,44 ms antes e 149,28 ms depois de percorrer as linhas e pular as palavras adicionais. Os seis resultados tiveram o mesmo checksum. O ensaio mede a rotina isolada e não inclui transporte USB ou escrita LSREC. Fonte, executáveis e log em `.work/roll-deinterleave-ab/`.
 
+Ao repetir o microbenchmark com os 327 tamanhos de lote do LSREC da mesma sessão, a mediana de três execuções caiu de 452,79 ms para 195,98 ms. Cada execução fez 12.000 passagens sobre esses lotes. O checksum foi igual nas seis execuções. A medição segue isolada do transporte e do disco. Fonte e resultados em `.work/roll-deinterleave-ab/batches.cpp` e `batches.log`.
+
 ### Scan com três, cinco e sete canais
 
 Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
