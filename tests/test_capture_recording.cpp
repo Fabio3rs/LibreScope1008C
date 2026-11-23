@@ -5,6 +5,8 @@
 #include <cstring>
 #include <filesystem>
 #include <thread>
+#include <future>
+#include "hantek/recording/recording_queue.hpp"
 #include <chrono>
 
 #include "hantek/recording/capture_format.hpp"
@@ -271,8 +273,9 @@ void test_checked_writer_and_raw_roundtrip() {
     TEST_ASSERT(!writer.open(path, 1000, 0));
     TEST_ASSERT(!writer.open(path, std::numeric_limits<double>::infinity(), 1));
     TEST_ASSERT(!writer.open(path, 1000, 1, static_cast<SampleStorageFormat>(9)));
-    TEST_ASSERT(writer.open(path, 1000, 0x81, SampleStorageFormat::RawAdc12_Int16));
+    TEST_ASSERT(writer.open(path, 1000, 0x81, SampleStorageFormat::RawAdc12_Int16, 500));
     core::SampleBatch b{};
+    b.sample_rate_hz = 500;
     b.raw_channels[0] = {0, 4095};
     TEST_ASSERT(!writer.write_batch(b));
     b.raw_channels[7] = {17};
@@ -287,6 +290,9 @@ void test_checked_writer_and_raw_roundtrip() {
     TEST_ASSERT(reader.open(path));
     auto decoded = reader.read_next_block();
     TEST_ASSERT(decoded && decoded->raw_channels == b.raw_channels);
+    TEST_ASSERT(reader.header().magic == CAPTURE_FILE_MAGIC_V2);
+    TEST_ASSERT(reader.header().sample_rate_hz == 1000);
+    TEST_ASSERT(decoded->sample_rate_hz == 500);
     TEST_ASSERT(decoded->channels[0].empty());
     TEST_ASSERT(reader.verify_remaining());
     reader.close();
@@ -396,9 +402,52 @@ void test_legacy_raw_label_and_invalid_file_headers() {
     std::filesystem::remove(path);
 }
 
+void test_bounded_queue_preserves_accepted_blocks() {
+    std::promise<void> entered;
+    std::promise<void> release;
+    auto resume = release.get_future();
+    std::vector<uint64_t> written;
+    RecordingQueue queue([&](const core::SampleBatch& batch) -> std::expected<void, core::DeviceError> {
+        if (written.empty()) {
+            entered.set_value();
+            resume.wait();
+        }
+        written.push_back(batch.sequence_id);
+        return {};
+    });
+    core::SampleBatch batch{};
+    TEST_ASSERT(queue.submit(batch));
+    entered.get_future().wait();
+    bool accepted = true;
+    for (size_t i = 1; i < RecordingQueue::capacity; ++i) {
+        batch.sequence_id = i;
+        accepted &= queue.submit(batch);
+    }
+    const bool overflow_accepted = queue.submit(batch);
+    release.set_value();
+    queue.finish();
+    TEST_ASSERT(accepted && !overflow_accepted);
+    TEST_ASSERT(queue.dropped() == 1);
+    TEST_ASSERT(queue.error() == core::DeviceError::BufferOverflow);
+    TEST_ASSERT(written.size() == RecordingQueue::capacity);
+    for (size_t i = 0; i < written.size(); ++i) TEST_ASSERT(written[i] == i);
+}
+
+void test_queue_propagates_disk_failure() {
+    RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        return std::unexpected(core::DeviceError::IoError);
+    });
+    TEST_ASSERT(queue.submit({}));
+    queue.finish();
+    TEST_ASSERT(queue.error() == core::DeviceError::IoError);
+    TEST_ASSERT(queue.dropped() == 1);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
+    run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
+    run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
     run_test("Raw ADC and checked channel layouts", test_checked_writer_and_raw_roundtrip);
     run_test("Streaming validation and incomplete final blocks", test_strict_streaming_verification);
     run_test("V1 raw-labelled floats and invalid headers", test_legacy_raw_label_and_invalid_file_headers);

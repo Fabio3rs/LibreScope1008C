@@ -37,7 +37,8 @@ public:
         const std::filesystem::path& file_path,
         double sample_rate,
         uint8_t channel_mask,
-        SampleStorageFormat format = SampleStorageFormat::Float32_Volts
+        SampleStorageFormat format = SampleStorageFormat::Float32_Volts,
+        double channel_rate_hz = 0
     );
 
     /// Fecha arquivo gravado e descarrega buffers pendentes

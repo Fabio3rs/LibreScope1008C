@@ -22,7 +22,11 @@ inline constexpr uint32_t BLOCK_SYNC_MARKER = 0xAA55BEEF;
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION = 1;
 
 // Version 1 writers emitted floats even when the header selected raw ADC.
-inline constexpr uint32_t RAW_CAPTURE_FORMAT_VERSION = 2;
+inline constexpr uint32_t CAPTURE_FORMAT_VERSION_2 = 2;
+inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
+    'L', 'S', 'R', 'E', 'C', '0', '2', 0
+};
+inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
 inline constexpr uint32_t MAX_BLOCK_PAYLOAD_BYTES = 50 * 1024 * 1024;
 static_assert(std::endian::native == std::endian::little, "LSREC requires little-endian serialization");
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -31,7 +35,7 @@ static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
 /// Formato de representação das amostras no payload
 enum class SampleStorageFormat : uint8_t {
     Float32_Volts = 0, ///< Amostras em ponto flutuante IEEE 754 (Volts calibrados)
-    RawAdc12_Int16 = 1 ///< Amostras brutas em inteiros de 16 bits (-2048 a +2047 ou 0 a 4095)
+    RawAdc12_Int16 = 1 ///< Amostras brutas em inteiros de 16 bits (0 a 4095)
 };
 
 /// Flags de anomalia / estado por bloco
@@ -47,16 +51,17 @@ enum BlockFlags : uint8_t {
 
 /// Cabeçalho fixo do arquivo de captura (64 bytes exatos)
 struct CaptureFileHeader {
-    std::array<uint8_t, 8> magic;       ///< 'LSREC01\0'
-    uint32_t version{CAPTURE_FORMAT_VERSION}; ///< Versão do formato (1)
+    std::array<uint8_t, 8> magic;       ///< 'LSREC01\0' ou 'LSREC02\0'
+    uint32_t version{CAPTURE_FORMAT_VERSION}; ///< Versão do formato
     uint32_t header_size{sizeof(CaptureFileHeader)}; ///< Tamanho do cabeçalho (64)
     uint64_t start_timestamp_ns{0};     ///< Timestamp Unix Epoch do início da captura (ns)
     double sample_rate_hz{0.0};         ///< Taxa agregada de amostragem em Hz
     uint8_t active_channels_mask{0};    ///< Máscara de bits dos canais ativos (bits 0..7)
     uint8_t sample_format{0};           ///< SampleStorageFormat
     uint8_t channel_count{0};           ///< Quantidade de canais ativos
-    uint8_t reserved_flags{0};          ///< Reservado para expansão futura
-    std::array<uint8_t, 24> reserved{}; ///< Preenchimento de alinhamento para 64 bytes
+    uint8_t reserved_flags{0};          ///< V2 usa HAS_CHANNEL_RATE
+    double channel_rate_hz{};           ///< V2, valid when HAS_CHANNEL_RATE is set
+    std::array<uint8_t, 16> reserved{}; ///< Preenchimento de alinhamento para 64 bytes
     uint32_t header_crc32{0};           ///< CRC32 dos primeiros 60 bytes do cabeçalho
 };
 static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");

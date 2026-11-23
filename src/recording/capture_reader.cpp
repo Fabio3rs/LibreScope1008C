@@ -78,7 +78,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     }
 
     // 1. Valida Magic
-    if (header_.magic != CAPTURE_FILE_MAGIC) {
+    if (header_.magic != CAPTURE_FILE_MAGIC && header_.magic != CAPTURE_FILE_MAGIC_V2) {
         close();
         return std::unexpected(ReadError::InvalidMagic);
     }
@@ -89,9 +89,12 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
         sizeof(CaptureFileHeader) - sizeof(uint32_t)
     );
     uint32_t expected_crc = Crc32::calculate(header_span);
-    const bool supported_version = header_.version == CAPTURE_FORMAT_VERSION ||
-                                   header_.version == RAW_CAPTURE_FORMAT_VERSION;
-    if (header_.header_crc32 != expected_crc || !supported_version ||
+    const bool supported_version = (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
+                                   (header_.version == CAPTURE_FORMAT_VERSION_2 && header_.magic == CAPTURE_FILE_MAGIC_V2);
+    const bool invalid_channel_rate = header_.version == CAPTURE_FORMAT_VERSION_2 &&
+        (header_.reserved_flags & HAS_CHANNEL_RATE) &&
+        (!std::isfinite(header_.channel_rate_hz) || header_.channel_rate_hz <= 0);
+    if (invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
         header_.header_size != sizeof(header_) || header_.active_channels_mask == 0 ||
         header_.channel_count != std::popcount(header_.active_channels_mask) ||
         !std::isfinite(header_.sample_rate_hz) || header_.sample_rate_hz <= 0 ||
@@ -143,7 +146,7 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
         return std::unexpected(ReadError::PayloadTruncated);
     }
 
-    const bool raw = header_.version >= RAW_CAPTURE_FORMAT_VERSION &&
+    const bool raw = header_.version == CAPTURE_FORMAT_VERSION_2 &&
                      header_.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
     const uint64_t expected_bytes = uint64_t{b_hdr.points_per_channel} * header_.channel_count * sample_bytes;
@@ -172,7 +175,8 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
     core::SampleBatch batch{};
     batch.sequence_id = b_hdr.seq_id;
     batch.timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
-    batch.sample_rate_hz = header_.sample_rate_hz;
+    batch.sample_rate_hz = header_.version == CAPTURE_FORMAT_VERSION_2 && (header_.reserved_flags & HAS_CHANNEL_RATE)
+        ? header_.channel_rate_hz : header_.sample_rate_hz;
 
     const uint8_t* src = payload_buffer_.data();
     for (size_t ch = 0; ch < 8; ++ch) {

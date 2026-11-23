@@ -39,14 +39,16 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     const std::filesystem::path& file_path,
     double sample_rate,
     uint8_t channel_mask,
-    SampleStorageFormat format
+    SampleStorageFormat format,
+    double channel_rate_hz
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
         return std::unexpected(core::DeviceError::DeviceBusy);
     }
 
-    if (channel_mask == 0 || !std::isfinite(sample_rate) || sample_rate <= 0 ||
+    if (channel_mask == 0 || !std::isfinite(channel_rate_hz) || channel_rate_hz < 0 ||
+        !std::isfinite(sample_rate) || sample_rate <= 0 ||
         (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
@@ -58,9 +60,13 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
-    header_.magic = CAPTURE_FILE_MAGIC;
-    header_.version = format == SampleStorageFormat::RawAdc12_Int16
-        ? RAW_CAPTURE_FORMAT_VERSION : CAPTURE_FORMAT_VERSION;
+    const bool extended = format == SampleStorageFormat::RawAdc12_Int16 || channel_rate_hz > 0;
+    header_.magic = extended ? CAPTURE_FILE_MAGIC_V2 : CAPTURE_FILE_MAGIC;
+    header_.version = extended ? CAPTURE_FORMAT_VERSION_2 : CAPTURE_FORMAT_VERSION;
+    if (channel_rate_hz > 0) {
+        header_.reserved_flags = HAS_CHANNEL_RATE;
+        header_.channel_rate_hz = channel_rate_hz;
+    }
     header_.header_size = sizeof(CaptureFileHeader);
 
     auto now = std::chrono::system_clock::now();
@@ -123,6 +129,9 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
         return std::unexpected(core::DeviceError::InvalidState);
     }
 
+    if ((header_.reserved_flags & HAS_CHANNEL_RATE) && batch.sample_rate_hz != header_.channel_rate_hz) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const bool raw = header_.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
     const size_t stride = header_.channel_count * sample_bytes;
