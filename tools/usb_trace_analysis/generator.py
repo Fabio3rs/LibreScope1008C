@@ -8,6 +8,7 @@ import subprocess
 
 
 COMMAND_LENGTHS = {0xB7: 2, 0xB8: 64, 0xB9: 6, 0xBA: 1, 0xBB: 3, 0xBC: 2, 0xBF: 3}
+EDITOR_POSITION_LIMIT = 1440
 
 
 def analyze(rows):
@@ -83,6 +84,10 @@ def analyze(rows):
                 continue
             if readback is None:
                 count = int.from_bytes(payload[:2], "little")
+                if not 1 <= count <= EDITOR_POSITION_LIMIT:
+                    yield {"event": "readback_length_outside_editor", "positions": count,
+                           "in_frame": frame}
+                    continue
                 readback = (count, bytearray(), frame)
                 payload = payload[2:]
             count, positions, first_frame = readback
