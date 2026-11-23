@@ -10,7 +10,7 @@ Fonte local: `Hantek1008_Manual.pdf`, SHA-256 `66a921dd17dd17a5d06395007d63bbfd4
 
 | Questão | Resultado atual | Evidência |
 | --- | --- | --- |
-| Capacidade e maior transferência | 300 posições aceitas no slot 0, em cinco blocos. O editor limita a 1.440 posições, que exigem 24 blocos. A capacidade física máxima está em aberto. | PCAP para 300; binário para 1.440. |
+| Capacidade e maior transferência | 1.440 posições aceitas no slot 0 em 24 blocos com a saída desligada. Esse é também o limite do editor. A capacidade física total está em aberto. | PCAP e binário. |
 | Unidade, bits e cabeçalhos | Uma posição em BF equivale a um byte em B8, com um bit por trilha. Cada B8 tem opcode, índice e 62 bytes reservados para estados. | Decompilado e comparação SQU/PCAP. |
 | Duração, frequência e clock | O mesmo argumento B9 configura a tabela completa. A escala elétrica, o sincronismo entre pinos e o jitter ainda requerem medição. | Binário e ACKs; faixa nominal de até 250 kHz no manual. |
 | Mudança de frequência | B9 foi de 50 para 100 µs sem reenvio da tabela, com ACK e saída habilitada no protocolo. | PCAP. |
@@ -307,3 +307,7 @@ O cabeçalho e cada bloco são seguidos de leitura de um byte. A rotina testa o 
 ### Download de 1.440 posições confirmado
 
 Em `nova_Captura.pcapng` (SHA-256 `33b8519dec8137c24bc2122c35570945307f00cc17275205adada6710505aa27`, preservado em `.work/generator-evidence`), o barramento 1 e dispositivo 2 confirmaram `BF A0 05` nos quadros 131697/131700. Os 24 blocos B8 receberam ACK. O último, com 14 posições úteis e 48 bytes de preenchimento zero, foi enviado no quadro 131793 e confirmado em 131796. O SHA-256 dos bytes úteis coincide com o do padrão sintético de 1.440 posições. A captura demonstra aceitação de pelo menos 1.440 posições pelo protocolo USB. O estado inicial de saída permanece indeterminado no PCAP, pois não há BB registrado para o dispositivo. A leitura de volta ainda é necessária para comprovar o conteúdo acessível após a transferência.
+
+### Download de 1.440 posições com a saída desligada
+
+Em `nova_saida.pcapng` (SHA-256 `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b`), o Hantek no barramento 1, endereço 2, confirma `BB 08 00` nos quadros 33/36 e `BF A0 05` nos quadros 30013/30016. Os 24 blocos B8 receberam ACK, inclusive o último em 30109/30112. Não há BB de habilitação nem solicitação BA para esse dispositivo na captura. Os bytes úteis coincidem com o padrão sintético de 1.440 posições. E9 retorna `01 09` no quadro 1800, identificando firmware ARM 1.9. O arquivo original foi preservado em `.work/generator-evidence`.
