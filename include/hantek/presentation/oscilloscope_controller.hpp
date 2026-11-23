@@ -144,7 +144,7 @@ private:
     void advance_replay();
     std::shared_ptr<recording::CaptureReader> replay_reader_;
     std::stop_source replay_stop_;
-    QString replay_position_, replay_gap_, replay_path_;
+    QString replay_position_, replay_path_;
     struct GapNeighbor {
         core::SampleBatch batch;
         std::array<core::ChannelStatistics, 8> stats;

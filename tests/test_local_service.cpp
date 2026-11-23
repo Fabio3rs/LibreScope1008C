@@ -197,7 +197,7 @@ int main(int argc, char** argv) {
             r["peak_queue_blocks"].toInt() >= 1 && r["dropped_blocks"] == "0"; }),
             "recording diagnostics were unavailable during acquisition");
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
-            r["blocks"].toString().toULongLong() > written; }), "GUI destruction interrupted recording");
+            r["blocks"].toString().toULongLong() > written && r["blocks"].toString().toULongLong() >= 4; }), "GUI destruction interrupted recording");
         require(op("stop")["ok"].toBool(), "stop failed");
         const auto repeatedStop = op("stop");
         require(repeatedStop["ok"].toBool() && (repeatedStop["state"] == "stopping" ||
@@ -232,7 +232,7 @@ int main(int argc, char** argv) {
             const auto before_rms = inspect.getMeasurement(1, "vrms");
             inspect.single();
             require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
-                inspect.replay_position().contains("Lacuna") && !inspect.get_channel_data_copy(1).empty(); }),
+                inspect.replay_position().contains("CRC inválido") && !inspect.get_channel_data_copy(1).empty(); }),
                 "manual replay failed to show and cross a damaged block");
             const auto after = inspect.get_channel_data_copy(1);
             inspect.showGapNeighbor();
@@ -242,6 +242,9 @@ int main(int argc, char** argv) {
             inspect.single();
             require(inspect.replay_position().startsWith("Bloco 2") && inspect.get_channel_data_copy(1) == after,
                     "stepping from the previous window skipped the resumed waveform");
+            inspect.single();
+            require(poll([&] { return inspect.replay_position() == "Bloco 3" && inspect.gap_neighbor_action().isEmpty(); }),
+                    "a later intact block retained the previous gap warning");
             QFile terminal(dir.filePath("terminal.lsrec"));
             require(terminal.open(QIODevice::WriteOnly) && terminal.write(bytes.constData(), block2) == block2 &&
                     terminal.write("LSGAP01\0", 8) == 8, "writing terminal gap fixture failed");
@@ -250,7 +253,7 @@ int main(int argc, char** argv) {
                     "loading another file retained a gap from the previous recording");
             require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "terminal fixture not ready");
             inspect.single();
-            require(poll([&] { return inspect.replay_position().startsWith("Fim da captura") &&
+            require(poll([&] { return inspect.replay_position().startsWith("Fim da captura") && inspect.replay_position().contains("falha de aquisição") &&
                     inspect.get_channel_data_copy(1).empty(); }), "terminal gap drew stale samples");
             inspect.showGapNeighbor();
             require(inspect.get_channel_data_copy(1) == before, "last good waveform missing at terminal gap");

@@ -501,7 +501,6 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     replay_path_ = local;
     replay_pending_ = replay_eof_ = false;
     gap_neighbor_.reset();
-    replay_gap_.clear();
     replay_position_ = tr("Lendo captura");
     { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
     stats_ = {};
@@ -559,11 +558,10 @@ void OscilloscopeController::advance_replay() {
         if (reader != replay_reader_) return;
         replay_pending_ = false;
         if (!frame->gap.isEmpty()) {
-            replay_gap_ = frame->gap;
             std::lock_guard lock(data_mutex_);
             if (latest_batch_.max_voltage_sample_count()) {
                 gap_neighbor_.emplace(GapNeighbor{std::move(latest_batch_), stats_,
-                    replay_position_.section(" | ", 0, 0) + " | " + replay_gap_});
+                    replay_position_.section(" | ", 0, 0) + " | " + frame->gap});
             }
         }
         if (frame->batch) {
@@ -586,7 +584,7 @@ void OscilloscopeController::advance_replay() {
             replay_position_ = frame->batch.error() == recording::ReadError::EndOfFile ? tr("Fim da captura") :
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
-        if (!replay_gap_.isEmpty()) replay_position_ += " | " + replay_gap_;
+        if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
         emit replayPositionChanged();
         emit dataUpdated();
         emit measurementsUpdated();
@@ -594,7 +592,18 @@ void OscilloscopeController::advance_replay() {
     watcher->setFuture(QtConcurrent::run([reader, stop = replay_stop_.get_token()] {
         auto frame = std::make_shared<Frame>();
         frame->batch = reader->read_next_recovering([&](const recording::CaptureGap& gap) {
-            frame->gap = tr("Lacuna: esperada %1, retomada %2 (bytes %3–%4)")
+            QString cause;
+            using recording::ReadError;
+            switch (gap.reason) {
+            case ReadError::ChecksumMismatch: cause = tr("CRC inválido"); break;
+            case ReadError::AcquisitionError: cause = tr("falha de aquisição"); break;
+            case ReadError::PayloadTruncated: cause = tr("bloco incompleto"); break;
+            case ReadError::InvalidBlock: cause = tr("bloco inválido"); break;
+            case ReadError::ExtraData: cause = tr("dados inesperados"); break;
+            case ReadError::SequenceGap: cause = tr("sequência interrompida"); break;
+            default: cause = QString::fromLatin1(recording::to_string(gap.reason).data()); break;
+            }
+            frame->gap = tr("Lacuna (%1), esperada %2, retomada %3 (bytes %4–%5)").arg(cause)
                 .arg(gap.expected_sequence ? QString::number(*gap.expected_sequence) : QStringLiteral("?"))
                 .arg(gap.resumed_sequence ? QString::number(*gap.resumed_sequence) : tr("indisponível"))
                 .arg(gap.begin_offset).arg(gap.end_offset);
