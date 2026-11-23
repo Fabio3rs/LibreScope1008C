@@ -647,6 +647,7 @@ void test_peak_rate_invalid_adc_window() {
     wait_for_worker_exit(dev);
     auto stopped = dev.stop_acquisition();
     TEST_ASSERT(stopped && dev.discarded_windows() == 1);
+    TEST_ASSERT(dev.discarded_since(1) && !dev.discarded_since(2));
     TEST_ASSERT(delivered == 2 && last.sequence_id == 2);
     TEST_ASSERT(last.trailing_adc_words == std::vector<core::RawSample>{4095});
     TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
@@ -834,6 +835,12 @@ void test_stop_during_bank_transfer() {
     auto started = tr.chunk_started.get_future();
     queue_standard_handshake(tr);
     queue_ready_trigger(tr);
+    // A fully drained empty window is followed by a stop during the next bank.
+    tr.add_transaction(0, {0xC6, 2}, {0, 0});
+    tr.add_transaction(0, {0xC6, 3}, {0, 0});
+    tr.add_transaction(0, {0xA4, 1}, {0xA4});
+    tr.add_transaction(0, {0xC0}, {0xC0});
+    tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
     tr.add_transaction(10, {0xC6, 2}, {0, 128});
     tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
     tr.add_transaction(12, {0xF4}, {0xF4});
@@ -842,13 +849,14 @@ void test_stop_during_bank_transfer() {
     dev.set_data_callback([&](const auto&){ ++callbacks; });
     TEST_ASSERT(dev.open());
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Scan).error() == core::DeviceError::NotSupported);
-    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered, 41));
     TEST_ASSERT(started.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered).error() == core::DeviceError::DeviceBusy);
     auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
     wait_for_worker_exit(dev);
     tr.release_chunk.set_value();
     TEST_ASSERT(stopped.get() && dev.stop_acquisition());
+    TEST_ASSERT(dev.discarded_windows() == 1 && dev.discarded_since(41) && !dev.discarded_since(42));
     dev.close();
     TEST_ASSERT(callbacks == 0 && tr.complete());
 }

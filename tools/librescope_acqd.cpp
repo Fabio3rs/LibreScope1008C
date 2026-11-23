@@ -576,8 +576,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto stopped = device->stop_acquisition();
     // The producer has joined. A successful rearm can still have delivered no data.
     const bool final_read_failed = usb_device && !stopped && recoverable_usb_error(stopped.error());
-    const bool terminal_gap = recovery_sequence == next_sequence || final_read_failed;
-    if (final_read_failed && preview) preview->begin_usb_recovery(next_sequence);
+    const bool terminal_gap = recovery_sequence == next_sequence || final_read_failed ||
+                              (usb_device && usb_device->discarded_since(next_sequence));
+    if (terminal_gap && preview) preview->begin_usb_recovery(next_sequence);
     size_t unpublished_bytes = 0;
     if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
         unpublished_bytes = reopening ? 0 : usb->unpublished_stream_bytes();
@@ -623,10 +624,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
+    const auto gap_regions = writer.telemetry().gap_count() + terminal_gap;
     std::cout << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
               << "Total de Amostras:  " << writer.telemetry().total_samples() << "\n"
               << "Total Gravado:      " << (writer.telemetry().total_bytes() / (1024.0 * 1024.0)) << " MB\n"
-              << "Gaps de Sequencia:  " << writer.telemetry().gap_count() << "\n"
+              << "Gaps de Sequencia:  " << gap_regions << "\n"
               << "Overruns de Buffer: " << writer.telemetry().overrun_count() << "\n";
 
     if (const auto trailing = writer.telemetry().trailing_adc_words(); trailing != 0) {
@@ -636,7 +638,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 6. Validacao pos-gravacao (se solicitada)
     if (verify_after_run) {
         std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), writer.telemetry().gap_count() + terminal_gap); result)
+        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), gap_regions); result)
             return result;
     }
 

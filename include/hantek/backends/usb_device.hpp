@@ -58,6 +58,9 @@ public:
     [[nodiscard]] uint16_t last_oversize_scan_count() const noexcept { return last_oversize_scan_count_.load(); }
     [[nodiscard]] uint64_t quarantined_scan_packets() const noexcept { return quarantined_scan_packets_.load(); }
     [[nodiscard]] uint64_t discarded_windows() const noexcept { return discarded_windows_.load(); }
+    [[nodiscard]] bool discarded_since(uint64_t sequence) const noexcept {
+        return discarded_windows() && last_discarded_sequence_.load() >= sequence;
+    }
 
 private:
     using Result = std::expected<void, core::DeviceError>;
@@ -93,6 +96,7 @@ private:
     std::atomic<uint16_t> last_oversize_scan_count_{0};
     std::atomic<uint64_t> quarantined_scan_packets_{0};
     std::atomic<uint64_t> discarded_windows_{0};
+    std::atomic<uint64_t> last_discarded_sequence_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
 

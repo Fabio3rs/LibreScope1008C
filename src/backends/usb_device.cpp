@@ -422,6 +422,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
             // Both bank replies have been consumed. A bad window can be
             // skipped without losing sync with the next arm command.
             if (result.error() == DeviceError::InvalidAdcData || result.error() == DeviceError::CommunicationFailed) {
+                last_discarded_sequence_ = sequence - 1;
                 ++discarded_windows_;
                 continue;
             }
