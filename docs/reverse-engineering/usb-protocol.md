@@ -310,6 +310,8 @@ Ao repetir o microbenchmark com os 327 tamanhos de lote do LSREC da mesma sessã
 
 Na comparação física de ponta a ponta no Windows, quatro sessões de dez segundos em Roll, índice 8, máscara 145 e ADC bruto foram executadas na ordem anterior, atual, atual, anterior. A versão atual incluiu percurso por linha, pré-alocação por canal e índices na pilha. A CPU total foi de 343,75, 609,38, 312,50 e 125,00 ms, respectivamente. Todas passaram na validação e gravaram 23.829–23.871 amostras agregadas. A dispersão do custo total e o número de repetições limitam a conclusão a respeito de CPU no daemon. Resultados em `.work/roll-end-to-end-ab/`.
 
+Com vetores novos a cada lote, os microbenchmarks de 2500 passagens mediram medianas de 541,58 ms antes do percurso por linhas, 469,72 ms com o percurso e 128,86 ms com a reserva de espaço por canal. A redução total corresponde a cerca de 0,50 µs por lote nesse dump de 327 lotes. Extrapolada para a cadência da captura original de cinco segundos, equivale a cerca de 0,033 ms por segundo de aquisição. Essa estimativa é pequena diante da dispersão do tempo de CPU no ensaio de ponta a ponta. Logs em `.work/roll-deinterleave-ab/alloc.log` e `reserved.log`.
+
 ### Scan com três, cinco e sete canais
 
 Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
