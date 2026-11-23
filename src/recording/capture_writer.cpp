@@ -12,7 +12,7 @@ namespace hantek::recording {
 CaptureWriter::CaptureWriter() = default;
 
 CaptureWriter::~CaptureWriter() {
-    close();
+    (void)close();
 }
 
 CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
@@ -29,7 +29,7 @@ CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
 
 CaptureWriter& CaptureWriter::operator=(CaptureWriter&& other) noexcept {
     if (this != &other) {
-        close();
+        (void)close();
         std::scoped_lock lock(write_mutex_, other.write_mutex_);
         file_ = std::exchange(other.file_, nullptr);
         stream_buffer_ = std::move(other.stream_buffer_);
@@ -172,6 +172,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
+    if (std::ferror(file_)) return std::unexpected(core::DeviceError::IoError);
 
     if ((header_.reserved_flags & HAS_CHANNEL_RATE) && batch.sample_rate_hz != header_.channel_rate_hz) {
         return std::unexpected(core::DeviceError::InvalidParameter);
