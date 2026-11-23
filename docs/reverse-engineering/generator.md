@@ -119,6 +119,19 @@ Para medir capacidade acessível ao editor, o próximo ensaio deve capturar o ap
 
 Os números são previsões do ramo BF/B8, condicionadas aos tamanhos que a interface permitir. Uma leitura correta em 1.440 estabeleceria um limite inferior de 1.440 bytes para uma tabela acessível. Para distinguir a capacidade total da memória, persistência e tecnologia do armazenamento, seriam necessárias evidência de firmware, inspeção da placa ou medições posteriores autorizadas. Manter Save to Device e a ativação da saída fora desse ensaio.
 
+### Critérios para os ensaios físicos restantes
+
+| Pergunta | Observação necessária | O que o resultado estabelece |
+| --- | --- | --- |
+| Download com saída desligada | Confirmar `BB 08 00`, usar **Set Parameters → Download** e contar ACKs B8 sem novo BB de habilitação. Priorizar 63 e 1.440 posições. | Aceitação com saída desabilitada e verificação do limite do editor, com 2 ou 24 blocos. |
+| Tabela acessível no slot | Em sessão de ensaio autorizada, obter respostas BA e comparar comprimento e todos os bytes úteis com o padrão conhecido. | Capacidade acessível naquele slot. Uma leitura de 1.440 bytes fornece um limite inferior, mesmo se a memória total for maior. |
+| Repetição e autonomia | Em ensaio elétrico posterior, observar vários ciclos de uma tabela com marcador único por passagem e correlacionar com um trecho USB sem B8. | Repetição e independência de reenvio contínuo da tabela. |
+| Intervalo, sincronismo e jitter | Medir as bordas de duas saídas identificadas com referência de tempo independente, usando um padrão com transições simultâneas e separações conhecidas. Repetir acima e abaixo de 20 µs. | Intervalo real, diferença entre canais, variação de período e efeito da troca de modo. |
+| Geração e aquisição simultâneas | Registrar o sinal digital e confirmar transferências de amostras analógicas na mesma janela. Comparar modos B9. | Sobreposição entre reprodução e transferência de amostras, além do polling já observado. |
+| Persistência e meio de memória | Em ensaio autorizado, comparar o conteúdo acessível antes e depois de um ciclo completo de alimentação. Para identificar o meio, correlacionar com firmware ou inspeção da placa. | Retenção da tabela após desligamento. O tipo de memória exige evidência adicional. |
+
+Os ensaios com saídas ativas, acesso direto por BA ou ciclo de alimentação são etapas posteriores. Para o próximo PCAP pelo aplicativo original, o marco verificável é o Download com saída desabilitada. O menu inglês analisado não oferece a ação de leitura BA.
+
 ## 10. Da caixa Set Parameters ao comprimento BF
 
 O construtor de `CDlgSetParameters` fica em `Scope.exe:0x0042EA80` (RVA `0x2EA80`) e usa o recurso de diálogo `0xE4`. O DDX em `0x0042EBF0` liga o campo inteiro `+0x280` ao controle `0x566`; o clamp em `0x0042ECB0` impõe 1–1.440. A rotina em `0x0042EF60` copia esse campo para `+0x17D58` do objeto pai (instrução `0x0042EF7F`). O manipulador em `0x00428AF0` passa o subobjeto CHard em `pai + 0xD8` para a rotina de montagem `0x0043A160`. Logo, `pai + 0x17D58` é o mesmo endereço que `CHard + 0x17C80`, a contagem usada para montar a tabela e passada à DLL no wrapper `0x00439F60`. Isso fecha a cadeia estática entre o campo limitado no diálogo e a contagem BF.
