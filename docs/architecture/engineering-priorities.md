@@ -144,6 +144,8 @@ Em três capturas Roll com máscara 145, alternamos apenas a faixa do CH5 entre 
 
 Com a máscara 25 (CH1, CH4 e CH5), CH5 passou para a terceira posição. Na sequência de faixas ±20 V → ±400 mV → ±20 V de CH5, a terceira e a quinta palavras repetiram as medianas 1973 → 1884 → 1973. A segunda permaneceu em 1965 e a quarta em 1726. Em conjunto com a máscara 145, isso confirma que a quinta palavra acompanha a faixa do CH5 mesmo quando esse canal muda de posição. As três gravações passaram na verificação. Dumps em `.work/roll-sparse-wire/reordered/`.
 
+No controle com máscara 145, alternar apenas a faixa de CH8 entre ±20 V, ±400 mV e ±20 V mudou a mediana da terceira palavra de 1955 para 1860 e de volta para 1955. A quinta permaneceu em 1974 e a quarta em 1726. Esse ensaio reforça a associação anterior entre a quinta palavra e a configuração de CH5. As três gravações passaram na validação. Dumps em `.work/roll-sparse-wire/ch8-control/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
