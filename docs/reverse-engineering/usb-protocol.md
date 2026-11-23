@@ -117,12 +117,12 @@ Nesse caminho, o backend consulta `A5 5A` para detectar a conclusão, lê os ban
 
 ### Roll e Scan
 
-A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Em Roll, o número de palavras por linha é a largura física programada por A0 mais uma. Os canais ativos ocupam as primeiras posições. Scan usa exatamente uma posição por canal habilitado, inclusive com número ímpar de canais.
+A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Em Roll, o número de palavras por linha é a largura física programada por A0 mais uma. Os canais ativos ocupam as primeiras posições. Scan usa a largura física programada por A0. Nos ensaios com 3, 5 e 7 canais ativos, uma posição adicional completava cada linha.
 
 | Modo | Inicialização | Leitura | Taxa nominal agregada utilizada pelo backend |
 |---|---|---|---|
 | Roll | `A3`, pausa de 10 ms, `F3`, `A4 02`, `C0`, `C2` | `F3`, contagem `C7`, pacotes `C8` de 64 bytes | 4.012, 2.006 ou 802 palavras/s para `A3=18,19,1A`, respectivamente. Divisor por canal igual à largura física de A0 mais um. |
-| Scan | `A3 1A`, `AC 0/1/1`, `F3`, `A4 01`, `E4/E6`, `C0`, cerca de 1,87 s de `F3/A5`, `C2` | `F3/A5`, contagem `C9`, um `CA` por grupo de até 64 bytes anunciados | 800 palavras/s para `A3=1A`. Divisor por canal igual ao número de canais habilitados. |
+| Scan | `A3 1A`, `AC 0/1/1`, `F3`, `A4 01`, `E4/E6`, `C0`, cerca de 1,87 s de `F3/A5`, `C2` | `F3/A5`, contagem `C9`, um `CA` por grupo de até 64 bytes anunciados | 800 palavras/s para `A3=1A`. Divisor por canal igual à largura física de A0. |
 
 As sequências completas e os valores nominais acima vêm do projeto independente `hantek-1008c` em `23d4c23` e de seu driver libsigrok em `cc935c7`. Na bancada Linux desse projeto, uma primeira resposta `C9 = 0B B0` foi consumida por um único `CA`. O backend isola a primeira indicação de 2.992 bytes quando ainda não há amostras nem bytes pendentes. Uma repetição imediata resulta em erro de integridade. Nas demais leituras, o backend drena o número de bytes indicado, reúne linhas repartidas e sinaliza erro se a contagem ultrapassar a janela de 8.000 bytes.
 
@@ -196,3 +196,17 @@ O daemon passou a usar a mesma largura para montar as linhas entre pacotes USB, 
 | 7 | 9 | 265 | 445,778 | 442,800 |
 
 A taxa de entrega divide os pontos posteriores ao primeiro bloco pelo intervalo de escrita entre o primeiro e o último bloco. Com oito canais, sessões de dez segundos entregaram 442,656 Sa/s por canal no índice 8 e 221,743 no índice 9. O desvio entre entrega e taxa nominal nestes testes curtos não constitui calibração de clock. Dados e logs em `.work/roll-rates-20261123-011437/`.
+
+### Scan com três, cinco e sete canais
+
+Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
+
+Com a correção, três sessões headless de seis segundos passaram na verificação de sequência e CRC. A excursão de CH1 foi de 218 a 221 contagens ADC; os demais canais variaram no máximo cinco contagens.
+
+| Canais | Palavras por linha | Blocos | Nominal (Sa/s por canal) | Entrega observada (Sa/s por canal) |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 4 | 224 | 200,000 | 200,048 |
+| 5 | 6 | 221 | 133,333 | 133,585 |
+| 7 | 8 | 152 | 100,000 | 100,157 |
+
+A taxa observada usa os pontos posteriores ao primeiro bloco e o intervalo de escrita entre o primeiro e o último bloco. O primeiro bloco continha respectivamente 140, 244 e 77 pontos por canal. O ensaio comprova o alinhamento desses lotes; a origem temporal das primeiras amostras continua em investigação. Arquivos locais em `.work/scan-width-20261123-011819/`.

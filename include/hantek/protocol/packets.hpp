@@ -46,9 +46,8 @@ namespace hantek::protocol {
 
 [[nodiscard]] constexpr size_t continuous_row_words(core::AcquisitionMode mode, size_t active_channels) noexcept {
     if (active_channels == 0 || active_channels > 8) return 0;
-    if (mode == core::AcquisitionMode::Roll)
-        return round_physical_channels(static_cast<uint8_t>(active_channels)) + 1;
-    return active_channels;
+    const size_t lanes = round_physical_channels(static_cast<uint8_t>(active_channels));
+    return lanes + (mode == core::AcquisitionMode::Roll ? 1 : 0);
 }
 
 [[nodiscard]] constexpr double continuous_channel_rate_hz(core::AcquisitionMode mode, core::SampleRateCode rate,

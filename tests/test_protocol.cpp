@@ -230,21 +230,24 @@ void test_deinterleave_roll_with_aux_word() {
     TEST_ASSERT(out_channels[1][1] == 76);
 }
 
-void test_odd_roll_rows() {
+void check_odd_continuous_rows(core::AcquisitionMode mode) {
+    const bool roll = mode == core::AcquisitionMode::Roll;
     for (uint8_t count : {3, 5, 7}) {
         std::vector<uint8_t> active;
         for (uint8_t ch = 0; ch < count; ++ch) active.push_back(ch);
         std::vector<uint8_t> bytes;
         for (uint8_t row : {0, 1}) {
             for (auto ch : active) bytes.insert(bytes.end(), {uint8_t(10 * row + ch), 0});
-            bytes.insert(bytes.end(), {0xfe, 3, 0xff, 4});
+            bytes.insert(bytes.end(), {0xfe, 3});
+            if (roll) bytes.insert(bytes.end(), {0xff, 4});
         }
         std::array<std::vector<core::RawSample>, 8> out;
-        deinterleave_roll_samples(bytes, active, out);
+        deinterleave_continuous_samples(mode, bytes, active, out);
         for (auto ch : active)
             TEST_ASSERT((out[ch] == std::vector<core::RawSample>{ch, core::RawSample(10 + ch)}));
-        TEST_ASSERT(continuous_channel_rate_hz(core::AcquisitionMode::Roll, core::SampleRateCode::Rate_4kSa,
-                                              count) == 4012.0 / (count + 2));
+        const auto rate = roll ? core::SampleRateCode::Rate_4kSa : core::SampleRateCode::Rate_Roll;
+        const double expected = roll ? 4012.0 / (count + 2) : 800.0 / (count + 1);
+        TEST_ASSERT(continuous_channel_rate_hz(mode, rate, count) == expected);
     }
 }
 
@@ -325,7 +328,8 @@ int main() {
     run_test("Roll and Scan Protocol Encoders & Decoders", test_roll_scan_packet_encoders_and_decoders);
     run_test("Triggered Mode Deinterleaving with Dummy Lane Stripping", test_deinterleave_triggered_with_dummy_lanes);
     run_test("Roll Mode Deinterleaving with Aux Word Stripping", test_deinterleave_roll_with_aux_word);
-    run_test("Odd Roll channel counts preserve alignment and clock", test_odd_roll_rows);
+    run_test("Odd Roll channel counts preserve alignment and clock", []{ check_odd_continuous_rows(core::AcquisitionMode::Roll); });
+    run_test("Odd Scan channel counts preserve alignment and clock", []{ check_odd_continuous_rows(core::AcquisitionMode::Scan); });
     run_test("Mock Transport Full Handshake Sequence", test_mock_transport_handshake_flow);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
