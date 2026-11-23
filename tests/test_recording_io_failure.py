@@ -30,6 +30,8 @@ if os.name == "nt":
         reader.join(timeout=2)
     if headers != [b"LSREC02\0"]:
         raise RuntimeError("The named pipe did not receive the LSREC header")
+    if b"Blocos confirmados por flush: 0," not in result.stderr:
+        raise RuntimeError(f"Unexpected block count after the pipe closed: {result.stderr!r}")
 else:
     output = Path("/dev/full")
     if not output.is_char_device():

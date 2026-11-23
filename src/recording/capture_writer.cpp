@@ -16,6 +16,7 @@ CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
     path_ = std::move(other.path_);
     header_ = other.header_;
     expected_seq_ = other.expected_seq_;
+    flushed_blocks_ = other.flushed_blocks_;
     is_open_ = other.is_open_;
     telemetry_ = other.telemetry_;
     other.is_open_ = false;
@@ -30,6 +31,7 @@ CaptureWriter& CaptureWriter::operator=(CaptureWriter&& other) noexcept {
         path_ = std::move(other.path_);
         header_ = other.header_;
         expected_seq_ = other.expected_seq_;
+        flushed_blocks_ = other.flushed_blocks_;
         is_open_ = other.is_open_;
         telemetry_ = other.telemetry_;
         other.is_open_ = false;
@@ -106,6 +108,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     }
 
     expected_seq_ = first_sequence.value_or(0);
+    flushed_blocks_ = 0;
     is_open_ = true;
     telemetry_.reset();
 
@@ -115,7 +118,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 std::expected<void, core::DeviceError> CaptureWriter::close() {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
-        file_.flush();
+        if (file_.flush()) flushed_blocks_ = telemetry_.total_blocks();
         file_.close();
         is_open_ = false;
         if (file_.fail()) {
@@ -129,6 +132,11 @@ std::expected<void, core::DeviceError> CaptureWriter::close() {
 bool CaptureWriter::is_open() const noexcept {
     std::lock_guard lock(write_mutex_);
     return is_open_;
+}
+
+uint64_t CaptureWriter::flushed_blocks() const {
+    std::lock_guard lock(write_mutex_);
+    return flushed_blocks_;
 }
 
 std::expected<void, core::DeviceError> CaptureWriter::write_batch(
@@ -239,6 +247,7 @@ std::expected<void, core::DeviceError> CaptureWriter::flush() {
         telemetry_.record_error();
         return std::unexpected(core::DeviceError::IoError);
     }
+    flushed_blocks_ = telemetry_.total_blocks();
     return {};
 }
 

@@ -96,14 +96,18 @@ void test_basic_write_read_roundtrip() {
         auto w_res = writer.write_batch(batch);
         TEST_ASSERT(w_res.has_value());
         if (b == 0) {
+            TEST_ASSERT(writer.flushed_blocks() == 0);
+            TEST_ASSERT(writer.flush());
             CaptureWriter moved(std::move(writer));
             TEST_ASSERT(moved.is_open() && !writer.is_open());
             writer = std::move(moved);
+            TEST_ASSERT(writer.flushed_blocks() == 1);
         }
     }
 
     writer.close();
     TEST_ASSERT(!writer.is_open());
+    TEST_ASSERT(writer.flushed_blocks() == num_blocks);
 
     // 2. Lê de volta e valida
     CaptureReader reader;

@@ -65,6 +65,9 @@ public:
     /// Força descarga no sistema operacional
     std::expected<void, core::DeviceError> flush();
 
+    /// Complete blocks covered by a successful stream flush in this session.
+    [[nodiscard]] uint64_t flushed_blocks() const;
+
     /// Acesso à telemetria da sessão
     [[nodiscard]] const SessionTelemetry& telemetry() const noexcept { return telemetry_; }
     [[nodiscard]] SessionTelemetry& telemetry() noexcept { return telemetry_; }
@@ -76,6 +79,7 @@ private:
     std::filesystem::path path_;
     CaptureFileHeader header_{};
     uint64_t expected_seq_{0};
+    uint64_t flushed_blocks_{0};
     bool is_open_{false};
     mutable std::mutex write_mutex_;
     SessionTelemetry telemetry_;

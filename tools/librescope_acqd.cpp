@@ -294,7 +294,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 4. Configura callback de aquisição
     hantek::recording::RecordingQueue queue([&writer](const auto& batch) {
         return writer.write_batch(batch);
-    }, [&writer] { return writer.flush(); });
+    }, [&writer, preview] {
+        auto result = writer.flush();
+        if (result && preview) preview->blocks = writer.flushed_blocks();
+        return result;
+    });
     uint64_t samples_submitted = 0;
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
@@ -334,7 +338,6 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto start_tp = std::chrono::steady_clock::now();
     while (running && device->is_acquiring() && queue.error() == hantek::core::DeviceError::None) {
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
-        if (preview) preview->blocks = writer.telemetry().total_blocks();
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
 
         if (duration_sec > 0.0) {
@@ -363,12 +366,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     auto closed = writer.close();
     if (preview) {
-        preview->blocks = writer.telemetry().total_blocks();
+        preview->blocks = writer.flushed_blocks();
         preview->recording = false;
     }
     if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
         writer.telemetry().total_blocks() == 0 || writer.telemetry().gap_count()) {
-        errors << "[ERRO] Blocos gravados: " << writer.telemetry().total_blocks()
+        errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
+                  << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
                   << ", descartados: " << queue.dropped() << ", gaps: " << writer.telemetry().gap_count()
                   << ", fila: " << to_string(queue.error()) << "\n";
         if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";

@@ -31,6 +31,10 @@ O cabeçalho de 64 bytes termina com o CRC32 IEEE dos primeiros 60 bytes. Cada b
 
 ## Integridade da sessão
 
+Em caso de erro, o daemon informa quantos blocos completos foram cobertos pelo último flush bem-sucedido, quantos o stream aceitou e quantos a fila descartou. O campo `blocks` do status IPC usa a contagem confirmada por flush. Essa contagem é um limite inferior para os blocos enviados ao sistema operacional. A recuperação de um arquivo exige validar seu conteúdo.
+
+Em 23/11/2026, fechar um pipe Windows após receber apenas o cabeçalho produziu zero blocos confirmados, quatro aceitos pelo stream e erro de E/S. Em três interrupções posteriores, o daemon confirmou 35, 36 e 34 blocos. Em cada caso, um leitor independente contou exatamente esse número de blocos completos com sequência e CRC válidos. O stream havia aceitado quatro blocos adicionais em cada execução. Scripts em `.work/flush-error-20261123-090244/`.
+
 A aquisição entrega cópias dos lotes a uma fila limitada a oito posições reutilizadas pelo gravador. O consumidor escreve em disco fora do mutex da fila. Se a fila encher, a sessão conta o lote recusado, interrompe a aquisição e drena os lotes aceitos. Se o disco falhar, o número de descartes inclui o lote em escrita e os lotes aceitos que ficaram pendentes. Uma falha ao descarregar ou fechar o arquivo também resulta em erro do daemon.
 
 `--verify` valida um bloco por vez, confere CRC, sequência, flags de perda e total de blocos contra a telemetria da sessão. `CaptureReader::read_all_batches()` recupera o prefixo válido de um arquivo truncado e disponibiliza `is_truncated()` ao chamador. A remoção exata de blocos completos no fim de um arquivo isolado só pode ser confirmada se a contagem esperada for conhecida. O timestamp de bloco representa o relógio do host durante a gravação, enquanto a taxa por canal descreve o intervalo entre as amostras.
