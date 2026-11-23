@@ -65,3 +65,15 @@ O código local de `hantek1008py` (`hantek1008.py`, métodos `get_generator_wave
 O evento interno `0x38` no mesmo dispatcher chama `dsoSaveToDevice` (VA `0x10005AF0`, RVA `0x5AF0`), que envia EA e verifica ACK EA. Essa operação é distinta do envio BF/B8. Sua presença no binário não confirma o tipo de memória nem que os padrões sobrevivem à perda de alimentação. Nenhum comando foi enviado ao dispositivo nesta análise.
 
 A exportação separada `dsoDownload` usa A1 e palavras de 16 bits com 12 bits de dados e bits de controle. A cadeia de chamadas acima identifica BF/B8 como caminho do editor digital no binário analisado. A associação de A1 com outro fluxo da interface permanece em aberto.
+
+## 5. Cobertura das capturas USB existentes
+
+As duas capturas do software original contêm três sequências completas de configuração, sempre com B9 em modo 1 e contagem little-endian de 1.200, seguida por B7 com seletor 0 e BB com argumentos 8 e 0. Cada comando recebeu ACK de um byte com o mesmo opcode. Na fórmula estática da DLL, 1.200 equivale a um argumento de 50 µs. A captura não mede a duração elétrica da saída.
+
+| Arquivo | B9 OUT/IN | B7 OUT/IN | BB OUT/IN |
+| --- | --- | --- | --- |
+| `captura1.pcapng` | 25/28 | 29/32 | 33/36 |
+| `captura1.pcapng` | 21185/21188 | 21189/21192 | 21193/21196 |
+| `captura2.pcapng` | 13678/13681 | 13682/13685 | 13686/13689 |
+
+A inspeção dos payloads OUT no endpoint 0x02 não encontrou A1, B8, BA, BC, BF ou EA nessas duas capturas. Portanto, os arquivos comprovam a configuração e os ACKs acima. Comprimento máximo aceito, preenchimento do último bloco e leitura de volta da tabela continuam sustentados apenas pela análise estática ou precisam de outra captura.
