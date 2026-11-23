@@ -219,6 +219,12 @@ Em 23/11/2026, a referência permaneceu ligada ao CH1 durante a varredura das tr
 
 Em ±400 mV, o ADC atingiu 4095 em todas as janelas prontas da primeira série. Na busca pela borda inferior, 1872 ficou pendente nas três tentativas e 1888 disparou nas três. Em ±2,5 V houve resultados mistos perto das duas bordas. Em três tentativas por código, 1856 e 3708 dispararam duas vezes cada e 3720 disparou uma vez. Esses ensaios delimitam a região de disparo desta unidade em códigos, com saturação na menor faixa. A calibração em volts requer uma medida independente da amplitude. Ao final, a sonda restaurou CH1 a ±20 V e confirmou um novo disparo com AB=2048. Scripts, respostas e bancos em `.work/range-trigger-20261123-014043/`.
 
+#### Ganho relativo de CH1 entre duas faixas
+
+Em 23/11/2026, seis capturas alternaram CH1 entre ±2,5 V e ±20 V, mantendo a mesma referência de bancada, oito canais, A3=0x11 e disparo natural ascendente com AB=2048. Cada captura entregou 500 pontos de CH1 e quatro períodos de 100 pontos. Para reduzir a influência das bordas e do ruído, medimos a diferença entre o terceiro e o primeiro quartis das contagens de cada janela.
+
+Em ±2,5 V, as três excursões foram 1.685, 1.685 e 1.686 contagens. Em ±20 V, foram 196 nas três capturas. A razão das medianas foi 8,60, cerca de 7,5% acima da razão nominal de 8 entre as sensibilidades. Todos os códigos de CH1 ficaram entre 1.839 e 3.733. Esse ensaio mede a resposta relativa desta unidade e deixa em aberto o ganho absoluto de cada faixa. A última captura confirmou o retorno a ±20 V. Bancos e cálculo em `.work/relative-gain-20261123-085449/`.
+
 #### Seleção de fonte e borda
 
 Em oito canais e 800 kSa/s agregados, a sonda manteve a referência quadrada em CH1, AB=2048 e a posição horizontal do frame 22933 de captura1. Cada janela natural continha 500 pontos por canal. Nas três capturas com `C1 00 00`, a transição central de CH1 foi ascendente no índice 248 ou 249 (base zero). Nas duas com `C1 00 01`, foi descendente nos mesmos índices. Com `C1 01 00` e a referência ainda em CH1, o aparelho respondeu A5 00 em 80 consultas consecutivas. O ensaio confirma ambas as bordas em CH1. Para confirmar positivamente a correspondência de cada outra fonte física, é preciso aplicar a referência à respectiva entrada.

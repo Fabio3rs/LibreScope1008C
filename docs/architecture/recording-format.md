@@ -47,6 +47,19 @@ O verificador lê no máximo 64 KiB de payload por vez e acumula o CRC até o fi
 
 O leitor verifica CRC e domínio de 12 bits diretamente no buffer reutilizado do payload. Apenas a reprodução que solicita um lote cria os vetores por canal. O verificador e o replay aplicam os mesmos testes às palavras ADC brutas e às palavras finais de uma varredura parcial em arquivos de volts.
 
+### Agrupamento de escritas no Windows
+
+Em 23/11/2026, o disco virtual informou setores lógicos e físicos de 512 bytes e o NTFS informou unidades de alocação de 4.096 bytes. Um microbenchmark MinGW repetiu os blocos de dois arquivos físicos até escrever aproximadamente 16 MiB por execução. Reproduziu o padrão do gravador com flush inicial do cabeçalho de arquivo, duas chamadas a `ofstream::write` por bloco (cabeçalho e payload) e fechamento final. Variou apenas o buffer solicitado à libstdc++ com `pubsetbuf` antes de abrir. A tabela mostra as medianas de cinco execuções por condição em ordem intercalada. A releitura confirmou o SHA-256 esperado em todas.
+
+| Buffer | Operações de escrita do processo, Scan | Tempo Scan | Operações, Triggered | Tempo Triggered |
+| --- | ---: | ---: | ---: | ---: |
+| Padrão | 7.268 | 42,57 ms | 4.177 | 25,49 ms |
+| 4 KiB | 7.268 | 45,09 ms | 4.177 | 26,47 ms |
+| 64 KiB | 510 | 11,59 ms | 465 | 8,22 ms |
+| 256 KiB | 128 | 9,76 ms | 128 | 5,82 ms |
+
+`GetProcessIoCounters` conta operações do processo. O tempo inclui abertura e fechamento com cache do Windows. O teste isola o envio dos bytes ao arquivo e dispensa padding entre blocos. Na aquisição real, o intervalo entre blocos também determina quanto tempo os dados podem permanecer no buffer e quanto demora a detecção de um erro de escrita. A escolha do padrão depende de um ensaio do daemon que meça esses atrasos junto com o custo de CPU. Fonte, entradas referenciadas e resultados em `.work/write-buffer-20261123-085554/`.
+
 No Windows x64 com MinGW Release, comparamos o executável de `42f16b4` e o leitor com essa alteração, usando os mesmos arquivos locais e a contagem esperada de blocos. Cada binário fez uma leitura de aquecimento e cinco medições por arquivo, alternando a ordem. Os números são medianas do tempo de processo observado pelo chamador e do pico de conjunto de trabalho registrado pelo Windows.
 
 | Captura sintética em volts | Tempo anterior | Tempo atual | Pico anterior | Pico atual |
