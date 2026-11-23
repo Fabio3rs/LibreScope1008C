@@ -106,6 +106,10 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    if (mode != "sim" && mode != "replay" && mode != "usb") {
+        std::cerr << "Modo desconhecido: " << mode << "\n";
+        return 1;
+    }
     std::cout << "=========================================================\n"
               << "          HANTEK 1008C LINUX NATIVE CLI (C++23)          \n"
               << "=========================================================\n";
@@ -140,13 +144,19 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    if (auto* usb = dynamic_cast<backends::UsbDevice*>(device.get())) {
+        if (auto version = usb->read_arm_version(); !version) {
+            std::cerr << "Falha ao ler firmware ARM: " << core::to_string(version.error()) << "\n";
+            return 1;
+        }
+    }
     auto info = device->get_device_info();
     if (info) {
         std::cout << "Dispositivo : " << info->manufacturer << " " << info->product << "\n"
                   << "Identificadores: VID 0x" << std::hex << std::setw(4) << std::setfill('0') << info->vid
                   << " | PID 0x" << std::setw(4) << info->pid << std::dec << std::setfill(' ') << "\n"
                   << "Firmware   : " << info->firmware_version << "\n"
-                  << "Serial     : " << info->serial_number << "\n";
+                  << "Serial     : " << (info->serial_number.empty() ? "desconhecido" : info->serial_number) << "\n";
     }
 
     if (mode != "replay") {
@@ -158,9 +168,15 @@ int main(int argc, char* argv[]) {
             cfg.enabled = (ch < channels);
             cfg.range = core::VoltageRange::Range_20V;
             cfg.name = "CH" + std::to_string(ch + 1);
-            (void)device->configure_channel(ch, cfg);
+            if (auto result = device->configure_channel(ch, cfg); !result) {
+                std::cerr << "Falha ao configurar CH" << ch + 1 << ": " << core::to_string(result.error()) << "\n";
+                return 1;
+            }
         }
-        (void)device->configure_sample_rate(parse_rate(rate_str));
+        if (auto result = device->configure_sample_rate(parse_rate(rate_str)); !result) {
+            std::cerr << "Falha ao configurar taxa: " << core::to_string(result.error()) << "\n";
+            return 1;
+        }
     }
 
     std::cout << "Duracao    : " << duration << " segundos\n"
@@ -202,7 +218,10 @@ int main(int argc, char* argv[]) {
     const auto sleep_time = std::chrono::duration<double>(duration);
     std::this_thread::sleep_for(sleep_time);
 
-    (void)device->stop_acquisition();
+    if (auto stopped = device->stop_acquisition(); !stopped) {
+        std::cerr << "Falha de aquisicao: " << core::to_string(stopped.error()) << "\n";
+        return 1;
+    }
     std::cout << "Aquisicao concluida!\n"
               << "Lotes processados: " << total_batches.load() << "\n"
               << "Amostras totais:   " << total_samples.load() << "\n\n";
@@ -273,9 +292,15 @@ int main(int argc, char* argv[]) {
                 }
                 csv << "\n";
             }
+            csv.close();
+            if (!csv) {
+                std::cerr << "Erro ao gravar CSV: " << export_csv << "\n";
+                return 1;
+            }
             std::cout << "OK (" << max_rows << " linhas gravadas)\n";
         } else {
-            std::cerr << "AVISO: Nao foi possivel abrir o arquivo CSV para gravacao: " << export_csv << "\n";
+            std::cerr << "Nao foi possivel abrir o arquivo CSV para gravacao: " << export_csv << "\n";
+            return 1;
         }
     }
 
