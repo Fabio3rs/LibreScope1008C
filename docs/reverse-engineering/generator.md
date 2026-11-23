@@ -231,3 +231,9 @@ Os tempos abaixo foram calculados com `frame.time_relative` do TShark, nos pares
 | 300 | 159,487 ms | 156,832 ms |
 
 No padrão de 300 posições, os quatro ACKs B8 intermediários levaram 0,255–0,347 ms cada. O último OUT (416072) teve conclusão USB após 0,143 ms (416073). O host submeteu a leitura do ACK 0,018 ms depois (416074), e ela ficou pendente por 156,671 ms até a conclusão (416075). A espera final concentra mais de 98% do tempo dos três Downloads. Isso localiza a demora na conclusão da transação de leitura observada pela pilha USB. A captura sozinha não separa processamento interno do instrumento, atraso do controlador USB e atraso de conclusão no driver, nem identifica o meio de memória.
+
+### Aquisição com a saída habilitada no protocolo
+
+No mesmo PCAP, o ACK de `BB 08 01` em 411403 (117,150363 s) precede o Download de 300 posições. O próximo comando de estado de saída é `BB 08 00` em 429680, confirmado em 429683 (131,529700 s). A janela observada entre os ACKs dura 14,379337 s. Entre eles, o último B8 é confirmado em 416075 e o aplicativo envia `A4 01` em 416088, 1,422 ms depois, com ACK em 416091. O poll `A5 5A` retorna `A5 01` em 416099 e `A5 02` em 416107. Filtrando de 416076 a 429675, há 340 respostas `A5 02` no barramento 1, dispositivo 2, endpoint `0x81`.
+
+Isso demonstra que o instrumento continuou respondendo ao início e às consultas de aquisição com a saída configurada como ativa no modo B9 de 100 µs. Nesse trecho não aparecem cargas IN de amostras de 64 bytes ou mais no endereço filtrado. A correspondência elétrica com o padrão, a repetição sem tráfego USB e a simultaneidade com leitura de amostras ainda exigem medição com uma saída digital identificada.
