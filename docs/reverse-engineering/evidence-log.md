@@ -146,7 +146,7 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
 
 ### Evidência EV-013: Leitura de Tabelas de Calibração da EEPROM (0xB5/0xB6 e 0xF7/0xF8/0xFA)
 * **Binário:** `HTNTLVDll.dll`
-* **Endereço/RVA:** `0x100050A0` (`dsoReadCalData`) e `0x10005360` (`dsoReadAmpCalData`)
+* **Endereço/RVA:** `0x10005360` (`dsoReadCalData`) e `0x100050A0` (`dsoReadAmpCalData`)
 * **Código Desmontado:**
   - `dsoReadCalData`: Opcodes `0xB5` e `0xB6` leem 2 bancos de 64 bytes de calibração de zero/offset.
   - `dsoReadAmpCalData`: Opcodes `0xF7` (64 bytes), `0xF8` (64 bytes) e `0xFA` (56 bytes) recuperam as matrizes de ganho da memória não-volátil.
@@ -318,3 +318,10 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
   - Executa leitura de 2 bytes do Endpoint IN.
   - O byte 1 (`buf[1]`) é extraído como status: `0x02` ou `0x03` indica captura concluída e dados prontos nos bancos 2 e 3.
 * **Grau de Confiança:** **Confirmado** (100%).
+
+
+### Diagnóstico físico via WinUSB em 22/11/2026
+
+O GhidrAssistMCP identificou as exportações pelos endereços de entrada na DLL. Em `0x10005360`, a rotina envia B5 e B6 separadamente e lê 64 bytes após cada comando. Em `0x100050A0`, as três transações são F7/64, F8/64 e FA/56. Uma sessão física retornou todos os cinco comprimentos previstos. Duas sessões independentes produziram respostas idênticas para B5, B6, F7 e F8. Os bytes das respostas desta unidade estão em `.work/driver-backup/diagnostic-reads.json`.
+
+Para o sensor interno, E4 01 recebeu ACK E4. E6 01 devolveu BF 06 BB 06 BA 06 BB 06 BB 06, equivalentes a 1727, 1723, 1722, 1723 e 1723 contagens. A fórmula nominal aplicada à média fornece 22,13 °C. A temperatura absoluta não foi comparada com um termômetro de referência.

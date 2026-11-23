@@ -13,10 +13,9 @@ Este documento registra os pontos que ainda dependem de confirmação adicional,
 ---
 
 ### Lacuna L-002: Tabela de Calibração de Fábrica na EEPROM do Aparelho
-- **Estado Atual:** `dsoReadAmpCalData` e `_dsoReadCalData@12` lêem dados de calibração que são repassados a `FUN_00406910`.
-- **Dúvida:** O Hantek 1008C armazena os coeficientes individuais de offset/ganho em uma EEPROM I2C interna lida via comandos USB ou o software utiliza uma calibração local gerada em runtime via auto-zero `dsoSetGND`?
-- **Hipótese:** A rotina `FUN_00435020` executa auto-zero aterrando internamente os canais (`dsoSetGND`) para calcular os offsets dinâmicos em RAM, mas também lê parâmetros padrão da EEPROM.
-- **Experimento Proposto:** Desmontar as funções `_dsoReadCalData@12` e `dsoReadAmpCalData` em `HTNTLVDll.dll`.
+O hardware devolveu cinco tabelas pelos comandos de leitura descritos em EV-013. O endereço físico e a tecnologia da memória ainda não foram verificados. Na faixa de ±20 V, a conversão genérica do CH1 mediu 2,21 Vpp para a referência nominal de 2,0 Vpp.
+
+Em `Scope.exe:0x00406910`, o código subtrai um offset e chama `0x00406380`. Esta segunda função seleciona trechos de interpolação com base no sinal, na faixa e em pontos de calibração por canal. Aplicar um único fator ou assumir a ordem das faixas na tabela pode introduzir erro de escala. Falta rastrear os argumentos até a tabela de origem e comparar os resultados, por faixa, com entradas conhecidas. A conversão em volts do LibreScope permanece nominal.
 
 ---
 
