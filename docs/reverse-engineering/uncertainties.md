@@ -39,6 +39,8 @@ O construtor CHard em 0x00434170 inicializa a tabela em 0x11600 com os valores 1
 
 O par usado por CalVpp vem de MeasDll.dll!PreMeas (0x10001240), chamado em Scope.exe 0x0044CDF8. Para cada canal ativo, PreMeas produz as listas de extremos em `medição+0xC8+10*canal` e `medição+0x122+10*canal`. CalVpp lê o primeiro elemento das duas listas. O ponteiro de entrada de PreMeas vem de `CHard+0x17EE0+0xA0*canal`. Na chamada de correção em 0x0043E923, o objeto do canal começa quatro bytes antes desse campo. O caminho direto de 0x00406910 grava no buffer apontado por esse campo após subtrair o zero, aplicar a correção por faixa e multiplicar por dsoGetVoltZoom. Assim, nesse caminho, os extremos de Vpp são calculados sobre as amostras corrigidas e convertidas para inteiros de 16 bits. A verificação numérica contra o Scope real continua pendente.
 
+Uma aplicação offline dos trechos relevantes de 0x00406380 às medianas de patamar CH1 (1921/3606 e 1986/2182) estimou 2,173 Vpp em A2=2 e 1,934 Vpp em A2=3, usando os zeros B5 de 1939 e 2005. Em A2=2, as duas entradas após subtrair o zero caem nos trechos com ganhos −205/−124 e 820,8/623. Em A2=3, ambas usam 513/505. O cálculo trunca a contagem corrigida e aplica 4/4095 e 40/4095 V por contagem corrigida, respectivamente. Com os zeros de GND aproximados a 1942 e 2008, o resultado foi 2,174 e 1,934 Vpp. O desvio entre faixas segue perto de 12,4%. Esse ensaio usa patamares, sem reconstruir a interpolação do buffer ou reproduzir a medição de extremos do aplicativo. Ainda falta confronto com uma leitura direta do Scope e uma referência externa rastreável.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
