@@ -160,3 +160,18 @@ O recurso PE `RT_MENU` de ID `0xDB`, idioma `0x0409`, contém os rótulos abaixo
 | Save Speed to device | `0x80E0` | `0x44AF8A` | `0x00429170` | Enfileira `0x38`, que chama a exportação `dsoSaveToDevice` e envia EA. |
 
 O manipulador de atualização de Download em `0x00429A80` é apenas `ret 4`. O recurso inclui Download, mas não inclui o ID `0x80CD` do manipulador de leitura. O nome **Save Speed to device** liga EA à velocidade na interface e não demonstra que EA grave a tabela. Para a captura com saída desligada, a ação identificada no recurso é **Download**. **Default Set** aciona Output ON após enfileirar a escrita e fica fora desse ensaio.
+
+### Arquivo local de padrão `.squ`
+
+`Scope.exe:0x004291C0` chama o escritor `0x00463FA0` e `0x00428E90` chama o leitor `0x00461730`. As operações de arquivo têm a mesma ordem de campos e totalizam 2.926 bytes, sem preenchimento entre eles. Os endereços abaixo são offsets em relação ao objeto pai no processo.
+
+| Offset no arquivo | Bytes | Conteúdo | Origem em memória |
+| --- | ---: | --- | --- |
+| `0x00` | 16 | Assinatura `HTK-DSO` em UTF-16LE, terminada em zero | Buffer local |
+| `0x10` | 8 | Intervalo em µs, double IEEE 754 little-endian | `+0x17D48` |
+| `0x18` | 2 | Número de trilhas, inteiro little-endian | `+0x17D6C` |
+| `0x1A` | 4 | Número de posições, inteiro little-endian | `+0x17D58` |
+| `0x1E` | 16 | Oito níveis iniciais de 16 bits little-endian | `+0x17D5C` |
+| `0x2E` | 2.880 | 1.440 palavras de 16 bits little-endian | `+0x17206` |
+
+O arquivo local `hantek_save_generator_screen.squ` (SHA-256 `686f379547a499694de8ca54d0232759b5e0f9c57ad2577708ff01acff6efea9`) confirma assinatura, tamanho, 50 µs, oito trilhas, 40 posições e oito níveis iniciais iguais a zero. As 40 palavras ativas alternam `0x0000` e `0x00FF`. As 1.400 palavras restantes são zero nesta amostra. A regra de gravação do Scope salva toda a área reservada, independentemente da contagem. Para esse arquivo, a previsão do Download é `BF 28 00` seguido de um B8 de índice 1 com 40 bytes úteis alternando `00` e `FF`. Essa previsão combina evidência de arquivo com o decompilado. Uma captura dessa operação ainda é necessária para verificar os bytes no barramento.
