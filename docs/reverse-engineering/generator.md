@@ -193,3 +193,15 @@ O helper `0x10002A80` usa `ReadFile` com I/O sobreposto e uma espera de 1.000 ms
 O manipulador de movimento em `Scope.exe:0x00429410` (RVA `0x29410`, associado a `WM_MOUSEMOVE` na entrada `0x0048EBD8`) usa `PtInRect` para localizar a trilha sob o cursor. Dentro do retângulo, o índice é a divisão inteira `N × (x − esquerda) / (direita − esquerda)`, onde `N` vem de `pai + 0x17D58`. A rotina de edição pontual em `0x004284B0` também usa a escala horizontal em posições. O movimento de edição interpola preenchendo todas as posições entre o índice anterior (`editor + 0x5B94`) e o atual (`editor + 0x5B98`), inclusive, mesmo quando o cursor salta vários índices.
 
 O nível vem da metade vertical da trilha. Acima ou sobre a linha média, a rotina faz OR com `1 << trilha`. Abaixo, limpa esse bit com AND. Em ambos os casos preserva os demais bits da palavra em `pai + 0x17206 + 2 × posição`. Por exemplo, em uma tabela de 40 posições com largura de 400 pixels, um arraste da coluna 30 à 52 em relação à borda esquerda cobre os índices 3 a 5. Uma sequência de três posições altas terá duração nominal de três vezes o argumento de tempo do padrão. O fluxo gráfico edita estados em uma grade compartilhada e essas rotinas não escrevem uma duração individual por posição. A conversão de largura pelo diálogo numérico ainda requer uma referência própria.
+
+### Significado dos campos do diálogo Set Waveform Parameters
+
+O recurso inglês `RT_DIALOG` de ID `0xE4` começa no RVA `0x4437D0` de Scope.exe. O DDX em `0x0042EBF0` e os manipuladores de inicialização (`0x0042ED00`) e confirmação (`0x0042EF60`) ligam os rótulos aos campos usados para montar a tabela.
+
+| Rótulo | Controles | Significado no binário |
+| --- | --- | --- |
+| Pulse | Rótulo `0x560`, caixa de texto `0x566` | Contagem total de posições, de 1 a 1.440. O campo é `diálogo + 0x280` e segue para BF. |
+| Wave Num. | Rótulo `0x567`, combo `0x568` | Quantidade de trilhas. A seleção é convertida em 3, 5 ou 8. |
+| Start Level | Rótulo `0x562`, combo `0x563`, botões `0x565` e `0x564` | Seleção de trilha e nível inicial. `0x0042F080` consulta o bit da trilha na primeira palavra para atualizar o estado visual dos botões. A confirmação copia os níveis locais de `diálogo + 0x390` para o vetor em `pai + 0x17D5C`. |
+
+Ao confirmar, `0x00428AF0` reconstrói o padrão alternado por meio de `0x0043A160`. Assim, Pulse define o comprimento da tabela. A largura de um pulso no desenho é dada pelas posições consecutivas no mesmo nível, conforme a quantização acima. O diálogo `0xE4` não contém um campo numérico de largura individual.
