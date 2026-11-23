@@ -287,8 +287,9 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
         return std::unexpected(DeviceError::NotSupported);
     if (std::none_of(channels_config_.begin(), channels_config_.end(),
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
-    if (mode == AcquisitionMode::Triggered && sample_rate_ == core::SampleRateCode::Rate_2_4MSa &&
-        trigger_config_.pre_trigger_percent != 50)
+    if (mode == AcquisitionMode::Triggered &&
+        (!channels_config_[trigger_config_.channel].enabled ||
+         (sample_rate_ == core::SampleRateCode::Rate_2_4MSa && trigger_config_.pre_trigger_percent != 50)))
         return std::unexpected(DeviceError::InvalidParameter);
     if (!applied_ || mode != configuration_mode_) {
         configuration_mode_ = mode;

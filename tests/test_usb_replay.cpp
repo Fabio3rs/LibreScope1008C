@@ -681,6 +681,9 @@ void test_trigger_configuration_deltas() {
     backends::UsbDevice dev(std::move(replay));
     dev.set_data_callback([&](const auto&){ (void)dev.stop_acquisition(); });
     TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.configure_trigger({.channel = 7}));
+    const auto disabled_source = dev.start_acquisition(core::AcquisitionMode::Triggered);
+    TEST_ASSERT(!disabled_source && disabled_source.error() == core::DeviceError::InvalidParameter);
     for (const auto& config : configs) {
         TEST_ASSERT(!dev.configure_trigger({.pre_trigger_percent = 101}));
         TEST_ASSERT(dev.configure_trigger(config));
