@@ -4,6 +4,8 @@
 #include <array>
 #include <string_view>
 #include <cstring>
+#include <bit>
+#include <limits>
 #include <span>
 
 namespace hantek::recording {
@@ -18,6 +20,13 @@ inline constexpr uint32_t BLOCK_SYNC_MARKER = 0xAA55BEEF;
 
 /// Versão do formato
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION = 1;
+
+// Version 1 writers emitted floats even when the header selected raw ADC.
+inline constexpr uint32_t RAW_CAPTURE_FORMAT_VERSION = 2;
+inline constexpr uint32_t MAX_BLOCK_PAYLOAD_BYTES = 50 * 1024 * 1024;
+static_assert(std::endian::native == std::endian::little, "LSREC requires little-endian serialization");
+static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
 
 /// Formato de representação das amostras no payload
 enum class SampleStorageFormat : uint8_t {

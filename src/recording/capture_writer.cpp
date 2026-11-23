@@ -46,16 +46,21 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         return std::unexpected(core::DeviceError::DeviceBusy);
     }
 
+    if (channel_mask == 0 || !std::isfinite(sample_rate) || sample_rate <= 0 ||
+        (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     path_ = file_path;
     file_.open(path_, std::ios::binary | std::ios::out | std::ios::trunc);
     if (!file_.is_open()) {
-        return std::unexpected(core::DeviceError::CommunicationFailed);
+        return std::unexpected(core::DeviceError::IoError);
     }
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
     header_.magic = CAPTURE_FILE_MAGIC;
-    header_.version = CAPTURE_FORMAT_VERSION;
+    header_.version = format == SampleStorageFormat::RawAdc12_Int16
+        ? RAW_CAPTURE_FORMAT_VERSION : CAPTURE_FORMAT_VERSION;
     header_.header_size = sizeof(CaptureFileHeader);
 
     auto now = std::chrono::system_clock::now();
@@ -67,11 +72,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     header_.active_channels_mask = channel_mask;
     header_.sample_format = static_cast<uint8_t>(format);
 
-    uint8_t count = 0;
-    for (int i = 0; i < 8; ++i) {
-        if (channel_mask & (1 << i)) count++;
-    }
-    header_.channel_count = count;
+    header_.channel_count = std::popcount(channel_mask);
 
     // Calcula CRC32 dos primeiros 60 bytes (exclui o campo crc32 no fim)
     auto header_span = std::span<const uint8_t>(
@@ -84,7 +85,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     file_.write(reinterpret_cast<const char*>(&header_), sizeof(CaptureFileHeader));
     if (!file_.good()) {
         file_.close();
-        return std::unexpected(core::DeviceError::CommunicationFailed);
+        return std::unexpected(core::DeviceError::IoError);
     }
 
     expected_seq_ = 0;
@@ -94,16 +95,22 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     return {};
 }
 
-void CaptureWriter::close() {
+std::expected<void, core::DeviceError> CaptureWriter::close() {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
         file_.flush();
         file_.close();
         is_open_ = false;
+        if (file_.fail()) {
+            telemetry_.record_error();
+            return std::unexpected(core::DeviceError::IoError);
+        }
     }
+    return {};
 }
 
 bool CaptureWriter::is_open() const noexcept {
+    std::lock_guard lock(write_mutex_);
     return is_open_;
 }
 
@@ -116,49 +123,44 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
         return std::unexpected(core::DeviceError::InvalidState);
     }
 
-    // Determina canais ativos e quantidade de pontos
+    const bool raw = header_.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
+    const size_t stride = header_.channel_count * sample_bytes;
+    size_t points_per_channel = 0;
     uint8_t active_mask = 0;
-    uint32_t points_per_channel = 0;
-    for (size_t ch = 0; ch < 8; ++ch) {
-        if (!batch.channels[ch].empty()) {
-            active_mask |= (1 << ch);
-            if (points_per_channel == 0) {
-                points_per_channel = static_cast<uint32_t>(batch.channels[ch].size());
-            }
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+        const size_t count = raw ? batch.raw_channels[ch].size() : batch.channels[ch].size();
+        if (count == 0) continue;
+        if (count > MAX_BLOCK_PAYLOAD_BYTES / stride ||
+            (points_per_channel && points_per_channel != count)) {
+            return std::unexpected(core::DeviceError::InvalidParameter);
         }
+        if (raw && std::ranges::any_of(batch.raw_channels[ch], [](auto value) { return value > 4095; })) {
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
+        points_per_channel = count;
+        active_mask |= 1u << ch;
+    }
+    if (active_mask != header_.active_channels_mask) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
-    if (active_mask == 0 || points_per_channel == 0) {
-        return {}; // Nada a escrever
-    }
-
-    // Verificação de descontinuidade monotônica (detecção de Gap)
     uint8_t flags = extra_flags;
-    if (expected_seq_ != 0 && batch.sequence_id > expected_seq_) {
+    if (telemetry_.total_blocks() && batch.sequence_id != expected_seq_) {
         flags |= Flag_GapDetected;
     }
-    expected_seq_ = batch.sequence_id + 1;
 
-    // Constrói payload: amostras contíguas por canal (canal 0, canal 1...)
-    size_t active_count = 0;
-    for (size_t ch = 0; ch < 8; ++ch) {
-        if (batch.is_channel_active(ch)) {
-            ++active_count;
-        }
-    }
-    const size_t total_samples = points_per_channel * active_count;
-    const size_t payload_bytes = total_samples * sizeof(float);
-
+    const size_t total_samples = points_per_channel * header_.channel_count;
+    const size_t payload_bytes = total_samples * sample_bytes;
+    const size_t channel_bytes = points_per_channel * sample_bytes;
     payload_buffer_.resize(payload_bytes);
     uint8_t* dst = payload_buffer_.data();
-
-    for (size_t ch = 0; ch < 8; ++ch) {
-        if (batch.is_channel_active(ch)) {
-            const auto& src = batch.channels[ch];
-            size_t copy_bytes = points_per_channel * sizeof(float);
-            std::memcpy(dst, src.data(), copy_bytes);
-            dst += copy_bytes;
-        }
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+        if (!(active_mask & (1u << ch))) continue;
+        const void* src = raw ? static_cast<const void*>(batch.raw_channels[ch].data())
+                              : static_cast<const void*>(batch.channels[ch].data());
+        std::memcpy(dst, src, channel_bytes);
+        dst += channel_bytes;
     }
 
     // Calcula CRC32 do payload
@@ -186,9 +188,10 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
 
     if (!file_.good()) {
         telemetry_.record_error(false);
-        return std::unexpected(core::DeviceError::CommunicationFailed);
+        return std::unexpected(core::DeviceError::IoError);
     }
 
+    expected_seq_ = batch.sequence_id + 1;
     telemetry_.record_block(
         static_cast<uint32_t>(total_samples),
         static_cast<uint32_t>(sizeof(BlockHeader) + payload_bytes),
@@ -198,11 +201,14 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     return {};
 }
 
-void CaptureWriter::flush() {
+std::expected<void, core::DeviceError> CaptureWriter::flush() {
     std::lock_guard<std::mutex> lock(write_mutex_);
-    if (is_open_) {
-        file_.flush();
+    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!file_.flush()) {
+        telemetry_.record_error();
+        return std::unexpected(core::DeviceError::IoError);
     }
+    return {};
 }
 
 } // namespace hantek::recording

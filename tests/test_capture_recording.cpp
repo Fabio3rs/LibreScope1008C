@@ -265,9 +265,143 @@ void test_simulated_streaming_to_writer() {
     std::filesystem::remove(test_path);
 }
 
+void test_checked_writer_and_raw_roundtrip() {
+    const std::filesystem::path path = "temp_checked_writer.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(!writer.open(path, 1000, 0));
+    TEST_ASSERT(!writer.open(path, std::numeric_limits<double>::infinity(), 1));
+    TEST_ASSERT(!writer.open(path, 1000, 1, static_cast<SampleStorageFormat>(9)));
+    TEST_ASSERT(writer.open(path, 1000, 0x81, SampleStorageFormat::RawAdc12_Int16));
+    core::SampleBatch b{};
+    b.raw_channels[0] = {0, 4095};
+    TEST_ASSERT(!writer.write_batch(b));
+    b.raw_channels[7] = {17};
+    TEST_ASSERT(!writer.write_batch(b));
+    b.raw_channels[7].push_back(4096);
+    TEST_ASSERT(!writer.write_batch(b));
+    b.raw_channels[7].back() = 2048;
+    TEST_ASSERT(writer.write_batch(b));
+    TEST_ASSERT(writer.close());
+    TEST_ASSERT(std::filesystem::file_size(path) == sizeof(CaptureFileHeader) + sizeof(BlockHeader) + 8);
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    auto decoded = reader.read_next_block();
+    TEST_ASSERT(decoded && decoded->raw_channels == b.raw_channels);
+    TEST_ASSERT(decoded->channels[0].empty());
+    TEST_ASSERT(reader.verify_remaining());
+    reader.close();
+    std::filesystem::remove(path);
+}
+
+void test_strict_streaming_verification() {
+    const std::filesystem::path path = "temp_strict_verify.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 1000, 1));
+    core::SampleBatch b{};
+    b.channels[0] = {1};
+    TEST_ASSERT(writer.write_batch(b));
+    b.sequence_id = 1;
+    TEST_ASSERT(writer.write_batch(b));
+    TEST_ASSERT(writer.close());
+
+    const auto second_offset = sizeof(CaptureFileHeader) + sizeof(BlockHeader) + sizeof(float);
+    BlockHeader original{};
+    {
+        std::ifstream file(path, std::ios::binary);
+        file.seekg(second_offset);
+        TEST_ASSERT(file.read(reinterpret_cast<char*>(&original), sizeof(original)));
+    }
+    CaptureReader reader;
+    auto check = [&](const BlockHeader& block, ReadError expected) {
+        {
+            std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+            file.seekp(second_offset);
+            TEST_ASSERT(file.write(reinterpret_cast<const char*>(&block), sizeof(block)));
+        }
+        TEST_ASSERT(reader.open(path));
+        auto result = reader.verify_remaining();
+        TEST_ASSERT(!result && result.error() == expected);
+        reader.close();
+    };
+    auto bad = original;
+    bad.points_per_channel = UINT32_MAX;
+    check(bad, ReadError::InvalidBlock);
+    bad = original;
+    bad.channel_mask = 0x80;
+    check(bad, ReadError::InvalidBlock);
+    bad = original;
+    bad.seq_id = 0;
+    check(bad, ReadError::SequenceGap);
+    bad = original;
+    bad.block_crc32 ^= 1;
+    check(bad, ReadError::ChecksumMismatch);
+    bad = original;
+    bad.flags = Flag_BufferOverrun;
+    check(bad, ReadError::AcquisitionError);
+    bad = original;
+    bad.sync_marker = 0;
+    check(bad, ReadError::ExtraData);
+    for (unsigned bytes = 1; bytes < sizeof(BlockHeader) + sizeof(float); ++bytes) {
+        {
+            std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+            file.seekp(second_offset);
+            TEST_ASSERT(file.write(reinterpret_cast<const char*>(&original), sizeof(original)));
+        }
+        std::filesystem::resize_file(path, second_offset + bytes);
+        TEST_ASSERT(reader.open(path));
+        auto result = reader.verify_remaining();
+        TEST_ASSERT(!result && result.error() == ReadError::PayloadTruncated);
+        TEST_ASSERT(reader.valid_blocks_read() == 1);
+        reader.close();
+    }
+    std::filesystem::remove(path);
+}
+
+void test_legacy_raw_label_and_invalid_file_headers() {
+    const std::filesystem::path path = "temp_legacy_writer.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 1000, 1));
+    core::SampleBatch batch{};
+    batch.channels[0] = {0.25f, -1.75f};
+    TEST_ASSERT(writer.write_batch(batch));
+    TEST_ASSERT(writer.close());
+
+    CaptureFileHeader header{};
+    {
+        std::ifstream file(path, std::ios::binary);
+        TEST_ASSERT(file.read(reinterpret_cast<char*>(&header), sizeof(header)));
+    }
+    auto install_header = [&](CaptureFileHeader h) {
+        h.header_crc32 = Crc32::calculate({reinterpret_cast<const uint8_t*>(&h), offsetof(CaptureFileHeader, header_crc32)});
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        TEST_ASSERT(file.write(reinterpret_cast<const char*>(&h), sizeof(h)));
+    };
+    CaptureReader reader;
+    auto invalid = header;
+    invalid.version = 99;
+    install_header(invalid);
+    TEST_ASSERT(!reader.open(path));
+    invalid = header;
+    invalid.channel_count = 2;
+    install_header(invalid);
+    TEST_ASSERT(!reader.open(path));
+    header.sample_format = static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    install_header(header);
+    TEST_ASSERT(reader.open(path));
+    auto decoded = reader.read_next_block();
+    TEST_ASSERT(decoded && decoded->channels[0] == batch.channels[0]);
+    TEST_ASSERT(decoded->raw_channels[0].empty());
+    TEST_ASSERT(reader.verify_remaining());
+    reader.close();
+    std::filesystem::remove(path);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
+    run_test("Raw ADC and checked channel layouts", test_checked_writer_and_raw_roundtrip);
+    run_test("Streaming validation and incomplete final blocks", test_strict_streaming_verification);
+    run_test("V1 raw-labelled floats and invalid headers", test_legacy_raw_label_and_invalid_file_headers);
     run_test("Standard IEEE 802.3 CRC32 Calculation", test_crc32_calculation);
     run_test("Basic Write & Read Round-Trip (Multi-Block)", test_basic_write_read_roundtrip);
     run_test("Monotonic Sequence Gap Detection", test_sequence_gap_detection);

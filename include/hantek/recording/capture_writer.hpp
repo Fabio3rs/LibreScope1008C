@@ -41,7 +41,7 @@ public:
     );
 
     /// Fecha arquivo gravado e descarrega buffers pendentes
-    void close();
+    std::expected<void, core::DeviceError> close();
 
     /// Verifica se o arquivo está aberto para escrita
     [[nodiscard]] bool is_open() const noexcept;
@@ -58,7 +58,7 @@ public:
     );
 
     /// Força descarga no sistema operacional
-    void flush();
+    std::expected<void, core::DeviceError> flush();
 
     /// Acesso à telemetria da sessão
     [[nodiscard]] const SessionTelemetry& telemetry() const noexcept { return telemetry_; }

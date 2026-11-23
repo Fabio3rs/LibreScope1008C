@@ -27,6 +27,7 @@ struct SampleBatch {
     double timestamp_seconds{0.0};
     double sample_rate_hz{0.0};
     std::array<std::vector<VoltageSample>, 8> channels;
+    std::array<std::vector<RawSample>, 8> raw_channels;
 
     [[nodiscard]] size_t sample_count(size_t ch) const noexcept {
         if (ch >= 8) return 0;
