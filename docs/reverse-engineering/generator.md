@@ -267,3 +267,9 @@ A captura confirma em modo 1 que o instrumento aceita alterar a temporização c
 ### Identificação do instrumento na captura do gerador
 
 O descritor USB do quadro 8 identifica `0783:5725` com `bcdDevice = 0x0200`. No mesmo barramento e endereço dos Downloads, o quadro 1849 envia `E9`, e o quadro 1852 retorna `01 09`. Pela exportação `dsoGetARMVersion` (`HTNTLVDll.dll:0x10003CE0`), esses bytes identificam o firmware ARM 1.9. Assim, a aceitação de 300 posições e o tempo do ACK final registrados acima se aplicam a essa combinação observada. O descritor USB não identifica por si só a revisão da placa. A comparação entre revisões continua pendente.
+
+### Enquadramento da exportação A1
+
+Em `HTNTLVDll.dll:0x100035C0`, a contagem original `N` entra no cabeçalho como `N−1` em little-endian com o bit 15 ligado. A DLL arredonda a área de dados para um múltiplo de 64 **palavras**, preenchendo as palavras adicionais a partir do último valor de entrada. Cada palavra mantém 12 bits de valor, recebe o bit 12 conforme a fase calculada pela DLL e recebe o bit 13 até o penúltimo valor original, inclusive. A transmissão divide a área em blocos de 64 **bytes**, equivalentes a 32 palavras por bloco, sem índice B8. Ao final envia outro A1 com o bit 15 limpo.
+
+O cabeçalho e cada bloco são seguidos de leitura de um byte. A rotina testa o retorno do helper de leitura para os blocos, sem comparar o conteúdo com o opcode A1. Após o A1 final, fecha o handle sem ler uma resposta nesse fluxo. Por exemplo, 63 palavras originais dão cabeçalhos `A1 3E 80` e `A1 3E 00`, com dois blocos de 64 bytes entre eles. Essa é uma previsão estática. O Download do editor de 63 posições usa `BF 3F 00` e dois blocos B8 indexados, com layout e confirmação distintos.

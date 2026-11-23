@@ -54,7 +54,7 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 | `0xBA` | `dsoHTMiniFlash` | `[BA]` (1B) | 64B por solicitação | Leitura do gerador | `0x10004630` | Primeira resposta começa com comprimento LE16 | Binário; pendente em PCAP |
 | `0xBC` | `dsoSetIOEnableProgram` | `[BC, modo]` (2B) | `[BC]` (1B) | Gerador | Ver relatório do gerador | Envia o bit menos significativo do argumento | Binário; efeito físico pendente |
 | `0xEA` | `dsoSaveToDevice` | `[EA]` (1B) | `[EA]` (1B) | Save Speed to device | `0x10005AF0` | Comando separado do Download | Binário e PCAP; persistência pendente |
-| `0xA1` | `dsoDownload` | `[A1, l, h]` + blocos de 64B | `[A1]` (1B) | Fluxo separado do Download do editor | `0x100035C0` | Palavras de 16 bits com 12 bits de dados e flags | Binário; função na interface pendente |
+| `0xA1` | `dsoDownload` | `[A1, (N−1) LE16 com bit 15 ligado]`, blocos de 64B e `[A1, (N−1) LE16 com bit 15 limpo]` | Leitura de 1B após cabeçalho e cada bloco, valor não comparado | Fluxo separado do Download do editor | `0x100035C0` | Palavras de 16 bits com 12 bits de dados e flags | Binário; função na interface pendente |
 | `0xE9` | `dsoGetARMVersion` | `[E9]` (1B) | `[maj, min]` (2B) | Identificação | `0x10003CE0`: `movb $-0x17` | Versão de firmware do ARM (Major, Minor) | **Confirmado** (100%) |
 | `0xB5` | `dsoReadCalData` (Banco 1) | `[B5]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Primeiras 32 palavras de calibração | **Confirmado** (100%) |
 | `0xB6` | `dsoReadCalData` (Banco 2) | `[B6]` (1B) | 64B pacote | Calibração de fábrica | `dsoReadCalData @ 0x10005360` | Últimas 32 palavras de calibração | **Confirmado** (100%) |
