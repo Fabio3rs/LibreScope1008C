@@ -126,6 +126,8 @@ O Alpine x86-64 em QEMU recompilou o headless Release do commit `85dcc4f` após 
 
 Nas duas gravações de Scan de um canal em `.work/reconnect-stream-modes/`, a referência de 1 kHz aparece por aliasing. Usando o ponto médio entre mínimo e máximo de CH1 como limiar, todos os intervalos entre bordas ascendentes tiveram três ou quatro pontos em ambos os arquivos. O intervalo que cruza a fronteira do primeiro bloco teve quatro pontos nos dois ensaios. Isso mostra que não houve uma anomalia de fase detectável nessa fronteira pelo teste de bordas. Uma perda de ciclos completos pode preservar a fase aparente, de modo que a contagem absoluta de amostras ainda requer uma referência temporal independente.
 
+Scan físico por cinco segundos com a máscara 129 (CH1 e CH8) gravou 157 blocos e 1987 pontos por canal. O cabeçalho LSREC indicou máscara 129, 800 Sa/s agregados e 400 Sa/s por canal. A excursão nominal no arquivo foi de 2,22 V no CH1, ligado à referência, e 0,03 V no CH8, sem a referência. A validação de estrutura, sequência e CRC passou. Essa captura confirma a posição do sinal aplicado a CH1 no arquivo esparso. Para confirmar eletricamente a identidade de CH8, falta aplicar o sinal nessa entrada. Arquivo e log em `.work/scan-sparse-20261123-140132.lsrec` e `.lsrec.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
