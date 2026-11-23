@@ -6,6 +6,7 @@
 #include <limits>
 #include <cstring>
 #include "hantek/protocol/commands.hpp"
+#include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/protocol/transport.hpp"
 
@@ -382,10 +383,39 @@ void test_roll_scan_packet_encoders_and_decoders() {
     TEST_ASSERT(decode_scan_count_response(scan_resp) == 64);
 }
 
+void test_digital_pattern_packets() {
+    for (const size_t count : {1, 62, 63, 64, 1440}) {
+        std::vector<uint8_t> positions(count);
+        for (size_t i = 0; i < count; ++i) positions[i] = static_cast<uint8_t>(0x80u + i);
+        const auto packets = encode_digital_pattern({positions});
+        TEST_ASSERT(packets);
+        TEST_ASSERT(packets->length[0] == 0xBF);
+        TEST_ASSERT((packets->length[1] | (unsigned(packets->length[2]) << 8)) == count);
+        TEST_ASSERT(packets->chunks.size() == (count + 61) / 62);
+
+        MockTransport mock;
+        TEST_ASSERT(mock.write_bulk(packets->length));
+        for (const auto& chunk : packets->chunks) TEST_ASSERT(mock.write_bulk(chunk));
+        TEST_ASSERT(mock.recorded_writes.size() == packets->chunks.size() + 1);
+        for (size_t index = 1; index < mock.recorded_writes.size(); ++index) {
+            const auto& chunk = mock.recorded_writes[index];
+            TEST_ASSERT(chunk.size() == 64 && chunk[0] == 0xB8 && chunk[1] == index);
+            for (size_t i = 0; i < 62; ++i) {
+                const auto offset = (index - 1) * 62 + i;
+                TEST_ASSERT(chunk[i + 2] == (offset < count ? positions[offset] : 0));
+            }
+        }
+    }
+    const std::vector<uint8_t> oversized(1441);
+    TEST_ASSERT(!encode_digital_pattern({}));
+    TEST_ASSERT(!encode_digital_pattern({oversized}));
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Protocol Packets & Deinterleaving Tests ===\n";
 
     run_test("Basic Packet Encoders", test_packet_encoders);
+    run_test("Digital pattern length, chunk indices and padding", test_digital_pattern_packets);
     run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
     run_test("Channel Open Mask Packet (0xAA)", test_channel_open_mask);
     run_test("Channel Voltage Ranges Packet (0xA2)", test_channel_voltage_ranges);

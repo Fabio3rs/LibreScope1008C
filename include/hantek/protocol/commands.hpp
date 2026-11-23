@@ -32,7 +32,9 @@ enum class CommandOpcode : uint8_t {
     ReadScanAux        = 0xCA, // Leitura auxiliar do modo Scan
     SetGeneratorTimeUS = 0xB9, // Temporizacao do gerador em microssegundos
     SetGeneratorOut    = 0xB7, // Padrao de saida digital do gerador
-    DdsDownload        = 0xBB, // Download de tabela de forma de onda DDS
+    DdsDownload        = 0xBB, // Nome legado para configuração de saída do gerador
+    DigitalPatternChunk = 0xB8, // Bloco de posições digitais do editor
+    DigitalPatternLength = 0xBF, // Contagem de posições digitais
     ReadCalDataBank1   = 0xB5, // Leitura de calibracao de offset (banco 1)
     ReadCalDataBank2   = 0xB6, // Leitura de calibracao de offset (banco 2)
     GetCalTemperature  = 0xE5, // Leitura de temperatura de calibracao de fabrica
@@ -71,6 +73,8 @@ enum class CommandOpcode : uint8_t {
         case CommandOpcode::SetGeneratorTimeUS: return "SetGeneratorTimeUS (0xB9)";
         case CommandOpcode::SetGeneratorOut: return "SetGeneratorOut (0xB7)";
         case CommandOpcode::DdsDownload: return "DdsDownload (0xBB)";
+        case CommandOpcode::DigitalPatternChunk: return "DigitalPatternChunk (0xB8)";
+        case CommandOpcode::DigitalPatternLength: return "DigitalPatternLength (0xBF)";
         case CommandOpcode::ReadCalDataBank1: return "ReadCalDataBank1 (0xB5)";
         case CommandOpcode::ReadCalDataBank2: return "ReadCalDataBank2 (0xB6)";
         case CommandOpcode::GetCalTemperature: return "GetCalTemperature (0xE5)";
