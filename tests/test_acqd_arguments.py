@@ -53,6 +53,11 @@ with tempfile.TemporaryDirectory() as temp:
     if result.returncode or b"Blocos Lidos e Validados: 1" not in result.stdout or output.read_bytes() != original:
         raise AssertionError(f"read-only verification failed: {result.stderr!r}")
     damaged = directory / "truncated.lsrec"
+    damaged.write_bytes(original[:64])
+    result = run(directory, "--verify-file", str(damaged))
+    if (result.returncode != 1 or b"nao contem blocos" not in result.stderr
+            or b"[VALIDACAO OK]" in result.stdout or damaged.read_bytes() != original[:64]):
+        raise AssertionError(f"empty recording passed verification: {result.stderr!r}")
     damaged.write_bytes(original[:-1])
     result = run(directory, "--verify-file", str(damaged))
     if result.returncode != 1 or b"Incomplete final block" not in result.stderr or b"[VALIDACAO OK]" in result.stdout:

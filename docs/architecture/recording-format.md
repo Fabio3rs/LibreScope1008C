@@ -25,7 +25,7 @@ A aquisição entrega cópias dos lotes a uma fila limitada a oito posições re
 
 O daemon inicia a numeração em zero e registra esse valor no cabeçalho. O verificador compara o primeiro bloco com a sequência declarada, inclusive se um bloco inteiro tiver sido removido e todos os CRCs restantes continuarem válidos. Para arquivos antigos sem esse campo, a verificação da continuidade começa no primeiro bloco disponível.
 
-Para examinar uma gravação existente, inclusive após uma desconexão, execute `librescope_acqd --verify-file sessao.lsrec`. O comando abre o arquivo somente para leitura, valida um bloco por vez e informa quantos blocos passaram pela verificação. Erros de estrutura, CRC ou sequência resultam em código de saída 1. A contagem pode ser comparada com o log da aquisição. No ensaio Scan interrompido após 122 blocos, os 122 blocos presentes passaram e o SHA-256 permaneceu igual após a leitura.
+Para examinar uma gravação existente, inclusive após uma desconexão, execute `librescope_acqd --verify-file sessao.lsrec`. O comando abre o arquivo somente para leitura, valida um bloco por vez e informa quantos blocos passaram pela verificação. Erros de estrutura, CRC ou sequência resultam em código de saída 1. Se houver somente um cabeçalho válido, a CLI informa que o arquivo contém zero blocos de amostras e retorna 1. O cabeçalho sozinho pode resultar tanto de uma sessão sem disparo quanto da remoção de todos os blocos. A contagem pode ser comparada com o log da aquisição. No ensaio Scan interrompido após 122 blocos, os 122 blocos presentes passaram e o SHA-256 permaneceu igual após a leitura.
 
 ## Benchmark do gravador
 

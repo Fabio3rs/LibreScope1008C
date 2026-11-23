@@ -54,6 +54,10 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
         return 1;
     }
 
+    if (reader.valid_blocks_read() == 0) {
+        errors << "[FALHA] Cabecalho valido, mas o arquivo nao contem blocos de amostras.\n";
+        return 1;
+    }
     if (expected_blocks && reader.valid_blocks_read() != *expected_blocks) {
         errors << "[FALHA] Contagem de blocos diverge da sessao de gravacao\n";
         return 1;
