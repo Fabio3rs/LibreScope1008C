@@ -593,7 +593,8 @@ void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Sampl
     for (uint8_t bank : {2, 3}) {
         tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
         for (size_t off = 0; off < 2000; off += 32) {
-            std::vector<uint8_t> chunk(64);
+            // The final physical reply has 32 bytes beyond the C6 count.
+            std::vector<uint8_t> chunk(64, 0xEE);
             for (size_t j = 0; j < 32 && off + j < 2000; ++j) {
                 const size_t word = (bank - 2) * 2000 + off + j;
                 chunk[2 * j] = static_cast<uint8_t>(word);
@@ -631,7 +632,8 @@ void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Sampl
         const auto last = 665 * 6 + ch;
         if (samples == backends::UsbDevice::Samples::RawOnly) {
             TEST_ASSERT(received.raw_channels[ch].size() == 666 && received.channels[ch].empty());
-            TEST_ASSERT(received.raw_channels[ch].back() == last);
+            for (size_t row = 0; row < 666; ++row)
+                TEST_ASSERT(received.raw_channels[ch][row] == row * 6 + ch);
         } else {
             TEST_ASSERT(received.channels[ch].size() == 666 && received.raw_channels[ch].empty());
             TEST_ASSERT(std::abs(received.channels[ch].back() - (last - 2048) * 0.01f) < 1e-5f);
