@@ -56,6 +56,7 @@ Dialog {
     signal selectExportCsv()
     signal selectAcquisition()
     signal selectToggleKiosk()
+    signal selectToggleCursors()
 
     contentItem: Flickable {
         clip: true
@@ -348,6 +349,46 @@ Dialog {
                     id: cardKiosk
                     anchors.fill: parent
                     onClicked: { root.selectToggleKiosk(); root.close(); }
+                }
+            }
+
+            // Cartão 8: Cursores de Medição (T1/T2, V1/V2)
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardCursors.pressed ? "#FFE600" : "#4A6572"
+                border.width: cardCursors.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#E65100"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "📐"
+                            font.pixelSize: 24
+                        }
+                    }
+                    Text {
+                        text: "Cursores T / V"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardCursors
+                    anchors.fill: parent
+                    onClicked: { root.selectToggleCursors(); root.close(); }
                 }
             }
         }

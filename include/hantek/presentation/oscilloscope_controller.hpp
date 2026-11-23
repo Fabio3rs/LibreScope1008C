@@ -52,6 +52,8 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString currentAmrFile READ current_amr_file NOTIFY currentAmrFileChanged)
     Q_PROPERTY(QString currentPresetName READ current_preset_name NOTIFY currentPresetNameChanged)
     Q_PROPERTY(int channelCount READ channel_count CONSTANT)
+    Q_PROPERTY(int sampleCount READ sample_count NOTIFY dataUpdated)
+    Q_PROPERTY(double timeSpanSeconds READ time_span_seconds NOTIFY dataUpdated)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -119,9 +121,14 @@ public:
     Q_INVOKABLE QVariantList getPresetCategories() const;
     Q_INVOKABLE QVariantList getPresetsForCategory(int categoryIndex) const;
 
+    Q_INVOKABLE int getChannelSampleCount(int ch) const;
+    Q_INVOKABLE double getChannelTimeSpan(int ch) const;
+
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
     [[nodiscard]] double get_sample_rate() const;
+    [[nodiscard]] int sample_count() const;
+    [[nodiscard]] double time_span_seconds() const;
 
 signals:
     void replayPositionChanged();

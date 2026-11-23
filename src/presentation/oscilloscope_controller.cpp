@@ -764,6 +764,54 @@ double OscilloscopeController::get_sample_rate() const {
     return latest_batch_.sample_rate_hz;
 }
 
+int OscilloscopeController::sample_count() const {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (latest_batch_.is_channel_active(ch)) {
+            return static_cast<int>(latest_batch_.sample_count(ch));
+        }
+    }
+    return 0;
+}
+
+double OscilloscopeController::time_span_seconds() const {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    const double rate = latest_batch_.sample_rate_hz;
+    if (rate <= 0.0) return 0.0;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (latest_batch_.is_channel_active(ch)) {
+            const size_t count = latest_batch_.sample_count(ch);
+            if (count > 1) {
+                return static_cast<double>(count - 1) / rate;
+            } else if (count == 1) {
+                return 1.0 / rate;
+            }
+        }
+    }
+    return 0.0;
+}
+
+int OscilloscopeController::getChannelSampleCount(int ch) const {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    if (ch >= 0 && ch < 8) {
+        return static_cast<int>(latest_batch_.sample_count(static_cast<size_t>(ch)));
+    }
+    return 0;
+}
+
+double OscilloscopeController::getChannelTimeSpan(int ch) const {
+    std::lock_guard<std::mutex> lock(data_mutex_);
+    const double rate = latest_batch_.sample_rate_hz;
+    if (rate <= 0.0 || ch < 0 || ch >= 8) return 0.0;
+    const size_t count = latest_batch_.sample_count(static_cast<size_t>(ch));
+    if (count > 1) {
+        return static_cast<double>(count - 1) / rate;
+    } else if (count == 1) {
+        return 1.0 / rate;
+    }
+    return 0.0;
+}
+
 void OscilloscopeController::on_timer_tick() {
     if (replay_reader_) { advance_replay(); return; }
     if (mode_ == 2) { service_request({{"op", "latest"}}); return; }

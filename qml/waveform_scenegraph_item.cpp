@@ -89,10 +89,16 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
 }
 
 void WaveformSceneGraphItem::set_zoom(double z) {
+    zoomAt(z, 0.5);
+}
+
+void WaveformSceneGraphItem::zoomAt(double z, double center_x_norm) {
     z = std::clamp(z, 0.1, 50.0);
+    center_x_norm = std::clamp(center_x_norm, 0.0, 1.0);
     if (std::abs(zoom_ - z) > 0.001) {
-        // Preserve the center sample while changing horizontal scale.
-        const double new_pan = pan_ * z / zoom_;
+        const double old_zoom = zoom_;
+        const double old_pan = pan_;
+        const double new_pan = (old_pan - 0.5 + center_x_norm) * (z / old_zoom) + 0.5 - center_x_norm;
         zoom_ = z;
         set_pan(new_pan);
         emit zoomChanged();

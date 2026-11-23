@@ -264,13 +264,37 @@ int main(int argc, char* argv[]) {
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Generator-Latest.png)\n" << std::flush;
 
     window->resize(800, 480);
+    for (int i = 0; i < 20 && window->size() != QSize(800, 480); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        app.processEvents();
+    }
     for (int i = 0; i < 5; ++i) app.processEvents();
     auto* zoomIn = window->findChild<QQuickItem*>("zoomInButton");
     auto* wave = window->findChild<QQuickItem*>("waveformItem");
     auto* panel = window->findChild<QQuickItem*>("channelPanel");
-    if (window->size() != QSize(800, 480) || !zoomIn || !zoomIn->isVisible() ||
-        zoomIn->height() < 44 || !wave || !panel || panel->property("contentHeight").toReal() <= panel->height()) {
-        std::cerr << "FAIL: compact control layout\n";
+
+    if (window->size() != QSize(800, 480)) {
+        std::cerr << "FAIL: compact control layout - window size mismatch (expected 800x480, got "
+                  << window->width() << "x" << window->height() << ")\n";
+        return 1;
+    }
+    if (!zoomIn || !zoomIn->isVisible() || zoomIn->height() < 44) {
+        std::cerr << "FAIL: compact control layout - zoomInButton missing, invisible, or touch height < 44 (h="
+                  << (zoomIn ? zoomIn->height() : 0) << ")\n";
+        return 1;
+    }
+    if (!wave) {
+        std::cerr << "FAIL: compact control layout - waveformItem not found\n";
+        return 1;
+    }
+    if (!panel) {
+        std::cerr << "FAIL: compact control layout - channelPanel not found\n";
+        return 1;
+    }
+    if (panel->property("contentHeight").toReal() <= panel->height()) {
+        std::cerr << "FAIL: compact control layout - channelPanel contentHeight ("
+                  << panel->property("contentHeight").toReal()
+                  << ") <= panel height (" << panel->height() << ")\n";
         return 1;
     }
 #ifdef QT_TESTLIB_LIB
@@ -493,11 +517,102 @@ int main(int argc, char* argv[]) {
     std::cout << "[RUN ] Responsive Layout & Multi-Resolution Screenshots ... " << std::flush;
     window->grabWindow().save("docs/screenshots/QtQuick-800x480.png");
 
-    // Validação de Cursores T1/T2 e V1/V2 (UX-04 e UX-05)
+    // Validação Rigorosa de Cursores T1/T2 e V1/V2 (UX-04 e UX-05)
+    std::cout << "[RUN ] Cursor Mathematics & Touch Coordinates Verification ... " << std::flush;
     window->setProperty("showCursorsToggle", true);
     for (int i = 0; i < 5; ++i) app.processEvents();
+
+    auto* cursors = window->findChild<QQuickItem*>("waveformCursors");
+    if (!cursors || !cursors->isVisible()) {
+        std::cerr << "FAIL: waveformCursors not found or not visible\n";
+        return 1;
+    }
+
+    // Validação matemática com dados da fixture AMR
+    const double sampleRate = cursors->property("sampleRate").toDouble();
+    const double rawSpan = cursors->property("rawTimeSpan").toDouble();
+    const int sampleCount = cursors->property("sampleCount").toInt();
+    if (sampleRate <= 0.0 || rawSpan <= 0.0 || sampleCount <= 0) {
+        std::cerr << "FAIL: cursor metadata invalid (rate=" << sampleRate 
+                  << ", span=" << rawSpan << ", count=" << sampleCount << ")\n";
+        return 1;
+    }
+
+    // 1. Verificação de Round-trip X/Tempo e Y/Tensão
+    QVariant tVal, xVal, vVal, yVal;
+    QMetaObject::invokeMethod(cursors, "xNormToTime", Q_RETURN_ARG(QVariant, tVal), Q_ARG(QVariant, 0.35));
+    QMetaObject::invokeMethod(cursors, "timeToXNorm", Q_RETURN_ARG(QVariant, xVal), Q_ARG(QVariant, tVal.toDouble()));
+    if (std::abs(xVal.toDouble() - 0.35) > 1e-4) {
+        std::cerr << "FAIL: cursor time-to-x round-trip error (got " << xVal.toDouble() << ")\n";
+        return 1;
+    }
+
+    QMetaObject::invokeMethod(cursors, "yNormToVolts", Q_RETURN_ARG(QVariant, vVal), Q_ARG(QVariant, 0.40));
+    QMetaObject::invokeMethod(cursors, "voltsToYNorm", Q_RETURN_ARG(QVariant, yVal), Q_ARG(QVariant, vVal.toDouble()));
+    if (std::abs(yVal.toDouble() - 0.40) > 1e-4) {
+        std::cerr << "FAIL: cursor volts-to-y round-trip error (got " << yVal.toDouble() << ")\n";
+        return 1;
+    }
+
+    // 2. Verificação de Δt proporcional ao span e zoom (Zoom 1x, 2x, 5x, 10x)
+    cursors->setProperty("t1Norm", 0.25);
+    cursors->setProperty("t2Norm", 0.75);
+    for (double testZoom : {1.0, 2.0, 5.0, 10.0}) {
+        wave->setProperty("zoom", testZoom);
+        app.processEvents();
+        const double expectedDt = 0.5 * (rawSpan / testZoom);
+        const double actualDt = cursors->property("dtSeconds").toDouble();
+        if (std::abs(actualDt - expectedDt) > 1e-6) {
+            std::cerr << "FAIL: cursor dt at zoom " << testZoom << " expected " 
+                      << expectedDt << " got " << actualDt << "\n";
+            return 1;
+        }
+    }
+    wave->setProperty("zoom", 1.0);
+    wave->setProperty("pan", 0.0);
+    app.processEvents();
+
+    // 3. Verificação de Tensão e Offset
+    scope_ctrl.setChannelVoltDiv(0, 1.0);
+    scope_ctrl.setChannelOffset(0, 0.0);
+    cursors->setProperty("activeChannel", 0);
+    cursors->setProperty("v1Norm", 0.25); // 0.25 do topo = +2.0V
+    cursors->setProperty("v2Norm", 0.75); // 0.75 do topo = -2.0V
+    app.processEvents();
+    if (std::abs(cursors->property("v1Volts").toDouble() - 2.0) > 0.01 ||
+        std::abs(cursors->property("v2Volts").toDouble() - (-2.0)) > 0.01 ||
+        std::abs(cursors->property("dvVolts").toDouble() - 4.0) > 0.01) {
+        std::cerr << "FAIL: cursor voltage math at offset 0.0\n";
+        return 1;
+    }
+
+    // Com offset de +1.5V
+    scope_ctrl.setChannelOffset(0, 1.5);
+    app.processEvents();
+    if (std::abs(cursors->property("v1Volts").toDouble() - 3.5) > 0.01 ||
+        std::abs(cursors->property("v2Volts").toDouble() - (-0.5)) > 0.01 ||
+        std::abs(cursors->property("dvVolts").toDouble() - 4.0) > 0.01) {
+        std::cerr << "FAIL: cursor voltage math with offset +1.5V\n";
+        return 1;
+    }
+    scope_ctrl.setChannelOffset(0, 0.0);
+
+    // 4. Verificação de zoom com âncora (Anchored Zoom)
+    wave->setProperty("zoom", 1.0);
+    wave->setProperty("pan", 0.0);
+    QMetaObject::invokeMethod(wave, "zoomAt", Q_ARG(double, 2.0), Q_ARG(double, 0.8));
+    if (std::abs(wave->property("pan").toDouble() - 0.3) > 1e-3) {
+        std::cerr << "FAIL: anchored zoom did not preserve anchor point (pan=" 
+                  << wave->property("pan").toDouble() << " expected 0.3)\n";
+        return 1;
+    }
+    wave->setProperty("zoom", 1.0);
+    wave->setProperty("pan", 0.0);
+    app.processEvents();
+
     window->grabWindow().save("docs/screenshots/QtQuick-Cursors.png");
     window->setProperty("showCursorsToggle", false);
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Cursors.png)\n" << std::flush;
 
     // Resolução 1024x600 (Raspberry Pi Alvo Prioritário)
     window->resize(1024, 600);

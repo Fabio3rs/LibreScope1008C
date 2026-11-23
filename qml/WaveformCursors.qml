@@ -1,45 +1,140 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
+import HantekQml 1.0
 
 Item {
     id: root
 
     property bool showCursors: false
     property var controller: null
-    property real timeSpanSeconds: 0.01 // Calculado a partir da taxa e amostras
-    property real voltRange: 8.0 // 8 divisões verticais
+    property var waveformItem: null
 
-    // Posições normalizadas (0.0 a 1.0)
+    // Canal ativo para medição vertical (0 a 7)
+    property int activeChannel: (controller && controller.triggerChannel >= 0) ? controller.triggerChannel : 0
+
+    // Posições normalizadas na tela (0.0 a 1.0)
     property real t1Norm: 0.25
     property real t2Norm: 0.75
-    property real v1Norm: 0.35 // do topo (0 = max, 1 = min)
+    property real v1Norm: 0.35 // do topo (0 = topo, 1 = fundo)
     property real v2Norm: 0.65
 
     visible: showCursors
     anchors.fill: parent
 
-    // Cálculos de valores de engenharia
-    readonly property real sampleRate: (controller && controller.channelSampleRate > 0) ? controller.channelSampleRate : 200000
-    readonly property real dtSeconds: Math.abs(t2Norm - t1Norm) * (4000.0 / sampleRate)
-    readonly property real dtMillis: dtSeconds * 1000.0
-    readonly property real freqHz: dtSeconds > 0.000001 ? (1.0 / dtSeconds) : 0.0
+    // Propriedades derivadas de visualização (zoom e pan)
+    readonly property real zoom: (waveformItem && waveformItem.zoom > 0) ? waveformItem.zoom : 1.0
+    readonly property real pan: waveformItem ? waveformItem.pan : 0.0
 
-    readonly property int activeChannel: (controller && controller.triggerChannel >= 0) ? controller.triggerChannel : 0
-    readonly property real voltDiv: controller ? controller.getChannelVoltDiv(activeChannel) : 1.0
-    readonly property real v1Volts: (0.5 - v1Norm) * 8.0 * voltDiv
-    readonly property real v2Volts: (0.5 - v2Norm) * 8.0 * voltDiv
+    // Metadados reais de aquisição do canal ativo
+    property real sampleRate: (controller && controller.channelSampleRate > 0) ? controller.channelSampleRate : 0.0
+    property int sampleCount: 0
+    property real rawTimeSpan: 0.0
+
+    // Escala vertical e calibração do canal ativo
+    property real voltDiv: 1.0
+    property real offsetVolts: 0.0
+    readonly property color channelColor: controller ? controller.getChannelColor(activeChannel) : ScopeTheme.getChannelColor(activeChannel)
+
+    function updateChannelScaling() {
+        if (!controller) return
+        voltDiv = controller.getChannelVoltDiv(activeChannel)
+        offsetVolts = controller.getChannelOffset(activeChannel)
+    }
+
+    function updateData() {
+        if (!controller) return
+        sampleRate = (controller.channelSampleRate > 0) ? controller.channelSampleRate : 0.0
+        var cnt = controller.getChannelSampleCount(activeChannel)
+        if (cnt <= 0 && controller.sampleCount > 0) cnt = controller.sampleCount
+        sampleCount = cnt
+        var span = controller.getChannelTimeSpan(activeChannel)
+        if (span <= 0.0 && controller.timeSpanSeconds > 0.0) span = controller.timeSpanSeconds
+        if (span <= 0.0 && sampleCount > 1 && sampleRate > 0.0) span = (sampleCount - 1) / sampleRate
+        rawTimeSpan = span
+    }
+
+    onActiveChannelChanged: {
+        updateChannelScaling()
+        updateData()
+    }
+    onControllerChanged: {
+        updateChannelScaling()
+        updateData()
+    }
+
+    Connections {
+        target: controller
+        function onDataUpdated() { root.updateData() }
+        function onChannelConfigChanged(ch) {
+            if (ch === root.activeChannel) root.updateChannelScaling()
+        }
+    }
+
+    Component.onCompleted: {
+        updateChannelScaling()
+        updateData()
+    }
+
+    readonly property bool hasValidData: sampleCount > 0 && sampleRate > 0.0 && rawTimeSpan > 0.0
+
+    // Intervalo temporal visível na tela
+    readonly property real visibleTimeSpan: hasValidData ? (rawTimeSpan / zoom) : 0.0
+    // Origem temporal (tempo no canto esquerdo x=0)
+    readonly property real timeOrigin: hasValidData ? ((0.5 + (pan - 0.5) / zoom) * rawTimeSpan) : 0.0
+
+    // Posições temporais absolutas dos cursores (em segundos)
+    readonly property real t1Seconds: hasValidData ? (timeOrigin + t1Norm * visibleTimeSpan) : 0.0
+    readonly property real t2Seconds: hasValidData ? (timeOrigin + t2Norm * visibleTimeSpan) : 0.0
+    readonly property real dtSeconds: hasValidData ? Math.abs(t2Norm - t1Norm) * visibleTimeSpan : 0.0
+    readonly property real dtMillis: dtSeconds * 1000.0
+    readonly property real freqHz: dtSeconds > 1e-9 ? (1.0 / dtSeconds) : 0.0
+
+    // Valores físicos de tensão dos cursores
+    readonly property real v1Volts: (0.5 - v1Norm) * 8.0 * voltDiv + offsetVolts
+    readonly property real v2Volts: (0.5 - v2Norm) * 8.0 * voltDiv + offsetVolts
     readonly property real dvVolts: Math.abs(v1Volts - v2Volts)
 
-    function formatTime(ms) {
-        if (ms >= 1000) return (ms / 1000).toFixed(3) + " s"
-        if (ms >= 1) return ms.toFixed(3) + " ms"
-        return (ms * 1000).toFixed(1) + " µs"
+    // Funções de conversão bidirecionais
+    function xNormToTime(xNorm) {
+        if (!hasValidData) return 0.0
+        return (0.5 + (pan - 0.5 + xNorm) / zoom) * rawTimeSpan
+    }
+
+    function timeToXNorm(t) {
+        if (!hasValidData || visibleTimeSpan <= 0) return 0.5
+        return (t - timeOrigin) / visibleTimeSpan
+    }
+
+    function yNormToVolts(yNorm) {
+        return (0.5 - yNorm) * 8.0 * voltDiv + offsetVolts
+    }
+
+    function voltsToYNorm(v) {
+        if (voltDiv <= 0) return 0.5
+        return 0.5 - (v - offsetVolts) / (8.0 * voltDiv)
+    }
+
+    function formatTime(s) {
+        if (!hasValidData) return "—"
+        var absS = Math.abs(s)
+        if (absS >= 1.0) return s.toFixed(4) + " s"
+        if (absS >= 0.001) return (s * 1000.0).toFixed(3) + " ms"
+        if (absS >= 0.000001) return (s * 1000000.0).toFixed(2) + " µs"
+        return (s * 1000000000.0).toFixed(1) + " ns"
     }
 
     function formatFreq(hz) {
+        if (!hasValidData || hz <= 0) return "—"
         if (hz >= 1000000) return (hz / 1000000).toFixed(3) + " MHz"
         if (hz >= 1000) return (hz / 1000).toFixed(2) + " kHz"
         return hz.toFixed(1) + " Hz"
+    }
+
+    function formatVolts(v) {
+        var absV = Math.abs(v)
+        if (absV >= 1.0) return v.toFixed(3) + " V"
+        return (v * 1000.0).toFixed(1) + " mV"
     }
 
     // 1. Linha Vertical T1 (Azul Ciano)
@@ -53,17 +148,18 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "#00E5FF"
-            opacity: 0.8
+            opacity: 0.85
         }
 
         // Alça tátil superior para arrastar T1
         Rectangle {
-            width: 38
-            height: 28
+            id: handleT1
+            width: 44
+            height: 32
             radius: 4
             color: dragT1.pressed ? "#00E5FF" : "#161B22"
             border.color: "#00E5FF"
-            border.width: 1
+            border.width: 1.5
             x: -width / 2 + 1
             y: 4
 
@@ -72,27 +168,25 @@ Item {
                 text: "T1"
                 color: dragT1.pressed ? "#000000" : "#00E5FF"
                 font.bold: true
-                font.pixelSize: 11
+                font.pixelSize: 12
             }
 
-            // Área de toque ampliada (mínimo 48x48px)
             MouseArea {
                 id: dragT1
                 anchors.centerIn: parent
-                width: 52
-                height: 52
+                width: Math.max(48, parent.width + 12)
+                height: Math.max(48, parent.height + 12)
                 cursorShape: Qt.SizeHorCursor
+                preventStealing: true
 
-                property real startX: 0
-                property real startT: 0
+                property real grabOffsetX: 0
                 onPressed: (mouse) => {
-                    startX = mouse.x
-                    startT = root.t1Norm
+                    grabOffsetX = mouse.x - width / 2
                 }
                 onPositionChanged: (mouse) => {
-                    if (pressed) {
-                        var dx = (mouse.x - startX) / root.width
-                        root.t1Norm = Math.max(0.01, Math.min(0.99, root.t1Norm + dx))
+                    if (pressed && root.width > 0) {
+                        var scenePt = mapToItem(root, mouse.x - grabOffsetX, mouse.y)
+                        root.t1Norm = Math.max(0.005, Math.min(0.995, scenePt.x / root.width))
                     }
                 }
             }
@@ -110,41 +204,45 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "#FF007F"
-            opacity: 0.8
+            opacity: 0.85
         }
 
-        // Alça tátil superior para arrastar T2
+        // Alça tátil superior para arrastar T2 (deslocada verticalmente para evitar sobreposição)
         Rectangle {
-            width: 38
-            height: 28
+            id: handleT2
+            width: 44
+            height: 32
             radius: 4
             color: dragT2.pressed ? "#FF007F" : "#161B22"
             border.color: "#FF007F"
-            border.width: 1
+            border.width: 1.5
             x: -width / 2 + 1
-            y: 34
+            y: 40
 
             Text {
                 anchors.centerIn: parent
                 text: "T2"
                 color: dragT2.pressed ? "#000000" : "#FF007F"
                 font.bold: true
-                font.pixelSize: 11
+                font.pixelSize: 12
             }
 
             MouseArea {
                 id: dragT2
                 anchors.centerIn: parent
-                width: 52
-                height: 52
+                width: Math.max(48, parent.width + 12)
+                height: Math.max(48, parent.height + 12)
                 cursorShape: Qt.SizeHorCursor
+                preventStealing: true
 
-                property real startX: 0
-                onPressed: (mouse) => { startX = mouse.x }
+                property real grabOffsetX: 0
+                onPressed: (mouse) => {
+                    grabOffsetX = mouse.x - width / 2
+                }
                 onPositionChanged: (mouse) => {
-                    if (pressed) {
-                        var dx = (mouse.x - startX) / root.width
-                        root.t2Norm = Math.max(0.01, Math.min(0.99, root.t2Norm + dx))
+                    if (pressed && root.width > 0) {
+                        var scenePt = mapToItem(root, mouse.x - grabOffsetX, mouse.y)
+                        root.t2Norm = Math.max(0.005, Math.min(0.995, scenePt.x / root.width))
                     }
                 }
             }
@@ -162,17 +260,18 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "#FFE600"
-            opacity: 0.7
+            opacity: 0.75
         }
 
         // Alça tátil lateral para arrastar V1
         Rectangle {
-            width: 32
-            height: 26
+            id: handleV1
+            width: 40
+            height: 30
             radius: 4
             color: dragV1.pressed ? "#FFE600" : "#161B22"
             border.color: "#FFE600"
-            border.width: 1
+            border.width: 1.5
             x: root.width - width - 6
             y: -height / 2 + 1
 
@@ -181,22 +280,25 @@ Item {
                 text: "V1"
                 color: dragV1.pressed ? "#000000" : "#FFE600"
                 font.bold: true
-                font.pixelSize: 11
+                font.pixelSize: 12
             }
 
             MouseArea {
                 id: dragV1
                 anchors.centerIn: parent
-                width: 48
-                height: 48
+                width: Math.max(48, parent.width + 12)
+                height: Math.max(48, parent.height + 12)
                 cursorShape: Qt.SizeVerCursor
+                preventStealing: true
 
-                property real startY: 0
-                onPressed: (mouse) => { startY = mouse.y }
+                property real grabOffsetY: 0
+                onPressed: (mouse) => {
+                    grabOffsetY = mouse.y - height / 2
+                }
                 onPositionChanged: (mouse) => {
-                    if (pressed) {
-                        var dy = (mouse.y - startY) / root.height
-                        root.v1Norm = Math.max(0.02, Math.min(0.98, root.v1Norm + dy))
+                    if (pressed && root.height > 0) {
+                        var scenePt = mapToItem(root, mouse.x, mouse.y - grabOffsetY)
+                        root.v1Norm = Math.max(0.01, Math.min(0.99, scenePt.y / root.height))
                     }
                 }
             }
@@ -214,18 +316,19 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "#00E676"
-            opacity: 0.7
+            opacity: 0.75
         }
 
         // Alça tátil lateral para arrastar V2
         Rectangle {
-            width: 32
-            height: 26
+            id: handleV2
+            width: 40
+            height: 30
             radius: 4
             color: dragV2.pressed ? "#00E676" : "#161B22"
             border.color: "#00E676"
-            border.width: 1
-            x: root.width - width - 6
+            border.width: 1.5
+            x: root.width - width - 50 // deslocado horizontalmente para não colidir com V1 quando próximas
             y: -height / 2 + 1
 
             Text {
@@ -233,69 +336,138 @@ Item {
                 text: "V2"
                 color: dragV2.pressed ? "#000000" : "#00E676"
                 font.bold: true
-                font.pixelSize: 11
+                font.pixelSize: 12
             }
 
             MouseArea {
                 id: dragV2
                 anchors.centerIn: parent
-                width: 48
-                height: 48
+                width: Math.max(48, parent.width + 12)
+                height: Math.max(48, parent.height + 12)
                 cursorShape: Qt.SizeVerCursor
+                preventStealing: true
 
-                property real startY: 0
-                onPressed: (mouse) => { startY = mouse.y }
+                property real grabOffsetY: 0
+                onPressed: (mouse) => {
+                    grabOffsetY = mouse.y - height / 2
+                }
                 onPositionChanged: (mouse) => {
-                    if (pressed) {
-                        var dy = (mouse.y - startY) / root.height
-                        root.v2Norm = Math.max(0.02, Math.min(0.98, root.v2Norm + dy))
+                    if (pressed && root.height > 0) {
+                        var scenePt = mapToItem(root, mouse.x, mouse.y - grabOffsetY)
+                        root.v2Norm = Math.max(0.01, Math.min(0.99, scenePt.y / root.height))
                     }
                 }
             }
         }
     }
 
-    // 5. Painel Flutuante de Leitura dos Cursores (Δt, ΔV, 1/Δt)
+    // 5. Painel Flutuante de Leitura dos Cursores (Δt, 1/Δt, ΔV, V1, V2)
     Rectangle {
         id: cursorReadout
         anchors.left: parent.left
         anchors.bottom: parent.bottom
         anchors.margins: 8
-        width: readoutRow.implicitWidth + 16
-        height: 36
+        width: Math.min(parent.width - 16, readoutRow.implicitWidth + 20)
+        height: 40
         radius: 6
         color: "#E6161B22"
-        border.color: "#30363D"
+        border.color: ScopeTheme.border
         border.width: 1
 
-        Row {
+        RowLayout {
             id: readoutRow
-            anchors.centerIn: parent
-            spacing: 12
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            spacing: 10
 
-            Row {
-                spacing: 4
-                anchors.verticalCenter: parent.verticalCenter
-                Text { text: "Δt:"; color: "#8B949E"; font.bold: true; font.pixelSize: 11 }
-                Text { text: root.formatTime(root.dtMillis); color: "#58A6FF"; font.bold: true; font.family: "Monospace"; font.pixelSize: 11 }
+            // Seletor rápido de canal ativo para os cursores
+            Rectangle {
+                Layout.preferredWidth: 42
+                Layout.preferredHeight: 26
+                radius: 4
+                color: root.channelColor
+                Text {
+                    anchors.centerIn: parent
+                    text: "CH" + (root.activeChannel + 1)
+                    color: ScopeTheme.getChannelTextColor(root.activeChannel)
+                    font.bold: true
+                    font.pixelSize: 11
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        root.activeChannel = (root.activeChannel + 1) % 8
+                    }
+                }
             }
 
-            Rectangle { width: 1; height: 16; color: "#30363D"; anchors.verticalCenter: parent.verticalCenter }
+            Rectangle { width: 1; Layout.preferredHeight: 20; color: ScopeTheme.border }
 
+            // Δt
             Row {
                 spacing: 4
-                anchors.verticalCenter: parent.verticalCenter
-                Text { text: "1/Δt:"; color: "#8B949E"; font.bold: true; font.pixelSize: 11 }
-                Text { text: root.formatFreq(root.freqHz); color: "#7EE787"; font.bold: true; font.family: "Monospace"; font.pixelSize: 11 }
+                Layout.alignment: Qt.AlignVCenter
+                Text { text: "Δt:"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 11 }
+                Text {
+                    text: root.formatTime(root.dtSeconds)
+                    color: "#58A6FF"
+                    font.bold: true
+                    font.family: ScopeTheme.fontMono
+                    font.pixelSize: 12
+                }
             }
 
-            Rectangle { width: 1; height: 16; color: "#30363D"; anchors.verticalCenter: parent.verticalCenter }
+            Rectangle { width: 1; Layout.preferredHeight: 20; color: ScopeTheme.border }
 
+            // 1/Δt (Frequência)
             Row {
                 spacing: 4
-                anchors.verticalCenter: parent.verticalCenter
-                Text { text: "ΔV (CH" + (root.activeChannel + 1) + "):"; color: "#8B949E"; font.bold: true; font.pixelSize: 11 }
-                Text { text: root.dvVolts.toFixed(3) + " V"; color: "#FFE600"; font.bold: true; font.family: "Monospace"; font.pixelSize: 11 }
+                Layout.alignment: Qt.AlignVCenter
+                Text { text: "1/Δt:"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 11 }
+                Text {
+                    text: root.formatFreq(root.freqHz)
+                    color: "#7EE787"
+                    font.bold: true
+                    font.family: ScopeTheme.fontMono
+                    font.pixelSize: 12
+                }
+            }
+
+            Rectangle { width: 1; Layout.preferredHeight: 20; color: ScopeTheme.border }
+
+            // ΔV
+            Row {
+                spacing: 4
+                Layout.alignment: Qt.AlignVCenter
+                Text { text: "ΔV:"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 11 }
+                Text {
+                    text: root.formatVolts(root.dvVolts)
+                    color: "#FFE600"
+                    font.bold: true
+                    font.family: ScopeTheme.fontMono
+                    font.pixelSize: 12
+                }
+            }
+
+            // V1 e V2 detalhados se houver espaço (largura >= 640)
+            Row {
+                visible: root.width >= 640
+                spacing: 8
+                Layout.alignment: Qt.AlignVCenter
+                Text {
+                    text: "V1: " + root.formatVolts(root.v1Volts)
+                    color: "#E5E580"
+                    font.family: ScopeTheme.fontMono
+                    font.pixelSize: 10
+                }
+                Text {
+                    text: "V2: " + root.formatVolts(root.v2Volts)
+                    color: "#80E5A0"
+                    font.family: ScopeTheme.fontMono
+                    font.pixelSize: 10
+                }
             }
         }
     }

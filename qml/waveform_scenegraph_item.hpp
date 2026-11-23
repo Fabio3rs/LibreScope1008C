@@ -29,6 +29,7 @@ public:
 
     [[nodiscard]] double zoom() const noexcept { return zoom_; }
     void set_zoom(double z);
+    Q_INVOKABLE void zoomAt(double z, double center_x_norm);
 
     [[nodiscard]] double pan() const noexcept { return pan_; }
     void set_pan(double p);

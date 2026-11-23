@@ -13,6 +13,20 @@ Rectangle {
     signal accepted(string value)
     signal canceled()
 
+    function validateAndAccept() {
+        var str = root.currentValue.trim()
+        if (str === "" || str === "-" || str === "." || str === "-.") {
+            str = "0"
+        }
+        var num = Number(str)
+        if (isNaN(num)) {
+            num = 0
+        }
+        num = Math.max(root.minimumValue, Math.min(root.maximumValue, num))
+        root.currentValue = num.toString()
+        root.accepted(root.currentValue)
+    }
+
     implicitWidth: 260
     implicitHeight: 320
     radius: ScopeTheme.radiusMedium
@@ -132,7 +146,7 @@ Rectangle {
                 text: "OK ✓"
                 font.pixelSize: 13
                 success: true
-                onClicked: root.accepted(root.currentValue)
+                onClicked: root.validateAndAccept()
             }
         }
     }

@@ -59,17 +59,18 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 8
-            spacing: 8
+            spacing: 6
 
-            Button {
+            TouchButton {
                 Layout.minimumHeight: 44
-                text: "☰ Funções"
+                iconText: "☰"
+                text: "Funções"
                 onClicked: functionDialog.open()
             }
 
-            Rectangle { width: 1; height: 24; color: "#30363D" }
+            Rectangle { width: 1; height: 24; color: ScopeTheme.border }
 
-            ComboBox {
+            TouchComboBox {
                 Layout.minimumHeight: 44
                 model: ["Simulador", "Replay", "Serviço local"]
                 currentIndex: scopeController ? scopeController.mode : 0
@@ -79,9 +80,11 @@ ApplicationWindow {
                 }
             }
 
-            Button {
+            TouchButton {
                 Layout.minimumHeight: 44
                 id: runBtn
+                primary: true
+                success: scopeController && scopeController.running
                 text: scopeController && scopeController.mode === 2
                       ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
                       : (scopeController && scopeController.running ? "⏸ Pausar" : "▶ Iniciar")
@@ -93,7 +96,7 @@ ApplicationWindow {
                 }
             }
 
-            Button {
+            TouchButton {
                 Layout.minimumHeight: 44
                 visible: scopeController && scopeController.mode !== 2
                 text: "Single"
@@ -102,16 +105,16 @@ ApplicationWindow {
                 }
             }
 
-            Rectangle { width: 1; height: 24; color: "#30363D" }
+            Rectangle { width: 1; height: 24; color: ScopeTheme.border }
 
             Text {
                 visible: appWindow.width >= 960
                 text: "Taxa:"
-                color: "#8B949E"
+                color: ScopeTheme.textSecondary
                 font.pixelSize: 11
             }
 
-            ComboBox {
+            TouchComboBox {
                 Layout.minimumHeight: 44
                 id: timebaseCombo
                 visible: scopeController && scopeController.mode !== 2
@@ -130,32 +133,45 @@ ApplicationWindow {
                 visible: scopeController && scopeController.mode === 2
                 readonly property real hz: scopeController && scopeController.serviceReady ? scopeController.channelSampleRate : 0
                 text: appWindow.channelRateText(hz)
+                color: ScopeTheme.textPrimary
             }
 
-            Rectangle { width: 1; height: 24; color: "#30363D"; visible: appWindow.width >= 960 }
+            Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: appWindow.width >= 1000 }
 
-            Button {
+            TouchButton {
+                id: cursoresBtn
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 960
+                visible: appWindow.width >= 1000
+                text: "Cursores 📐"
+                highlighted: appWindow.showCursorsToggle
+                Accessible.name: "Alternar cursores de medição"
+                onClicked: appWindow.showCursorsToggle = !appWindow.showCursorsToggle
+            }
+
+            Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: appWindow.width >= 1200 }
+
+            TouchButton {
+                Layout.minimumHeight: 44
+                visible: appWindow.width >= 1200
                 text: "Diagnóstico 🚗"
                 onClicked: vehicleDiagDialog.open()
             }
 
-            Button {
+            TouchButton {
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 960
+                visible: appWindow.width >= 1200
                 text: "Gerador ⚡"
                 onClicked: generatorDialog.open()
             }
 
-            Button {
+            TouchButton {
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 960
+                visible: appWindow.width >= 1200
                 text: "Abrir AMR..."
                 onClicked: fileDialog.open()
             }
 
-            Button {
+            TouchButton {
                 Layout.minimumHeight: 44
                 text: "Aquisição"
                 visible: scopeController && scopeController.mode === 2
@@ -188,10 +204,11 @@ ApplicationWindow {
                 elide: Text.ElideLeft
             }
 
-            Button {
+            TouchButton {
                 id: kioskBtn
                 Layout.minimumHeight: 44
-                text: appWindow.visibility === Window.FullScreen ? "🗗 Janela" : "⛶ Kiosk"
+                iconText: appWindow.visibility === Window.FullScreen ? "🗗" : "⛶"
+                text: appWindow.visibility === Window.FullScreen ? "Janela" : "Kiosk"
                 highlighted: appWindow.visibility === Window.FullScreen
                 Accessible.name: "Alternar modo kiosk em tela cheia"
                 onClicked: appWindow.toggleKiosk()
@@ -260,7 +277,7 @@ ApplicationWindow {
                 columns: 2
                 Label { text: "Dispositivo" }
             RowLayout {
-                ComboBox {
+                TouchComboBox {
                     id: remoteDevice
                     objectName: "serviceAcquisitionDevice"
                     model: ["sim", "usb"]
@@ -280,13 +297,13 @@ ApplicationWindow {
             }
             Label { text: "Modo" }
             RowLayout {
-                ComboBox {
+                TouchComboBox {
                     id: remoteMode
                     objectName: "serviceAcquisitionMode"
                     onActivated: serviceConfig.selectRates(remoteRate.currentValue)
                 }
                 Label { text: "Pré-disparo (%)"; visible: serviceConfig.usbTrigger }
-                SpinBox {
+                TouchSpinBox {
                     id: preTrigger
                     objectName: "servicePreTrigger"
                     Accessible.name: "Pré-disparo em porcentagem"
@@ -321,7 +338,7 @@ ApplicationWindow {
             }
             Label { text: remoteDevice.currentText === "sim" ? "Taxa por canal" : "Taxa agregada" }
             RowLayout {
-                ComboBox {
+                TouchComboBox {
                     id: remoteRate
                     objectName: "serviceAcquisitionRate"
                     textRole: "label"
@@ -348,7 +365,7 @@ ApplicationWindow {
             Label { text: "Faixa de entrada"; visible: serviceConfig.showRanges }
             RowLayout {
                 visible: serviceConfig.showRanges
-                ComboBox {
+                TouchComboBox {
                     id: rangeChannel
                     objectName: "serviceRangeChannel"
                     Accessible.name: "Canal da faixa de entrada"
@@ -362,7 +379,7 @@ ApplicationWindow {
                     }
                     Layout.minimumHeight: 44
                 }
-                ComboBox {
+                TouchComboBox {
                     objectName: "serviceInputRange"
                     Accessible.name: "Faixa de tensão do canal"
                     model: ["±400 mV", "±2,5 V", "±20 V"]
@@ -380,19 +397,19 @@ ApplicationWindow {
             Label { text: "Disparo"; visible: serviceConfig.usbTrigger }
             RowLayout {
                 visible: serviceConfig.usbTrigger
-                ComboBox {
+                TouchComboBox {
                     id: triggerMode
                     Accessible.name: "Modo de disparo"
                     model: ["Automático", "Normal"]
                     Layout.minimumHeight: 44
                 }
-                ComboBox {
+                TouchComboBox {
                     id: triggerEdge
                     Accessible.name: "Borda de disparo"
                     model: ["Subida", "Descida"]
                     Layout.minimumHeight: 44
                 }
-                ComboBox {
+                TouchComboBox {
                     objectName: "serviceTriggerSource"
                     Accessible.name: "Canal de disparo"
                     model: {
@@ -423,10 +440,10 @@ ApplicationWindow {
                     Layout.minimumHeight: 44
                     Layout.fillWidth: true
                 }
-                Button {
+                TouchIconButton {
                     implicitWidth: 44
                     implicitHeight: 44
-                    text: "⌨"
+                    iconText: "⌨"
                     font.pixelSize: 14
                     Accessible.name: "Teclado numérico"
                     onClicked: keypadPopup.open()
@@ -528,8 +545,9 @@ ApplicationWindow {
                     }
                 }
 
-                // MouseArea para Zoom e Pan Interativos
+                // MouseArea para Zoom e Pan Interativos (com suporte a Roda e âncora)
                 MouseArea {
+                    id: scopeGestureArea
                     anchors.fill: parent
                     hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -537,37 +555,41 @@ ApplicationWindow {
                     property real lastX: 0
                     onPressed: (mouse) => { lastX = mouse.x }
                     onPositionChanged: (mouse) => {
-                        if (pressed && (mouse.buttons & Qt.LeftButton)) {
+                        if (!pinchHandler.active && pressed && (mouse.buttons & Qt.LeftButton)) {
                             var dx = (mouse.x - lastX) / width
                             waveformItem.pan = waveformItem.pan - dx
                             lastX = mouse.x
                         }
                     }
                     onWheel: (wheel) => {
-                        if (wheel.angleDelta.y > 0) {
-                            waveformItem.zoom = waveformItem.zoom * 1.15
-                        } else {
-                            waveformItem.zoom = waveformItem.zoom / 1.15
-                        }
+                        var factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
+                        waveformItem.zoomAt(waveformItem.zoom * factor, wheel.x / width)
                     }
                 }
+
                 WaveformCursors {
                     id: waveformCursors
+                    objectName: "waveformCursors"
                     anchors.fill: parent
                     controller: scopeController
+                    waveformItem: waveformItem
                     showCursors: appWindow.showCursorsToggle
                 }
 
                 PinchHandler {
+                    id: pinchHandler
                     target: null
                     property real initialZoom: 1.0
+
                     onGrabChanged: (transition, point) => {
                         if (transition === PointerDevice.GrabExclusive || transition === PointerDevice.GrabPassive) {
                             initialZoom = waveformItem.zoom
                         }
                     }
                     onScaleChanged: (delta) => {
-                        waveformItem.zoom = Math.max(0.1, Math.min(50.0, initialZoom * scale))
+                        var targetZoom = Math.max(0.1, Math.min(50.0, initialZoom * scale))
+                        var centerNorm = (waveformItem.width > 0) ? (centroid.position.x / waveformItem.width) : 0.5
+                        waveformItem.zoomAt(targetZoom, centerNorm)
                     }
                 }
 
@@ -586,20 +608,21 @@ ApplicationWindow {
                     spacing: 2
                     visible: appWindow.compact || appWindow.width <= 1280
 
-                    Button {
+                    TouchIconButton {
+                        objectName: "zoomOutButton"
                         width: 48; height: 44
-                        text: "−"
-                        font.pixelSize: 22
+                        iconText: "−"
+                        iconPixelSize: 22
                         Accessible.name: "Reduzir zoom"
-                        onClicked: waveformItem.zoom /= 1.5
+                        onClicked: waveformItem.zoomAt(waveformItem.zoom / 1.5, 0.5)
                     }
-                    Button {
+                    TouchIconButton {
                         objectName: "zoomInButton"
                         width: 48; height: 44
-                        text: "+"
-                        font.pixelSize: 22
+                        iconText: "+"
+                        iconPixelSize: 22
                         Accessible.name: "Ampliar sinal"
-                        onClicked: waveformItem.zoom *= 1.5
+                        onClicked: waveformItem.zoomAt(waveformItem.zoom * 1.5, 0.5)
                     }
                 }
             }
@@ -636,7 +659,7 @@ ApplicationWindow {
                         wrapMode: scopeController && scopeController.replayPosition ? Text.Wrap : Text.NoWrap
                         elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
                     }
-                    Button {
+                    TouchButton {
                         id: gapNeighborButton
                         objectName: "gapNeighborButton"
                         Layout.minimumHeight: 44
@@ -652,9 +675,9 @@ ApplicationWindow {
                 id: measurementsBox
                 Layout.fillWidth: true
                 property bool collapsed: false
-                height: collapsed ? 30 : 120
+                height: collapsed ? 32 : 120
                 color: "#161B22"
-                border.color: "#30363D"
+                border.color: ScopeTheme.border
                 radius: 3
                 clip: true
 
@@ -667,18 +690,18 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        Text { text: "Canal"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.preferredWidth: 50 }
-                        Text { text: "Vpp"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-                        Text { text: "Vmax"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-                        Text { text: "Vmin"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-                        Text { text: "Vmean"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-                        Text { text: "Vrms"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-                        Text { text: "Freq"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
-                        Button {
+                        Text { text: "Canal"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.preferredWidth: 50 }
+                        Text { text: "Vpp"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        Text { text: "Vmax"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        Text { text: "Vmin"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        Text { text: "Vmean"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        Text { text: "Vrms"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        Text { text: "Freq"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
+                        TouchIconButton {
                             implicitWidth: 32
-                            implicitHeight: 22
-                            text: measurementsBox.collapsed ? "▲" : "▼"
-                            font.pixelSize: 10
+                            implicitHeight: 24
+                            iconText: measurementsBox.collapsed ? "▲" : "▼"
+                            iconPixelSize: 10
                             padding: 0
                             Accessible.name: measurementsBox.collapsed ? "Expandir medições" : "Recolher medições"
                             onClicked: measurementsBox.collapsed = !measurementsBox.collapsed
@@ -767,29 +790,31 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Text {
                             text: appWindow.channelPanelCollapsed ? "CH" : "Canais Analógicos"
-                            color: "#ECEFF1"
+                            color: ScopeTheme.textPrimary
                             font.bold: true
                             font.pixelSize: 12
                             Layout.fillWidth: true
                         }
-                        Button {
-                            implicitWidth: 28
-                            implicitHeight: 24
-                            text: appWindow.channelPanelCollapsed ? "◀" : "▶"
-                            font.pixelSize: 10
+                        TouchIconButton {
+                            implicitWidth: 32
+                            implicitHeight: 28
+                            iconText: appWindow.channelPanelCollapsed ? "◀" : "▶"
+                            iconPixelSize: 11
                             padding: 0
                             Accessible.name: appWindow.channelPanelCollapsed ? "Expandir painel de canais" : "Recolher painel de canais"
                             onClicked: appWindow.channelPanelCollapsed = !appWindow.channelPanelCollapsed
                         }
                     }
 
-                    Rectangle { Layout.fillWidth: true; height: 1; color: "#30363D" }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: ScopeTheme.border }
 
                     // Lista de Controles dos 8 Canais
                     Repeater {
                         model: 8
                         RowLayout {
                             Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            implicitHeight: 44
                             spacing: 4
 
                             Connections {
@@ -811,7 +836,7 @@ ApplicationWindow {
                                 }
                             }
 
-                            ComboBox {
+                            TouchComboBox {
                                 visible: !appWindow.channelPanelCollapsed
                                 Layout.minimumHeight: 44
                                 model: ["100 mV", "500 mV", "1.0 V", "2.0 V", "5.0 V"]
@@ -825,23 +850,23 @@ ApplicationWindow {
 
                             Row {
                                 visible: !appWindow.channelPanelCollapsed
-                                spacing: 1
-                                Button {
-                                    implicitWidth: 20
-                                    implicitHeight: 36
-                                    text: "▲"
-                                    font.pixelSize: 9
+                                spacing: 2
+                                TouchIconButton {
+                                    implicitWidth: 24
+                                    implicitHeight: 38
+                                    iconText: "▲"
+                                    iconPixelSize: 10
                                     padding: 0
                                     Accessible.name: "Offset + CH" + (index + 1)
                                     onClicked: {
                                         if (scopeController) scopeController.setChannelOffset(index, scopeController.getChannelOffset(index) + 0.5)
                                     }
                                 }
-                                Button {
-                                    implicitWidth: 20
-                                    implicitHeight: 36
-                                    text: "▼"
-                                    font.pixelSize: 9
+                                TouchIconButton {
+                                    implicitWidth: 24
+                                    implicitHeight: 38
+                                    iconText: "▼"
+                                    iconPixelSize: 10
                                     padding: 0
                                     Accessible.name: "Offset - CH" + (index + 1)
                                     onClicked: {
@@ -857,7 +882,7 @@ ApplicationWindow {
                         text: scopeController && scopeController.mode === 2
                             ? "Disparo CH" + (scopeController.triggerChannel + 1) + " · " + scopeController.triggerLevel.toLocaleString(Qt.locale(), 'g', 6) + " V " + (scopeController.triggerSlope ? "↘" : "↗")
                             : "Disparo"
-                        color: "#8B949E"
+                        color: ScopeTheme.textSecondary
                         font.bold: true
                         font.pixelSize: 11
                     }
@@ -865,7 +890,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         visible: scopeController && scopeController.mode !== 2
-                        ComboBox {
+                        TouchComboBox {
                             Layout.minimumHeight: 44
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
                             currentIndex: scopeController ? scopeController.triggerChannel : 0
@@ -874,7 +899,7 @@ ApplicationWindow {
                                 if (scopeController) scopeController.triggerChannel = idx
                             }
                         }
-                        ComboBox {
+                        TouchComboBox {
                             Layout.minimumHeight: 44
                             model: ["Subida ↗", "Descida ↘"]
                             currentIndex: scopeController ? scopeController.triggerSlope : 0
@@ -900,6 +925,7 @@ ApplicationWindow {
         onSelectExportCsv: exportFileDialog.open()
         onSelectAcquisition: serviceConfig.open()
         onSelectToggleKiosk: appWindow.toggleKiosk()
+        onSelectToggleCursors: appWindow.showCursorsToggle = !appWindow.showCursorsToggle
     }
 
     VehicleDiagnosisDialog {
