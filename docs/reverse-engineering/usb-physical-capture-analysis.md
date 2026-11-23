@@ -125,3 +125,11 @@ Para garantir que o LibreScope1008C nunca sofra regressões de protocolo, desenv
 
 Resultado da execução em bancada:
 $$\mathbf{12 / 12}\text{ testes CTest aprovados (100\% de sucesso, 5.74 s)}$$
+
+### Validação física com WinUSB na VM Windows
+
+Em 22/11/2026, a mesma instância USB de VID/PID 0783:5725 passou de DSO6CDE (Hantek 3.4.7.0, oem30.inf) para WinUSB (oem31.inf, nome YDJ-2088, código PnP 0). O pacote anterior foi exportado em `.work/driver-backup/hantek-vendor`. O catálogo tem assinatura válida e os três arquivos exportados coincidiram por SHA-256 com a distribuição do fabricante. O procedimento de retorno está em `.work/driver-backup/RESTAURACAO.txt`; a alternância de volta ainda não foi exercitada.
+
+A libusb obteve 18 bytes por GET_DESCRIPTOR, bcdDevice 0x0200, interface 0, Bulk IN 0x81 e Bulk OUT 0x02 (64 bytes). Tanto o executável x86 quanto o x64 compilados com GCC 16.2.0 MSVCRT/POSIX conseguiram abrir, reivindicar e liberar a interface em três ciclos cada. No teste de protocolo físico: B0 → B0, F3 → F3, E9 → 01 09, F4 → F4. A versão ARM observada é 1.9.
+
+Com oito canais e 800 kSa/s agregados, uma sessão Triggered solicitada por um segundo retornou 16 lotes e 63.984 amostras somadas. Nos primeiros 500 pontos de CH1, as bordas de subida no limiar de 0,25 V ocorreram nos índices 49, 149, 249, 349 e 449. Com 100 kSa/s por canal, isso corresponde a 1,000 kHz. A amplitude nominal calculada nesse trecho foi 2,21 Vpp, ainda com conversão genérica. O executável de baseline exibiu 8032 Hz no último lote por usar a taxa agregada; seus campos estáticos de firmware e serial também não são medições. O último lote teve só 498 amostras/canal. A drenagem durante a parada e a continuidade entre lotes requerem validação separada.
