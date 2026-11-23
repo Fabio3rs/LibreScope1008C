@@ -284,11 +284,8 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
     }
     if (mode == AcquisitionMode::Triggered) {
         const auto& ch = channels_config_[trigger_config_.channel];
-        const double gain = core::volts_per_lsb(ch.range) * ch.probe_attenuation;
-        if (!(gain > 0) || !std::isfinite(gain)) return std::unexpected(DeviceError::InvalidParameter);
-        const double level = 2048.0 + (double(trigger_config_.level_volts) - ch.offset_volts) / gain;
-        if (!(level >= 0 && level <= 4095)) return std::unexpected(DeviceError::InvalidParameter);
-        const auto code = static_cast<uint16_t>(std::lround(level));
+        const auto code = protocol::trigger_level_code(ch, trigger_config_.level_volts);
+        if (!code) return std::unexpected(DeviceError::InvalidParameter);
         const auto channels = std::count_if(channels_config_.begin(), channels_config_.end(),
                                             [](const auto& config){ return config.enabled; });
         if (auto result = apply_position(protocol::triggered_position(sample_rate_, channels,
@@ -300,7 +297,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
             applied_trigger_info_ = info;
         }
         if (applied_trigger_level_ != code) {
-            if (auto result = acknowledge(protocol::encode_set_trigger_level(code)); !result) return result;
+            if (auto result = acknowledge(protocol::encode_set_trigger_level(*code)); !result) return result;
             applied_trigger_level_ = code;
         }
     }

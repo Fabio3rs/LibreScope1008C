@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cmath>
 #include <array>
 #include <span>
 #include <vector>
@@ -192,6 +193,14 @@ namespace hantek::protocol {
 }
 
 // 0xAB - Nível de trigger (DAC 12 bits)
+[[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelConfig& channel, float volts) {
+    const double gain = core::volts_per_lsb(channel.range) * channel.probe_attenuation;
+    if (!(gain > 0) || !std::isfinite(gain)) return std::nullopt;
+    const double level = 2048.0 + (double(volts) - channel.offset_volts) / gain;
+    if (!(level >= 0 && level <= 4095)) return std::nullopt;
+    return static_cast<uint16_t>(std::lround(level));
+}
+
 [[nodiscard]] constexpr std::array<uint8_t, 3> encode_set_trigger_level(uint16_t level) noexcept {
     return {
         static_cast<uint8_t>(CommandOpcode::SetTrigLevel),

@@ -27,6 +27,10 @@ with tempfile.TemporaryDirectory() as temp:
     ] + [
         ("--rate", "-1"), ("--rate", "1000"), ("--rate", "2x"),
         ("--range", "1=2.5V"), ("--device", "usb", "--range", "0=20V"),
+        ("--trigger-level", "0"), ("--device", "usb", "--trigger-level", "nan"),
+        ("--device", "usb", "--trigger-level", "+-1"), ("--device", "usb", "--trigger-level", "1V"),
+        ("--device", "usb", "--mode", "roll", "--trigger-level", "0"),
+        ("--device", "usb", "--trigger-channel", "2", "--range", "2=400mV", "--trigger-level", "-0.5"),
         ("--device", "usb", "--range", "1=5V"), ("--device", "usb", "--channels", "1", "--range", "2=400mV"),
         ("--mode", "scan"), ("--rate", "10"),
         ("--device", "usb", "--mode", "roll", "--rate", "0"),

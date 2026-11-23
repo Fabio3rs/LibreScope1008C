@@ -34,12 +34,20 @@ void signal_handler(int) {
 }
 
 template<typename T>
-bool parse_nonnegative(std::string_view text, T& number) {
-    if (text.starts_with('+')) text.remove_prefix(1);
-    if (text.empty() || text.front() == '-') return false;
+bool parse_number(std::string_view text, T& number) {
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+        if (text.starts_with('-')) return false;
+    }
+    if (text.empty()) return false;
     const char* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, number);
     return result.ec == std::errc{} && result.ptr == end;
+}
+
+template<typename T>
+bool parse_nonnegative(std::string_view text, T& number) {
+    return !text.starts_with('-') && parse_number(text, number);
 }
 
 int verify_capture(const std::filesystem::path& capture_path, std::ostream& errors,
@@ -120,6 +128,7 @@ void print_help(const char* prog) {
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
               << "  --trigger-channel <1..8>  Canal ativo para disparo USB (padrao: primeiro ativo)\n"
+              << "  --trigger-level <volts>   Nivel nominal de disparo USB no canal selecionado (padrao 0 V)\n"
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
@@ -149,14 +158,15 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::string trigger;
     std::optional<hantek::core::TriggerSlope> trigger_edge;
     std::optional<unsigned> trigger_channel;
+    std::optional<float> trigger_level;
     std::optional<unsigned> pre_trigger;
     auto storage = hantek::recording::SampleStorageFormat::Float32_Volts;
     bool verify_after_run = false;
     auto creation = hantek::recording::CaptureCreation::Exclusive;
 
     bool help = false;
-    constexpr std::array<std::string_view, 14> options{
-        "--range",
+    constexpr std::array<std::string_view, 15> options{
+        "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger"
     };
@@ -211,6 +221,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             unsigned channel{};
             valid = parse_nonnegative(value, channel) && channel >= 1 && channel <= 8;
             trigger_channel = channel;
+        } else if (arg == "--trigger-level") {
+            float level{};
+            valid = parse_number(value, level) && std::isfinite(level);
+            trigger_level = level;
         } else if (arg == "--trigger-edge") {
             valid = value == "rising" || value == "falling";
             trigger_edge = value == "falling" ? hantek::core::TriggerSlope::Falling : hantek::core::TriggerSlope::Rising;
@@ -263,7 +277,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     const auto first_channel = static_cast<uint8_t>(std::countr_zero(channel_mask));
     using hantek::core::AcquisitionMode;
-    if ((!trigger.empty() || pre_trigger || trigger_edge || trigger_channel) && (device_type != "usb" || acq_mode_str != "triggered")) {
+    if ((!trigger.empty() || pre_trigger || trigger_edge || trigger_channel || trigger_level) && (device_type != "usb" || acq_mode_str != "triggered")) {
         errors << "Opcoes de disparo requerem --device usb e --mode triggered\n";
         return 1;
     }
@@ -273,6 +287,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     if (rate_code == SampleRateCode::Rate_2_4MSa && pre_trigger.value_or(50) != 50) {
         errors << "A taxa 0 requer pre-trigger de 50%\n";
+        return 1;
+    }
+    const auto source = static_cast<uint8_t>(trigger_channel.value_or(first_channel + 1) - 1);
+    if (trigger_level && !hantek::protocol::trigger_level_code(channel_settings[source], *trigger_level)) {
+        errors << "--trigger-level fora da faixa do canal de disparo\n";
         return 1;
     }
     auto acq_mode = AcquisitionMode::Triggered;
@@ -342,8 +361,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         const bool automatic = trigger != "normal";
         const auto percent = static_cast<uint8_t>(pre_trigger.value_or(50));
         const auto slope = trigger_edge.value_or(hantek::core::TriggerSlope::Rising);
-        const auto source = static_cast<uint8_t>(trigger_channel.value_or(first_channel + 1) - 1);
-        if (auto result = device->configure_trigger({.channel = source, .slope = slope, .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
+        if (auto result = device->configure_trigger({.channel = source, .slope = slope, .level_volts = trigger_level.value_or(0),
+                .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
             errors << "[ERRO] Falha ao configurar disparo: " << to_string(result.error()) << "\n";
             return 1;
         }
