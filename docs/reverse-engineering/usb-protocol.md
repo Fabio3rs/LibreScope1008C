@@ -68,6 +68,14 @@ Na bancada, mantivemos o sinal de calibração em CH1 e comparamos as larguras l
 
 O daemon gravou dois blocos por combinação de base e quantidade de canais. Em cada bloco, a largura de três vias produziu 1333 pontos por canal e uma palavra final. Cinco vias produziram 800 pontos por canal. Sete vias produziram 571 pontos por canal e três palavras finais. A leitura independente confirmou todas as 4000 palavras por bloco, o relógio nominal dividido pela largura, a sequência e o CRC. A excursão entre os percentis 5 e 95 de CH1 ficou em 197–198 códigos ADC e chegou a dois códigos nas demais entradas. A referência de 1 kHz excede Nyquist nessas configurações e serviu para distinguir a via ativa. As gravações antigas continuam descrevendo a largura e a taxa programadas na época. Registros em `.work/slow-odd-20261123-081725/`.
 
+#### Máscaras com canais intercalados
+
+A DLL usa uma estratégia própria quando A0 arredonda a largura. Em `dsoSetCHOpen` (0x10005F10), AA inclui também o primeiro canal desabilitado. A rotina `dsoHTMiniReadNormalData` (0x10004A60) pula essa via ao publicar os canais posteriores. O LibreScope envia em AA apenas os canais solicitados. Com essa máscara, o aparelho entregou as vias ativas em ordem física crescente, seguidas pela via de preenchimento.
+
+Em 0x11 com CH1 na referência de 1 kHz, comparamos as duas máscaras em cinco seleções de três, cinco ou sete canais. Para CH2/CH4/CH8 com AA literal, a excursão entre os percentis 5 e 95 ficou em até duas contagens em todas as vias. Habilitar CH1 como preenchimento introduziu uma excursão de 198 contagens na primeira via. Nas seleções que incluíam CH1, o sinal apareceu na primeira via com ambas as máscaras.
+
+Uma segunda série identificou os canais pelo efeito de A2, alternando individualmente entre ±20 V e ±400 mV. Em CH2/CH4/CH6 com AA literal, mudar CH2 deslocou a média da primeira via em −115,4 contagens. Mudar CH4 deslocou a segunda em −100,9. Mudar CH6 deslocou a terceira e a quarta em −100,7. Mudar CH8 produziu variações de até 0,1 contagem. A última via acompanhou o último canal selecionado também em CH2/CH4/CH8. Os valores medem a resposta à mudança de faixa nesta unidade. O teste de protocolo guarda duas linhas brutas de CH2/CH4/CH8 e verifica a máscara, a atribuição dos índices e o descarte do preenchimento. Scripts e bancos em `.work/sparse-trigger-20261123-082233/`.
+
 ### 3.2. Formato e Resolução do ADC
 * **Resolução:** 12 bits (`0x000` a `0x0FFF`, ou seja, 0 a 4095).
 * **Estrutura da Palavra:** 16 bits em Little-Endian (`sample = byte0 | (byte1 << 8)`).

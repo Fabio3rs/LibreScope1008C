@@ -230,6 +230,22 @@ void test_deinterleave_triggered_with_dummy_lanes() {
     TEST_ASSERT(out_channels[3].empty());
 }
 
+void test_sparse_triggered_mask_and_samples() {
+    // First two rows of tags-248-0-4.bin. CH4 was set to +/-400 mV.
+    const std::array<bool, 8> mask{false, true, false, true, false, false, false, true};
+    const std::array<uint8_t, 9> command{0xAA, 0, 1, 0, 1, 0, 0, 0, 1};
+    TEST_ASSERT(encode_set_channel_open(mask) == command);
+    const std::array<uint8_t, 16> bytes{0xbc, 7, 0x54, 7, 0xb1, 7, 0xb0, 7,
+                                        0xbc, 7, 0x55, 7, 0xb0, 7, 0xb1, 7};
+    std::array<std::vector<core::RawSample>, 8> channels;
+    deinterleave_triggered_samples(bytes, {1, 3, 7}, channels, core::SampleRateCode::Rate_800kSa);
+    std::array<std::vector<core::RawSample>, 8> expected;
+    expected[1] = {1980, 1980};
+    expected[3] = {1876, 1877};
+    expected[7] = {1969, 1968};
+    TEST_ASSERT(channels == expected);
+}
+
 void test_triggered_pair_order() {
     const std::array<uint8_t, 10> raw{1, 0xF0, 2, 0, 3, 0, 4, 0, 5, 0};
     for (auto rate : core::selectable_sample_rates) {
@@ -363,6 +379,7 @@ int main() {
     run_test("Poll Status and Bank Length Decoders", test_poll_and_bank_length_decoders);
     run_test("Roll and Scan Protocol Encoders & Decoders", test_roll_scan_packet_encoders_and_decoders);
     run_test("Triggered Mode Deinterleaving with Dummy Lane Stripping", test_deinterleave_triggered_with_dummy_lanes);
+    run_test("Sparse triggered channels from physical CH2/CH4/CH8 capture", test_sparse_triggered_mask_and_samples);
     run_test("Single-channel Triggered chronological order by timebase", test_triggered_pair_order);
     run_test("Roll Mode Deinterleaving with Aux Word Stripping", test_deinterleave_roll_with_aux_word);
     run_test("Odd Roll channel counts preserve alignment and clock", []{ check_odd_continuous_rows(core::AcquisitionMode::Roll); });
