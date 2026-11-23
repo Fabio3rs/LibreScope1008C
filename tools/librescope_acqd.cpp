@@ -99,7 +99,8 @@ void print_help(const char* prog) {
 
 } // namespace
 
-int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview, std::ostream& errors) {
+int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
+                                    std::ostream& errors, std::stop_token stop) {
     std::string device_type = "sim";
     std::string output_path = "capture.lsrec";
     double duration_sec = 5.0;
@@ -327,10 +328,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return result;
     });
     uint64_t samples_submitted = 0;
-    std::binary_semaphore callback_finished{0};
-    auto finish_from_callback = [&] {
-        if (running.exchange(false)) callback_finished.release();
+    std::binary_semaphore stop_event{0};
+    auto request_stop = [&] {
+        if (running.exchange(false)) stop_event.release();
     };
+    std::stop_callback service_stop(stop, request_stop);
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
         if (preview) preview->publish(batch);
@@ -343,12 +345,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             for (auto& ch : final_batch.channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
             for (auto& ch : final_batch.raw_channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
             if (queue.submit(final_batch)) samples_submitted += remaining;
-            finish_from_callback();
+            request_stop();
         } else if (queue.submit(batch)) {
             samples_submitted += points;
-            if (max_samples && samples_submitted >= max_samples) finish_from_callback();
+            if (max_samples && samples_submitted >= max_samples) request_stop();
         } else {
-            finish_from_callback();
+            request_stop();
         }
     });
 
@@ -376,7 +378,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (remaining <= Seconds::zero()) break;
             wait = std::min(wait, remaining);
         }
-        if (callback_finished.try_acquire_for(wait)) break;
+        if (stop_event.try_acquire_for(wait)) break;
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
     }
 

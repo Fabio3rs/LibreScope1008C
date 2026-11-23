@@ -160,6 +160,9 @@ int main(int argc, char** argv) {
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
             r["blocks"].toString().toULongLong() > written; }), "GUI destruction interrupted recording");
         require(op("stop")["ok"].toBool(), "stop failed");
+        const auto repeatedStop = op("stop");
+        require(repeatedStop["ok"].toBool() && (repeatedStop["state"] == "stopping" ||
+                repeatedStop["state"] == "finished"), "duplicate stop changed session outcome");
         require(poll([&] { return op("status")["state"] == "finished"; }), "service did not finalize file");
         hantek::recording::CaptureReader reader;
         require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");

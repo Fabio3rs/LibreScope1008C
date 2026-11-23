@@ -26,13 +26,12 @@ struct Session {
     uint8_t channel_mask{15};
     std::string state{"idle"}, file, last_error;
     Preview preview;
-    std::atomic_bool running{false}, done{false};
+    std::atomic_bool done{false};
     // Written by the worker, read only after it has joined.
     std::string worker_error;
     std::jthread worker;
 
     explicit Session(const std::filesystem::path& dir) : directory(dir) {}
-    ~Session() { running = false; }
 
     void refresh() {
         if (done.exchange(false)) {
@@ -99,7 +98,7 @@ struct Session {
             return reply;
         }
         if (op == "stop") {
-            if (worker.joinable()) { running = false; state = "stopping"; }
+            if (worker.joinable()) { worker.request_stop(); state = "stopping"; }
             return status();
         }
         if (op != "configure" && op != "start") return error("unknown operation");
@@ -170,13 +169,14 @@ struct Session {
         preview.reset();
         preview.blocks = 0; preview.recording = false;
         worker_error.clear(); last_error.clear();
-        running = true; state = "starting";
-        worker = std::jthread([this, strings = args]() mutable {
+        state = "starting";
+        worker = std::jthread([this, strings = args](std::stop_token stop) mutable {
+            std::atomic_bool running{true};
             std::vector<char*> argv;
             for (auto& a : strings) argv.push_back(a.data());
             std::ostringstream errors;
             try {
-                if (run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors)) {
+                if (run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors, stop)) {
                     worker_error = errors.str();
                     worker_error.erase(worker_error.find_last_not_of(" \r\n\t") + 1);
                     if (worker_error.empty()) worker_error = "acquisition error";
@@ -212,8 +212,8 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
             reply["v"] = 1;
             return Json(reply).dump() + '\n';
         });
-        session.running = false;
         if (session.worker.joinable()) {
+            session.worker.request_stop();
             session.worker.join();
             session.last_error = session.worker_error;
         }

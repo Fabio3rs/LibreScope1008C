@@ -1,4 +1,5 @@
 #pragma once
+#include <stop_token>
 
 #include "hantek/core/samples.hpp"
 #include <atomic>
@@ -70,6 +71,7 @@ private:
     std::chrono::steady_clock::time_point next_{};
 };
 
-int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview, std::ostream& errors);
+int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
+                    std::ostream& errors, std::stop_token stop = {});
 
 } // namespace hantek::service
