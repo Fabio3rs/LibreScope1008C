@@ -219,3 +219,15 @@ O PCAP `captura_tela_gerador.pcapng` (SHA-256 `a9ccc9ac9540aeee82604251749473ae6
 A concatenação das áreas úteis B8 coincide byte a byte com o byte baixo de cada palavra ativa nos arquivos indicados. Os últimos blocos dos três Downloads têm 22, 22 e 10 bytes de preenchimento zero, respectivamente. O padrão de 300 posições tem quatro blocos completos de 62 e um de 52 posições. `teste3.squ` contém 100 posições e 100 µs, sem BF de 100 posições observado. A captura confirma aceitação no protocolo de pelo menos 300 bytes úteis no slot 0. Ainda faltam BA de leitura de volta e um Download de 1.440 posições para verificar armazenamento e a fronteira do editor.
 
 O último BB confirmado anterior aos três Downloads indica saída habilitada (`BB 08 01`). Portanto, essa captura não verifica a transferência física com saída desligada. Também aparecem B9 em modo 1 com contagem 2.400 (100 µs), e EA com ACK nos quadros 414124/414127. O ACK de EA estabelece que o comando foi aceito e não determina a persistência ou o conteúdo gravado. As capturas de tela mostram oito trilhas, uma grade de 0° a 720° e os dois cursores angulares. Como o CH1 estava ligado ao sinal de calibração na configuração relatada, o traço analógico não foi usado como medição da saída digital.
+
+### Latência do Download na captura USB
+
+Os tempos abaixo foram calculados com `frame.time_relative` do TShark, nos pares OUT/IN da tabela anterior. São intervalos observados pelo USBPcap entre a submissão do comando e a conclusão da leitura do ACK.
+
+| Posições | B7 OUT → último B8 ACK | B8 final OUT → ACK |
+| ---: | ---: | ---: |
+| 40, primeiro Download | 158,101 ms | 156,704 ms |
+| 40, segundo Download | 148,831 ms | 147,404 ms |
+| 300 | 159,487 ms | 156,832 ms |
+
+No padrão de 300 posições, os quatro ACKs B8 intermediários levaram 0,255–0,347 ms cada. O último OUT (416072) teve conclusão USB após 0,143 ms (416073). O host submeteu a leitura do ACK 0,018 ms depois (416074), e ela ficou pendente por 156,671 ms até a conclusão (416075). A espera final concentra mais de 98% do tempo dos três Downloads. Isso localiza a demora na conclusão da transação de leitura observada pela pilha USB. A captura sozinha não separa processamento interno do instrumento, atraso do controlador USB e atraso de conclusão no driver, nem identifica o meio de memória.
