@@ -103,6 +103,12 @@ void test_temperature_and_version_replay() {
     tr_ptr->add_transaction(1801, {0xE4, 0x01}, {0xE4}, "Start Temp Conversion");
     tr_ptr->add_transaction(1805, {0xE6, 0x01}, {0xD3, 0x06, 0xCF, 0x06, 0xCD, 0x06, 0xCD, 0x06, 0xCE, 0x06}, "Read Temp Words");
 
+    tr_ptr->add_transaction(0, {0xb5}, std::vector<uint8_t>(64, 1));
+    tr_ptr->add_transaction(0, {0xb6}, std::vector<uint8_t>(64, 2));
+    tr_ptr->add_transaction(0, {0xf7}, std::vector<uint8_t>(64, 3));
+    tr_ptr->add_transaction(0, {0xf8}, std::vector<uint8_t>(64, 4));
+    tr_ptr->add_transaction(0, {0xfa}, std::vector<uint8_t>(56, 5));
+
     tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
     backends::UsbDevice dev(std::move(replay));
     auto open_res = dev.open();
@@ -127,6 +133,16 @@ void test_temperature_and_version_replay() {
     TEST_ASSERT(now_t_res.has_value());
     // Média = 1742.8 ADC counts -> ~18.6 °C
     TEST_ASSERT(*now_t_res >= 17.0 && *now_t_res <= 21.0);
+
+    const auto tables = dev.read_factory_calibration();
+    TEST_ASSERT(tables);
+    const auto offsets = std::span(tables->offset_bytes);
+    const auto amplitude = std::span(tables->amplitude_bytes);
+    TEST_ASSERT(std::ranges::count(offsets.first<64>(), 1) == 64);
+    TEST_ASSERT(std::ranges::count(offsets.last<64>(), 2) == 64);
+    TEST_ASSERT(std::ranges::count(amplitude.first<64>(), 3) == 64);
+    TEST_ASSERT(std::ranges::count((amplitude.subspan<64, 64>()), 4) == 64);
+    TEST_ASSERT(std::ranges::count(amplitude.last<56>(), 5) == 56);
 
     dev.close();
     TEST_ASSERT(tr_ptr->complete());

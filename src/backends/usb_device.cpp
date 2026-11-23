@@ -621,6 +621,26 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     return {};
 }
 
+std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factory_calibration() {
+    std::lock_guard io(io_mutex_);
+    if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
+    if (acquiring_) return std::unexpected(DeviceError::DeviceBusy);
+
+    FactoryCalibration calibration;
+    const auto offsets = std::span(calibration.offset_bytes);
+    const auto amplitude = std::span(calibration.amplitude_bytes);
+    const std::array<std::span<uint8_t>, 5> blocks{
+        offsets.first<64>(), offsets.last<64>(), amplitude.first<64>(),
+        amplitude.subspan<64, 64>(), amplitude.last<56>()
+    };
+    constexpr std::array<uint8_t, 5> commands{0xb5, 0xb6, 0xf7, 0xf8, 0xfa};
+    for (size_t index = 0; index < commands.size(); ++index) {
+        const auto result = exchange(std::span(commands).subspan(index, 1), blocks[index], blocks[index].size());
+        if (!result) return std::unexpected(result.error());
+    }
+    return calibration;
+}
+
 std::expected<double, DeviceError> UsbDevice::read_temperature() {
     std::lock_guard io(io_mutex_);
     if (!is_connected()) return std::unexpected(DeviceError::InvalidState);

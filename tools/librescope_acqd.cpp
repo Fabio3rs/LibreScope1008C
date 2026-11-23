@@ -126,7 +126,7 @@ int inspect_capture(const std::filesystem::path& path) {
     return 0;
 }
 
-int inspect_usb() {
+int inspect_usb(bool include_calibration) {
     using hantek::core::to_string;
     using json11::Json;
     hantek::backends::UsbDevice device;
@@ -143,13 +143,30 @@ int inspect_usb() {
     if (!temperature) return report_error("Temperatura", temperature.error());
     const auto info = device.get_device_info();
     if (!info) return report_error("Identificacao USB", info.error());
-    std::cout << Json(Json::object{
+    Json::object diagnostic{
         {"vid", int(info->vid)}, {"pid", int(info->pid)},
         {"firmware_arm", info->firmware_version},
         {"serial_number", info->serial_number.empty() ? Json() : Json(info->serial_number)},
         {"calibration_temperature_word", int(*calibration)},
         {"temperature_protocol_value", *temperature}
-    }).dump() << '\n';
+    };
+    if (include_calibration) {
+        const auto tables = device.read_factory_calibration();
+        if (!tables) return report_error("Tabelas de calibracao", tables.error());
+        const auto hex = [](std::span<const uint8_t> bytes) {
+            constexpr char digits[] = "0123456789abcdef";
+            std::string encoded;
+            encoded.reserve(2 * bytes.size());
+            for (const auto byte : bytes) {
+                encoded.push_back(digits[byte >> 4]);
+                encoded.push_back(digits[byte & 0xf]);
+            }
+            return encoded;
+        };
+        diagnostic["factory_offset_hex"] = hex(tables->offset_bytes);
+        diagnostic["factory_amplitude_hex"] = hex(tables->amplitude_bytes);
+    }
+    std::cout << Json(std::move(diagnostic)).dump() << '\n';
     return 0;
 }
 
@@ -214,7 +231,7 @@ void print_help(const char* prog) {
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
-              << "  --inspect-usb              Le identificacao e temperatura do Hantek (JSON)\n"
+              << "  --inspect-usb [--calibration] Le diagnosticos USB e, opcionalmente, tabelas brutas (JSON)\n"
               << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
@@ -682,11 +699,12 @@ namespace hantek::service { int serve(int argc, char** argv, const std::atomic_b
 
 static int run_command(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--inspect-usb") {
-        if (argc != 2) {
-            std::cerr << "Uso: --inspect-usb\n";
+        const bool tables = argc == 3 && std::string_view(argv[2]) == "--calibration";
+        if (argc != 2 && !tables) {
+            std::cerr << "Uso: --inspect-usb [--calibration]\n";
             return 1;
         }
-        return inspect_usb();
+        return inspect_usb(tables);
     }
     if (argc > 1 && std::string_view(argv[1]) == "--inspect-file") {
         if (argc != 3 || !*argv[2]) {

@@ -50,6 +50,11 @@ public:
     [[nodiscard]] bool is_generator_running() const noexcept override;
 
     // Diagnósticos e propriedades de hardware auditadas no protocolo USB
+    struct FactoryCalibration {
+        std::array<uint8_t, 128> offset_bytes{};
+        std::array<uint8_t, 184> amplitude_bytes{};
+    };
+    std::expected<FactoryCalibration, core::DeviceError> read_factory_calibration();
     std::expected<double, core::DeviceError> read_temperature();
     std::expected<protocol::ArmVersion, core::DeviceError> read_arm_version();
     std::expected<uint16_t, core::DeviceError> read_cal_temperature();
