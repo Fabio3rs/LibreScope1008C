@@ -211,6 +211,7 @@ int main(int argc, char** argv) {
         const auto final_recording = op("recording");
         require(final_recording["blocks"].toString().toULongLong() == reader.valid_blocks_read() &&
                 final_recording["writer_accepted_blocks"] == final_recording["blocks"] &&
+                final_recording["unconfirmed_blocks"] == "0" &&
                 final_recording["rejected_blocks"] == "0" && final_recording["abandoned_blocks"] == "0" &&
                 final_recording["sequence_gaps"] == "0" && final_recording["flagged_overruns"] == "0" &&
                 final_recording["unpublished_usb_bytes"] == "0", "wrong final recording diagnostics");

@@ -87,8 +87,10 @@ struct Session {
             reply["sequence_gaps"] = std::to_string(diagnostics.sequence_gaps);
             reply["flagged_overruns"] = std::to_string(diagnostics.flagged_overruns);
             reply["unpublished_usb_bytes"] = std::to_string(diagnostics.unpublished_usb_bytes);
-            if (state == "error" || state == "finished")
+            if (state == "error" || state == "finished") {
                 reply["writer_accepted_blocks"] = std::to_string(diagnostics.writer_accepted_blocks);
+                reply["unconfirmed_blocks"] = std::to_string(diagnostics.writer_accepted_blocks - preview.blocks.load());
+            }
             return reply;
         }
         if (op == "status" || op == "error") return status();
