@@ -53,6 +53,8 @@ No código de máquina da DLL, 0x10001679 inicializa o par de entradas 0x14/0x15
 
 Repetindo o cálculo de extremos das 29 janelas sobre os primeiros 468 pontos de CH1, duas janelas mudaram. A maior diferença em relação aos 500 pontos foi 9,77 mV, equivalente a uma contagem corrigida. A mediana permaneceu em 2,139 Vpp. Para este sinal, o recorte da DLL sozinho não explica a diferença entre o cálculo pelos extremos e a altura dos patamares na tela.
 
+No caminho normal de Scope.exe 0x0043E3A0, a chamada em 0x0043E443 passa à DLL o bloco CHard+0x170B0. O campo +0x44 preenchido pela DLL coincide com CHard+0x170F4. Para A3=0x14, o ramo a partir do teste de A3 mantém esse comprimento, copia-o para o campo por canal CHard+0x17EE4+0xA0*canal e chama a correção com a mesma contagem. A etapa dsoSoftCopy pertence ao ramo A3 abaixo de 0x10. PreMeas lê a contagem por canal por meio de 0x00438080. Essa cadeia confirma o comprimento de 468 pontos no caminho normal da captura pareada. A leitura numérica do Scope ainda não foi observada diretamente.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
