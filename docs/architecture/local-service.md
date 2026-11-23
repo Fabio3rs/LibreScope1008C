@@ -28,6 +28,12 @@ The service retains up to the first 4,000 samples per channel from a batch at mo
 
 Reprocessing 513 physical CH1 windows of 666 points at 400 kSa/s recovered 1,000 Hz in all 509 windows previously reported as zero. The four short-period windows kept their original estimates. Using just the first 512 points left those same 509 estimates at zero. In a live Windows IPC session all 24 distinct observed snapshots returned 1,000 Hz with 666 measurement points. The display returned 512 points, and an independent reader verified the 58 recorded blocks. A preceding run at the same setting encountered invalid ADC data and preserved 12 verified blocks. Files and scripts are in `.work/long-trigger-20261123-092445/`.
 
+### Displaying measurements in Qt
+
+A Qt viewer requests `{"v":1,"op":"latest","include_measurements":true}` so the trace and measurement panel refer to the same sequence. This returns the ordinary `latest` arrays plus the per-channel `measurements` array from the same retained batch. Plain `latest` keeps its existing payload. When an earlier daemon omits the measurements, Qt computes them from the available display samples.
+
+In the Qt integration test at 200 kSa/s, the controller reported 100 Hz on simulated CH2 with only 512 points in the displayed trace. On the Windows USB bench the combined IPC request returned 1,000 Hz for CH1 across 26 distinct sequences with six active channels, using 666 points for statistics and 512 for display. All 58 blocks passed independent verification. An earlier run stopped at an invalid ADC window and retained 29 verified blocks. Local records in `.work/qt-measurements-20261123-093136/`.
+
 ### Selecting physical inputs
 
 A configure request accepts either `channels` (a count starting at CH1) or `channel_mask` (an integer from 1 through 255). Bit 0 selects CH1 and bit 7 selects CH8. For example, `{"v":1,"op":"configure","device":"usb","channel_mask":138,"rate":1,"storage":"raw","mode":"triggered"}` selects CH2, CH4 and CH8. The equivalent CLI option is `--channel-mask 138`. USB Triggered uses the lowest selected input as its trigger source. Status returns both the effective mask and the active count. Preview and measurement arrays retain their eight physical positions.

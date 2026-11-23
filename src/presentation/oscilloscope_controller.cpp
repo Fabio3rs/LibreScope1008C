@@ -182,6 +182,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     }
     if (op != "latest") service_error_.clear();
     auto message = request;
+    if (op == "latest") message["include_measurements"] = true;
     message["v"] = 1;
     pending_ = op;
     service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
@@ -227,7 +228,17 @@ void OscilloscopeController::service_reply() {
                 for (const auto value : values)
                     batch.channels[ch].push_back(static_cast<float>(value.toDouble()));
             }
-            update_channel_measurements(batch);
+            const auto measurements = reply.value("measurements").toArray();
+            if (measurements.size() == 8) {
+                for (int ch = 0; ch < 8; ++ch) {
+                    const auto m = measurements[ch].toObject();
+                    auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble()); };
+                    stats_[ch] = {value("min"), value("max"), value("vpp"), value("mean"),
+                                  value("rms"), value("frequency"), !m.isEmpty()};
+                }
+            } else {
+                update_channel_measurements(batch); // Older daemons return only display samples.
+            }
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
             emit dataUpdated();
             emit measurementsUpdated();

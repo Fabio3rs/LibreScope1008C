@@ -62,26 +62,34 @@ struct Session {
         const auto op = request["op"].string_value();
         if (op == "status" || op == "recording" || op == "error") return status();
         if (op == "latest" || op == "measurements") {
-            const auto batch = preview.read(op == "latest" ? Preview::display_points : Preview::measurement_points);
+            const bool latest = op == "latest";
+            const bool measure = !latest || request["include_measurements"].bool_value();
+            const auto batch = preview.read(measure ? Preview::measurement_points : Preview::display_points);
             auto reply = status();
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;
             reply["sample_rate_hz"] = batch.sample_rate_hz;
-            Json::array data;
+            Json::array traces, measurements;
             for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-                if (op == "latest") {
+                if (latest) {
                     Json::array samples;
-                    for (float v : batch.channels[ch]) samples.push_back(v);
-                    data.emplace_back(std::move(samples));
-                } else if (batch.has_voltage_samples(ch)) {
+                    const auto& channel = batch.channels[ch];
+                    const auto count = std::min(channel.size(), Preview::display_points);
+                    samples.reserve(count);
+                    for (size_t i = 0; i < count; ++i) samples.emplace_back(channel[i]);
+                    traces.emplace_back(std::move(samples));
+                }
+                if (!measure) continue;
+                if (batch.has_voltage_samples(ch)) {
                     const auto st = batch.calculate_statistics(ch);
-                    data.push_back(Json::object{{"points", static_cast<int>(batch.channels[ch].size())},
+                    measurements.push_back(Json::object{{"points", static_cast<int>(batch.channels[ch].size())},
                         {"min", st.min_volts}, {"max", st.max_volts},
                         {"mean", st.mean_volts}, {"rms", st.rms_volts}, {"vpp", st.vpp_volts},
                         {"frequency", st.estimated_freq_hz}});
-                } else data.push_back(nullptr);
+                } else measurements.push_back(nullptr);
             }
-            reply[op] = std::move(data);
+            if (latest) reply["latest"] = std::move(traces);
+            if (measure) reply["measurements"] = std::move(measurements);
             return reply;
         }
         if (op == "stop") {
