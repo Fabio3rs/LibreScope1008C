@@ -146,6 +146,8 @@ Com a máscara 25 (CH1, CH4 e CH5), CH5 passou para a terceira posição. Na seq
 
 No controle com máscara 145, alternar apenas a faixa de CH8 entre ±20 V, ±400 mV e ±20 V mudou a mediana da terceira palavra de 1955 para 1860 e de volta para 1955. A quinta permaneceu em 1974 e a quarta em 1726. Esse ensaio reforça a associação anterior entre a quinta palavra e a configuração de CH5. As três gravações passaram na validação. Dumps em `.work/roll-sparse-wire/ch8-control/`.
 
+Com CH5 desabilitado e CH1, CH4 e CH8 ativos (máscara 137), Roll ainda entregou cinco palavras por linha. Em 3157 linhas brutas, a mediana da quinta palavra foi 1974, próxima do nível observado com CH5 ativo em ±20 V. As medianas das posições de CH4 e CH8 foram 1965 e 1955. A quinta palavra existe mesmo sem CH5 entre os canais selecionados. A origem desse valor com CH5 desabilitado segue em aberto. O LSREC passou na verificação. Dump e log em `.work/roll-sparse-wire/no-ch5/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
