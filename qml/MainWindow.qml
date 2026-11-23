@@ -279,6 +279,15 @@ ApplicationWindow {
                     text: appWindow.channelRateText(hz)
                 }
             }
+            Label {
+                objectName: "peakRateNotice"
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: serviceConfig.usbTrigger && remoteRate.currentValue === 0
+                color: "#E3B341"
+                wrapMode: Text.Wrap
+                text: qsTr("A 2,4 MSa/s, algumas janelas do CH1 apresentaram pulsos encurtados.")
+            }
             Label { text: "Faixa de entrada"; visible: serviceConfig.showRanges }
             RowLayout {
                 visible: serviceConfig.showRanges

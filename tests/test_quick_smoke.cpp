@@ -401,6 +401,13 @@ int main(int argc, char* argv[]) {
     if (!position || !position->isVisible() || position->property("value").toInt() != 50) return 1;
     const auto initialRate = rate->property("currentValue").toInt();
     if (initialRate <= 0 || !position->isEnabled()) return 1;
+    auto* peakNotice = dialog->findChild<QQuickItem*>("peakRateNotice");
+    if (!peakNotice || peakNotice->isVisible()) return 1;
+    const int initialRateRow = rate->property("currentIndex").toInt();
+    rate->setProperty("currentIndex", 0);
+    if (!peakNotice->isVisible()) return 1;
+    rate->setProperty("currentIndex", initialRateRow);
+    if (peakNotice->isVisible()) return 1;
     position->setProperty("value", 37);
     QMetaObject::invokeMethod(position, "valueModified");
     if (rate->property("count").toInt() != 9 || rate->property("currentValue").toInt() != initialRate) return 1;
