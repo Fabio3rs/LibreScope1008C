@@ -4,6 +4,7 @@
 #include <array>
 #include <span>
 #include <vector>
+#include <optional>
 #include <expected>
 #include "hantek/protocol/commands.hpp"
 #include "hantek/core/types.hpp"
@@ -315,13 +316,28 @@ struct ArmVersion {
 inline void deinterleave_triggered_samples(
     std::span<const uint8_t> raw_bytes,
     const std::vector<uint8_t>& active_channel_indices,
-    std::array<std::vector<core::RawSample>, 8>& out_channels
+    std::array<std::vector<core::RawSample>, 8>& out_channels,
+    std::optional<core::SampleRateCode> rate = std::nullopt
 ) {
     if (raw_bytes.size() < 2 || active_channel_indices.empty()) return;
 
     const size_t word_count = raw_bytes.size() / 2;
     const uint8_t user_ch_count = static_cast<uint8_t>(active_channel_indices.size());
     const uint8_t physical_width = round_physical_channels(user_ch_count);
+
+    // dsoHTMiniReadNormalData restores chronological order for a single lane below 0x18.
+    // Without timebase information the caller receives the original wire order.
+    if (user_ch_count == 1 && rate && *rate < core::SampleRateCode::Rate_4kSa) {
+        const auto channel = active_channel_indices.front();
+        if (channel >= out_channels.size()) return;
+        auto& samples = out_channels[channel];
+        const size_t paired_words = word_count & ~size_t{1};
+        for (size_t i = 0; i < word_count; ++i) {
+            const size_t offset = 2 * (i < paired_words ? (i ^ 1u) : i);
+            samples.push_back((raw_bytes[offset] | (raw_bytes[offset + 1] << 8)) & 0x0FFF);
+        }
+        return;
+    }
 
     size_t lane_slot = 0;
     for (size_t i = 0; i < word_count; ++i) {

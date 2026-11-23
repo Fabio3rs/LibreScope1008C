@@ -217,6 +217,17 @@ void test_deinterleave_triggered_with_dummy_lanes() {
     TEST_ASSERT(out_channels[3].empty());
 }
 
+void test_triggered_pair_order() {
+    const std::array<uint8_t, 10> raw{1, 0xF0, 2, 0, 3, 0, 4, 0, 5, 0};
+    for (auto rate : core::selectable_sample_rates) {
+        std::array<std::vector<core::RawSample>, 8> output;
+        deinterleave_triggered_samples(raw, {6}, output, rate);
+        const std::vector<core::RawSample> expected = rate < core::SampleRateCode::Rate_4kSa
+            ? std::vector<core::RawSample>{2, 1, 4, 3, 5} : std::vector<core::RawSample>{1, 2, 3, 4, 5};
+        TEST_ASSERT(output[6] == expected);
+    }
+}
+
 void test_deinterleave_roll_with_aux_word() {
     // 2 canais ativos: CH0, CH1.
     // Linha tem 3 palavras: [CH0, CH1, AUX]
@@ -339,6 +350,7 @@ int main() {
     run_test("Poll Status and Bank Length Decoders", test_poll_and_bank_length_decoders);
     run_test("Roll and Scan Protocol Encoders & Decoders", test_roll_scan_packet_encoders_and_decoders);
     run_test("Triggered Mode Deinterleaving with Dummy Lane Stripping", test_deinterleave_triggered_with_dummy_lanes);
+    run_test("Single-channel Triggered chronological order by timebase", test_triggered_pair_order);
     run_test("Roll Mode Deinterleaving with Aux Word Stripping", test_deinterleave_roll_with_aux_word);
     run_test("Odd Roll channel counts preserve alignment and clock", []{ check_odd_continuous_rows(core::AcquisitionMode::Roll); });
     run_test("Odd Scan channel counts preserve alignment and clock", []{ check_odd_continuous_rows(core::AcquisitionMode::Scan); });
