@@ -13,6 +13,18 @@ O primeiro bloco, gravado 1,939 s após o cabeçalho, continha 139 pontos por ca
 
 Em amostragens do processo a cada segundo durante 118,66 s, o tempo de CPU correspondeu a 3,99% de um núcleo e o maior conjunto de trabalho observado foi 7,17 MiB. O ensaio mede esta VM, incluindo a atividade de compilação e testes que ocorreu em paralelo. Registros e script de medição locais em `.work/scan-120s-20261123-011108/`.
 
+### Custo da aquisição física nos três modos
+
+Na VM Windows, o executável headless de `daa0a4d` gravou oito canais em ADC bruto. Foram três sessões de seis segundos por modo, com ordem alternada. Triggered usou o índice de taxa 1 (100 kSa/s por canal dentro do banco) e Roll e Scan usaram o índice 10. Cada arquivo passou por `--verify-file --expect-blocks` em processo separado. Nas nove sessões, o gravador registrou zero gaps e overruns e ocupação máxima de um dos oito lugares da fila.
+
+| Modo | CPU do processo, % de um núcleo (mín.–máx.) | Maior conjunto de trabalho observado | Vazão do arquivo, mediana | Pontos entregues/s por canal, mediana | P99 do intervalo entre escritas, mediana das sessões |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Triggered | 21,70–26,40% | 7,28 MiB | 118,16 KiB/s | 7.913,87 | 77,94 ms |
+| Roll | 0,25–2,46% | 7,15 MiB | 2,61 KiB/s | 88,89 | 32,33 ms |
+| Scan | 0,73–9,31% | 7,17 MiB | 2,09 KiB/s | 100,17 | 32,16 ms |
+
+O observador amostrou o conjunto de trabalho e o tempo de CPU do processo a cada 100 ms. A vazão divide os bytes do arquivo pelo tempo entre lançar o processo e observar a saída. A taxa de pontos entregues usa as amostras posteriores ao primeiro bloco e o intervalo da primeira à última escrita. Em Triggered, essa medida inclui rearmamento e transferência entre capturas. O índice programado determina o espaçamento das amostras dentro de cada captura. A dispersão da CPU em sessões curtas limita a comparação entre Roll e Scan. Scripts, contagens, logs e arquivos locais em `.work/process-cost-20261123-014247/`.
+
 ### Validação headless em Linux
 
 Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.
