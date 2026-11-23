@@ -404,7 +404,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         preview->recording = false;
     }
     if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
-        writer.telemetry().total_blocks() == 0 || writer.telemetry().gap_count()) {
+        writer.telemetry().gap_count()) {
         errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
                   << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
                   << ", descartados: " << queue.dropped() << ", gaps: " << writer.telemetry().gap_count()
@@ -412,6 +412,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
         if (!stopped) errors << to_string(stopped.error()) << "\n";
         if (!closed) errors << to_string(closed.error()) << "\n";
+        return 1;
+    }
+    if (writer.telemetry().total_blocks() == 0) {
+        if (stop.stop_requested())
+            errors << "[SEM DADOS] Parada solicitada antes do primeiro bloco de amostras.\n";
+        else
+            errors << "[SEM DADOS] A aquisicao terminou sem receber um bloco de amostras.\n";
         return 1;
     }
 

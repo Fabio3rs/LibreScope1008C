@@ -42,3 +42,5 @@ if result.returncode != 1 or b"I/O error" not in result.stderr:
     raise RuntimeError(f"Exit {result.returncode}, output: {result.stdout!r} {result.stderr!r}")
 if b"[VALIDACAO OK]" in result.stdout:
     raise RuntimeError("The daemon verified a failed recording")
+if b"[SEM DADOS]" in result.stderr:
+    raise RuntimeError("The daemon reported a write failure as an empty acquisition")
