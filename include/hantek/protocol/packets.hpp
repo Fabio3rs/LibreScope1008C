@@ -339,7 +339,7 @@ struct ArmVersion {
 // Transforma fluxo de palavras de 16 bits little-endian (12-bit ADC) nos 8 canais
 inline void deinterleave_triggered_samples(
     std::span<const uint8_t> raw_bytes,
-    const std::vector<uint8_t>& active_channel_indices,
+    std::span<const uint8_t> active_channel_indices,
     std::array<std::vector<core::RawSample>, 8>& out_channels,
     std::optional<core::SampleRateCode> rate = std::nullopt
 ) {
@@ -383,7 +383,7 @@ inline void deinterleave_triggered_samples(
 // Enabled channels occupy the first positions in each continuous row.
 inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     std::span<const uint8_t> raw_bytes,
-    const std::vector<uint8_t>& active_channel_indices,
+    std::span<const uint8_t> active_channel_indices,
     std::array<std::vector<core::RawSample>, 8>& out_channels
 ) {
     if (raw_bytes.size() < 2 || active_channel_indices.empty()) return;

@@ -561,7 +561,8 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
 UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t sequence,
         AcquisitionMode mode, std::chrono::steady_clock::time_point start) {
     core::SampleBatch batch{};
-    std::vector<uint8_t> active;
+    std::array<uint8_t, 8> active_indices{};
+    size_t active_count = 0;
     std::array<core::ChannelConfig, 8> config;
     core::SampleRateCode rate;
     {
@@ -570,7 +571,8 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
         rate = sample_rate_;
     }
     for (uint8_t ch = 0; ch < config.size(); ++ch)
-        if (config[ch].enabled) active.push_back(ch);
+        if (config[ch].enabled) active_indices[active_count++] = ch;
+    const auto active = std::span<const uint8_t>(active_indices).first(active_count);
     if (active.empty()) return std::unexpected(DeviceError::InvalidParameter);
     if (mode == AcquisitionMode::Triggered) {
         const auto width = protocol::triggered_scan_width(rate, static_cast<uint8_t>(active.size()));

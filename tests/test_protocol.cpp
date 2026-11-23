@@ -240,7 +240,7 @@ void test_sparse_triggered_mask_and_samples() {
     const std::array<uint8_t, 16> bytes{0xbc, 7, 0x54, 7, 0xb1, 7, 0xb0, 7,
                                         0xbc, 7, 0x55, 7, 0xb0, 7, 0xb1, 7};
     std::array<std::vector<core::RawSample>, 8> channels;
-    deinterleave_triggered_samples(bytes, {1, 3, 7}, channels, core::SampleRateCode::Rate_800kSa);
+    deinterleave_triggered_samples(bytes, std::array<uint8_t, 3>{1, 3, 7}, channels, core::SampleRateCode::Rate_800kSa);
     std::array<std::vector<core::RawSample>, 8> expected;
     expected[1] = {1980, 1980};
     expected[3] = {1876, 1877};
@@ -252,7 +252,7 @@ void test_triggered_pair_order() {
     const std::array<uint8_t, 10> raw{1, 0xF0, 2, 0, 3, 0, 4, 0, 5, 0};
     for (auto rate : core::selectable_sample_rates) {
         std::array<std::vector<core::RawSample>, 8> output;
-        deinterleave_triggered_samples(raw, {6}, output, rate);
+        deinterleave_triggered_samples(raw, std::array<uint8_t, 1>{6}, output, rate);
         const std::vector<core::RawSample> expected = rate < core::SampleRateCode::Rate_4kSa
             ? std::vector<core::RawSample>{2, 1, 4, 3, 5} : std::vector<core::RawSample>{1, 2, 3, 4, 5};
         TEST_ASSERT(output[6] == expected);
