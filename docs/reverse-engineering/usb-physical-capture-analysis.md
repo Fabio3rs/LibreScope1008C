@@ -133,3 +133,18 @@ Em 22/11/2026, a mesma instância USB de VID/PID 0783:5725 passou de DSO6CDE (Ha
 A libusb obteve 18 bytes por GET_DESCRIPTOR, bcdDevice 0x0200, interface 0, Bulk IN 0x81 e Bulk OUT 0x02 (64 bytes). Tanto o executável x86 quanto o x64 compilados com GCC 16.2.0 MSVCRT/POSIX conseguiram abrir, reivindicar e liberar a interface em três ciclos cada. No teste de protocolo físico: B0 → B0, F3 → F3, E9 → 01 09, F4 → F4. A versão ARM observada é 1.9.
 
 Com oito canais e 800 kSa/s agregados, uma sessão Triggered solicitada por um segundo retornou 16 lotes e 63.984 amostras somadas. Nos primeiros 500 pontos de CH1, as bordas de subida no limiar de 0,25 V ocorreram nos índices 49, 149, 249, 349 e 449. Com 100 kSa/s por canal, isso corresponde a 1,000 kHz. A amplitude nominal calculada nesse trecho foi 2,21 Vpp, ainda com conversão genérica. O executável de baseline exibiu 8032 Hz no último lote por usar a taxa agregada; seus campos estáticos de firmware e serial também não são medições. O último lote teve só 498 amostras/canal. A drenagem durante a parada e a continuidade entre lotes requerem validação separada.
+
+### Gravação headless com amostras ADC brutas
+
+O daemon em modo Triggered gravou sessões físicas de dois segundos em LSREC v2, com taxa agregada configurada em 800 kSa/s. Cada arquivo foi verificado pelo daemon e por leitura independente dos cabeçalhos, CRC32, sequência, tamanho do payload e períodos de CH1 dentro de cada bloco.
+
+| Canais ativos | Taxa gravada por canal | Blocos | Pontos por canal e bloco | Período mediano de CH1 |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 800 kSa/s | 27 | 4000 | 800 pontos |
+| 2 | 400 kSa/s | 32 | 2000 | 400 pontos |
+| 4 | 200 kSa/s | 28 | 1000 | 200 pontos |
+| 8 | 100 kSa/s | 32 | 500 | 100 pontos |
+
+Em todas as quatro configurações, os períodos corresponderam a 1 kHz. Em oito canais, 32 blocos representam 128.000 amostras agregadas. Cada canal contém 160 ms de sinal distribuídos por aquisições disparadas durante cerca de dois segundos de relógio. O tempo entre disparos não está contido nas amostras. Uma sequência de blocos íntegra comprova continuidade do arquivo, mas a cobertura temporal depende do modo.
+
+Uma sessão adicional com três canais passou na verificação do daemon em nove blocos. O ensaio seguinte, com cinco canais, terminou com erro de comunicação e zero blocos. O dispositivo depois desapareceu da lista PnP presente na VM. A causa da desconexão e o comportamento da última varredura de uma aquisição com seis posições físicas precisam de ensaio após a reconexão.
