@@ -138,6 +138,26 @@ int main(int argc, char* argv[]) {
         device = std::move(sim);
     }
 
+    if (mode != "replay") {
+        std::cout << "Canais     : " << channels << " canais ativos\n"
+                  << "Taxa Base  : " << rate_str << " (" << core::aggregate_sample_rate_hz(parse_rate(rate_str)) << " Sa/s)\n";
+
+        for (int ch = 0; ch < 8; ++ch) {
+            core::ChannelConfig cfg{};
+            cfg.enabled = (ch < channels);
+            cfg.range = core::VoltageRange::Range_20V;
+            cfg.name = "CH" + std::to_string(ch + 1);
+            if (auto result = device->configure_channel(ch, cfg); !result) {
+                std::cerr << "Falha ao configurar CH" << ch + 1 << ": " << core::to_string(result.error()) << "\n";
+                return 1;
+            }
+        }
+        if (auto result = device->configure_sample_rate(parse_rate(rate_str)); !result) {
+            std::cerr << "Falha ao configurar taxa: " << core::to_string(result.error()) << "\n";
+            return 1;
+        }
+    }
+
     auto open_res = device->open();
     if (!open_res) {
         std::cerr << "ERRO: Falha ao abrir dispositivo: " << core::to_string(open_res.error()) << "\n";
@@ -157,26 +177,6 @@ int main(int argc, char* argv[]) {
                   << " | PID 0x" << std::setw(4) << info->pid << std::dec << std::setfill(' ') << "\n"
                   << "Firmware   : " << info->firmware_version << "\n"
                   << "Serial     : " << (info->serial_number.empty() ? "desconhecido" : info->serial_number) << "\n";
-    }
-
-    if (mode != "replay") {
-        std::cout << "Canais     : " << channels << " canais ativos\n"
-                  << "Taxa Base  : " << rate_str << " (" << core::aggregate_sample_rate_hz(parse_rate(rate_str)) << " Sa/s)\n";
-
-        for (int ch = 0; ch < 8; ++ch) {
-            core::ChannelConfig cfg{};
-            cfg.enabled = (ch < channels);
-            cfg.range = core::VoltageRange::Range_20V;
-            cfg.name = "CH" + std::to_string(ch + 1);
-            if (auto result = device->configure_channel(ch, cfg); !result) {
-                std::cerr << "Falha ao configurar CH" << ch + 1 << ": " << core::to_string(result.error()) << "\n";
-                return 1;
-            }
-        }
-        if (auto result = device->configure_sample_rate(parse_rate(rate_str)); !result) {
-            std::cerr << "Falha ao configurar taxa: " << core::to_string(result.error()) << "\n";
-            return 1;
-        }
     }
 
     std::cout << "Duracao    : " << duration << " segundos\n"

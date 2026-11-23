@@ -1,6 +1,7 @@
 #pragma once
 
 #include <thread>
+#include <optional>
 #include <condition_variable>
 #include <atomic>
 #include <mutex>
@@ -60,7 +61,7 @@ private:
     Result continuous_acquisition_loop(core::AcquisitionMode mode, std::stop_token stop);
     Result ping();
     std::expected<void, core::DeviceError> sync_hardware_configuration();
-    std::expected<std::vector<uint8_t>, core::DeviceError> read_bank(uint8_t bank_id, std::stop_token stop_tok);
+    Result append_bank(uint8_t bank_id, std::vector<uint8_t>& bytes, std::stop_token stop_tok);
 
     // Callers hold io_mutex_ through each command/response group.
     std::expected<size_t, core::DeviceError> exchange(std::span<const uint8_t> command,
@@ -85,6 +86,16 @@ private:
     std::atomic<uint64_t> quarantined_scan_packets_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
+
+    // Wire state confirmed in the current USB session, protected by io_mutex_.
+    struct HardwareConfiguration {
+        std::array<uint8_t, 2> count;
+        std::array<uint8_t, 9> mask;
+        std::array<uint8_t, 2> rate;
+        std::array<uint8_t, 9> ranges;
+    };
+    std::optional<HardwareConfiguration> applied_;
+    bool scan_position_applied_{false};
 
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};
     core::TriggerConfig trigger_config_{};

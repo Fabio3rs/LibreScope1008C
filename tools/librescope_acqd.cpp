@@ -171,13 +171,6 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }
 
-    auto open_res = device->open();
-    if (!open_res) {
-        errors << "[ERRO] Falha ao abrir backend " << device_type << ": "
-                  << to_string(open_res.error()) << "\n";
-        return 1;
-    }
-
     // 2. Configura canais e taxa
     uint8_t channel_mask = 0;
     for (int ch = 0; ch < 8; ++ch) {
@@ -198,6 +191,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (auto result = device->configure_sample_rate(rate_code); !result) {
         errors << "[ERRO] Falha ao configurar taxa: " << to_string(result.error()) << "\n";
         device->close();
+        return 1;
+    }
+
+    auto open_res = device->open();
+    if (!open_res) {
+        errors << "[ERRO] Falha ao abrir backend " << device_type << ": "
+                  << to_string(open_res.error()) << "\n";
         return 1;
     }
 

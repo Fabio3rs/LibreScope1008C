@@ -81,6 +81,8 @@ UsbDevice::Result UsbDevice::open() {
         if (!result) return result;
     }
     session_error_ = DeviceError::None;
+    applied_.reset();
+    scan_position_applied_ = false;
     firmware_version_.clear();
     auto result = acknowledge(protocol::encode_init());
     if (result) result = acknowledge(protocol::encode_watchdog_ping());
@@ -207,10 +209,22 @@ UsbDevice::Result UsbDevice::sync_hardware_configuration() {
         active_count = 1;
         mask[0] = true;
     }
-    auto result = acknowledge(protocol::encode_set_channel_count(active_count));
-    if (result) result = acknowledge(protocol::encode_set_channel_open(mask));
-    if (result) result = acknowledge(protocol::encode_set_sample_rate(sample_rate_));
-    if (result) result = acknowledge(protocol::encode_set_channel_volt(ranges));
+    if (auto error = session_error_.load(); error != DeviceError::None)
+        return std::unexpected(error);
+    const HardwareConfiguration desired{
+        protocol::encode_set_channel_count(active_count), protocol::encode_set_channel_open(mask),
+        protocol::encode_set_sample_rate(sample_rate_), protocol::encode_set_channel_volt(ranges)
+    };
+    Result result{};
+    auto apply = [&](auto field) {
+        if (result && (!applied_ || (*applied_).*field != desired.*field))
+            result = acknowledge(desired.*field);
+    };
+    apply(&HardwareConfiguration::count);
+    apply(&HardwareConfiguration::mask);
+    apply(&HardwareConfiguration::rate);
+    apply(&HardwareConfiguration::ranges);
+    if (result) applied_ = desired;
     return result;
 }
 
@@ -259,25 +273,26 @@ UsbDevice::Result UsbDevice::start_generator() { return std::unexpected(DeviceEr
 UsbDevice::Result UsbDevice::stop_generator() { return {}; }
 bool UsbDevice::is_generator_running() const noexcept { return false; }
 
-std::expected<std::vector<uint8_t>, DeviceError> UsbDevice::read_bank(uint8_t bank, std::stop_token stop) {
+UsbDevice::Result UsbDevice::append_bank(uint8_t bank, std::vector<uint8_t>& bytes, std::stop_token stop) {
     std::array<uint8_t, 64> reply{};
     auto n = exchange(protocol::encode_query_bank_length(bank), reply, 2);
     if (!n) return std::unexpected(n.error());
     if (*n != 2) return std::unexpected(DeviceError::CommunicationFailed);
     const size_t length = protocol::decode_bank_length_response(reply);
-    std::vector<uint8_t> bytes;
-    bytes.reserve(length);
-    while (bytes.size() < length && !stop.stop_requested()) {
-        const size_t wanted = std::min(reply.size(), length - bytes.size());
+    const size_t end = bytes.size() + length;
+    bytes.reserve(end);
+    while (bytes.size() < end && !stop.stop_requested()) {
+        const size_t wanted = std::min(reply.size(), end - bytes.size());
         n = exchange(protocol::encode_read_bank_chunk(bank), reply, wanted);
         if (!n) return std::unexpected(n.error());
         bytes.insert(bytes.end(), reply.begin(), reply.begin() + wanted);
     }
-    return bytes;
+    return {};
 }
 
 UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
     uint64_t sequence = 0;
+    std::vector<uint8_t> bytes;
     const auto start = std::chrono::steady_clock::now();
     while (!stop.stop_requested() && acquiring_) {
         {
@@ -300,15 +315,13 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
             std::this_thread::sleep_for(5ms);
         }
         if (stop.stop_requested() || !acquiring_) break;
-        std::vector<uint8_t> bytes;
+        bytes.clear();
         {
             // The physical trace drains both bank cursors without intervening commands.
             std::lock_guard io(io_mutex_);
             for (uint8_t bank : {2, 3}) {
                 if (stop.stop_requested()) return {};
-                auto data = read_bank(bank, stop);
-                if (!data) return std::unexpected(data.error());
-                bytes.insert(bytes.end(), data->begin(), data->end());
+                if (auto result = append_bank(bank, bytes, stop); !result) return result;
             }
         }
         if (stop.stop_requested() || !acquiring_) break;
@@ -323,10 +336,12 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
     std::array<uint8_t, 64> reply{};
     {
         std::lock_guard io(io_mutex_);
-        auto result = acknowledge(protocol::encode_set_sample_rate(sample_rate_));
-        if (!result) return result;
-        if (scan) result = acknowledge(protocol::encode_set_h_trig_pos(0, 1, 1));
-        else std::this_thread::sleep_for(10ms);
+        Result result{};
+        if (scan && !scan_position_applied_) {
+            result = acknowledge(protocol::encode_set_h_trig_pos(0, 1, 1));
+            scan_position_applied_ = result.has_value();
+        }
+        if (!scan) std::this_thread::sleep_for(10ms);
         if (result) result = ping();
         if (result) result = acknowledge(protocol::encode_start_capture(mode));
         if (result && scan) {

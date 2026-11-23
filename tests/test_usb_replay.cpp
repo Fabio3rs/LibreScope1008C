@@ -380,7 +380,6 @@ void test_continuous_modes() {
         else replay = std::make_unique<protocol::CaptureReplayTransport>();
         auto& tr = *replay;
         queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_Roll);
-        tr.add_transaction(0, {0xA3, 0x1A}, {0xA3});
         if (scan) tr.add_transaction(0, {0xAC, 0, 0, 0, 0, 1, 0, 0, 1}, {0xAC});
         tr.add_transaction(0, {0xF3}, {0xF3});
         tr.add_transaction(0, {0xA4, static_cast<uint8_t>(scan ? 1 : 2)}, {0xA4});
@@ -433,7 +432,6 @@ void test_roll_unpublished_partial_row_on_error() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
     queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_2kSa);
-    tr.add_transaction(0, {0xA3, 0x19}, {0xA3});
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xA4, 2}, {0xA4});
     tr.add_transaction(0, {0xC0}, {0xC0});
@@ -622,9 +620,38 @@ void test_stop_during_bank_transfer() {
     TEST_ASSERT(callbacks == 0 && tr.complete());
 }
 
+void test_configuration_deltas() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr);
+    tr.add_transaction(0, {0xA0, 4}, {0xA0});
+    tr.add_transaction(0, {0xAA, 1,1,1,0,0,0,0,0}, {0xAA});
+    tr.add_transaction(0, {0xAA, 1,1,1,1,0,0,0,0}, {0xAA});
+    tr.add_transaction(0, {0xA2, 2,3,3,3,3,3,3,3}, {0xA2});
+    tr.add_transaction(0, {0xA3, 0x11}, {0xA3});
+    tr.add_transaction(0, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    TEST_ASSERT(dev.open());
+    core::ChannelConfig channel{};
+    channel.enabled = true;
+    channel.name = "calibration";
+    channel.offset_volts = 0.25;
+    TEST_ASSERT(dev.configure_channel(0, channel));
+    TEST_ASSERT(dev.configure_channel(2, channel));
+    TEST_ASSERT(dev.configure_channel(3, channel));
+    channel.range = core::VoltageRange::Range_2V5;
+    TEST_ASSERT(dev.configure_channel(0, channel));
+    TEST_ASSERT(dev.configure_channel(0, channel));
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa));
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa));
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 int main() {
     std::cout << "=== LibreScope1008C - USB Capture Replay & Trace Verification Tests ===\n";
 
+    run_test("Transmit only changed configuration packets", test_configuration_deltas);
     run_test("Strict Handshake and Configuration Replay", test_strict_handshake_and_config);
     run_test("Hardware Diagnostics Replay (ARM Version & Temp)", test_temperature_and_version_replay);
     run_test("Batch 47 Real 1.0kHz Waveform Deinterleaving & Verification", test_batch47_triggered_waveform_replay);
