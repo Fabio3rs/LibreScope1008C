@@ -118,6 +118,8 @@ Uma sonda de bancada abriu o Hantek uma vez no Windows e iniciou e parou três a
 
 Com todos os oito canais habilitados, a mesma sonda repetiu três partidas Scan de quatro segundos no mesmo handle. Cada partida entregou 76 blocos. As primeiras contagens C9 foram 1424, 1984 e 1504 bytes, equivalentes a 89, 124 e 94 pontos por canal em linhas completas. Os totais de CH1 foram 298, 333 e 303 pontos. Em cada execução, a diferença entre o total e os pontos equivalentes ao primeiro C9 foi de 209 pontos. Portanto, a variação inicial também aparece sem reabrir o USB entre aquisições. Fonte e log em `.work/scan-physical-restart/restart8.cpp` e `run8.log`.
 
+Na mesma instância física do backend, a sequência Scan → Triggered com disparo normal → Scan entregou 135, 47 e 134 blocos, respectivamente, em janelas de quatro segundos. A etapa Triggered usou o seletor Rate_200kSa com a referência ligada ao CH1 e o disparo automático desativado. O diagnóstico C9 zerou em Triggered e voltou a indicar 3004 bytes no segundo Scan. A verificação foi feita nos callbacks, sem gravar LSREC. Fonte e log em `.work/scan-physical-restart/normal.cpp` e `normal.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
