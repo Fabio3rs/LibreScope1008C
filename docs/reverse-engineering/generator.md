@@ -243,3 +243,7 @@ Isso demonstra que o instrumento continuou respondendo ao início e às consulta
 No barramento 1, dispositivo 2, o Scope configurou 50 µs em `B9 01 B0 04 00 00` (102024/102027), selecionou o slot 0 e habilitou oito saídas com `BB 08 01` (102032/102035). Em 130866 enviou `B9 01 60 09 00 00`, alterando a contagem de 1.200 para 2.400 (100 µs na fórmula do aplicativo). O ACK chegou em 130869, 0,552 ms após o OUT. Entre a habilitação e o início do Download em 204812, essa alteração aparece sem transações B7, BB, BF ou B8 associadas. O primeiro B7 do Download seguinte ocorre 18,134 s depois da alteração.
 
 A captura confirma em modo 1 que o instrumento aceita alterar a temporização com a saída configurada como ativa, sem desligá-la no protocolo e sem retransmitir a tabela. A observação no USB ainda não determina o instante em que a alteração aparece nos pinos nem se o firmware preserva a fase.
+
+### Identificação do instrumento na captura do gerador
+
+O descritor USB do quadro 8 identifica `0783:5725` com `bcdDevice = 0x0200`. No mesmo barramento e endereço dos Downloads, o quadro 1849 envia `E9`, e o quadro 1852 retorna `01 09`. Pela exportação `dsoGetARMVersion` (`HTNTLVDll.dll:0x10003CE0`), esses bytes identificam o firmware ARM 1.9. Assim, a aceitação de 300 posições e o tempo do ACK final registrados acima se aplicam a essa combinação observada. O descritor USB não identifica por si só a revisão da placa. A comparação entre revisões continua pendente.
