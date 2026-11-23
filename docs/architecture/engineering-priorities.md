@@ -96,6 +96,8 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 
 ### Próximos ensaios em ordem de prioridade
 
+Em 23/11/2026 às 12h26, o PnP da VM Windows não enumerava o Hantek 0783:5725. O histórico registrou a última remoção às 12h01min37s e manteve a associação WinUSB em `oem31.inf`. Os ensaios de bancada ficam pausados até o aparelho voltar a aparecer. Para retomar com a ligação existente, conferir a enumeração e adquirir uma janela de CH1 na referência de 1 kHz antes de alterar a bancada para os ensaios abaixo.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
