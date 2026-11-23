@@ -38,6 +38,7 @@ CaptureReader::CaptureReader(CaptureReader&& other) noexcept
     , gaps_detected_(other.gaps_detected_)
     , acquisition_error_(other.acquisition_error_)
     , is_truncated_(other.is_truncated_)
+    , first_read_error_(other.first_read_error_)
 {
     other.is_open_ = false;
 }
@@ -55,6 +56,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
         gaps_detected_ = other.gaps_detected_;
         acquisition_error_ = other.acquisition_error_;
         is_truncated_ = other.is_truncated_;
+        first_read_error_ = other.first_read_error_;
         other.is_open_ = false;
     }
     return *this;
@@ -110,6 +112,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     gaps_detected_ = 0;
     acquisition_error_ = false;
     is_truncated_ = false;
+    first_read_error_.reset();
 
     return {};
 }
@@ -135,7 +138,13 @@ std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBat
     if (!is_open_) {
         return std::unexpected(ReadError::FileNotFound);
     }
+    auto result = decode_next_block(output);
+    if (!result && result.error() != ReadError::EndOfFile && !first_read_error_)
+        first_read_error_ = result.error();
+    return result;
+}
 
+std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -254,12 +263,11 @@ std::expected<std::vector<core::SampleBatch>, ReadError> CaptureReader::read_all
 }
 
 std::expected<void, ReadError> CaptureReader::verify_remaining() {
+    if (is_open_ && first_read_error_) return std::unexpected(*first_read_error_);
     for (;;) {
         auto next = process_next_block(nullptr);
         if (next) continue;
         if (next.error() != ReadError::EndOfFile) return std::unexpected(next.error());
-        if (is_truncated_) return std::unexpected(ReadError::PayloadTruncated);
-        if (corrupted_blocks_) return std::unexpected(ReadError::InvalidBlock);
         if (gaps_detected_) return std::unexpected(ReadError::SequenceGap);
         if (acquisition_error_) return std::unexpected(ReadError::AcquisitionError);
         return {};

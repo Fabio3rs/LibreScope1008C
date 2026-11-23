@@ -4,6 +4,7 @@
 #include <fstream>
 #include <vector>
 #include <expected>
+#include <optional>
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/core/samples.hpp"
 
@@ -80,6 +81,7 @@ public:
 
 private:
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
+    std::expected<void, ReadError> decode_next_block(core::SampleBatch* output);
     std::ifstream file_;
     std::filesystem::path path_;
     CaptureFileHeader header_{};
@@ -90,6 +92,7 @@ private:
     uint64_t gaps_detected_{0};
     bool acquisition_error_{false};
     bool is_truncated_{false};
+    std::optional<ReadError> first_read_error_;
     std::vector<uint8_t> payload_buffer_;
 };
 

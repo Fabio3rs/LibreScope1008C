@@ -342,6 +342,22 @@ void test_strict_streaming_verification() {
         TEST_ASSERT(reader.open(path));
         auto result = reader.verify_remaining();
         TEST_ASSERT(!result && result.error() == expected);
+        const auto valid = reader.valid_blocks_read();
+        const auto damaged = reader.corrupted_blocks_count();
+        result = reader.verify_remaining();
+        TEST_ASSERT(!result && result.error() == expected);
+        TEST_ASSERT(reader.valid_blocks_read() == valid && reader.corrupted_blocks_count() == damaged);
+        if (expected == ReadError::ChecksumMismatch) {
+            TEST_ASSERT(reader.open(path) && reader.read_next_block());
+            auto corrupt = reader.read_next_block();
+            TEST_ASSERT(!corrupt && corrupt.error() == expected);
+            CaptureReader moved(std::move(reader));
+            result = moved.verify_remaining();
+            TEST_ASSERT(!result && result.error() == expected);
+            reader = std::move(moved);
+            result = reader.verify_remaining();
+            TEST_ASSERT(!result && result.error() == expected);
+        }
         reader.close();
     };
     auto bad = original;
