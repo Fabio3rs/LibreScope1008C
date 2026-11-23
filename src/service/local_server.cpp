@@ -21,7 +21,7 @@ Json::object error(std::string detail) {
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger;
-    int rate{3}, channels{4};
+    int rate{3}, channels{4}, pre_trigger_percent{50};
     std::string state{"idle"}, file, last_error;
     Preview preview;
     std::atomic_bool running{false}, done{false};
@@ -46,7 +46,10 @@ struct Session {
         Json::object result{{"ok", true}, {"state", state}, {"device", device}, {"storage", storage},
                 {"mode", mode}, {"rate", rate}, {"channels", channels}, {"file", file},
                 {"blocks", std::to_string(preview.blocks.load())}, {"error", last_error}};
-        if (!trigger.empty()) result["trigger"] = trigger;
+        if (!trigger.empty()) {
+            result["trigger"] = trigger;
+            result["pre_trigger_percent"] = pre_trigger_percent;
+        }
         return result;
     }
 
@@ -90,6 +93,12 @@ struct Session {
             const auto r = request["rate"].number_value();
             const auto c = request["channels"].number_value();
             const bool triggered_usb = d == "usb" && m == "triggered";
+            const bool has_position = request.object_items().contains("pre_trigger_percent");
+            const auto& position = request["pre_trigger_percent"];
+            const double percent = has_position ? position.number_value() : 50;
+            if (has_position && (!triggered_usb || !position.is_number() || percent < 0 ||
+                    percent > 100 || percent != std::floor(percent) || (r == 0 && percent != 50)))
+                return error("pre_trigger_percent requires USB triggered, integer 0..100, or 50 at rate 0");
             const bool has_trigger = request.object_items().contains("trigger");
             const auto t = has_trigger ? request["trigger"].string_value() : "auto";
             if (has_trigger && (!triggered_usb || (t != "auto" && t != "normal")))
@@ -107,6 +116,7 @@ struct Session {
                 return error("unsupported rate or mode for selected device");
             device = d; storage = s; mode = m; rate = r; channels = c;
             trigger = triggered_usb ? t : "";
+            pre_trigger_percent = static_cast<int>(percent);
             return status();
         }
 
@@ -118,7 +128,7 @@ struct Session {
         std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
             "--mode", mode, "--rate", std::to_string(rate), "--channels", std::to_string(channels),
             "--duration", "0", "--verify", "--output", file};
-        if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger});
+        if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--pre-trigger", std::to_string(pre_trigger_percent)});
         preview.reset();
         preview.blocks = 0; preview.recording = false;
         worker_error.clear(); last_error.clear();

@@ -29,13 +29,16 @@ with tempfile.TemporaryDirectory() as temp:
         ("--device", "usb", "--mode", "scan", "--rate", "9"),
         ("--device", "usb", "--mode", "triggered", "--rate", "10"),
         ("--device", "usb", "--trigger", "invalid"), ("--trigger", "normal"),
+        ("--pre-trigger", "0"), ("--device", "usb", "--pre-trigger", "101"),
+        ("--device", "usb", "--rate", "0", "--pre-trigger", "25"),
+        ("--device", "usb", "--mode", "scan", "--pre-trigger", "50"),
         ("--device", "usb", "--mode", "scan", "--trigger", "normal"),
         ("--mode", "mystery"), ("--device", "external"), ("--storage", "int8"),
         ("--wrong",), ("unexpected",), ("--output", ""), ("--output", "--verify"),
         ("--duration", "--verify"), ("--device", "sim", "--storage", "raw"),
     ]
     errors += [(opt,) for opt in (
-        "--device", "--output", "--duration", "--samples", "--channels", "--rate", "--mode", "--storage", "--trigger",
+        "--device", "--output", "--duration", "--samples", "--channels", "--rate", "--mode", "--storage", "--trigger", "--pre-trigger",
     )]
     for invalid in errors:
         result = run(directory, "--output", str(sentinel), *invalid)
