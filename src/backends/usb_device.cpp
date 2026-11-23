@@ -415,7 +415,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
         std::lock_guard io(io_mutex_);
         const auto lanes = std::count_if(channels_config_.begin(), channels_config_.end(),
                                          [](const auto& ch) { return ch.enabled; });
-        row_width = 2 * (lanes + (scan ? 0 : 1));
+        row_width = 2 * protocol::continuous_row_words(mode, lanes);
     }
     if (row_width == 0) return std::unexpected(DeviceError::InvalidParameter);
     std::vector<uint8_t> bytes;

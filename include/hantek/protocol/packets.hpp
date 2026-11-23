@@ -44,11 +44,17 @@ namespace hantek::protocol {
     return continuous_word_rate_hz(mode, rate) > 0;
 }
 
+[[nodiscard]] constexpr size_t continuous_row_words(core::AcquisitionMode mode, size_t active_channels) noexcept {
+    if (active_channels == 0 || active_channels > 8) return 0;
+    if (mode == core::AcquisitionMode::Roll)
+        return round_physical_channels(static_cast<uint8_t>(active_channels)) + 1;
+    return active_channels;
+}
+
 [[nodiscard]] constexpr double continuous_channel_rate_hz(core::AcquisitionMode mode, core::SampleRateCode rate,
                                                          size_t active_channels) noexcept {
-    if (active_channels == 0 || active_channels > 8) return 0.0;
-    const auto width = active_channels + (mode == core::AcquisitionMode::Roll ? 1 : 0);
-    return continuous_word_rate_hz(mode, rate) / width;
+    const auto width = continuous_row_words(mode, active_channels);
+    return width ? continuous_word_rate_hz(mode, rate) / width : 0.0;
 }
 
 // 0xB0 - Handshake / Inicialização
@@ -298,7 +304,7 @@ inline void deinterleave_triggered_samples(
     }
 }
 
-// Scan contains only the enabled analogue words. Roll has one trailing auxiliary word per row.
+// Enabled channels occupy the first positions in each continuous row.
 inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     std::span<const uint8_t> raw_bytes,
     const std::vector<uint8_t>& active_channel_indices,
@@ -308,7 +314,8 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
 
     const size_t word_count = raw_bytes.size() / 2;
     const size_t user_ch_count = active_channel_indices.size();
-    const size_t row_width = user_ch_count + (mode == core::AcquisitionMode::Roll ? 1 : 0);
+    const size_t row_width = continuous_row_words(mode, user_ch_count);
+    if (!row_width) return;
 
     size_t col = 0;
     for (size_t i = 0; i < word_count; ++i) {
@@ -321,7 +328,6 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
                 out_channels[ch].push_back(adc_12bit);
             }
         }
-        // Se col == user_ch_count, é a palavra auxiliar de fim de linha
 
         col = (col + 1) % row_width;
     }

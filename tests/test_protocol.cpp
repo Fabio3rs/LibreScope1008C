@@ -230,6 +230,24 @@ void test_deinterleave_roll_with_aux_word() {
     TEST_ASSERT(out_channels[1][1] == 76);
 }
 
+void test_odd_roll_rows() {
+    for (uint8_t count : {3, 5, 7}) {
+        std::vector<uint8_t> active;
+        for (uint8_t ch = 0; ch < count; ++ch) active.push_back(ch);
+        std::vector<uint8_t> bytes;
+        for (uint8_t row : {0, 1}) {
+            for (auto ch : active) bytes.insert(bytes.end(), {uint8_t(10 * row + ch), 0});
+            bytes.insert(bytes.end(), {0xfe, 3, 0xff, 4});
+        }
+        std::array<std::vector<core::RawSample>, 8> out;
+        deinterleave_roll_samples(bytes, active, out);
+        for (auto ch : active)
+            TEST_ASSERT((out[ch] == std::vector<core::RawSample>{ch, core::RawSample(10 + ch)}));
+        TEST_ASSERT(continuous_channel_rate_hz(core::AcquisitionMode::Roll, core::SampleRateCode::Rate_4kSa,
+                                              count) == 4012.0 / (count + 2));
+    }
+}
+
 void test_mock_transport_handshake_flow() {
     MockTransport mock;
 
@@ -307,6 +325,7 @@ int main() {
     run_test("Roll and Scan Protocol Encoders & Decoders", test_roll_scan_packet_encoders_and_decoders);
     run_test("Triggered Mode Deinterleaving with Dummy Lane Stripping", test_deinterleave_triggered_with_dummy_lanes);
     run_test("Roll Mode Deinterleaving with Aux Word Stripping", test_deinterleave_roll_with_aux_word);
+    run_test("Odd Roll channel counts preserve alignment and clock", test_odd_roll_rows);
     run_test("Mock Transport Full Handshake Sequence", test_mock_transport_handshake_flow);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";

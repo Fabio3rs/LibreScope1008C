@@ -117,11 +117,11 @@ Nesse caminho, o backend consulta `A5 5A` para detectar a conclusão, lê os ban
 
 ### Roll e Scan
 
-A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Roll acrescenta uma palavra auxiliar por linha. Scan usa exatamente uma posição por canal habilitado, inclusive com número ímpar de canais.
+A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Em Roll, o número de palavras por linha é a largura física programada por A0 mais uma. Os canais ativos ocupam as primeiras posições. Scan usa exatamente uma posição por canal habilitado, inclusive com número ímpar de canais.
 
 | Modo | Inicialização | Leitura | Taxa nominal agregada utilizada pelo backend |
 |---|---|---|---|
-| Roll | `A3`, pausa de 10 ms, `F3`, `A4 02`, `C0`, `C2` | `F3`, contagem `C7`, pacotes `C8` de 64 bytes | 4.012, 2.006 ou 802 palavras/s para `A3=18,19,1A`, respectivamente. Divisor por canal igual ao número de canais habilitados mais um. |
+| Roll | `A3`, pausa de 10 ms, `F3`, `A4 02`, `C0`, `C2` | `F3`, contagem `C7`, pacotes `C8` de 64 bytes | 4.012, 2.006 ou 802 palavras/s para `A3=18,19,1A`, respectivamente. Divisor por canal igual à largura física de A0 mais um. |
 | Scan | `A3 1A`, `AC 0/1/1`, `F3`, `A4 01`, `E4/E6`, `C0`, cerca de 1,87 s de `F3/A5`, `C2` | `F3/A5`, contagem `C9`, um `CA` por grupo de até 64 bytes anunciados | 800 palavras/s para `A3=1A`. Divisor por canal igual ao número de canais habilitados. |
 
 As sequências completas e os valores nominais acima vêm do projeto independente `hantek-1008c` em `23d4c23` e de seu driver libsigrok em `cc935c7`. Na bancada Linux desse projeto, uma primeira resposta `C9 = 0B B0` foi consumida por um único `CA`. O backend isola a primeira indicação de 2.992 bytes quando ainda não há amostras nem bytes pendentes. Uma repetição imediata resulta em erro de integridade. Nas demais leituras, o backend drena o número de bytes indicado, reúne linhas repartidas e sinaliza erro se a contagem ultrapassar a janela de 8.000 bytes.
@@ -182,3 +182,17 @@ Partindo do código 2400, com a espera confirmada, o daemon corrigido adquiriu 4
 Em oito canais e 800 kSa/s agregados, a sonda manteve a referência quadrada em CH1, AB=2048 e a posição horizontal do frame 22933 de captura1. Cada janela natural continha 500 pontos por canal. Nas três capturas com `C1 00 00`, a transição central de CH1 foi ascendente no índice 248 ou 249 (base zero). Nas duas com `C1 00 01`, foi descendente nos mesmos índices. Com `C1 01 00` e a referência ainda em CH1, o aparelho respondeu A5 00 em 80 consultas consecutivas. O ensaio confirma ambas as bordas em CH1. Para confirmar positivamente a correspondência de cada outra fonte física, é preciso aplicar a referência à respectiva entrada.
 
 O backend programa a fonte e a borda de TriggerConfig antes de armar Triggered. Mantém o último C1 confirmado pela unidade separado do último nível AB. O replay estrito cobre cinco aquisições na mesma conexão, incluindo repetição idêntica, mudança de borda, mudança de fonte e mudança isolada de nível. Em bancada, após deixar `C1 01 00` aplicado e confirmar a espera, o daemon abriu uma nova sessão com CH1 e borda ascendente em modo normal. Em três segundos verificou 47 blocos e 188.000 amostras agregadas, com zero gaps e overruns reportados. Nos 47 blocos a maior transição de CH1 entre os índices 235 e 264 foi ascendente, no índice 248 (16 blocos), 249 (30) ou 250 (1). Registros locais em `.work/edge-study-20261123-010900/`.
+
+### Roll com três, cinco e sete canais
+
+Com a referência quadrada em CH1 e A3=18, a leitura direta de C8 mostrou linhas de 5, 7 e 9 palavras para 3, 5 e 7 canais ativos. A0 programava respectivamente 4, 6 e 8 posições físicas. Em cada caso, as primeiras posições da linha correspondiam aos canais habilitados. A interpretação anterior, com uma palavra a menos por linha, misturava a referência e os valores auxiliares nos canais. Os CRCs do LSREC verificam os bytes já gravados e não detectam essa troca. Arquivos Roll de versões anteriores com 3, 5 ou 7 canais podem ter canais misturados e taxa por canal incorreta. Parte das palavras originais foi descartada durante a separação dos canais.
+
+O daemon passou a usar a mesma largura para montar as linhas entre pacotes USB, separar os canais e gravar a taxa por canal. Na bancada Windows, as três sessões de cinco segundos abaixo passaram na verificação. O sinal em CH1 ocupou cerca de 222 contagens ADC de pico a pico e cada um dos demais canais variou no máximo cinco contagens.
+
+| Canais | Palavras por linha | Blocos | Nominal (Sa/s por canal) | Entrega observada (Sa/s por canal) |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 5 | 370 | 802,400 | 796,802 |
+| 5 | 7 | 281 | 573,143 | 569,264 |
+| 7 | 9 | 265 | 445,778 | 442,800 |
+
+A taxa de entrega divide os pontos posteriores ao primeiro bloco pelo intervalo de escrita entre o primeiro e o último bloco. Com oito canais, sessões de dez segundos entregaram 442,656 Sa/s por canal no índice 8 e 221,743 no índice 9. O desvio entre entrega e taxa nominal nestes testes curtos não constitui calibração de clock. Dados e logs em `.work/roll-rates-20261123-011437/`.
