@@ -499,7 +499,9 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             while (remaining && (!stop.stop_requested() || bytes.size() % row_width != 0)) {
                 const size_t wanted = std::min(remaining, reply.size());
                 n = exchange(drain, reply, reply.size(), 200);
-                if (!n) return std::unexpected(n.error());
+                // exchange latches the error and stops acquisition. Publish
+                // validated rows from earlier replies before exiting the worker.
+                if (!n) break;
                 bytes.insert(bytes.end(), reply.begin(), reply.begin() + wanted);
                 unpublished_stream_bytes_ = bytes.size();
                 remaining -= wanted;

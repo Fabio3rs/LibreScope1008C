@@ -479,6 +479,33 @@ void test_roll_unpublished_partial_row_on_error() {
     TEST_ASSERT(tr.complete());
 }
 
+void test_roll_preserves_rows_before_failed_drain() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_Roll);
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA4, 2}, {0xA4});
+    tr.add_transaction(0, {0xC0}, {0xC0});
+    tr.add_transaction(0, {0xC2}, {0xC2});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xC7}, {0, 128});
+    tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64, 1));
+    tr.add_transaction(0, {0xC8}, {}); // Second read fails its minimum length check.
+    backends::UsbDevice dev(std::move(replay));
+    core::SampleBatch last;
+    dev.set_data_callback([&](const auto& b){ last = b; });
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Roll));
+    wait_for_worker_exit(dev);
+    auto stopped = dev.stop_acquisition();
+    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::CommunicationFailed);
+    const std::vector<core::RawSample> expected(10, 0x101);
+    TEST_ASSERT(last.raw_channels[0] == expected && last.raw_channels[1] == expected);
+    TEST_ASSERT(dev.unpublished_stream_bytes() == 4);
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 void test_six_lane_partial_final_scan() {
     for (uint8_t count : {5, 6}) {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
@@ -798,6 +825,7 @@ int main() {
 
     run_test("Strict Roll and Scan protocol and row framing", test_continuous_modes);
     run_test("Partial continuous input remains accounted after error", test_roll_unpublished_partial_row_on_error);
+    run_test("Failed drain preserves earlier complete rows", test_roll_preserves_rows_before_failed_drain);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
     run_test("Auto trigger falls back once and normal trigger waits", test_auto_trigger_deadline);
     run_test("Send only changed trigger source, slope and level", test_trigger_configuration_deltas);

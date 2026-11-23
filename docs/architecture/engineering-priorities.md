@@ -71,7 +71,7 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
-| P0 | Sessões curtas corretas | Estender o ensaio de desconexão a Roll e Scan. Conferir a cobertura temporal além da integridade dos blocos gravados. |
+| P0 | Roll e Scan recuperados após desconexão no convidado | Conferir a cobertura temporal com referência externa, inclusive na primeira janela Scan. |
 | P0 | Instrumento disponível em exclusividade | Medir a cobertura temporal do primeiro lote em Scan com referência de baixa frequência e caracterizar eventuais perdas de FIFO. Roll e Scan já têm capturas físicas com CRC e separação de canais validados. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
 | P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB. A visualização Qt durante a gravação USB pelo serviço já passou na bancada Windows. [Ensaio do cliente](local-service.md#observing-a-physical-usb-session-from-qt-quick) |
@@ -79,6 +79,10 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 | P3 | Captura física estável e mensurada | Perfilar CPU por etapa e throughput de drenagem. Só adotar transferências em voo ou SIMD se o perfil e o comportamento do protocolo justificarem. |
 
 ### Validação local e limites
+
+Em 23/11/2026, o monitor do QEMU retirou o Hantek da VM Alpine durante gravações em Roll e Scan e o reapresentou após a verificação dos arquivos. O instrumento permaneceu alimentado durante o ensaio. A primeira execução revelou 64 bytes recebidos e fora do arquivo em Roll e 128 em Scan. Uma falha na leitura seguinte fazia o worker sair antes de publicar as linhas completas recebidas na mesma janela. Agora o serviço entrega essas linhas e conserva o erro USB da aquisição. O replay injeta uma falha na segunda leitura e verifica o conteúdo dos dois canais e a contagem dos bytes residuais.
+
+Na repetição com a correção, Roll informou `Device not found`, sete blocos gravados e dois bytes de uma linha incompleta. Scan informou o mesmo erro, com cinco blocos e zero bytes pendentes. Após cada reconexão, um novo `start` na mesma conexão IPC gravou outro arquivo (dez blocos em Roll e seis em Scan). As quatro contagens coincidiram com a verificação independente de sequência e CRC. Depois da saída do QEMU, o Windows gravou e verificou 27 blocos Triggered. Logs de referência e repetição em `.work/linux-hotplug-20261123-020933/` e `.work/linux-hotplug-fixed-20261123-021159/`.
 
 Em 23/11/2026, o Hantek foi desconectado manualmente da VM Windows durante uma gravação headless em Triggered, trigger automático, oito canais e ADC bruto. O serviço informou estado `error` e `Operation timed out`. A verificação independente com `--verify-file --expect-blocks 294` confirmou os 294 blocos informados, com sequência e CRC válidos. Após reconectar o Hantek, um novo `start` pela mesma conexão IPC abriu outro arquivo. A parada solicitada terminou em `finished` e os 13 blocos passaram pela mesma verificação. A contagem cobre os blocos entregues ao gravador até a interrupção.
 
