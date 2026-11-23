@@ -15,16 +15,22 @@ def analyze(rows):
     readback = None
     last_pattern = None
     selector = None
+    output_enabled = None
+    upload_output_enabled = None
     for frame, endpoint, payload in rows:
         if endpoint == "0x02":
             if pending:
                 yield {"event": "missing_reply", "out_frame": pending[0]}
+                if pending[1][0] == 0xBB:
+                    output_enabled = None
                 if upload:
                     yield {"event": "incomplete_upload", "positions": upload[0],
                            "received": len(upload[1])}
                 upload = readback = last_pattern = None
             if payload in (b"\xb0", b"\xf4", b"\xea"):
                 upload = readback = last_pattern = selector = None
+                if payload != b"\xea":
+                    output_enabled = None
             pending = (frame, payload) if COMMAND_LENGTHS.get(payload[0]) == len(payload) else None
             continue
         if pending is None:
@@ -45,9 +51,12 @@ def analyze(rows):
             if selector != next_selector or not valid:
                 last_pattern = None
             selector = next_selector
+        elif opcode == 0xBB:
+            output_enabled = bool(command[2]) if valid and command[2] in (0, 1) else None
         elif opcode == 0xBF:
             count = int.from_bytes(command[1:], "little")
             upload = (count, bytearray(), 1) if valid and count else None
+            upload_output_enabled = output_enabled
             readback = last_pattern = None
         elif opcode == 0xB8 and upload:
             count, positions, index = upload
@@ -61,6 +70,7 @@ def analyze(rows):
             if len(positions) == count:
                 last_pattern = bytes(positions)
                 yield {"event": "upload", "positions": count, "chunks": index,
+                       "output_enabled_at_bf": upload_output_enabled,
                        "final_padding_zero": not any(part[length:]), "out_frame": out_frame}
                 upload = None
             else:
