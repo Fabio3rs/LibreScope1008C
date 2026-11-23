@@ -50,6 +50,7 @@ public:
             if (prefix_points) {
                 slot.sequence_id = batch.sequence_id;
                 slot.timestamp_seconds = batch.timestamp_seconds;
+                slot.host_timestamp_ns = batch.host_timestamp_ns;
                 slot.sample_rate_hz = batch.sample_rate_hz;
                 slot.trailing_adc_words.clear();
                 slot.physical_scan_width = 0;
@@ -62,6 +63,10 @@ public:
                 }
             } else {
                 slot = batch;
+            }
+            if (!slot.host_timestamp_ns) {
+                slot.host_timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
             }
         } catch (const std::bad_alloc&) {
             ++statistics_.rejected;

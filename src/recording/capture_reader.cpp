@@ -307,6 +307,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     }
     if (output) {
         output->sequence_id = b_hdr.seq_id;
+        output->host_timestamp_ns = static_cast<uint64_t>(b_hdr.timestamp_ns);
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
             ? header_.channel_rate_hz : header_.sample_rate_hz;

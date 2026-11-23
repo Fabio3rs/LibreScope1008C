@@ -142,3 +142,9 @@ A 12,212-byte simulated V2 recording contained four blocks. The second header wa
 In the Qt Quick LSREC viewer, step to a gap with Single. **Antes da lacuna** shows the last valid waveform and its measurements. **Após a lacuna** returns to the resumed block. At a terminal gap the return control reads **Fim da captura** and the trace area is empty. Single from the preceding block also returns to the far side of the gap. The viewer retains one extra block while inspecting this boundary and releases it on the next read or file change.
 
 Windows integration tests compare channel samples and RMS across an interior gap and verify the terminal display. Compact-layout Qt Quick tests send touch events to the boundary control in both directions with Direct3D 11 and software rendering.
+
+### Host time of queued blocks
+
+The daemon stamps a new block with Unix wall time when it accepts it into the recording queue. Disk scheduling and flush latency therefore do not move the block timestamps reported by gap inspection. These times describe delivery on the host. ADC sample spacing still comes from the per-channel rate. Wall-clock adjustments can affect comparisons between blocks.
+
+Older daemon recordings stamped blocks during disk writing. Both use the existing nanosecond field. A reader preserves its exact integer value, including on resubmission or prefix recording. A direct writer without a supplied host timestamp uses the wall clock at write time. An automated test holds the disk worker for 30 ms after submission and checks that the recorded timestamp lies within the submission interval.

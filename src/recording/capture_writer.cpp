@@ -229,10 +229,9 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     b_hdr.sync_marker = BLOCK_SYNC_MARKER;
     b_hdr.seq_id = batch.sequence_id;
 
-    auto now = std::chrono::system_clock::now();
-    b_hdr.timestamp_ns = static_cast<uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()
-    );
+    if (batch.host_timestamp_ns) b_hdr.timestamp_ns = *batch.host_timestamp_ns;
+    else b_hdr.timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
 
     b_hdr.points_per_channel = points_per_channel;
     b_hdr.payload_bytes = static_cast<uint32_t>(payload_bytes);

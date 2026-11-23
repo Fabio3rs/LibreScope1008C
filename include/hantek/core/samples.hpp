@@ -7,6 +7,7 @@
 #include <span>
 #include <cmath>
 #include <numeric>
+#include <optional>
 #include <algorithm>
 
 namespace hantek::core {
@@ -42,6 +43,8 @@ struct SampleBatch {
     // Final partial multiplexed scan of a finite hardware sweep, in wire lane order.
     std::vector<RawSample> trailing_adc_words;
     uint8_t physical_scan_width{0};
+    // Host wall time at recording queue submission, or the original LSREC timestamp.
+    std::optional<uint64_t> host_timestamp_ns;
 
     // The two representations describe the same channel samples. A partial
     // physical scan remains separate until its channel mapping is known.

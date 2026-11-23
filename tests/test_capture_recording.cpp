@@ -627,6 +627,43 @@ void test_idle_queue_flush() {
     TEST_ASSERT(failing.dropped() == 0);
 }
 
+void test_queued_host_timestamp() {
+    const std::filesystem::path path = "test_queued_host_time.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 1000, 1));
+    std::promise<void> release;
+    auto gate = release.get_future().share();
+    RecordingQueue queue([&](const core::SampleBatch& batch) {
+        gate.wait();
+        return writer.write_batch(batch);
+    });
+    const auto now_ns = []() -> uint64_t {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+    };
+    core::SampleBatch batch{};
+    batch.channels[0] = {1, 2};
+    const auto before = now_ns();
+    const bool submitted = queue.submit(batch);
+    const auto after = now_ns();
+    batch.sequence_id = 1;
+    batch.host_timestamp_ns = 1234567890123456789ULL;
+    const bool submitted_prefix = queue.submit(batch, 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    release.set_value();
+    queue.finish();
+    TEST_ASSERT(submitted && submitted_prefix && writer.close());
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    const auto first = reader.read_next_block();
+    TEST_ASSERT(first && first->host_timestamp_ns && *first->host_timestamp_ns >= before &&
+                *first->host_timestamp_ns <= after);
+    const auto second = reader.read_next_block();
+    TEST_ASSERT(second && second->host_timestamp_ns == batch.host_timestamp_ns && second->sample_count(0) == 1);
+    reader.close();
+    std::filesystem::remove(path);
+}
+
 void test_terminal_usb_gap() {
     const std::filesystem::path path = "test_terminal_gap.lsrec";
     CaptureWriter writer;
@@ -675,6 +712,7 @@ int main() {
 
     run_test("Partial USB scan survives raw and volt storage", test_partial_physical_scans);
     run_test("USB interruption at end of recording", test_terminal_usb_gap);
+    run_test("Queued timestamps survive delayed disk writes and prefix recording", test_queued_host_timestamp);
     run_test("Replay resumes after an exaggerated payload length", test_replay_exaggerated_payload);
     run_test("Raw preview converts only the measurement window using channel settings", test_raw_preview);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
