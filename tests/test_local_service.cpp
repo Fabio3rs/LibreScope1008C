@@ -214,7 +214,8 @@ int main(int argc, char** argv) {
                 final_recording["unconfirmed_blocks"] == "0" &&
                 final_recording["rejected_blocks"] == "0" && final_recording["abandoned_blocks"] == "0" &&
                 final_recording["sequence_gaps"] == "0" && final_recording["flagged_overruns"] == "0" &&
-                final_recording["unpublished_usb_bytes"] == "0", "wrong final recording diagnostics");
+                final_recording["unpublished_usb_bytes"] == "0" &&
+                final_recording["cancelled_window_bytes"] == "0", "wrong final recording diagnostics");
         reader.close();
         {
             QFile original(file);

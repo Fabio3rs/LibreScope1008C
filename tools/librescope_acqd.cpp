@@ -515,12 +515,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (result && preview) preview->blocks = writer.flushed_blocks();
         return result;
     });
-    auto update_diagnostics = [&](size_t unpublished_bytes) {
+    auto update_diagnostics = [&](size_t unpublished_bytes, size_t cancelled_bytes = 0) {
         if (!preview) return;
         const auto stats = queue.statistics();
         preview->set_recording_diagnostics({stats.peak_size, stats.rejected, stats.abandoned,
             writer.telemetry().gap_count(), writer.telemetry().overrun_count(), unpublished_bytes,
-            writer.telemetry().total_blocks()});
+            writer.telemetry().total_blocks(), cancelled_bytes});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
@@ -627,13 +627,15 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                               (usb_device && usb_device->discarded_since(next_sequence));
     if (terminal_gap && preview) preview->begin_usb_recovery(next_sequence);
     size_t unpublished_bytes = 0;
+    size_t cancelled_bytes = 0;
     if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
         unpublished_bytes = reopening ? 0 : usb->unpublished_stream_bytes();
         if (auto lost = usb->discarded_windows())
             std::cout << "Janelas USB descartadas nesta sessao: " << lost << "\n";
         if (recovery_bytes) std::cout << "Bytes descartados ao reabrir USB: " << recovery_bytes << "\n";
-        if (auto cancelled = usb->cancelled_window_bytes())
-            std::cout << "Bytes da janela interrompida pela parada: " << cancelled << "\n";
+        cancelled_bytes = usb->cancelled_window_bytes();
+        if (cancelled_bytes)
+            std::cout << "Bytes da janela interrompida pela parada: " << cancelled_bytes << "\n";
         if (auto bytes = usb->first_nonzero_scan_count())
             errors << "Primeira contagem C9 diferente de zero: " << bytes << "\n";
         if (auto bytes = usb->last_oversize_scan_count())
@@ -648,7 +650,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     if (terminal_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
     auto closed = writer.close(terminal_gap);
-    update_diagnostics(recovery_bytes + unpublished_bytes);
+    update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
     if (preview) {
         preview->blocks = writer.flushed_blocks();
         preview->recording = false;

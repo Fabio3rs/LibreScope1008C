@@ -33,6 +33,7 @@ struct RecordingDiagnostics {
     uint64_t flagged_overruns{};
     size_t unpublished_usb_bytes{};
     uint64_t writer_accepted_blocks{};
+    size_t cancelled_window_bytes{};
 };
 
 // A display consumer may miss a frame. Recording always receives the full batch.

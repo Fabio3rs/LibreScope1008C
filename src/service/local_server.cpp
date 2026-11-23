@@ -90,6 +90,7 @@ struct Session {
             if (state == "error" || state == "finished") {
                 reply["writer_accepted_blocks"] = std::to_string(diagnostics.writer_accepted_blocks);
                 reply["unconfirmed_blocks"] = std::to_string(diagnostics.writer_accepted_blocks - preview.blocks.load());
+                reply["cancelled_window_bytes"] = std::to_string(diagnostics.cancelled_window_bytes);
             }
             return reply;
         }
