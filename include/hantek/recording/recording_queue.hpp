@@ -32,7 +32,9 @@ public:
         : sink_(std::move(sink)), flush_(std::move(flush)), worker_([this] { consume(); }) {}
     ~RecordingQueue() { finish(); }
 
-    bool submit(const core::SampleBatch& batch) {
+    // A prefix contains complete channel points only. The physical scan tail
+    // belongs to the end of the original hardware window.
+    bool submit(const core::SampleBatch& batch, std::optional<size_t> prefix_points = {}) {
         std::lock_guard lock(mutex_);
         if (closing_ || error_ != core::DeviceError::None) {
             ++statistics_.rejected;
@@ -44,7 +46,23 @@ public:
             return false;
         }
         try {
-            slots_[(head_ + size_) % capacity] = batch;
+            auto& slot = slots_[(head_ + size_) % capacity];
+            if (prefix_points) {
+                slot.sequence_id = batch.sequence_id;
+                slot.timestamp_seconds = batch.timestamp_seconds;
+                slot.sample_rate_hz = batch.sample_rate_hz;
+                slot.trailing_adc_words.clear();
+                slot.physical_scan_width = 0;
+                auto copy_prefix = [limit = *prefix_points](const auto& source, auto& target) {
+                    target.assign(source.begin(), source.begin() + std::min(source.size(), limit));
+                };
+                for (size_t ch = 0; ch < slot.channels.size(); ++ch) {
+                    copy_prefix(batch.channels[ch], slot.channels[ch]);
+                    copy_prefix(batch.raw_channels[ch], slot.raw_channels[ch]);
+                }
+            } else {
+                slot = batch;
+            }
         } catch (const std::bad_alloc&) {
             ++statistics_.rejected;
             error_ = core::DeviceError::BufferOverflow;

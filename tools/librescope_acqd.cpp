@@ -449,13 +449,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (preview) preview->publish(batch, channel_settings);
         const size_t points = batch.sample_count(first_channel);
         if (max_samples && points > max_samples - samples_submitted) {
-            auto final_batch = batch;
-            final_batch.trailing_adc_words.clear();
-            final_batch.physical_scan_width = 0;
             const auto remaining = static_cast<size_t>(max_samples - samples_submitted);
-            for (auto& ch : final_batch.channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
-            for (auto& ch : final_batch.raw_channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
-            if (queue.submit(final_batch)) samples_submitted += remaining;
+            if (queue.submit(batch, remaining)) samples_submitted += remaining;
             request_stop();
         } else if (queue.submit(batch)) {
             samples_submitted += points;
