@@ -419,6 +419,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (result && preview) preview->blocks = writer.flushed_blocks();
         return result;
     });
+    auto update_diagnostics = [&](size_t unpublished_bytes) {
+        if (preview) preview->set_recording_diagnostics({queue.peak_size(), queue.dropped(),
+            writer.telemetry().gap_count(), writer.telemetry().overrun_count(), unpublished_bytes});
+    };
     uint64_t samples_submitted = 0;
     std::mutex stop_mutex;
     std::condition_variable stop_event;
@@ -457,6 +461,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         errors << "[ERRO] Falha ao iniciar aquisicao: " << to_string(start_res.error()) << "\n";
         device->close();
         queue.finish();
+        update_diagnostics(0);
         if (auto closed = writer.close(); !closed)
             errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
         return 1;
@@ -479,6 +484,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             std::unique_lock lock(stop_mutex);
             if (stop_event.wait_for(lock, wait, [&] { return !running.load(); })) break;
         }
+        update_diagnostics(0);
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
     }
 
@@ -499,6 +505,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     queue.finish();
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     auto closed = writer.close();
+    update_diagnostics(unpublished_bytes);
     if (preview) {
         preview->blocks = writer.flushed_blocks();
         preview->recording = false;

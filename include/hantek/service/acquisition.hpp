@@ -25,6 +25,14 @@ inline std::filesystem::path argument_path(std::string_view text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
+struct RecordingDiagnostics {
+    size_t peak_queue_blocks{};
+    uint64_t dropped_blocks{};
+    uint64_t sequence_gaps{};
+    uint64_t flagged_overruns{};
+    size_t unpublished_usb_bytes{};
+};
+
 // A display consumer may miss a frame. Recording always receives the full batch.
 class Preview {
 public:
@@ -71,6 +79,7 @@ public:
     void reset() {
         std::lock_guard lock(mutex_);
         latest_ = {};
+        diagnostics_ = {};
         next_ = {};
         ++revision_;
     }
@@ -78,8 +87,19 @@ public:
     std::atomic_bool recording{false};
     std::atomic_uint64_t blocks{0};
 
+    void set_recording_diagnostics(RecordingDiagnostics diagnostics) {
+        std::lock_guard lock(mutex_);
+        diagnostics_ = diagnostics;
+    }
+
+    RecordingDiagnostics recording_diagnostics() const {
+        std::lock_guard lock(mutex_);
+        return diagnostics_;
+    }
+
 private:
     mutable std::mutex mutex_;
+    RecordingDiagnostics diagnostics_;
     core::SampleBatch latest_;
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};

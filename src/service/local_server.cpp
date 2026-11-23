@@ -68,7 +68,17 @@ struct Session {
         refresh();
         if (request["v"].number_value() != 1) return error("unsupported version");
         const auto op = request["op"].string_value();
-        if (op == "status" || op == "recording" || op == "error") return status();
+        if (op == "recording") {
+            auto reply = status();
+            const auto diagnostics = preview.recording_diagnostics();
+            reply["peak_queue_blocks"] = static_cast<int>(diagnostics.peak_queue_blocks);
+            reply["dropped_blocks"] = std::to_string(diagnostics.dropped_blocks);
+            reply["sequence_gaps"] = std::to_string(diagnostics.sequence_gaps);
+            reply["flagged_overruns"] = std::to_string(diagnostics.flagged_overruns);
+            reply["unpublished_usb_bytes"] = std::to_string(diagnostics.unpublished_usb_bytes);
+            return reply;
+        }
+        if (op == "status" || op == "error") return status();
         if (op == "latest" || op == "measurements") {
             const bool latest = op == "latest";
             const bool measure = !latest || request["include_measurements"].bool_value();

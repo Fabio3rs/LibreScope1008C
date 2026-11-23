@@ -20,9 +20,14 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 | `{"v":1,"op":"start"}` | Starts one recording asynchronously and returns its path. Poll status to distinguish success from acquisition or disk errors. |
 | `{"v":1,"op":"stop"}` | Requests worker shutdown, drains the writer and verifies the capture. |
 | `{"v":1,"op":"status"}` | Returns state, configuration, file path, complete blocks covered by a successful stream flush, and the last acquisition error. |
-| `{"v":1,"op":"recording"}`, `{"v":1,"op":"error"}` | Return the same status object. |
+| `{"v":1,"op":"recording"}` | Returns status plus counters for the current or most recent recording. |
+| `{"v":1,"op":"error"}` | Returns the same status object as `status`. |
 | `{"v":1,"op":"latest"}` | Adds eight arrays of volt samples, sequence, timestamp in seconds and per-channel sample rate in Hz. Empty arrays mean no data for that channel. |
 | `{"v":1,"op":"measurements"}` | Returns the number of samples used (`points`), minimum, maximum, mean, RMS, peak-to-peak (V) and estimated frequency (Hz) per active channel. Inactive channels are null. |
+
+The recorder samples diagnostics on its 500 ms control interval and publishes final values after draining the queue. A new start clears the previous counters. `peak_queue_blocks` is the highest number of occupied writer slots (integer, capacity eight). The remaining counters are decimal strings. `dropped_blocks` counts rejected queue submissions, `sequence_gaps` counts written blocks flagged for discontinuous sequence, and `flagged_overruns` counts written blocks carrying the overrun flag. At shutdown, `unpublished_usb_bytes` reports the backend's count of received bytes it could not publish. These counters describe different stages. A valid sequence and CRC can still accompany an anomalous analog waveform.
+
+In three consecutive physical CH1 sessions on Windows, a named-pipe client observed 15 flushed blocks while recording at −0.4 V and 16 after stop. At +4 V the scope waited for a trigger with zero occupied slots and zero blocks. Back at 0 V the client observed 15 live and 17 final blocks. Both nonempty files passed independent verification. Peak occupancy was one slot in both and the loss counters remained zero. Bench files are in `.work/record-diag-20261123-110924/`.
 
 The service retains up to the first 4,000 samples per channel from a batch at most once every 100 ms. The display response uses up to 512 samples. Measurements use the retained window and are calculated on request. Frequency uses the distance between rising edges. When fewer than two rising edges occur, the estimator uses falling edges with the same hysteresis thresholds. The first observed level establishes the initial state. A window with fewer than two edges of either single polarity reports zero.
 

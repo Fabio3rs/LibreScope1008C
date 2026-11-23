@@ -191,6 +191,9 @@ int main(int argc, char** argv) {
                     "could not reattach to the recording");
         }
         auto written = op("recording")["blocks"].toString().toULongLong();
+        require(poll([&] { const auto r = op("recording"); return r["state"] == "recording" &&
+            r["peak_queue_blocks"].toInt() >= 1 && r["dropped_blocks"] == "0"; }),
+            "recording diagnostics were unavailable during acquisition");
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
             r["blocks"].toString().toULongLong() > written; }), "GUI destruction interrupted recording");
         require(op("stop")["ok"].toBool(), "stop failed");
@@ -203,6 +206,10 @@ int main(int argc, char** argv) {
         require(reader.header().active_channels_mask == 130, "file header lost the final channel selection");
         require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written,
                 "recording failed verification");
+        const auto final_recording = op("recording");
+        require(final_recording["blocks"].toString().toULongLong() == reader.valid_blocks_read() &&
+                final_recording["sequence_gaps"] == "0" && final_recording["flagged_overruns"] == "0" &&
+                final_recording["unpublished_usb_bytes"] == "0", "wrong final recording diagnostics");
         reader.close();
         require(op("error")["error"].toString().isEmpty(), "unexpected error");
         require(op("start")["file"].toString() != file, "repeat recording reused path");
@@ -213,6 +220,9 @@ int main(int argc, char** argv) {
         require(op("start")["ok"].toBool(), "start request failed unexpectedly");
         require(poll([&] { auto r = op("error"); return r["state"] == "error" &&
                 !r["error"].toString().isEmpty(); }), "file-open failure did not reach client");
+        const auto failed_recording = op("recording");
+        require(failed_recording["blocks"] == "0" && failed_recording["peak_queue_blocks"].toInt(-1) == 0,
+                "failed start retained previous recording diagnostics");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;
