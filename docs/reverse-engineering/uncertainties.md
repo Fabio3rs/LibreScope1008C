@@ -47,6 +47,8 @@ A captura de tela 13 foi salva às 18:26:43, durante captura1.pcapng, iniciada �
 
 Nas mesmas 29 janelas do PCAP, usar os extremos de CH1 no banco bruto, em vez dos níveis medianos dos patamares, produz estimativas entre 2,100 e 2,159 Vpp, mediana 2,139 Vpp. O cálculo usa zero 2008, ganho 513/505 e escala de 40/4095 V por contagem corrigida. Os mínimos brutos variaram entre 1994 e 2002 e os máximos entre 2208 e 2216. A diferença em relação à estimativa visual de 1,954 Vpp separa a altura entre patamares do resultado esperado de uma medição sensível aos extremos. Para prever a leitura numérica do Scope ainda é preciso verificar os extremos após sua reconstrução de amostras.
 
+Na DLL, dsoHTMiniReadNormalData (0x10004A60) lê 4000 palavras de transporte e separa canais copiando uma palavra a cada passo de largura física. A rotina substitui o primeiro zero após a amostra inicial pelo valor anterior, uma vez por canal, e troca palavras em pares no caso de um canal com A3 abaixo de 0x18. Ela não interpola nesse estágio. dsoSoftCopy (0x10007D70), chamado mais adiante no Scope, também copia inteiros de 16 bits de um trecho a partir de um deslocamento. Ainda é preciso conferir o comprimento e a seleção de janela entre esses dois estágios e PreMeas para saber quais extremos sobrevivem ao processamento.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
