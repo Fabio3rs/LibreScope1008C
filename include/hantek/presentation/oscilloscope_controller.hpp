@@ -65,6 +65,7 @@ public:
     Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {},
                                          const QJsonObject& settings = {});
     Q_INVOKABLE QVariantList serviceRateOptions(const QString& device, const QString& mode) const;
+    Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);

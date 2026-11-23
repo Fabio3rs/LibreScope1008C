@@ -3,8 +3,10 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include "hantek/service/socket_name.hpp"
+#include "hantek/service/acquisition.hpp"
 #include "hantek/protocol/packets.hpp"
 #include <QLocale>
+#include <bit>
 #include <fstream>
 #include <cmath>
 #include <filesystem>
@@ -131,6 +133,15 @@ void OscilloscopeController::detach_service() {
 void OscilloscopeController::configureService(const QString& device, int channels, int rate) {
     service_request({{"op", "configure"}, {"device", device}, {"channels", channels},
                      {"rate", rate}, {"storage", "volts"}, {"mode", "triggered"}});
+}
+
+double OscilloscopeController::usbChannelRate(const QString& mode, int rate, int mask) const {
+    if (mask < 1 || mask > 255 || rate < 0 || size_t(rate) >= core::selectable_sample_rates.size()) return 0;
+    const auto acquisition = mode == "scan" ? core::AcquisitionMode::Scan :
+        mode == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered;
+    const auto code = core::selectable_sample_rates[rate];
+    if (!protocol::supports_usb_rate(acquisition, code)) return 0;
+    return service::configured_channel_rate_hz("usb", acquisition, code, std::popcount(static_cast<unsigned>(mask)));
 }
 
 QVariantList OscilloscopeController::serviceRateOptions(const QString& device, const QString& mode) const {

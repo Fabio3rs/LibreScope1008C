@@ -15,6 +15,13 @@ ApplicationWindow {
     title: "Hantek 1008C Native - Qt Quick Scene Graph Oscilloscope (Linux/RPi)"
     color: "#0D1117"
 
+    function channelRateText(hz) {
+        if (!(hz > 0)) return "—"
+        const scale = hz >= 1000000 ? 1000000 : hz >= 1000 ? 1000 : 1
+        const unit = scale === 1000000 ? " MSa/s" : scale === 1000 ? " kSa/s" : " Sa/s"
+        return (hz / scale).toLocaleString(Qt.locale(), "g", 4) + unit + " por canal"
+    }
+
     // 1. Barra Superior de Controle e Menu Principal
     header: ToolBar {
         implicitHeight: Math.max(48, controls.implicitHeight + 4)
@@ -99,9 +106,7 @@ ApplicationWindow {
                 objectName: "serviceChannelRate"
                 visible: scopeController && scopeController.mode === 2
                 readonly property real hz: scopeController && scopeController.serviceReady ? scopeController.channelSampleRate : 0
-                text: hz > 0 ? (hz >= 1000000 ? (hz / 1000000).toLocaleString(Qt.locale(), "g", 4) + " MSa/s"
-                              : hz >= 1000 ? (hz / 1000).toLocaleString(Qt.locale(), "g", 4) + " kSa/s"
-                              : hz.toLocaleString(Qt.locale(), "g", 4) + " Sa/s") + " por canal" : "—"
+                text: appWindow.channelRateText(hz)
             }
 
             Rectangle { width: 1; height: 24; color: "#30363D" }
@@ -231,11 +236,21 @@ ApplicationWindow {
                 }
             }
             Label { text: remoteDevice.currentText === "sim" ? "Taxa por canal" : "Taxa agregada" }
-            ComboBox {
-                id: remoteRate
-                objectName: "serviceAcquisitionRate"
-                textRole: "label"
-                valueRole: "id"
+            RowLayout {
+                ComboBox {
+                    id: remoteRate
+                    objectName: "serviceAcquisitionRate"
+                    textRole: "label"
+                    valueRole: "id"
+                }
+                Label {
+                    objectName: "serviceDraftChannelRate"
+                    visible: remoteDevice.currentText === "usb"
+                    readonly property real hz: visible && scopeController && remoteRate.currentIndex >= 0
+                        ? scopeController.usbChannelRate(remoteMode.currentText, remoteRate.currentValue,
+                                                         serviceConfig.selectedMask) : 0
+                    text: appWindow.channelRateText(hz)
+                }
             }
             Label { text: "Disparo"; visible: serviceConfig.usbTrigger }
             RowLayout {

@@ -393,6 +393,12 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: Scan rate selector did not select index 10\n";
         return 1;
     }
+    auto* draftRate = dialog->findChild<QQuickItem*>("serviceDraftChannelRate");
+    if (!draftRate || !draftRate->isVisible() || draftRate->property("hz").toDouble() != 800) return 1;
+    dialog->setProperty("selectedMask", 137);
+    if (draftRate->property("hz").toDouble() != 200 || !draftRate->property("text").toString().contains("200")) return 1;
+    dialog->setProperty("selectedMask", 0);
+    if (draftRate->property("hz").toDouble() != 0) return 1;
     QMetaObject::invokeMethod(dialog, "close");
     QTest::qWait(150);
 #endif

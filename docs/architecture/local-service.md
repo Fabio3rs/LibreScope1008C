@@ -56,6 +56,8 @@ In Qt Quick, open **Aquisição** while the service is idle and select the indiv
 
 For USB Triggered acquisition, the **Disparo** row selects automatic or normal triggering, rising or falling edges, and an active physical input. **Primeiro ativo** follows the lowest enabled channel as the mask changes. Confirm the dialog to apply the selections together.
 
+For all USB modes, **Aquisição** displays the nominal rate per channel beside the aggregate rate selector. It updates locally as you edit the inputs, mode or clock. For example, at 800 words/s in Scan, selecting CH1 alone gives 800 Sa/s per channel and selecting CH1, CH4 and CH8 gives 200 Sa/s per channel. Press OK to apply the settings.
+
 In all three USB modes, select **Gravar ADC bruto** to store each 12-bit ADC reading in a 16-bit word for later reprocessing. Clear the checkbox to store floating-point volts. The simulator records volts.
 
 During raw USB recording the acquisition callback and recording queue carry ADC counts. Only windows accepted for preview (at most one per 100 ms) convert up to 4,000 points per channel to nominal volts, using the same channel settings as voltage recording. On the Windows bench, a CH1 session verified all 31 raw blocks. For sequence 30, all 512 displayed points and the minimum and maximum over 4,000 points matched the nominal conversion from the corresponding file payload within 10 µV. The preview reported 1 kHz. Bench files are in `.work/raw-preview-20261123-101025/`.

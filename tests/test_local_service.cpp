@@ -96,6 +96,9 @@ int main(int argc, char** argv) {
             require(roll.size() == 3 && roll.front().toMap()["id"].toInt() == 8 &&
                     roll.front().toMap()["hz"].toDouble() == 4012, "wrong Roll rates");
             auto scan = gui.serviceRateOptions("usb", "scan");
+            require(std::abs(gui.usbChannelRate("triggered", 1, 31) - 800000.0 / 6) < 1e-6 &&
+                    std::abs(gui.usbChannelRate("roll", 8, 137) - 802.4) < 1e-6,
+                    "draft channel rate ignored physical scan width or Roll metadata");
             require(scan.size() == 1 && scan.front().toMap()["id"].toInt() == 10 &&
                     scan.front().toMap()["hz"].toDouble() == 800, "wrong Scan rate");
             gui.configureServiceMask("usb", 137, 2);
