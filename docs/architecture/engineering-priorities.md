@@ -134,6 +134,8 @@ Com CH1, CH5 e CH8 ativos (máscara 145), um Scan físico de cinco segundos grav
 
 Em Roll no índice 8, a máscara 145 (CH1, CH5 e CH8) gravou 359 blocos e 3964 pontos por canal em cinco segundos. O cabeçalho indicou taxa de transporte de 4012 palavras/s e taxa nominal de 802,4 Sa/s por canal. A entrega medida após o primeiro bloco foi de 796,95 Sa/s por canal. Todos os payloads LSREC continham três colunas. As excursões nominais foram 2,23 V no CH1, 0,04 V no CH5 e 0,03 V no CH8. A estrutura, a sequência e os CRCs passaram na verificação, sem gaps nem overruns registrados. Arquivo e log em `.work/roll-sparse-three-20261123-140327.lsrec` e `.lsrec.log`.
 
+Uma repetição instrumentada do Roll com máscara 145 e índice 8 somou 39.760 bytes anunciados em C7 e 39.640 bytes úteis lidos em C8. Os 120 bytes restantes ficaram na última janela anunciada quando a sessão parou. O LSREC validado continha 3964 pontos em cada um dos três canais. A contabilidade fecha em dez bytes USB por linha segundo a geometria usada pelo backend, sem resíduo parcial publicado. Esse balanço verifica o caminho USB → arquivo e não atribui significado elétrico às duas palavras fora dos canais ativos. Sonda e log em `.work/roll-sparse-wire/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
