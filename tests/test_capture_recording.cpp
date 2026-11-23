@@ -438,6 +438,30 @@ void test_partial_physical_scans() {
         TEST_ASSERT(decoded->trailing_adc_words == batch.trailing_adc_words);
         TEST_ASSERT(reader.verify_remaining());
         reader.close();
+        {
+            std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+            file.seekg(sizeof(CaptureFileHeader));
+            BlockHeader header{};
+            TEST_ASSERT(file.read(reinterpret_cast<char*>(&header), sizeof(header)));
+            std::vector<uint8_t> payload(header.payload_bytes);
+            TEST_ASSERT(file.read(reinterpret_cast<char*>(payload.data()), payload.size()));
+            // Exercise the ADC domain check independently of CRC, in each layout.
+            const size_t high = format == SampleStorageFormat::Float32_Volts ? payload.size() - 1 : 1;
+            payload[high] = 0x10;
+            header.block_crc32 = Crc32::calculate(payload);
+            file.seekp(sizeof(CaptureFileHeader));
+            TEST_ASSERT(file.write(reinterpret_cast<const char*>(&header), sizeof(header)));
+            TEST_ASSERT(file.write(reinterpret_cast<const char*>(payload.data()), payload.size()));
+        }
+        TEST_ASSERT(reader.open(path));
+        auto verified = reader.verify_remaining();
+        TEST_ASSERT(!verified && verified.error() == ReadError::InvalidBlock);
+        TEST_ASSERT(reader.valid_blocks_read() == 0);
+        reader.close();
+        TEST_ASSERT(reader.open(path));
+        auto rejected = reader.read_next_block();
+        TEST_ASSERT(!rejected && rejected.error() == ReadError::InvalidBlock);
+        reader.close();
         std::filesystem::remove(path);
     }
 }

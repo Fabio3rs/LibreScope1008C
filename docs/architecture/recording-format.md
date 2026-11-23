@@ -27,6 +27,19 @@ O daemon inicia a numeração em zero e registra esse valor no cabeçalho. O ver
 
 Para examinar uma gravação existente, inclusive após uma desconexão, execute `librescope_acqd --verify-file sessao.lsrec`. O comando abre o arquivo somente para leitura, valida um bloco por vez e informa quantos blocos passaram pela verificação. Erros de estrutura, CRC ou sequência resultam em código de saída 1. Se houver somente um cabeçalho válido, a CLI informa que o arquivo contém zero blocos de amostras e retorna 1. O cabeçalho sozinho pode resultar tanto de uma sessão sem disparo quanto da remoção de todos os blocos. Para exigir a contagem do log da aquisição, use `librescope_acqd --verify-file sessao.lsrec --expect-blocks N`. Uma divergência retorna 1 e informa as duas contagens. No ensaio com o Scan físico de 120 s, o arquivo original passou com os 4.171 blocos registrados no log. Uma cópia sem o último bloco inteiro passou na verificação estrutural com 4.170 blocos e retornou erro ao exigir 4.171. A contagem do log cobre os blocos gravados; perdas anteriores à escrita devem ser consultadas nos diagnósticos de aquisição. No ensaio Scan interrompido após 122 blocos, os 122 blocos presentes passaram e o SHA-256 permaneceu igual após a leitura.
 
+## Custo da verificação por streaming
+
+O leitor verifica CRC e domínio de 12 bits diretamente no buffer reutilizado do payload. Apenas a reprodução que solicita um lote cria os vetores por canal. O verificador e o replay aplicam os mesmos testes às palavras ADC brutas e às palavras finais de uma varredura parcial em arquivos de volts.
+
+No Windows x64 com MinGW Release, comparamos o executável de `42f16b4` e o leitor com essa alteração, usando os mesmos arquivos locais e a contagem esperada de blocos. Cada binário fez uma leitura de aquecimento e cinco medições por arquivo, alternando a ordem. Os números são medianas do tempo de processo observado pelo chamador e do pico de conjunto de trabalho registrado pelo Windows.
+
+| Captura sintética em volts | Tempo anterior | Tempo atual | Pico anterior | Pico atual |
+| --- | ---: | ---: | ---: | ---: |
+| 244.041.260 bytes, 3.811 blocos | 509 ms | 490 ms | 5,52 MiB | 5,41 MiB |
+| Um bloco com payload de 40 MiB | 105 ms | 98 ms | 85,22 MiB | 45,24 MiB |
+
+O ganho de memória depende do maior bloco do arquivo. O ensaio mede leitura com cache aquecido na VM e inclui a inicialização do processo. Script e executável de referência em `.work/verify-study-20261123-012202/`.
+
 ## Benchmark do gravador
 
 `cmake --build build --target benchmark_recording` compila o teste de carga. Para executá-lo, passe a duração em segundos e um caminho de saída novo, por exemplo `benchmark_recording 120 sessao.lsrec`. O benchmark usa quatro canais sintéticos de 200 kSa/s configurados por canal e blocos Triggered de 4.000 amostras por canal. Ao terminar ele relê o arquivo inteiro e confere os CRCs e a contagem de blocos.

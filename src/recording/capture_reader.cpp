@@ -126,6 +126,12 @@ bool CaptureReader::is_open() const noexcept {
 }
 
 std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
+    core::SampleBatch batch;
+    if (auto result = process_next_block(&batch); !result) return std::unexpected(result.error());
+    return batch;
+}
+
+std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBatch* output) {
     if (!is_open_) {
         return std::unexpected(ReadError::FileNotFound);
     }
@@ -177,40 +183,38 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
         return std::unexpected(ReadError::ChecksumMismatch);
     }
 
-    core::SampleBatch batch{};
-    batch.sequence_id = b_hdr.seq_id;
-    batch.timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
-    batch.sample_rate_hz = header_.version == CAPTURE_FORMAT_VERSION_2 && (header_.reserved_flags & HAS_CHANNEL_RATE)
-        ? header_.channel_rate_hz : header_.sample_rate_hz;
-
-    const uint8_t* src = payload_buffer_.data();
-    for (size_t ch = 0; ch < 8; ++ch) {
-        if (b_hdr.channel_mask & (1 << ch)) {
-            const size_t copy_bytes = static_cast<size_t>(b_hdr.points_per_channel) * sample_bytes;
-            if (raw) {
-                auto& samples = batch.raw_channels[ch];
-                samples.resize(b_hdr.points_per_channel);
-                std::memcpy(samples.data(), src, copy_bytes);
-                if (std::ranges::any_of(samples, [](auto value) { return value > 4095; })) {
-                    ++corrupted_blocks_;
-                    return std::unexpected(ReadError::InvalidBlock);
-                }
-            } else {
-                batch.channels[ch].resize(b_hdr.points_per_channel);
-                std::memcpy(batch.channels[ch].data(), src, copy_bytes);
-            }
-            src += copy_bytes;
-        }
-    }
-
-    if (tail_words) {
-        batch.trailing_adc_words.resize(tail_words);
-        std::memcpy(batch.trailing_adc_words.data(), src, tail_bytes);
-        if (std::ranges::any_of(batch.trailing_adc_words, [](auto word) { return word > 4095; })) {
+    // ADC words are little endian, including the optional tail after float channels.
+    const size_t adc_offset = raw ? 0 : payload_buffer_.size() - tail_bytes;
+    for (size_t high = adc_offset + 1; high < payload_buffer_.size(); high += 2) {
+        if (payload_buffer_[high] > 0x0f) {
             ++corrupted_blocks_;
             return std::unexpected(ReadError::InvalidBlock);
         }
-        batch.physical_scan_width = width;
+    }
+    if (output) {
+        output->sequence_id = b_hdr.seq_id;
+        output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
+        output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
+            ? header_.channel_rate_hz : header_.sample_rate_hz;
+        const uint8_t* src = payload_buffer_.data();
+        for (size_t ch = 0; ch < 8; ++ch) {
+            if (!(b_hdr.channel_mask & (1 << ch))) continue;
+            const size_t copy_bytes = static_cast<size_t>(b_hdr.points_per_channel) * sample_bytes;
+            if (raw) {
+                auto& samples = output->raw_channels[ch];
+                samples.resize(b_hdr.points_per_channel);
+                std::memcpy(samples.data(), src, copy_bytes);
+            } else {
+                output->channels[ch].resize(b_hdr.points_per_channel);
+                std::memcpy(output->channels[ch].data(), src, copy_bytes);
+            }
+            src += copy_bytes;
+        }
+        if (tail_words) {
+            output->trailing_adc_words.resize(tail_words);
+            std::memcpy(output->trailing_adc_words.data(), src, tail_bytes);
+            output->physical_scan_width = width;
+        }
     }
     const bool known_start = header_.version == CAPTURE_FORMAT_VERSION_2 && (header_.reserved_flags & HAS_FIRST_SEQUENCE);
     if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
@@ -219,7 +223,7 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
     acquisition_error_ |= (b_hdr.flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError)) != 0;
     expected_seq_ = b_hdr.seq_id + 1;
     ++valid_blocks_read_;
-    return batch;
+    return {};
 }
 
 std::expected<std::vector<core::SampleBatch>, ReadError> CaptureReader::read_all_batches() {
@@ -244,7 +248,7 @@ std::expected<std::vector<core::SampleBatch>, ReadError> CaptureReader::read_all
 
 std::expected<void, ReadError> CaptureReader::verify_remaining() {
     for (;;) {
-        auto next = read_next_block();
+        auto next = process_next_block(nullptr);
         if (next) continue;
         if (next.error() != ReadError::EndOfFile) return std::unexpected(next.error());
         if (is_truncated_) return std::unexpected(ReadError::PayloadTruncated);

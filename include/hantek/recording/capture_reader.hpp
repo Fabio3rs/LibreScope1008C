@@ -79,6 +79,7 @@ public:
     [[nodiscard]] bool is_truncated() const noexcept { return is_truncated_; }
 
 private:
+    std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
     std::ifstream file_;
     std::filesystem::path path_;
     CaptureFileHeader header_{};
