@@ -13,6 +13,7 @@
 #include <chrono>
 #include <iomanip>
 #include <optional>
+#include <semaphore>
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -326,6 +327,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return result;
     });
     uint64_t samples_submitted = 0;
+    std::binary_semaphore callback_finished{0};
+    auto finish_from_callback = [&] {
+        if (running.exchange(false)) callback_finished.release();
+    };
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
         if (preview) preview->publish(batch);
@@ -338,12 +343,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             for (auto& ch : final_batch.channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
             for (auto& ch : final_batch.raw_channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
             if (queue.submit(final_batch)) samples_submitted += remaining;
-            running = false;
+            finish_from_callback();
         } else if (queue.submit(batch)) {
             samples_submitted += points;
-            if (max_samples && samples_submitted >= max_samples) running = false;
+            if (max_samples && samples_submitted >= max_samples) finish_from_callback();
         } else {
-            running = false;
+            finish_from_callback();
         }
     });
 
@@ -371,7 +376,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (remaining <= Seconds::zero()) break;
             wait = std::min(wait, remaining);
         }
-        std::this_thread::sleep_for(wait);
+        if (callback_finished.try_acquire_for(wait)) break;
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
     }
 

@@ -61,6 +61,14 @@ with tempfile.TemporaryDirectory() as temp:
     assert data[32] == data[64 + 28] == 138 and data[34] == 3
     assert struct.unpack_from("<II", data, 64 + 20) == (7, 7 * 3 * 4)
     assert len(data) == 64 + 36 + 7 * 3 * 4
+    # Exercise both ways the callback can signal completion, including a
+    # partial second block. The recorder must drain the final accepted block.
+    for points, blocks in ((4000, 1), (4001, 2)):
+        path = directory / f"limit-{points}.lsrec"
+        result = run(directory, "--samples", str(points), "--channels", "1", "--duration", "0",
+                     "--verify", "--output", str(path))
+        assert result.returncode == 0 and b"[VALIDACAO OK]" in result.stdout
+        assert path.stat().st_size == 64 + blocks * 36 + points * 4
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")
