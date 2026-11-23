@@ -33,6 +33,8 @@ Como teste da hipótese de usar apenas o ganho linear de Scope.exe 0x004378D0, t
 
 O caminho de exibição em Scope.exe 0x00406910 aplica `dsoGetVoltZoom` ao inteiro corrigido por 0x00406380 antes de armazená-lo como amostra de 16 bits, com inversão opcional. Na DLL, `dsoGetVoltZoom` (0x100045C0) devolve fatores de zoom por índice de V/div. Para os índices 2, 3 e 4, todos na faixa física A2=2, os fatores são 10, 5 e 2,5. Para os índices 5, 6, 7 e 8, todos na faixa física A2=3, são 10, 5, 2,5 e 1. O resultado dessa função varia com o zoom de exibição dentro da mesma faixa física. Para reconstruir volts, é necessário seguir o uso dessa amostra de 16 bits até o cálculo de medida ou exportação.
 
+O cálculo de Vpp em Scope.exe 0x0044C500 chama `MeasDll.dll!CalVpp` (0x10001830). A DLL retorna a diferença entre máximo e mínimo de 16 bits multiplicada por `8 * Vdiv / 4095`. O chamador lê Vdiv da tabela de doubles em `base+0x11600+8*índice`, com o índice do canal obtido em 0x004380D0. Depois, 0x00437660 formata o resultado usando a configuração do canal lida em 0x00438010. Essa fórmula fornece a escala da rotina de Vpp. Ainda falta conferir os valores da tabela e a origem do par máximo/mínimo para reproduzir a medição de ponta a ponta.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
