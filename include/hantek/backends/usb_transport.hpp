@@ -10,7 +10,7 @@
 
 #include <expected>
 #include <span>
-#include <string_view>
+#include <limits>
 #include "hantek/protocol/transport.hpp"
 #include "hantek/core/errors.hpp"
 
@@ -39,39 +39,50 @@ public:
         }
 
         int rc = libusb_init(&ctx_);
+        if (rc < 0) return std::unexpected(device_error(rc));
+
+        libusb_device** devices = nullptr;
+        const auto count = libusb_get_device_list(ctx_, &devices);
+        if (count < 0) {
+            close();
+            return std::unexpected(device_error(static_cast<int>(count)));
+        }
+        rc = LIBUSB_ERROR_NO_DEVICE;
+        for (ssize_t i = 0; i < count; ++i) {
+            libusb_device_descriptor descriptor{};
+            if (libusb_get_device_descriptor(devices[i], &descriptor) == 0 &&
+                descriptor.idVendor == vid && descriptor.idProduct == pid) {
+                rc = libusb_open(devices[i], &dev_handle_);
+                break;
+            }
+        }
+        libusb_free_device_list(devices, 1);
         if (rc < 0) {
-            return std::unexpected(core::DeviceError::CommunicationFailed);
+            close();
+            return std::unexpected(device_error(rc));
         }
 
-        dev_handle_ = libusb_open_device_with_vid_pid(ctx_, vid, pid);
-        if (!dev_handle_) {
-            libusb_exit(ctx_);
-            ctx_ = nullptr;
-            return std::unexpected(core::DeviceError::DeviceNotFound);
-        }
-
-#ifndef _WIN32
-        // Em Linux, se o kernel tiver anexado um driver padrão, desconecta
-        if (libusb_kernel_driver_active(dev_handle_, INTERFACE_NUMBER) == 1) {
-            libusb_detach_kernel_driver(dev_handle_, INTERFACE_NUMBER);
+#ifdef __linux__
+        // libusb reattaches the original kernel driver on release.
+        rc = libusb_set_auto_detach_kernel_driver(dev_handle_, 1);
+        if (rc < 0 && rc != LIBUSB_ERROR_NOT_SUPPORTED) {
+            close();
+            return std::unexpected(device_error(rc));
         }
 #endif
-
         rc = libusb_claim_interface(dev_handle_, INTERFACE_NUMBER);
         if (rc < 0) {
-            libusb_close(dev_handle_);
-            dev_handle_ = nullptr;
-            libusb_exit(ctx_);
-            ctx_ = nullptr;
-            return std::unexpected(core::DeviceError::AccessDenied);
+            close();
+            return std::unexpected(device_error(rc));
         }
-
+        claimed_ = true;
         return {};
     }
 
     void close() {
         if (dev_handle_) {
-            libusb_release_interface(dev_handle_, INTERFACE_NUMBER);
+            if (claimed_) libusb_release_interface(dev_handle_, INTERFACE_NUMBER);
+            claimed_ = false;
             libusb_close(dev_handle_);
             dev_handle_ = nullptr;
         }
@@ -93,6 +104,9 @@ public:
             return std::unexpected(core::DeviceError::InvalidState);
         }
 
+        if (data.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+            return std::unexpected(core::DeviceError::InvalidParameter);
+
         int transferred = 0;
         int rc = libusb_bulk_transfer(
             dev_handle_,
@@ -103,10 +117,8 @@ public:
             timeout_ms
         );
 
-        if (rc == LIBUSB_ERROR_TIMEOUT) {
-            return std::unexpected(core::DeviceError::Timeout);
-        }
-        if (rc < 0 || static_cast<size_t>(transferred) != data.size()) {
+        if (rc < 0) return std::unexpected(device_error(rc));
+        if (static_cast<size_t>(transferred) != data.size()) {
             return std::unexpected(core::DeviceError::CommunicationFailed);
         }
 
@@ -121,6 +133,9 @@ public:
             return std::unexpected(core::DeviceError::InvalidState);
         }
 
+        if (buffer.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+            return std::unexpected(core::DeviceError::InvalidParameter);
+
         int transferred = 0;
         int rc = libusb_bulk_transfer(
             dev_handle_,
@@ -131,17 +146,26 @@ public:
             timeout_ms
         );
 
-        if (rc == LIBUSB_ERROR_TIMEOUT) {
-            return std::unexpected(core::DeviceError::Timeout);
-        }
-        if (rc < 0) {
-            return std::unexpected(core::DeviceError::CommunicationFailed);
-        }
-
+        if (rc < 0) return std::unexpected(device_error(rc));
         return static_cast<size_t>(transferred);
     }
 
 private:
+    static core::DeviceError device_error(int rc) noexcept {
+        using E = core::DeviceError;
+        switch (rc) {
+        case LIBUSB_ERROR_ACCESS: return E::AccessDenied;
+        case LIBUSB_ERROR_BUSY: return E::DeviceBusy;
+        case LIBUSB_ERROR_NO_DEVICE: return E::DeviceNotFound;
+        case LIBUSB_ERROR_TIMEOUT: return E::Timeout;
+        case LIBUSB_ERROR_NOT_SUPPORTED: return E::NotSupported;
+        case LIBUSB_ERROR_INVALID_PARAM: return E::InvalidParameter;
+        case LIBUSB_ERROR_OVERFLOW: return E::BufferOverflow;
+        default: return E::CommunicationFailed;
+        }
+    }
+
+    bool claimed_{false};
     libusb_context* ctx_{nullptr};
     libusb_device_handle* dev_handle_{nullptr};
 };
