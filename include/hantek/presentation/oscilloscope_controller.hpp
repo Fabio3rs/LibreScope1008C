@@ -7,6 +7,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QTimer>
+#include <QLocalSocket>
+#include <QJsonObject>
 #include <vector>
 #include <array>
 #include <mutex>
@@ -27,6 +29,9 @@ struct ChannelPresentationConfig {
 class OscilloscopeController : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(QString serviceStatus READ service_status NOTIFY serviceChanged)
+    Q_PROPERTY(QString serviceDevice READ service_device NOTIFY serviceChanged)
+    Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
     Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
@@ -43,6 +48,10 @@ public:
     explicit OscilloscopeController(QObject* parent = nullptr);
     ~OscilloscopeController() override;
 
+    QString service_status() const { return service_status_; }
+    QString service_device() const { return service_device_; }
+    bool service_ready() const { return service_.state() == QLocalSocket::ConnectedState; }
+    Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
@@ -95,6 +104,7 @@ public:
 
 signals:
     void runningChanged(bool running);
+    void serviceChanged();
     void modeChanged(int mode);
     void timebaseIndexChanged(int index);
     void triggerConfigChanged();
@@ -109,6 +119,12 @@ private slots:
     void on_timer_tick();
 
 private:
+    void service_request(const QJsonObject& request);
+    void service_reply();
+    void detach_service();
+    QLocalSocket service_;
+    QJsonObject deferred_;
+    QString pending_, service_status_, service_device_, service_error_;
     void update_channel_measurements(const core::SampleBatch& batch);
     void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);
 

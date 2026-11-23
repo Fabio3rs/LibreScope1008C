@@ -1,5 +1,8 @@
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include "hantek/service/socket_name.hpp"
 #include <fstream>
 #include <cmath>
 #include <filesystem>
@@ -54,14 +57,41 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     timer_ = new QTimer(this);
     connect(timer_, &QTimer::timeout, this, &OscilloscopeController::on_timer_tick);
 
+    service_.setReadBufferSize(192 * 1024);
+    connect(&service_, &QLocalSocket::connected, this, [this] {
+        service_request({{"op", "latest"}});
+        timer_->start(150);
+    });
+    connect(&service_, &QLocalSocket::readyRead, this, &OscilloscopeController::service_reply);
+    connect(&service_, &QLocalSocket::errorOccurred, this, [this] {
+        if (mode_ != 2) return;
+        service_status_ = service_.errorString();
+        timer_->stop();
+        pending_.clear(); deferred_ = {};
+        is_running_ = false;
+        emit runningChanged(false);
+        emit serviceChanged();
+    });
     start();
 }
 
 OscilloscopeController::~OscilloscopeController() {
-    stop();
+    if (mode_ == 2) detach_service();
+    else stop();
 }
 
 void OscilloscopeController::start() {
+    if (mode_ == 2) {
+        if (!service_ready()) {
+            if (service_.state() == QLocalSocket::UnconnectedState) {
+                service_status_ = tr("Conectando ao serviço");
+                emit serviceChanged();
+                const auto name = qEnvironmentVariable("LIBRESCOPE_ENDPOINT", "librescope");
+                service_.connectToServer(service::socket_name(name));
+            }
+        } else service_request({{"op", "start"}});
+        return;
+    }
     if (!sim_device_) return;
     if (!sim_device_->is_acquiring()) {
         (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
@@ -72,6 +102,7 @@ void OscilloscopeController::start() {
 }
 
 void OscilloscopeController::stop() {
+    if (mode_ == 2) { service_request({{"op", "stop"}}); return; }
     if (sim_device_ && sim_device_->is_acquiring()) {
         (void)sim_device_->stop_acquisition();
     }
@@ -80,16 +111,91 @@ void OscilloscopeController::stop() {
     emit runningChanged(false);
 }
 
+void OscilloscopeController::detach_service() {
+    timer_->stop();
+    pending_.clear(); deferred_ = {}; service_error_.clear();
+    service_.abort();
+    is_running_ = false;
+    emit runningChanged(false);
+}
+
+void OscilloscopeController::configureService(const QString& device, int channels, int rate) {
+    service_request({{"op", "configure"}, {"device", device}, {"channels", channels},
+                     {"rate", rate}, {"storage", "volts"}, {"mode", "triggered"}});
+}
+
+void OscilloscopeController::service_request(const QJsonObject& request) {
+    if (!service_ready()) return;
+    const auto op = request.value("op").toString();
+    if (!pending_.isEmpty()) {
+        if (op != "latest" && deferred_.isEmpty()) deferred_ = request;
+        return;
+    }
+    if (op != "latest") service_error_.clear();
+    auto message = request;
+    message["v"] = 1;
+    pending_ = op;
+    service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void OscilloscopeController::service_reply() {
+    if (!service_.canReadLine()) {
+        if (service_.bytesAvailable() >= 192 * 1024) service_.abort();
+        return;
+    }
+    const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
+    pending_.clear();
+    if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {
+        service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
+        service_status_ = service_error_;
+    } else {
+        const QString state = reply.value("state").toString();
+        const auto detail = reply.value("error").toString();
+        service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);
+        service_device_ = reply.value("device").toString();
+        const bool active = state == "starting" || state == "recording" || state == "stopping";
+        if (active != is_running_) { is_running_ = active; emit runningChanged(active); }
+        const int rate = reply.value("rate").toInt();
+        if (rate != timebase_index_) { timebase_index_ = rate; emit timebaseIndexChanged(rate); }
+        const auto data = reply.value("latest").toArray();
+        if (data.size() == 8) {
+            core::SampleBatch batch;
+            batch.sequence_id = reply.value("sequence").toString().toULongLong();
+            batch.timestamp_seconds = reply.value("time").toDouble();
+            batch.sample_rate_hz = reply.value("sample_rate_hz").toDouble();
+            for (int ch = 0; ch < 8; ++ch) {
+                const auto values = data[ch].toArray();
+                if (values.size() > 512) { service_.abort(); return; }
+                for (const auto value : values)
+                    batch.channels[ch].push_back(static_cast<float>(value.toDouble()));
+            }
+            update_channel_measurements(batch);
+            { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
+            emit dataUpdated();
+            emit measurementsUpdated();
+        }
+    }
+    emit serviceChanged();
+    if (!deferred_.isEmpty()) {
+        const auto next = deferred_;
+        deferred_ = {};
+        service_request(next);
+    }
+}
+
 void OscilloscopeController::single() {
+    if (mode_ == 2) return;
     start();
     QTimer::singleShot(150, this, [this]() {
-        stop();
+        if (mode_ != 2) stop();
     });
 }
 
 void OscilloscopeController::set_mode(int mode) {
-    if (mode_ == mode) return;
-    stop();
+    if (mode_ == mode || mode < 0 || mode > 2) return;
+    if (mode_ == 2) detach_service();
+    else stop();
+    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
     mode_ = mode;
 
     if (mode_ == 0) {
@@ -103,7 +209,7 @@ void OscilloscopeController::set_mode(int mode) {
     } else if (mode_ == 1) {
         // Modo Replay (aguarda arquivo)
     } else if (mode_ == 2) {
-        // Modo USB real
+        start(); // attach to the existing session; only an explicit start begins recording
     }
 
     emit modeChanged(mode_);
@@ -112,8 +218,8 @@ void OscilloscopeController::set_mode(int mode) {
 void OscilloscopeController::set_timebase_index(int index) {
     if (index < 0 || index >= TIMEBASE_LABELS.size()) return;
     timebase_index_ = index;
-    if (sim_device_) {
-        auto rate = static_cast<core::SampleRateCode>(index);
+    if (sim_device_ && mode_ != 2) {
+        auto rate = core::selectable_sample_rates[index];
         (void)sim_device_->configure_sample_rate(rate);
     }
     emit timebaseIndexChanged(timebase_index_);
@@ -211,7 +317,8 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
         return false;
     }
 
-    stop();
+    if (mode_ == 2) detach_service();
+    else stop();
     auto load_res = sim_device_->load_amr_file(path);
     if (!load_res.has_value()) {
         return false;
@@ -329,6 +436,7 @@ double OscilloscopeController::get_sample_rate() const {
 }
 
 void OscilloscopeController::on_timer_tick() {
+    if (mode_ == 2) { service_request({{"op", "latest"}}); return; }
     core::SampleBatch batch;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);

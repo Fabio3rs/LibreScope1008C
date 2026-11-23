@@ -1,0 +1,108 @@
+#include "hantek/presentation/oscilloscope_controller.hpp"
+#include "hantek/service/socket_name.hpp"
+#include "hantek/recording/capture_reader.hpp"
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QLocalSocket>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QUuid>
+#include <iostream>
+#include <stdexcept>
+
+void require(bool value, const char* detail) {
+    if (!value) throw std::runtime_error(detail);
+}
+
+template<typename Fn>
+bool poll(Fn check, int ms = 6000) {
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < ms) {
+        QCoreApplication::processEvents();
+        if (check()) return true;
+        QThread::msleep(20);
+    }
+    return false;
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if (argc != 2) return 2;
+    QTemporaryDir dir;
+    const auto name = "ls-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+    qputenv("LIBRESCOPE_ENDPOINT", name.toLatin1());
+    QProcess daemon;
+    daemon.setProcessChannelMode(QProcess::MergedChannels);
+    const auto output = dir.filePath("sessions");
+    if (!QDir().mkpath(output)) return 2;
+    daemon.start(QString::fromLocal8Bit(argv[1]), {"--serve", name, output});
+    QLocalSocket client;
+    try {
+        require(daemon.waitForStarted(5000), "daemon startup failed");
+        require(poll([&] {
+            if (client.state() == QLocalSocket::UnconnectedState)
+                client.connectToServer(hantek::service::socket_name(name));
+            return client.state() == QLocalSocket::ConnectedState || client.waitForConnected(100);
+        }), "daemon unavailable");
+        auto request = [&](QJsonObject obj) {
+            client.write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n');
+            client.flush();
+            require(poll([&] { return client.canReadLine(); }), "missing service response");
+            auto reply = QJsonDocument::fromJson(client.readLine()).object();
+            require(reply.value("v").toInt() == 1, "missing protocol version");
+            return reply;
+        };
+        auto op = [&](QString name) { return request({{"v", 1}, {"op", name}}); };
+        require(!request({{"v", 99}, {"op", "start"}})["ok"].toBool(), "unsupported version accepted");
+        require(!op("configure")["ok"].toBool(), "invalid config accepted");
+        require(op("status")["state"] == "idle", "expected idle");
+        QString file;
+        {
+            hantek::presentation::OscilloscopeController gui;
+            gui.set_mode(2);
+            require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
+            gui.configureService("sim", 2, 3);
+            require(poll([&] { return op("status")["channels"].toInt() == 2; }), "GUI configure failed");
+            gui.start();
+            require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(0).size() == 512; }),
+                    "GUI did not receive bounded samples");
+            auto data = op("latest");
+            require(data["latest"].toArray()[1].toArray().size() == 512, "missing CH2");
+            require(data["latest"].toArray()[2].toArray().isEmpty(), "inactive CH3 has data");
+            require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
+            auto stats = op("measurements");
+            require(stats["measurements"].toArray()[0].toObject()["vpp"].toDouble() > 0, "missing measurements");
+            require(!op("start")["ok"].toBool(), "duplicate start accepted");
+            file = data["file"].toString();
+        }
+        auto written = op("recording")["blocks"].toString().toULongLong();
+        require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
+            r["blocks"].toString().toULongLong() > written; }), "GUI destruction interrupted recording");
+        require(op("stop")["ok"].toBool(), "stop failed");
+        require(poll([&] { return op("status")["state"] == "finished"; }), "service did not finalize file");
+        hantek::recording::CaptureReader reader;
+        require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");
+        require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written,
+                "recording failed verification");
+        reader.close();
+        require(op("error")["error"].toString().isEmpty(), "unexpected error");
+        require(op("start")["file"].toString() != file, "repeat recording reused path");
+        require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }), "repeat start failed");
+        op("stop");
+        require(poll([&] { return op("status")["state"] == "finished"; }), "repeat stop failed");
+        require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
+        require(op("start")["ok"].toBool(), "start request failed unexpectedly");
+        require(poll([&] { auto r = op("error"); return r["state"] == "error" &&
+                !r["error"].toString().isEmpty(); }), "file-open failure did not reach client");
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
+        daemon.kill(); daemon.waitForFinished(); return 1;
+    }
+    daemon.kill(); daemon.waitForFinished();
+    return 0;
+}

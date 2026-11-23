@@ -57,13 +57,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty("generatorController", &gen_ctrl);
 
     const QUrl url("qrc:/qml/MainWindow.qml");
-    // Suporte a carregamento direto de arquivo caso qrc não seja utilizado
-    std::string qml_file = "qml/MainWindow.qml";
-    if (!std::filesystem::exists(qml_file) && std::filesystem::exists("../qml/MainWindow.qml")) {
-        qml_file = "../qml/MainWindow.qml";
-    }
-
-    engine.load(QUrl::fromLocalFile(QString::fromStdString(qml_file)));
+    engine.load(url);
     if (engine.rootObjects().isEmpty()) {
         std::cerr << "ERRO: Falha ao carregar interface QML!\n";
         return -1;

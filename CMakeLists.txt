@@ -10,9 +10,6 @@ if (MSVC)
     add_compile_options(/W4 /permissive-)
 else()
     add_compile_options(-Wall -Wextra)
-    if (MINGW)
-        set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -static-libgcc -static-libstdc++")
-    endif()
 endif()
 
 # LIBUSB_ROOT points to an extracted official Windows binary release.
@@ -36,9 +33,11 @@ if(WIN32 AND MINGW AND LIBUSB_ROOT)
         INTERFACE_INCLUDE_DIRECTORIES "${LIBUSB_ROOT}/include")
     set(usb_runtime_files "${usb_dll}")
     get_filename_component(compiler_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    if(EXISTS "${compiler_bin}/libwinpthread-1.dll")
-        list(APPEND usb_runtime_files "${compiler_bin}/libwinpthread-1.dll")
-    endif()
+    foreach(name libstdc++-6.dll libwinpthread-1.dll libgcc_s_seh-1.dll libgcc_s_dw2-1.dll libgcc_s_sjlj-1.dll)
+        if(EXISTS "${compiler_bin}/${name}")
+            list(APPEND usb_runtime_files "${compiler_bin}/${name}")
+        endif()
+    endforeach()
     foreach(runtime IN LISTS usb_runtime_files)
         get_filename_component(dll_name "${runtime}" NAME)
         configure_file("${runtime}" "${CMAKE_CURRENT_BINARY_DIR}/${dll_name}" COPYONLY)
@@ -104,6 +103,14 @@ target_link_libraries(hantek_cli PRIVATE hantek_core hantek_usb)
 add_executable(librescope_acqd tools/librescope_acqd.cpp)
 target_link_libraries(librescope_acqd PRIVATE hantek_core hantek_recording hantek_usb)
 
+# Optional user-local IPC for headless installations with Qt Core and Network.
+find_package(Qt6 QUIET COMPONENTS Core Network)
+if(TARGET Qt6::Network)
+    target_sources(librescope_acqd PRIVATE src/service/local_server.cpp)
+    target_compile_definitions(librescope_acqd PRIVATE HANTEK_LOCAL_SERVICE=1)
+    target_link_libraries(librescope_acqd PRIVATE Qt6::Network)
+endif()
+
 # Qt 6 / Qt 5 Graphical Application Support
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -111,7 +118,7 @@ set(CMAKE_AUTOUIC ON)
 
 find_package(QT NAMES Qt6 Qt5 COMPONENTS Widgets Quick Qml QuickControls2 QUIET)
 if (QT_FOUND)
-    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets REQUIRED)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Network REQUIRED)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Quick Qml QuickControls2 QUIET)
     message(STATUS "Found Qt ${QT_VERSION_MAJOR} (${QT_VERSION})")
 
@@ -164,6 +171,7 @@ if (QT_FOUND)
             Qt${QT_VERSION_MAJOR}::Core
             Qt${QT_VERSION_MAJOR}::Gui
             Qt${QT_VERSION_MAJOR}::Quick
+            Qt${QT_VERSION_MAJOR}::Network
             Qt${QT_VERSION_MAJOR}::Qml
         )
         if (TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
@@ -180,6 +188,7 @@ if (QT_FOUND)
             Qt${QT_VERSION_MAJOR}::Core
             Qt${QT_VERSION_MAJOR}::Gui
             Qt${QT_VERSION_MAJOR}::Quick
+            Qt${QT_VERSION_MAJOR}::Network
             Qt${QT_VERSION_MAJOR}::Qml
         )
         if (TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
@@ -304,4 +313,14 @@ if (TARGET benchmark_renderer)
 endif()
 if (TARGET test_gtest_all)
     set_tests_properties(GoogleTestSuite PROPERTIES TIMEOUT 15)
+endif()
+
+if(TARGET test_quick_smoke AND TARGET Qt6::Network)
+    add_executable(test_local_service tests/test_local_service.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_local_service PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network)
+    add_dependencies(test_local_service librescope_acqd)
+    add_test(NAME TestLocalService COMMAND test_local_service $<TARGET_FILE:librescope_acqd>)
+    set_tests_properties(TestLocalService PROPERTIES TIMEOUT 30)
 endif()

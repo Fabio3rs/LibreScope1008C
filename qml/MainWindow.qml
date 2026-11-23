@@ -35,9 +35,20 @@ ApplicationWindow {
 
             Rectangle { width: 1; height: 24; color: "#30363D" }
 
+            ComboBox {
+                model: ["Simulador", "Replay AMR", "Serviço local"]
+                currentIndex: scopeController ? scopeController.mode : 0
+                onActivated: (index) => {
+                    if (index === 1) fileDialog.open()
+                    else scopeController.mode = index
+                }
+            }
+
             Button {
                 id: runBtn
-                text: scopeController && scopeController.running ? "⏸ Pausar" : "▶ Iniciar"
+                text: scopeController && scopeController.mode === 2
+                      ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
+                      : (scopeController && scopeController.running ? "⏸ Pausar" : "▶ Iniciar")
                 highlighted: scopeController && scopeController.running
                 onClicked: {
                     if (!scopeController) return
@@ -47,6 +58,7 @@ ApplicationWindow {
             }
 
             Button {
+                visible: scopeController && scopeController.mode !== 2
                 text: "Single"
                 onClicked: {
                     if (scopeController) scopeController.single()
@@ -63,6 +75,7 @@ ApplicationWindow {
 
             ComboBox {
                 id: timebaseCombo
+                enabled: scopeController && scopeController.mode !== 2
                 model: [
                     "2.4 MSa/s", "800 kSa/s", "400 kSa/s", "200 kSa/s",
                     "80 kSa/s", "40 kSa/s", "20 kSa/s", "8 kSa/s", "4 kSa/s", "2 kSa/s"
@@ -90,16 +103,41 @@ ApplicationWindow {
                 onClicked: fileDialog.open()
             }
 
+            Button {
+                text: "Aquisição"
+                visible: scopeController && scopeController.mode === 2
+                enabled: scopeController && scopeController.serviceReady && !scopeController.running
+                onClicked: serviceConfig.open()
+            }
+
             Item { Layout.fillWidth: true }
 
             Text {
-                text: scopeController ? scopeController.currentPresetName : ""
+                text: scopeController ? (scopeController.mode === 2 ? scopeController.serviceDevice + " · " + scopeController.serviceStatus : scopeController.currentPresetName) : ""
                 color: "#58A6FF"
                 font.bold: true
                 font.pixelSize: 12
                 elide: Text.ElideLeft
             }
         }
+    }
+
+    Dialog {
+        id: serviceConfig
+        title: "Configurar aquisição do serviço"
+        anchors.centerIn: parent
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        contentItem: GridLayout {
+            columns: 2
+            Label { text: "Dispositivo" }
+            ComboBox { id: remoteDevice; model: ["sim", "usb"] }
+            Label { text: "Canais a partir de CH1" }
+            SpinBox { id: remoteChannels; from: 1; to: 8; value: 4 }
+            Label { text: "Taxa agregada" }
+            ComboBox { id: remoteRate; model: timebaseCombo.model; currentIndex: 3 }
+        }
+        onAccepted: scopeController.configureService(remoteDevice.currentText, remoteChannels.value, remoteRate.currentIndex)
     }
 
     // 2. Área Central com Divisão: Osciloscópio (Esquerda) + Utility (Direita)

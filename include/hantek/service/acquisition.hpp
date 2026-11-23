@@ -1,0 +1,52 @@
+#pragma once
+
+#include "hantek/core/samples.hpp"
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <ostream>
+
+namespace hantek::service {
+
+// A display consumer may miss a frame. Recording always receives the full batch.
+class Preview {
+public:
+    void publish(const core::SampleBatch& batch) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next_) return;
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock) return;
+        next_ = now + std::chrono::milliseconds(100);
+        latest_.sequence_id = batch.sequence_id;
+        latest_.timestamp_seconds = batch.timestamp_seconds;
+        latest_.sample_rate_hz = batch.sample_rate_hz;
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+            const auto& source = batch.channels[ch];
+            const auto points = std::min<size_t>(source.size(), 512);
+            latest_.channels[ch].assign(source.begin(), source.begin() + points);
+        }
+    }
+
+    core::SampleBatch read() const {
+        std::lock_guard lock(mutex_);
+        return latest_;
+    }
+
+    void reset() {
+        std::lock_guard lock(mutex_);
+        latest_ = {};
+        next_ = {};
+    }
+
+    std::atomic_bool recording{false};
+    std::atomic_uint64_t blocks{0};
+
+private:
+    mutable std::mutex mutex_;
+    core::SampleBatch latest_;
+    std::chrono::steady_clock::time_point next_{};
+};
+
+int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview, std::ostream& errors);
+
+} // namespace hantek::service

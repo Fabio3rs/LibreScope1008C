@@ -11,6 +11,7 @@
 #include <iomanip>
 
 #include "hantek/core/device.hpp"
+#include "hantek/service/acquisition.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -42,26 +43,20 @@ void print_help(const char* prog) {
               << "  --mode <triggered|roll>   Modo de aquisicao de hardware (padrao: triggered)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
+#ifdef HANTEK_LOCAL_SERVICE
+              << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
+#endif
               << "  --help                    Exibe esta ajuda\n";
 }
 
 } // namespace
 
-int main(int argc, char* argv[]) {
-    std::signal(SIGINT, signal_handler);
-    std::signal(SIGTERM, signal_handler);
-
+int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview, std::ostream& errors) {
     std::string device_type = "sim";
     std::string output_path = "capture.lsrec";
     double duration_sec = 5.0;
     uint64_t max_samples = 0;
     using hantek::core::SampleRateCode;
-    constexpr std::array rates{
-        SampleRateCode::Rate_2_4MSa, SampleRateCode::Rate_800kSa, SampleRateCode::Rate_400kSa,
-        SampleRateCode::Rate_200kSa, SampleRateCode::Rate_80kSa, SampleRateCode::Rate_40kSa,
-        SampleRateCode::Rate_20kSa, SampleRateCode::Rate_8kSa, SampleRateCode::Rate_4kSa,
-        SampleRateCode::Rate_2kSa
-    };
     auto rate_code = SampleRateCode::Rate_200kSa;
     int channel_count = 4;
     std::string acq_mode_str = "triggered";
@@ -81,10 +76,10 @@ int main(int argc, char* argv[]) {
         } else if (arg == "--rate") {
             const std::string_view value = i + 1 < argc ? argv[++i] : "";
             if (value.size() != 1 || value.front() < '0' || value.front() > '9') {
-                std::cerr << "[ERRO] --rate requer um indice de 0 a 9.\n";
+                errors << "[ERRO] --rate requer um indice de 0 a 9.\n";
                 return 1;
             }
-            rate_code = rates[value.front() - '0'];
+            rate_code = hantek::core::selectable_sample_rates[value.front() - '0'];
         } else if (arg == "--channels" && i + 1 < argc) {
             channel_count = std::clamp(std::stoi(argv[++i]), 1, 8);
         } else if (arg == "--mode" && i + 1 < argc) {
@@ -93,7 +88,7 @@ int main(int argc, char* argv[]) {
             const std::string_view value = i + 1 < argc ? argv[++i] : "";
             if (value == "raw") storage = hantek::recording::SampleStorageFormat::RawAdc12_Int16;
             else if (value == "volts") storage = hantek::recording::SampleStorageFormat::Float32_Volts;
-            else { std::cerr << "Expected --storage volts or raw\n"; return 1; }
+            else { errors << "Expected --storage volts or raw\n"; return 1; }
         } else if (arg == "--verify") {
             verify_after_run = true;
         } else if (arg == "--help") {
@@ -116,11 +111,11 @@ int main(int argc, char* argv[]) {
 
     if ((device_type != "sim" && device_type != "usb") ||
         (acq_mode_str != "triggered" && acq_mode_str != "roll")) {
-        std::cerr << "Unknown device or acquisition mode\n";
+        errors << "Unknown device or acquisition mode\n";
         return 1;
     }
     if (storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16 && device_type != "usb") {
-        std::cerr << "Raw ADC recording requires a physical ADC source\n";
+        errors << "Raw ADC recording requires a physical ADC source\n";
         return 1;
     }
 
@@ -134,7 +129,7 @@ int main(int argc, char* argv[]) {
 
     auto open_res = device->open();
     if (!open_res) {
-        std::cerr << "[ERRO] Falha ao abrir backend " << device_type << ": " 
+        errors << "[ERRO] Falha ao abrir backend " << device_type << ": "
                   << static_cast<int>(open_res.error()) << "\n";
         return 1;
     }
@@ -147,7 +142,7 @@ int main(int argc, char* argv[]) {
         cfg.range = hantek::core::VoltageRange::Range_20V;
         cfg.name = "CH" + std::to_string(ch + 1);
         if (auto configured = device->configure_channel(static_cast<uint8_t>(ch), cfg); !configured) {
-            std::cerr << "CH" << ch + 1 << ": " << to_string(configured.error()) << "\n";
+            errors << "CH" << ch + 1 << ": " << to_string(configured.error()) << "\n";
             device->close();
             return 1;
         }
@@ -157,7 +152,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (auto result = device->configure_sample_rate(rate_code); !result) {
-        std::cerr << "[ERRO] Falha ao configurar taxa: " << static_cast<int>(result.error()) << "\n";
+        errors << "[ERRO] Falha ao configurar taxa: " << static_cast<int>(result.error()) << "\n";
         device->close();
         return 1;
     }
@@ -170,9 +165,10 @@ int main(int argc, char* argv[]) {
     else if (acq_mode_str == "triggered") {
         channel_rate = hantek::protocol::triggered_channel_rate_hz(rate_code, static_cast<uint8_t>(channel_count));
     }
-    auto wr_open = writer.open(output_path, sample_rate, channel_mask, storage, channel_rate);
+    const auto capture_path = preview ? std::filesystem::path(std::u8string(output_path.begin(), output_path.end())) : std::filesystem::path(output_path);
+    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate);
     if (!wr_open) {
-        std::cerr << "[ERRO] Falha ao criar arquivo de captura: " << output_path << "\n";
+        errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path << "\n";
         device->close();
         return 1;
     }
@@ -184,19 +180,22 @@ int main(int argc, char* argv[]) {
     uint64_t samples_submitted = 0;
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
+        if (preview) preview->publish(batch);
         const size_t points = batch.channels[0].size();
         if (max_samples && points > max_samples - samples_submitted) {
             auto final_batch = batch;
+            final_batch.trailing_adc_words.clear();
+            final_batch.physical_scan_width = 0;
             const auto remaining = static_cast<size_t>(max_samples - samples_submitted);
             for (auto& ch : final_batch.channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
             for (auto& ch : final_batch.raw_channels) if (!ch.empty()) ch.resize(std::min(ch.size(), remaining));
             if (queue.submit(final_batch)) samples_submitted += remaining;
-            g_running = false;
+            running = false;
         } else if (queue.submit(batch)) {
             samples_submitted += points;
-            if (max_samples && samples_submitted >= max_samples) g_running = false;
+            if (max_samples && samples_submitted >= max_samples) running = false;
         } else {
-            g_running = false;
+            running = false;
         }
     });
 
@@ -204,7 +203,7 @@ int main(int argc, char* argv[]) {
     auto acq_mode = (acq_mode_str == "roll") ? hantek::core::AcquisitionMode::Roll : hantek::core::AcquisitionMode::Triggered;
     auto start_res = device->start_acquisition(acq_mode);
     if (!start_res) {
-        std::cerr << "[ERRO] Falha ao iniciar aquisicao: " << static_cast<int>(start_res.error()) << "\n";
+        errors << "[ERRO] Falha ao iniciar aquisicao: " << static_cast<int>(start_res.error()) << "\n";
         writer.close();
         device->close();
         return 1;
@@ -212,9 +211,11 @@ int main(int argc, char* argv[]) {
 
     std::cout << "[STATUS] Gravando fluxo de captura... Pressione Ctrl+C para encerrar.\n";
 
+    if (preview) preview->recording = true;
     auto start_tp = std::chrono::steady_clock::now();
-    while (g_running && device->is_acquiring() && queue.error() == hantek::core::DeviceError::None) {
+    while (running && device->is_acquiring() && queue.error() == hantek::core::DeviceError::None) {
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (preview) preview->blocks = writer.telemetry().total_blocks();
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
 
         if (duration_sec > 0.0) {
@@ -231,14 +232,18 @@ int main(int argc, char* argv[]) {
     device->close();
     queue.finish();
     auto closed = writer.close();
+    if (preview) {
+        preview->blocks = writer.telemetry().total_blocks();
+        preview->recording = false;
+    }
     if (stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
         writer.telemetry().total_blocks() == 0 || writer.telemetry().gap_count()) {
-        std::cerr << "[ERRO] Blocos gravados: " << writer.telemetry().total_blocks()
+        errors << "[ERRO] Blocos gravados: " << writer.telemetry().total_blocks()
                   << ", descartados: " << queue.dropped() << ", gaps: " << writer.telemetry().gap_count()
                   << ", fila: " << to_string(queue.error()) << "\n";
-        if (stopped_early) std::cerr << "Aquisicao interrompida pelo dispositivo\n";
-        if (!stopped) std::cerr << to_string(stopped.error()) << "\n";
-        if (!closed) std::cerr << to_string(closed.error()) << "\n";
+        if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
+        if (!stopped) errors << to_string(stopped.error()) << "\n";
+        if (!closed) errors << to_string(closed.error()) << "\n";
         return 1;
     }
 
@@ -249,24 +254,28 @@ int main(int argc, char* argv[]) {
               << "Gaps de Sequencia:  " << writer.telemetry().gap_count() << "\n"
               << "Overruns de Buffer: " << writer.telemetry().overrun_count() << "\n";
 
+    if (const auto trailing = writer.telemetry().trailing_adc_words(); trailing != 0) {
+        std::cout << "Palavras ADC finais fora de uma varredura completa: " << trailing << "\n";
+    }
+
     // 6. Validacao pos-gravacao (se solicitada)
     if (verify_after_run) {
         std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
         hantek::recording::CaptureReader reader;
-        auto rd_open = reader.open(output_path);
+        auto rd_open = reader.open(capture_path);
         if (!rd_open) {
-            std::cerr << "[ERRO] Falha ao abrir arquivo para validacao: " << to_string(rd_open.error()) << "\n";
+            errors << "[ERRO] Falha ao abrir arquivo para validacao: " << to_string(rd_open.error()) << "\n";
             return 1;
         }
 
         auto batches_res = reader.verify_remaining();
         if (!batches_res) {
-            std::cerr << "[FALHA] Erro de leitura/corrupcao no arquivo: " << to_string(batches_res.error()) << ", blocos validos: " << reader.valid_blocks_read() << "\n";
+            errors << "[FALHA] Erro de leitura/corrupcao no arquivo: " << to_string(batches_res.error()) << ", blocos validos: " << reader.valid_blocks_read() << "\n";
             return 1;
         }
 
         if (reader.valid_blocks_read() != writer.telemetry().total_blocks()) {
-            std::cerr << "[FALHA] Contagem de blocos diverge da sessao de gravacao\n";
+            errors << "[FALHA] Contagem de blocos diverge da sessao de gravacao\n";
             return 1;
         }
         std::cout << "[VALIDACAO OK] Estrutura, sequencia, contagem e CRC verificados.\n"
@@ -277,4 +286,22 @@ int main(int argc, char* argv[]) {
     }
 
     return 0;
+}
+
+#ifdef HANTEK_LOCAL_SERVICE
+namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
+#endif
+
+int main(int argc, char** argv) {
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+    if (argc > 1 && std::string_view(argv[1]) == "--serve") {
+#ifdef HANTEK_LOCAL_SERVICE
+        return hantek::service::serve(argc, argv, g_running);
+#else
+        std::cerr << "Local service mode requires Qt Core and Network at build time.\n";
+        return 1;
+#endif
+    }
+    return hantek::service::run_acquisition(argc, argv, g_running, nullptr, std::cerr);
 }
