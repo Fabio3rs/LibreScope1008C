@@ -726,6 +726,10 @@ void test_peak_rate_invalid_adc_window() {
         if (delivered == 2) (void)dev.stop_acquisition();
     });
     TEST_ASSERT(dev.configure_sample_rate(rate) && dev.open());
+    TEST_ASSERT(dev.configure_trigger({.pre_trigger_percent = 25}));
+    const auto invalid_position = dev.start_acquisition(core::AcquisitionMode::Triggered);
+    TEST_ASSERT(!invalid_position && invalid_position.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(dev.configure_trigger({}));
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
     wait_for_worker_exit(dev);
     auto stopped = dev.stop_acquisition();
