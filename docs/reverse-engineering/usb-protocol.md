@@ -323,3 +323,20 @@ Com a correção completa, o daemon gravou três blocos por combinação das qua
 A DLL em `0x10003520` envia A5 5A e retorna o segundo byte da resposta. A decisão de ler ocorre no executável. No Ghidra, `Scope.exe` consulta o estado por `0x00438170`, chamado em `0x004608D9`. No ramo normal de `0x00460810`, o estado 1 atualiza a espera e retorna. O estado 2 chama `0x0043E3A0`, que invoca `dsoHTMiniReadNormalData` no caminho USB. O ramo que chama `0x0043EFA0` usa uma condição diferente para Scan.
 
 Cruzei cada OUT A5 5A com a resposta IN do mesmo endereço USB e o comando seguinte com dados, descontando o keepalive F3. Na captura 1 houve 1.918 respostas A5 00, 1.349 A5 01 e 1.004 A5 02. Na captura 2 foram 424, 115 e 338, respectivamente. Em todos os 1.342 casos de A5 02, seguiu-se C6 02. Nenhum A5 00 ou A5 01 foi seguido diretamente pela consulta do banco. O estado 3 não apareceu nos dois arquivos. As referências locais em Python e libsigrok aceitam 2 ou 3. O significado físico do estado 3 permanece desconhecido. O replay sintético testa 0, 1 e 3 antes de 2 para garantir que o backend espere em disparo normal e automático.
+
+### Onde o A2 espera pelo ACK
+
+Nos PCAPs do software oficial, associei a submissão e a conclusão de cada transferência pelos identificadores de IRP e validei o eco A2 no endpoint IN. Foram 31 comandos de faixa na primeira captura e 6 na segunda, no barramento 1, endereço 2. Tempos em microssegundos, medidos na camada USBPcap do convidado Windows.
+
+| Fase | Mínimo | Mediana | Máximo |
+| --- | ---: | ---: | ---: |
+| Submissão OUT até conclusão OUT | 109 | 139 | 234 |
+| Conclusão OUT até submissão da leitura IN | 14 | 27 | 54 |
+| Submissão IN até conclusão com ACK | 213106 | 213136 | 213347 |
+| ACK até a próxima submissão OUT | 76 | 93 | 571 |
+
+Após reiniciar a comparação a cada B0 ou início de arquivo, 3 A2 eram os primeiros observados, 24 repetiam o payload anterior e 10 mudavam pelo menos um byte. A espera IN mediana foi 213,130 ms nas repetições e 213,146 ms nas alterações. As 24 repetições somaram 5,115 s aguardando o ACK. Este total descreve o tráfego observado; a economia depende de a configuração anterior continuar válida na mesma sessão.
+
+No Ghidra, `HTNTLVDll.dll!dsoSetCHVolt` em `0x10006160` chama a escrita dos nove bytes e, em seguida, a leitura de um byte. A rotina verifica o eco A2. Os timestamps mostram que o aplicativo já solicitou a leitura durante a espera longa. A captura no convidado não separa o tempo do firmware, da pilha USB e do encaminhamento pela VM.
+
+Para reproduzir cada linha, execute `python tools/usb_trace_analysis/range_timing.py captura1.pcapng` e repita com a segunda captura. A saída CSV identifica o frame OUT e a configuração. Uma transação incompleta ou ambígua encerra a análise com erro. Se o arquivo terminar após o ACK, o intervalo até o próximo OUT fica em branco.
