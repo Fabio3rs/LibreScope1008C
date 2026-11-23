@@ -30,7 +30,7 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível na entrada selecionada | Medir os limiares de disparo nas outras faixas e validar a seleção de fonte e borda com referência física. |
-| P0 | Sessões curtas corretas | Executar captura crescente em ADC bruto e repetir stop/start. Conferir CRC, sequência, resíduos e cobertura temporal. Realizar a desconexão controlada, reconectar e confirmar nova aquisição. |
+| P0 | Sessões curtas corretas | Estender o ensaio de desconexão a Roll e Scan. Conferir a cobertura temporal além da integridade dos blocos gravados. |
 | P0 | Instrumento disponível em exclusividade | Medir a cobertura temporal do primeiro lote em Scan com referência de baixa frequência e caracterizar eventuais perdas de FIFO. Roll e Scan já têm capturas físicas com CRC e separação de canais validados. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
 | P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB. A visualização Qt durante a gravação USB pelo serviço já passou na bancada Windows. [Ensaio do cliente](local-service.md#observing-a-physical-usb-session-from-qt-quick) |
@@ -38,6 +38,8 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 | P3 | Captura física estável e mensurada | Perfilar CPU por etapa e throughput de drenagem. Só adotar transferências em voo ou SIMD se o perfil e o comportamento do protocolo justificarem. |
 
 ### Validação local e limites
+
+Em 23/11/2026, o Hantek foi desconectado manualmente da VM Windows durante uma gravação headless em Triggered, trigger automático, oito canais e ADC bruto. O serviço informou estado `error` e `Operation timed out`. A verificação independente com `--verify-file --expect-blocks 294` confirmou os 294 blocos informados, com sequência e CRC válidos. Após reconectar o Hantek, um novo `start` pela mesma conexão IPC abriu outro arquivo. A parada solicitada terminou em `finished` e os 13 blocos passaram pela mesma verificação. A contagem cobre os blocos entregues ao gravador até a interrupção.
 
 No Windows, foram exercitados MSVC x64 com AddressSanitizer e MinGW x64 com UBSan em modo trap, além de sondas físicas libusb x86 e x64. O teste de falha de escrita fechou o pipe do Windows durante a sessão e verificou que o daemon retornou erro. O último teste de cinco canais terminou sem blocos e o Windows deixou de listar o instrumento. Não se determinou se a desconexão ocorreu antes ou depois da falha de protocolo. A VM não dispõe de uma distribuição WSL utilizável. Medidas de Linux, Raspberry Pi, GPU e aquisição contínua física ainda dependem desses ambientes. [Configuração de sanitizers](sanitizers.md) · [Procedimento dos drivers](../../scripts/windows/README.md)
 
