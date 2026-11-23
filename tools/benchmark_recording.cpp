@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
         auto result = writer.write_batch(b);
         if (result) latency_ms.push_back(1000 * Seconds(Clock::now() - arrival).count());
         return result;
-    });
+    }, [&writer] { return writer.flush(); });
     std::vector<double> submit_us;
     submit_us.reserve(duration * 60);
     std::atomic<bool> failed{};

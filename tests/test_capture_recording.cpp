@@ -95,6 +95,11 @@ void test_basic_write_read_roundtrip() {
 
         auto w_res = writer.write_batch(batch);
         TEST_ASSERT(w_res.has_value());
+        if (b == 0) {
+            CaptureWriter moved(std::move(writer));
+            TEST_ASSERT(moved.is_open() && !writer.is_open());
+            writer = std::move(moved);
+        }
     }
 
     writer.close();
@@ -532,12 +537,37 @@ void test_queue_propagates_disk_failure() {
     TEST_ASSERT(queue.dropped() == 1);
 }
 
+void test_idle_queue_flush() {
+    std::promise<void> flushed;
+    unsigned flushes = 0;
+    RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        return {};
+    }, [&]() -> std::expected<void, core::DeviceError> {
+        if (++flushes == 1) flushed.set_value();
+        return {};
+    });
+    TEST_ASSERT(queue.submit({}));
+    TEST_ASSERT(flushed.get_future().wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+    queue.finish();
+    TEST_ASSERT(flushes == 1);
+
+    RecordingQueue failing([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        return {};
+    }, []() -> std::expected<void, core::DeviceError> {
+        return std::unexpected(core::DeviceError::IoError);
+    });
+    TEST_ASSERT(failing.submit({}));
+    failing.finish();
+    TEST_ASSERT(failing.error() == core::DeviceError::IoError);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
     run_test("Partial USB scan survives raw and volt storage", test_partial_physical_scans);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
     run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
+    run_test("Idle queue flushes pending data and reports flush failure", test_idle_queue_flush);
     run_test("Raw ADC and checked channel layouts", test_checked_writer_and_raw_roundtrip);
     run_test("Streaming validation and incomplete final blocks", test_strict_streaming_verification);
     run_test("V1 raw-labelled floats and invalid headers", test_legacy_raw_label_and_invalid_file_headers);

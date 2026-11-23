@@ -12,6 +12,7 @@ CaptureWriter::~CaptureWriter() {
 CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
     std::lock_guard<std::mutex> lock(other.write_mutex_);
     file_ = std::move(other.file_);
+    stream_buffer_ = std::move(other.stream_buffer_);
     path_ = std::move(other.path_);
     header_ = other.header_;
     expected_seq_ = other.expected_seq_;
@@ -25,6 +26,7 @@ CaptureWriter& CaptureWriter::operator=(CaptureWriter&& other) noexcept {
         close();
         std::scoped_lock lock(write_mutex_, other.write_mutex_);
         file_ = std::move(other.file_);
+        stream_buffer_ = std::move(other.stream_buffer_);
         path_ = std::move(other.path_);
         header_ = other.header_;
         expected_seq_ = other.expected_seq_;
@@ -54,6 +56,9 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
     path_ = file_path;
+    if (!stream_buffer_) stream_buffer_.reset(new (std::nothrow) char[stream_buffer_bytes]);
+    if (!stream_buffer_) return std::unexpected(core::DeviceError::BufferOverflow);
+    file_.rdbuf()->pubsetbuf(stream_buffer_.get(), stream_buffer_bytes);
     file_.open(path_, std::ios::binary | std::ios::out | std::ios::trunc);
     if (!file_.is_open()) {
         return std::unexpected(core::DeviceError::IoError);

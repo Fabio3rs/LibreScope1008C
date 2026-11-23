@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <memory>
 
 #include <filesystem>
 #include <fstream>
@@ -69,6 +70,8 @@ public:
     [[nodiscard]] SessionTelemetry& telemetry() noexcept { return telemetry_; }
 
 private:
+    static constexpr size_t stream_buffer_bytes = 64 * 1024;
+    std::unique_ptr<char[]> stream_buffer_;
     std::ofstream file_;
     std::filesystem::path path_;
     CaptureFileHeader header_{};

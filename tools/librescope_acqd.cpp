@@ -294,7 +294,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 4. Configura callback de aquisição
     hantek::recording::RecordingQueue queue([&writer](const auto& batch) {
         return writer.write_batch(batch);
-    });
+    }, [&writer] { return writer.flush(); });
     uint64_t samples_submitted = 0;
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
