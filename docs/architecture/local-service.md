@@ -1,6 +1,6 @@
 # Local acquisition service, protocol v1
 
-With the scope available for exclusive USB access, run `librescope_acqd --inspect-usb` to read a JSON diagnostic without starting acquisition. VID and PID identify the USB device matched by the backend. The ARM firmware and calibration temperature word are queried from the scope. The live temperature is labeled as a protocol value pending independent validation of its unit. The backend reads the serial from the USB string descriptor when available. A missing or unreadable descriptor produces `null`. A Windows test on the physical Hantek confirmed a 16-character serial.
+With the scope available for exclusive USB access, run `librescope_acqd --inspect-usb` to read a JSON diagnostic without starting acquisition. VID and PID identify the USB device matched by the backend. The ARM firmware and calibration temperature word are queried from the scope. The live temperature is labeled as a protocol value pending independent validation of its unit. The backend reads the serial from the USB string descriptor when available. A missing or unreadable descriptor produces `null`. On Windows, the 32-bit and 64-bit headless builds returned the same 16-character serial, matched VID/PID, ARM firmware 1.9 and calibration temperature word 1764 on the physical unit.
 
 Start the service in a terminal and give it an existing recording directory.
 
