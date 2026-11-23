@@ -179,6 +179,20 @@ Partindo do código 2400, com a espera confirmada, o daemon corrigido adquiriu 4
 
 ### Fonte e borda do disparo físico
 
+#### Janela de disparo do CH1 por faixa
+
+Em 23/11/2026, a referência permaneceu ligada ao CH1 durante a varredura das três faixas A2. Cada ensaio abriu a interface, selecionou oito canais a 800 kSa/s agregados, configurou CH1 ascendente e armou uma janela natural. A sonda consultou A5 até 80 vezes com espera de 5 ms entre consultas pendentes. Cada disparo entregou dois bancos de 4.000 bytes. Na primeira série, todos os períodos medidos nas janelas prontas foram de 100 pontos (1 kHz nominal).
+
+| Faixa do CH1 | Códigos AB com disparo na primeira série | Códigos AB pendentes após 80 consultas |
+| --- | --- | --- |
+| ±400 mV | 2048, 2304, 3072, 3840, 4080 | 1536 |
+| ±2,5 V | 2048, 2304, 3072 | 1536, 3840, 4080 |
+| ±20 V | 2048 | 1536, 2304, 3072, 3840, 4080 |
+
+Em ±400 mV, o ADC atingiu 4095 em todas as janelas prontas da primeira série. Na busca pela borda inferior, 1872 ficou pendente nas três tentativas e 1888 disparou nas três. Em ±2,5 V houve resultados mistos perto das duas bordas. Em três tentativas por código, 1856 e 3708 dispararam duas vezes cada e 3720 disparou uma vez. Esses ensaios delimitam a região de disparo desta unidade em códigos, com saturação na menor faixa. A calibração em volts requer uma medida independente da amplitude. Ao final, a sonda restaurou CH1 a ±20 V e confirmou um novo disparo com AB=2048. Scripts, respostas e bancos em `.work/range-trigger-20261123-014043/`.
+
+#### Seleção de fonte e borda
+
 Em oito canais e 800 kSa/s agregados, a sonda manteve a referência quadrada em CH1, AB=2048 e a posição horizontal do frame 22933 de captura1. Cada janela natural continha 500 pontos por canal. Nas três capturas com `C1 00 00`, a transição central de CH1 foi ascendente no índice 248 ou 249 (base zero). Nas duas com `C1 00 01`, foi descendente nos mesmos índices. Com `C1 01 00` e a referência ainda em CH1, o aparelho respondeu A5 00 em 80 consultas consecutivas. O ensaio confirma ambas as bordas em CH1. Para confirmar positivamente a correspondência de cada outra fonte física, é preciso aplicar a referência à respectiva entrada.
 
 O backend programa a fonte e a borda de TriggerConfig antes de armar Triggered. Mantém o último C1 confirmado pela unidade separado do último nível AB. O replay estrito cobre cinco aquisições na mesma conexão, incluindo repetição idêntica, mudança de borda, mudança de fonte e mudança isolada de nível. Em bancada, após deixar `C1 01 00` aplicado e confirmar a espera, o daemon abriu uma nova sessão com CH1 e borda ascendente em modo normal. Em três segundos verificou 47 blocos e 188.000 amostras agregadas, com zero gaps e overruns reportados. Nos 47 blocos a maior transição de CH1 entre os índices 235 e 264 foi ascendente, no índice 248 (16 blocos), 249 (30) ou 250 (1). Registros locais em `.work/edge-study-20261123-010900/`.

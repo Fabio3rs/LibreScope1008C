@@ -29,7 +29,7 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
-| P0 | Referência disponível na entrada selecionada | Medir os limiares de disparo nas outras faixas e validar a seleção de fonte e borda com referência física. |
+| P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
 | P0 | Sessões curtas corretas | Estender o ensaio de desconexão a Roll e Scan. Conferir a cobertura temporal além da integridade dos blocos gravados. |
 | P0 | Instrumento disponível em exclusividade | Medir a cobertura temporal do primeiro lote em Scan com referência de baixa frequência e caracterizar eventuais perdas de FIFO. Roll e Scan já têm capturas físicas com CRC e separação de canais validados. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
