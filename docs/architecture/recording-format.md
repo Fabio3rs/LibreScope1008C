@@ -137,6 +137,8 @@ Before growing its sample buffer beyond 64 KiB, the reader checks how much data 
 
 A 12,212-byte simulated V2 recording contained four blocks. The second header was edited to declare a structurally plausible 50 MiB payload. Across three Windows runs per build, peak process working set fell from 53.7 MiB to 3.7–3.9 MiB. Both builds recovered sequences 0, 2 and 3 and reported one gap. The regression test also checks all 20,000 float samples of a valid block following the damaged header. Local benchmark inputs and executables are in `.work/replay-length-20261123-115509/`.
 
+During recovering replay, blocks marked with an overrun, truncation or hardware error are verified in 64 KiB chunks. A Windows benchmark used four single-channel float blocks, with the two middle blocks carrying 4 MiB each and marked as failed. Across three runs per build, the process peak working set decreased from 11.58 MiB to 3.68–3.88 MiB. All runs identified one missing region, retained sequence 0 and resumed at sequence 3. The fixture and binaries are in `.work/replay-flagged-blocks/`.
+
 ### Comparing waveforms across a gap
 
 In the Qt Quick LSREC viewer, step to a gap with Single. **Antes da lacuna** shows the last valid waveform and its measurements. **Após a lacuna** returns to the resumed block. At a terminal gap the return control reads **Fim da captura** and the trace area is empty. Single from the preceding block also returns to the far side of the gap. The viewer retains one extra block while inspecting this boundary and releases it on the next read or file change.

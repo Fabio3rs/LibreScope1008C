@@ -217,6 +217,10 @@ with tempfile.TemporaryDirectory() as temp:
     flagged = bytearray(multi)
     flagged[offsets[0] + 29] |= 0x0a  # overrun and hardware error
     flagged[offsets[1] + 29] |= 0x06  # overrun and truncated-block flag
+    gap, summary = scan(flagged)
+    assert gap["expected_sequence"] == "0" and gap["resumed_sequence"] == "2"
+    assert int(gap["begin_offset"]) == offsets[0] and int(gap["end_offset"]) == offsets[2]
+    assert summary == {"event":"summary", "readable_blocks":str(len(offsets)-2), "gap_regions":"1"}
     damaged.write_bytes(flagged)
     result = run(directory, "--verify-file", str(damaged))
     assert result.returncode == 1 and b"Acquisition error" in result.stderr

@@ -3,6 +3,8 @@
 
 namespace hantek::recording {
 
+static constexpr uint8_t acquisition_error_flags = Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
+
 std::string_view to_string(ReadError error) noexcept {
     switch (error) {
     case ReadError::FileNotFound: return "File not found";
@@ -188,7 +190,7 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
         core::SampleBatch batch;
         uint8_t flags{};
         auto result = decode_next_block(&batch, &flags, include_samples);
-        if (result && !(flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError))) {
+        if (result && !(flags & acquisition_error_flags)) {
             if (!reason && ((expected && *expected != batch.sequence_id) || (flags & Flag_GapDetected)))
                 reason = ReadError::SequenceGap;
             if (reason) on_gap({uint64_t(begin), uint64_t(offset), expected, batch.sequence_id, *reason});
@@ -261,7 +263,10 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
 
     const size_t payload_size = b_hdr.payload_bytes;
     constexpr size_t verification_chunk = 64 * 1024;
-    const auto buffer_size = output && include_samples ? payload_size : std::min(payload_size, verification_chunk);
+    // Recovering replay skips flagged blocks after checking their payload and CRC.
+    // Strict block reads still expose the samples for callers inspecting those blocks.
+    const bool copy_samples = output && include_samples && !(flags && (b_hdr.flags & acquisition_error_flags));
+    const auto buffer_size = copy_samples ? payload_size : std::min(payload_size, verification_chunk);
     if (buffer_size > verification_chunk && buffer_size > payload_buffer_.capacity()) {
         // A plausible corrupt header can request the full 50 MiB limit in a tiny file.
         // Check the open stream before growing the replay buffer beyond one chunk.
@@ -312,7 +317,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
             ? header_.channel_rate_hz : header_.sample_rate_hz;
     }
-    if (output && include_samples) {
+    if (copy_samples) {
         const uint8_t* src = payload_buffer_.data();
         for (size_t ch = 0; ch < 8; ++ch) {
             if (!(b_hdr.channel_mask & (1 << ch))) continue;
@@ -337,7 +342,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
     }
-    if (b_hdr.flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError)) {
+    if (b_hdr.flags & acquisition_error_flags) {
         if (!acquisition_errors_.first_sequence)
             acquisition_errors_.first_sequence.emplace(static_cast<uint64_t>(b_hdr.seq_id));
         acquisition_errors_.overruns += (b_hdr.flags & Flag_BufferOverrun) != 0;
