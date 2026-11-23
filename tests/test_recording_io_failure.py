@@ -1,0 +1,42 @@
+"""Verify the simulator daemon reports a real OS write failure and exits nonzero."""
+from multiprocessing.connection import Listener
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import uuid
+
+
+def run(failing_output):
+    return subprocess.run(
+        [sys.argv[1], "--device", "sim", "--output", str(failing_output),
+         "--duration", "2", "--verify"],
+        capture_output=True, timeout=10,
+    )
+
+
+if os.name == "nt":
+    address = r"\\.\pipe\lsrec-" + uuid.uuid4().hex
+    headers = []
+    with Listener(address, family="AF_PIPE") as listener:
+        def close_after_header():
+            with listener.accept() as connection:
+                headers.append(connection.recv_bytes()[:8])
+
+        reader = threading.Thread(target=close_after_header, daemon=True)
+        reader.start()
+        result = run(address)
+        reader.join(timeout=2)
+    if headers != [b"LSREC02\0"]:
+        raise RuntimeError("The named pipe did not receive the LSREC header")
+else:
+    output = Path("/dev/full")
+    if not output.is_char_device():
+        sys.exit(77)
+    result = run(output)
+
+if result.returncode != 1 or b"I/O error" not in result.stderr:
+    raise RuntimeError(f"Exit {result.returncode}, output: {result.stdout!r} {result.stderr!r}")
+if b"[VALIDACAO OK]" in result.stdout:
+    raise RuntimeError("The daemon verified a failed recording")

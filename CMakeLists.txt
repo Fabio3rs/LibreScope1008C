@@ -245,6 +245,13 @@ add_executable(test_capture_rec tests/test_capture_recording.cpp)
 target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRecording COMMAND test_capture_rec WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME TestRecordingIoFailure COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recording_io_failure.py" $<TARGET_FILE:librescope_acqd>)
+    set_tests_properties(TestRecordingIoFailure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 20)
+endif()
+
 if (TARGET test_gui_smoke)
     add_test(NAME TestGuiSmoke COMMAND test_gui_smoke WORKING_DIRECTORY "${replay_test_dir}")
 endif()
