@@ -598,7 +598,9 @@ void test_short_bank_fails_closed_and_reopens() {
     queue_standard_handshake(tr);
     queue_ready_trigger(tr);
     tr.add_transaction(10, {0xC6, 2}, {0, 64});
-    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(63));
+    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
+    tr.add_transaction(12, {0xC6, 3}, {0, 64});
+    tr.add_transaction(13, {0xA6, 3}, std::vector<uint8_t>(63));
     queue_standard_handshake(tr);
     tr.add_transaction(20, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
@@ -609,6 +611,7 @@ void test_short_bank_fails_closed_and_reopens() {
     wait_for_worker_exit(dev);
     auto failure = dev.stop_acquisition();
     TEST_ASSERT(!failure && failure.error() == core::DeviceError::CommunicationFailed);
+    TEST_ASSERT(dev.unpublished_stream_bytes() == 127);
     TEST_ASSERT(!dev.is_connected() && !dev.start_acquisition(core::AcquisitionMode::Triggered));
     TEST_ASSERT(callbacks == 0);
     dev.close();

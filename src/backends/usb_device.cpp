@@ -307,9 +307,14 @@ UsbDevice::Result UsbDevice::append_bank(uint8_t bank, std::vector<uint8_t>& byt
     bytes.reserve(end);
     while (bytes.size() < end && !stop.stop_requested()) {
         const size_t wanted = std::min(reply.size(), end - bytes.size());
-        n = exchange(protocol::encode_read_bank_chunk(bank), reply, wanted);
+        n = exchange(protocol::encode_read_bank_chunk(bank), reply, 0);
         if (!n) return std::unexpected(n.error());
-        bytes.insert(bytes.end(), reply.begin(), reply.begin() + wanted);
+        const size_t received = std::min(*n, wanted);
+        bytes.insert(bytes.end(), reply.begin(), reply.begin() + received);
+        if (received < wanted) {
+            note_error(DeviceError::CommunicationFailed);
+            return std::unexpected(DeviceError::CommunicationFailed);
+        }
     }
     return {};
 }
@@ -351,12 +356,21 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
             std::lock_guard io(io_mutex_);
             for (uint8_t bank : {2, 3}) {
                 if (stop.stop_requested()) return {};
-                if (auto result = append_bank(bank, bytes, stop); !result) return result;
+                if (auto result = append_bank(bank, bytes, stop); !result) {
+                    unpublished_stream_bytes_ = bytes.size();
+                    return result;
+                }
             }
         }
-        if (stop.stop_requested() || !acquiring_) break;
+        if (stop.stop_requested() || !acquiring_) {
+            if (session_error_ != DeviceError::None) unpublished_stream_bytes_ = bytes.size();
+            break;
+        }
         auto result = publish(bytes, sequence++, AcquisitionMode::Triggered, start);
-        if (!result) return result;
+        if (!result) {
+            unpublished_stream_bytes_ = bytes.size();
+            return result;
+        }
     }
     return {};
 }
