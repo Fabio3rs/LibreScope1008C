@@ -172,6 +172,34 @@ with tempfile.TemporaryDirectory() as temp:
         offsets.append(pos)
         pos += 36 + int.from_bytes(multi[pos + 24:pos + 28], "little")
     assert pos == len(multi)
+    def scan(data):
+        damaged.write_bytes(data)
+        scanned = run(directory, "--scan-gaps", str(damaged))
+        assert scanned.returncode == 0 and damaged.read_bytes() == data, scanned.stderr
+        return [json.loads(line) for line in scanned.stdout.splitlines()]
+    assert scan(multi) == [{"event":"summary", "readable_blocks":str(len(offsets)), "gap_regions":"0"}]
+    for damage in ("crc", "layout", "missing", "flag", "junk", "tail"):
+        bad = bytearray(multi)
+        start, end = offsets[1:3]
+        if damage == "crc": bad[start+36] ^= 1
+        if damage == "layout": bad[start:start+4] = b"oops"
+        if damage == "missing": del bad[start:end]
+        if damage == "flag": bad[start+29] |= 8
+        if damage == "junk": bad[start:start] = bytes(65536)
+        if damage == "tail": del bad[start+37:]
+        gap, summary = scan(bad)
+        assert gap["event"] == "gap" and gap["expected_sequence"] == "1"
+        assert int(gap["begin_offset"]) == start
+        if damage == "tail":
+            assert gap["resumed_sequence"] is None and int(gap["end_offset"]) == len(bad)
+            readable = 1
+        elif damage == "junk":
+            assert gap["resumed_sequence"] == "1" and int(gap["end_offset"]) == start+65536
+            readable = len(offsets)
+        else:
+            assert gap["resumed_sequence"] == "2" and int(gap["end_offset"]) == (start if damage == "missing" else end)
+            readable = len(offsets)-1
+        assert summary == {"event":"summary", "readable_blocks":str(readable), "gap_regions":"1"}
     flagged = bytearray(multi)
     flagged[offsets[0] + 29] |= 0x0a  # overrun and hardware error
     flagged[offsets[1] + 29] |= 0x06  # overrun and truncated-block flag

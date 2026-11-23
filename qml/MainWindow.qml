@@ -48,7 +48,7 @@ ApplicationWindow {
 
             ComboBox {
                 Layout.minimumHeight: 44
-                model: ["Simulador", "Replay AMR", "Serviço local"]
+                model: ["Simulador", "Replay", "Serviço local"]
                 currentIndex: scopeController ? scopeController.mode : 0
                 onActivated: (index) => {
                     if (index === 1) fileDialog.open()
@@ -495,7 +495,7 @@ ApplicationWindow {
                     }
 
                     Text {
-                        text: scopeController ? scopeController.diagnosticText : "Aguardando sinal..."
+                        text: scopeController ? (scopeController.replayPosition || scopeController.diagnosticText) : "Aguardando sinal..."
                         color: "#58A6FF"
                         font.family: "Monospace"
                         font.pixelSize: 11
@@ -715,13 +715,14 @@ ApplicationWindow {
 
     FileDialog {
         id: fileDialog
-        title: "Abrir Captura AMR"
+        title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
-        nameFilters: ["Arquivos AMR Hantek (*.amr)", "Todos os Arquivos (*.*)"]
+        nameFilters: ["Capturas (*.lsrec *.amr)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
-                var path = selectedFile.toString().replace("file:///", "")
-                scopeController.loadAmrFile(path)
+                var file = selectedFile.toString()
+                if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
+                else scopeController.loadAmrFile(file)
             }
         }
     }

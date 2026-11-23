@@ -2,6 +2,8 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <stop_token>
 #include <vector>
 #include <expected>
 #include <optional>
@@ -22,7 +24,8 @@ enum class ReadError {
     SequenceGap,
     AcquisitionError,
     IoError,
-    EndOfFile
+    EndOfFile,
+    Cancelled
 };
 
 std::string_view to_string(ReadError error) noexcept;
@@ -32,6 +35,14 @@ struct RecordedAcquisitionErrors {
     uint64_t truncated_blocks{};
     uint64_t hardware_errors{};
     std::optional<uint64_t> first_sequence;
+};
+
+struct CaptureGap {
+    uint64_t begin_offset;
+    uint64_t end_offset;
+    std::optional<uint64_t> expected_sequence;
+    std::optional<uint64_t> resumed_sequence;
+    ReadError reason;
 };
 
 /// Leitor e validador de integridade de capturas binárias LibreScope (.lsrec)
@@ -71,6 +82,9 @@ public:
      * @return SampleBatch contendo as amostras do bloco, ou ReadError no fim de arquivo / erro
      */
     [[nodiscard]] std::expected<core::SampleBatch, ReadError> read_next_block();
+    // Reports missing regions before returning the next independently verified window.
+    [[nodiscard]] std::expected<core::SampleBatch, ReadError> read_next_recovering(
+        const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop = {}, bool include_samples = true);
 
     /**
      * @brief Lê e valida todos os blocos do arquivo
@@ -90,7 +104,8 @@ public:
 
 private:
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
-    std::expected<void, ReadError> decode_next_block(core::SampleBatch* output);
+    std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true);
+    bool find_next_marker(std::streamoff start, std::stop_token stop);
     std::ifstream file_;
     std::filesystem::path path_;
     CaptureFileHeader header_{};

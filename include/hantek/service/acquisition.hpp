@@ -82,12 +82,24 @@ public:
         std::lock_guard lock(mutex_);
         latest_ = {};
         diagnostics_ = {};
+        last_gap_.reset();
+        recovering_usb = false;
         next_ = {};
         ++revision_;
     }
 
     std::atomic_bool recording{false};
     std::atomic_uint64_t blocks{0};
+    std::atomic_bool recovering_usb{false};
+
+    void mark_gap(uint64_t expected, uint64_t resumed) {
+        std::lock_guard lock(mutex_);
+        last_gap_ = std::pair{expected, resumed};
+    }
+    std::optional<std::pair<uint64_t, uint64_t>> last_gap() const {
+        std::lock_guard lock(mutex_);
+        return last_gap_;
+    }
 
     void set_recording_diagnostics(RecordingDiagnostics diagnostics) {
         std::lock_guard lock(mutex_);
@@ -102,6 +114,7 @@ public:
 private:
     mutable std::mutex mutex_;
     RecordingDiagnostics diagnostics_;
+    std::optional<std::pair<uint64_t, uint64_t>> last_gap_;
     core::SampleBatch latest_;
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};

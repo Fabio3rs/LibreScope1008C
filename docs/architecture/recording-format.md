@@ -24,6 +24,14 @@ Em seis sessões físicas Triggered alternadas no Windows, as duas versões grav
 
 ## Compatibilidade
 
+### Inspeção de lacunas e replay
+
+`librescope_acqd --scan-gaps sessao.lsrec` percorre a gravação em modo de recuperação. Cada linha JSON `gap` informa o motivo, os offsets em bytes (início inclusivo e fim exclusivo), a sequência esperada e a de retomada. Os campos `previous_block_time_s` e `resumed_block_time_s` são timestamps do host nos blocos válidos vizinhos. Um limite desconhecido aparece como `null`. Uma sequência ausente pode ter offsets iguais, pois nenhum byte da janela perdida foi gravado. O último registro contém a contagem de regiões com perda e de blocos legíveis.
+
+Um bloco marcado com erro de aquisição é omitido da reprodução. Após erro de layout ou CRC, o leitor procura a próxima assinatura de bloco e valida dimensões, máscara, domínio ADC e CRC antes de voltar a entregar dados. Uma cauda incompleta aparece como lacuna sem retomada. A inspeção retorna zero quando conclui o mapa, inclusive com perdas. Para exigir integridade de todo o arquivo, use `--verify-file`. Ambos os comandos abrem a captura para leitura.
+
+Na interface Qt Quick, selecione **Replay** e abra um LSREC. A primeira janela é exibida em pausa. **Single** avança uma janela legível e **Iniciar** avança periodicamente. O visor desenha cada janela separadamente e mostra a última lacuna encontrada com as sequências e a posição no arquivo. A leitura, a procura do próximo bloco e o cálculo das medições ocorrem fora da thread da interface. Nos arquivos ADC antigos sem faixa registrada, o visor identifica a escala nominal presumida de ±20 V.
+
 Para consultar uma captura sem abrir o aparelho, execute `librescope_acqd --inspect-file sessao.lsrec`. O comando lê os 64 bytes do cabeçalho, valida sua estrutura e CRC e exibe JSON. Funciona também enquanto o arquivo aguarda o primeiro bloco. Para verificar amostras, sequência e CRCs de todos os blocos, use `--verify-file`.
 
 Em uma gravação USB, `sample_rate_hz` traz a taxa agregada registrada e `channel_rate_hz` traz a taxa nominal por canal quando disponível. `channel_ranges` associa os números físicos de canal às faixas registradas. `null` indica metadado ausente. O timestamp em nanossegundos e a primeira sequência usam strings decimais, preservando inteiros de 64 bits em clientes JSON. O campo `storage` informa a representação efetiva dos blocos, inclusive nos arquivos V1 que marcavam como bruto um payload em volts.

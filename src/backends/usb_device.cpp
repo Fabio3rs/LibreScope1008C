@@ -65,13 +65,8 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
         std::span<uint8_t> reply, size_t minimum_size, uint32_t timeout_ms) {
     // After a failed OUT/IN exchange an old response may still be pending.
     // Require reopening instead of consuming that response as the next ACK.
-    if (const auto error = session_error_.load(); error != DeviceError::None) {
-        // ADC validation runs after both bank transactions have finished.
-        // close() clears connected_ before sending the final command.
-        if (error != DeviceError::InvalidAdcData || connected_ ||
-            !std::ranges::equal(command, protocol::encode_end_watch()))
-            return std::unexpected(error);
-    }
+    if (const auto error = session_error_.load(); error != DeviceError::None)
+        return std::unexpected(error);
     auto written = transport_->write_bulk(command, timeout_ms);
     if (!written) {
         note_error(written.error());
@@ -265,6 +260,10 @@ UsbDevice::Result UsbDevice::sync_hardware_configuration() {
 }
 
 UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
+    return start_acquisition(mode, 0);
+}
+
+UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t first_sequence) {
     if (delivering_device == this) return std::unexpected(DeviceError::DeviceBusy);
     std::lock_guard lifecycle(lifecycle_mutex_);
     if (!connected_) return std::unexpected(DeviceError::InvalidState);
@@ -303,10 +302,12 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
     }
     unpublished_stream_bytes_ = 0;
     quarantined_scan_packets_ = 0;
+    discarded_windows_ = 0;
     last_oversize_scan_count_ = 0;
     acquiring_ = true;
-    worker_thread_ = std::jthread([this, mode](std::stop_token stop) {
-        auto result = mode == AcquisitionMode::Triggered ? triggered_acquisition_loop(stop) : continuous_acquisition_loop(mode, stop);
+    worker_thread_ = std::jthread([this, mode, first_sequence](std::stop_token stop) {
+        auto result = mode == AcquisitionMode::Triggered ? triggered_acquisition_loop(stop, first_sequence) :
+            continuous_acquisition_loop(mode, stop, first_sequence);
         if (!result) {
             // Let any in-flight diagnostic or keepalive record a transport
             // failure before deciding whether the session is synchronized.
@@ -360,11 +361,10 @@ UsbDevice::Result UsbDevice::append_bank(uint8_t bank, std::vector<uint8_t>& byt
     return {};
 }
 
-UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
+UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, uint64_t sequence) {
 #if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
     FirstPollTimer timer;
 #endif
-    uint64_t sequence = 0;
     std::vector<uint8_t> bytes;
     const auto start = std::chrono::steady_clock::now();
     while (!stop.stop_requested() && acquiring_) {
@@ -419,6 +419,12 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
         }
         auto result = publish(bytes, sequence++, AcquisitionMode::Triggered, start);
         if (!result) {
+            // Both bank replies have been consumed. A bad window can be
+            // skipped without losing sync with the next arm command.
+            if (result.error() == DeviceError::InvalidAdcData || result.error() == DeviceError::CommunicationFailed) {
+                ++discarded_windows_;
+                continue;
+            }
             unpublished_stream_bytes_ = bytes.size();
             return result;
         }
@@ -472,7 +478,7 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
     return acknowledge(protocol::encode_force_trigger());
 }
 
-UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, std::stop_token stop) {
+UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, std::stop_token stop, uint64_t first_sequence) {
     const auto started = start_continuous(mode, stop);
     if (!started) return started;
     const bool scan = mode == AcquisitionMode::Scan;
@@ -488,7 +494,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     }
     if (row_width == 0) return std::unexpected(DeviceError::InvalidParameter);
     std::vector<uint8_t> bytes;
-    uint64_t sequence = 0;
+    uint64_t sequence = first_sequence;
     while (!stop.stop_requested() && acquiring_) {
         {
             std::lock_guard io(io_mutex_);
@@ -509,7 +515,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 if (remaining > 8000) return std::unexpected(DeviceError::BufferOverflow);
                 // The observed 0x0BB0 startup indication cleared on one CA.
                 // Its first packet has not been established as acquired samples.
-                if (remaining == 0x0BB0 && sequence == 0 && bytes.empty()) {
+                if (remaining == 0x0BB0 && sequence == first_sequence && bytes.empty()) {
                     n = exchange(drain, reply, reply.size(), 200);
                     if (!n) return std::unexpected(n.error());
                     if (quarantined_scan_packets_.fetch_add(1)) return std::unexpected(DeviceError::BufferOverflow);

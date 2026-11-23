@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QFile>
+#include <QtEndian>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -213,6 +215,24 @@ int main(int argc, char** argv) {
                 final_recording["sequence_gaps"] == "0" && final_recording["flagged_overruns"] == "0" &&
                 final_recording["unpublished_usb_bytes"] == "0", "wrong final recording diagnostics");
         reader.close();
+        {
+            QFile original(file);
+            require(original.open(QIODevice::ReadOnly), "opening replay fixture failed");
+            auto bytes = original.readAll();
+            const int block2 = 64 + 36 + qFromLittleEndian<quint32>(bytes.constData() + 64 + 24);
+            require(bytes.size() > block2 + 36, "short replay fixture");
+            bytes[block2 + 36] = char(bytes.at(block2 + 36) ^ 1);
+            QFile corrupt(dir.filePath("gap.lsrec"));
+            require(corrupt.open(QIODevice::WriteOnly) && corrupt.write(bytes) == bytes.size(), "writing replay fixture failed");
+            corrupt.close();
+            hantek::presentation::OscilloscopeController inspect;
+            require(inspect.loadLsrecFile(corrupt.fileName()), "LSREC replay open failed");
+            require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "first replay window missing");
+            inspect.single();
+            require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
+                inspect.replay_position().contains("Lacuna") && !inspect.get_channel_data_copy(1).empty(); }),
+                "manual replay failed to show and cross a damaged block");
+        }
         require(op("error")["error"].toString().isEmpty(), "unexpected error");
         require(op("start")["file"].toString() != file, "repeat recording reused path");
         require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }), "repeat start failed");

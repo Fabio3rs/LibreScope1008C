@@ -52,7 +52,7 @@ bool parse_nonnegative(std::string_view text, T& number) {
 }
 
 int verify_capture(const std::filesystem::path& capture_path, std::ostream& errors,
-                   std::optional<uint64_t> expected_blocks = std::nullopt) {
+                   std::optional<uint64_t> expected_blocks = std::nullopt, uint64_t expected_gaps = 0) {
     hantek::recording::CaptureReader reader;
     auto rd_open = reader.open(capture_path);
     if (!rd_open) {
@@ -61,7 +61,9 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
     }
 
     auto batches_res = reader.verify_remaining();
-    if (!batches_res) {
+    const bool recorded_gaps = !batches_res && batches_res.error() == hantek::recording::ReadError::SequenceGap &&
+        reader.gaps_detected() == expected_gaps && !reader.acquisition_errors().first_sequence;
+    if (!batches_res && !recorded_gaps) {
         errors << "[FALHA] Verificacao do arquivo: " << to_string(batches_res.error())
                << ", blocos com estrutura e payload validados: " << reader.valid_blocks_read() << "\n";
         if (reader.gaps_detected()) errors << "Gaps de sequencia: " << reader.gaps_detected() << "\n";
@@ -82,7 +84,8 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
                << ", encontrados " << reader.valid_blocks_read() << "\n";
         return 1;
     }
-    std::cout << "[VALIDACAO OK] Estrutura, sequencia e CRC dos blocos presentes verificados.\n"
+    std::cout << (recorded_gaps ? "[GRAVACAO COM LACUNAS] CRCs validos. Lacunas registradas na aquisicao.\n" :
+                                  "[VALIDACAO OK] Estrutura, sequencia e CRC dos blocos presentes verificados.\n")
               << "Blocos Lidos e Validados: " << reader.valid_blocks_read() << "\n"
               << "Blocos Corrompidos:       " << reader.corrupted_blocks_count() << "\n"
               << "Gaps Identificados:       " << reader.gaps_detected() << "\n"
@@ -119,6 +122,40 @@ int inspect_capture(const std::filesystem::path& path) {
     return 0;
 }
 
+int scan_gaps(const std::filesystem::path& path) {
+    using namespace hantek::recording;
+    using json11::Json;
+    CaptureReader reader;
+    if (auto opened = reader.open(path); !opened) {
+        std::cerr << to_string(opened.error()) << '\n';
+        return 1;
+    }
+    uint64_t windows = 0, gaps = 0;
+    std::optional<double> previous_time;
+    const auto report = [&](const CaptureGap& gap, std::optional<double> resumed_time) {
+        auto sequence = [](std::optional<uint64_t> value) { return value ? Json(std::to_string(*value)) : Json(); };
+        std::cout << Json(Json::object{{"event", "gap"}, {"reason", std::string(to_string(gap.reason))},
+            {"begin_offset", std::to_string(gap.begin_offset)}, {"end_offset", std::to_string(gap.end_offset)},
+            {"previous_block_time_s", previous_time ? Json(*previous_time) : Json()},
+            {"resumed_block_time_s", resumed_time ? Json(*resumed_time) : Json()},
+            {"expected_sequence", sequence(gap.expected_sequence)}, {"resumed_sequence", sequence(gap.resumed_sequence)}}).dump() << '\n';
+        ++gaps;
+    };
+    for (;;) {
+        std::optional<CaptureGap> gap;
+        auto window = reader.read_next_recovering([&](const CaptureGap& found) { gap = found; }, {}, false);
+        if (gap) report(*gap, window ? std::optional(window->timestamp_seconds) : std::nullopt);
+        if (window) { previous_time = window->timestamp_seconds; ++windows; continue; }
+        if (window.error() != ReadError::EndOfFile) {
+            std::cerr << to_string(window.error()) << '\n';
+            return 1;
+        }
+        std::cout << Json(Json::object{{"event", "summary"}, {"readable_blocks", std::to_string(windows)},
+            {"gap_regions", std::to_string(gaps)}}).dump() << '\n';
+        return 0;
+    }
+}
+
 void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Servico Headless de Aquisicao e Datalogging\n"
               << "Uso: " << prog << " [opcoes]\n\n"
@@ -144,6 +181,7 @@ void print_help(const char* prog) {
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
+              << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
               << "  --help                    Exibe esta ajuda\n";
@@ -434,6 +472,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             writer.telemetry().total_blocks()});
     };
     uint64_t samples_submitted = 0;
+    uint64_t next_sequence = 0;
     std::mutex stop_mutex;
     std::condition_variable stop_event;
     auto request_stop = [&] {
@@ -446,6 +485,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::stop_callback service_stop(stop, request_stop);
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
+        if (batch.sequence_id != next_sequence) {
+            std::cout << "\n[LACUNA] Sequencia esperada " << next_sequence << ", retomada " << batch.sequence_id << "\n";
+            if (preview) preview->mark_gap(next_sequence, batch.sequence_id);
+        }
+        next_sequence = batch.sequence_id + 1;
         if (preview) preview->publish(batch, channel_settings);
         const size_t points = batch.sample_count(first_channel);
         if (max_samples && points > max_samples - samples_submitted) {
@@ -477,7 +521,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (preview) preview->recording = true;
     using Seconds = std::chrono::duration<double>;
     const auto start_tp = std::chrono::steady_clock::now();
-    while (running && device->is_acquiring() && queue.error() == hantek::core::DeviceError::None) {
+    auto* usb_device = dynamic_cast<hantek::backends::UsbDevice*>(device.get());
+    bool reopening = false;
+    size_t recovery_bytes = 0;
+    while (running && queue.error() == hantek::core::DeviceError::None) {
         Seconds wait = std::chrono::milliseconds(500);
         if (duration_sec > 0.0) {
             const auto elapsed = Seconds(std::chrono::steady_clock::now() - start_tp);
@@ -485,11 +532,34 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (remaining <= Seconds::zero()) break;
             wait = std::min(wait, remaining);
         }
+        if (!device->is_acquiring()) {
+            if (!usb_device) break;
+            if (!reopening) {
+                const auto ended = usb_device->stop_acquisition();
+                using hantek::core::DeviceError;
+                if (ended || (ended.error() != DeviceError::Timeout && ended.error() != DeviceError::CommunicationFailed &&
+                              ended.error() != DeviceError::DeviceNotFound && ended.error() != DeviceError::BufferOverflow &&
+                              ended.error() != DeviceError::IoError)) break;
+                recovery_bytes += usb_device->unpublished_stream_bytes();
+                usb_device->close();
+                reopening = true;
+                if (preview) preview->recovering_usb = true;
+                std::cout << "\n[LACUNA] Leitura USB interrompida; reabrindo a sessao.\n";
+            }
+            if (running && usb_device->open()) {
+                // A new handshake resets the bank cursors. Reserve a sequence
+                // for the interruption; the missing physical duration is unknown.
+                if (usb_device->start_acquisition(acq_mode, next_sequence + 1)) {
+                    reopening = false;
+                    if (preview) preview->recovering_usb = false;
+                } else usb_device->close();
+            }
+        }
         {
             std::unique_lock lock(stop_mutex);
             if (stop_event.wait_for(lock, wait, [&] { return !running.load(); })) break;
         }
-        update_diagnostics(0);
+        update_diagnostics(recovery_bytes);
         std::cout << "\r" << writer.telemetry().format_status_line() << std::flush;
     }
 
@@ -498,7 +568,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto stopped = device->stop_acquisition();
     size_t unpublished_bytes = 0;
     if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
-        unpublished_bytes = usb->unpublished_stream_bytes();
+        unpublished_bytes = reopening ? 0 : usb->unpublished_stream_bytes();
+        if (auto lost = usb->discarded_windows())
+            std::cout << "Janelas USB descartadas nesta sessao: " << lost << "\n";
+        if (recovery_bytes) std::cout << "Bytes descartados ao reabrir USB: " << recovery_bytes << "\n";
         if (auto bytes = usb->last_oversize_scan_count())
             errors << "Ultima contagem C9 acima de 64 bytes: " << bytes << "\n";
         if (auto count = usb->quarantined_scan_packets()) {
@@ -510,13 +583,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     queue.finish();
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     auto closed = writer.close();
-    update_diagnostics(unpublished_bytes);
+    update_diagnostics(recovery_bytes + unpublished_bytes);
     if (preview) {
         preview->blocks = writer.flushed_blocks();
         preview->recording = false;
+        preview->recovering_usb = false;
     }
-    if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
-        writer.telemetry().gap_count()) {
+    if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None) {
         const auto stats = queue.statistics();
         errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
                   << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
@@ -550,7 +623,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 6. Validacao pos-gravacao (se solicitada)
     if (verify_after_run) {
         std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks()); result)
+        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), writer.telemetry().gap_count()); result)
             return result;
     }
 
@@ -561,17 +634,16 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
 
 static int run_command(int argc, char** argv) {
-    std::signal(SIGINT, signal_handler);
-    std::signal(SIGTERM, signal_handler);
-#ifdef SIGBREAK
-    std::signal(SIGBREAK, signal_handler);
-#endif
     if (argc > 1 && std::string_view(argv[1]) == "--inspect-file") {
         if (argc != 3 || !*argv[2]) {
             std::cerr << "Uso: --inspect-file <arquivo.lsrec>\n";
             return 1;
         }
         return inspect_capture(hantek::service::argument_path(argv[2]));
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--scan-gaps") {
+        if (argc != 3 || !*argv[2]) { std::cerr << "Uso: --scan-gaps <arquivo.lsrec>\n"; return 1; }
+        return scan_gaps(hantek::service::argument_path(argv[2]));
     }
     if (argc > 1 && std::string_view(argv[1]) == "--verify-file") {
         std::optional<uint64_t> expected;
@@ -585,6 +657,11 @@ static int run_command(int argc, char** argv) {
         }
         return verify_capture(hantek::service::argument_path(argv[2]), std::cerr, expected);
     }
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+#ifdef SIGBREAK
+    std::signal(SIGBREAK, signal_handler);
+#endif
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
         return hantek::service::serve(argc, argv, g_running);
     }

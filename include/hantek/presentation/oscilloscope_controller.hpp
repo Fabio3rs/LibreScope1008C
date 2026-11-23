@@ -17,6 +17,7 @@
 #include <string>
 #include "hantek/core/types.hpp"
 #include "hantek/backends/simulated_device.hpp"
+#include "hantek/recording/capture_reader.hpp"
 
 namespace hantek::presentation {
 
@@ -39,6 +40,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
+    Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
     Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
     Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
     Q_PROPERTY(QString timebaseString READ timebase_string NOTIFY timebaseIndexChanged)
@@ -67,6 +69,8 @@ public:
     Q_INVOKABLE QVariantList serviceRateOptions(const QString& device, const QString& mode, int preTrigger = -1) const;
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
+    QString replay_position() const { return replay_position_; }
+    Q_INVOKABLE bool loadLsrecFile(const QString& path);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
 
@@ -117,6 +121,7 @@ public:
     [[nodiscard]] double get_sample_rate() const;
 
 signals:
+    void replayPositionChanged();
     void runningChanged(bool running);
     void serviceChanged();
     void modeChanged(int mode);
@@ -133,6 +138,11 @@ private slots:
     void on_timer_tick();
 
 private:
+    void advance_replay();
+    std::shared_ptr<recording::CaptureReader> replay_reader_;
+    std::stop_source replay_stop_;
+    QString replay_position_, replay_gap_, replay_path_;
+    bool replay_pending_{}, replay_eof_{};
     void service_request(const QJsonObject& request);
     void service_reply();
     void detach_service();

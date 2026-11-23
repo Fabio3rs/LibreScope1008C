@@ -617,7 +617,7 @@ void test_peak_rate_invalid_adc_window() {
     tr.add_transaction(0, {0xAC, 2, 0x9A, 0, 3, 0x42, 0, 3, 0x42}, {0xAC});
     tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
     tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
-    for (bool invalid : {false, true}) {
+    for (bool invalid : {false, true, false}) {
         tr.add_transaction(0, {0xA4, 1}, {0xA4});
         tr.add_transaction(0, {0xC0}, {0xC0});
         tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
@@ -638,15 +638,18 @@ void test_peak_rate_invalid_adc_window() {
     }
     size_t delivered = 0;
     core::SampleBatch last;
-    dev.set_data_callback([&](const auto& batch) { ++delivered; last = batch; });
+    dev.set_data_callback([&](const auto& batch) {
+        ++delivered; last = batch;
+        if (delivered == 2) (void)dev.stop_acquisition();
+    });
     TEST_ASSERT(dev.configure_sample_rate(rate) && dev.open());
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
     wait_for_worker_exit(dev);
     auto stopped = dev.stop_acquisition();
-    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::InvalidAdcData);
-    TEST_ASSERT(delivered == 1 && last.sequence_id == 0);
+    TEST_ASSERT(stopped && dev.discarded_windows() == 1);
+    TEST_ASSERT(delivered == 2 && last.sequence_id == 2);
     TEST_ASSERT(last.trailing_adc_words == std::vector<core::RawSample>{4095});
-    TEST_ASSERT(dev.unpublished_stream_bytes() == 14);
+    TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
     dev.close();
     TEST_ASSERT(dev.open());
     dev.close();

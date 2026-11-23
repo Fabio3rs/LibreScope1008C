@@ -17,6 +17,7 @@ std::string_view to_string(ReadError error) noexcept {
     case ReadError::AcquisitionError: return "Acquisition error recorded in block flags";
     case ReadError::IoError: return "File I/O error";
     case ReadError::EndOfFile: return "End of file";
+    case ReadError::Cancelled: return "Inspection cancelled";
     }
     return "Unknown read error";
 }
@@ -147,7 +148,76 @@ std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBat
     return result;
 }
 
-std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output) {
+bool CaptureReader::find_next_marker(std::streamoff start, std::stop_token stop) {
+    file_.clear();
+    file_.seekg(start);
+    std::array<char, 65536> buffer;
+    const uint32_t marker = BLOCK_SYNC_MARKER;
+    while (file_ && !stop.stop_requested()) {
+        file_.read(buffer.data(), buffer.size());
+        const auto size = file_.gcount();
+        if (file_.bad()) return false;
+        for (std::streamoff i = 0; i + sizeof(marker) <= static_cast<size_t>(size); ++i) {
+            if (std::memcmp(buffer.data() + i, &marker, sizeof(marker)) == 0) {
+                file_.clear();
+                file_.seekg(start + i);
+                return file_.good();
+            }
+        }
+        if (size < static_cast<std::streamsize>(buffer.size())) break;
+        start += size - static_cast<std::streamoff>(sizeof(marker) - 1);
+        file_.seekg(start);
+    }
+    return false;
+}
+
+std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
+        const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop, bool include_samples) {
+    if (!is_open_) return std::unexpected(ReadError::FileNotFound);
+    if (file_.bad()) return std::unexpected(ReadError::IoError);
+    if (file_.eof()) return std::unexpected(ReadError::EndOfFile);
+    const auto begin = file_.tellg();
+    if (begin < 0) return std::unexpected(ReadError::IoError);
+    const bool known = valid_blocks_read_ || (header_.version == CAPTURE_FORMAT_VERSION_2 &&
+                                               (header_.reserved_flags & HAS_FIRST_SEQUENCE));
+    const auto expected = known ? std::optional(expected_seq_) : std::nullopt;
+    std::optional<ReadError> reason;
+    for (;;) {
+        if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
+        const auto offset = file_.tellg();
+        core::SampleBatch batch;
+        uint8_t flags{};
+        auto result = decode_next_block(&batch, &flags, include_samples);
+        if (result && !(flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError))) {
+            if (!reason && ((expected && *expected != batch.sequence_id) || (flags & Flag_GapDetected)))
+                reason = ReadError::SequenceGap;
+            if (reason) on_gap({uint64_t(begin), uint64_t(offset), expected, batch.sequence_id, *reason});
+            return batch;
+        }
+        if (result) {
+            if (!reason) reason = ReadError::AcquisitionError;
+            continue;
+        }
+        if (result.error() == ReadError::IoError) return std::unexpected(result.error());
+        if (result.error() != ReadError::EndOfFile) {
+            if (!reason) reason = result.error();
+            if (!first_read_error_) first_read_error_ = result.error();
+            if (find_next_marker(static_cast<std::streamoff>(offset) + 1, stop)) continue;
+            if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
+            if (file_.bad() || !file_.eof()) return std::unexpected(ReadError::IoError);
+        }
+        if (reason) {
+            file_.clear();
+            file_.seekg(0, std::ios::end);
+            const auto end = file_.tellg();
+            if (end < 0) return std::unexpected(ReadError::IoError);
+            on_gap({uint64_t(begin), uint64_t(end), expected, std::nullopt, *reason});
+        }
+        return std::unexpected(ReadError::EndOfFile);
+    }
+}
+
+std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -181,7 +251,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
 
     const size_t payload_size = b_hdr.payload_bytes;
     constexpr size_t verification_chunk = 64 * 1024;
-    payload_buffer_.resize(output ? payload_size : std::min(payload_size, verification_chunk));
+    payload_buffer_.resize(output && include_samples ? payload_size : std::min(payload_size, verification_chunk));
     const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
     bool invalid_adc = false;
     uint32_t actual_crc = 0;
@@ -215,6 +285,8 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
             ? header_.channel_rate_hz : header_.sample_rate_hz;
+    }
+    if (output && include_samples) {
         const uint8_t* src = payload_buffer_.data();
         for (size_t ch = 0; ch < 8; ++ch) {
             if (!(b_hdr.channel_mask & (1 << ch))) continue;
@@ -247,6 +319,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         acquisition_errors_.hardware_errors += (b_hdr.flags & Flag_HardwareError) != 0;
     }
     expected_seq_ = b_hdr.seq_id + 1;
+    if (flags) *flags = b_hdr.flags;
     ++valid_blocks_read_;
     return {};
 }

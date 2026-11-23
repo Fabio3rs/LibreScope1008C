@@ -149,7 +149,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
     set(CMAKE_AUTORCC ON)
     set(CMAKE_AUTOUIC ON)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Widgets Network REQUIRED)
-    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Quick Qml QuickControls2 QUIET)
+    find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Quick Qml QuickControls2 Concurrent QUIET)
     message(STATUS "Found Qt ${QT_VERSION_MAJOR} (${QT_VERSION})")
 
     # 1. Frontend Qt Widgets (Legado preservado)
@@ -176,7 +176,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
     )
 
     # 2. Frontend Qt Quick / QML com Scene Graph Acelerado
-    if (Qt${QT_VERSION_MAJOR}Quick_FOUND AND Qt${QT_VERSION_MAJOR}Qml_FOUND)
+    if (Qt${QT_VERSION_MAJOR}Quick_FOUND AND Qt${QT_VERSION_MAJOR}Qml_FOUND AND TARGET Qt${QT_VERSION_MAJOR}::Concurrent)
         message(STATUS "Configuring Qt Quick Scene Graph frontend (hantek_quick)")
 
         set(PRESENTATION_SOURCES
@@ -196,6 +196,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
             ${PRESENTATION_SOURCES}
         )
         target_link_libraries(hantek_quick PRIVATE
+            hantek_recording Qt${QT_VERSION_MAJOR}::Concurrent
             hantek_core
             hantek_usb
             Qt${QT_VERSION_MAJOR}::Core
@@ -213,6 +214,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
             ${PRESENTATION_SOURCES}
         )
         target_link_libraries(test_quick_smoke PRIVATE
+            hantek_recording Qt${QT_VERSION_MAJOR}::Concurrent
             hantek_core
             hantek_usb
             Qt${QT_VERSION_MAJOR}::Core
@@ -363,7 +365,7 @@ if(TARGET test_quick_smoke AND TARGET Qt6::Network)
     add_executable(test_local_service tests/test_local_service.cpp
         include/hantek/presentation/oscilloscope_controller.hpp
         src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_local_service PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network)
+    target_link_libraries(test_local_service PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_dependencies(test_local_service librescope_acqd)
     add_test(NAME TestLocalService COMMAND test_local_service $<TARGET_FILE:librescope_acqd>)
     set_tests_properties(TestLocalService PROPERTIES TIMEOUT 30)

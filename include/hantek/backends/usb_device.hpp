@@ -40,6 +40,7 @@ public:
     void set_data_callback(DataCallback callback) override;
 
     std::expected<void, core::DeviceError> start_acquisition(core::AcquisitionMode mode) override;
+    std::expected<void, core::DeviceError> start_acquisition(core::AcquisitionMode mode, uint64_t first_sequence);
     std::expected<void, core::DeviceError> stop_acquisition() override;
     [[nodiscard]] bool is_acquiring() const noexcept override;
 
@@ -56,12 +57,13 @@ public:
     [[nodiscard]] size_t unpublished_stream_bytes() const noexcept { return unpublished_stream_bytes_.load(); }
     [[nodiscard]] uint16_t last_oversize_scan_count() const noexcept { return last_oversize_scan_count_.load(); }
     [[nodiscard]] uint64_t quarantined_scan_packets() const noexcept { return quarantined_scan_packets_.load(); }
+    [[nodiscard]] uint64_t discarded_windows() const noexcept { return discarded_windows_.load(); }
 
 private:
     using Result = std::expected<void, core::DeviceError>;
-    Result triggered_acquisition_loop(std::stop_token stop_tok);
+    Result triggered_acquisition_loop(std::stop_token stop_tok, uint64_t first_sequence);
     Result start_continuous(core::AcquisitionMode mode, std::stop_token stop);
-    Result continuous_acquisition_loop(core::AcquisitionMode mode, std::stop_token stop);
+    Result continuous_acquisition_loop(core::AcquisitionMode mode, std::stop_token stop, uint64_t first_sequence);
     Result ping();
     std::expected<void, core::DeviceError> sync_hardware_configuration();
     Result append_bank(uint8_t bank_id, std::vector<uint8_t>& bytes, std::stop_token stop_tok);
@@ -90,6 +92,7 @@ private:
     std::atomic<size_t> unpublished_stream_bytes_{0};
     std::atomic<uint16_t> last_oversize_scan_count_{0};
     std::atomic<uint64_t> quarantined_scan_packets_{0};
+    std::atomic<uint64_t> discarded_windows_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
 
