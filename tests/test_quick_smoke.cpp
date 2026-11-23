@@ -469,6 +469,9 @@ int main(int argc, char* argv[]) {
     scope_ctrl.single();
     auto* neighbor = window->findChild<QQuickItem*>("gapNeighborButton");
     if (!neighbor || !QTest::qWaitFor([&]{ return neighbor->isVisible() && neighbor->height() >= 44; })) return 1;
+    auto* captureStatus = window->findChild<QQuickItem*>("captureStatus");
+    if (!captureStatus || !captureStatus->property("text").toString().contains("retomada 2") ||
+        captureStatus->property("truncated").toBool()) return 1;
     for (const auto sequence : {0, 2}) {
         const auto pos = neighbor->mapToScene(neighbor->boundingRect().center()).toPoint();
         QTest::touchEvent(window, touchscreen).press(0, pos, window);

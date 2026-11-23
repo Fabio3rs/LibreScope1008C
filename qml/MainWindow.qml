@@ -477,7 +477,8 @@ ApplicationWindow {
             // Banner de Diagnóstico Automotivo em Tempo Real (MeasDll.dll)
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: gapNeighborButton.visible ? 48 : 30
+                implicitHeight: Math.max(gapNeighborButton.visible ? 48 : 30,
+                                         captureStatus.implicitHeight + 8)
                 color: "#161B22"
                 border.color: "#30363D"
                 radius: 3
@@ -495,12 +496,15 @@ ApplicationWindow {
                     }
 
                     Text {
+                        id: captureStatus
+                        objectName: "captureStatus"
                         text: scopeController ? (scopeController.replayPosition || scopeController.diagnosticText) : "Aguardando sinal..."
                         color: "#58A6FF"
                         font.family: "Monospace"
                         font.pixelSize: 11
                         Layout.fillWidth: true
-                        elide: Text.ElideRight
+                        wrapMode: scopeController && scopeController.replayPosition ? Text.Wrap : Text.NoWrap
+                        elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
                     }
                     Button {
                         id: gapNeighborButton
