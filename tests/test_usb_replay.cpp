@@ -403,15 +403,22 @@ void test_continuous_modes() {
         poll(2, {0x23, 0x01});   // Incomplete row spans two replies.
         if (scan) poll(6, {0x56, 0x04, 0x89, 0x07, 0xBC, 0x0A});
         else poll(10, {0x56, 0x04, 0xFF, 0x06, 0x89, 0x07, 0xBC, 0x0A, 0xFF, 0x06});
-        if (oversize) poll(96, {}); // A midstream count must be reported even on its first occurrence.
-        else tr.add_transaction(0, {0xF4}, {0xF4});
+        if (oversize) {
+            poll(96, std::vector<uint8_t>(64, 1));
+            std::vector<uint8_t> tail(64, 0xEE);
+            std::fill_n(tail.begin(), 32, 2);
+            tr.add_transaction(0, {0xCA}, std::move(tail));
+        }
+        tr.add_transaction(0, {0xF4}, {0xF4});
         backends::UsbDevice dev(std::move(replay));
         core::SampleBatch received;
+        core::SampleBatch second;
         unsigned callbacks = 0;
         dev.set_data_callback([&](const auto& b){
             ++callbacks;
-            received = b;
-            if (!oversize) (void)dev.stop_acquisition();
+            if (callbacks == 1) received = b;
+            else second = b;
+            if (!oversize || callbacks == 2) (void)dev.stop_acquisition();
         });
         TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
         TEST_ASSERT(dev.start_acquisition(mode));
@@ -420,13 +427,16 @@ void test_continuous_modes() {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         TEST_ASSERT(!dev.is_acquiring());
         auto stopped = dev.stop_acquisition();
-        if (oversize) {
-            TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::BufferOverflow);
-        } else if (!stopped) throw std::runtime_error(std::string(core::to_string(mode)) + " stopped: " +
+        if (!stopped) throw std::runtime_error(std::string(core::to_string(mode)) + " stopped: " +
             std::string(core::to_string(stopped.error())) + ", trace index " +
             std::to_string(tr.current_tx_index()) + ", " + tr.last_divergence_error());
         dev.close();
-        TEST_ASSERT(tr.complete() && callbacks == 1);
+        TEST_ASSERT(tr.complete() && callbacks == (oversize ? 2u : 1u));
+        if (oversize) {
+            std::vector<core::RawSample> expected(16, 0x101);
+            expected.resize(24, 0x202);
+            TEST_ASSERT(second.sequence_id == 1 && second.raw_channels[0] == expected && second.raw_channels[1] == expected);
+        }
         TEST_ASSERT(dev.last_oversize_scan_count() == (oversize ? 96 : scan ? 2992 : 0));
         TEST_ASSERT((received.raw_channels[0] == std::vector<core::RawSample>{0x123, 0x789}));
         TEST_ASSERT((received.raw_channels[1] == std::vector<core::RawSample>{0x456, 0xABC}));
@@ -434,7 +444,7 @@ void test_continuous_modes() {
         // A stored binary64 rate may round differently from x87 register arithmetic.
         TEST_ASSERT(std::abs(received.sample_rate_hz - expected_rate) <=
                     std::numeric_limits<double>::epsilon() * expected_rate);
-        TEST_ASSERT(dev.quarantined_scan_packets() == (scan ? 1 : 0));
+        TEST_ASSERT(dev.quarantined_scan_packets() == (scan && !oversize ? 1 : 0));
         TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
     }
 }

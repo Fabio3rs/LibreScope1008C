@@ -3,7 +3,7 @@
 
 ## Atualização da bancada em 23 de novembro de 2026
 
-O Hantek voltou a aparecer na VM com WinUSB. Roll completou 30 s com oito canais e 1.144 blocos verificados. Scan completou 3 s, mas interrompeu uma sessão posterior ao detectar uma contagem maior que um pacote durante a aquisição. A prioridade de integridade em Scan é registrar a sequência de contagens e payloads em torno dessa ocorrência e comparar a regra de drenagem com a DLL. A fila do gravador atingiu 1/8 em ambas as modalidades. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
+O Hantek voltou a aparecer na VM com WinUSB. Roll completou 30 s com oito canais e 1.144 blocos verificados. Scan completou 3 s, mas interrompeu uma sessão posterior ao detectar uma contagem maior que um pacote durante a aquisição. Após reconectar o aparelho, a sonda registrou 176 bytes válidos em três pacotes. O próximo ensaio é repetir Scan no daemon corrigido por 3, 10 e 30 segundos, verificar os arquivos e acompanhar a presença PnP após o fechamento. A fila do gravador atingiu 1/8 em ambas as modalidades. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
 
 ## Estado da bancada em 22 de novembro de 2026
 

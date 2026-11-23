@@ -407,13 +407,16 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             size_t remaining = protocol::decode_roll_count_response(reply);
             if (scan && remaining > reply.size()) {
                 last_oversize_scan_count_ = static_cast<uint16_t>(remaining);
-                // A startup C9 oversize condition clears on one CA. Its payload
-                // is unclassified. A discontinuity after streaming is an error.
-                n = exchange(drain, reply, reply.size(), 200);
-                if (!n) return std::unexpected(n.error());
-                const auto previous = quarantined_scan_packets_.fetch_add(1);
-                if (previous || sequence != 0 || !bytes.empty()) return std::unexpected(DeviceError::BufferOverflow);
-                remaining = 0;
+                // The vendor DLL bounds a Scan window at 8000 bytes.
+                if (remaining > 8000) return std::unexpected(DeviceError::BufferOverflow);
+                // The observed 0x0BB0 startup indication cleared on one CA.
+                // Its first packet has not been established as acquired samples.
+                if (remaining == 0x0BB0 && sequence == 0 && bytes.empty()) {
+                    n = exchange(drain, reply, reply.size(), 200);
+                    if (!n) return std::unexpected(n.error());
+                    if (quarantined_scan_packets_.fetch_add(1)) return std::unexpected(DeviceError::BufferOverflow);
+                    remaining = 0;
+                }
             }
             while (remaining && !stop.stop_requested()) {
                 const size_t wanted = std::min(remaining, reply.size());
