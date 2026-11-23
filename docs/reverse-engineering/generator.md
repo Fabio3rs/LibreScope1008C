@@ -77,3 +77,9 @@ As duas capturas do software original contêm três sequências completas de con
 | `captura2.pcapng` | 13678/13681 | 13682/13685 | 13686/13689 |
 
 A inspeção dos payloads OUT no endpoint 0x02 não encontrou A1, B8, BA, BC, BF ou EA nessas duas capturas. Portanto, os arquivos comprovam a configuração e os ACKs acima. Comprimento máximo aceito, preenchimento do último bloco e leitura de volta da tabela continuam sustentados apenas pela análise estática ou precisam de outra captura.
+
+## 6. Limite e representação no Scope.exe
+
+O construtor de CHard (`0x00434170`) inicializa exatamente `0xB40` bytes no buffer `+0x1712E` (call site `0x0043457B`) e escreve o comprimento inicial de 40 em `+0x17C80` (`0x00434597`). As rotinas de serialização `0x0043F5E0` e `0x00442FC0` também usam `0xB40` bytes para esse buffer e quatro bytes separados para o comprimento. São 2.880 bytes de armazenamento no aplicativo, suficientes para 1.440 palavras de 16 bits. A rotina em `0x0042ECB0` limita o campo local `+0x280` ao intervalo 1–1.440, com comparação em `0x0042ECC4`. O vínculo desse campo local com o objeto CHard ainda precisa ser confirmado.
+
+Em `0x0043A160`, Scope percorre as trilhas, lê o nível inicial de cada uma em `+0x17C84 + 2 × trilha` e alterna esse nível a cada posição ao inicializar a tabela. A trilha de índice zero usa o bit zero, a seguinte usa o bit um e assim por diante. A rotina usa a contagem `+0x17C80` para avançar pelas palavras de 16 bits em `+0x1712E`. Esse é o mesmo buffer passado a `dsoHTMiniFlash`, que transporta apenas o byte baixo por posição. Assim, 1.440 posições correspondem a 2.880 bytes no host e 1.440 bytes úteis em BF/B8. A capacidade de memória do hardware segue sem confirmação.
