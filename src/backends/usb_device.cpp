@@ -494,7 +494,9 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                     remaining = 0;
                 }
             }
-            while (remaining && !stop.stop_requested()) {
+            // On stop, finish a partial row using this announced window.
+            // Stop at an aligned packet boundary or the end of this count.
+            while (remaining && (!stop.stop_requested() || bytes.size() % row_width != 0)) {
                 const size_t wanted = std::min(remaining, reply.size());
                 n = exchange(drain, reply, reply.size(), 200);
                 if (!n) return std::unexpected(n.error());
@@ -503,14 +505,15 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 remaining -= wanted;
             }
         }
-        if (stop.stop_requested() || !acquiring_) break;
+        // A stop may arrive during the final USB read. Deliver complete rows
+        // already received before the worker joins and the recorder drains.
         const size_t complete = bytes.size() - bytes.size() % row_width;
         if (complete) {
             auto result = publish(std::span(bytes).first(complete), sequence++, mode, start);
             if (!result) return result;
             bytes.erase(bytes.begin(), bytes.begin() + complete);
             unpublished_stream_bytes_ = bytes.size();
-        } else {
+        } else if (!stop.stop_requested() && acquiring_) {
             std::this_thread::sleep_for(10ms);
         }
     }
