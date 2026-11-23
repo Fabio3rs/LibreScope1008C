@@ -5,6 +5,12 @@
 
 O Hantek voltou a aparecer na VM com WinUSB. Roll completou 30 s com oito canais e 1.144 blocos verificados. Scan completou 3 s, mas interrompeu uma sessão posterior ao detectar uma contagem maior que um pacote durante a aquisição. Após reconectar o aparelho, a sonda registrou 176 bytes válidos em três pacotes. O próximo ensaio é repetir Scan no daemon corrigido por 3, 10 e 30 segundos, verificar os arquivos e acompanhar a presença PnP após o fechamento. A fila do gravador atingiu 1/8 em ambas as modalidades. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
 
+### Validação headless em Linux
+
+Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.
+
+Ainda faltam aquisição com o Hantek físico em Linux, execução no Raspberry Pi e o resultado do GitHub Actions após a publicação. Os tempos da máquina emulada servem apenas para acompanhar os testes.
+
 ## Estado da bancada em 22 de novembro de 2026
 
 A base local foi `334eb84`. O Windows usou WinUSB e libusb 1.0.30 para identificar o ARM 1.9, ler as tabelas de calibração e adquirir CH1 em Triggered. A medição da referência foi 1 kHz em 1, 2, 3, 4 e 8 canais ativos. Em três canais, as nove janelas do arquivo LSREC continham 1.000 pontos por canal; o período mediano de 200 pontos corresponde a 1 kHz usando 200 kSa/s por canal. Os ensaios em dois segundos demonstram aquisição por janelas com intervalos entre elas. [Resultados físicos](../reverse-engineering/usb-physical-capture-analysis.md)
