@@ -97,3 +97,24 @@ O decodificador offline de BA usa a contagem little-endian nos dois primeiros by
 O dispatcher `Scope.exe:0x0043B2A0` trata a alteração de tempo no evento `0x35` (comparação em `0x0043C00D`). O bloco grava o novo valor em `+0x17C70` na instrução `0x0043C063` e chama `0x0043A0B0` em `0x0043C06B`. Esse wrapper só chama `dsoSetGeneratorTimeUS` (B9). Se a saída estava ativa e o tempo anterior era inferior a 20 µs, o dispatcher desativa a saída antes de B9 e restaura o estado depois, com chamadas em `0x0043C05A` e `0x0043C098`. O ramo não chama o wrapper de BF/B8. Portanto, o aplicativo suporta mudar o argumento de tempo sem reenviar a tabela nesse fluxo. Falta confirmar o efeito elétrico, inclusive continuidade de fase.
 
 O evento `0x36` grava o estado em `+0x1712C` e chama o wrapper de saída; isso identifica o valor de habilitação no último byte de BB no caminho observado. O evento `0x37` chama `dsoSetIOEnableProgram` em `0x0043C0D3`. Os identificadores são eventos internos do dispatcher, ainda sem associação verificada com os IDs de menu.
+
+## 9. Evidência de capacidade e ensaio pendente
+
+A instalação local do Hantek não contém uma imagem de firmware separada entre os arquivos examinados por nome e extensão. Isso não exclui recursos embutidos ou um firmware entregue por outro instalador. As 21 capturas compactadas da referência local `hantek-1008c/evidence/windows-usbpcap` também não mostraram OUT de aquisição com enquadramento A1, B8, BA, BC, BF ou EA. A busca usou TShark no endpoint 0x02 e conferiu os comprimentos esperados de cada opcode. Essas fontes não fornecem confirmação de memória do instrumento.
+
+Para medir capacidade acessível ao editor, o próximo ensaio deve capturar o aplicativo original com as saídas desabilitadas e usar um padrão que varie também nas fronteiras de blocos. Conferir a contagem BF, os índices e ACKs B8, depois comparar byte a byte com a leitura BA, se a interface oferecer essa operação. Preservar a captura original e identificar o firmware antes de comparar revisões. O ACK sozinho demonstra aceitação da transação. A leitura de volta compatível demonstra que o padrão ficou acessível naquela sessão.
+
+| Posições na tabela | Blocos B8 esperados | Posições no último B8 |
+| ---: | ---: | ---: |
+| 8 | 1 | 8 |
+| 16 | 1 | 16 |
+| 40 | 1 | 40 |
+| 62 | 1 | 62 |
+| 63 | 2 | 1 |
+| 64 | 2 | 2 |
+| 128 | 3 | 4 |
+| 256 | 5 | 8 |
+| 720 | 12 | 38 |
+| 1.440 | 24 | 14 |
+
+Os números são previsões do ramo BF/B8, condicionadas aos tamanhos que a interface permitir. Uma leitura correta em 1.440 estabeleceria um limite inferior de 1.440 bytes para uma tabela acessível. Para distinguir a capacidade total da memória, persistência e tecnologia do armazenamento, seriam necessárias evidência de firmware, inspeção da placa ou medições posteriores autorizadas. Manter Save to Device e a ativação da saída fora desse ensaio.
