@@ -237,7 +237,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         channel_rate = hantek::protocol::triggered_channel_rate_hz(rate_code, static_cast<uint8_t>(channel_count));
     }
     const auto capture_path = argument_path(output_path);
-    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate);
+    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0);
     if (!wr_open) {
         errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path << "\n";
         device->close();

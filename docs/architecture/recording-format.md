@@ -11,6 +11,7 @@ O daemon grava blocos por canal. `--storage volts` guarda valores IEEE 754 de 32
 | Taxa no offset 24 | Taxa agregada configurada | Taxa agregada configurada |
 | Taxa por canal | Ausente | `double` no offset 36 se o bit 0 do byte 35 estiver ativo |
 | Payload | Floats de 32 bits produzidos pelo gravador V1, inclusive quando marcados como raw | Floats ou contagens de 16 bits de acordo com o byte 33 |
+| Sequência inicial | Ausente | Inteiro de 64 bits no offset 44 se o bit 1 do byte 35 estiver ativo |
 
 O leitor atual abre capturas V1 do projeto. O arquivo V1 não identifica o backend que produziu a captura, e seu campo de taxa agregada não permite reconstruir com segurança o intervalo entre amostras de um canal USB. Para V2, o daemon registra a taxa por canal declarada pelo simulador e a calculada para o modo USB Triggered. A temporização USB Roll ainda requer validação específica.
 
@@ -21,6 +22,8 @@ O cabeçalho de 64 bytes termina com o CRC32 IEEE dos primeiros 60 bytes. Cada b
 A aquisição entrega cópias dos lotes a uma fila limitada a oito posições reutilizadas pelo gravador. O consumidor escreve em disco fora do mutex da fila. Se a fila encher, a sessão conta o lote recusado, interrompe a aquisição e drena os lotes aceitos. Se o disco falhar, o número de descartes inclui o lote em escrita e os lotes aceitos que ficaram pendentes. Uma falha ao descarregar ou fechar o arquivo também resulta em erro do daemon.
 
 `--verify` valida um bloco por vez, confere CRC, sequência, flags de perda e total de blocos contra a telemetria da sessão. `CaptureReader::read_all_batches()` recupera o prefixo válido de um arquivo truncado e disponibiliza `is_truncated()` ao chamador. A remoção exata de blocos completos no fim de um arquivo isolado só pode ser confirmada se a contagem esperada for conhecida. O timestamp de bloco representa o relógio do host durante a gravação, enquanto a taxa por canal descreve o intervalo entre as amostras.
+
+O daemon inicia a numeração em zero e registra esse valor no cabeçalho. O verificador compara o primeiro bloco com a sequência declarada, inclusive se um bloco inteiro tiver sido removido e todos os CRCs restantes continuarem válidos. Para arquivos antigos sem esse campo, a verificação da continuidade começa no primeiro bloco disponível.
 
 Para examinar uma gravação existente, inclusive após uma desconexão, execute `librescope_acqd --verify-file sessao.lsrec`. O comando abre o arquivo somente para leitura, valida um bloco por vez e informa quantos blocos passaram pela verificação. Erros de estrutura, CRC ou sequência resultam em código de saída 1. A contagem pode ser comparada com o log da aquisição. No ensaio Scan interrompido após 122 blocos, os 122 blocos presentes passaram e o SHA-256 permaneceu igual após a leitura.
 

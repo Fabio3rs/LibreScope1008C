@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import zlib
 
 binary = Path(sys.argv[1]).resolve()
 
@@ -59,3 +60,20 @@ with tempfile.TemporaryDirectory() as temp:
                  "--output", str(directory / "fractional.lsrec"), "--verify")
     if result.returncode or b"[VALIDACAO OK]" not in result.stdout:
         raise AssertionError(f"fractional duration or uint64 maximum rejected: {result.stderr!r}")
+    # Remove an entire first block. All remaining payload CRCs are still valid.
+    multi = (directory / "fractional.lsrec").read_bytes()
+    first_payload_size = int.from_bytes(multi[88:92], "little")
+    second = 64 + 36 + first_payload_size
+    assert len(multi) > second
+    damaged.write_bytes(multi[:64] + multi[second:])
+    result = run(directory, "--verify-file", str(damaged))
+    if result.returncode != 1 or b"sequence" not in result.stderr.lower():
+        raise AssertionError(f"missing first block passed verification: {result.stderr!r}")
+    # Older V2 writers allowed recording to start at an arbitrary sequence.
+    legacy = bytearray(damaged.read_bytes())
+    legacy[35] &= ~2
+    legacy[60:64] = zlib.crc32(legacy[:60]).to_bytes(4, "little")
+    damaged.write_bytes(legacy)
+    result = run(directory, "--verify-file", str(damaged))
+    if result.returncode:
+        raise AssertionError(f"legacy start sequence rejected: {result.stderr!r}")

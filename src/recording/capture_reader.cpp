@@ -104,7 +104,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     }
 
     is_open_ = true;
-    expected_seq_ = 0;
+    expected_seq_ = header_.first_sequence;
     valid_blocks_read_ = 0;
     corrupted_blocks_ = 0;
     gaps_detected_ = 0;
@@ -212,7 +212,8 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
         }
         batch.physical_scan_width = width;
     }
-    if ((valid_blocks_read_ && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
+    const bool known_start = header_.version == CAPTURE_FORMAT_VERSION_2 && (header_.reserved_flags & HAS_FIRST_SEQUENCE);
+    if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
     }
     acquisition_error_ |= (b_hdr.flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError)) != 0;

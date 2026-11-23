@@ -27,6 +27,7 @@ inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
     'L', 'S', 'R', 'E', 'C', '0', '2', 0
 };
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
+inline constexpr uint8_t HAS_FIRST_SEQUENCE = 2;
 inline constexpr uint32_t MAX_BLOCK_PAYLOAD_BYTES = 50 * 1024 * 1024;
 static_assert(std::endian::native == std::endian::little, "LSREC requires little-endian serialization");
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -61,7 +62,8 @@ struct CaptureFileHeader {
     uint8_t channel_count{0};           ///< Quantidade de canais ativos
     uint8_t reserved_flags{0};          ///< V2 usa HAS_CHANNEL_RATE
     double channel_rate_hz{};           ///< V2, valid when HAS_CHANNEL_RATE is set
-    std::array<uint8_t, 16> reserved{}; ///< Preenchimento de alinhamento para 64 bytes
+    uint64_t first_sequence{};          ///< V2, valid when HAS_FIRST_SEQUENCE is set
+    std::array<uint8_t, 8> reserved{}; ///< Preenchimento de alinhamento para 64 bytes
     uint32_t header_crc32{0};           ///< CRC32 dos primeiros 60 bytes do cabeçalho
 };
 static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");

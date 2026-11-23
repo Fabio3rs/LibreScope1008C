@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include <filesystem>
 #include <fstream>
 #include <mutex>
@@ -38,7 +40,8 @@ public:
         double sample_rate,
         uint8_t channel_mask,
         SampleStorageFormat format = SampleStorageFormat::Float32_Volts,
-        double channel_rate_hz = 0
+        double channel_rate_hz = 0,
+        std::optional<uint64_t> first_sequence = std::nullopt
     );
 
     /// Fecha arquivo gravado e descarrega buffers pendentes

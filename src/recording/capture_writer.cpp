@@ -40,7 +40,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     double sample_rate,
     uint8_t channel_mask,
     SampleStorageFormat format,
-    double channel_rate_hz
+    double channel_rate_hz,
+    std::optional<uint64_t> first_sequence
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
@@ -65,6 +66,10 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     if (channel_rate_hz > 0) {
         header_.reserved_flags = HAS_CHANNEL_RATE;
         header_.channel_rate_hz = channel_rate_hz;
+    }
+    if (first_sequence) {
+        header_.reserved_flags |= HAS_FIRST_SEQUENCE;
+        header_.first_sequence = *first_sequence;
     }
     header_.header_size = sizeof(CaptureFileHeader);
 
@@ -93,7 +98,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         return std::unexpected(core::DeviceError::IoError);
     }
 
-    expected_seq_ = 0;
+    expected_seq_ = first_sequence.value_or(0);
     is_open_ = true;
     telemetry_.reset();
 
@@ -154,7 +159,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     }
 
     uint8_t flags = extra_flags;
-    if (telemetry_.total_blocks() && batch.sequence_id != expected_seq_) {
+    if ((telemetry_.total_blocks() || (header_.reserved_flags & HAS_FIRST_SEQUENCE)) && batch.sequence_id != expected_seq_) {
         flags |= Flag_GapDetected;
     }
 
