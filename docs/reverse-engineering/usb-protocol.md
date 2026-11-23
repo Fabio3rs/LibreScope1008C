@@ -126,4 +126,12 @@ A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os doi
 
 As sequências completas e os valores nominais acima vêm do projeto independente `hantek-1008c` em `23d4c23` e de seu driver libsigrok em `cc935c7`. Na bancada Linux desse projeto, uma primeira resposta `C9 = 0B B0` foi consumida por um único `CA`. O backend descarta um pacote inicial desse tipo e sinaliza erro de integridade se uma condição semelhante interromper dados já recebidos. Só o prefixo indicado por uma contagem de 1 a 64 bytes entra no fluxo Scan. Uma linha repartida entre leituras é reunida antes da publicação.
 
-Nas duas capturas locais fornecidas não constam comandos `C7`, `C8`, `C9` ou `CA`. A validação desta implementação para Roll e Scan é de replay sintético estrito. O enquadramento, as taxas e a sequência de inicialização ainda precisam ser confirmados neste aparelho. O suporte Scan da interface C++ abrange o código `1A`.
+Nas duas capturas do aplicativo proprietário fornecidas não constam comandos `C7`, `C8`, `C9` ou `CA`. O replay estrito verifica a ordem das transações. A bancada Windows com WinUSB também exercitou os dois modos em oito canais com `A3 1A`, ADC bruto e gravação headless.
+
+| Modo | Duração solicitada | Blocos verificados | Amostras somadas dos oito canais | Pico da fila |
+| --- | ---: | ---: | ---: | ---: |
+| Roll | 10 s | 380 | 7.224 | 1/8 |
+| Roll | 30 s | 1.144 | 21.416 | 1/8 |
+| Scan | 3 s | 40 | 880 | 1/8 |
+
+Nos três arquivos, a verificação por streaming confirmou sequência, contagem, estrutura e CRC. Em uma segunda sessão Scan, solicitada por 10 s, o backend interrompeu a aquisição após 122 blocos e 2.688 amostras. O processo retornou 1, com um pacote Scan isolado, pico de fila de 1/8 e zero descartes na fila. No código, esse erro ocorre quando a contagem de `C9` ultrapassa 64 bytes durante o fluxo. O valor exato de `C9` e o conteúdo de `CA` dessa sessão não foram registrados. O ensaio de 30 s em Scan aguarda a caracterização dessa ocorrência. Os logs e arquivos locais estão em `.work/roll-duration-20261123-001117/`.

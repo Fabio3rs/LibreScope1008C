@@ -1,6 +1,10 @@
 # Auditoria Arquitetural e Prioridades de Engenharia (P0 / P1 / P2)
 ## LibreScope1008C — Confiabilidade, Headless e CI Multiplataforma
 
+## Atualização da bancada em 23 de novembro de 2026
+
+O Hantek voltou a aparecer na VM com WinUSB. Roll completou 30 s com oito canais e 1.144 blocos verificados. Scan completou 3 s, mas interrompeu uma sessão posterior ao detectar uma contagem maior que um pacote durante a aquisição. A prioridade de integridade em Scan é registrar a sequência de contagens e payloads em torno dessa ocorrência e comparar a regra de drenagem com a DLL. A fila do gravador atingiu 1/8 em ambas as modalidades. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
+
 ## Estado da bancada em 22 de novembro de 2026
 
 A base local foi `334eb84`. O Windows usou WinUSB e libusb 1.0.30 para identificar o ARM 1.9, ler as tabelas de calibração e adquirir CH1 em Triggered. A medição da referência foi 1 kHz em 1, 2, 3, 4 e 8 canais ativos. Em três canais, as nove janelas do arquivo LSREC continham 1.000 pontos por canal; o período mediano de 200 pontos corresponde a 1 kHz usando 200 kSa/s por canal. Os ensaios em dois segundos demonstram aquisição por janelas com intervalos entre elas. [Resultados físicos](../reverse-engineering/usb-physical-capture-analysis.md)
