@@ -1,6 +1,30 @@
 # Auditoria Arquitetural e Prioridades de Engenharia (P0 / P1 / P2)
 ## LibreScope1008C — Confiabilidade, Headless e CI Multiplataforma
 
+## Estado da bancada em 22 de novembro de 2026
+
+A base local foi `334eb84`. O Windows usou WinUSB e libusb 1.0.30 para identificar o ARM 1.9, ler as tabelas de calibração e adquirir CH1 em Triggered. A medição da referência foi 1 kHz em 1, 2, 3, 4 e 8 canais ativos. Em três canais, as nove janelas do arquivo LSREC continham 1.000 pontos por canal; o período mediano de 200 pontos corresponde a 1 kHz usando 200 kSa/s por canal. Os ensaios em dois segundos demonstram aquisição por janelas com intervalos entre elas. [Resultados físicos](../reverse-engineering/usb-physical-capture-analysis.md)
+
+O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e contabiliza descartes na fila limitada. O replay estrito cobre transações e cancelamento. A GUI pode se conectar a um gravador já em execução e sair durante uma aquisição. O benchmark sintético de 120 s verificou 3.811 blocos, zero descartes e latência P99 de 0,440 ms do callback ao retorno da escrita. [Formato e benchmark](recording-format.md) · [Contrato do serviço](local-service.md)
+
+### Próximos ensaios em ordem de prioridade
+
+| Prioridade | Condição de entrada | Evidência a obter |
+| --- | --- | --- |
+| P0 | Reanexar 0783:5725 à VM | Conferir PnP, abrir a interface 0 e repetir Triggered curto em 5, 6 e 7 canais. Comparar os bancos com o contador de palavras no fim da última linha. |
+| P0 | Sessões curtas corretas | Executar captura crescente em ADC bruto e repetir stop/start. Conferir CRC, sequência, resíduos e cobertura temporal. Realizar a desconexão controlada, reconectar e confirmar nova aquisição. |
+| P0 | Instrumento disponível em exclusividade | Validar separadamente as sequências Roll e Scan, faixas de taxa, periodicidade no CH1, linhas incompletas e erros de FIFO. As evidências atuais para esses modos são estáticas e de replay. |
+| P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
+| P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB; validar o cliente Qt durante a gravação USB pelo serviço. |
+| P1 | Host Linux e publicação pelo usuário | Compilar e executar os testes do socket Unix, da libusb e de I/O, e consultar o resultado do GitHub Actions após a publicação. |
+| P3 | Captura física estável e mensurada | Perfilar CPU por etapa e throughput de drenagem. Só adotar transferências em voo ou SIMD se o perfil e o comportamento do protocolo justificarem. |
+
+### Validação local e limites
+
+No Windows, foram exercitados MSVC x64 com AddressSanitizer e MinGW x64 com UBSan em modo trap, além de sondas físicas libusb x86 e x64. O teste de falha de escrita fechou o pipe do Windows durante a sessão e verificou que o daemon retornou erro. O último teste de cinco canais terminou sem blocos e o Windows deixou de listar o instrumento. Não se determinou se a desconexão ocorreu antes ou depois da falha de protocolo. A VM não dispõe de uma distribuição WSL utilizável. Medidas de Linux, Raspberry Pi, GPU e aquisição contínua física ainda dependem desses ambientes. [Configuração de sanitizers](sanitizers.md) · [Procedimento dos drivers](../../scripts/windows/README.md)
+
+## Histórico anterior à bancada WinUSB
+
 ### 1. Resumo Executivo das Implementações
 
 Nesta etapa de consolidação do **LibreScope1008C** (C++23), o foco incidiu sobre estabilidade arquitetural, confiabilidade de concorrência e build, eliminação de gargalos no CI multiplataforma, expansão do protocolo USB consolidado via engenharia reversa em Ghidra e entrega do primeiro daemon de aquisição headless de alta taxa (`librescope_acqd`).
