@@ -132,6 +132,8 @@ Com a máscara esparsa 129 e a referência ligada exclusivamente ao CH1, três g
 
 Com CH1, CH5 e CH8 ativos (máscara 145), um Scan físico de cinco segundos gravou 188 blocos e 825 pontos por canal. O primeiro C9 de 1664 bytes produziu 208 pontos por canal, correspondente a quatro vias físicas de 16 bits. Todos os payloads LSREC continham três canais de amostras e o cabeçalho indicou 200 Sa/s por canal. A excursão nominal foi de 2,20 V no CH1, 0,03 V no CH5 e 0,02 V no CH8. O arquivo passou na validação de estrutura, sequência e CRC. Artefatos em `.work/scan-sparse-three-20261123-140250.lsrec` e `.lsrec.log`.
 
+Em Roll no índice 8, a máscara 145 (CH1, CH5 e CH8) gravou 359 blocos e 3964 pontos por canal em cinco segundos. O cabeçalho indicou taxa de transporte de 4012 palavras/s e taxa nominal de 802,4 Sa/s por canal. A entrega medida após o primeiro bloco foi de 796,95 Sa/s por canal. Todos os payloads LSREC continham três colunas. As excursões nominais foram 2,23 V no CH1, 0,04 V no CH5 e 0,03 V no CH8. A estrutura, a sequência e os CRCs passaram na verificação, sem gaps nem overruns registrados. Arquivo e log em `.work/roll-sparse-three-20261123-140327.lsrec` e `.lsrec.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
