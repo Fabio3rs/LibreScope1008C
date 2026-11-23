@@ -59,6 +59,7 @@ public:
 
     /**
      * @brief Lê o próximo bloco de amostras do arquivo de forma resiliente
+     * Uma falha de leitura, estrutura ou CRC permanece disponível até a próxima abertura.
      * 
      * @return SampleBatch contendo as amostras do bloco, ou ReadError no fim de arquivo / erro
      */

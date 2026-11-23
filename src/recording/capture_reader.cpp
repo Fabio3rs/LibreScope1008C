@@ -138,8 +138,9 @@ std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBat
     if (!is_open_) {
         return std::unexpected(ReadError::FileNotFound);
     }
+    if (first_read_error_) return std::unexpected(*first_read_error_);
     auto result = decode_next_block(output);
-    if (!result && result.error() != ReadError::EndOfFile && !first_read_error_)
+    if (!result && result.error() != ReadError::EndOfFile)
         first_read_error_ = result.error();
     return result;
 }
@@ -263,7 +264,6 @@ std::expected<std::vector<core::SampleBatch>, ReadError> CaptureReader::read_all
 }
 
 std::expected<void, ReadError> CaptureReader::verify_remaining() {
-    if (is_open_ && first_read_error_) return std::unexpected(*first_read_error_);
     for (;;) {
         auto next = process_next_block(nullptr);
         if (next) continue;

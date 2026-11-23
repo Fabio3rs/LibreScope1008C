@@ -360,6 +360,11 @@ void test_strict_streaming_verification() {
             TEST_ASSERT(reader.open(path) && reader.read_next_block());
             auto corrupt = reader.read_next_block();
             TEST_ASSERT(!corrupt && corrupt.error() == expected);
+            auto retry = reader.read_next_block();
+            TEST_ASSERT(!retry && retry.error() == expected);
+            auto remaining = reader.read_all_batches();
+            TEST_ASSERT(!remaining && remaining.error() == expected);
+            TEST_ASSERT(reader.valid_blocks_read() == 1 && reader.corrupted_blocks_count() == 1);
             CaptureReader moved(std::move(reader));
             result = moved.verify_remaining();
             TEST_ASSERT(!result && result.error() == expected);
