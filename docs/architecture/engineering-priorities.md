@@ -106,6 +106,8 @@ Em quatro repetições alternadas de três segundos na mesma bancada, Scan com u
 
 O cruzamento dos oito LSREC com os logs mostrou que a última contagem C9 acima de 64 bytes coincide, em cada sessão, com os pontos do primeiro bloco multiplicados por dois bytes e pela largura física. Com oito canais, as contagens foram 2432, 1024, 2416 e 960 bytes. Assim, os tamanhos observados no arquivo acompanham valores anunciados na interface USB. A diferença entre os horários de chegada dos primeiros blocos de oito canais foi de apenas 21,10 ms, enquanto a diferença de tamanho equivale a 920 ms à taxa de 100 Sa/s por canal. Os horários do host, por si só, são insuficientes para explicar a variação. A posição temporal dessas amostras na FIFO continua em aberto.
 
+Nas quatro sessões de três segundos com oito canais, os blocos após o primeiro somaram 109, 111, 108 e 109 pontos por canal, respectivamente. O último bloco chegou entre 2,982 e 3,002 s após o timestamp do cabeçalho. Assim, nas sessões com primeiro bloco curto, a diferença persistiu até o fechamento da gravação. A contagem final variou entre 169 e 261 pontos por canal. Essa observação exclui a simples redistribuição dos pontos para blocos posteriores dentro dessas sessões, mas ainda não distingue descarte na FIFO, início efetivo mais tardio ou outra diferença no estado do aparelho.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
