@@ -37,6 +37,8 @@ O cálculo de Vpp em Scope.exe 0x0044C500 chama `MeasDll.dll!CalVpp` (0x10001830
 
 O construtor CHard em 0x00434170 inicializa a tabela em 0x11600 com os valores 10, 20, 50, 100, 200, 500, 1000, 2000 e 5000 nos índices 0–8. A formatação em 0x004376C0 apresenta valores entre 1 e 1000 como mV e divide por 1000 ao passar para V. Para os índices 2–4, o produto da tabela com dsoGetVoltZoom é sempre 500 mV. Para 5–8, é sempre 5000 mV. Assim, antes do arredondamento para a amostra de exibição, a escala de Vpp por contagem já corrigida é aproximadamente 0,977 mV em A2=2 e 9,768 mV em A2=3 (sem fator adicional de sonda). Isso explica por que multiplicar a escala nominal pelo ganho linear isolado não reproduz o caminho do Scope. Ainda falta confirmar a origem do máximo e do mínimo usados na chamada.
 
+O par usado por CalVpp vem de MeasDll.dll!PreMeas (0x10001240), chamado em Scope.exe 0x0044CDF8. Para cada canal ativo, PreMeas produz as listas de extremos em `medição+0xC8+10*canal` e `medição+0x122+10*canal`. CalVpp lê o primeiro elemento das duas listas. O ponteiro de entrada de PreMeas vem de `CHard+0x17EE0+0xA0*canal`. Na chamada de correção em 0x0043E923, o objeto do canal começa quatro bytes antes desse campo. O caminho direto de 0x00406910 grava no buffer apontado por esse campo após subtrair o zero, aplicar a correção por faixa e multiplicar por dsoGetVoltZoom. Assim, nesse caminho, os extremos de Vpp são calculados sobre as amostras corrigidas e convertidas para inteiros de 16 bits. A verificação numérica contra o Scope real continua pendente.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
