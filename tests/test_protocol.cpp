@@ -302,6 +302,13 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
             TEST_ASSERT((out[ch] == std::vector<core::RawSample>{ch, core::RawSample(10 + ch)}));
         if (count == 3)
             for (const uint8_t inactive : {1, 2, 3, 5, 6}) TEST_ASSERT(out[inactive].empty());
+        // Decode an incomplete final row without reading the trailing half-word.
+        bytes.insert(bytes.end(), {0x34, 0x02, 0xff});
+        for (auto& channel : out) channel.clear();
+        deinterleave_continuous_samples(mode, bytes, active, out);
+        TEST_ASSERT(out[active.front()].size() == 3 && out[active.front()].back() == 0x234);
+        for (size_t col = 1; col < active.size(); ++col)
+            TEST_ASSERT(out[active[col]].size() == 2);
         const auto rate = roll ? core::SampleRateCode::Rate_4kSa : core::SampleRateCode::Rate_Roll;
         const double expected = roll ? 4012.0 / (count + 2) : 800.0 / (count + 1);
         TEST_ASSERT(continuous_channel_rate_hz(mode, rate, count) == expected);
