@@ -6,6 +6,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <cmath>
+#include <limits>
 #include <future>
 
 #include "hantek/backends/usb_device.hpp"
@@ -153,7 +154,7 @@ void test_batch47_triggered_waveform_replay() {
     // 2. Enable Trigger (0xC0)
     tr_ptr->add_transaction(26273, {0xC0}, {0xC0});
     // 3. Status Poll (0xA5 0x5A) -> 0xA5 0x02 (Ready)
-    // Delay this response past the watchdog deadline. The trace places F3
+    // Advance replay time past the watchdog deadline. The trace places F3
     // between the pending and ready polls (frames 26277, 26281, 26285).
     tr_ptr->add_transaction({.reference_frame = 26277, .expected_tx = {0xA5, 0x5A},
         .response_rx = {0xA5, 0x00}, .description = "Pending trigger",
@@ -410,12 +411,19 @@ void test_continuous_modes() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (dev.is_acquiring() && std::chrono::steady_clock::now() < deadline)
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        TEST_ASSERT(!dev.is_acquiring() && dev.stop_acquisition());
+        TEST_ASSERT(!dev.is_acquiring());
+        auto stopped = dev.stop_acquisition();
+        if (!stopped) throw std::runtime_error(std::string(core::to_string(mode)) + " stopped: " +
+            std::string(core::to_string(stopped.error())) + ", trace index " +
+            std::to_string(tr.current_tx_index()) + ", " + tr.last_divergence_error());
         dev.close();
         TEST_ASSERT(tr.complete());
         TEST_ASSERT((received.raw_channels[0] == std::vector<core::RawSample>{0x123, 0x789}));
         TEST_ASSERT((received.raw_channels[1] == std::vector<core::RawSample>{0x456, 0xABC}));
-        TEST_ASSERT(received.sample_rate_hz == (scan ? 800.0 / 2 : 802.0 / 3));
+        const double expected_rate = scan ? 800.0 / 2 : 802.0 / 3;
+        // A stored binary64 rate may round differently from x87 register arithmetic.
+        TEST_ASSERT(std::abs(received.sample_rate_hz - expected_rate) <=
+                    std::numeric_limits<double>::epsilon() * expected_rate);
         TEST_ASSERT(dev.quarantined_scan_packets() == (scan ? 1 : 0));
         TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
     }
@@ -534,8 +542,29 @@ void test_open_with_bad_ack_can_retry() {
     TEST_ASSERT(tr.complete());
 }
 
-void test_idle_watchdog_error() {
+void test_host_delay_does_not_advance_trace() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr);
+    tr.add_transaction(0, {0xE9}, {1, 9});
+    tr.add_transaction(0, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    TEST_ASSERT(dev.open());
+    const auto trace_time = tr.monotonic_now();
+    std::this_thread::sleep_for(std::chrono::milliseconds(70));
+    TEST_ASSERT(tr.monotonic_now() == trace_time);
+    auto version = dev.read_arm_version();
+    TEST_ASSERT(version && version->major == 1 && version->minor == 9);
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
+void test_idle_watchdog_error() {
+    // This integration check exercises the live timer while no I/O advances a trace.
+    struct LiveClockReplay : protocol::CaptureReplayTransport {
+        Clock::time_point monotonic_now() const noexcept override { return Clock::now(); }
+    };
+    auto replay = std::make_unique<LiveClockReplay>();
     auto& tr = *replay;
     queue_standard_handshake(tr);
     tr.add_transaction(7, {0xF3}, {0xF3});
@@ -607,6 +636,7 @@ int main() {
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
     run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);
+    run_test("Host preemption does not inject commands into a frozen trace", test_host_delay_does_not_advance_trace);
     run_test("Idle watchdog ACK failure is observable", test_idle_watchdog_error);
     run_test("Cancellation drains the in-flight response without a partial batch", test_stop_during_bank_transfer);
 

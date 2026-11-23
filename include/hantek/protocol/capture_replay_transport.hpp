@@ -9,7 +9,7 @@
 #include <expected>
 #include <algorithm>
 #include <chrono>
-#include <thread>
+#include <atomic>
 #include "hantek/protocol/transport.hpp"
 #include "hantek/core/errors.hpp"
 
@@ -21,7 +21,7 @@ struct ReplayTransaction {
     std::vector<uint8_t> expected_tx;
     std::vector<uint8_t> response_rx;
     std::string description;
-    std::chrono::milliseconds response_delay{};
+    std::chrono::milliseconds response_delay{}; // elapsed trace time before this response
 };
 
 /**
@@ -34,6 +34,10 @@ class CaptureReplayTransport : public ITransport {
 public:
     explicit CaptureReplayTransport(bool strict_mode = true)
         : strict_mode_(strict_mode) {}
+
+    [[nodiscard]] Clock::time_point monotonic_now() const noexcept override {
+        return Clock::time_point(std::chrono::milliseconds(elapsed_ms_.load()));
+    }
 
     void add_transaction(ReplayTransaction tx) {
         transactions_.push_back(std::move(tx));
@@ -118,7 +122,7 @@ public:
         const auto& resp = tx.response_rx;
         pending_rx_.pop_front();
 
-        if (tx.response_delay.count() > 0) std::this_thread::sleep_for(tx.response_delay);
+        if (tx.response_delay.count() > 0) elapsed_ms_.fetch_add(tx.response_delay.count());
         if (strict_mode_ && resp.size() > buffer.size()) {
             divergence_error_ = "Receive buffer too small for trace response";
             return std::unexpected(core::DeviceError::BufferOverflow);
@@ -142,6 +146,7 @@ public:
 
     void reset() {
         tx_index_ = 0;
+        elapsed_ms_ = 0;
         pending_rx_.clear();
         recorded_tx_writes_.clear();
         divergence_error_.clear();
@@ -156,6 +161,7 @@ private:
         return ss.str();
     }
 
+    std::atomic<std::chrono::milliseconds::rep> elapsed_ms_{0};
     bool strict_mode_{true};
     bool simulate_timeout_{false};
     bool simulate_disconnect_{false};

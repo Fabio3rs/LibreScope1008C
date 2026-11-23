@@ -2,6 +2,8 @@
 #include <vector>
 #include <array>
 #include <cassert>
+#include <cmath>
+#include <limits>
 #include <cstring>
 #include "hantek/protocol/commands.hpp"
 #include "hantek/protocol/packets.hpp"
@@ -73,7 +75,9 @@ void test_channel_count_and_odd_rounding() {
     constexpr std::array<double, 8> rates = {800000, 400000, 200000, 200000,
                                              800000.0 / 6, 800000.0 / 6, 100000, 100000};
     for (uint8_t channels = 1; channels <= 8; ++channels) {
-        TEST_ASSERT(triggered_channel_rate_hz(core::SampleRateCode::Rate_800kSa, channels) == rates[channels - 1]);
+        const double rate = triggered_channel_rate_hz(core::SampleRateCode::Rate_800kSa, channels);
+        const double expected = rates[channels - 1];
+        TEST_ASSERT(std::abs(rate - expected) <= std::numeric_limits<double>::epsilon() * expected);
     }
 
     auto p1 = encode_set_channel_count(1);

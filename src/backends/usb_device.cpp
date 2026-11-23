@@ -89,7 +89,7 @@ UsbDevice::Result UsbDevice::open() {
         if (usb) usb->close();
         return result;
     }
-    next_keepalive_ = std::chrono::steady_clock::now() + 30ms;
+    next_keepalive_ = transport_->monotonic_now() + 30ms;
     connected_ = true;
     watchdog_ = std::jthread([this](std::stop_token stop) { watchdog_loop(stop); });
     return {};
@@ -97,14 +97,14 @@ UsbDevice::Result UsbDevice::open() {
 
 void UsbDevice::watchdog_loop(std::stop_token stop) {
     while (!stop.stop_requested()) {
-        std::chrono::steady_clock::time_point deadline;
+        std::chrono::steady_clock::duration remaining;
         {
             std::lock_guard io(io_mutex_);
             if (!connected_ || stop.stop_requested() || !keepalive_if_due()) return;
-            deadline = next_keepalive_;
+            remaining = next_keepalive_ - transport_->monotonic_now();
         }
         std::unique_lock wait_lock(wait_mutex_);
-        wake_.wait_until(wait_lock, stop, deadline, [this]{
+        wake_.wait_for(wait_lock, stop, remaining, [this]{
             return !connected_ || session_error_ != DeviceError::None;
         });
         if (!is_connected()) return;
@@ -113,13 +113,13 @@ void UsbDevice::watchdog_loop(std::stop_token stop) {
 
 UsbDevice::Result UsbDevice::keepalive_if_due() {
     if (auto error = session_error_.load(); error != DeviceError::None) return std::unexpected(error);
-    if (std::chrono::steady_clock::now() < next_keepalive_) return {};
+    if (transport_->monotonic_now() < next_keepalive_) return {};
     return ping();
 }
 
 UsbDevice::Result UsbDevice::ping() {
     auto result = acknowledge(protocol::encode_watchdog_ping());
-    if (result) next_keepalive_ = std::chrono::steady_clock::now() + 30ms;
+    if (result) next_keepalive_ = transport_->monotonic_now() + 30ms;
     return result;
 }
 
