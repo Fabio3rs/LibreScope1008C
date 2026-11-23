@@ -25,7 +25,10 @@ def windows(lines, lanes):
         if command[0] == 0xc6 and len(reply) == 2:
             remaining[bank] = int.from_bytes(reply, "big")
         elif command[0] == 0xa6 and remaining.get(bank, 0):
-            size = min(remaining[bank], len(reply))
+            size = min(remaining[bank], 64)
+            if len(reply) < size or len(reply) > 64:
+                data = None
+                continue
             data.extend(reply[:size])
             remaining[bank] -= size
         if remaining == {2: 0, 3: 0}:
