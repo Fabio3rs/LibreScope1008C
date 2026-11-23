@@ -46,3 +46,22 @@ Os sinais de simulação de sensores utilizam tabelas de pulsos pré-calculadas 
 Os auxiliares USB da DLL ficam em `0x10002D80` (escrita) e `0x10002A80` (leitura). A inicialização em `0x00439F90` configura tempo antes de saída. Os campos acessados no objeto de Scope ficam em `+0x17C70` (tempo), `+0x17C78` e `+0x1712C` (argumentos de saída) e `+0x17C94` (argumento associado ao número de trilhas).
 
 A análise estática de `B9` mostrou que o campo de 32 bits contém uma contagem calculada. Para tempo de pelo menos 20 µs, o modo 1 trunca `24 × tempo`. Abaixo de 20 µs, o modo 2 trunca `12 × tempo − correção`, com piso zero e correções de 14,68 para três trilhas, 22 para cinco e 32,98 no ramo restante. A DLL lê uma resposta após `B7` e testa explicitamente o ACK de `BB` ao decidir o sucesso de `dsoSetGeneratorOutput`. A rotina de modo de programação envia `BC` com o bit menos significativo do argumento e verifica o ACK `BC`. As fórmulas e referências são evidência do binário. O efeito elétrico e o vínculo da exportação `dsoDownload` com o comando Download do editor ainda carecem de confirmação.
+
+## 4. Caminho do editor digital no aplicativo original
+
+O evento interno `0x34` de `Scope.exe:0x0043B2A0` chama o wrapper `0x00439F60`, que invoca `dsoHTMiniFlash` no call site `0x00439F84` via IAT `0x00486254`. O wrapper passa o buffer em `this + 0x1712E`, a contagem em `this + 0x17C80`, o seletor em `this + 0x17C78` e o argumento de operação. O nome da função da DLL, por si só, não identifica o meio de armazenamento.
+
+`HTNTLVDll.dll!dsoHTMiniFlash` fica em VA `0x10004630`, RVA `0x4630`. Exige seletor de até 19 e verifica o ACK de B7 antes de executar os ramos abaixo.
+
+| Comando | Evidência estática no ramo do editor |
+| --- | --- |
+| B7 | OUT de dois bytes, com o seletor. A DLL exige resposta B7. |
+| BF | No ramo de escrita (operação 1), OUT de três bytes com a parte de 16 bits da contagem em little-endian. A DLL exige resposta BF. |
+| B8 | A DLL calcula o número de transferências como teto da contagem dividida por 62. Cada OUT tem 64 bytes, com opcode, índice começando em 1 e área de 62 bytes. Copia o byte baixo de cada palavra de 16 bits do objeto de Scope. Aguarda resposta B8 a cada bloco. |
+| BA | No ramo de leitura (operação 0), solicita blocos de 64 bytes. Os primeiros dois bytes da resposta inicial fornecem a contagem. |
+
+O código local de `hantek1008py` (`hantek1008.py`, métodos `get_generator_waveform_max_length` e `set_generator_waveform`) declara 1.440 posições, representa D0–D7 nos bits de um byte e limita o envio a 62 posições. A DLL original confirma a transferência em múltiplos blocos e a compactação de cada palavra em um byte. Para 1.440 posições, a fórmula resulta em 24 blocos B8, com 14 posições no último. Isso caracteriza a unidade e a fragmentação no software. A capacidade efetiva do dispositivo e a associação de cada bit com o pino físico ainda exigem evidência própria. A distância de 2.882 bytes entre o buffer `+0x1712E` e o campo de tempo `+0x17C70` é compatível com 1.440 palavras de 16 bits mais dois bytes, sem provar a extensão declarada do buffer.
+
+O evento interno `0x38` no mesmo dispatcher chama `dsoSaveToDevice` (VA `0x10005AF0`, RVA `0x5AF0`), que envia EA e verifica ACK EA. Essa operação é distinta do envio BF/B8. Sua presença no binário não confirma o tipo de memória nem que os padrões sobrevivem à perda de alimentação. Nenhum comando foi enviado ao dispositivo nesta análise.
+
+A exportação separada `dsoDownload` usa A1 e palavras de 16 bits com 12 bits de dados e bits de controle. A cadeia de chamadas acima identifica BF/B8 como caminho do editor digital no binário analisado. A associação de A1 com outro fluxo da interface permanece em aberto.
