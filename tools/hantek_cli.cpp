@@ -139,8 +139,11 @@ int main(int argc, char* argv[]) {
     }
 
     if (mode != "replay") {
+        const auto rate_code = parse_rate(rate_str);
+        const auto hz = mode == "usb" ? protocol::triggered_aggregate_rate_hz(rate_code)
+                                      : core::aggregate_sample_rate_hz(rate_code);
         std::cout << "Canais     : " << channels << " canais ativos\n"
-                  << "Taxa Base  : " << rate_str << " (" << core::aggregate_sample_rate_hz(parse_rate(rate_str)) << " Sa/s)\n";
+                  << "Taxa Base  : " << rate_str << " (" << hz << " Sa/s)\n";
 
         for (int ch = 0; ch < 8; ++ch) {
             core::ChannelConfig cfg{};
@@ -152,7 +155,7 @@ int main(int argc, char* argv[]) {
                 return 1;
             }
         }
-        if (auto result = device->configure_sample_rate(parse_rate(rate_str)); !result) {
+        if (auto result = device->configure_sample_rate(rate_code); !result) {
             std::cerr << "Falha ao configurar taxa: " << core::to_string(result.error()) << "\n";
             return 1;
         }

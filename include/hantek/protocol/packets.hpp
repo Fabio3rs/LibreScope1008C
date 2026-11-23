@@ -20,9 +20,15 @@ namespace hantek::protocol {
     return user_channels;
 }
 
+[[nodiscard]] constexpr double triggered_aggregate_rate_hz(core::SampleRateCode rate) noexcept {
+    // The 0x14 timebase delivers 75 samples per 1 kHz reference period on one channel.
+    if (rate == core::SampleRateCode::Rate_80kSa) return 75'000.0;
+    return core::aggregate_sample_rate_hz(rate);
+}
+
 [[nodiscard]] constexpr double triggered_channel_rate_hz(core::SampleRateCode rate, uint8_t active_channels) noexcept {
     if (active_channels == 0 || active_channels > 8) return 0.0;
-    return core::aggregate_sample_rate_hz(rate) / round_physical_channels(active_channels);
+    return triggered_aggregate_rate_hz(rate) / round_physical_channels(active_channels);
 }
 
 // Nominal word rates from the independently characterized continuous-mode tables.

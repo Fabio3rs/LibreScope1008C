@@ -81,6 +81,9 @@ void test_channel_count_and_odd_rounding() {
     }
 
     auto p1 = encode_set_channel_count(1);
+    TEST_ASSERT(triggered_aggregate_rate_hz(core::SampleRateCode::Rate_80kSa) == 75000);
+    TEST_ASSERT(triggered_channel_rate_hz(core::SampleRateCode::Rate_80kSa, 8) == 9375);
+    TEST_ASSERT(core::aggregate_sample_rate_hz(core::SampleRateCode::Rate_80kSa) == 80000);
     TEST_ASSERT(p1[0] == 0xA0 && p1[1] == 1);
 
     auto p3 = encode_set_channel_count(3);

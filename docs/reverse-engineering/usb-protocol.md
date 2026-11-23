@@ -87,7 +87,7 @@ O hardware amostra internamente em potências pares de canais. Quando o usuário
 | `0x11` | **800 kSa/s** | 800 kSa/s | 200 kSa/s | 100 kSa/s | 500 $\mu$s/div |
 | `0x12` | **400 kSa/s** | 400 kSa/s | 100 kSa/s | 50 kSa/s | 1 ms/div |
 | `0x13` | **200 kSa/s** | 200 kSa/s | 50 kSa/s | 25 kSa/s | 2 ms/div |
-| `0x14` | **80 kSa/s** | 80 kSa/s | 20 kSa/s | 10 kSa/s | 5 ms/div |
+| `0x14` | **75 kSa/s** | 75 kSa/s | 18,75 kSa/s | 9,375 kSa/s | 5 ms/div |
 | `0x15` | **40 kSa/s** | 40 kSa/s | 10 kSa/s | 5 kSa/s | 10 ms/div |
 | `0x16` | **20 kSa/s** | 20 kSa/s | 5 kSa/s | 2,5 kSa/s | 20 ms/div |
 | `0x17` | **8 kSa/s** | 8 kSa/s | 2 kSa/s | 1 kSa/s | 50 ms/div |
@@ -96,6 +96,12 @@ O hardware amostra internamente em potências pares de canais. Quando o usuário
 
 > [!NOTE]
 > Na aplicação original, 500 ms/div (`A3 1A`) marca a entrada em Scan. A sequência de inicialização e os comandos de leitura também dependem do modo.
+
+Em 23/11/2026, o daemon Windows gravou quatro blocos Triggered por configuração, com o disparo natural na referência quadrada do CH1. Medimos o período dentro de cada bloco entre bordas da mesma polaridade, usando histerese entre 35% e 65% da excursão. Com A3=0F, medimos 2.400, 1.200, 600 e 300 pontos por período para 1, 2, 4 e 8 canais. Isso confirma a escala de 2,4 MSa/s agregados em relação à referência interna de 1 kHz. Os códigos 11, 12 e 13 também coincidiram com a tabela para 1, 4 e 8 canais. A precisão absoluta do relógio requer uma referência externa independente.
+
+No índice 4 (rótulo histórico 80k, A3=14), a série de repetição encontrou médias de 75, 37,5, 18,75 e 9,375 pontos por período. A aquisição USB agora usa 75.000 Sa/s agregados para esse código. Na releitura de 16 novos blocos, o cabeçalho LSREC registrou a taxa agregada e a taxa por canal correspondentes. Arquivos USB anteriores que gravaram 80.000 Sa/s nessa configuração superestimam frequências derivadas em cerca de 6,67%. O simulador mantém o relógio sintético de 80.000 Sa/s.
+
+Os valores de 15 a 19 na tabela são nominais. Com A3=15 em quatro e oito canais, as médias foram de 9,258 e 4,630 pontos por período. Com um canal surgiram bordas adicionais, e em A3=16 e 17 houve trechos com periodicidades distintas dentro do mesmo bloco. Esses blocos passaram no CRC. Antes de corrigir outros índices, comparar a sequência de aquisição com a do software original e verificar se trechos do banco conservam dados da captura anterior. Registros em `.work/clock-matrix-20261123-021649/`, `.work/clock-repeat-20261123-021809/` e `.work/clock-verified-20261123-021911/`.
 
 
 ### Temporização e integridade de uma aquisição Triggered

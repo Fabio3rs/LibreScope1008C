@@ -181,9 +181,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (acq_mode_str == "scan") acq_mode = AcquisitionMode::Scan;
     const bool continuous_usb = device_type == "usb" && acq_mode != AcquisitionMode::Triggered;
     if (continuous_usb && !rate_specified) rate_code = SampleRateCode::Rate_Roll;
-    const double sample_rate = continuous_usb
-        ? hantek::protocol::continuous_word_rate_hz(acq_mode, rate_code)
-        : hantek::core::aggregate_sample_rate_hz(rate_code);
+    double sample_rate = hantek::core::aggregate_sample_rate_hz(rate_code);
+    if (continuous_usb) sample_rate = hantek::protocol::continuous_word_rate_hz(acq_mode, rate_code);
+    else if (device_type == "usb") sample_rate = hantek::protocol::triggered_aggregate_rate_hz(rate_code);
     const bool supported = device_type == "usb"
         ? hantek::protocol::supports_usb_rate(acq_mode, rate_code)
         : acq_mode != AcquisitionMode::Scan && rate_code != SampleRateCode::Rate_Roll;
