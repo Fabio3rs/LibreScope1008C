@@ -302,6 +302,8 @@ Em A3=18 com três canais ativos, o agrupamento de cinco palavras preservou a re
 
 Na sessão Roll com máscara 145 em `.work/roll-sparse-wire/`, o dump bruto `roll-wire.bin` e o LSREC `geometry-140459.lsrec` contêm as mesmas 3966 linhas ao longo de 327 blocos gravados. Comparei cada um dos 11.898 valores publicados com as três primeiras palavras da linha convertidas pela fórmula nominal de ±20 V. A maior diferença foi 8,11 × 10⁻⁸ V, compatível com a representação float32. Esse teste verifica a conversão e a ordem no arquivo. A exatidão em volts depende da calibração do aparelho.
 
+Nas nove capturas de mudança de faixa com máscaras 145 e 25, a mesma comparação amostra a amostra cobriu 63.801 valores gravados. Usamos 0,2 mV por contagem apenas na coluna configurada para ±400 mV e 10 mV por contagem nas demais. A diferença máxima entre o LSREC e o cálculo a partir do dump foi de 8,59 × 10⁻⁸ V. Os dumps e LSREC estão em `.work/roll-sparse-wire/ranges/`, `reordered/` e `ch8-control/`.
+
 ### Scan com três, cinco e sete canais
 
 Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
