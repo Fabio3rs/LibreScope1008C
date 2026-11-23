@@ -41,15 +41,14 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "OK\n" << std::flush;
 
-    // Passo 2: Carrega captura AMR automotiva real (com fallback para CI headless)
-    std::cout << "[RUN ] Real AMR Capture Loading (AM_ACTUATORS_CCSV.amr) ... " << std::flush;
+    std::cout << "[RUN ] AMR Fixture Loading (AM_ACTUATORS_CCSV.amr) ... " << std::flush;
     const QString amr_path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr";
     bool loaded = window.load_amr_file(amr_path, false);
     if (!loaded) {
-        std::cout << "SKIP (AMR local ausente, usando fallback para CI) ... " << std::flush;
-    } else {
-        std::cout << "OK\n" << std::flush;
+        std::cerr << "FAIL: could not load AMR fixture\n";
+        return 1;
     }
+    std::cout << "OK\n" << std::flush;
 
     // Passo 3: Aplica preset de ignição automotiva
     std::cout << "[RUN ] Automotive Preset Selection (IGN_SECONDARY_PL) ... " << std::flush;

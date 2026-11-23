@@ -51,13 +51,8 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty("scopeController", &scope_ctrl);
     engine.rootContext()->setContextProperty("generatorController", &gen_ctrl);
 
-    std::string qml_path = "qml/MainWindow.qml";
-    if (!std::filesystem::exists(qml_path) && std::filesystem::exists("../qml/MainWindow.qml")) {
-        qml_path = "../qml/MainWindow.qml";
-    }
-
-    std::cout << "[RUN ] Loading QML Tree (" << qml_path << ") ... " << std::flush;
-    engine.load(QUrl::fromLocalFile(QString::fromStdString(qml_path)));
+    std::cout << "[RUN ] Loading QML Tree ... " << std::flush;
+    engine.load(QUrl("qrc:/qml/MainWindow.qml"));
     if (engine.rootObjects().isEmpty()) {
         std::cerr << "FAIL: engine.rootObjects() is empty\n";
         return 1;
@@ -95,12 +90,11 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "OK (" << window->width() << "x" << window->height() << ")\n" << std::flush;
 
-    // Passo 2: Carregamento de Captura AMR Real (com fallback sintético para CI headless)
-    std::cout << "[RUN ] AMR Real Capture Loading (AM_ACTUATORS_CCSV.amr) ... " << std::flush;
+    std::cout << "[RUN ] AMR Fixture Loading (AM_ACTUATORS_CCSV.amr) ... " << std::flush;
     bool loaded = scope_ctrl.loadAmrFile("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
     if (!loaded) {
-        std::cout << "SKIP (AMR local ausente, usando modo sintetico para CI) ... " << std::flush;
-        scope_ctrl.start();
+        std::cerr << "FAIL: could not load AMR fixture\n";
+        return 1;
     }
     std::cout << "OK\n" << std::flush;
 

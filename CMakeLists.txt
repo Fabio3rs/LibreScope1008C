@@ -15,36 +15,54 @@ else()
     endif()
 endif()
 
-# libusb detection: Bundled for Windows MinGW, System/pkg-config for Linux
-if (WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30")
-    set(LIBUSB_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30/include")
-    if (CMAKE_SIZEOF_VOID_P EQUAL 8)
-        set(LIBUSB_LIBRARIES "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30/MinGW64/static/libusb-1.0.a")
-    else()
-        set(LIBUSB_LIBRARIES "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30/MinGW32/static/libusb-1.0.a")
+# LIBUSB_ROOT points to an extracted official Windows binary release.
+set(LIBUSB_ROOT "" CACHE PATH "Directory containing the libusb Windows SDK")
+if(WIN32 AND NOT LIBUSB_ROOT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30")
+    set(LIBUSB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.30")
+endif()
+
+if(WIN32 AND MINGW AND LIBUSB_ROOT)
+    math(EXPR usb_bits "${CMAKE_SIZEOF_VOID_P} * 8")
+    set(usb_sdk "${LIBUSB_ROOT}/MinGW${usb_bits}")
+    set(usb_dll "${usb_sdk}/dll/libusb-1.0.dll")
+    set(usb_import_lib "${usb_sdk}/static/libusb-1.0.dll.a")
+    if(NOT EXISTS "${usb_import_lib}")
+        message(FATAL_ERROR "Missing libusb import library: ${usb_import_lib}")
     endif()
-    set(LIBUSB_FOUND TRUE)
+    add_library(libusb SHARED IMPORTED)
+    set_target_properties(libusb PROPERTIES
+        IMPORTED_IMPLIB "${usb_import_lib}"
+        IMPORTED_LOCATION "${usb_dll}"
+        INTERFACE_INCLUDE_DIRECTORIES "${LIBUSB_ROOT}/include")
+    set(usb_runtime_files "${usb_dll}")
+    get_filename_component(compiler_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    if(EXISTS "${compiler_bin}/libwinpthread-1.dll")
+        list(APPEND usb_runtime_files "${compiler_bin}/libwinpthread-1.dll")
+    endif()
+    foreach(runtime IN LISTS usb_runtime_files)
+        get_filename_component(dll_name "${runtime}" NAME)
+        configure_file("${runtime}" "${CMAKE_CURRENT_BINARY_DIR}/${dll_name}" COPYONLY)
+        foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+            configure_file("${runtime}" "${CMAKE_CURRENT_BINARY_DIR}/${config}/${dll_name}" COPYONLY)
+        endforeach()
+    endforeach()
 else()
     find_package(PkgConfig QUIET)
-    if (PKG_CONFIG_FOUND)
-        pkg_check_modules(LIBUSB QUIET libusb-1.0)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(SYSTEM_USB QUIET IMPORTED_TARGET libusb-1.0)
     endif()
-    if (NOT LIBUSB_FOUND)
-        find_path(LIBUSB_INCLUDE_DIRS libusb.h PATH_SUFFIXES libusb-1.0)
-        find_library(LIBUSB_LIBRARIES NAMES usb-1.0 libusb-1.0)
-        if (LIBUSB_INCLUDE_DIRS AND LIBUSB_LIBRARIES)
-            set(LIBUSB_FOUND TRUE)
-        endif()
+    if(TARGET PkgConfig::SYSTEM_USB)
+        add_library(libusb ALIAS PkgConfig::SYSTEM_USB)
+    else()
+        find_path(usb_include_dir libusb.h PATH_SUFFIXES libusb-1.0 REQUIRED)
+        find_library(usb_library NAMES usb-1.0 libusb-1.0 REQUIRED)
+        add_library(libusb UNKNOWN IMPORTED)
+        set_target_properties(libusb PROPERTIES IMPORTED_LOCATION "${usb_library}"
+            INTERFACE_INCLUDE_DIRECTORIES "${usb_include_dir}")
     endif()
 endif()
 
-include_directories(
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-if (LIBUSB_INCLUDE_DIRS)
-    include_directories(SYSTEM ${LIBUSB_INCLUDE_DIRS})
-endif()
+include_directories("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 # Core static library
 add_library(hantek_core STATIC
@@ -55,7 +73,6 @@ add_library(hantek_core STATIC
 )
 target_include_directories(hantek_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${LIBUSB_INCLUDE_DIRS}
 )
 
 # Recording & Headless Datalogging static library
@@ -69,33 +86,22 @@ target_include_directories(hantek_recording PUBLIC
 )
 target_link_libraries(hantek_recording PUBLIC hantek_core)
 
-# USB compatibility shim for legacy MSVCRT libusb on MinGW 32-bit
-if (WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-    add_library(usb_compat OBJECT src/backends/usb_compat.cpp)
-    set(USB_COMPAT_OBJ $<TARGET_OBJECTS:usb_compat>)
-else()
-    set(USB_COMPAT_OBJ "")
-endif()
-
 # USB backend library
 add_library(hantek_usb STATIC src/backends/usb_device.cpp)
 target_include_directories(hantek_usb PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${LIBUSB_INCLUDE_DIRS}
 )
-if (LIBUSB_FOUND)
-    target_link_libraries(hantek_usb PUBLIC ${LIBUSB_LIBRARIES})
-endif()
+target_link_libraries(hantek_usb PUBLIC libusb)
 
 # Executables (CLI e Validador)
 add_executable(amr_validator tools/amr_validator.cpp)
 target_link_libraries(amr_validator PRIVATE hantek_core)
 
-add_executable(hantek_cli tools/hantek_cli.cpp ${USB_COMPAT_OBJ})
+add_executable(hantek_cli tools/hantek_cli.cpp)
 target_link_libraries(hantek_cli PRIVATE hantek_core hantek_usb)
 
 # Headless Acquisition & Datalogging Daemon
-add_executable(librescope_acqd tools/librescope_acqd.cpp ${USB_COMPAT_OBJ})
+add_executable(librescope_acqd tools/librescope_acqd.cpp)
 target_link_libraries(librescope_acqd PRIVATE hantek_core hantek_recording hantek_usb)
 
 # Qt 6 / Qt 5 Graphical Application Support
@@ -114,7 +120,6 @@ if (QT_FOUND)
         ui/main.cpp
         ui/main_window.cpp
         ui/waveform_view.cpp
-        ${USB_COMPAT_OBJ}
     )
     target_link_libraries(hantek_gui PRIVATE
         hantek_core
@@ -126,7 +131,6 @@ if (QT_FOUND)
         tests/test_gui_smoke.cpp
         ui/main_window.cpp
         ui/waveform_view.cpp
-        ${USB_COMPAT_OBJ}
     )
     target_link_libraries(test_gui_smoke PRIVATE
         hantek_core
@@ -153,7 +157,6 @@ if (QT_FOUND)
         add_executable(hantek_quick
             qml/main.cpp
             ${PRESENTATION_SOURCES}
-            ${USB_COMPAT_OBJ}
         )
         target_link_libraries(hantek_quick PRIVATE
             hantek_core
@@ -170,7 +173,6 @@ if (QT_FOUND)
         add_executable(test_quick_smoke
             tests/test_quick_smoke.cpp
             ${PRESENTATION_SOURCES}
-            ${USB_COMPAT_OBJ}
         )
         target_link_libraries(test_quick_smoke PRIVATE
             hantek_core
@@ -193,13 +195,25 @@ endif()
 # Testing
 enable_testing()
 
+# Exercise replay and preset loading in a build-local copy of the expected layout.
+# Each file contains the same synthetic 16-sample triangle wave.
+set(replay_test_dir "${CMAKE_CURRENT_BINARY_DIR}/replay-tests")
+foreach(sample AM_ACTUATORS_CCSV AM_IGNITION_S_SDPL)
+    configure_file(tests/fixtures/triangle.amr
+        "${replay_test_dir}/Hantek1008C/Auto/wfm/${sample}.amr" COPYONLY)
+endforeach()
+
 add_executable(test_amr tests/test_amr_parser.cpp)
 target_link_libraries(test_amr PRIVATE hantek_core)
 add_test(NAME TestAmrParser COMMAND test_amr WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_executable(test_simulated tests/test_simulated_device.cpp)
 target_link_libraries(test_simulated PRIVATE hantek_core)
-add_test(NAME TestSimulatedDevice COMMAND test_simulated WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME TestSimulatedDevice COMMAND test_simulated WORKING_DIRECTORY "${replay_test_dir}")
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr")
+    add_test(NAME TestSimulatedVendorReplay COMMAND test_simulated WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 
 add_executable(test_proto tests/test_protocol.cpp)
 target_link_libraries(test_proto PRIVATE hantek_core)
@@ -213,11 +227,11 @@ add_executable(test_dsp_bin tests/test_dsp.cpp)
 target_link_libraries(test_dsp_bin PRIVATE hantek_core)
 add_test(NAME TestDSP COMMAND test_dsp_bin WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
-add_executable(test_usb tests/test_usb_device.cpp ${USB_COMPAT_OBJ})
+add_executable(test_usb tests/test_usb_device.cpp)
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
-add_executable(test_usb_replay tests/test_usb_replay.cpp ${USB_COMPAT_OBJ})
+add_executable(test_usb_replay tests/test_usb_replay.cpp)
 target_link_libraries(test_usb_replay PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbReplay COMMAND test_usb_replay WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
@@ -226,11 +240,11 @@ target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRecording COMMAND test_capture_rec WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if (TARGET test_gui_smoke)
-    add_test(NAME TestGuiSmoke COMMAND test_gui_smoke WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME TestGuiSmoke COMMAND test_gui_smoke WORKING_DIRECTORY "${replay_test_dir}")
 endif()
 
 if (TARGET test_quick_smoke)
-    add_test(NAME TestQuickSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME TestQuickSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${replay_test_dir}")
 endif()
 
 if (TARGET benchmark_renderer)
@@ -242,13 +256,11 @@ if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest")
     add_executable(test_gtest_all
         tests/gtest_main.cpp
         vendor/googletest/googletest/src/gtest-all.cc
-        ${USB_COMPAT_OBJ}
     )
     target_include_directories(test_gtest_all PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     target_include_directories(test_gtest_all SYSTEM PRIVATE
-        ${LIBUSB_INCLUDE_DIRS}
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest/include
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest
     )

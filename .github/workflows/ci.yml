@@ -31,6 +31,8 @@ jobs:
           qt6-base-dev-tools \
           qt6-declarative-dev \
           qml6-module-qtquick \
+          qml6-module-qtquick-dialogs \
+          qml6-module-qtquick-templates \
           qml6-module-qtquick-controls \
           qml6-module-qtquick-layouts \
           qml6-module-qtquick-window \
@@ -46,7 +48,7 @@ jobs:
           -DCMAKE_C_COMPILER=gcc-14
 
     - name: Build
-      run: cmake --build build
+      run: cmake --build build --target all test_gui_smoke test_quick_smoke
 
     - name: Run Tests (CTest with xvfb)
       run: |
@@ -81,16 +83,29 @@ jobs:
           echo "$($ninjaDir.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
         }
 
+    - name: Prepare libusb 1.0.30 Windows SDK
+      shell: pwsh
+      run: |
+        $archive = Join-Path $env:RUNNER_TEMP 'libusb-1.0.30.7z'
+        Invoke-WebRequest 'https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.7z' -OutFile $archive
+        if ((Get-FileHash $archive).Hash -ne '7FB1DFEC805B97983763D7D0AE244320DA12ADD1003D4249C96CC4D586398C79') {
+          throw 'Unexpected libusb SDK checksum'
+        }
+        $sdk = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/libusb-sdk"
+        Set-Location $sdk
+        & "$env:ProgramFiles/7-Zip/7z.exe" x $archive include MinGW64 -y
+
     - name: Configure CMake
       shell: pwsh
       run: |
         cmake -B build -G "Ninja" `
           -DCMAKE_BUILD_TYPE=Release `
+          "-DLIBUSB_ROOT=$env:RUNNER_TEMP/libusb-sdk" `
           -DCMAKE_C_COMPILER=gcc `
           -DCMAKE_CXX_COMPILER=g++
 
     - name: Build
-      run: cmake --build build
+      run: cmake --build build --target all test_gui_smoke test_quick_smoke
 
     - name: Run Tests
       run: ctest --test-dir build --output-on-failure
