@@ -256,6 +256,8 @@ add_test(NAME TestCaptureRecording COMMAND test_capture_rec WORKING_DIRECTORY "$
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
+    add_test(NAME TestAcqdArguments COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_acqd_arguments.py" $<TARGET_FILE:librescope_acqd>)
     add_test(NAME TestRecordingIoFailure COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recording_io_failure.py" $<TARGET_FILE:librescope_acqd>)
     set_tests_properties(TestRecordingIoFailure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 20)

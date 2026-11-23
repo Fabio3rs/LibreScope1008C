@@ -1,0 +1,52 @@
+"""Exercise acquisition arguments before any backend or output file is opened."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+binary = Path(sys.argv[1]).resolve()
+
+
+def run(cwd, *args):
+    return subprocess.run([binary, *args], cwd=cwd, capture_output=True, timeout=5)
+
+
+with tempfile.TemporaryDirectory() as temp:
+    directory = Path(temp)
+    sentinel = directory / "protected.lsrec"
+    sentinel.write_bytes(b"keep existing recording")
+    errors = [
+        ("--duration", value) for value in ("nan", "inf", "-1", "1second", "1e99999", "")
+    ] + [
+        ("--samples", value) for value in ("-1", "12.3", "2abc", "18446744073709551616")
+    ] + [
+        ("--channels", value) for value in ("0", "9", "-2", "2foo", "1.5")
+    ] + [
+        ("--rate", "-1"), ("--rate", "1000"), ("--rate", "2x"),
+        ("--mode", "scan"), ("--rate", "10"),
+        ("--device", "usb", "--mode", "roll", "--rate", "0"),
+        ("--device", "usb", "--mode", "scan", "--rate", "9"),
+        ("--device", "usb", "--mode", "triggered", "--rate", "10"),
+        ("--mode", "mystery"), ("--device", "external"), ("--storage", "int8"),
+        ("--wrong",), ("unexpected",), ("--output", ""), ("--output", "--verify"),
+        ("--duration", "--verify"), ("--device", "sim", "--storage", "raw"),
+    ]
+    errors += [(opt,) for opt in (
+        "--device", "--output", "--duration", "--samples", "--channels", "--rate", "--mode", "--storage",
+    )]
+    for invalid in errors:
+        result = run(directory, "--output", str(sentinel), *invalid)
+        if (result.returncode != 1 or not result.stderr or b"Backend:" in result.stdout
+                or sentinel.read_bytes() != b"keep existing recording" or list(directory.iterdir()) != [sentinel]):
+            raise AssertionError(f"{invalid}: exit={result.returncode}, {result.stdout!r}, {result.stderr!r}")
+    output = directory / "valid.lsrec"
+    result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
+                 "--mode", "triggered", "--storage", "volts", "--samples", "1",
+                 "--output", str(output), "--verify")
+    if result.returncode or b"[VALIDACAO OK]" not in result.stdout or not output.exists():
+        raise AssertionError(f"valid boundary configuration failed: {result.stderr!r}")
+    result = run(directory, "--channels", "1", "--rate", "9", "--mode", "roll",
+                 "--samples", "18446744073709551615", "--duration", "0.05",
+                 "--output", str(directory / "fractional.lsrec"), "--verify")
+    if result.returncode or b"[VALIDACAO OK]" not in result.stdout:
+        raise AssertionError(f"fractional duration or uint64 maximum rejected: {result.stderr!r}")

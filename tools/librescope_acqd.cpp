@@ -1,5 +1,7 @@
 #include <iostream>
 #include <array>
+#include <charconv>
+#include <cmath>
 #include <string_view>
 #include <string>
 #include <vector>
@@ -23,11 +25,17 @@ namespace {
 
 std::atomic<bool> g_running{true};
 
-void signal_handler(int signum) {
-    if (signum == SIGINT || signum == SIGTERM) {
-        g_running = false;
+void signal_handler(int) {
+    g_running = false;
+}
 
-    }
+template<typename T>
+bool parse_nonnegative(std::string_view text, T& number) {
+    if (text.starts_with('+')) text.remove_prefix(1);
+    if (text.empty() || text.front() == '-') return false;
+    const char* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, number);
+    return result.ec == std::errc{} && result.ptr == end;
 }
 
 void print_help(const char* prog) {
@@ -38,9 +46,9 @@ void print_help(const char* prog) {
               << "  --output <arquivo.lsrec>   Arquivo de gravacao binaria (padrao: capture.lsrec)\n"
               << "  --duration <segundos>     Duracao da gravacao em segundos (0 = continuo; padrao: 5)\n"
               << "  --samples <quantidade>    Limite maximo de amostras por canal (0 = ilimitado)\n"
-              << "  --rate <0..9>             Indice da taxa agregada (padrao: 3 = 200 kSa/s)\n"
+              << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa agregada (padrao: 3, ou 10 em USB continuo)\n"
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
-              << "  --mode <triggered|roll>   Modo de aquisicao de hardware (padrao: triggered)\n"
+              << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
 #ifdef HANTEK_LOCAL_SERVICE
@@ -57,44 +65,90 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     double duration_sec = 5.0;
     uint64_t max_samples = 0;
     using hantek::core::SampleRateCode;
+    bool rate_specified = false;
     auto rate_code = SampleRateCode::Rate_200kSa;
     int channel_count = 4;
     std::string acq_mode_str = "triggered";
     auto storage = hantek::recording::SampleStorageFormat::Float32_Volts;
     bool verify_after_run = false;
 
+    bool help = false;
+    constexpr std::array<std::string_view, 8> options{
+        "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage"
+    };
     for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        if (arg == "--device" && i + 1 < argc) {
-            device_type = argv[++i];
-        } else if (arg == "--output" && i + 1 < argc) {
-            output_path = argv[++i];
-        } else if (arg == "--duration" && i + 1 < argc) {
-            duration_sec = std::stod(argv[++i]);
-        } else if (arg == "--samples" && i + 1 < argc) {
-            max_samples = std::stoull(argv[++i]);
-        } else if (arg == "--rate") {
-            const std::string_view value = i + 1 < argc ? argv[++i] : "";
-            if (value.size() != 1 || value.front() < '0' || value.front() > '9') {
-                errors << "[ERRO] --rate requer um indice de 0 a 9.\n";
-                return 1;
-            }
-            rate_code = hantek::core::selectable_sample_rates[value.front() - '0'];
-        } else if (arg == "--channels" && i + 1 < argc) {
-            channel_count = std::clamp(std::stoi(argv[++i]), 1, 8);
-        } else if (arg == "--mode" && i + 1 < argc) {
-            acq_mode_str = argv[++i];
-        } else if (arg == "--storage") {
-            const std::string_view value = i + 1 < argc ? argv[++i] : "";
-            if (value == "raw") storage = hantek::recording::SampleStorageFormat::RawAdc12_Int16;
-            else if (value == "volts") storage = hantek::recording::SampleStorageFormat::Float32_Volts;
-            else { errors << "Expected --storage volts or raw\n"; return 1; }
-        } else if (arg == "--verify") {
-            verify_after_run = true;
-        } else if (arg == "--help") {
-            print_help(argv[0]);
-            return 0;
+        const std::string_view arg(argv[i]);
+        if (arg == "--help") {
+            help = true;
+            continue;
         }
+        if (arg == "--verify") {
+            verify_after_run = true;
+            continue;
+        }
+        if (std::ranges::find(options, arg) == options.end()) {
+            errors << "Opcao desconhecida: " << arg << "\n";
+            return 1;
+        }
+        if (++i == argc || !*argv[i] || std::string_view(argv[i]).starts_with("--")) {
+            errors << "Valor ausente para " << arg << "\n";
+            return 1;
+        }
+        const std::string_view value(argv[i]);
+        bool valid = true;
+        if (arg == "--device") {
+            valid = value == "sim" || value == "usb";
+            device_type = value;
+        } else if (arg == "--output") {
+            output_path = value;
+        } else if (arg == "--mode") {
+            valid = value == "triggered" || value == "roll" || value == "scan";
+            acq_mode_str = value;
+        } else if (arg == "--storage") {
+            valid = value == "volts" || value == "raw";
+            storage = value == "raw" ? hantek::recording::SampleStorageFormat::RawAdc12_Int16
+                                     : hantek::recording::SampleStorageFormat::Float32_Volts;
+        } else if (arg == "--rate") {
+            size_t index{};
+            valid = parse_nonnegative(value, index) && index < hantek::core::selectable_sample_rates.size();
+            if (valid) rate_code = hantek::core::selectable_sample_rates[index];
+            rate_specified = true;
+        } else if (arg == "--samples") {
+            valid = parse_nonnegative(value, max_samples);
+        } else if (arg == "--channels") {
+            valid = parse_nonnegative(value, channel_count) && channel_count >= 1 && channel_count <= 8;
+        } else if (arg == "--duration") {
+            valid = parse_nonnegative(value, duration_sec) && std::isfinite(duration_sec);
+        }
+        if (!valid) {
+            errors << "Valor invalido para " << arg << ": " << value << "\n";
+            return 1;
+        }
+    }
+    if (help) {
+        print_help(argv[0]);
+        return 0;
+    }
+    if (storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16 && device_type != "usb") {
+        errors << "--storage raw requer --device usb\n";
+        return 1;
+    }
+
+    using hantek::core::AcquisitionMode;
+    auto acq_mode = AcquisitionMode::Triggered;
+    if (acq_mode_str == "roll") acq_mode = AcquisitionMode::Roll;
+    if (acq_mode_str == "scan") acq_mode = AcquisitionMode::Scan;
+    const bool continuous_usb = device_type == "usb" && acq_mode != AcquisitionMode::Triggered;
+    if (continuous_usb && !rate_specified) rate_code = SampleRateCode::Rate_Roll;
+    const double sample_rate = continuous_usb
+        ? hantek::protocol::continuous_word_rate_hz(acq_mode, rate_code)
+        : hantek::core::aggregate_sample_rate_hz(rate_code);
+    const bool supported = device_type == "usb"
+        ? hantek::protocol::supports_usb_rate(acq_mode, rate_code)
+        : acq_mode != AcquisitionMode::Scan && rate_code != SampleRateCode::Rate_Roll;
+    if (!supported) {
+        errors << "Combinacao de --device, --mode e --rate indisponivel\n";
+        return 1;
     }
 
     std::cout << "========================================================\n"
@@ -103,21 +157,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
               << "Backend:         " << device_type << "\n"
               << "Arquivo:         " << output_path << "\n"
               << "Canais Ativos:   " << channel_count << " (CH1 .. CH" << channel_count << ")\n"
-              << "Taxa agregada:   " << hantek::core::aggregate_sample_rate_hz(rate_code) << " Sa/s" << "\n"
+              << "Taxa agregada:   " << sample_rate << " Sa/s" << "\n"
               << "Duracao:         " << (duration_sec > 0.0 ? std::to_string(duration_sec) + " s" : "Continua") << "\n"
               << "Modo:            " << acq_mode_str << "\n"
               << "Validacao CRC:   " << (verify_after_run ? "Ativada" : "Desativada") << "\n"
               << "========================================================\n\n";
-
-    if ((device_type != "sim" && device_type != "usb") ||
-        (acq_mode_str != "triggered" && acq_mode_str != "roll")) {
-        errors << "Unknown device or acquisition mode\n";
-        return 1;
-    }
-    if (storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16 && device_type != "usb") {
-        errors << "Raw ADC recording requires a physical ADC source\n";
-        return 1;
-    }
 
     // 1. Instancia backend de dispositivo
     std::unique_ptr<hantek::core::IDevice> device;
@@ -130,7 +174,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto open_res = device->open();
     if (!open_res) {
         errors << "[ERRO] Falha ao abrir backend " << device_type << ": "
-                  << static_cast<int>(open_res.error()) << "\n";
+                  << to_string(open_res.error()) << "\n";
         return 1;
     }
 
@@ -152,17 +196,17 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     if (auto result = device->configure_sample_rate(rate_code); !result) {
-        errors << "[ERRO] Falha ao configurar taxa: " << static_cast<int>(result.error()) << "\n";
+        errors << "[ERRO] Falha ao configurar taxa: " << to_string(result.error()) << "\n";
         device->close();
         return 1;
     }
-    double sample_rate = hantek::core::aggregate_sample_rate_hz(rate_code);
 
     // 3. Inicializa gravador append-only
     hantek::recording::CaptureWriter writer;
-    double channel_rate = 0;
-    if (device_type == "sim") channel_rate = sample_rate;
-    else if (acq_mode_str == "triggered") {
+    double channel_rate = sample_rate;
+    if (continuous_usb) {
+        channel_rate = hantek::protocol::continuous_channel_rate_hz(acq_mode, rate_code, channel_count);
+    } else if (device_type == "usb") {
         channel_rate = hantek::protocol::triggered_channel_rate_hz(rate_code, static_cast<uint8_t>(channel_count));
     }
     const auto capture_path = preview ? std::filesystem::path(std::u8string(output_path.begin(), output_path.end())) : std::filesystem::path(output_path);
@@ -200,10 +244,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     });
 
     // 5. Inicia aquisição
-    auto acq_mode = (acq_mode_str == "roll") ? hantek::core::AcquisitionMode::Roll : hantek::core::AcquisitionMode::Triggered;
     auto start_res = device->start_acquisition(acq_mode);
     if (!start_res) {
-        errors << "[ERRO] Falha ao iniciar aquisicao: " << static_cast<int>(start_res.error()) << "\n";
+        errors << "[ERRO] Falha ao iniciar aquisicao: " << to_string(start_res.error()) << "\n";
         writer.close();
         device->close();
         return 1;
@@ -295,6 +338,9 @@ namespace hantek::service { int serve(int argc, char** argv, const std::atomic_b
 int main(int argc, char** argv) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
+#ifdef SIGBREAK
+    std::signal(SIGBREAK, signal_handler);
+#endif
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
 #ifdef HANTEK_LOCAL_SERVICE
         return hantek::service::serve(argc, argv, g_running);
