@@ -303,6 +303,14 @@ endif()
 
 if (TARGET test_quick_smoke)
     add_test(NAME TestQuickSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${replay_test_dir}")
+    set(software_test_dir "${CMAKE_CURRENT_BINARY_DIR}/software-render-tests")
+    foreach(sample AM_ACTUATORS_CCSV AM_IGNITION_S_SDPL)
+        configure_file(tests/fixtures/triangle.amr
+            "${software_test_dir}/Hantek1008C/Auto/wfm/${sample}.amr" COPYONLY)
+    endforeach()
+    add_test(NAME TestQuickSoftwareSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${software_test_dir}")
+    set_tests_properties(TestQuickSoftwareSmoke PROPERTIES TIMEOUT 15
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
 if (TARGET benchmark_renderer)

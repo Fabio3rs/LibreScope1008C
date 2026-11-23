@@ -1,11 +1,53 @@
 #include "qml/waveform_scenegraph_item.hpp"
-#include <iostream>
+#include <QPainter>
+#include <QQuickWindow>
+#include <QSGRenderNode>
 #include <algorithm>
 #include <cmath>
 
 namespace hantek::qml {
 
 namespace {
+class SoftwareWaveformNode final : public QSGRenderNode {
+public:
+    explicit SoftwareWaveformNode(QQuickWindow* window) : window_(window) {}
+    QSGNode layers;
+    QRectF bounds;
+    QRectF rect() const override { return bounds; }
+    RenderingFlags flags() const override { return BoundedRectRendering; }
+    void render(const RenderState* state) override {
+        auto* painter = static_cast<QPainter*>(window_->rendererInterface()->getResource(
+            window_, QSGRendererInterface::PainterResource));
+        if (!painter) return;
+        if (const auto* clip = state->clipRegion()) painter->setClipRegion(*clip, Qt::IntersectClip);
+        painter->setTransform(matrix()->toTransform(), true);
+        painter->setClipRect(bounds, Qt::IntersectClip);
+        painter->setOpacity(inheritedOpacity());
+        for (auto* layer = layers.firstChild(); layer; layer = layer->nextSibling()) {
+            auto* node = static_cast<QSGGeometryNode*>(layer);
+            const auto* geometry = node->geometry();
+            if (!geometry || geometry->vertexCount() < 2) continue;
+            const auto color = static_cast<QSGFlatColorMaterial*>(node->material())->color();
+            const auto* vertices = geometry->vertexDataAsPoint2D();
+            if (geometry->drawingMode() == QSGGeometry::DrawLines) {
+                painter->setPen(QPen(color, geometry->lineWidth()));
+                for (int i = 1; i < geometry->vertexCount(); i += 2)
+                    painter->drawLine(QPointF(vertices[i-1].x, vertices[i-1].y), QPointF(vertices[i].x, vertices[i].y));
+            } else {
+                // A cosmetic trace uses the raster engine's single-pixel line path.
+                painter->setPen(QPen(color, 0));
+                points_.resize(geometry->vertexCount());
+                for (int i = 0; i < geometry->vertexCount(); ++i)
+                    points_[i] = QPointF(vertices[i].x, vertices[i].y);
+                painter->drawPolyline(points_.constData(), points_.size());
+            }
+        }
+    }
+private:
+    QQuickWindow* window_;
+    QPolygonF points_;
+};
+
 /// Reutiliza instâncias existentes de QSGGeometry no nó para evitar alocações de heap por frame a 60 FPS
 QSGGeometry* ensure_geometry(QSGGeometryNode* node, int vertex_count, unsigned int draw_mode, float line_width) {
     auto* geom = node->geometry();
@@ -94,9 +136,18 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         return nullptr;
     }
 
-    QSGNode* root = oldNode;
-    if (!root) {
-        root = new QSGNode();
+    QSGNode* root;
+    if (window()->rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+        auto* software = oldNode ? static_cast<SoftwareWaveformNode*>(oldNode) : new SoftwareWaveformNode(window());
+        software->bounds = boundingRect();
+        software->markDirty(QSGNode::DirtyGeometry);
+        oldNode = software;
+        root = &software->layers;
+    } else {
+        if (!oldNode) oldNode = new QSGNode();
+        root = oldNode;
+    }
+    if (!root->firstChild()) {
 
         // 1. Grid Node
         auto* gridNode = new QSGGeometryNode();
@@ -182,7 +233,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         }
     }
 
-    return root;
+    return oldNode;
 }
 
 void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float width, float height) {
