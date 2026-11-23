@@ -142,6 +142,8 @@ No mesmo dump de Roll, a quinta palavra esteve entre −3 e +2 contagens da segu
 
 Em três capturas Roll com máscara 145, alternamos apenas a faixa do CH5 entre ±20 V, ±400 mV e ±20 V. A mediana da segunda e da quinta palavras seguiu a mesma sequência, 1973 → 1884 → 1973 contagens. As medianas da terceira e da quarta permaneceram em 1955 e 1726. Isso associa a quinta palavra à configuração de faixa do CH5 nesse modo e nessa máscara. Ainda falta testar se as duas palavras seguem a mesma forma de onda com um sinal aplicado a CH5. Dumps e arquivos validados em `.work/roll-sparse-wire/ranges/`.
 
+Com a máscara 25 (CH1, CH4 e CH5), CH5 passou para a terceira posição. Na sequência de faixas ±20 V → ±400 mV → ±20 V de CH5, a terceira e a quinta palavras repetiram as medianas 1973 → 1884 → 1973. A segunda permaneceu em 1965 e a quarta em 1726. Em conjunto com a máscara 145, isso confirma que a quinta palavra acompanha a faixa do CH5 mesmo quando esse canal muda de posição. As três gravações passaram na verificação. Dumps em `.work/roll-sparse-wire/reordered/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
