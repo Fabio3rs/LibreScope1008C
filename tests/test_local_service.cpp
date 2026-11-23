@@ -63,6 +63,13 @@ int main(int argc, char** argv) {
         require(!request({{"v", 99}, {"op", "start"}})["ok"].toBool(), "unsupported version accepted");
         require(!op("configure")["ok"].toBool(), "invalid config accepted");
         require(op("status")["state"] == "idle", "expected idle");
+        QJsonObject sparse{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "triggered"},
+                           {"rate", 3}, {"channel_mask", 138}, {"storage", "volts"}};
+        const auto selected = request(sparse);
+        require(selected["ok"].toBool() && selected["channels"].toInt() == 3 &&
+                selected["channel_mask"].toInt() == 138, "sparse channel mask lost");
+        sparse["channels"] = 3;
+        require(!request(sparse)["ok"].toBool(), "ambiguous channel selection accepted");
         auto configure = [&](QString device, QString mode, int rate) {
             return request({{"v", 1}, {"op","configure"}, {"device", device}, {"mode", mode},
                             {"rate", rate}, {"channels", 1}, {"storage","volts"}})["ok"].toBool();

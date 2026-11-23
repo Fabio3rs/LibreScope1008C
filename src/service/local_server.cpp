@@ -3,6 +3,7 @@
 #include "local_transport.hpp"
 #include "vendor/json11/json11.hpp"
 #include <cmath>
+#include <bit>
 #include <filesystem>
 #include <iostream>
 #include <random>
@@ -21,7 +22,8 @@ Json::object error(std::string detail) {
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger;
-    int rate{3}, channels{4}, pre_trigger_percent{50};
+    int rate{3}, pre_trigger_percent{50};
+    uint8_t channel_mask{15};
     std::string state{"idle"}, file, last_error;
     Preview preview;
     std::atomic_bool running{false}, done{false};
@@ -44,7 +46,8 @@ struct Session {
 
     Json::object status() const {
         Json::object result{{"ok", true}, {"state", state}, {"device", device}, {"storage", storage},
-                {"mode", mode}, {"rate", rate}, {"channels", channels}, {"file", file},
+                {"mode", mode}, {"rate", rate}, {"channels", std::popcount(channel_mask)},
+                {"channel_mask", static_cast<int>(channel_mask)}, {"file", file},
                 {"blocks", std::to_string(preview.blocks.load())}, {"error", last_error}};
         if (!trigger.empty()) {
             result["trigger"] = trigger;
@@ -92,6 +95,11 @@ struct Session {
             const auto m = request["mode"].string_value();
             const auto r = request["rate"].number_value();
             const auto c = request["channels"].number_value();
+            const bool has_mask = request.object_items().contains("channel_mask");
+            const auto mask = request["channel_mask"].number_value();
+            if (has_mask && (request.object_items().contains("channels") || !request["channel_mask"].is_number()
+                    || !(mask >= 1 && mask <= 255) || std::floor(mask) != mask))
+                return error("use channels or an integer channel_mask from 1 to 255");
             const bool triggered_usb = d == "usb" && m == "triggered";
             const bool has_position = request.object_items().contains("pre_trigger_percent");
             const auto& position = request["pre_trigger_percent"];
@@ -106,7 +114,7 @@ struct Session {
             if ((d != "sim" && d != "usb") || (s != "volts" && s != "raw") ||
                 (s == "raw" && d != "usb") || (m != "triggered" && m != "roll" && m != "scan") ||
                 !request["rate"].is_number() || !(r >= 0 && r < core::selectable_sample_rates.size()) ||
-                std::floor(r) != r || !(c >= 1 && c <= 8) || std::floor(c) != c)
+                std::floor(r) != r || (!has_mask && (!(c >= 1 && c <= 8) || std::floor(c) != c)))
                 return error("invalid acquisition configuration");
             const auto acquisition_mode = m == "scan" ? core::AcquisitionMode::Scan :
                 (m == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered);
@@ -114,7 +122,8 @@ struct Session {
             if ((d == "usb" && !protocol::supports_usb_rate(acquisition_mode, code)) ||
                 (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
                 return error("unsupported rate or mode for selected device");
-            device = d; storage = s; mode = m; rate = r; channels = c;
+            device = d; storage = s; mode = m; rate = r;
+            channel_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
             trigger = triggered_usb ? t : "";
             pre_trigger_percent = static_cast<int>(percent);
             return status();
@@ -126,7 +135,7 @@ struct Session {
         const auto path = (directory / name.str()).u8string();
         file.assign(path.begin(), path.end());
         std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
-            "--mode", mode, "--rate", std::to_string(rate), "--channels", std::to_string(channels),
+            "--mode", mode, "--rate", std::to_string(rate), "--channel-mask", std::to_string(channel_mask),
             "--duration", "0", "--verify", "--output", file};
         if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--pre-trigger", std::to_string(pre_trigger_percent)});
         preview.reset();

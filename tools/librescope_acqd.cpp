@@ -1,5 +1,6 @@
 #include <iostream>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <string_view>
@@ -81,6 +82,7 @@ void print_help(const char* prog) {
               << "  --samples <quantidade>    Limite maximo de amostras por canal (0 = ilimitado)\n"
               << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa agregada (padrao: 3, ou 10 em USB continuo)\n"
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
+              << "  --channel-mask <1..255>   Mascara decimal de canais; bit 0 = CH1, bit 7 = CH8\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
@@ -102,6 +104,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool rate_specified = false;
     auto rate_code = SampleRateCode::Rate_200kSa;
     int channel_count = 4;
+    bool count_specified = false;
+    uint8_t channel_mask = 0;
     std::string acq_mode_str = "triggered";
     std::string trigger;
     std::optional<unsigned> pre_trigger;
@@ -109,7 +113,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool verify_after_run = false;
 
     bool help = false;
-    constexpr std::array<std::string_view, 10> options{
+    constexpr std::array<std::string_view, 11> options{
+        "--channel-mask",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger"
     };
     for (int i = 1; i < argc; ++i) {
@@ -159,7 +164,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         } else if (arg == "--samples") {
             valid = parse_nonnegative(value, max_samples);
         } else if (arg == "--channels") {
+            count_specified = true;
             valid = parse_nonnegative(value, channel_count) && channel_count >= 1 && channel_count <= 8;
+        } else if (arg == "--channel-mask") {
+            valid = parse_nonnegative(value, channel_mask) && channel_mask != 0;
         } else if (arg == "--duration") {
             valid = parse_nonnegative(value, duration_sec) && std::isfinite(duration_sec);
         }
@@ -177,6 +185,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
+    if (count_specified && channel_mask) {
+        errors << "Escolha --channels ou --channel-mask\n";
+        return 1;
+    }
+    if (!channel_mask) channel_mask = static_cast<uint8_t>((1u << channel_count) - 1);
+    channel_count = std::popcount(channel_mask);
+    const auto first_channel = static_cast<uint8_t>(std::countr_zero(channel_mask));
     using hantek::core::AcquisitionMode;
     if ((!trigger.empty() || pre_trigger) && (device_type != "usb" || acq_mode_str != "triggered")) {
         errors << "Opcoes de disparo requerem --device usb e --mode triggered\n";
@@ -207,7 +222,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
               << "========================================================\n"
               << "Backend:         " << device_type << "\n"
               << "Arquivo:         " << output_path << "\n"
-              << "Canais Ativos:   " << channel_count << " (CH1 .. CH" << channel_count << ")\n"
+              << "Canais Ativos:   " << channel_count << " (mascara " << unsigned(channel_mask) << ")\n"
               << "Taxa agregada:   " << sample_rate << " Sa/s" << "\n"
               << "Duracao:         " << (duration_sec > 0.0 ? std::to_string(duration_sec) + " s" : "Continua") << "\n"
               << "Modo:            " << acq_mode_str << "\n"
@@ -225,19 +240,15 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     // 2. Configura canais e taxa
-    uint8_t channel_mask = 0;
     for (int ch = 0; ch < 8; ++ch) {
         hantek::core::ChannelConfig cfg{};
-        cfg.enabled = (ch < channel_count);
+        cfg.enabled = (channel_mask & (1u << ch)) != 0;
         cfg.range = hantek::core::VoltageRange::Range_20V;
         cfg.name = "CH" + std::to_string(ch + 1);
         if (auto configured = device->configure_channel(static_cast<uint8_t>(ch), cfg); !configured) {
             errors << "CH" << ch + 1 << ": " << to_string(configured.error()) << "\n";
             device->close();
             return 1;
-        }
-        if (cfg.enabled) {
-            channel_mask |= (1 << ch);
         }
     }
 
@@ -250,7 +261,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (device_type == "usb" && acq_mode == AcquisitionMode::Triggered) {
         const bool automatic = trigger != "normal";
         const auto percent = static_cast<uint8_t>(pre_trigger.value_or(50));
-        if (auto result = device->configure_trigger({.pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
+        if (auto result = device->configure_trigger({.channel = first_channel, .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
             errors << "[ERRO] Falha ao configurar disparo: " << to_string(result.error()) << "\n";
             return 1;
         }
@@ -287,7 +298,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
         if (preview) preview->publish(batch);
-        const size_t points = batch.sample_count(0);
+        const size_t points = batch.sample_count(first_channel);
         if (max_samples && points > max_samples - samples_submitted) {
             auto final_batch = batch;
             final_batch.trailing_adc_words.clear();

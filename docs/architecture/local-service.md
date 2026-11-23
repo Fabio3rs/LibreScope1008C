@@ -24,6 +24,12 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 | `{"v":1,"op":"latest"}` | Adds eight arrays of volt samples, sequence, timestamp in seconds and per-channel sample rate in Hz. Empty arrays mean no data for that channel. |
 | `{"v":1,"op":"measurements"}` | Adds per-channel minimum, maximum, mean, RMS, peak-to-peak (V) and estimated frequency (Hz) on the latest preview. Inactive channels are null. |
 
+### Selecting physical inputs
+
+A configure request accepts either `channels` (a count starting at CH1) or `channel_mask` (an integer from 1 through 255). Bit 0 selects CH1 and bit 7 selects CH8. For example, `{"v":1,"op":"configure","device":"usb","channel_mask":138,"rate":1,"storage":"raw","mode":"triggered"}` selects CH2, CH4 and CH8. The equivalent CLI option is `--channel-mask 138`. USB Triggered uses the lowest selected input as its trigger source. Status returns both the effective mask and the active count. Preview and measurement arrays retain their eight physical positions.
+
+On the Windows bench, the CLI recorded exactly 1037 points per channel across two Triggered blocks with mask 138. USB Roll and Scan also reached their requested limits with CH1 disabled. The named-pipe service recorded masks 138, 137 and 255 in succession, with three, 19 and 19 blocks verified independently. The masks in every file and block matched the physical indices reported by preview and measurements. Scripts and recordings are in `.work/headless-mask-20261123-083148/`.
+
 States are `idle`, `starting`, `recording`, `stopping`, `finished` and `error`. Sequence and block counts are decimal strings to preserve 64-bit values. An unknown per-channel clock is reported as zero. An invalid request returns `ok: false` and a diagnostic.
 
 For USB Triggered acquisition, an optional `trigger` string in `configure` selects `auto` (the default on every new configuration) or `normal`. Status reports the effective selection. In auto, the host can issue one software trigger per window after 500 ms if the scope is still waiting. In normal, it waits for a natural trigger until the client stops acquisition. The CLI uses the same settings, for example `librescope_acqd --device usb --mode triggered --trigger normal --channels 1 --duration 5 --output ch1.lsrec --verify`. A timed recording with zero blocks returns an error. Omit the trigger field for simulation, Roll and Scan.

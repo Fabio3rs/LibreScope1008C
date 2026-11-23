@@ -1,6 +1,7 @@
 """Exercise acquisition arguments before any backend or output file is opened."""
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
 import zlib
@@ -29,6 +30,8 @@ with tempfile.TemporaryDirectory() as temp:
         ("--device", "usb", "--mode", "scan", "--rate", "9"),
         ("--device", "usb", "--mode", "triggered", "--rate", "10"),
         ("--device", "usb", "--trigger", "invalid"), ("--trigger", "normal"),
+        ("--channel-mask", "0"), ("--channel-mask", "256"), ("--channel-mask", "1.5"),
+        ("--channel-mask", "2", "--channels", "1"), ("--channels", "1", "--channel-mask", "2"),
         ("--pre-trigger", "0"), ("--device", "usb", "--pre-trigger", "101"),
         ("--device", "usb", "--rate", "0", "--pre-trigger", "25"),
         ("--device", "usb", "--mode", "scan", "--pre-trigger", "50"),
@@ -46,6 +49,14 @@ with tempfile.TemporaryDirectory() as temp:
                 or sentinel.read_bytes() != b"keep existing recording" or list(directory.iterdir()) != [sentinel]):
             raise AssertionError(f"{invalid}: exit={result.returncode}, {result.stdout!r}, {result.stderr!r}")
     output = directory / "valid-\u03a9.lsrec"
+    sparse = directory / "sparse.lsrec"
+    result = run(directory, "--channel-mask", "138", "--samples", "7", "--duration", "0",
+                 "--verify", "--output", str(sparse))
+    assert result.returncode == 0, result.stderr
+    data = sparse.read_bytes()
+    assert data[32] == data[64 + 28] == 138 and data[34] == 3
+    assert struct.unpack_from("<II", data, 64 + 20) == (7, 7 * 3 * 4)
+    assert len(data) == 64 + 36 + 7 * 3 * 4
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")
