@@ -84,7 +84,7 @@ ApplicationWindow {
             ComboBox {
                 Layout.minimumHeight: 44
                 id: timebaseCombo
-                enabled: scopeController && scopeController.mode !== 2
+                visible: scopeController && scopeController.mode !== 2
                 model: [
                     "2.4 MSa/s", "800 kSa/s", "400 kSa/s", "200 kSa/s",
                     "80 kSa/s", "40 kSa/s", "20 kSa/s", "8 kSa/s", "4 kSa/s", "2 kSa/s"
@@ -93,6 +93,15 @@ ApplicationWindow {
                 onActivated: (index) => {
                     if (scopeController) scopeController.timebaseIndex = index
                 }
+            }
+
+            Label {
+                objectName: "serviceChannelRate"
+                visible: scopeController && scopeController.mode === 2
+                readonly property real hz: scopeController && scopeController.serviceReady ? scopeController.channelSampleRate : 0
+                text: hz > 0 ? (hz >= 1000000 ? (hz / 1000000).toLocaleString(Qt.locale(), "g", 4) + " MSa/s"
+                              : hz >= 1000 ? (hz / 1000).toLocaleString(Qt.locale(), "g", 4) + " kSa/s"
+                              : hz.toLocaleString(Qt.locale(), "g", 4) + " Sa/s") + " por canal" : "—"
             }
 
             Rectangle { width: 1; height: 24; color: "#30363D" }

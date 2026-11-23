@@ -80,6 +80,10 @@ int main(int argc, char* argv[]) {
             if (scope_ctrl.service_status() == "recording" && !ch1.empty()) {
                 auto* wave = window->findChild<QQuickItem*>("waveformItem");
                 if (!wave) return 1;
+                auto* rate = window->findChild<QQuickItem*>("serviceChannelRate");
+                if (!rate || !rate->isVisible() || rate->property("hz").toDouble() != scope_ctrl.get_sample_rate())
+                    return 1;
+                std::cout << "Displayed rate: " << rate->property("text").toString().toStdString() << "\n";
                 for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
                 const auto hidden = window->grabWindow();
                 scope_ctrl.setChannelActive(0, true);

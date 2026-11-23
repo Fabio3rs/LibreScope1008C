@@ -161,8 +161,6 @@ void OscilloscopeController::service_reply() {
         service_device_ = reply.value("device").toString();
         const bool active = state == "starting" || state == "recording" || state == "stopping";
         if (active != is_running_) { is_running_ = active; emit runningChanged(active); }
-        const int rate = reply.value("rate").toInt();
-        if (rate != timebase_index_) { timebase_index_ = rate; emit timebaseIndexChanged(rate); }
         const auto data = reply.value("latest").toArray();
         if (data.size() == 8) {
             core::SampleBatch batch;

@@ -29,12 +29,12 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
-| P0 | Reanexar 0783:5725 à VM | Medir os limiares de disparo nas outras faixas e validar a seleção de fonte e borda com referência física. |
+| P0 | Referência disponível na entrada selecionada | Medir os limiares de disparo nas outras faixas e validar a seleção de fonte e borda com referência física. |
 | P0 | Sessões curtas corretas | Executar captura crescente em ADC bruto e repetir stop/start. Conferir CRC, sequência, resíduos e cobertura temporal. Realizar a desconexão controlada, reconectar e confirmar nova aquisição. |
-| P0 | Instrumento disponível em exclusividade | Validar separadamente as sequências Roll e Scan, faixas de taxa, periodicidade no CH1, linhas incompletas e erros de FIFO. As evidências atuais para esses modos são estáticas e de replay. |
+| P0 | Instrumento disponível em exclusividade | Medir a cobertura temporal do primeiro lote em Scan com referência de baixa frequência e caracterizar eventuais perdas de FIFO. Roll e Scan já têm capturas físicas com CRC e separação de canais validados. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
 | P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB. A visualização Qt durante a gravação USB pelo serviço já passou na bancada Windows. [Ensaio do cliente](local-service.md#observing-a-physical-usb-session-from-qt-quick) |
-| P1 | Host Linux e publicação pelo usuário | Compilar e executar os testes do socket Unix, da libusb e de I/O, e consultar o resultado do GitHub Actions após a publicação. |
+| P1 | Host Linux com Hantek e Raspberry Pi | Repetir o build do HEAD, validar USB físico em Linux, medir a interface no Pi e consultar o GitHub Actions após publicação. |
 | P3 | Captura física estável e mensurada | Perfilar CPU por etapa e throughput de drenagem. Só adotar transferências em voo ou SIMD se o perfil e o comportamento do protocolo justificarem. |
 
 ### Validação local e limites

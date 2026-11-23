@@ -32,6 +32,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString serviceStatus READ service_status NOTIFY serviceChanged)
     Q_PROPERTY(QString serviceDevice READ service_device NOTIFY serviceChanged)
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
+    Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
     Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
