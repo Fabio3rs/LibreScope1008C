@@ -393,19 +393,15 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     const size_t row_width = continuous_row_words(mode, user_ch_count);
     if (!row_width) return;
 
-    size_t col = 0;
-    for (size_t i = 0; i < word_count; ++i) {
-        uint16_t word = static_cast<uint16_t>(raw_bytes[i * 2] | (static_cast<uint16_t>(raw_bytes[i * 2 + 1]) << 8));
-        core::RawSample adc_12bit = word & 0x0FFF;
-
-        if (col < user_ch_count) {
-            uint8_t ch = active_channel_indices[col];
-            if (ch < 8) {
-                out_channels[ch].push_back(adc_12bit);
-            }
+    for (size_t row = 0; row < word_count; row += row_width) {
+        const size_t available_channels = std::min(user_ch_count, word_count - row);
+        for (size_t col = 0; col < available_channels; ++col) {
+            const uint8_t channel = active_channel_indices[col];
+            if (channel >= out_channels.size()) continue;
+            const size_t offset = 2 * (row + col);
+            const auto word = raw_bytes[offset] | (uint16_t(raw_bytes[offset + 1]) << 8);
+            out_channels[channel].push_back(static_cast<core::RawSample>(word & 0x0fff));
         }
-
-        col = (col + 1) % row_width;
     }
 }
 
