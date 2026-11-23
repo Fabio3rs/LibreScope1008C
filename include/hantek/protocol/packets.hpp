@@ -393,6 +393,14 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     const size_t row_width = continuous_row_words(mode, user_ch_count);
     if (!row_width) return;
 
+    const size_t complete_rows = word_count / row_width;
+    const size_t tail_words = word_count % row_width;
+    for (size_t col = 0; col < user_ch_count; ++col) {
+        const uint8_t channel = active_channel_indices[col];
+        if (channel < out_channels.size() && out_channels[channel].empty())
+            out_channels[channel].reserve(complete_rows + (col < tail_words));
+    }
+
     for (size_t row = 0; row < word_count; row += row_width) {
         const size_t available_channels = std::min(user_ch_count, word_count - row);
         for (size_t col = 0; col < available_channels; ++col) {
