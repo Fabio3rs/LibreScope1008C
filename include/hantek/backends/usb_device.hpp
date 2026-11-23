@@ -55,6 +55,7 @@ public:
     std::expected<uint16_t, core::DeviceError> read_cal_temperature();
     // Valid after stop, including failed sessions. Reset on the next start.
     [[nodiscard]] size_t unpublished_stream_bytes() const noexcept { return unpublished_stream_bytes_.load(); }
+    [[nodiscard]] uint16_t first_nonzero_scan_count() const noexcept { return first_nonzero_scan_count_.load(); }
     [[nodiscard]] uint16_t last_oversize_scan_count() const noexcept { return last_oversize_scan_count_.load(); }
     [[nodiscard]] uint64_t quarantined_scan_packets() const noexcept { return quarantined_scan_packets_.load(); }
     [[nodiscard]] uint64_t discarded_windows() const noexcept { return discarded_windows_.load(); }
@@ -93,6 +94,7 @@ private:
     std::unique_ptr<protocol::ITransport> transport_{nullptr};
     const Samples samples_;
     std::atomic<size_t> unpublished_stream_bytes_{0};
+    std::atomic<uint16_t> first_nonzero_scan_count_{0};
     std::atomic<uint16_t> last_oversize_scan_count_{0};
     std::atomic<uint64_t> quarantined_scan_packets_{0};
     std::atomic<uint64_t> discarded_windows_{0};

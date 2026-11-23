@@ -303,6 +303,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     unpublished_stream_bytes_ = 0;
     quarantined_scan_packets_ = 0;
     discarded_windows_ = 0;
+    first_nonzero_scan_count_ = 0;
     last_oversize_scan_count_ = 0;
     acquiring_ = true;
     worker_thread_ = std::jthread([this, mode, first_sequence](std::stop_token stop) {
@@ -510,6 +511,8 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             if (!n) return std::unexpected(n.error());
             if (*n != 2) return std::unexpected(DeviceError::CommunicationFailed);
             size_t remaining = protocol::decode_roll_count_response(reply);
+            if (scan && remaining && !first_nonzero_scan_count_.load())
+                first_nonzero_scan_count_ = static_cast<uint16_t>(remaining);
             if (scan && remaining > reply.size()) {
                 last_oversize_scan_count_ = static_cast<uint16_t>(remaining);
                 // The vendor DLL bounds a Scan window at 8000 bytes.
