@@ -405,9 +405,11 @@ void test_continuous_modes() {
             if (scan && startup) tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
             tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xC9 : 0xC7)},
                                {static_cast<uint8_t>(avail >> 8), static_cast<uint8_t>(avail)});
+            if (!avail) return;
             data.resize(64, 0xEE);
             tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xCA : 0xC8)}, std::move(data));
         };
+        if (scan) poll(0, {}); // Empty FIFO before the first positive count.
         if (scan && !oversize) poll(2992, {}); // Startup condition consumes exactly one quarantined CA packet.
         poll(2, {0x23, 0x01});   // Incomplete row spans two replies.
         if (scan) poll(6, {0x56, 0x04, 0x89, 0x07, 0xBC, 0x0A});
