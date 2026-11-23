@@ -3,7 +3,7 @@
 
 ## Atualização da bancada em 23 de novembro de 2026
 
-O Hantek voltou a aparecer na VM com WinUSB. Roll completou 30 s com oito canais e 1.144 blocos verificados. Scan completou 3 s, mas interrompeu uma sessão posterior ao detectar uma contagem maior que um pacote durante a aquisição. Após reconectar o aparelho, a sonda registrou 176 bytes válidos em três pacotes. O próximo ensaio é repetir Scan no daemon corrigido por 3, 10 e 30 segundos, verificar os arquivos e acompanhar a presença PnP após o fechamento. A fila do gravador atingiu 1/8 em ambas as modalidades. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
+O Hantek voltou a aparecer na VM com WinUSB. O daemon Windows compilado com `LIBRESCOPE_BUILD_GUI=OFF` completou os ensaios físicos de Scan em oito canais por 3, 10 e 30 s. Na sessão de 30 s, drenou uma contagem de 80 bytes e verificou 992 blocos. O Windows ainda enumerava o instrumento após o fechamento. Roll já havia completado 30 s com 1.144 blocos verificados. A próxima investigação é a passagem de Scan para Triggered. Depois de Scan, duas sessões Triggered terminaram sem blocos, inclusive o controle com apenas CH1. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
 
 ### Validação headless em Linux
 

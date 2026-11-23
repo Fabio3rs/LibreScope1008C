@@ -138,4 +138,14 @@ Nas duas capturas do aplicativo proprietário fornecidas não constam comandos `
 | Roll | 30 s | 1.144 | 21.416 | 1/8 |
 | Scan | 3 s | 40 | 880 | 1/8 |
 
-Nos três arquivos, a verificação por streaming confirmou sequência, contagem, estrutura e CRC. Em uma segunda sessão Scan, solicitada por 10 s, o backend interrompeu a aquisição após 122 blocos e 2.688 amostras. O processo retornou 1, com um pacote Scan isolado, pico de fila de 1/8 e zero descartes na fila. No backend anterior, esse erro ocorria quando a contagem de `C9` ultrapassa 64 bytes durante o fluxo. O valor exato de `C9` e o conteúdo de `CA` dessa sessão não foram registrados. O ensaio de 30 s em Scan aguarda nova conexão para validar a correção no daemon. Os logs e arquivos locais estão em `.work/roll-duration-20261123-001117/`.
+Nos três arquivos, a verificação por streaming confirmou sequência, contagem, estrutura e CRC. Em uma segunda sessão Scan, solicitada por 10 s, o backend interrompeu a aquisição após 122 blocos e 2.688 amostras. O processo retornou 1, com um pacote Scan isolado, pico de fila de 1/8 e zero descartes na fila. No backend anterior, esse erro ocorria quando a contagem de `C9` ultrapassa 64 bytes durante o fluxo. O valor exato de `C9` e o conteúdo de `CA` dessa sessão não foram registrados. Os logs e arquivos locais estão em `.work/roll-duration-20261123-001117/`.
+
+Após reconectar a VM, três processos independentes do daemon Windows sem Qt gravaram oito canais em ADC bruto, no índice de taxa 10. Cada processo releu o arquivo e confirmou a estrutura, a sequência e os CRCs. A ocupação máxima da fila foi de um dos oito blocos em cada sessão, com zero gaps e overruns reportados.
+
+| Scan, duração solicitada | Blocos verificados | Amostras somadas dos oito canais |
+| --- | ---: | ---: |
+| 3 s | 41 | 880 |
+| 10 s | 292 | 6.616 |
+| 30 s | 992 | 22.616 |
+
+Na sessão de 30 s, o daemon registrou 80 bytes na última contagem C9 superior a 64. O aparelho permaneceu enumerado após fechar. A seguir, Triggered a 800 kSa/s agregados terminou sem blocos em duas janelas: cinco canais por 2 s e CH1 sozinho por 6 s. O daemon retornou 1 em ambas, com fila vazia. O Windows ainda enumerava o Hantek após o teste de cinco canais. Os logs não contêm as respostas individuais de A5. Para distinguir espera pelo disparo de estado residual do modo anterior, a próxima medição deve comparar as respostas A5 antes e depois de Scan com os mesmos parâmetros de CH1. Arquivos e logs locais em `.work/scan-headless-20261123-005645/`.
