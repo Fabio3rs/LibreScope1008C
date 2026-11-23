@@ -281,6 +281,8 @@ A captura confirma em modo 1 que o instrumento aceita alterar a temporização c
 
 O descritor USB do quadro 8 identifica `0783:5725` com `bcdDevice = 0x0200`. No mesmo barramento e endereço dos Downloads, o quadro 1849 envia `E9`, e o quadro 1852 retorna `01 09`. Pela exportação `dsoGetARMVersion` (`HTNTLVDll.dll:0x10003CE0`), esses bytes identificam o firmware ARM 1.9. Assim, a aceitação de 300 posições e o tempo do ACK final registrados acima se aplicam a essa combinação observada. O descritor USB não identifica por si só a revisão da placa. A comparação entre revisões continua pendente.
 
+Das 21 capturas locais da referência independente `hantek-1008c/evidence/windows-usbpcap`, duas contêm, juntas, três respostas de dois bytes logo após E9 no mesmo barramento e endereço. Todas retornam `01 09`. Na captura `20260829_Hantek1008_Startup_Filtered_Dev15.pcapng.gz`, o descritor no quadro 2 traz `bcdDevice = 0x0200`, e E9 e sua resposta estão nos quadros 1763 e 1766. Assim, as capturas independentes com identificação disponível mostram a mesma versão ARM e não permitem delimitar diferenças de capacidade entre revisões.
+
 ### Enquadramento da exportação A1
 
 Em `HTNTLVDll.dll:0x100035C0`, a contagem original `N` entra no cabeçalho como `N−1` em little-endian com o bit 15 ligado. A DLL arredonda a área de dados para um múltiplo de 64 **palavras**, preenchendo as palavras adicionais a partir do último valor de entrada. Cada palavra mantém 12 bits de valor, recebe o bit 12 conforme a fase calculada pela DLL e recebe o bit 13 até o penúltimo valor original, inclusive. A transmissão divide a área em blocos de 64 **bytes**, equivalentes a 32 palavras por bloco, sem índice B8. Ao final envia outro A1 com o bit 15 limpo.
