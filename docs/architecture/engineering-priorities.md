@@ -130,6 +130,8 @@ Scan físico por cinco segundos com a máscara 129 (CH1 e CH8) gravou 157 blocos
 
 Com a máscara esparsa 129 e a referência ligada exclusivamente ao CH1, três gravações Triggered em disparo normal de três segundos alternaram a fonte CH1 → CH8 → CH1. As duas sessões com fonte CH1 gravaram 36 blocos válidos cada. Com fonte CH8, o daemon terminou com zero blocos e indicou ausência de dados, sem erro USB durante a espera. O controle é compatível com a seleção de fonte física e exclui, nessa configuração, que selecionar CH8 continue disparando pelo sinal em CH1. Uma confirmação positiva de CH8 requer aplicar o sinal nessa entrada. Logs em `.work/trigger-sparse-source/`.
 
+Com CH1, CH5 e CH8 ativos (máscara 145), um Scan físico de cinco segundos gravou 188 blocos e 825 pontos por canal. O primeiro C9 de 1664 bytes produziu 208 pontos por canal, correspondente a quatro vias físicas de 16 bits. Todos os payloads LSREC continham três canais de amostras e o cabeçalho indicou 200 Sa/s por canal. A excursão nominal foi de 2,20 V no CH1, 0,03 V no CH5 e 0,02 V no CH8. O arquivo passou na validação de estrutura, sequência e CRC. Artefatos em `.work/scan-sparse-three-20261123-140250.lsrec` e `.lsrec.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
