@@ -446,6 +446,7 @@ void test_continuous_modes() {
             expected.resize(24, 0x202);
             TEST_ASSERT(second.sequence_id == 1 && second.raw_channels[0] == expected && second.raw_channels[1] == expected);
         }
+        TEST_ASSERT(dev.first_nonzero_scan_count() == (scan ? (oversize ? 2 : 2992) : 0));
         TEST_ASSERT(dev.last_oversize_scan_count() == (oversize ? 96 : scan ? 2992 : 0));
         TEST_ASSERT((received.raw_channels[0] == std::vector<core::RawSample>{0x123, 0x789}));
         TEST_ASSERT((received.raw_channels[1] == std::vector<core::RawSample>{0x456, 0xABC}));
