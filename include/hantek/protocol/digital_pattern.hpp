@@ -68,4 +68,30 @@ encode_digital_pattern(DigitalPattern pattern) {
     return packets;
 }
 
+// The first BA reply carries the count and up to 62 positions. Subsequent
+// replies carry up to 64 positions, beginning at byte zero.
+[[nodiscard]] inline std::expected<std::vector<uint8_t>, core::DeviceError>
+decode_digital_pattern(std::span<const std::array<uint8_t, 64>> replies) {
+    if (replies.empty()) return std::unexpected(core::DeviceError::CommunicationFailed);
+    constexpr size_t first_capacity = 62;
+    constexpr size_t continuation_capacity = 64;
+    const size_t count = replies.front()[0] | (size_t{replies.front()[1]} << 8);
+    if (count == 0 || count > DigitalPattern::editor_position_limit)
+        return std::unexpected(core::DeviceError::InvalidParameter);
+
+    const size_t first_count = std::min(count, first_capacity);
+    const size_t remaining = count - first_count;
+    if (replies.size() != 1 + (remaining + continuation_capacity - 1) / continuation_capacity)
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+
+    std::vector<uint8_t> positions;
+    positions.reserve(count);
+    positions.insert(positions.end(), replies.front().begin() + 2, replies.front().begin() + 2 + first_count);
+    for (const auto& reply : replies.subspan(1)) {
+        const auto length = std::min(reply.size(), count - positions.size());
+        positions.insert(positions.end(), reply.begin(), reply.begin() + length);
+    }
+    return positions;
+}
+
 } // namespace hantek::protocol

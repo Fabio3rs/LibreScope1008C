@@ -424,12 +424,40 @@ void test_generator_time_packets() {
     TEST_ASSERT(!encode_generator_time(std::numeric_limits<double>::max(), 8));
 }
 
+void test_generator_readback_packets() {
+    using Reply = std::array<uint8_t, 64>;
+    for (const size_t count : {1, 62, 63, 126, 127, 1440}) {
+        const size_t first_count = std::min(count, size_t{62});
+        std::vector<Reply> replies(1 + (count - first_count + 63) / 64);
+        for (auto& reply : replies) reply.fill(0xEF);
+        replies.front()[0] = static_cast<uint8_t>(count);
+        replies.front()[1] = static_cast<uint8_t>(count >> 8);
+        std::vector<uint8_t> expected;
+        for (size_t i = 0; i < count; ++i) {
+            const auto value = static_cast<uint8_t>(i);
+            if (i < 62) replies.front()[i + 2] = value;
+            else replies[1 + (i - 62) / 64][(i - 62) % 64] = value;
+            expected.push_back(value);
+        }
+        TEST_ASSERT(decode_digital_pattern(replies) == expected);
+        TEST_ASSERT(!decode_digital_pattern(std::span(replies).first(replies.size() - 1)));
+        replies.emplace_back();
+        TEST_ASSERT(!decode_digital_pattern(replies));
+    }
+    std::array<Reply, 1> bad{};
+    TEST_ASSERT(!decode_digital_pattern(bad));
+    bad[0][0] = 0xA1;
+    bad[0][1] = 0x05;
+    TEST_ASSERT(!decode_digital_pattern(bad));
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Protocol Packets & Deinterleaving Tests ===\n";
 
     run_test("Basic Packet Encoders", test_packet_encoders);
     run_test("Digital pattern length, chunk indices and padding", test_digital_pattern_packets);
     run_test("Generator time packets match the capture and DLL arithmetic", test_generator_time_packets);
+    run_test("Generator BA readback length and continuation", test_generator_readback_packets);
     run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
     run_test("Channel Open Mask Packet (0xAA)", test_channel_open_mask);
     run_test("Channel Voltage Ranges Packet (0xA2)", test_channel_voltage_ranges);
