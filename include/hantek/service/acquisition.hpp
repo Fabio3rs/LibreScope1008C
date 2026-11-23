@@ -17,6 +17,8 @@ inline std::filesystem::path argument_path(std::string_view text) {
 // A display consumer may miss a frame. Recording always receives the full batch.
 class Preview {
 public:
+    static constexpr size_t display_points = 512;
+    static constexpr size_t measurement_points = 4000;
     void publish(const core::SampleBatch& batch) {
         const auto now = std::chrono::steady_clock::now();
         if (now < next_) return;
@@ -28,14 +30,22 @@ public:
         latest_.sample_rate_hz = batch.sample_rate_hz;
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             const auto& source = batch.channels[ch];
-            const auto points = std::min<size_t>(source.size(), 512);
+            const auto points = std::min(source.size(), measurement_points);
             latest_.channels[ch].assign(source.begin(), source.begin() + points);
         }
     }
 
-    core::SampleBatch read() const {
+    core::SampleBatch read(size_t limit) const {
         std::lock_guard lock(mutex_);
-        return latest_;
+        core::SampleBatch out{};
+        out.sequence_id = latest_.sequence_id;
+        out.timestamp_seconds = latest_.timestamp_seconds;
+        out.sample_rate_hz = latest_.sample_rate_hz;
+        for (size_t ch = 0; ch < out.channels.size(); ++ch) {
+            const auto& source = latest_.channels[ch];
+            out.channels[ch].assign(source.begin(), source.begin() + std::min(source.size(), limit));
+        }
+        return out;
     }
 
     void reset() {

@@ -82,7 +82,8 @@ def check_daemon(executable, directory, fail):
                     latest = request("latest")
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6
-                    assert request("measurements")["measurements"][0]["vpp"] > 0
+                    measured = request("measurements")["measurements"][0]
+                    assert measured["vpp"] > 0 and 512 < measured["points"] <= 4000
                 daemon.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)
                 code = daemon.wait(timeout=10)
                 assert code == int(fail), (code, fail)

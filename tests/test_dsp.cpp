@@ -184,6 +184,11 @@ void test_batch_frequency_partial_periods() {
     }
     batch.channels[0] = {-0.2f, 1.8f, 1.8f, -0.2f};
     TEST_ASSERT(batch.calculate_statistics(0).estimated_freq_hz == 0);
+    // Two falling edges four samples apart, with only one rising edge.
+    batch.channels[0] = {1, 0, 0, 0, 1, 0, 0};
+    TEST_ASSERT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 25000.0, 0.01);
+    batch.channels[0] = {0.5f, 1, 0, 0, 1};
+    TEST_ASSERT(batch.calculate_statistics(0).estimated_freq_hz == 0);
 }
 
 int main() {

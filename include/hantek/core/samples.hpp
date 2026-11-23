@@ -93,24 +93,26 @@ struct SampleBatch {
         if (stats.vpp_volts > 0.05f && sample_rate_hz > 0.0) {
             const float threshold = stats.mean_volts;
             const float hysteresis = stats.vpp_volts * 0.1f;
-            size_t edge_count = 0;
-            size_t first_edge = 0;
-            size_t last_edge = 0;
-            bool armed = s[0] < threshold - hysteresis;
-
-            for (size_t i = 1; i < n; ++i) {
-                if (armed && s[i] > threshold + hysteresis) {
-                    if (edge_count == 0) first_edge = i;
-                    last_edge = i;
-                    ++edge_count;
-                    armed = false;
-                } else if (s[i] < threshold - hysteresis) {
-                    armed = true;
+            struct Edges { size_t count{}, first{}, last{}; };
+            Edges rising, falling;
+            enum class Level { Unknown, Low, High };
+            auto level = Level::Unknown;
+            for (size_t i = 0; i < n; ++i) {
+                auto next = level;
+                if (s[i] > threshold + hysteresis) next = Level::High;
+                else if (s[i] < threshold - hysteresis) next = Level::Low;
+                if (next == level) continue;
+                if (level != Level::Unknown) {
+                    auto& edges = next == Level::High ? rising : falling;
+                    if (edges.count++ == 0) edges.first = i;
+                    edges.last = i;
                 }
+                level = next;
             }
 
-            if (edge_count > 1) {
-                const double periods_per_sample = static_cast<double>(edge_count - 1) / (last_edge - first_edge);
+            const auto& edges = rising.count > 1 ? rising : falling;
+            if (edges.count > 1) {
+                const double periods_per_sample = static_cast<double>(edges.count - 1) / (edges.last - edges.first);
                 stats.estimated_freq_hz = static_cast<float>(sample_rate_hz * periods_per_sample);
             }
         }

@@ -22,7 +22,11 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 | `{"v":1,"op":"status"}` | Returns state, configuration, file path, complete blocks covered by a successful stream flush, and the last acquisition error. |
 | `{"v":1,"op":"recording"}`, `{"v":1,"op":"error"}` | Return the same status object. |
 | `{"v":1,"op":"latest"}` | Adds eight arrays of volt samples, sequence, timestamp in seconds and per-channel sample rate in Hz. Empty arrays mean no data for that channel. |
-| `{"v":1,"op":"measurements"}` | Adds per-channel minimum, maximum, mean, RMS, peak-to-peak (V) and estimated frequency (Hz) on the latest preview. Inactive channels are null. |
+| `{"v":1,"op":"measurements"}` | Returns the number of samples used (`points`), minimum, maximum, mean, RMS, peak-to-peak (V) and estimated frequency (Hz) per active channel. Inactive channels are null. |
+
+The service retains up to the first 4,000 samples per channel from a batch at most once every 100 ms. The display response uses up to 512 samples. Measurements use the retained window and are calculated on request. Frequency uses the distance between rising edges. When fewer than two rising edges occur, the estimator uses falling edges with the same hysteresis thresholds. The first observed level establishes the initial state. A window with fewer than two edges of either single polarity reports zero.
+
+Reprocessing 513 physical CH1 windows of 666 points at 400 kSa/s recovered 1,000 Hz in all 509 windows previously reported as zero. The four short-period windows kept their original estimates. Using just the first 512 points left those same 509 estimates at zero. In a live Windows IPC session all 24 distinct observed snapshots returned 1,000 Hz with 666 measurement points. The display returned 512 points, and an independent reader verified the 58 recorded blocks. A preceding run at the same setting encountered invalid ADC data and preserved 12 verified blocks. Files and scripts are in `.work/long-trigger-20261123-092445/`.
 
 ### Selecting physical inputs
 

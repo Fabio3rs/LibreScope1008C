@@ -5,6 +5,10 @@
 
 O Hantek voltou a aparecer na VM com WinUSB. O daemon Windows compilado com `LIBRESCOPE_BUILD_GUI=OFF` completou os ensaios físicos de Scan em oito canais por 3, 10 e 30 s. Na sessão de 30 s, drenou uma contagem de 80 bytes e verificou 992 blocos. O Windows ainda enumerava o instrumento após o fechamento. Roll já havia completado 30 s com 1.144 blocos verificados. Após Scan, o Hantek permaneceu em espera pelo disparo. O backend passou a honrar o disparo automático por timeout. O daemon confirmou a referência de aproximadamente 1 kHz em CH1 antes e depois de Scan e também em cinco, seis e sete canais. A bancada também isolou o efeito do nível AB. Aplicar o nível nominal de CH1 antes do armamento recuperou o disparo natural após deixar o DAC fora da excursão do sinal. [Ensaios físicos](../reverse-engineering/usb-protocol.md#roll-e-scan)
 
+### Triggered físico de 60 segundos em seis canais
+
+Na VM Windows, o daemon headless gravou a referência de CH1 com disparo natural, máscara 63, ADC bruto e A3=11. As duas verificações do LSREC confirmaram 1.123 blocos, 747.918 pontos por canal e 4.492 palavras finais de varreduras parciais. A fila alcançou 1/8, com zero gaps e overruns reportados. Todos os blocos permitiram medir pelo menos um período de CH1 entre bordas da mesma polaridade. Dos 8.100 intervalos medidos, 5.433 tinham 133 pontos e 2.667 tinham 134, compatíveis com 133,33 kSa/s por canal e a referência interna de 1 kHz. A distância temporal entre as escritas foi de 53,12 ms na mediana e 75,21 ms no P99. Esses intervalos incluem o tempo entre janelas. Gravação e análise em `.work/long-trigger-20261123-092445/`.
+
 ### Scan físico de 120 segundos
 
 Na VM Windows, o daemon headless de `c04738f` gravou ADC bruto no índice 10 com oito canais. Em 120 s solicitados, o arquivo de 341.820 bytes continha 4.171 blocos e 11.975 pontos por canal (95.800 amostras agregadas). A verificação durante o fechamento e uma segunda leitura independente confirmaram sequência, dimensões e CRCs. A fila atingiu 1/8, com zero gaps e overruns reportados. O Hantek continuou enumerado após o fechamento.

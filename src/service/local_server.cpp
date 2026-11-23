@@ -62,7 +62,7 @@ struct Session {
         const auto op = request["op"].string_value();
         if (op == "status" || op == "recording" || op == "error") return status();
         if (op == "latest" || op == "measurements") {
-            const auto batch = preview.read();
+            const auto batch = preview.read(op == "latest" ? Preview::display_points : Preview::measurement_points);
             auto reply = status();
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;
@@ -75,7 +75,8 @@ struct Session {
                     data.emplace_back(std::move(samples));
                 } else if (batch.has_voltage_samples(ch)) {
                     const auto st = batch.calculate_statistics(ch);
-                    data.push_back(Json::object{{"min", st.min_volts}, {"max", st.max_volts},
+                    data.push_back(Json::object{{"points", static_cast<int>(batch.channels[ch].size())},
+                        {"min", st.min_volts}, {"max", st.max_volts},
                         {"mean", st.mean_volts}, {"rms", st.rms_volts}, {"vpp", st.vpp_volts},
                         {"frequency", st.estimated_freq_hz}});
                 } else data.push_back(nullptr);
