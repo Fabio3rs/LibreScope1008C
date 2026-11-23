@@ -1027,10 +1027,38 @@ void test_configuration_deltas() {
     TEST_ASSERT(tr.complete());
 }
 
+void test_failed_range_ack_requires_reopen() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr);
+    const std::vector<uint8_t> ranges{0xA2, 2,3,3,3,3,3,3,3};
+    tr.add_transaction(0, ranges, {0xA3});
+    tr.add_transaction(0, {0xB0}, {0xB0});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA0, 2}, {0xA0});
+    tr.add_transaction(0, {0xAA, 1,1,0,0,0,0,0,0}, {0xAA});
+    tr.add_transaction(0, {0xA3, 0x13}, {0xA3});
+    tr.add_transaction(0, ranges, {0xA2});
+    tr.add_transaction(0, {0xF4}, {0xF4});
+
+    backends::UsbDevice dev(std::move(replay));
+    const core::ChannelConfig config{.enabled = true, .range = core::VoltageRange::Range_2V5};
+    TEST_ASSERT(dev.open());
+    const auto failed = dev.configure_channel(0, config);
+    TEST_ASSERT(!failed && failed.error() == core::DeviceError::CommunicationFailed);
+    TEST_ASSERT(!dev.is_connected());
+    TEST_ASSERT(dev.configure_channel(0, config) == failed);
+    dev.close();
+    TEST_ASSERT(dev.open() && dev.configure_channel(0, config));
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 int main() {
     std::cout << "=== LibreScope1008C - USB Capture Replay & Trace Verification Tests ===\n";
 
     run_test("Transmit only changed configuration packets", test_configuration_deltas);
+    run_test("Wrong range ACK requires a new USB session", test_failed_range_ack_requires_reopen);
     run_test("Strict Handshake and Configuration Replay", test_strict_handshake_and_config);
     run_test("Hardware Diagnostics Replay (ARM Version & Temp)", test_temperature_and_version_replay);
     run_test("Short factory calibration reply rejects the entire read", test_short_factory_calibration_reply);
