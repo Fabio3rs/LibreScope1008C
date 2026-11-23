@@ -18,6 +18,22 @@ with tempfile.TemporaryDirectory() as temp:
     directory = Path(temp)
     sentinel = directory / "protected.lsrec"
     sentinel.write_bytes(b"keep existing recording")
+    for args, index, per_channel, aggregate in [
+        (("--device", "usb", "--rate", "0", "--channel-mask", "31"), 0, 400000,
+         {"window_aggregate_samples_per_second": 2400000}),
+        (("--device", "usb", "--mode", "roll", "--channels", "3"), 10, 802 / 5,
+         {"aggregate_words_per_second": 802}),
+        (("--device", "usb", "--mode", "scan", "--channels", "8"), 10, 100,
+         {"aggregate_words_per_second": 800}),
+        (("--device", "sim", "--channels", "8"), 3, 200000, {}),
+    ]:
+        query = run(directory, "--describe-rate", "--overwrite", "--output", str(sentinel), *args)
+        assert query.returncode == 0, query.stderr
+        rate = json.loads(query.stdout)
+        assert rate["rate_index"] == index and rate["channel_rate_hz"] == per_channel
+        assert {k: v for k, v in rate.items() if "aggregate" in k} == aggregate
+        assert ("note" in rate) == (index == 0)
+    assert list(directory.iterdir()) == [sentinel] and sentinel.read_bytes() == b"keep existing recording"
     errors = [
         ("--duration", value) for value in ("nan", "inf", "-1", "1second", "1e99999", "")
     ] + [

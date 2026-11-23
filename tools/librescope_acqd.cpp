@@ -121,7 +121,10 @@ void print_help(const char* prog) {
               << "  --overwrite               Permite substituir um arquivo de saida existente\n"
               << "  --duration <segundos>     Duracao da gravacao em segundos (0 = continuo; padrao: 5)\n"
               << "  --samples <quantidade>    Limite maximo de amostras por canal (0 = ilimitado)\n"
-              << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa agregada (padrao: 3, ou 10 em USB continuo)\n"
+              << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa (padrao: 3, ou 10 em USB continuo)\n"
+              << "  --describe-rate           Mostra em JSON a taxa do modo e dos canais selecionados, sem gravar\n"
+              << "                            USB triggered: a taxa vale dentro da janela. No indice 0 foram\n"
+              << "                            observados pulsos curtos na referencia de CH1 a 2,4 MSa/s.\n"
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
               << "  --channel-mask <1..255>   Mascara decimal de canais; bit 0 = CH1, bit 7 = CH8\n"
               << "  --range CH=FAIXA          Faixa USB por canal ativo: 400mV, 2.5V ou 20V (padrao)\n"
@@ -166,6 +169,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto creation = hantek::recording::CaptureCreation::Exclusive;
 
     bool help = false;
+    bool describe_rate = false;
     constexpr std::array<std::string_view, 15> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
@@ -173,6 +177,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
+        if (arg == "--describe-rate") {
+            describe_rate = true;
+            continue;
+        }
         if (arg == "--help") {
             help = true;
             continue;
@@ -312,6 +320,19 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     const double channel_rate = configured_channel_rate_hz(device_type, acq_mode, rate_code, channel_count);
+    if (describe_rate) {
+        const auto& rates = hantek::core::selectable_sample_rates;
+        const int index = static_cast<int>(std::ranges::find(rates, rate_code) - rates.begin());
+        json11::Json::object result{{"device", device_type}, {"mode", acq_mode_str}, {"rate_index", index},
+            {"channel_mask", static_cast<int>(channel_mask)}, {"channel_rate_hz", channel_rate}};
+        if (device_type == "usb") {
+            result[continuous_usb ? "aggregate_words_per_second" : "window_aggregate_samples_per_second"] = sample_rate;
+            if (rate_code == SampleRateCode::Rate_2_4MSa)
+                result["note"] = "Short calibration pulses observed on CH1 at peak rate in Windows USB captures";
+        }
+        std::cout << json11::Json(result).dump() << '\n';
+        return 0;
+    }
     std::cout << "========================================================\n"
               << "   LibreScope 1008C - Headless Acquisition Daemon       \n"
               << "========================================================\n"
