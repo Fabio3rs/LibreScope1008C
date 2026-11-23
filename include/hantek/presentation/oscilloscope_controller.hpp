@@ -144,15 +144,7 @@ private:
     QString current_preset_name_{"Padrão (Senoides Sintéticas)"};
 
     std::array<ChannelPresentationConfig, 8> channels_{};
-    struct ChannelStats {
-        double vpp{0.0};
-        double vmax{0.0};
-        double vmin{0.0};
-        double vmean{0.0};
-        double vrms{0.0};
-        double freq{0.0};
-    };
-    std::array<ChannelStats, 8> stats_{};
+    std::array<core::ChannelStatistics, 8> stats_{};
 
     QTimer* timer_{nullptr};
 };

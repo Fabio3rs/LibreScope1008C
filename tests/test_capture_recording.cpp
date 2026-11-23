@@ -294,6 +294,15 @@ void test_checked_writer_and_raw_roundtrip() {
     TEST_ASSERT(reader.header().sample_rate_hz == 1000);
     TEST_ASSERT(decoded->sample_rate_hz == 500);
     TEST_ASSERT(decoded->channels[0].empty());
+    TEST_ASSERT(decoded->sample_count(0) == 2 && decoded->is_channel_active(0));
+    TEST_ASSERT(decoded->sample_count(7) == 2 && decoded->is_channel_active(7));
+    TEST_ASSERT(decoded->sample_count(1) == 0 && !decoded->is_channel_active(1));
+    TEST_ASSERT(!decoded->has_voltage_samples(0) && !decoded->calculate_statistics(0).valid);
+    TEST_ASSERT(decoded->max_voltage_sample_count() == 0);
+    TEST_ASSERT(decoded->sample_count(8) == 0 && !decoded->is_channel_active(8));
+    decoded->channels[7] = {0.0f, 0.0f};
+    TEST_ASSERT(decoded->sample_count(7) == 2 && decoded->max_voltage_sample_count() == 2);
+    TEST_ASSERT(decoded->calculate_statistics(7).valid && decoded->calculate_statistics(7).vpp_volts == 0);
     TEST_ASSERT(reader.verify_remaining());
     reader.close();
     std::filesystem::remove(path);

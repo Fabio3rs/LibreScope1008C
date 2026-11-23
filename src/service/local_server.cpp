@@ -69,7 +69,7 @@ struct Session {
                     QJsonArray samples;
                     for (float v : batch.channels[ch]) samples.append(v);
                     data.append(samples);
-                } else if (batch.is_channel_active(ch)) {
+                } else if (batch.has_voltage_samples(ch)) {
                     const auto st = batch.calculate_statistics(ch);
                     data.append(QJsonObject{{"min", st.min_volts}, {"max", st.max_volts},
                         {"mean", st.mean_volts}, {"rms", st.rms_volts}, {"vpp", st.vpp_volts},

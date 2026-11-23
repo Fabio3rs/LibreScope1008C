@@ -20,6 +20,7 @@ struct ChannelStatistics {
     float mean_volts{0.0f};
     float rms_volts{0.0f};
     float estimated_freq_hz{0.0f};
+    bool valid{false};
 };
 
 struct SampleBatch {
@@ -32,19 +33,37 @@ struct SampleBatch {
     std::vector<RawSample> trailing_adc_words;
     uint8_t physical_scan_width{0};
 
+    // The two representations describe the same channel samples. A partial
+    // physical scan remains separate until its channel mapping is known.
     [[nodiscard]] size_t sample_count(size_t ch) const noexcept {
-        if (ch >= 8) return 0;
-        return channels[ch].size();
+        if (ch >= channels.size()) return 0;
+        return std::max(channels[ch].size(), raw_channels[ch].size());
     }
 
     [[nodiscard]] bool is_channel_active(size_t ch) const noexcept {
-        if (ch >= 8) return false;
-        return !channels[ch].empty();
+        return sample_count(ch) != 0;
+    }
+
+    [[nodiscard]] bool empty() const noexcept {
+        for (size_t ch = 0; ch < channels.size(); ++ch) {
+            if (is_channel_active(ch)) return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool has_voltage_samples(size_t ch) const noexcept {
+        return ch < channels.size() && !channels[ch].empty();
+    }
+
+    [[nodiscard]] size_t max_voltage_sample_count() const noexcept {
+        size_t count = 0;
+        for (const auto& samples : channels) count = std::max(count, samples.size());
+        return count;
     }
 
     [[nodiscard]] ChannelStatistics calculate_statistics(size_t ch) const noexcept {
         ChannelStatistics stats{};
-        if (ch >= 8 || channels[ch].empty()) {
+        if (!has_voltage_samples(ch)) {
             return stats;
         }
 
@@ -63,6 +82,7 @@ struct SampleBatch {
             sum_sq += static_cast<double>(v) * v;
         }
 
+        stats.valid = true;
         stats.min_volts = min_v;
         stats.max_volts = max_v;
         stats.vpp_volts = max_v - min_v;

@@ -341,7 +341,8 @@ void MainWindow::on_export_csv_clicked() {
         batch = latest_batch_;
     }
 
-    if (batch.channels[0].empty()) {
+    const auto n_points = batch.max_voltage_sample_count();
+    if (n_points == 0) {
         QMessageBox::warning(this, "Exportação", "Nenhum dado capturado disponível para exportação!");
         return;
     }
@@ -354,18 +355,18 @@ void MainWindow::on_export_csv_clicked() {
 
     out << "SampleIndex";
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (batch.is_channel_active(ch)) {
+        if (batch.has_voltage_samples(ch)) {
             out << ",CH" << (ch + 1) << "_Volts";
         }
     }
     out << "\n";
 
-    size_t n_points = batch.sample_count(0);
     for (size_t i = 0; i < n_points; ++i) {
         out << i;
         for (size_t ch = 0; ch < 8; ++ch) {
-            if (batch.is_channel_active(ch)) {
-                out << "," << batch.channels[ch][i];
+            if (batch.has_voltage_samples(ch)) {
+                out << ",";
+                if (i < batch.channels[ch].size()) out << batch.channels[ch][i];
             }
         }
         out << "\n";
@@ -455,25 +456,22 @@ void MainWindow::on_timer_tick() {
         batch = latest_batch_;
     }
 
-    if (batch.channels[0].empty()) return;
+    if (batch.empty()) return;
 
     // Atualiza waveforms no visualizador gráfico
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (batch.is_channel_active(ch)) {
-            waveform_view_->set_channel_data(ch, batch.channels[ch]);
-
-            // Se for canal de ignição, executa o algoritmo de ignição secundária (MeasDll.dll)
-            if (ch == 0) {
-                std::vector<int16_t> adc_pts;
-                adc_pts.reserve(batch.channels[0].size());
-                for (float val : batch.channels[0]) {
-                    adc_pts.push_back(static_cast<int16_t>(val * 100.0f));
-                }
-                double dt = (batch.sample_rate_hz > 0.0) ? (1.0 / batch.sample_rate_hz) : (1.0 / 100'000.0);
-                auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(adc_pts, dt, 10.0);
-                if (ign_res.valid) {
-                    diag_label_->setText(QString::fromStdString(ign_res.format_diagnosis(1)));
-                }
+        waveform_view_->set_channel_data(ch, batch.channels[ch]);
+        // Se for canal de ignição, executa o algoritmo de ignição secundária (MeasDll.dll)
+        if (ch == 0 && batch.has_voltage_samples(ch)) {
+            std::vector<int16_t> adc_pts;
+            adc_pts.reserve(batch.channels[0].size());
+            for (float val : batch.channels[0]) {
+                adc_pts.push_back(static_cast<int16_t>(val * 100.0f));
+            }
+            double dt = (batch.sample_rate_hz > 0.0) ? (1.0 / batch.sample_rate_hz) : (1.0 / 100'000.0);
+            auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(adc_pts, dt, 10.0);
+            if (ign_res.valid) {
+                diag_label_->setText(QString::fromStdString(ign_res.format_diagnosis(1)));
             }
         }
     }
@@ -483,9 +481,13 @@ void MainWindow::on_timer_tick() {
 
 void MainWindow::update_measurements(const core::SampleBatch& batch) {
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!batch.is_channel_active(ch)) continue;
-
-        auto stats = batch.calculate_statistics(ch);
+        const auto stats = batch.calculate_statistics(ch);
+        if (!stats.valid) {
+            for (int col = 1; col < meas_table_->columnCount(); ++col) {
+                meas_table_->item(ch, col)->setText("---");
+            }
+            continue;
+        }
 
         meas_table_->setItem(ch, 1, new QTableWidgetItem(QString::number(stats.vpp_volts, 'f', 2)));
         meas_table_->setItem(ch, 2, new QTableWidgetItem(QString::number(stats.max_volts, 'f', 2)));

@@ -225,7 +225,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
         if (preview) preview->publish(batch);
-        const size_t points = batch.channels[0].size();
+        const size_t points = batch.sample_count(0);
         if (max_samples && points > max_samples - samples_submitted) {
             auto final_batch = batch;
             final_batch.trailing_adc_words.clear();

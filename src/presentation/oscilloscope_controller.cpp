@@ -299,12 +299,13 @@ QColor OscilloscopeController::getChannelColor(int ch) const {
 QString OscilloscopeController::getMeasurement(int ch, const QString& param) const {
     if (ch < 0 || ch >= 8) return "---";
     const auto& s = stats_[ch];
-    if (param == "vpp") return QString::number(s.vpp, 'f', 2) + " V";
-    if (param == "vmax") return QString::number(s.vmax, 'f', 2) + " V";
-    if (param == "vmin") return QString::number(s.vmin, 'f', 2) + " V";
-    if (param == "vmean") return QString::number(s.vmean, 'f', 2) + " V";
-    if (param == "vrms") return QString::number(s.vrms, 'f', 2) + " V";
-    if (param == "freq") return QString::number(s.freq, 'f', 1) + " Hz";
+    if (!s.valid) return "---";
+    if (param == "vpp") return QString::number(s.vpp_volts, 'f', 2) + " V";
+    if (param == "vmax") return QString::number(s.max_volts, 'f', 2) + " V";
+    if (param == "vmin") return QString::number(s.min_volts, 'f', 2) + " V";
+    if (param == "vmean") return QString::number(s.mean_volts, 'f', 2) + " V";
+    if (param == "vrms") return QString::number(s.rms_volts, 'f', 2) + " V";
+    if (param == "freq") return QString::number(s.estimated_freq_hz, 'f', 1) + " Hz";
     return "---";
 }
 
@@ -368,25 +369,26 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
         batch = latest_batch_;
     }
 
-    if (batch.channels[0].empty()) return false;
+    const auto n_points = batch.max_voltage_sample_count();
+    if (n_points == 0) return false;
 
     std::ofstream out(filePath.toStdString());
     if (!out) return false;
 
     out << "SampleIndex";
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (batch.is_channel_active(ch)) {
+        if (batch.has_voltage_samples(ch)) {
             out << ",CH" << (ch + 1) << "_Volts";
         }
     }
     out << "\n";
 
-    size_t n_points = batch.sample_count(0);
     for (size_t i = 0; i < n_points; ++i) {
         out << i;
         for (size_t ch = 0; ch < 8; ++ch) {
-            if (batch.is_channel_active(ch)) {
-                out << "," << batch.channels[ch][i];
+            if (batch.has_voltage_samples(ch)) {
+                out << ",";
+                if (i < batch.channels[ch].size()) out << batch.channels[ch][i];
             }
         }
         out << "\n";
@@ -449,11 +451,11 @@ void OscilloscopeController::on_timer_tick() {
         batch = latest_batch_;
     }
 
-    if (batch.channels[0].empty()) return;
+    if (batch.empty()) return;
 
     update_channel_measurements(batch);
 
-    if (batch.is_channel_active(0)) {
+    if (batch.has_voltage_samples(0)) {
         analyze_ignition(batch.channels[0], batch.sample_rate_hz);
     }
 
@@ -463,14 +465,7 @@ void OscilloscopeController::on_timer_tick() {
 
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!batch.is_channel_active(ch)) continue;
-        auto st = batch.calculate_statistics(ch);
-        stats_[ch].vpp = st.vpp_volts;
-        stats_[ch].vmax = st.max_volts;
-        stats_[ch].vmin = st.min_volts;
-        stats_[ch].vmean = st.mean_volts;
-        stats_[ch].vrms = st.rms_volts;
-        stats_[ch].freq = st.estimated_freq_hz;
+        stats_[ch] = batch.calculate_statistics(ch);
     }
 }
 

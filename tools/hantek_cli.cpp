@@ -199,7 +199,7 @@ int main(int argc, char* argv[]) {
         for (size_t ch = 0; ch < 8; ++ch) {
             if (batch.is_channel_active(ch)) {
                 total_samples += batch.sample_count(ch);
-                if (!export_csv.empty()) {
+                if (!export_csv.empty() && batch.has_voltage_samples(ch)) {
                     auto& rec = recorded_channels[ch];
                     rec.insert(rec.end(), batch.channels[ch].begin(), batch.channels[ch].end());
                 }
@@ -247,11 +247,15 @@ int main(int argc, char* argv[]) {
         for (size_t ch = 0; ch < 8; ++ch) {
             if (!last_batch.is_channel_active(ch)) continue;
 
-            auto stats = last_batch.calculate_statistics(ch);
             std::cout << std::left
                       << std::setw(6)  << ("CH" + std::to_string(ch + 1))
-                      << std::setw(10) << last_batch.sample_count(ch)
-                      << std::fixed << std::setprecision(3)
+                      << std::setw(10) << last_batch.sample_count(ch);
+            const auto stats = last_batch.calculate_statistics(ch);
+            if (!stats.valid) {
+                std::cout << "Medidas em volts indisponiveis\n";
+                continue;
+            }
+            std::cout << std::fixed << std::setprecision(3)
                       << std::setw(10) << stats.min_volts
                       << std::setw(10) << stats.max_volts
                       << std::setw(10) << stats.vpp_volts
@@ -267,6 +271,10 @@ int main(int argc, char* argv[]) {
 
     // Exportacao CSV se solicitada
     if (!export_csv.empty()) {
+        if (std::ranges::none_of(recorded_channels, [](const auto& channel) { return !channel.empty(); })) {
+            std::cerr << "Nenhuma amostra em volts para exportar\n";
+            return 1;
+        }
         std::ofstream csv(export_csv);
         if (csv.is_open()) {
             std::cout << "Exportando dados para CSV: " << export_csv << " ... ";
@@ -287,7 +295,8 @@ int main(int argc, char* argv[]) {
                 csv << i;
                 for (size_t ch = 0; ch < 8; ++ch) {
                     if (!recorded_channels[ch].empty()) {
-                        csv << "," << (i < recorded_channels[ch].size() ? recorded_channels[ch][i] : 0.0f);
+                        csv << ",";
+                        if (i < recorded_channels[ch].size()) csv << recorded_channels[ch][i];
                     }
                 }
                 csv << "\n";
