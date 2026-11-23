@@ -40,12 +40,12 @@ Os sinais de simulação de sensores utilizam tabelas de pulsos pré-calculadas 
 | `dsoSetGeneratorTimeUS` | `0x10006B90` | `0x6B90` | IAT `0x00486258`, chamadas `0x0043A000`, `0x0043A0D0` |
 | `dsoSetGeneratorOutput` | `0x10006AD0` | `0x6AD0` | IAT `0x0048625C`, chamadas `0x0043A026`, `0x0043A070`, `0x0043BFA4`, `0x0043BFF8`, `0x0043C05A`, `0x0043C098` |
 | `dsoSetIOEnableProgram` | `0x100072B0` | `0x72B0` | IAT `0x00486260`, chamada `0x0043C0D3` |
-| `dsoSetFrequency` | `0x10006630` | `0x6630` | Vínculo com o editor D0–D7 ainda em investigação |
-| `dsoDownload` | `0x100035C0` | `0x35C0` | Vínculo com o editor D0–D7 ainda em investigação |
+| `dsoSetFrequency` | `0x10006630` | `0x6630` | Exportada pela DLL, ausente da tabela de importação do Scope |
+| `dsoDownload` | `0x100035C0` | `0x35C0` | Exportada pela DLL, ausente da tabela de importação do Scope |
 
 Os auxiliares USB da DLL ficam em `0x10002D80` (escrita) e `0x10002A80` (leitura). A inicialização em `0x00439F90` configura tempo antes de saída. Os campos acessados no objeto de Scope ficam em `+0x17C70` (tempo), `+0x17C78` e `+0x1712C` (argumentos de saída) e `+0x17C94` (argumento associado ao número de trilhas).
 
-A análise estática de `B9` mostrou que o campo de 32 bits contém uma contagem calculada. Para tempo de pelo menos 20 µs, o modo 1 trunca `24 × tempo`. Abaixo de 20 µs, o modo 2 trunca `12 × tempo − correção`, com piso zero e correções de 14,68 para três trilhas, 22 para cinco e 32,98 no ramo restante. A DLL lê uma resposta após `B7` e testa explicitamente o ACK de `BB` ao decidir o sucesso de `dsoSetGeneratorOutput`. A rotina de modo de programação envia `BC` com o bit menos significativo do argumento e verifica o ACK `BC`. As fórmulas e referências são evidência do binário. O efeito elétrico e o vínculo da exportação `dsoDownload` com o comando Download do editor ainda carecem de confirmação.
+A análise estática de `B9` mostrou que o campo de 32 bits contém uma contagem calculada. Para tempo de pelo menos 20 µs, o modo 1 trunca `24 × tempo`. Abaixo de 20 µs, o modo 2 trunca `12 × tempo − correção`, com piso zero e correções de 14,68 para três trilhas, 22 para cinco e 32,98 no ramo restante. A DLL lê uma resposta após `B7` e testa explicitamente o ACK de `BB` ao decidir o sucesso de `dsoSetGeneratorOutput`. A rotina de modo de programação envia `BC` com o bit menos significativo do argumento e verifica o ACK `BC`. As fórmulas e referências são evidência do binário. O efeito elétrico continua pendente. A seção 4 identifica a função usada pelo comando Download do editor.
 
 ## 4. Caminho do editor digital no aplicativo original
 
@@ -64,7 +64,7 @@ O código local de `hantek1008py` (`hantek1008.py`, métodos `get_generator_wave
 
 O evento interno `0x38` no mesmo dispatcher chama `dsoSaveToDevice` (VA `0x10005AF0`, RVA `0x5AF0`), que envia EA e verifica ACK EA. Essa operação é distinta do envio BF/B8. Sua presença no binário não confirma o tipo de memória nem que os padrões sobrevivem à perda de alimentação. Nenhum comando foi enviado ao dispositivo nesta análise.
 
-A exportação separada `dsoDownload` usa A1 e palavras de 16 bits com 12 bits de dados e bits de controle. A cadeia de chamadas acima identifica BF/B8 como caminho do editor digital no binário analisado. A associação de A1 com outro fluxo da interface permanece em aberto.
+A exportação separada `dsoDownload` usa A1 e palavras de 16 bits com 12 bits de dados e bits de controle. A cadeia de chamadas acima identifica BF/B8 como caminho do editor digital no binário analisado. O objdump não listou importação nominal de dsoDownload nos EXEs e DLLs no diretório principal da instalação. Scope.exe importa dsoHTMiniFlash pelo IAT 0x00486254. A busca de chamadas e saltos diretos ao VA 0x100035C0 na DLL não encontrou ocorrências. A evidência cobre importações nominais e referências diretas, e deixa em aberto resolução dinâmica ou uso por outros clientes da DLL.
 
 ## 5. Cobertura das capturas USB existentes
 
