@@ -78,7 +78,8 @@ private:
     Result ping();
     std::expected<void, core::DeviceError> open_session(bool apply_configuration);
     std::expected<void, core::DeviceError> sync_hardware_configuration();
-    Result append_bank(uint8_t bank_id, std::vector<uint8_t>& bytes, std::stop_token stop_tok);
+    std::expected<bool, core::DeviceError> append_bank(
+        uint8_t bank_id, std::vector<uint8_t>& bytes, std::stop_token stop_tok);
 
     // Callers hold io_mutex_ through each command/response group.
     std::expected<size_t, core::DeviceError> exchange(std::span<const uint8_t> command,

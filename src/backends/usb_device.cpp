@@ -347,7 +347,8 @@ UsbDevice::Result UsbDevice::start_generator() { return std::unexpected(DeviceEr
 UsbDevice::Result UsbDevice::stop_generator() { return {}; }
 bool UsbDevice::is_generator_running() const noexcept { return false; }
 
-UsbDevice::Result UsbDevice::append_bank(uint8_t bank, std::vector<uint8_t>& bytes, std::stop_token stop) {
+std::expected<bool, core::DeviceError> UsbDevice::append_bank(
+        uint8_t bank, std::vector<uint8_t>& bytes, std::stop_token stop) {
     std::array<uint8_t, 64> reply{};
     auto n = exchange(protocol::encode_query_bank_length(bank), reply, 2);
     if (!n) return std::unexpected(n.error());
@@ -366,7 +367,7 @@ UsbDevice::Result UsbDevice::append_bank(uint8_t bank, std::vector<uint8_t>& byt
             return std::unexpected(DeviceError::CommunicationFailed);
         }
     }
-    return {};
+    return bytes.size() == end;
 }
 
 UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, uint64_t sequence) {
@@ -410,18 +411,22 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
         }
         if (stop.stop_requested() || !acquiring_) break;
         bytes.clear();
+        unsigned complete_banks = 0;
         {
             // The physical trace drains both bank cursors without intervening commands.
             std::lock_guard io(io_mutex_);
             for (uint8_t bank : {2, 3}) {
                 if (stop.stop_requested()) break;
-                if (auto result = append_bank(bank, bytes, stop); !result) {
+                auto result = append_bank(bank, bytes, stop);
+                if (!result) {
                     unpublished_stream_bytes_ = bytes.size();
-                    return result;
+                    return std::unexpected(result.error());
                 }
+                if (!*result) break;
+                ++complete_banks;
             }
         }
-        if (stop.stop_requested() || !acquiring_) {
+        if (complete_banks != 2 || session_error_ != DeviceError::None) {
             if (session_error_ != DeviceError::None) unpublished_stream_bytes_ = bytes.size();
             else cancelled_window_bytes_ = bytes.size();
             break;

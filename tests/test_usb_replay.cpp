@@ -941,7 +941,7 @@ void test_stop_during_roll_read() {
     check_stop_during_roll_read(72);
 }
 
-void test_stop_during_bank_transfer() {
+void check_stop_during_bank_transfer(bool final_packet) {
     auto replay = std::make_unique<DelayedBankTransport>();
     auto& tr = *replay;
     auto started = tr.chunk_started.get_future();
@@ -953,12 +953,21 @@ void test_stop_during_bank_transfer() {
     tr.add_transaction(0, {0xA4, 1}, {0xA4});
     tr.add_transaction(0, {0xC0}, {0xC0});
     tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
-    tr.add_transaction(10, {0xC6, 2}, {0, 128});
-    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
+    if (final_packet) {
+        tr.add_transaction(9, {0xC6, 2}, {0, 0});
+        tr.add_transaction(10, {0xC6, 3}, {0, 64});
+        tr.add_transaction(11, {0xA6, 3}, std::vector<uint8_t>(64));
+    } else {
+        tr.add_transaction(10, {0xC6, 2}, {0, 128});
+        tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
+    }
     tr.add_transaction(12, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
     std::atomic<size_t> callbacks{0};
-    dev.set_data_callback([&](const auto&){ ++callbacks; });
+    dev.set_data_callback([&](const auto& batch){
+        TEST_ASSERT(batch.sequence_id == 42 && batch.raw_channels[0].size() == 16);
+        ++callbacks;
+    });
     TEST_ASSERT(dev.open());
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Scan).error() == core::DeviceError::NotSupported);
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered, 41));
@@ -969,9 +978,14 @@ void test_stop_during_bank_transfer() {
     tr.release_chunk.set_value();
     TEST_ASSERT(stopped.get() && dev.stop_acquisition());
     TEST_ASSERT(dev.discarded_windows() == 1 && dev.discarded_since(41) && !dev.discarded_since(42));
-    TEST_ASSERT(dev.cancelled_window_bytes() == 64 && dev.unpublished_stream_bytes() == 0);
+    TEST_ASSERT(dev.cancelled_window_bytes() == (final_packet ? 0u : 64u) && dev.unpublished_stream_bytes() == 0);
     dev.close();
-    TEST_ASSERT(callbacks == 0 && tr.complete());
+    TEST_ASSERT(callbacks == (final_packet ? 1u : 0u) && tr.complete());
+}
+
+void test_stop_during_bank_transfer() {
+    check_stop_during_bank_transfer(false);
+    check_stop_during_bank_transfer(true);
 }
 
 void test_configuration_deltas() {
