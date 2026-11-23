@@ -467,6 +467,7 @@ void test_bounded_queue_preserves_accepted_blocks() {
     release.set_value();
     queue.finish();
     TEST_ASSERT(accepted && !overflow_accepted);
+    TEST_ASSERT(queue.peak_size() == RecordingQueue::capacity);
     TEST_ASSERT(queue.dropped() == 1);
     TEST_ASSERT(queue.error() == core::DeviceError::BufferOverflow);
     TEST_ASSERT(written.size() == RecordingQueue::capacity);

@@ -282,6 +282,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     device->close();
     queue.finish();
+    std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     auto closed = writer.close();
     if (preview) {
         preview->blocks = writer.telemetry().total_blocks();

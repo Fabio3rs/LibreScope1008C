@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <condition_variable>
 #include <expected>
@@ -41,6 +42,7 @@ public:
             return false;
         }
         ++size_;
+        peak_size_ = std::max(peak_size_, size_);
         available_.notify_one();
         return true;
     }
@@ -59,6 +61,10 @@ public:
     [[nodiscard]] core::DeviceError error() const {
         std::lock_guard lock(mutex_);
         return error_;
+    }
+    [[nodiscard]] size_t peak_size() const {
+        std::lock_guard lock(mutex_);
+        return peak_size_;
     }
     [[nodiscard]] uint64_t dropped() const {
         std::lock_guard lock(mutex_);
@@ -102,6 +108,7 @@ private:
     std::condition_variable available_;
     size_t head_{};
     size_t size_{};
+    size_t peak_size_{};
     bool closing_{};
     core::DeviceError error_{core::DeviceError::None};
     uint64_t dropped_{};

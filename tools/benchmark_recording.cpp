@@ -87,11 +87,15 @@ int main(int argc, char** argv) {
         if (result) latency_ms.push_back(1000 * Seconds(Clock::now() - arrival).count());
         return result;
     });
+    std::vector<double> submit_us;
+    submit_us.reserve(duration * 60);
     std::atomic<bool> failed{};
     sim.set_data_callback([&](const core::SampleBatch& b) {
         if (failed.load()) return;
-        arrivals[b.sequence_id % arrivals.size()] = Clock::now();
+        const auto begin = Clock::now();
+        arrivals[b.sequence_id % arrivals.size()] = begin;
         if (!queue.submit(b)) failed = true;
+        submit_us.push_back(1e6 * Seconds(Clock::now() - begin).count());
     });
 
     const auto start = Clock::now();
@@ -113,11 +117,14 @@ int main(int argc, char** argv) {
     if (!stopped || !closed || failed || queue.error() != core::DeviceError::None ||
         stats.gap_count() || latency_ms.empty()) return 1;
     std::sort(latency_ms.begin(), latency_ms.end());
-    auto percentile = [&](double fraction) {
-        return latency_ms[static_cast<size_t>(std::ceil(fraction * latency_ms.size())) - 1];
+    std::sort(submit_us.begin(), submit_us.end());
+    auto percentile = [](const auto& values, double fraction) {
+        return values[static_cast<size_t>(std::ceil(fraction * values.size())) - 1];
     };
-    std::cout << "callback_to_write_p95_ms=" << percentile(.95)
-              << "\ncallback_to_write_p99_ms=" << percentile(.99) << '\n';
+    std::cout << "callback_to_write_p95_ms=" << percentile(latency_ms, .95)
+              << "\ncallback_to_write_p99_ms=" << percentile(latency_ms, .99)
+              << "\nsubmit_p99_us=" << percentile(submit_us, .99)
+              << "\nqueue_peak_blocks=" << queue.peak_size() << '\n';
     recording::CaptureReader reader;
     if (!reader.open(argv[2]) || !reader.verify_remaining() || reader.valid_blocks_read() != stats.total_blocks()) return 1;
     std::cout << "verified_blocks=" << reader.valid_blocks_read() << '\n';
