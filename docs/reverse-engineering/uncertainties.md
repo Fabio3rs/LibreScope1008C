@@ -49,6 +49,8 @@ Nas mesmas 29 janelas do PCAP, usar os extremos de CH1 no banco bruto, em vez do
 
 Na DLL, dsoHTMiniReadNormalData (0x10004A60) lê 4000 palavras de transporte e separa canais copiando uma palavra a cada passo de largura física. A rotina substitui o primeiro zero após a amostra inicial pelo valor anterior, uma vez por canal, e troca palavras em pares no caso de um canal com A3 abaixo de 0x18. Ela não interpola nesse estágio. dsoSoftCopy (0x10007D70), chamado mais adiante no Scope, também copia inteiros de 16 bits de um trecho a partir de um deslocamento. Ainda é preciso conferir o comprimento e a seleção de janela entre esses dois estágios e PreMeas para saber quais extremos sobrevivem ao processamento.
 
+No código de máquina da DLL, 0x10001679 inicializa o par de entradas 0x14/0x15 com 0x0EA6/0x0E77 e 0x100016BF lê a palavra indexada. Para A3=0x14 e oito canais, dsoHTMiniReadNormalData divide 3750 por 8 e copia 468 pontos por canal do buffer de 4000 palavras. Com o relógio estimado de 75 kSa/s agregados, esse prefixo contém 49,92 períodos da referência de 1 kHz, consistente com a janela de aproximadamente 50 períodos da imagem 13. Usar todos os 500 pontos por canal do transporte inclui amostras que a DLL descarta nesse caminho. A seleção subsequente do Scope ainda precisa ser verificada.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
