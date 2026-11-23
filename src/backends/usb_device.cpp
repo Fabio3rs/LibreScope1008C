@@ -114,6 +114,10 @@ void UsbDevice::watchdog_loop(std::stop_token stop) {
 UsbDevice::Result UsbDevice::keepalive_if_due() {
     if (auto error = session_error_.load(); error != DeviceError::None) return std::unexpected(error);
     if (std::chrono::steady_clock::now() < next_keepalive_) return {};
+    return ping();
+}
+
+UsbDevice::Result UsbDevice::ping() {
     auto result = acknowledge(protocol::encode_watchdog_ping());
     if (result) next_keepalive_ = std::chrono::steady_clock::now() + 30ms;
     return result;
@@ -216,16 +220,17 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
     if (!connected_) return std::unexpected(DeviceError::InvalidState);
     if (auto error = session_error_.load(); error != DeviceError::None) return std::unexpected(error);
     if (acquiring_) return std::unexpected(DeviceError::DeviceBusy);
-    if (mode != AcquisitionMode::Roll && mode != AcquisitionMode::Triggered)
-        return std::unexpected(DeviceError::NotSupported);
+
     join_acquisition();
     std::lock_guard io(io_mutex_);
     if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
+    if (!protocol::supports_usb_rate(mode, sample_rate_))
+        return std::unexpected(DeviceError::NotSupported);
     if (std::none_of(channels_config_.begin(), channels_config_.end(),
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
     acquiring_ = true;
     worker_thread_ = std::jthread([this, mode](std::stop_token stop) {
-        auto result = mode == AcquisitionMode::Roll ? roll_acquisition_loop(stop) : triggered_acquisition_loop(stop);
+        auto result = mode == AcquisitionMode::Triggered ? triggered_acquisition_loop(stop) : continuous_acquisition_loop(mode, stop);
         if (!result) note_error(result.error());
         acquiring_ = false;
     });
@@ -311,41 +316,97 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop) {
     return {};
 }
 
-UsbDevice::Result UsbDevice::roll_acquisition_loop(std::stop_token stop) {
-    uint64_t sequence = 0;
-    const auto start = std::chrono::steady_clock::now();
+UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_token stop) {
+    const bool scan = mode == AcquisitionMode::Scan;
+    std::array<uint8_t, 64> reply{};
     {
         std::lock_guard io(io_mutex_);
-        auto result = acknowledge(protocol::encode_start_capture(AcquisitionMode::Roll));
+        auto result = acknowledge(protocol::encode_set_sample_rate(sample_rate_));
+        if (!result) return result;
+        if (scan) result = acknowledge(protocol::encode_set_h_trig_pos(0, 1, 1));
+        else std::this_thread::sleep_for(10ms);
+        if (result) result = ping();
+        if (result) result = acknowledge(protocol::encode_start_capture(mode));
+        if (result && scan) {
+            result = acknowledge(protocol::encode_start_temperature());
+            if (result) {
+                auto n = exchange(protocol::encode_read_temperature(), reply, 10);
+                if (!n) return std::unexpected(n.error());
+                if (*n != 10) return std::unexpected(DeviceError::CommunicationFailed);
+            }
+        }
+        if (result) result = acknowledge(protocol::encode_trigger_enable());
         if (!result) return result;
     }
+    if (scan) {
+        const auto deadline = std::chrono::steady_clock::now() + 1870ms;
+        while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline) {
+            {
+                std::lock_guard io(io_mutex_);
+                if (auto result = ping(); !result) return result;
+                auto n = exchange(protocol::encode_poll_capture(), reply, 2);
+                if (!n) return std::unexpected(n.error());
+                if (*n != 2 || reply[0] != 0xA5) return std::unexpected(DeviceError::CommunicationFailed);
+            }
+            std::this_thread::sleep_for(10ms);
+        }
+    }
+    if (stop.stop_requested()) return {};
+    std::lock_guard io(io_mutex_);
+    return acknowledge(protocol::encode_force_trigger());
+}
+
+UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, std::stop_token stop) {
+    const auto started = start_continuous(mode, stop);
+    if (!started) return started;
+    const bool scan = mode == AcquisitionMode::Scan;
+    const auto query = scan ? protocol::encode_query_scan_count() : protocol::encode_query_roll_count();
+    const auto drain = scan ? protocol::encode_drain_scan_chunk() : protocol::encode_drain_roll_chunk();
+    const auto start = std::chrono::steady_clock::now();
+    size_t row_width;
+    {
+        std::lock_guard io(io_mutex_);
+        const auto lanes = std::count_if(channels_config_.begin(), channels_config_.end(),
+                                         [](const auto& ch) { return ch.enabled; });
+        row_width = 2 * (lanes + (scan ? 0 : 1));
+    }
+    if (row_width == 0) return std::unexpected(DeviceError::InvalidParameter);
     std::vector<uint8_t> bytes;
+    uint64_t sequence = 0;
     while (!stop.stop_requested() && acquiring_) {
         {
             std::lock_guard io(io_mutex_);
             std::array<uint8_t, 64> reply{};
-            auto n = exchange(protocol::encode_query_roll_count(), reply, 2, 200);
+            if (auto result = ping(); !result) return result;
+            if (scan) {
+                auto n = exchange(protocol::encode_poll_capture(), reply, 2, 200);
+                if (!n) return std::unexpected(n.error());
+                if (*n != 2 || reply[0] != 0xA5) return std::unexpected(DeviceError::CommunicationFailed);
+            }
+            auto n = exchange(query, reply, 2, 200);
             if (!n) return std::unexpected(n.error());
             if (*n != 2) return std::unexpected(DeviceError::CommunicationFailed);
-            size_t remaining = std::min<size_t>(protocol::decode_roll_count_response(reply), 8000);
+            size_t remaining = protocol::decode_roll_count_response(reply);
+            if (scan && remaining > reply.size()) {
+                // A startup C9 oversize condition clears on one CA. Its payload
+                // is unclassified. A discontinuity after streaming is an error.
+                n = exchange(drain, reply, reply.size(), 200);
+                if (!n) return std::unexpected(n.error());
+                if (sequence != 0 || !bytes.empty()) return std::unexpected(DeviceError::BufferOverflow);
+                remaining = 0;
+            }
             while (remaining && !stop.stop_requested()) {
                 const size_t wanted = std::min(remaining, reply.size());
-                n = exchange(protocol::encode_drain_roll_chunk(), reply, wanted, 200);
+                n = exchange(drain, reply, reply.size(), 200);
                 if (!n) return std::unexpected(n.error());
                 bytes.insert(bytes.end(), reply.begin(), reply.begin() + wanted);
                 remaining -= wanted;
             }
         }
         if (stop.stop_requested() || !acquiring_) break;
-        size_t row_width;
-        {
-            std::lock_guard io(io_mutex_);
-            row_width = 2 * (1 + std::count_if(channels_config_.begin(), channels_config_.end(),
-                                               [](const auto& ch){ return ch.enabled; }));
-        }
         const size_t complete = bytes.size() - bytes.size() % row_width;
         if (complete) {
-            auto result = publish(std::span(bytes).first(complete), sequence++, AcquisitionMode::Roll, start);
+            auto result = publish(std::span(bytes).first(complete), sequence++, mode, start);
             if (!result) return result;
             bytes.erase(bytes.begin(), bytes.begin() + complete);
         } else {
@@ -380,9 +441,8 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
             batch.trailing_adc_words.push_back((bytes[i] | (bytes[i + 1] << 8)) & 0x0fff);
         batch.sample_rate_hz = protocol::triggered_channel_rate_hz(rate, static_cast<uint8_t>(active.size()));
     } else {
-        protocol::deinterleave_roll_samples(bytes, active, batch.raw_channels);
-        // The per-channel clock of Roll has not been established by a physical trace.
-        batch.sample_rate_hz = 0.0;
+        protocol::deinterleave_continuous_samples(mode, bytes, active, batch.raw_channels);
+        batch.sample_rate_hz = protocol::continuous_channel_rate_hz(mode, rate, active.size());
     }
     batch.sequence_id = sequence;
     batch.timestamp_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

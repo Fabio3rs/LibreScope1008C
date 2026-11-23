@@ -145,8 +145,9 @@ TEST(UsbDeviceMockTest, LifecycleAndSyncHandshake) {
     mock_ptr->queue_response({0xF3});
     mock_ptr->queue_response({0xA0});
     mock_ptr->queue_response({0xAA});
-    mock_ptr->queue_response({0xA2});
     mock_ptr->queue_response({0xA3});
+    mock_ptr->queue_response({0xA2});
+    mock_ptr->queue_response({0xF4});
 
     backends::UsbDevice dev(std::move(mock));
     EXPECT_FALSE(dev.is_connected());

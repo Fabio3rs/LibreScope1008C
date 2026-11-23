@@ -36,7 +36,7 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 | `0xAC` | `dsoSetHTrigPos` | `[AC, p1..p8]` (9B) | `[AC]` (1B) | Ao mudar timebase/posição | `0x10006CC0`: `movb $-0x54` | 3 inteiros big-endian: `[16b, 24b, 24b]` | **Confirmado** (100%) |
 | `0xAB` | `dsoSetTrigLevel` | `[AB, lev_h, lev_l]` (3B) | `[AB]` (1B) | Ao mudar trigger | `0x10007A60` | Nível do trigger (código ADC 12-bit) | **Confirmado** (100%) |
 | `0xC1` | `dsoSetTriggerInfo`| `[C1, src, slope]` (3B) | `[C1]` (1B) | Ao mudar fonte/borda | `Scope.exe`: `dsoSetTriggerInfo` | `src`: 0..8, `slope`: 0 (subida), 1 (descida)| **Confirmado** (100%) |
-| `0xA4` | `dsoStartCaptureData`| `[A4, mode]` (2B) | `[A4]` (1B) | Início de captura | `0x10007FD0`: `movb $-0x5c` | `mode`: 1 (Normal/Triggered), 2 (Roll/Scan) | **Confirmado** (100%) |
+| `0xA4` | `dsoStartCaptureData`| `[A4, mode]` (2B) | `[A4]` (1B) | Início de captura | `0x10007FD0`: `movb $-0x5c` | `mode`: 1 (Triggered ou Scan), 2 (Roll) | **Confirmado** (100%) |
 | `0xC0` | `dsoTriggerEnable` | `[C0]` (1B) | `[C0]` (1B) | Pré-captura Trigger | `0x10008180`: `movb $-0x40` | Arma circuito de detecção de disparo | **Confirmado** (100%) |
 | `0xC2` | `dsoForceTrigger` | `[C2]` (1B) | `[C2]` (1B) | Auto-trigger / forçado | `0x10003C60`: `movb $-0x3e` | Força transição de disparo | **Confirmado** (100%) |
 | `0xA5` | `dsoCaptureFinish` | `[A5, 5A]` (2B) | `[l, h]` (2B) | Polling a cada 2 ms | `0x10003520`: `movw $0x5aa5` | `h == 2` ou `3` indica buffer pronto | **Confirmado** (100%) |
@@ -95,7 +95,7 @@ O hardware amostra internamente em potências pares de canais. Quando o usuário
 | `0x19` | **2 kSa/s** | 2 kSa/s | 500 Sa/s | 250 Sa/s | 200 ms/div |
 
 > [!NOTE]
-> Quando `A3 >= 0x1A` (500 ms/div ou mais lento), o hardware comuta automaticamente para amostragem em fluxo contínuo (**Roll** ou **Scan**), drenada via comandos `C7`/`C8` ou `C9`/`CA`.
+> Na aplicação original, 500 ms/div (`A3 1A`) marca a entrada em Scan. A sequência de inicialização e os comandos de leitura também dependem do modo.
 
 
 ### Temporização e integridade de uma aquisição Triggered
@@ -105,3 +105,17 @@ As listagens de comandos das capturas 1 e 2 contêm 4.643 e 871 transferências 
 Na captura 1, os frames 26269–26288 registram `A4 01 → A4`, `C0 → C0`, `A5 5A → A5 00`, `F3 → F3` e `A5 5A → A5 02`. Os bancos 2 e 3 vêm a seguir, sem comandos de diagnóstico entre seus pacotes. No Ghidra, `HTNTLVDll.dll` em `0x10005480` lê dois bytes após `C6` e 64 bytes por `A6`. As funções em `0x10008060` e `0x10003B80` verificam os ecos de um byte de `F3` e `F4`. A finalização `F4` do replay se baseia no binário. As duas listagens de comandos terminam sem registrar esse opcode.
 
 O replay estrito combina a configuração do backend com o ciclo do lote 47. Uma espera de 35 ms na resposta de polling pendente exercita o vencimento do watchdog. Os testes conferem a ordem dos comandos, o consumo das respostas, as 500 amostras por canal, os metadados de 100 kSa/s e a frequência da onda de referência do CH1. Um teste sintético distribui 4.000 palavras entre seis posições físicas e preserva as quatro palavras do último grupo incompleto em ordem de aquisição. Esta distribuição específica aguarda verificação física com cinco e seis canais ativos.
+
+
+### Roll e Scan
+
+A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Roll acrescenta uma palavra auxiliar por linha. Scan usa exatamente uma posição por canal habilitado, inclusive com número ímpar de canais.
+
+| Modo | Inicialização | Leitura | Taxa nominal agregada utilizada pelo backend |
+|---|---|---|---|
+| Roll | `A3`, pausa de 10 ms, `F3`, `A4 02`, `C0`, `C2` | `F3`, contagem `C7`, pacotes `C8` de 64 bytes | 4.012, 2.006 ou 802 palavras/s para `A3=18,19,1A`, respectivamente. Divisor por canal igual ao número de canais habilitados mais um. |
+| Scan | `A3 1A`, `AC 0/1/1`, `F3`, `A4 01`, `E4/E6`, `C0`, cerca de 1,87 s de `F3/A5`, `C2` | `F3/A5`, contagem `C9`, um pacote `CA` de 64 bytes por contagem positiva | 800 palavras/s para `A3=1A`. Divisor por canal igual ao número de canais habilitados. |
+
+As sequências completas e os valores nominais acima vêm do projeto independente `hantek-1008c` em `23d4c23` e de seu driver libsigrok em `cc935c7`. Na bancada Linux desse projeto, uma primeira resposta `C9 = 0B B0` foi consumida por um único `CA`. O backend descarta um pacote inicial desse tipo e sinaliza erro de integridade se uma condição semelhante interromper dados já recebidos. Só o prefixo indicado por uma contagem de 1 a 64 bytes entra no fluxo Scan. Uma linha repartida entre leituras é reunida antes da publicação.
+
+Nas duas capturas locais fornecidas não constam comandos `C7`, `C8`, `C9` ou `CA`. A validação desta implementação para Roll e Scan é de replay sintético estrito. O enquadramento, as taxas e a sequência de inicialização ainda precisam ser confirmados neste aparelho. O suporte Scan da interface C++ abrange o código `1A`.

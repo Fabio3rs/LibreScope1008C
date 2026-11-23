@@ -275,8 +275,8 @@ void test_roll_scan_packet_encoders_and_decoders() {
     auto roll_drain = encode_drain_roll_chunk();
     TEST_ASSERT(roll_drain.size() == 1 && roll_drain[0] == 0xC8);
 
-    // Decodificação de contagem Roll (Little-Endian: 4000 bytes = 0x0FA0 -> [0xA0, 0x0F])
-    std::array<uint8_t, 2> roll_resp = {0xA0, 0x0F};
+    // Decodificação de contagem Roll (Big-endian byte count)
+    std::array<uint8_t, 2> roll_resp = {0x0F, 0xA0};
     TEST_ASSERT(decode_roll_count_response(roll_resp) == 4000);
 
     // Teste de codificadores Scan (0xC9, 0xCA)
@@ -287,7 +287,7 @@ void test_roll_scan_packet_encoders_and_decoders() {
     TEST_ASSERT(scan_drain.size() == 1 && scan_drain[0] == 0xCA);
 
     // Decodificação de contagem Scan
-    std::array<uint8_t, 2> scan_resp = {0x40, 0x00}; // 64 bytes
+    std::array<uint8_t, 2> scan_resp = {0x00, 0x40}; // 64 bytes
     TEST_ASSERT(decode_scan_count_response(scan_resp) == 64);
 }
 

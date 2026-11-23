@@ -231,14 +231,14 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
   - `dsoReadScanRollData` implementa a máquina de drenagem de buffers circulares USB contínuos:
     - Modo Scan (`param_4 == 1`):
       1. Envia comando `0xC9` (1 byte).
-      2. Lê resposta de 2 bytes: `avail = buf[0] | (buf[1] << 8)` (contagem little-endian).
+      2. Lê resposta de 2 bytes: `avail = (buf[0] << 8) | buf[1]` (contagem de bytes big-endian).
       3. Limita contagem a 8.000 bytes.
       4. Calcula pacotes de 64 bytes: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
       5. Para cada pacote: envia comando `0xCA` (1 byte) e lê 64 bytes (`0x40`) do Endpoint IN.
       6. Amostras desempacotadas como palavras de 16 bits little-endian: `sample = buf[2*i] | (buf[2*i+1] << 8)`.
     - Modo Roll (`param_4 == 2`):
       1. Envia comando `0xC7` (199 dec, 1 byte).
-      2. Lê resposta de 2 bytes: `avail = buf[0] | (buf[1] << 8)` (contagem little-endian).
+      2. Lê resposta de 2 bytes: `avail = (buf[0] << 8) | buf[1]` (contagem de bytes big-endian).
       3. Limita contagem a 8.000 bytes.
       4. Calcula pacotes de 64 bytes: `chunks = (avail / 64) + ((avail % 64) != 0 ? 1 : 0)`.
       5. Para cada pacote: envia comando `0xC8` (200 dec, 1 byte) e lê 64 bytes (`0x40`) do Endpoint IN.

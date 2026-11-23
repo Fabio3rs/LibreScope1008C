@@ -53,7 +53,9 @@ public:
 private:
     using Result = std::expected<void, core::DeviceError>;
     Result triggered_acquisition_loop(std::stop_token stop_tok);
-    Result roll_acquisition_loop(std::stop_token stop_tok);
+    Result start_continuous(core::AcquisitionMode mode, std::stop_token stop);
+    Result continuous_acquisition_loop(core::AcquisitionMode mode, std::stop_token stop);
+    Result ping();
     std::expected<void, core::DeviceError> sync_hardware_configuration();
     std::expected<std::vector<uint8_t>, core::DeviceError> read_bank(uint8_t bank_id, std::stop_token stop_tok);
 

@@ -60,7 +60,7 @@ inline constexpr std::array selectable_sample_rates{
     SampleRateCode::Rate_2_4MSa, SampleRateCode::Rate_800kSa, SampleRateCode::Rate_400kSa,
     SampleRateCode::Rate_200kSa, SampleRateCode::Rate_80kSa, SampleRateCode::Rate_40kSa,
     SampleRateCode::Rate_20kSa, SampleRateCode::Rate_8kSa, SampleRateCode::Rate_4kSa,
-    SampleRateCode::Rate_2kSa
+    SampleRateCode::Rate_2kSa, SampleRateCode::Rate_Roll
 };
 
 [[nodiscard]] constexpr double aggregate_sample_rate_hz(SampleRateCode code) noexcept {

@@ -42,7 +42,8 @@ void run_test(const char* name, void (*test_func)()) {
     } while (0)
 
 // Configuração padrão de handshake para transações de replay
-void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8_t ch_count = 2) {
+void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8_t ch_count = 2,
+                              core::SampleRateCode rate = core::SampleRateCode::Rate_200kSa) {
     // Frame 13: 0xB0 -> 0xB0
     transport.add_transaction(13, {0xB0}, {0xB0}, "Handshake Init");
     // Frame 21: 0xF3 -> 0xF3
@@ -57,7 +58,7 @@ void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8
     std::vector<uint8_t> ranges = {0xA2};
     for (int i = 0; i < 8; ++i) ranges.push_back(static_cast<uint8_t>(core::VoltageRange::Range_20V));
     // Frame 73: 0xA3 -> 0xA3 (Rate_200kSa = 0x13 default)
-    transport.add_transaction(73, {0xA3, static_cast<uint8_t>(core::SampleRateCode::Rate_200kSa)}, {0xA3}, "Set Sample Rate");
+    transport.add_transaction(73, {0xA3, static_cast<uint8_t>(rate)}, {0xA3}, "Set Sample Rate");
     transport.add_transaction(93, ranges, {0xA2}, "Set Voltage Ranges");
 }
 
@@ -334,6 +335,90 @@ void queue_ready_trigger(protocol::CaptureReplayTransport& tr) {
     tr.add_transaction(26285, {0xA5, 0x5A}, {0xA5, 2});
 }
 
+// The number of complete F3/A5 pairs depends on the scheduler during Scan warm-up.
+// Every byte, response length, pair order and command outside that window is strict.
+class ScanWarmupReplay : public protocol::CaptureReplayTransport {
+public:
+    size_t polls{};
+    std::expected<void, core::DeviceError> write_bulk(std::span<const uint8_t> command, uint32_t timeout) override {
+        if (!armed || command.front() == 0xC2) {
+            if (armed && (!expect_ping || !pending.empty() || !polls))
+                return std::unexpected(core::DeviceError::CommunicationFailed);
+            armed = false;
+            auto result = CaptureReplayTransport::write_bulk(command, timeout);
+            if (result && command.front() == 0xC0) armed = true;
+            return result;
+        }
+        const std::vector<uint8_t> expected = expect_ping ? std::vector<uint8_t>{0xF3} :
+                                                           std::vector<uint8_t>{0xA5, 0x5A};
+        if (!pending.empty() || !std::ranges::equal(command, expected))
+            return std::unexpected(core::DeviceError::CommunicationFailed);
+        pending = expect_ping ? std::vector<uint8_t>{0xF3} : std::vector<uint8_t>{0xA5, 0};
+        expect_ping = !expect_ping;
+        return {};
+    }
+    std::expected<size_t, core::DeviceError> read_bulk(std::span<uint8_t> buffer, uint32_t timeout) override {
+        if (pending.empty()) return CaptureReplayTransport::read_bulk(buffer, timeout);
+        if (pending.size() > buffer.size()) return std::unexpected(core::DeviceError::BufferOverflow);
+        const size_t n = pending.size();
+        if (pending.front() == 0xA5) ++polls;
+        std::ranges::copy(pending, buffer.begin());
+        pending.clear();
+        return n;
+    }
+private:
+    bool armed{}, expect_ping{true};
+    std::vector<uint8_t> pending;
+};
+
+void test_continuous_modes() {
+    for (auto mode : {core::AcquisitionMode::Roll, core::AcquisitionMode::Scan}) {
+        const bool scan = mode == core::AcquisitionMode::Scan;
+        std::unique_ptr<protocol::CaptureReplayTransport> replay;
+        if (scan) replay = std::make_unique<ScanWarmupReplay>();
+        else replay = std::make_unique<protocol::CaptureReplayTransport>();
+        auto& tr = *replay;
+        queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_Roll);
+        tr.add_transaction(0, {0xA3, 0x1A}, {0xA3});
+        if (scan) tr.add_transaction(0, {0xAC, 0, 0, 0, 0, 1, 0, 0, 1}, {0xAC});
+        tr.add_transaction(0, {0xF3}, {0xF3});
+        tr.add_transaction(0, {0xA4, static_cast<uint8_t>(scan ? 1 : 2)}, {0xA4});
+        if (scan) {
+            tr.add_transaction(0, {0xE4, 1}, {0xE4});
+            tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(10));
+        }
+        tr.add_transaction(0, {0xC0}, {0xC0});
+        tr.add_transaction(0, {0xC2}, {0xC2});
+        auto poll = [&](uint16_t avail, std::vector<uint8_t> data) {
+            tr.add_transaction(0, {0xF3}, {0xF3});
+            if (scan) tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+            tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xC9 : 0xC7)},
+                               {static_cast<uint8_t>(avail >> 8), static_cast<uint8_t>(avail)});
+            data.resize(64, 0xEE);
+            tr.add_transaction(0, {static_cast<uint8_t>(scan ? 0xCA : 0xC8)}, std::move(data));
+        };
+        if (scan) poll(2992, {}); // Startup condition consumes exactly one quarantined CA packet.
+        poll(2, {0x23, 0x01});   // Incomplete row spans two replies.
+        if (scan) poll(6, {0x56, 0x04, 0x89, 0x07, 0xBC, 0x0A});
+        else poll(10, {0x56, 0x04, 0xFF, 0x06, 0x89, 0x07, 0xBC, 0x0A, 0xFF, 0x06});
+        tr.add_transaction(0, {0xF4}, {0xF4});
+        backends::UsbDevice dev(std::move(replay));
+        core::SampleBatch received;
+        dev.set_data_callback([&](const auto& b){ received = b; (void)dev.stop_acquisition(); });
+        TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
+        TEST_ASSERT(dev.start_acquisition(mode));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (dev.is_acquiring() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        TEST_ASSERT(!dev.is_acquiring() && dev.stop_acquisition());
+        dev.close();
+        TEST_ASSERT(tr.complete());
+        TEST_ASSERT((received.raw_channels[0] == std::vector<core::RawSample>{0x123, 0x789}));
+        TEST_ASSERT((received.raw_channels[1] == std::vector<core::RawSample>{0x456, 0xABC}));
+        TEST_ASSERT(received.sample_rate_hz == (scan ? 800.0 / 2 : 802.0 / 3));
+    }
+}
+
 void test_six_lane_partial_final_scan() {
     for (uint8_t count : {5, 6}) {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
@@ -490,6 +575,7 @@ int main() {
     run_test("Transport Error Handling (Simulated Timeout & Disconnect)", test_simulated_errors);
     run_test("Strict Protocol Divergence Detection", test_strict_tx_divergence_detection);
 
+    run_test("Strict Roll and Scan protocol and row framing", test_continuous_modes);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
     run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);

@@ -25,6 +25,32 @@ namespace hantek::protocol {
     return core::aggregate_sample_rate_hz(rate) / round_physical_channels(active_channels);
 }
 
+// Nominal word rates from the independently characterized continuous-mode tables.
+[[nodiscard]] constexpr double continuous_word_rate_hz(core::AcquisitionMode mode, core::SampleRateCode rate) noexcept {
+    if (mode == core::AcquisitionMode::Scan) return rate == core::SampleRateCode::Rate_Roll ? 800.0 : 0.0;
+    if (mode != core::AcquisitionMode::Roll) return 0.0;
+    switch (rate) {
+        case core::SampleRateCode::Rate_4kSa: return 4012.0;
+        case core::SampleRateCode::Rate_2kSa: return 2006.0;
+        case core::SampleRateCode::Rate_Roll: return 802.0;
+        default: return 0.0;
+    }
+}
+
+[[nodiscard]] constexpr bool supports_usb_rate(core::AcquisitionMode mode, core::SampleRateCode rate) noexcept {
+    if (mode == core::AcquisitionMode::Triggered)
+        return std::find(core::selectable_sample_rates.begin(), core::selectable_sample_rates.end() - 1, rate)
+            != core::selectable_sample_rates.end() - 1;
+    return continuous_word_rate_hz(mode, rate) > 0;
+}
+
+[[nodiscard]] constexpr double continuous_channel_rate_hz(core::AcquisitionMode mode, core::SampleRateCode rate,
+                                                         size_t active_channels) noexcept {
+    if (active_channels == 0 || active_channels > 8) return 0.0;
+    const auto width = active_channels + (mode == core::AcquisitionMode::Roll ? 1 : 0);
+    return continuous_word_rate_hz(mode, rate) / width;
+}
+
 // 0xB0 - Handshake / Inicialização
 [[nodiscard]] constexpr std::array<uint8_t, 1> encode_init() noexcept {
     return {static_cast<uint8_t>(CommandOpcode::Init)};
@@ -217,10 +243,9 @@ struct ArmVersion {
     return {static_cast<uint8_t>(CommandOpcode::ReadRollChunk)};
 }
 
-// Decodificação da resposta da contagem do modo Roll (2 bytes Little-Endian)
+// C7 and C9 use the same big-endian byte count as C6.
 [[nodiscard]] inline uint16_t decode_roll_count_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 2) return 0;
-    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+    return decode_bank_length_response(resp);
 }
 
 // 0xC8 - Drena pacote de 64 bytes de amostras do modo Roll (200 dec)
@@ -233,10 +258,9 @@ struct ArmVersion {
     return {static_cast<uint8_t>(CommandOpcode::ReadScanChunk)};
 }
 
-// Decodificação da resposta da contagem do modo Scan (2 bytes Little-Endian)
+// C9 byte count, big-endian.
 [[nodiscard]] inline uint16_t decode_scan_count_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 2) return 0;
-    return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
+    return decode_bank_length_response(resp);
 }
 
 // 0xCA - Drena pacote de 64 bytes de amostras do modo Scan
@@ -274,9 +298,8 @@ inline void deinterleave_triggered_samples(
     }
 }
 
-// Desentrelaçamento de dados no modo Roll (contínuo)
-// Cada linha de amostra contém os canais habilitados + 1 palavra de cabeçalho/status auxiliar descartada
-inline void deinterleave_roll_samples(
+// Scan contains only the enabled analogue words. Roll has one trailing auxiliary word per row.
+inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     std::span<const uint8_t> raw_bytes,
     const std::vector<uint8_t>& active_channel_indices,
     std::array<std::vector<core::RawSample>, 8>& out_channels
@@ -285,7 +308,7 @@ inline void deinterleave_roll_samples(
 
     const size_t word_count = raw_bytes.size() / 2;
     const size_t user_ch_count = active_channel_indices.size();
-    const size_t row_width = user_ch_count + 1; // canais + 1 trailing aux word
+    const size_t row_width = user_ch_count + (mode == core::AcquisitionMode::Roll ? 1 : 0);
 
     size_t col = 0;
     for (size_t i = 0; i < word_count; ++i) {
@@ -302,6 +325,12 @@ inline void deinterleave_roll_samples(
 
         col = (col + 1) % row_width;
     }
+}
+
+inline void deinterleave_roll_samples(std::span<const uint8_t> raw_bytes,
+        const std::vector<uint8_t>& active_channels,
+        std::array<std::vector<core::RawSample>, 8>& out_channels) {
+    deinterleave_continuous_samples(core::AcquisitionMode::Roll, raw_bytes, active_channels, out_channels);
 }
 
 } // namespace hantek::protocol
