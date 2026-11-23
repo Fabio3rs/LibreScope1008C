@@ -207,7 +207,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 1. Instancia backend de dispositivo
     std::unique_ptr<hantek::core::IDevice> device;
     if (device_type == "usb") {
-        device = std::make_unique<hantek::backends::UsbDevice>();
+        using UsbDevice = hantek::backends::UsbDevice;
+        const bool raw_only = !preview && storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16;
+        device = std::make_unique<UsbDevice>(raw_only ? UsbDevice::Samples::RawOnly : UsbDevice::Samples::RawAndVolts);
     } else {
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }

@@ -17,8 +17,9 @@ namespace hantek::backends {
 
 class UsbDevice : public core::IDevice {
 public:
-    UsbDevice();
-    explicit UsbDevice(std::unique_ptr<protocol::ITransport> transport);
+    enum class Samples { RawAndVolts, RawOnly };
+    explicit UsbDevice(Samples samples = Samples::RawAndVolts);
+    explicit UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples = Samples::RawAndVolts);
     ~UsbDevice() override;
 
     // Proíbe cópia
@@ -83,6 +84,7 @@ private:
     std::jthread watchdog_;
     std::string firmware_version_;
     std::unique_ptr<protocol::ITransport> transport_{nullptr};
+    const Samples samples_;
     std::atomic<size_t> unpublished_stream_bytes_{0};
     std::atomic<uint16_t> last_oversize_scan_count_{0};
     std::atomic<uint64_t> quarantined_scan_packets_{0};

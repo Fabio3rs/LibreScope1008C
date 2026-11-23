@@ -2,6 +2,12 @@
 
 O daemon grava blocos por canal. `--storage volts` guarda valores IEEE 754 de 32 bits e `--storage raw` guarda as contagens originais do ADC USB em palavras little-endian de 16 bits, de 0 a 4095. O valor bruto pode ser convertido novamente com outra calibração. O simulador fornece tensões em volts.
 
+### Aquisição USB exclusivamente em ADC bruto
+
+Na CLI do daemon, `--device usb --storage raw` entrega somente os vetores ADC à fila de gravação. Com oito canais e 500 pontos por canal, isso evita criar 16.000 bytes de floats por lote e copiá-los para a fila. O serviço IPC conserva a representação em volts usada por `latest` e `measurements`, inclusive durante gravações raw.
+
+Em seis sessões físicas Triggered alternadas no Windows, as duas versões gravaram e verificaram 96.000 amostras em 24 blocos por sessão. Os tempos totais ficaram entre 1,79 e 1,95 s antes da alteração e entre 1,78 e 1,81 s depois. O tempo de CPU variou de 359 a 469 ms antes e de 234 a 516 ms depois. A dispersão impede atribuir uma redução de CPU a essa medição. Em uma sessão IPC separada, a prévia retornou 512 pontos de CH1 entre −0,80 e 1,41 V nominais e o arquivo bruto passou na verificação com 49 blocos. Dados locais em `.work/raw-only-20261123-012427/`.
+
 ## Compatibilidade
 
 | Campo | V1 | V2 |

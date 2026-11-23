@@ -497,7 +497,7 @@ void test_six_lane_partial_final_scan() {
             }
         }
         tr.add_transaction(0, {0xF4}, {0xF4});
-        backends::UsbDevice dev(std::move(replay));
+        backends::UsbDevice dev(std::move(replay), backends::UsbDevice::Samples::RawOnly);
         for (uint8_t ch = 0; ch < count; ++ch) {
             core::ChannelConfig cfg{};
             cfg.enabled = true;
@@ -516,6 +516,7 @@ void test_six_lane_partial_final_scan() {
         TEST_ASSERT(tr.complete());
         for (uint8_t ch = 0; ch < count; ++ch) {
             TEST_ASSERT(received.raw_channels[ch].size() == 666);
+            TEST_ASSERT(received.channels[ch].empty());
             TEST_ASSERT(received.raw_channels[ch].back() == 665 * 6 + ch);
         }
         const std::vector<core::RawSample> tail{3996, 3997, 3998, 3999};

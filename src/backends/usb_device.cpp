@@ -15,10 +15,10 @@ namespace {
 thread_local UsbDevice* delivering_device = nullptr;
 }
 
-UsbDevice::UsbDevice() : UsbDevice(std::make_unique<UsbTransport>()) {}
+UsbDevice::UsbDevice(Samples samples) : UsbDevice(std::make_unique<UsbTransport>(), samples) {}
 
-UsbDevice::UsbDevice(std::unique_ptr<protocol::ITransport> transport)
-    : transport_(std::move(transport)) {
+UsbDevice::UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples)
+    : transport_(std::move(transport)), samples_(samples) {
     for (size_t i = 0; i < channels_config_.size(); ++i) {
         channels_config_[i].enabled = i < 2;
         channels_config_[i].range = core::VoltageRange::Range_20V;
@@ -500,13 +500,15 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     }
     batch.sequence_id = sequence;
     batch.timestamp_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    for (uint8_t ch : active) {
-        const auto& counts = batch.raw_channels[ch];
-        auto& volts = batch.channels[ch];
-        volts.reserve(counts.size());
-        const auto gain = static_cast<float>(core::volts_per_lsb(config[ch].range)) * config[ch].probe_attenuation;
-        for (auto count : counts)
-            volts.push_back((static_cast<float>(count) - 2048.0f) * gain + config[ch].offset_volts);
+    if (samples_ == Samples::RawAndVolts) {
+        for (uint8_t ch : active) {
+            const auto& counts = batch.raw_channels[ch];
+            auto& volts = batch.channels[ch];
+            volts.reserve(counts.size());
+            const auto gain = static_cast<float>(core::volts_per_lsb(config[ch].range)) * config[ch].probe_attenuation;
+            for (auto count : counts)
+                volts.push_back((static_cast<float>(count) - 2048.0f) * gain + config[ch].offset_volts);
+        }
     }
     DataCallback callback;
     {
