@@ -21,7 +21,7 @@ A ativação envia dois comandos sequenciais ao dispositivo:
 - **Comando Enviado:** `[0xB9, flag, t0, t1, t2, t3]` (6 bytes)
   - `0xB9`: Código da instrução.
   - `flag`: Modo de temporização (1 ou 2).
-  - `t0..t3`: Inteiro de 32 bits em little-endian representando o período em microssegundos (ou ticks de clock base calculados a partir de fórmulas de calibração em ponto flutuante).
+  - `t0..t3`: Contagem de 32 bits em little-endian, calculada a partir do argumento de tempo pela DLL. A seção 3 detalha as fórmulas.
 - **Resposta Esperada:** `[0xB9]` (1 byte de confirmação).
 
 ### 1.3. Ajuste de Frequência (`dsoSetFrequency` - RVA `0x6630`)
@@ -85,5 +85,7 @@ O construtor de CHard (`0x00434170`) inicializa exatamente `0xB40` bytes no buff
 Em `0x0043A160`, Scope percorre as trilhas, lê o nível inicial de cada uma em `+0x17C84 + 2 × trilha` e alterna esse nível a cada posição ao inicializar a tabela. A trilha de índice zero usa o bit zero, a seguinte usa o bit um e assim por diante. A rotina usa a contagem `+0x17C80` para avançar pelas palavras de 16 bits em `+0x1712E`. Esse é o mesmo buffer passado a `dsoHTMiniFlash`, que transporta apenas o byte baixo por posição. Assim, 1.440 posições correspondem a 2.880 bytes no host e 1.440 bytes úteis em BF/B8. A capacidade de memória do hardware segue sem confirmação.
 
 ## 7. Serializador offline de BF/B8
+
+O mesmo módulo codifica B9 a partir do argumento de tempo e da seleção de 3, 5 ou 8 trilhas. O teste de 50 µs reproduz os seis bytes das capturas da seção 5. Os limites de modo e os casos de saturação em zero foram derivados do decompilado. O codificador rejeita entradas não finitas, negativas ou fora do intervalo representável pela conversão da DLL. Essa validação aritmética não determina a faixa elétrica suportada.
 
 `include/hantek/protocol/digital_pattern.hpp` representa cada posição por uma máscara de oito bits. O codificador usa o limite do editor e produz somente os pacotes de comprimento BF e dados B8. O fixture sintético de 63 posições anuncia `BF 3F 00`, gera um bloco iniciado em `B8 01` com 62 posições e outro iniciado em `B8 02` com uma posição e 61 bytes zerados. O preenchimento deriva do buffer limpo antes de cada ACK no decompilado de `dsoHTMiniFlash`. A origem do limite de 1.440 é o aplicativo. Os testes verificam os bytes via `MockTransport`; não há chamada pelo backend físico.

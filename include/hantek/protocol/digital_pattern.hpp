@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <expected>
+#include <limits>
 #include <span>
 #include <vector>
 
@@ -22,6 +24,27 @@ struct DigitalPatternPackets {
     std::array<uint8_t, 3> length;
     std::vector<std::array<uint8_t, 64>> chunks;
 };
+
+// Reproduce the host-side calculation in dsoSetGeneratorTimeUS. The requested
+// time is the DLL argument, not a measurement of the output interval.
+[[nodiscard]] inline std::expected<std::array<uint8_t, 6>, core::DeviceError>
+encode_generator_time(double time_us, uint8_t tracks) {
+    if (!std::isfinite(time_us) || time_us < 0 || (tracks != 3 && tracks != 5 && tracks != 8))
+        return std::unexpected(core::DeviceError::InvalidParameter);
+
+    const bool short_interval = time_us < 20.0;
+    const double correction = tracks == 3 ? 14.68 : tracks == 5 ? 22.0 : 32.98;
+    const double count = short_interval ? std::max(0.0, 12.0 * time_us - correction) : 24.0 * time_us;
+    if (count >= static_cast<double>(std::numeric_limits<int32_t>::max()) + 1.0)
+        return std::unexpected(core::DeviceError::InvalidParameter);
+
+    const auto ticks = static_cast<uint32_t>(count);
+    return std::array<uint8_t, 6>{
+        static_cast<uint8_t>(CommandOpcode::SetGeneratorTimeUS),
+        static_cast<uint8_t>(short_interval ? 2 : 1),
+        static_cast<uint8_t>(ticks), static_cast<uint8_t>(ticks >> 8),
+        static_cast<uint8_t>(ticks >> 16), static_cast<uint8_t>(ticks >> 24)};
+}
 
 [[nodiscard]] inline std::expected<DigitalPatternPackets, core::DeviceError>
 encode_digital_pattern(DigitalPattern pattern) {

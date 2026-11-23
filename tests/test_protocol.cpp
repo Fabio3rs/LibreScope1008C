@@ -411,11 +411,25 @@ void test_digital_pattern_packets() {
     TEST_ASSERT(!encode_digital_pattern({oversized}));
 }
 
+void test_generator_time_packets() {
+    TEST_ASSERT((encode_generator_time(50, 8) == std::array<uint8_t, 6>{0xB9, 1, 0xB0, 4, 0, 0}));
+    TEST_ASSERT((encode_generator_time(20, 8) == std::array<uint8_t, 6>{0xB9, 1, 0xE0, 1, 0, 0}));
+    TEST_ASSERT((encode_generator_time(19, 3) == std::array<uint8_t, 6>{0xB9, 2, 213, 0, 0, 0}));
+    TEST_ASSERT((encode_generator_time(19, 5) == std::array<uint8_t, 6>{0xB9, 2, 206, 0, 0, 0}));
+    TEST_ASSERT((encode_generator_time(19, 8) == std::array<uint8_t, 6>{0xB9, 2, 195, 0, 0, 0}));
+    TEST_ASSERT((encode_generator_time(1, 8) == std::array<uint8_t, 6>{0xB9, 2, 0, 0, 0, 0}));
+    TEST_ASSERT(!encode_generator_time(-1, 8));
+    TEST_ASSERT(!encode_generator_time(20, 4));
+    TEST_ASSERT(!encode_generator_time(std::numeric_limits<double>::quiet_NaN(), 8));
+    TEST_ASSERT(!encode_generator_time(std::numeric_limits<double>::max(), 8));
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Protocol Packets & Deinterleaving Tests ===\n";
 
     run_test("Basic Packet Encoders", test_packet_encoders);
     run_test("Digital pattern length, chunk indices and padding", test_digital_pattern_packets);
+    run_test("Generator time packets match the capture and DLL arithmetic", test_generator_time_packets);
     run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
     run_test("Channel Open Mask Packet (0xAA)", test_channel_open_mask);
     run_test("Channel Voltage Ranges Packet (0xA2)", test_channel_voltage_ranges);
