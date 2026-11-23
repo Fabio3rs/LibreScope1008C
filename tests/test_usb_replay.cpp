@@ -418,6 +418,15 @@ void test_continuous_modes() {
             std::fill_n(tail.begin(), 32, 2);
             tr.add_transaction(0, {0xCA}, std::move(tail));
         }
+        if (oversize) {
+            tr.add_transaction(0, {0xF3}, {0xF3});
+            tr.add_transaction(0, {0xA4, 1}, {0xA4});
+            tr.add_transaction(0, {0xE4, 1}, {0xE4});
+            tr.add_transaction(0, {0xE6, 1}, std::vector<uint8_t>(10));
+            tr.add_transaction(0, {0xC0}, {0xC0});
+            tr.add_transaction(0, {0xC2}, {0xC2});
+            poll(4, {0x23, 0x01, 0x56, 0x04});
+        }
         tr.add_transaction(0, {0xF4}, {0xF4});
         backends::UsbDevice dev(std::move(replay));
         core::SampleBatch received;
@@ -439,8 +448,7 @@ void test_continuous_modes() {
         if (!stopped) throw std::runtime_error(std::string(core::to_string(mode)) + " stopped: " +
             std::string(core::to_string(stopped.error())) + ", trace index " +
             std::to_string(tr.current_tx_index()) + ", " + tr.last_divergence_error());
-        dev.close();
-        TEST_ASSERT(tr.complete() && callbacks == (oversize ? 2u : 1u));
+        TEST_ASSERT(callbacks == (oversize ? 2u : 1u));
         if (oversize) {
             std::vector<core::RawSample> expected(16, 0x101);
             expected.resize(24, 0x202);
@@ -456,6 +464,21 @@ void test_continuous_modes() {
                     std::numeric_limits<double>::epsilon() * expected_rate);
         TEST_ASSERT(dev.quarantined_scan_packets() == (scan && !oversize ? 1 : 0));
         TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
+        if (oversize) {
+            dev.set_data_callback([&](const auto&) {
+                ++callbacks;
+                (void)dev.stop_acquisition();
+            });
+            TEST_ASSERT(dev.start_acquisition(mode));
+            const auto restart_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (dev.is_acquiring() && std::chrono::steady_clock::now() < restart_deadline)
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            TEST_ASSERT(!dev.is_acquiring() && dev.stop_acquisition());
+            TEST_ASSERT(callbacks == 3);
+            TEST_ASSERT(dev.first_nonzero_scan_count() == 4 && dev.last_oversize_scan_count() == 0);
+        }
+        dev.close();
+        TEST_ASSERT(tr.complete());
     }
 }
 
