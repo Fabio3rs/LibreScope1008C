@@ -6,6 +6,7 @@
 #include <bit>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <thread>
@@ -23,6 +24,7 @@ struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
     int rate{3}, pre_trigger_percent{50}, trigger_channel{};
+    double trigger_level_volts{};
     uint8_t channel_mask{15};
     Json::object channel_ranges;
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
@@ -54,6 +56,7 @@ struct Session {
         if (!trigger.empty()) {
             result["trigger"] = trigger;
             result["trigger_edge"] = trigger_edge;
+            result["trigger_level_volts"] = trigger_level_volts;
             if (trigger_channel) result["trigger_channel"] = trigger_channel;
             result["pre_trigger_percent"] = pre_trigger_percent;
         }
@@ -151,6 +154,8 @@ struct Session {
                  source != std::floor(source) || !(selected_mask & (1u << (static_cast<int>(source) - 1)))))
                 return error("trigger_channel requires an active USB triggered input from 1 to 8");
             Json::object ranges;
+            core::ChannelConfig trigger_input;
+            const int source_channel = source ? static_cast<int>(source) : std::countr_zero(selected_mask) + 1;
             if (request.object_items().contains("channel_ranges")) {
                 const auto& field = request["channel_ranges"];
                 if (d != "usb" || !field.is_object()) return error("channel_ranges requires a USB channel map");
@@ -161,8 +166,18 @@ struct Session {
                     if (range != "400mV" && range != "2.5V" && range != "20V")
                         return error("channel_ranges values must be 400mV, 2.5V or 20V");
                     if (range != "20V") ranges[key] = value;
+                    if (key[0] - '0' == source_channel) {
+                        if (range == "400mV") trigger_input.range = core::VoltageRange::Range_400mV;
+                        if (range == "2.5V") trigger_input.range = core::VoltageRange::Range_2V5;
+                    }
                 }
             }
+            const auto& level = request["trigger_level_volts"];
+            if (request.object_items().contains("trigger_level_volts") &&
+                (!triggered_usb || !level.is_number() || std::abs(level.number_value()) > std::numeric_limits<float>::max() ||
+                 !protocol::trigger_level_code(trigger_input, static_cast<float>(level.number_value()))))
+                return error("trigger_level_volts requires USB triggered and a numeric level within the trigger input range");
+            trigger_level_volts = level.number_value();
             device = d; storage = s; mode = m; rate = r;
             channel_ranges = std::move(ranges);
             channel_mask = selected_mask;
@@ -183,7 +198,8 @@ struct Session {
             "--mode", mode, "--rate", std::to_string(rate), "--channel-mask", std::to_string(channel_mask),
             "--duration", "0", "--verify", "--output", file};
         if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--trigger-edge", trigger_edge,
-                                                       "--pre-trigger", std::to_string(pre_trigger_percent)});
+                                                       "--pre-trigger", std::to_string(pre_trigger_percent),
+                                                       "--trigger-level", Json(static_cast<float>(trigger_level_volts)).dump()});
         if (trigger_channel) args.insert(args.end(), {"--trigger-channel", std::to_string(trigger_channel)});
         for (const auto& [channel, range] : channel_ranges)
             args.insert(args.end(), {"--range", channel + "=" + range.string_value()});

@@ -187,7 +187,7 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     if (device != "usb") config.remove("channel_ranges");
     if (device == "usb" && settings.contains("storage")) config["storage"] = settings.value("storage");
     if (device == "usb" && selected_mode == "triggered") {
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "pre_trigger_percent"})
+        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "trigger_level_volts", "pre_trigger_percent"})
             if (settings.contains(field)) config[field] = settings.value(field);
     }
     const int source = config.value("trigger_channel").toInt();
@@ -196,6 +196,7 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     if (selected_mode != "triggered") {
         config.remove("trigger");
         config.remove("trigger_edge");
+        config.remove("trigger_level_volts");
         config.remove("pre_trigger_percent");
     }
     config["channel_mask"] = mask;
@@ -255,7 +256,7 @@ void OscilloscopeController::service_reply() {
         if (!mask && count >= 1 && count <= 8) mask = (1 << count) - 1;
         service_config_ = {{"channel_mask", mask}, {"rate", reply.value("rate")},
                            {"mode", reply.value("mode")}, {"storage", reply.value("storage")}};
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "pre_trigger_percent", "channel_ranges"})
+        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "trigger_level_volts", "pre_trigger_percent", "channel_ranges"})
             if (reply.contains(field)) service_config_[field] = reply.value(field);
         service_hidden_mask_ &= mask;
         for (int ch = 0; ch < 8; ++ch)

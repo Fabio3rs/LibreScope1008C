@@ -163,6 +163,11 @@ ApplicationWindow {
         readonly property bool showRanges: remoteDevice.currentText === "usb" && scopeController
             && scopeController.serviceSettings.channel_ranges !== undefined
         readonly property bool usbTrigger: remoteDevice.currentText === "usb" && remoteMode.currentText === "triggered"
+        readonly property bool canApply: selectedMask !== 0 && (!usbTrigger || (triggerLevel.acceptableInput && Number.isFinite(triggerLevel.volts)))
+        onCanApplyChanged: {
+            const ok = standardButton(Dialog.Ok)
+            if (ok) ok.enabled = canApply
+        }
         title: "Configurar aquisição do serviço"
         anchors.centerIn: parent
         modal: true
@@ -188,12 +193,11 @@ ApplicationWindow {
             triggerMode.currentIndex = settings.trigger === "normal" ? 1 : 0
             triggerEdge.currentIndex = settings.trigger_edge === "falling" ? 1 : 0
             triggerChannel = settings.trigger_channel || 0
-            standardButton(Dialog.Ok).enabled = selectedMask !== 0
+            triggerLevel.text = String(settings.trigger_level_volts ?? 0)
+            standardButton(Dialog.Ok).enabled = canApply
         }
         onSelectedMaskChanged: {
             if (triggerChannel && !(selectedMask & (1 << (triggerChannel - 1)))) triggerChannel = 0
-            const ok = standardButton(Dialog.Ok)
-            if (ok) ok.enabled = selectedMask !== 0
         }
         contentItem: GridLayout {
             columns: 2
@@ -337,6 +341,18 @@ ApplicationWindow {
                     Layout.minimumHeight: 44
                 }
             }
+            Label { text: "Nível de disparo (V)"; visible: serviceConfig.usbTrigger }
+            TextField {
+                id: triggerLevel
+                objectName: "serviceTriggerLevel"
+                Accessible.name: "Nível de disparo em volts"
+                visible: serviceConfig.usbTrigger
+                text: "0"
+                readonly property real volts: Number(text.replace(",", "."))
+                validator: RegularExpressionValidator { regularExpression: /[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)(?:[eE][+-]?[0-9]+)?/ }
+                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                Layout.minimumHeight: 44
+            }
         }
         onAccepted: {
             let settings = {}
@@ -346,6 +362,7 @@ ApplicationWindow {
                 settings.trigger = triggerMode.currentIndex === 1 ? "normal" : "auto"
                 settings.trigger_edge = triggerEdge.currentIndex === 1 ? "falling" : "rising"
                 settings.trigger_channel = triggerChannel
+                settings.trigger_level_volts = triggerLevel.volts
                 settings.pre_trigger_percent = preTrigger.value
             }
             scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,

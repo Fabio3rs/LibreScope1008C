@@ -368,6 +368,12 @@ int main(int argc, char* argv[]) {
     }
     auto* source = dialog->findChild<QQuickItem*>("serviceTriggerSource");
     auto* position = dialog->findChild<QQuickItem*>("servicePreTrigger");
+    auto* level = dialog->findChild<QQuickItem*>("serviceTriggerLevel");
+    if (!level || !level->isVisible() || level->height() < 44) return 1;
+    level->setProperty("text", "-");
+    if (dialog->property("canApply").toBool()) return 1;
+    level->setProperty("text", "-0,4");
+    if (!dialog->property("canApply").toBool() || level->property("volts").toDouble() != -0.4) return 1;
     if (!position || !position->isVisible() || position->property("value").toInt() != 50) return 1;
     const auto initialRate = rate->property("currentValue").toInt();
     if (initialRate <= 0 || !position->isEnabled()) return 1;
@@ -394,7 +400,7 @@ int main(int argc, char* argv[]) {
     if (dialog->property("triggerChannel").toInt() != 0) return 1;
     mode->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 1));
-    if (source->isVisible() || position->isVisible() || rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
+    if (source->isVisible() || position->isVisible() || level->isVisible() || rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
         std::cerr << "FAIL: Roll rate selector lost the USB rate index\n";
         return 1;
     }

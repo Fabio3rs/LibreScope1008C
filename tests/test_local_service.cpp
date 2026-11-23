@@ -78,6 +78,23 @@ int main(int argc, char** argv) {
         require(!configure("sim", "scan", 10) && !configure("usb", "scan", 8) &&
                 !configure("usb", "triggered", 10) && !configure("usb","roll", 3), "invalid mode/rate accepted");
         require(configure("sim", "triggered", 3), "failed to restore simulation");
+        QJsonObject levelRequest{{"v",1},{"op","configure"},{"device","usb"},{"mode","triggered"},
+            {"rate",1},{"channel_mask",10},{"storage","raw"},{"channel_ranges",QJsonObject{{"2","400mV"}}},
+            {"trigger_level_volts",1.0}};
+        require(!request(levelRequest)["ok"].toBool(), "level outside implicit CH2 trigger range accepted");
+        levelRequest["trigger_channel"] = 4;
+        require(request(levelRequest)["trigger_level_volts"].toDouble() == 1.0, "valid CH4 level rejected");
+        levelRequest["trigger_level_volts"] = "0";
+        require(!request(levelRequest)["ok"].toBool() && op("status")["trigger_level_volts"].toDouble() == 1.0,
+                "invalid level changed configured state");
+        levelRequest["trigger_level_volts"] = 0;
+        levelRequest["mode"] = "roll";
+        levelRequest["rate"] = 8;
+        levelRequest.remove("trigger_channel");
+        require(!request(levelRequest)["ok"].toBool(), "Roll accepted trigger level");
+        require(configure("usb","triggered",1) && op("status")["trigger_level_volts"].toDouble(-1) == 0,
+                "omitted level did not reset to zero");
+        require(configure("sim","triggered",3), "failed to restore simulation after trigger tests");
         QString file;
         {
             hantek::presentation::OscilloscopeController gui;
@@ -86,7 +103,7 @@ int main(int argc, char** argv) {
             require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
                              {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
                              {"channel_ranges", QJsonObject{{"2","400mV"},{"8","2.5V"}}},
-                             {"trigger", "normal"}, {"trigger_edge", "falling"}, {"trigger_channel", 8}, {"pre_trigger_percent", 37}})["ok"].toBool(),
+                             {"trigger", "normal"}, {"trigger_edge", "falling"}, {"trigger_channel", 8}, {"trigger_level_volts",-0.25}, {"pre_trigger_percent", 37}})["ok"].toBool(),
                     "failed to seed USB configuration");
             require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
                                      && !gui.isChannelActive(0); }), "GUI did not follow remote mask");
@@ -107,7 +124,7 @@ int main(int argc, char** argv) {
                 s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
                 s["channel_ranges"].toObject() == QJsonObject{{"8","2.5V"}} &&
                 s["pre_trigger_percent"].toInt() == 37 && s["trigger_edge"] == "falling" &&
-                s["trigger_channel"].toInt() == 8; }), "GUI lost trigger or storage selection");
+                s["trigger_channel"].toInt() == 8 && s["trigger_level_volts"].toDouble() == -0.25; }), "GUI lost trigger or storage selection");
             gui.configureServiceMask("usb", 137, 2, "triggered",
                                      {{"trigger", "auto"}, {"trigger_edge", "rising"}, {"trigger_channel", 4},
                                       {"channel_ranges", QJsonObject{{"1","400mV"},{"8","20V"}}}});
