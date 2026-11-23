@@ -41,6 +41,8 @@ O par usado por CalVpp vem de MeasDll.dll!PreMeas (0x10001240), chamado em Scope
 
 Uma aplicação offline dos trechos relevantes de 0x00406380 às medianas de patamar CH1 (1921/3606 e 1986/2182) estimou 2,173 Vpp em A2=2 e 1,934 Vpp em A2=3, usando os zeros B5 de 1939 e 2005. Em A2=2, as duas entradas após subtrair o zero caem nos trechos com ganhos −205/−124 e 820,8/623. Em A2=3, ambas usam 513/505. O cálculo trunca a contagem corrigida e aplica 4/4095 e 40/4095 V por contagem corrigida, respectivamente. Com os zeros de GND aproximados a 1942 e 2008, o resultado foi 2,174 e 1,934 Vpp. O desvio entre faixas segue perto de 12,4%. Esse ensaio usa patamares, sem reconstruir a interpolação do buffer ou reproduzir a medição de extremos do aplicativo. Ainda falta confronto com uma leitura direta do Scope e uma referência externa rastreável.
 
+Nas capturas de tela 11, 12 e 13 fornecidas pelo usuário, o Scope aparece conectado, com CH1 a 5 V/div e sonda x1. A contagem de pixels amarelos encontrou os patamares dominantes em y=94 e y=155 nas três imagens. A altura de 1249 pixels para oito divisões implica aproximadamente 1,95 Vpp no desenho. A estimativa fica próxima dos 1,934 Vpp calculados offline para A2=3, mas os screenshots e os bancos pertencem a sessões diferentes. A comparação é de geometria da tela. Ainda falta uma leitura numérica simultânea do Scope e uma captura USB pareada para validar a reconstrução.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
