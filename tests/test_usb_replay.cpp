@@ -148,6 +148,21 @@ void test_temperature_and_version_replay() {
     TEST_ASSERT(tr_ptr->complete());
 }
 
+void test_short_factory_calibration_reply() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& transport = *replay;
+    queue_standard_handshake(transport, 2);
+    transport.add_transaction(0, {0xb5}, std::vector<uint8_t>(64));
+    transport.add_transaction(0, {0xb6}, std::vector<uint8_t>(62));
+    backends::UsbDevice device(std::move(replay));
+    TEST_ASSERT(device.open());
+    const auto result = device.read_factory_calibration();
+    TEST_ASSERT(!result && result.error() == core::DeviceError::CommunicationFailed);
+    TEST_ASSERT(!device.is_connected());
+    device.close();
+    TEST_ASSERT(transport.complete());
+}
+
 // Teste 3: Replay do Batch 47 com onda quadrada real de 1.0 kHz em CH1
 void test_batch47_triggered_waveform_replay() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>(true);
@@ -983,6 +998,7 @@ int main() {
     run_test("Transmit only changed configuration packets", test_configuration_deltas);
     run_test("Strict Handshake and Configuration Replay", test_strict_handshake_and_config);
     run_test("Hardware Diagnostics Replay (ARM Version & Temp)", test_temperature_and_version_replay);
+    run_test("Short factory calibration reply rejects the entire read", test_short_factory_calibration_reply);
     run_test("Batch 47 Real 1.0kHz Waveform Deinterleaving & Verification", test_batch47_triggered_waveform_replay);
     run_test("Transport Error Handling (Simulated Timeout & Disconnect)", test_simulated_errors);
     run_test("Strict Protocol Divergence Detection", test_strict_tx_divergence_detection);
