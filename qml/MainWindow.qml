@@ -159,6 +159,9 @@ ApplicationWindow {
         objectName: "serviceConfig"
         property int selectedMask: 0
         property int triggerChannel: 0
+        property var ranges: ({})
+        readonly property bool showRanges: remoteDevice.currentText === "usb" && scopeController
+            && scopeController.serviceSettings.channel_ranges !== undefined
         readonly property bool usbTrigger: remoteDevice.currentText === "usb" && remoteMode.currentText === "triggered"
         title: "Configurar aquisição do serviço"
         anchors.centerIn: parent
@@ -179,6 +182,7 @@ ApplicationWindow {
             selectMode(scopeController.serviceMode)
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
+            ranges = settings.channel_ranges || {}
             rawStorage.checked = settings.storage === "raw"
             triggerMode.currentIndex = settings.trigger === "normal" ? 1 : 0
             triggerEdge.currentIndex = settings.trigger_edge === "falling" ? 1 : 0
@@ -252,6 +256,38 @@ ApplicationWindow {
                     text: appWindow.channelRateText(hz)
                 }
             }
+            Label { text: "Faixa de entrada"; visible: serviceConfig.showRanges }
+            RowLayout {
+                visible: serviceConfig.showRanges
+                ComboBox {
+                    id: rangeChannel
+                    objectName: "serviceRangeChannel"
+                    Accessible.name: "Canal da faixa de entrada"
+                    textRole: "label"
+                    valueRole: "ch"
+                    model: {
+                        let inputs = []
+                        for (let ch = 1; ch <= 8; ++ch)
+                            if (serviceConfig.selectedMask & (1 << (ch - 1))) inputs.push({ch: ch, label: "CH" + ch})
+                        return inputs
+                    }
+                    Layout.minimumHeight: 44
+                }
+                ComboBox {
+                    objectName: "serviceInputRange"
+                    Accessible.name: "Faixa de tensão do canal"
+                    model: ["±400 mV", "±2,5 V", "±20 V"]
+                    readonly property var values: ["400mV", "2.5V", "20V"]
+                    enabled: rangeChannel.currentIndex >= 0
+                    currentIndex: values.indexOf(serviceConfig.ranges[rangeChannel.currentValue] || "20V")
+                    onActivated: index => {
+                        let next = Object.assign({}, serviceConfig.ranges)
+                        next[rangeChannel.currentValue] = values[index]
+                        serviceConfig.ranges = next
+                    }
+                    Layout.minimumHeight: 44
+                }
+            }
             Label { text: "Disparo"; visible: serviceConfig.usbTrigger }
             RowLayout {
                 visible: serviceConfig.usbTrigger
@@ -285,6 +321,7 @@ ApplicationWindow {
         }
         onAccepted: {
             let settings = {}
+            if (showRanges) settings.channel_ranges = ranges
             if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"
             if (usbTrigger) {
                 settings.trigger = triggerMode.currentIndex === 1 ? "normal" : "auto"

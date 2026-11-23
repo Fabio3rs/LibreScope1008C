@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
             require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
                              {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
+                             {"channel_ranges", QJsonObject{{"2","400mV"},{"8","2.5V"}}},
                              {"trigger", "normal"}, {"trigger_edge", "falling"}, {"trigger_channel", 8}, {"pre_trigger_percent", 37}})["ok"].toBool(),
                     "failed to seed USB configuration");
             require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
@@ -104,12 +105,15 @@ int main(int argc, char** argv) {
             gui.configureServiceMask("usb", 137, 2);
             require(poll([&] { auto s = op("status"); return s["channel_mask"].toInt() == 137 &&
                 s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
+                s["channel_ranges"].toObject() == QJsonObject{{"8","2.5V"}} &&
                 s["pre_trigger_percent"].toInt() == 37 && s["trigger_edge"] == "falling" &&
                 s["trigger_channel"].toInt() == 8; }), "GUI lost trigger or storage selection");
             gui.configureServiceMask("usb", 137, 2, "triggered",
-                                     {{"trigger", "auto"}, {"trigger_edge", "rising"}, {"trigger_channel", 4}});
+                                     {{"trigger", "auto"}, {"trigger_edge", "rising"}, {"trigger_channel", 4},
+                                      {"channel_ranges", QJsonObject{{"1","400mV"},{"8","20V"}}}});
             require(poll([&] { const auto s = gui.service_settings(); return s["trigger"] == "auto" &&
                 s["trigger_edge"] == "rising" && s["trigger_channel"].toInt() == 4 &&
+                s["channel_ranges"].toObject() == QJsonObject{{"1","400mV"}} &&
                 s["pre_trigger_percent"].toInt() == 37; }), "GUI trigger edit did not round trip");
             gui.configureServiceMask("usb", 137, 2, "triggered", {{"trigger_channel", 0}});
             require(poll([&] { return !gui.service_settings().contains("trigger_channel"); }),

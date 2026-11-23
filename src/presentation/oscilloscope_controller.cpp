@@ -175,6 +175,15 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     config["op"] = "configure";
     config["device"] = device;
     config["mode"] = selected_mode;
+    if (device == "usb" && (config.contains("channel_ranges") || settings.contains("channel_ranges"))) {
+        auto ranges = settings.value("channel_ranges").toObject(config.value("channel_ranges").toObject());
+        for (int ch = 1; ch <= 8; ++ch) {
+            const auto key = QString::number(ch);
+            if (!(mask & (1 << (ch - 1))) || ranges.value(key) == "20V") ranges.remove(key);
+        }
+        config["channel_ranges"] = ranges;
+    }
+    if (device != "usb") config.remove("channel_ranges");
     if (device == "usb" && settings.contains("storage")) config["storage"] = settings.value("storage");
     if (device == "usb" && selected_mode == "triggered") {
         for (const auto field : {"trigger", "trigger_edge", "trigger_channel"})
@@ -208,7 +217,9 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
         auto settings = request;
         settings.remove("op");
         settings.remove("device");
-        if (settings == service_config_) return;
+        auto confirmed = service_config_;
+        if (service_device_ != "usb") confirmed.remove("channel_ranges");
+        if (settings == confirmed) return;
     }
     if (op != "latest") service_error_.clear();
     auto message = request;
@@ -243,7 +254,7 @@ void OscilloscopeController::service_reply() {
         if (!mask && count >= 1 && count <= 8) mask = (1 << count) - 1;
         service_config_ = {{"channel_mask", mask}, {"rate", reply.value("rate")},
                            {"mode", reply.value("mode")}, {"storage", reply.value("storage")}};
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "pre_trigger_percent"})
+        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "pre_trigger_percent", "channel_ranges"})
             if (reply.contains(field)) service_config_[field] = reply.value(field);
         service_hidden_mask_ &= mask;
         for (int ch = 0; ch < 8; ++ch)

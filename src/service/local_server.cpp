@@ -24,6 +24,7 @@ struct Session {
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
     int rate{3}, pre_trigger_percent{50}, trigger_channel{};
     uint8_t channel_mask{15};
+    Json::object channel_ranges;
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
     std::string state{"idle"}, file, last_error;
     Preview preview;
@@ -56,6 +57,7 @@ struct Session {
             if (trigger_channel) result["trigger_channel"] = trigger_channel;
             result["pre_trigger_percent"] = pre_trigger_percent;
         }
+        result["channel_ranges"] = channel_ranges;
         return result;
     }
 
@@ -148,7 +150,21 @@ struct Session {
                 (!triggered_usb || !request["trigger_channel"].is_number() || !(source >= 1 && source <= 8) ||
                  source != std::floor(source) || !(selected_mask & (1u << (static_cast<int>(source) - 1)))))
                 return error("trigger_channel requires an active USB triggered input from 1 to 8");
+            Json::object ranges;
+            if (request.object_items().contains("channel_ranges")) {
+                const auto& field = request["channel_ranges"];
+                if (d != "usb" || !field.is_object()) return error("channel_ranges requires a USB channel map");
+                for (const auto& [key, value] : field.object_items()) {
+                    if (key.size() != 1 || key[0] < '1' || key[0] > '8' || !(selected_mask & (1u << (key[0] - '1'))))
+                        return error("channel_ranges requires active inputs 1..8");
+                    const auto& range = value.string_value();
+                    if (range != "400mV" && range != "2.5V" && range != "20V")
+                        return error("channel_ranges values must be 400mV, 2.5V or 20V");
+                    if (range != "20V") ranges[key] = value;
+                }
+            }
             device = d; storage = s; mode = m; rate = r;
+            channel_ranges = std::move(ranges);
             channel_mask = selected_mask;
             channel_rate_hz = configured_channel_rate_hz(device, acquisition_mode, code, std::popcount(channel_mask));
             trigger_channel = static_cast<int>(source);
@@ -169,6 +185,8 @@ struct Session {
         if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--trigger-edge", trigger_edge,
                                                        "--pre-trigger", std::to_string(pre_trigger_percent)});
         if (trigger_channel) args.insert(args.end(), {"--trigger-channel", std::to_string(trigger_channel)});
+        for (const auto& [channel, range] : channel_ranges)
+            args.insert(args.end(), {"--range", channel + "=" + range.string_value()});
         preview.reset();
         preview.blocks = 0; preview.recording = false;
         worker_error.clear(); last_error.clear();

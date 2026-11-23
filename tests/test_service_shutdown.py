@@ -69,6 +69,11 @@ def check_daemon(executable, directory, fail):
                 assert defaults["trigger"] == "auto" and defaults["trigger_edge"] == "rising"
                 assert "trigger_channel" not in defaults
                 assert defaults["configured_channel_rate_hz"] == 800000
+                assert request("configure", **usb, channel_ranges={"1":"400mV"})["channel_ranges"] == {"1":"400mV"}
+                for invalid in (None, [], {"2":"2.5V"}, {"01":"20V"}, {"1":2.5}, {"1":"5V"}):
+                    request("configure", expected_ok=False, **usb, channel_ranges=invalid)
+                    assert request("status")["channel_ranges"] == {"1":"400mV"}
+                assert request("configure", **usb, channel_ranges={"1":"20V"})["channel_ranges"] == {}
                 for mode, rate, mask, hz in (("triggered", 1, 31, 800000 / 6),
                                              ("roll", 8, 137, 4012 / 5), ("scan", 10, 137, 200)):
                     cfg = request("configure", device="usb", mode=mode, rate=rate, channel_mask=mask, storage="raw")

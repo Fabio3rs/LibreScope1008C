@@ -396,6 +396,16 @@ int main(int argc, char* argv[]) {
     auto* draftRate = dialog->findChild<QQuickItem*>("serviceDraftChannelRate");
     if (!draftRate || !draftRate->isVisible() || draftRate->property("hz").toDouble() != 800) return 1;
     dialog->setProperty("selectedMask", 137);
+    auto* rangeChannel = dialog->findChild<QObject*>("serviceRangeChannel");
+    auto* inputRange = dialog->findChild<QObject*>("serviceInputRange");
+    if (!rangeChannel || !inputRange || rangeChannel->property("count").toInt() != 3) return 1;
+    rangeChannel->setProperty("currentIndex", 2);
+    if (rangeChannel->property("currentValue").toInt() != 8) return 1;
+    QMetaObject::invokeMethod(inputRange, "activated", Q_ARG(int, 1));
+    rangeChannel->setProperty("currentIndex", 0);
+    if (inputRange->property("currentIndex").toInt() != 2) return 1;
+    rangeChannel->setProperty("currentIndex", 2);
+    if (inputRange->property("currentIndex").toInt() != 1) return 1;
     if (draftRate->property("hz").toDouble() != 200 || !draftRate->property("text").toString().contains("200")) return 1;
     dialog->setProperty("selectedMask", 0);
     if (draftRate->property("hz").toDouble() != 0) return 1;
