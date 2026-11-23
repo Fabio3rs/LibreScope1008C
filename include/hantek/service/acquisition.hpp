@@ -94,9 +94,13 @@ public:
         std::optional<std::pair<uint64_t, uint64_t>> last;
     };
 
+    // Called after joining the producer, before starting a new USB session.
     void begin_usb_recovery(uint64_t expected) {
         std::lock_guard lock(mutex_);
         gaps_.pending = expected;
+        latest_ = {};
+        next_ = {};
+        ++revision_;
     }
 
     void mark_gap(uint64_t expected, uint64_t resumed) {

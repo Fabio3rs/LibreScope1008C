@@ -707,6 +707,30 @@ void test_raw_preview() {
     TEST_ASSERT(std::abs(snapshot->channels[7].back() - 1.5f) < 1e-6f);
 }
 
+void test_preview_usb_recovery() {
+    service::Preview preview;
+    const std::array<core::ChannelConfig, 8> config{};
+    core::SampleBatch batch{};
+    batch.sequence_id = 5;
+    batch.channels[0] = {1, 2};
+    preview.publish(batch, config);
+    const auto [previous_revision, previous] = preview.read(2, {});
+    TEST_ASSERT(previous && previous->sequence_id == 5);
+
+    preview.begin_usb_recovery(6);
+    const auto [gap_revision, gap] = preview.read(2, previous_revision);
+    TEST_ASSERT(gap && !gap->max_voltage_sample_count());
+    TEST_ASSERT(preview.gap_status().pending == 6);
+
+    batch.sequence_id = 7;
+    preview.mark_gap(6, 7);
+    preview.publish(batch, config);
+    const auto resumed = preview.read(2, gap_revision).second;
+    TEST_ASSERT(resumed && resumed->sequence_id == 7 && resumed->channels[0] == batch.channels[0]);
+    const auto status = preview.gap_status();
+    TEST_ASSERT(!status.pending && status.last && status.last->first == 6 && status.last->second == 7);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
@@ -715,6 +739,7 @@ int main() {
     run_test("Queued timestamps survive delayed disk writes and prefix recording", test_queued_host_timestamp);
     run_test("Replay resumes after an exaggerated payload length", test_replay_exaggerated_payload);
     run_test("Raw preview converts only the measurement window using channel settings", test_raw_preview);
+    run_test("USB recovery invalidates the stale preview", test_preview_usb_recovery);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
     run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
     run_test("Idle queue flushes pending data and reports flush failure", test_idle_queue_flush);
