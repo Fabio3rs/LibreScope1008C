@@ -25,7 +25,7 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 | Opcode | Função Simbólica Original (`HTNTLVDll.dll`) | Formato TX (Bytes) | Resposta RX | Timeout / Cadência | Evidência Ghidra / LLVM | Evidência Upstream (`libsigrok`) | Grau de Confiança |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `0xB0` | `dsoInitDevice` | `[B0]` (1B) | `[B0]` (1B) | Startup (espera 700 ms) | `0x10004F80`: `movb $-0x50` | `b0`: inicialização de transporte | **Confirmado** (100%) |
-| `0xF3` | `dsoStartWatch` | `[F3]` (1B) | `[F3]` (1B) | Periódico (~250 ms) | `0x10008060`: `movb $-0xd` | `f3`: keepalive/watchdog ping | **Confirmado** (100%) |
+| `0xF3` | `dsoStartWatch` | `[F3]` (1B) | `[F3]` (1B) | Periódico (medianas de 15,829 e 30,131 ms nas duas capturas) | `0x10008060`: `movb $-0xd` | `f3`: keepalive/watchdog ping | **Confirmado** (100%) |
 | `0xF4` | `dsoEndWatch` | `[F4]` (1B) | `[F4]` (1B) | Encerramento de sessão | `0x10003B80`: `movb $-0xc` | Finalização de monitoramento | **Confirmado** (100%) |
 | `0xF5` | `dsoSetGND` | `[F5]` (1B) | `[F5]` (1B) | Calibração de auto-zero | `0x10006A60`: `movb $-0xb` | Comuta entradas analógicas para GND | **Confirmado** (100%) |
 | `0xF6` | `dsoExitGND` | `[F6]` (1B) | `[F6]` (1B) | Fim de calibração | `0x10003BF0`: `movb $-0xa` | Retorna entradas para sinal externo | **Confirmado** (100%) |
@@ -96,3 +96,12 @@ O hardware amostra internamente em potências pares de canais. Quando o usuário
 
 > [!NOTE]
 > Quando `A3 >= 0x1A` (500 ms/div ou mais lento), o hardware comuta automaticamente para amostragem em fluxo contínuo (**Roll** ou **Scan**), drenada via comandos `C7`/`C8` ou `C9`/`CA`.
+
+
+### Temporização e integridade de uma aquisição Triggered
+
+As listagens de comandos das capturas 1 e 2 contêm 4.643 e 871 transferências OUT de `F3`, respectivamente. As medianas dos intervalos entre envios consecutivos foram 15,829 ms e 30,131 ms. O prazo de expiração do firmware permanece desconhecido. O backend usa 30 ms como intervalo nominal de keepalive e conclui o par OUT/IN em andamento antes de enviar outro comando. Uma leitura dos dois bancos pode adiar o próximo ping.
+
+Na captura 1, os frames 26269–26288 registram `A4 01 → A4`, `C0 → C0`, `A5 5A → A5 00`, `F3 → F3` e `A5 5A → A5 02`. Os bancos 2 e 3 vêm a seguir, sem comandos de diagnóstico entre seus pacotes. No Ghidra, `HTNTLVDll.dll` em `0x10005480` lê dois bytes após `C6` e 64 bytes por `A6`. As funções em `0x10008060` e `0x10003B80` verificam os ecos de um byte de `F3` e `F4`. A finalização `F4` do replay se baseia no binário. As duas listagens de comandos terminam sem registrar esse opcode.
+
+O replay estrito combina a configuração do backend com o ciclo do lote 47. Uma espera de 35 ms na resposta de polling pendente exercita o vencimento do watchdog. Os testes conferem a ordem dos comandos, o consumo das respostas, as 500 amostras por canal, os metadados de 100 kSa/s e a frequência da onda de referência do CH1. Um teste sintético distribui 4.000 palavras entre seis posições físicas e preserva as quatro palavras do último grupo incompleto em ordem de aquisição. Esta distribuição específica aguarda verificação física com cinco e seis canais ativos.

@@ -6,6 +6,7 @@
 #include <mutex>
 #include <condition_variable>
 #include <cmath>
+#include <future>
 
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/protocol/capture_replay_transport.hpp"
@@ -47,7 +48,7 @@ void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8
     // Frame 21: 0xF3 -> 0xF3
     transport.add_transaction(21, {0xF3}, {0xF3}, "Watchdog Ping");
     // Frame 65: 0xA0 -> 0xA0
-    transport.add_transaction(65, {0xA0, ch_count}, {0xA0}, "Set Physical Channel Count");
+    transport.add_transaction(65, {0xA0, protocol::round_physical_channels(ch_count)}, {0xA0}, "Set Physical Channel Count");
     // Frame 69: 0xAA -> 0xAA
     std::vector<uint8_t> open_mask = {0xAA};
     for (int i = 0; i < 8; ++i) open_mask.push_back(i < ch_count ? 1 : 0);
@@ -55,9 +56,9 @@ void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8
     // Frame 93: 0xA2 -> 0xA2 (Range_20V = 3 default)
     std::vector<uint8_t> ranges = {0xA2};
     for (int i = 0; i < 8; ++i) ranges.push_back(static_cast<uint8_t>(core::VoltageRange::Range_20V));
-    transport.add_transaction(93, ranges, {0xA2}, "Set Voltage Ranges");
     // Frame 73: 0xA3 -> 0xA3 (Rate_200kSa = 0x13 default)
     transport.add_transaction(73, {0xA3, static_cast<uint8_t>(core::SampleRateCode::Rate_200kSa)}, {0xA3}, "Set Sample Rate");
+    transport.add_transaction(93, ranges, {0xA2}, "Set Voltage Ranges");
 }
 
 } // namespace
@@ -68,6 +69,7 @@ void test_strict_handshake_and_config() {
     auto* tr_ptr = replay.get();
     queue_standard_handshake(*tr_ptr, 2);
 
+    tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
     backends::UsbDevice dev(std::move(replay));
     TEST_ASSERT(!dev.is_connected());
 
@@ -80,6 +82,7 @@ void test_strict_handshake_and_config() {
     TEST_ASSERT(tr_ptr->last_divergence_error().empty());
 
     dev.close();
+    TEST_ASSERT(tr_ptr->complete());
     TEST_ASSERT(!dev.is_connected());
 }
 
@@ -97,15 +100,19 @@ void test_temperature_and_version_replay() {
     tr_ptr->add_transaction(1801, {0xE4, 0x01}, {0xE4}, "Start Temp Conversion");
     tr_ptr->add_transaction(1805, {0xE6, 0x01}, {0xD3, 0x06, 0xCF, 0x06, 0xCD, 0x06, 0xCD, 0x06, 0xCE, 0x06}, "Read Temp Words");
 
+    tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
     backends::UsbDevice dev(std::move(replay));
     auto open_res = dev.open();
     TEST_ASSERT(open_res.has_value());
 
+    TEST_ASSERT(dev.get_device_info()->firmware_version.empty());
+    TEST_ASSERT(dev.get_device_info()->serial_number.empty());
     // 1. ARM Version
     auto arm_res = dev.read_arm_version();
     TEST_ASSERT(arm_res.has_value());
     TEST_ASSERT(arm_res->major == 0x01);
     TEST_ASSERT(arm_res->minor == 0x09);
+    TEST_ASSERT(dev.get_device_info()->firmware_version == "1.9");
 
     // 2. Cal Temperature
     auto cal_t_res = dev.read_cal_temperature();
@@ -119,11 +126,12 @@ void test_temperature_and_version_replay() {
     TEST_ASSERT(*now_t_res >= 17.0 && *now_t_res <= 21.0);
 
     dev.close();
+    TEST_ASSERT(tr_ptr->complete());
 }
 
 // Teste 3: Replay do Batch 47 com onda quadrada real de 1.0 kHz em CH1
 void test_batch47_triggered_waveform_replay() {
-    auto replay = std::make_unique<protocol::CaptureReplayTransport>(false);
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>(true);
     auto* tr_ptr = replay.get();
 
     // Handshake
@@ -135,15 +143,21 @@ void test_batch47_triggered_waveform_replay() {
     std::vector<uint8_t> open_mask = {0xAA, 1, 1, 1, 1, 1, 1, 1, 1};
     tr_ptr->add_transaction(69, open_mask, {0xAA});
     std::vector<uint8_t> ranges = {0xA2, 3, 3, 3, 3, 3, 3, 3, 3}; // Range 1V/div
+    tr_ptr->add_transaction(73, {0xA3, 0x11}, {0xA3}); // 100 kSa/s por canal
     tr_ptr->add_transaction(93, ranges, {0xA2});
-    tr_ptr->add_transaction(73, {0xA3, 0x11}, {0xA3}); // Rate 100kSa/s
 
     // Ciclo de disparo Triggered:
     // 1. Start Capture (0xA4 0x01)
-    tr_ptr->add_transaction(26270, {0xA4, 0x01}, {0xA4});
+    tr_ptr->add_transaction(26269, {0xA4, 0x01}, {0xA4});
     // 2. Enable Trigger (0xC0)
     tr_ptr->add_transaction(26273, {0xC0}, {0xC0});
     // 3. Status Poll (0xA5 0x5A) -> 0xA5 0x02 (Ready)
+    // Delay this response past the watchdog deadline. The trace places F3
+    // between the pending and ready polls (frames 26277, 26281, 26285).
+    tr_ptr->add_transaction({.reference_frame = 26277, .expected_tx = {0xA5, 0x5A},
+        .response_rx = {0xA5, 0x00}, .description = "Pending trigger",
+        .response_delay = std::chrono::milliseconds(35)});
+    tr_ptr->add_transaction(26281, {0xF3}, {0xF3});
     tr_ptr->add_transaction(26285, {0xA5, 0x5A}, {0xA5, 0x02});
 
     // 4. Query Bank 2 Length (0xC6 0x02) -> 0x0F 0xA0 (4000 bytes)
@@ -176,6 +190,7 @@ void test_batch47_triggered_waveform_replay() {
         tr_ptr->add_transaction(static_cast<uint32_t>(26549 + p * 4), {0xA6, 0x03}, chunk);
     }
 
+    tr_ptr->add_transaction(0, {0xF4}, {0xF4}, "Session shutdown");
     backends::UsbDevice dev(std::move(replay));
 
     // Configura os 8 canais no dispositivo antes do open
@@ -198,6 +213,7 @@ void test_batch47_triggered_waveform_replay() {
     dev.set_data_callback([&](const core::SampleBatch& b) {
         std::lock_guard<std::mutex> lock(mtx);
         if (!batch_received) {
+            (void)dev.stop_acquisition();
             received_batch = b;
             batch_received = true;
             cv.notify_one();
@@ -216,9 +232,13 @@ void test_batch47_triggered_waveform_replay() {
     (void)dev.stop_acquisition();
     dev.close();
 
+    TEST_ASSERT(tr_ptr->complete());
+    TEST_ASSERT(received_batch.raw_channels[0].front() == 0x07d7);
+    TEST_ASSERT(received_batch.trailing_adc_words.empty());
     // Verificações rigorosas da forma de onda Batch 47
     for (int c = 0; c < 8; ++c) {
         TEST_ASSERT(received_batch.channels[c].size() == 500);
+        TEST_ASSERT(received_batch.raw_channels[c].size() == 500);
     }
 
     TEST_ASSERT(received_batch.sample_rate_hz == 100'000.0);
@@ -301,6 +321,166 @@ void test_strict_tx_divergence_detection() {
     TEST_ASSERT(res.error() == core::DeviceError::CommunicationFailed);
 }
 
+void wait_for_worker_exit(backends::UsbDevice& dev) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (dev.is_acquiring() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    TEST_ASSERT(!dev.is_acquiring());
+}
+
+void queue_ready_trigger(protocol::CaptureReplayTransport& tr) {
+    tr.add_transaction(26269, {0xA4, 1}, {0xA4});
+    tr.add_transaction(26273, {0xC0}, {0xC0});
+    tr.add_transaction(26285, {0xA5, 0x5A}, {0xA5, 2});
+}
+
+void test_six_lane_partial_final_scan() {
+    for (uint8_t count : {5, 6}) {
+        auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+        auto& tr = *replay;
+        queue_standard_handshake(tr, count);
+        queue_ready_trigger(tr);
+        for (uint8_t bank : {2, 3}) {
+            tr.add_transaction(0, {0xC6, bank}, {0x0F, 0xA0});
+            for (size_t off = 0; off < 2000; off += 32) {
+                std::vector<uint8_t> chunk(64);
+                for (size_t j = 0; j < 32 && off + j < 2000; ++j) {
+                    const size_t word = (bank - 2) * 2000 + off + j;
+                    chunk[2 * j] = static_cast<uint8_t>(word);
+                    chunk[2 * j + 1] = static_cast<uint8_t>(word >> 8);
+                }
+                tr.add_transaction(0, {0xA6, bank}, std::move(chunk));
+            }
+        }
+        tr.add_transaction(0, {0xF4}, {0xF4});
+        backends::UsbDevice dev(std::move(replay));
+        for (uint8_t ch = 0; ch < count; ++ch) {
+            core::ChannelConfig cfg{};
+            cfg.enabled = true;
+            cfg.range = core::VoltageRange::Range_20V;
+            TEST_ASSERT(dev.configure_channel(ch, cfg));
+        }
+        core::SampleBatch received;
+        dev.set_data_callback([&](const auto& batch){
+            received = batch;
+            (void)dev.stop_acquisition();
+        });
+        TEST_ASSERT(dev.open() && dev.start_acquisition(core::AcquisitionMode::Triggered));
+        wait_for_worker_exit(dev);
+        TEST_ASSERT(dev.stop_acquisition());
+        dev.close();
+        TEST_ASSERT(tr.complete());
+        for (uint8_t ch = 0; ch < count; ++ch) {
+            TEST_ASSERT(received.raw_channels[ch].size() == 666);
+            TEST_ASSERT(received.raw_channels[ch].back() == 665 * 6 + ch);
+        }
+        const std::vector<core::RawSample> tail{3996, 3997, 3998, 3999};
+        TEST_ASSERT(received.trailing_adc_words == tail);
+        TEST_ASSERT(received.physical_scan_width == 6);
+    }
+}
+
+void test_short_bank_fails_closed_and_reopens() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr);
+    queue_ready_trigger(tr);
+    tr.add_transaction(10, {0xC6, 2}, {0, 64});
+    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(63));
+    queue_standard_handshake(tr);
+    tr.add_transaction(20, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    std::atomic<size_t> callbacks{0};
+    dev.set_data_callback([&](const auto&){ ++callbacks; });
+    TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
+    wait_for_worker_exit(dev);
+    auto failure = dev.stop_acquisition();
+    TEST_ASSERT(!failure && failure.error() == core::DeviceError::CommunicationFailed);
+    TEST_ASSERT(!dev.is_connected() && !dev.start_acquisition(core::AcquisitionMode::Triggered));
+    TEST_ASSERT(callbacks == 0);
+    dev.close();
+    TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.stop_acquisition() && dev.stop_acquisition());
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
+void test_open_with_bad_ack_can_retry() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    tr.add_transaction(0, {0xB0}, {0xB0});
+    tr.add_transaction(0, {0xF3}, {0xF3, 0});
+    queue_standard_handshake(tr);
+    tr.add_transaction(0, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    auto result = dev.open();
+    TEST_ASSERT(!result && result.error() == core::DeviceError::CommunicationFailed);
+    TEST_ASSERT(!dev.is_connected());
+    TEST_ASSERT(dev.open());
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
+void test_idle_watchdog_error() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr);
+    tr.add_transaction(7, {0xF3}, {0xF3});
+    tr.add_transaction(8, {0xF3}, {0xFF});
+    backends::UsbDevice dev(std::move(replay));
+    TEST_ASSERT(dev.open());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (dev.is_connected() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    TEST_ASSERT(!dev.is_connected());
+    TEST_ASSERT(dev.stop_acquisition().error() == core::DeviceError::CommunicationFailed);
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
+class DelayedBankTransport : public protocol::CaptureReplayTransport {
+public:
+    std::promise<void> chunk_started;
+    std::promise<void> release_chunk;
+
+    std::expected<void, core::DeviceError> write_bulk(std::span<const uint8_t> command,
+                                                     uint32_t timeout) override {
+        auto result = CaptureReplayTransport::write_bulk(command, timeout);
+        if (result && command[0] == 0xA6) {
+            chunk_started.set_value();
+            if (release_chunk.get_future().wait_for(std::chrono::seconds(2)) != std::future_status::ready)
+                return std::unexpected(core::DeviceError::Timeout);
+        }
+        return result;
+    }
+};
+
+void test_stop_during_bank_transfer() {
+    auto replay = std::make_unique<DelayedBankTransport>();
+    auto& tr = *replay;
+    auto started = tr.chunk_started.get_future();
+    queue_standard_handshake(tr);
+    queue_ready_trigger(tr);
+    tr.add_transaction(10, {0xC6, 2}, {0, 128});
+    tr.add_transaction(11, {0xA6, 2}, std::vector<uint8_t>(64));
+    tr.add_transaction(12, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    std::atomic<size_t> callbacks{0};
+    dev.set_data_callback([&](const auto&){ ++callbacks; });
+    TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Scan).error() == core::DeviceError::NotSupported);
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
+    TEST_ASSERT(started.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered).error() == core::DeviceError::DeviceBusy);
+    auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
+    wait_for_worker_exit(dev);
+    tr.release_chunk.set_value();
+    TEST_ASSERT(stopped.get() && dev.stop_acquisition());
+    dev.close();
+    TEST_ASSERT(callbacks == 0 && tr.complete());
+}
+
 int main() {
     std::cout << "=== LibreScope1008C - USB Capture Replay & Trace Verification Tests ===\n";
 
@@ -309,6 +489,12 @@ int main() {
     run_test("Batch 47 Real 1.0kHz Waveform Deinterleaving & Verification", test_batch47_triggered_waveform_replay);
     run_test("Transport Error Handling (Simulated Timeout & Disconnect)", test_simulated_errors);
     run_test("Strict Protocol Divergence Detection", test_strict_tx_divergence_detection);
+
+    run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
+    run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
+    run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);
+    run_test("Idle watchdog ACK failure is observable", test_idle_watchdog_error);
+    run_test("Cancellation drains the in-flight response without a partial batch", test_stop_during_bank_transfer);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

@@ -8,6 +8,8 @@
 #include <iomanip>
 #include <expected>
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include "hantek/protocol/transport.hpp"
 #include "hantek/core/errors.hpp"
 
@@ -19,6 +21,7 @@ struct ReplayTransaction {
     std::vector<uint8_t> expected_tx;
     std::vector<uint8_t> response_rx;
     std::string description;
+    std::chrono::milliseconds response_delay{};
 };
 
 /**
@@ -57,6 +60,10 @@ public:
             return std::unexpected(core::DeviceError::Timeout);
         }
 
+        if (strict_mode_ && !pending_rx_.empty()) {
+            divergence_error_ = "New command before consuming the previous response";
+            return std::unexpected(core::DeviceError::CommunicationFailed);
+        }
         if (tx_index_ >= transactions_.size()) {
             divergence_error_ = "Comando TX inesperado alem do trace: index=" + std::to_string(tx_index_) +
                                 ", opcode=0x" + hex_byte(data.empty() ? 0 : data[0]);
@@ -84,7 +91,7 @@ public:
                 }
             }
             // Enfileira resposta para a proxima chamada de read_bulk
-            pending_rx_.push_back(expected.response_rx);
+            pending_rx_.push_back(tx_index_);
             tx_index_++;
         }
 
@@ -107,9 +114,15 @@ public:
             return std::unexpected(core::DeviceError::Timeout);
         }
 
-        auto resp = std::move(pending_rx_.front());
+        const auto& tx = transactions_[pending_rx_.front()];
+        const auto& resp = tx.response_rx;
         pending_rx_.pop_front();
 
+        if (tx.response_delay.count() > 0) std::this_thread::sleep_for(tx.response_delay);
+        if (strict_mode_ && resp.size() > buffer.size()) {
+            divergence_error_ = "Receive buffer too small for trace response";
+            return std::unexpected(core::DeviceError::BufferOverflow);
+        }
         size_t copy_bytes = std::min(buffer.size(), resp.size());
         std::copy_n(resp.data(), copy_bytes, buffer.data());
         return copy_bytes;
@@ -122,6 +135,10 @@ public:
     [[nodiscard]] size_t current_tx_index() const noexcept { return tx_index_; }
     [[nodiscard]] size_t total_transactions() const noexcept { return transactions_.size(); }
     [[nodiscard]] const std::vector<std::vector<uint8_t>>& recorded_tx_writes() const noexcept { return recorded_tx_writes_; }
+
+    [[nodiscard]] bool complete() const noexcept {
+        return tx_index_ == transactions_.size() && pending_rx_.empty() && divergence_error_.empty();
+    }
 
     void reset() {
         tx_index_ = 0;
@@ -145,7 +162,7 @@ private:
     size_t tx_index_{0};
     std::string divergence_error_;
     std::vector<ReplayTransaction> transactions_;
-    std::deque<std::vector<uint8_t>> pending_rx_;
+    std::deque<size_t> pending_rx_;
     std::vector<std::vector<uint8_t>> recorded_tx_writes_;
 };
 

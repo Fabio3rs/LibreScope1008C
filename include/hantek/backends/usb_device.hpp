@@ -1,6 +1,7 @@
 #pragma once
 
 #include <thread>
+#include <condition_variable>
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -50,17 +51,34 @@ public:
     std::expected<uint16_t, core::DeviceError> read_cal_temperature();
 
 private:
-    void triggered_acquisition_loop(std::stop_token stop_tok);
-    void roll_acquisition_loop(std::stop_token stop_tok);
+    using Result = std::expected<void, core::DeviceError>;
+    Result triggered_acquisition_loop(std::stop_token stop_tok);
+    Result roll_acquisition_loop(std::stop_token stop_tok);
     std::expected<void, core::DeviceError> sync_hardware_configuration();
     std::expected<std::vector<uint8_t>, core::DeviceError> read_bank(uint8_t bank_id, std::stop_token stop_tok);
 
+    // Callers hold io_mutex_ through each command/response group.
+    std::expected<size_t, core::DeviceError> exchange(std::span<const uint8_t> command,
+        std::span<uint8_t> reply, size_t minimum_size, uint32_t timeout_ms = 500);
+    Result acknowledge(std::span<const uint8_t> command);
+    void watchdog_loop(std::stop_token stop);
+    Result keepalive_if_due();
+    std::chrono::steady_clock::time_point next_keepalive_;
+    void note_error(core::DeviceError error);
+    void join_acquisition();
+    Result publish(std::span<const uint8_t> bytes, uint64_t sequence,
+                 core::AcquisitionMode mode, std::chrono::steady_clock::time_point start);
+    std::mutex lifecycle_mutex_;
+    mutable std::mutex io_mutex_;
+    std::mutex wait_mutex_;
+    std::condition_variable_any wake_;
+    std::atomic<core::DeviceError> session_error_{core::DeviceError::None};
+    std::jthread watchdog_;
+    std::string firmware_version_;
     std::unique_ptr<protocol::ITransport> transport_{nullptr};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
-    std::atomic<bool> generator_running_{false};
 
-    core::AcquisitionMode mode_{core::AcquisitionMode::Triggered};
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};
     core::TriggerConfig trigger_config_{};
     std::array<core::ChannelConfig, 8> channels_config_{};

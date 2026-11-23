@@ -28,6 +28,9 @@ struct SampleBatch {
     double sample_rate_hz{0.0};
     std::array<std::vector<VoltageSample>, 8> channels;
     std::array<std::vector<RawSample>, 8> raw_channels;
+    // Final partial multiplexed scan of a finite hardware sweep, in wire lane order.
+    std::vector<RawSample> trailing_adc_words;
+    uint8_t physical_scan_width{0};
 
     [[nodiscard]] size_t sample_count(size_t ch) const noexcept {
         if (ch >= 8) return 0;

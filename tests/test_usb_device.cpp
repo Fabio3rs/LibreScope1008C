@@ -47,9 +47,10 @@ void test_usb_device_mock_lifecycle() {
     // 3. Respostas aos comandos de sync (0xA0, 0xAA, 0xA2, 0xA3)
     mock_ptr->queue_response({0xA0});
     mock_ptr->queue_response({0xAA});
-    mock_ptr->queue_response({0xA2});
     mock_ptr->queue_response({0xA3});
+    mock_ptr->queue_response({0xA2});
 
+    mock_ptr->queue_response({0xF4});
     backends::UsbDevice dev(std::move(mock));
     TEST_ASSERT(!dev.is_connected());
 
@@ -63,16 +64,16 @@ void test_usb_device_mock_lifecycle() {
     TEST_ASSERT(info_res->pid == 0x5725);
     TEST_ASSERT(info_res->product == "1008C USB Automotive Oscilloscope");
 
+    dev.close();
     // Verifica que os comandos de handshake e configuração foram gravados
     TEST_ASSERT(mock_ptr->recorded_writes.size() >= 6);
     TEST_ASSERT(mock_ptr->recorded_writes[0][0] == 0xB0);
     TEST_ASSERT(mock_ptr->recorded_writes[1][0] == 0xF3);
     TEST_ASSERT(mock_ptr->recorded_writes[2][0] == 0xA0);
     TEST_ASSERT(mock_ptr->recorded_writes[3][0] == 0xAA);
-    TEST_ASSERT(mock_ptr->recorded_writes[4][0] == 0xA2);
-    TEST_ASSERT(mock_ptr->recorded_writes[5][0] == 0xA3);
+    TEST_ASSERT(mock_ptr->recorded_writes[4][0] == 0xA3);
+    TEST_ASSERT(mock_ptr->recorded_writes[5][0] == 0xA2);
 
-    dev.close();
     TEST_ASSERT(!dev.is_connected());
 }
 
@@ -85,12 +86,8 @@ void test_usb_device_mock_diagnostics() {
     mock_ptr->queue_response({0xF3});
     mock_ptr->queue_response({0xA0});
     mock_ptr->queue_response({0xAA});
-    mock_ptr->queue_response({0xA2});
     mock_ptr->queue_response({0xA3});
-
-    backends::UsbDevice dev(std::move(mock));
-    auto open_res = dev.open();
-    TEST_ASSERT(open_res.has_value());
+    mock_ptr->queue_response({0xA2});
 
     // 1. Temperatura interna (0xE4 -> 0xE4, 0xE6 -> 10 bytes)
     mock_ptr->queue_response({0xE4});
@@ -101,19 +98,24 @@ void test_usb_device_mock_diagnostics() {
         temp_bytes.push_back(0x06);
     }
     mock_ptr->queue_response(temp_bytes);
+    mock_ptr->queue_response({0x01, 0x09});
+    mock_ptr->queue_response({0xE4, 0x06});
+    mock_ptr->queue_response({0xF4});
+    backends::UsbDevice dev(std::move(mock));
+    auto open_res = dev.open();
+    TEST_ASSERT(open_res.has_value());
+
     auto temp_res = dev.read_temperature();
     TEST_ASSERT(temp_res.has_value());
     TEST_ASSERT(*temp_res >= 15.0 && *temp_res <= 30.0);
 
     // 2. Versão do ARM (0xE9 -> 0x01, 0x09)
-    mock_ptr->queue_response({0x01, 0x09});
     auto arm_res = dev.read_arm_version();
     TEST_ASSERT(arm_res.has_value());
     TEST_ASSERT(arm_res->major == 0x01);
     TEST_ASSERT(arm_res->minor == 0x09);
 
     // 3. Temperatura de calibração de fábrica (0xE5 -> 0xE4, 0x06)
-    mock_ptr->queue_response({0xE4, 0x06});
     auto cal_t_res = dev.read_cal_temperature();
     TEST_ASSERT(cal_t_res.has_value());
     TEST_ASSERT(*cal_t_res == 0x06E4);
