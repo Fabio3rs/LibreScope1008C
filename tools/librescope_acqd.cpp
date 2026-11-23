@@ -285,7 +285,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     const auto capture_path = argument_path(output_path);
     auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0);
     if (!wr_open) {
-        errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path << "\n";
+        errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
+               << ": " << to_string(wr_open.error()) << "\n";
         device->close();
         return 1;
     }
@@ -320,8 +321,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto start_res = device->start_acquisition(acq_mode);
     if (!start_res) {
         errors << "[ERRO] Falha ao iniciar aquisicao: " << to_string(start_res.error()) << "\n";
-        writer.close();
         device->close();
+        queue.finish();
+        if (auto closed = writer.close(); !closed)
+            errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
         return 1;
     }
 
@@ -374,8 +377,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
-    std::cout << "[STATUS] Gravacao concluida com sucesso!\n"
-              << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
+    std::cout << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
               << "Total de Amostras:  " << writer.telemetry().total_samples() << "\n"
               << "Total Gravado:      " << (writer.telemetry().total_bytes() / (1024.0 * 1024.0)) << " MB\n"
               << "Gaps de Sequencia:  " << writer.telemetry().gap_count() << "\n"
@@ -388,9 +390,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 6. Validacao pos-gravacao (se solicitada)
     if (verify_after_run) {
         std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-        return verify_capture(capture_path, errors, writer.telemetry().total_blocks());
+        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks()); result)
+            return result;
     }
 
+    std::cout << "[STATUS] Gravacao concluida com sucesso!\n";
     return 0;
 }
 

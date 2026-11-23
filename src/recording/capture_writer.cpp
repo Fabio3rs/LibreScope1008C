@@ -93,6 +93,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Escreve cabeçalho no arquivo
     file_.write(reinterpret_cast<const char*>(&header_), sizeof(CaptureFileHeader));
+    // A normal trigger may wait indefinitely before the first sample block.
+    file_.flush();
     if (!file_.good()) {
         file_.close();
         return std::unexpected(core::DeviceError::IoError);

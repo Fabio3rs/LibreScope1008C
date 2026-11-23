@@ -2,6 +2,12 @@
 
 O daemon grava blocos por canal. `--storage volts` guarda valores IEEE 754 de 32 bits e `--storage raw` guarda as contagens originais do ADC USB em palavras little-endian de 16 bits, de 0 a 4095. O valor bruto pode ser convertido novamente com outra calibração. O simulador fornece tensões em volts.
 
+### Abertura enquanto o hardware aguarda disparo
+
+O escritor envia o cabeçalho de 64 bytes ao sistema operacional antes de informar que o arquivo está aberto. Assim, um leitor pode validar a configuração e o CRC do cabeçalho enquanto a primeira amostra ainda está pendente. A operação ocorre uma vez por arquivo. A persistência física em caso de queda de energia depende do sistema de arquivos e do dispositivo de armazenamento.
+
+No Windows, deixamos o Hantek aguardando disparo normal no CH2 por dois segundos. Antes da alteração, o arquivo permaneceu com zero bytes nas 41 observações feitas durante a sessão. Na repetição, um leitor independente verificou os 64 bytes, a máscara do CH2 e o CRC nas 41 observações. Ambas as sessões terminaram com erro por ausência de amostras. A captura de controle em CH1 produziu três blocos válidos. Registros em `.work/start-header-20261123-084040/`.
+
 ### Aquisição USB exclusivamente em ADC bruto
 
 Na CLI do daemon, `--device usb --storage raw` entrega somente os vetores ADC à fila de gravação. Com oito canais e 500 pontos por canal, isso evita criar 16.000 bytes de floats por lote e copiá-los para a fila. O serviço IPC conserva a representação em volts usada por `latest` e `measurements`, inclusive durante gravações raw.

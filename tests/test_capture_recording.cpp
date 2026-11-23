@@ -69,6 +69,12 @@ void test_basic_write_read_roundtrip() {
     auto wr_res = writer.open(test_path, 200'000.0, 0x03, SampleStorageFormat::Float32_Volts);
     TEST_ASSERT(wr_res.has_value());
     TEST_ASSERT(writer.is_open());
+    {
+        CaptureReader observer;
+        TEST_ASSERT(observer.open(test_path));
+        TEST_ASSERT(observer.verify_remaining());
+        TEST_ASSERT(observer.valid_blocks_read() == 0);
+    }
 
     const size_t num_blocks = 5;
     const size_t pts_per_block = 200;
