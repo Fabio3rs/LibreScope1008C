@@ -79,7 +79,8 @@ int main(int argc, char** argv) {
     const bool have_io_before = GetProcessIoCounters(GetCurrentProcess(), &io_before);
 #endif
     recording::CaptureWriter writer;
-    if (!writer.open(argv[2], hz, 0x0f, recording::SampleStorageFormat::Float32_Volts, hz)) return 1;
+    if (!writer.open(argv[2], hz, 0x0f, recording::SampleStorageFormat::Float32_Volts, hz,
+                     std::nullopt, recording::CaptureCreation::Exclusive)) return 1;
     // At most capacity batches can be resident. A failed submit stops the
     // producer before an arrival timestamp for a live slot can be reused.
     std::array<Clock::time_point, recording::RecordingQueue::capacity + 1> arrivals{};

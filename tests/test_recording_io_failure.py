@@ -11,7 +11,7 @@ import uuid
 def run(failing_output):
     return subprocess.run(
         [sys.argv[1], "--device", "sim", "--output", str(failing_output),
-         "--duration", "2", "--verify"],
+         "--duration", "2", "--verify", "--overwrite"],
         capture_output=True, timeout=10,
     )
 

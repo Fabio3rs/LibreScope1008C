@@ -78,6 +78,7 @@ void print_help(const char* prog) {
               << "Opcoes:\n"
               << "  --device <sim|usb>        Backend de aquisicao (padrao: sim)\n"
               << "  --output <arquivo.lsrec>   Arquivo de gravacao binaria (padrao: capture.lsrec)\n"
+              << "  --overwrite               Permite substituir um arquivo de saida existente\n"
               << "  --duration <segundos>     Duracao da gravacao em segundos (0 = continuo; padrao: 5)\n"
               << "  --samples <quantidade>    Limite maximo de amostras por canal (0 = ilimitado)\n"
               << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa agregada (padrao: 3, ou 10 em USB continuo)\n"
@@ -115,6 +116,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::optional<unsigned> pre_trigger;
     auto storage = hantek::recording::SampleStorageFormat::Float32_Volts;
     bool verify_after_run = false;
+    auto creation = hantek::recording::CaptureCreation::Exclusive;
 
     bool help = false;
     constexpr std::array<std::string_view, 13> options{
@@ -129,6 +131,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         if (arg == "--verify") {
             verify_after_run = true;
+            continue;
+        }
+        if (arg == "--overwrite") {
+            creation = hantek::recording::CaptureCreation::Replace;
             continue;
         }
         if (std::ranges::find(options, arg) == options.end()) {
@@ -300,10 +306,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         channel_rate = hantek::protocol::triggered_channel_rate_hz(rate_code, static_cast<uint8_t>(channel_count));
     }
     const auto capture_path = argument_path(output_path);
-    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0);
+    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation);
     if (!wr_open) {
         errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                << ": " << to_string(wr_open.error()) << "\n";
+        std::error_code ec;
+        if (creation == hantek::recording::CaptureCreation::Exclusive && std::filesystem::exists(capture_path, ec))
+            errors << "O caminho ja existe. Escolha outro nome ou use --overwrite para substituir.\n";
         device->close();
         return 1;
     }

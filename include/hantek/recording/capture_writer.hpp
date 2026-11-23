@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <cstdio>
 #include <mutex>
 #include <expected>
 #include "hantek/recording/capture_format.hpp"
@@ -13,6 +14,8 @@
 #include "hantek/core/errors.hpp"
 
 namespace hantek::recording {
+
+enum class CaptureCreation { Replace, Exclusive };
 
 /// Gravador append-only de captura contínua e streaming binário de alto desempenho
 class CaptureWriter {
@@ -42,7 +45,8 @@ public:
         uint8_t channel_mask,
         SampleStorageFormat format = SampleStorageFormat::Float32_Volts,
         double channel_rate_hz = 0,
-        std::optional<uint64_t> first_sequence = std::nullopt
+        std::optional<uint64_t> first_sequence = std::nullopt,
+        CaptureCreation creation = CaptureCreation::Replace
     );
 
     /// Fecha arquivo gravado e descarrega buffers pendentes
@@ -75,8 +79,7 @@ public:
 private:
     static constexpr size_t stream_buffer_bytes = 64 * 1024;
     std::unique_ptr<char[]> stream_buffer_;
-    std::ofstream file_;
-    std::filesystem::path path_;
+    std::FILE* file_{};
     CaptureFileHeader header_{};
     uint64_t expected_seq_{0};
     uint64_t flushed_blocks_{0};

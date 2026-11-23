@@ -4,6 +4,8 @@ O daemon grava blocos por canal. `--storage volts` guarda valores IEEE 754 de 32
 
 ### Abertura enquanto o hardware aguarda disparo
 
+A CLI cria o arquivo de saída com exclusividade, inclusive ao usar o nome padrão `capture.lsrec`. Quando duas sessões escolhem o mesmo caminho, somente a que o cria pode gravá-lo. Para substituir uma gravação existente pela CLI, informe `--overwrite`. O serviço IPC cria um nome novo para cada sessão.
+
 O escritor envia o cabeçalho de 64 bytes ao sistema operacional antes de informar que o arquivo está aberto. Assim, um leitor pode validar a configuração e o CRC do cabeçalho enquanto a primeira amostra ainda está pendente. A operação ocorre uma vez por arquivo. A persistência física em caso de queda de energia depende do sistema de arquivos e do dispositivo de armazenamento.
 
 No Windows, deixamos o Hantek aguardando disparo normal no CH2 por dois segundos. Antes da alteração, o arquivo permaneceu com zero bytes nas 41 observações feitas durante a sessão. Na repetição, um leitor independente verificou os 64 bytes, a máscara do CH2 e o CRC nas 41 observações. Ambas as sessões terminaram com erro por ausência de amostras. A captura de controle em CH1 produziu três blocos válidos. Registros em `.work/start-header-20261123-084040/`.

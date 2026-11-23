@@ -1,5 +1,11 @@
 #include "hantek/recording/capture_writer.hpp"
 #include <chrono>
+#include <utility>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#endif
 
 namespace hantek::recording {
 
@@ -11,9 +17,8 @@ CaptureWriter::~CaptureWriter() {
 
 CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
     std::lock_guard<std::mutex> lock(other.write_mutex_);
-    file_ = std::move(other.file_);
+    file_ = std::exchange(other.file_, nullptr);
     stream_buffer_ = std::move(other.stream_buffer_);
-    path_ = std::move(other.path_);
     header_ = other.header_;
     expected_seq_ = other.expected_seq_;
     flushed_blocks_ = other.flushed_blocks_;
@@ -26,9 +31,8 @@ CaptureWriter& CaptureWriter::operator=(CaptureWriter&& other) noexcept {
     if (this != &other) {
         close();
         std::scoped_lock lock(write_mutex_, other.write_mutex_);
-        file_ = std::move(other.file_);
+        file_ = std::exchange(other.file_, nullptr);
         stream_buffer_ = std::move(other.stream_buffer_);
-        path_ = std::move(other.path_);
         header_ = other.header_;
         expected_seq_ = other.expected_seq_;
         flushed_blocks_ = other.flushed_blocks_;
@@ -45,7 +49,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     uint8_t channel_mask,
     SampleStorageFormat format,
     double channel_rate_hz,
-    std::optional<uint64_t> first_sequence
+    std::optional<uint64_t> first_sequence,
+    CaptureCreation creation
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
@@ -57,14 +62,23 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
-    path_ = file_path;
     if (!stream_buffer_) stream_buffer_.reset(new (std::nothrow) char[stream_buffer_bytes]);
     if (!stream_buffer_) return std::unexpected(core::DeviceError::BufferOverflow);
-    file_.rdbuf()->pubsetbuf(stream_buffer_.get(), stream_buffer_bytes);
-    file_.open(path_, std::ios::binary | std::ios::out | std::ios::trunc);
-    if (!file_.is_open()) {
+#ifdef _WIN32
+    const int disposition = creation == CaptureCreation::Exclusive ? _O_EXCL : _O_TRUNC;
+    const int fd = _wopen(file_path.c_str(), _O_WRONLY | _O_CREAT | _O_BINARY | _O_NOINHERIT | disposition,
+                          _S_IREAD | _S_IWRITE);
+    if (fd >= 0) {
+        file_ = _fdopen(fd, "wb");
+        if (!file_) _close(fd);
+    }
+#else
+    file_ = std::fopen(file_path.c_str(), creation == CaptureCreation::Exclusive ? "wbx" : "wb");
+#endif
+    if (!file_) {
         return std::unexpected(core::DeviceError::IoError);
     }
+    std::setvbuf(file_, stream_buffer_.get(), _IOFBF, stream_buffer_bytes);
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
@@ -99,11 +113,9 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     header_.header_crc32 = Crc32::calculate(header_span);
 
     // Escreve cabeçalho no arquivo
-    file_.write(reinterpret_cast<const char*>(&header_), sizeof(CaptureFileHeader));
     // A normal trigger may wait indefinitely before the first sample block.
-    file_.flush();
-    if (!file_.good()) {
-        file_.close();
+    if (std::fwrite(&header_, sizeof(header_), 1, file_) != 1 || std::fflush(file_) != 0) {
+        std::fclose(std::exchange(file_, nullptr));
         return std::unexpected(core::DeviceError::IoError);
     }
 
@@ -118,10 +130,11 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 std::expected<void, core::DeviceError> CaptureWriter::close() {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
-        if (file_.flush()) flushed_blocks_ = telemetry_.total_blocks();
-        file_.close();
+        const bool flushed = std::fflush(file_) == 0 && !std::ferror(file_);
+        if (flushed) flushed_blocks_ = telemetry_.total_blocks();
+        const bool closed = std::fclose(std::exchange(file_, nullptr)) == 0;
         is_open_ = false;
-        if (file_.fail()) {
+        if (!flushed || !closed) {
             telemetry_.record_error();
             return std::unexpected(core::DeviceError::IoError);
         }
@@ -222,10 +235,8 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     b_hdr.block_crc32 = block_crc;
 
     // Grava cabeçalho e payload
-    file_.write(reinterpret_cast<const char*>(&b_hdr), sizeof(BlockHeader));
-    file_.write(reinterpret_cast<const char*>(payload_buffer_.data()), payload_bytes);
-
-    if (!file_.good()) {
+    if (std::fwrite(&b_hdr, sizeof(b_hdr), 1, file_) != 1 ||
+        std::fwrite(payload_buffer_.data(), 1, payload_bytes, file_) != payload_bytes || std::ferror(file_)) {
         telemetry_.record_error(false);
         return std::unexpected(core::DeviceError::IoError);
     }
@@ -243,7 +254,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
 std::expected<void, core::DeviceError> CaptureWriter::flush() {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
-    if (!file_.flush()) {
+    if (std::fflush(file_) != 0 || std::ferror(file_)) {
         telemetry_.record_error();
         return std::unexpected(core::DeviceError::IoError);
     }

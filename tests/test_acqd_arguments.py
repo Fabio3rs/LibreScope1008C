@@ -67,6 +67,20 @@ with tempfile.TemporaryDirectory() as temp:
     if result.returncode or b"[VALIDACAO OK]" not in result.stdout or not output.exists():
         raise AssertionError(f"valid boundary configuration failed: {result.stderr!r}")
     original = output.read_bytes()
+    result = run(directory, "--output", str(output), "--samples", "3")
+    assert result.returncode == 1 and b"--overwrite" in result.stderr and output.read_bytes() == original
+    result = run(directory, "--output", str(sentinel), "--samples", "3", "--overwrite", "--verify")
+    assert result.returncode == 0 and sentinel.read_bytes().startswith(b"LSREC02"), result.stderr
+    contested = directory / "concurrent.lsrec"
+    commands = ([binary, "--output", contested, "--channels", str(channels), "--samples", "3", "--verify"]
+                for channels in (1, 2))
+    contenders = [subprocess.Popen(command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                  for command in commands]
+    for contender in contenders:
+        contender.communicate(timeout=5)
+    codes = [p.returncode for p in contenders]
+    assert sorted(codes) == [0, 1] and contested.read_bytes()[34] == codes.index(0) + 1
+    assert run(directory, "--verify-file", str(contested), "--expect-blocks", "1").returncode == 0
     result = run(directory, "--verify-file", str(output))
     if result.returncode or b"Blocos Lidos e Validados: 1" not in result.stdout or output.read_bytes() != original:
         raise AssertionError(f"read-only verification failed: {result.stderr!r}")
