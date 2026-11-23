@@ -68,6 +68,29 @@ encode_digital_pattern(DigitalPattern pattern) {
     return packets;
 }
 
+// Nominal editor timing. The period assumes one traversal of the table.
+struct DigitalPatternTiming {
+    double position_us;
+    double pattern_us;
+    double position_rate_hz;
+    double pattern_rate_hz;
+};
+
+[[nodiscard]] inline std::expected<DigitalPatternTiming, core::DeviceError>
+calculate_digital_pattern_timing(DigitalPattern pattern, double rpm) {
+    const auto positions = pattern.positions.size();
+    if (positions == 0 || positions > DigitalPattern::editor_position_limit ||
+        !std::isfinite(rpm) || rpm <= 0.0)
+        return std::unexpected(core::DeviceError::InvalidParameter);
+
+    const double position_us = std::min(30'000'000.0, 120'000'000.0 / positions / rpm);
+    const double pattern_us = position_us * positions;
+    const double position_rate_hz = 1'000'000.0 / position_us;
+    if (!std::isfinite(position_rate_hz))
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    return DigitalPatternTiming{position_us, pattern_us, position_rate_hz, 1'000'000.0 / pattern_us};
+}
+
 // The first BA reply carries the count and up to 62 positions. Subsequent
 // replies carry up to 64 positions, beginning at byte zero.
 [[nodiscard]] inline std::expected<std::vector<uint8_t>, core::DeviceError>

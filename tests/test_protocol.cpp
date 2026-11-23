@@ -422,6 +422,18 @@ void test_captured_generator_upload() {
     }
 }
 
+void test_generator_nominal_timing() {
+    const std::array<uint8_t, 40> positions{};
+    const auto timing = calculate_digital_pattern_timing({positions}, 6000);
+    TEST_ASSERT(timing);
+    TEST_ASSERT(timing->position_us == 500 && timing->pattern_us == 20000);
+    TEST_ASSERT(timing->position_rate_hz == 2000 && timing->pattern_rate_hz == 50);
+    const auto slow = calculate_digital_pattern_timing({positions}, 0.01);
+    TEST_ASSERT(slow && slow->position_us == 30'000'000);
+    TEST_ASSERT(!calculate_digital_pattern_timing({positions}, 0));
+    TEST_ASSERT(!calculate_digital_pattern_timing({}, 6000));
+}
+
 void test_generator_time_packets() {
     TEST_ASSERT((encode_generator_time(50, 8) == std::array<uint8_t, 6>{0xB9, 1, 0xB0, 4, 0, 0}));
     TEST_ASSERT((encode_generator_time(20, 8) == std::array<uint8_t, 6>{0xB9, 1, 0xE0, 1, 0, 0}));
@@ -468,6 +480,7 @@ int main() {
     run_test("Basic Packet Encoders", test_packet_encoders);
     run_test("Digital pattern length, chunk indices and padding", test_digital_pattern_packets);
     run_test("Generator time packets match the capture and DLL arithmetic", test_generator_time_packets);
+    run_test("Generator nominal timing matches the Scope RPM model", test_generator_nominal_timing);
     run_test("Generator upload matches the 300-position USB capture", test_captured_generator_upload);
     run_test("Generator BA readback length and continuation", test_generator_readback_packets);
     run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
