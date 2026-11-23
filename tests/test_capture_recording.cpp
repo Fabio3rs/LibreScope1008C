@@ -391,6 +391,8 @@ void test_legacy_raw_label_and_invalid_file_headers() {
     invalid.channel_count = 2;
     install_header(invalid);
     TEST_ASSERT(!reader.open(path));
+    header.magic = CAPTURE_FILE_MAGIC;
+    header.version = CAPTURE_FORMAT_VERSION;
     header.sample_format = static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     install_header(header);
     TEST_ASSERT(reader.open(path));
@@ -400,6 +402,35 @@ void test_legacy_raw_label_and_invalid_file_headers() {
     TEST_ASSERT(reader.verify_remaining());
     reader.close();
     std::filesystem::remove(path);
+}
+
+void test_partial_physical_scans() {
+    for (const auto format : {SampleStorageFormat::Float32_Volts, SampleStorageFormat::RawAdc12_Int16}) {
+        const std::filesystem::path path = "temp_partial_scan.lsrec";
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(path, 800000, 0x3f, format));
+        core::SampleBatch batch{};
+        for (size_t ch = 0; ch < 6; ++ch) {
+            batch.channels[ch] = {static_cast<float>(ch)};
+            batch.raw_channels[ch] = {static_cast<uint16_t>(ch)};
+        }
+        batch.trailing_adc_words = {12, 25, 50, 4095};
+        batch.physical_scan_width = 4;
+        TEST_ASSERT(!writer.write_batch(batch));
+        batch.physical_scan_width = 6;
+        TEST_ASSERT(writer.write_batch(batch));
+        TEST_ASSERT(writer.close());
+        TEST_ASSERT(writer.telemetry().trailing_adc_words() == 4);
+        TEST_ASSERT(writer.telemetry().total_samples() == 6);
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(path));
+        auto decoded = reader.read_next_block();
+        TEST_ASSERT(decoded && decoded->physical_scan_width == 6);
+        TEST_ASSERT(decoded->trailing_adc_words == batch.trailing_adc_words);
+        TEST_ASSERT(reader.verify_remaining());
+        reader.close();
+        std::filesystem::remove(path);
+    }
 }
 
 void test_bounded_queue_preserves_accepted_blocks() {
@@ -446,6 +477,7 @@ void test_queue_propagates_disk_failure() {
 int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
+    run_test("Partial USB scan survives raw and volt storage", test_partial_physical_scans);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
     run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
     run_test("Raw ADC and checked channel layouts", test_checked_writer_and_raw_roundtrip);

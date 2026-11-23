@@ -149,8 +149,13 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
     const bool raw = header_.version == CAPTURE_FORMAT_VERSION_2 &&
                      header_.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
-    const uint64_t expected_bytes = uint64_t{b_hdr.points_per_channel} * header_.channel_count * sample_bytes;
-    if (b_hdr.channel_mask != header_.active_channels_mask || !expected_bytes ||
+    const bool extended = header_.version == CAPTURE_FORMAT_VERSION_2;
+    const size_t tail_words = extended ? b_hdr.trailing_adc_words : 0;
+    const uint8_t width = extended ? b_hdr.physical_scan_width : 0;
+    const size_t tail_bytes = tail_words * sizeof(core::RawSample);
+    const uint64_t expected_bytes = uint64_t{b_hdr.points_per_channel} * header_.channel_count * sample_bytes + tail_bytes;
+    if (!valid_scan_tail(header_.channel_count, tail_words, width) || !b_hdr.points_per_channel ||
+        b_hdr.channel_mask != header_.active_channels_mask ||
         expected_bytes != b_hdr.payload_bytes || expected_bytes > MAX_BLOCK_PAYLOAD_BYTES) {
         ++corrupted_blocks_;
         return std::unexpected(ReadError::InvalidBlock);
@@ -198,6 +203,15 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
         }
     }
 
+    if (tail_words) {
+        batch.trailing_adc_words.resize(tail_words);
+        std::memcpy(batch.trailing_adc_words.data(), src, tail_bytes);
+        if (std::ranges::any_of(batch.trailing_adc_words, [](auto word) { return word > 4095; })) {
+            ++corrupted_blocks_;
+            return std::unexpected(ReadError::InvalidBlock);
+        }
+        batch.physical_scan_width = width;
+    }
     if ((valid_blocks_read_ && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
     }

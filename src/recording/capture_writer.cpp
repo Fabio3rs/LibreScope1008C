@@ -60,9 +60,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
-    const bool extended = format == SampleStorageFormat::RawAdc12_Int16 || channel_rate_hz > 0;
-    header_.magic = extended ? CAPTURE_FILE_MAGIC_V2 : CAPTURE_FILE_MAGIC;
-    header_.version = extended ? CAPTURE_FORMAT_VERSION_2 : CAPTURE_FORMAT_VERSION;
+    header_.magic = CAPTURE_FILE_MAGIC_V2;
+    header_.version = CAPTURE_FORMAT_VERSION_2;
     if (channel_rate_hz > 0) {
         header_.reserved_flags = HAS_CHANNEL_RATE;
         header_.channel_rate_hz = channel_rate_hz;
@@ -160,7 +159,14 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     }
 
     const size_t total_samples = points_per_channel * header_.channel_count;
-    const size_t payload_bytes = total_samples * sample_bytes;
+    const auto& tail = batch.trailing_adc_words;
+    if (!valid_scan_tail(header_.channel_count, tail.size(), batch.physical_scan_width) ||
+        std::ranges::any_of(tail, [](auto word) { return word > 4095; })) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+    const size_t tail_bytes = tail.size() * sizeof(core::RawSample);
+    const size_t payload_bytes = total_samples * sample_bytes + tail_bytes;
+    if (payload_bytes > MAX_BLOCK_PAYLOAD_BYTES) return std::unexpected(core::DeviceError::InvalidParameter);
     const size_t channel_bytes = points_per_channel * sample_bytes;
     payload_buffer_.resize(payload_bytes);
     uint8_t* dst = payload_buffer_.data();
@@ -171,6 +177,8 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
         std::memcpy(dst, src, channel_bytes);
         dst += channel_bytes;
     }
+
+    if (!tail.empty()) std::memcpy(dst, tail.data(), tail_bytes);
 
     // Calcula CRC32 do payload
     uint32_t block_crc = Crc32::calculate(std::span<const uint8_t>(payload_buffer_.data(), payload_bytes));
@@ -189,6 +197,8 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     b_hdr.payload_bytes = static_cast<uint32_t>(payload_bytes);
     b_hdr.channel_mask = active_mask;
     b_hdr.flags = flags;
+    b_hdr.trailing_adc_words = static_cast<uint8_t>(tail.size());
+    b_hdr.physical_scan_width = batch.physical_scan_width;
     b_hdr.block_crc32 = block_crc;
 
     // Grava cabeçalho e payload
@@ -204,7 +214,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     telemetry_.record_block(
         static_cast<uint32_t>(total_samples),
         static_cast<uint32_t>(sizeof(BlockHeader) + payload_bytes),
-        flags
+        flags, b_hdr.trailing_adc_words
     );
 
     return {};

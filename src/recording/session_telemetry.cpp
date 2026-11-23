@@ -13,6 +13,7 @@ SessionTelemetry::SessionTelemetry(const SessionTelemetry& other) {
     start_time_ = other.start_time_;
     total_blocks_.store(other.total_blocks_.load(std::memory_order_relaxed), std::memory_order_relaxed);
     total_samples_.store(other.total_samples_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    trailing_adc_words_.store(other.trailing_adc_words(), std::memory_order_relaxed);
     total_bytes_.store(other.total_bytes_.load(std::memory_order_relaxed), std::memory_order_relaxed);
     gap_count_.store(other.gap_count_.load(std::memory_order_relaxed), std::memory_order_relaxed);
     overrun_count_.store(other.overrun_count_.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -24,6 +25,7 @@ SessionTelemetry& SessionTelemetry::operator=(const SessionTelemetry& other) {
         start_time_ = other.start_time_;
         total_blocks_.store(other.total_blocks_.load(std::memory_order_relaxed), std::memory_order_relaxed);
         total_samples_.store(other.total_samples_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        trailing_adc_words_.store(other.trailing_adc_words(), std::memory_order_relaxed);
         total_bytes_.store(other.total_bytes_.load(std::memory_order_relaxed), std::memory_order_relaxed);
         gap_count_.store(other.gap_count_.load(std::memory_order_relaxed), std::memory_order_relaxed);
         overrun_count_.store(other.overrun_count_.load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -44,15 +46,17 @@ void SessionTelemetry::reset() {
     start_time_ = std::chrono::steady_clock::now();
     total_blocks_.store(0, std::memory_order_relaxed);
     total_samples_.store(0, std::memory_order_relaxed);
+    trailing_adc_words_.store(0, std::memory_order_relaxed);
     total_bytes_.store(0, std::memory_order_relaxed);
     gap_count_.store(0, std::memory_order_relaxed);
     overrun_count_.store(0, std::memory_order_relaxed);
     error_count_.store(0, std::memory_order_relaxed);
 }
 
-void SessionTelemetry::record_block(uint32_t samples_in_block, uint32_t bytes_written, uint8_t flags) {
+void SessionTelemetry::record_block(uint32_t samples_in_block, uint32_t bytes_written, uint8_t flags, uint8_t tail_words) {
     total_blocks_.fetch_add(1, std::memory_order_relaxed);
     total_samples_.fetch_add(samples_in_block, std::memory_order_relaxed);
+    trailing_adc_words_.fetch_add(tail_words, std::memory_order_relaxed);
     total_bytes_.fetch_add(bytes_written, std::memory_order_relaxed);
 
     if (flags & Flag_GapDetected) {

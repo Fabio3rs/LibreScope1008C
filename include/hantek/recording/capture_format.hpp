@@ -75,12 +75,19 @@ struct BlockHeader {
     uint32_t payload_bytes{0};              ///< Tamanho do payload de amostras em bytes
     uint8_t channel_mask{0};                ///< Máscara dos canais presentes neste payload
     uint8_t flags{0};                       ///< BlockFlags (Gap, Overrun, etc.)
-    uint16_t reserved{0};                   ///< Preenchimento
+    uint8_t trailing_adc_words{0};          ///< V2, contagem de palavras da varredura parcial
+    uint8_t physical_scan_width{0};         ///< V2, largura da varredura parcial
     uint32_t block_crc32{0};                ///< CRC32 sobre o payload de amostras
 };
 static_assert(sizeof(BlockHeader) == 36, "BlockHeader deve possuir exatamente 36 bytes");
 
 #pragma pack(pop)
+
+// Tail words occupy the first lanes of an incomplete physical scan in wire order.
+constexpr bool valid_scan_tail(uint8_t channels, size_t words, uint8_t width) noexcept {
+    if (!words) return width == 0;
+    return width >= channels && width <= 8 && words < width;
+}
 
 /// Gerador de tabela CRC-32 (IEEE 802.3 padrão)
 constexpr std::array<uint32_t, 256> make_crc32_table() noexcept {
