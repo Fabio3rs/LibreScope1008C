@@ -58,7 +58,9 @@ O commit `d39f0ae` passou por uma recompilação incremental em uma cópia da VM
 
 Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.
 
-Ainda faltam aquisição com o Hantek físico em Linux, execução no Raspberry Pi e o resultado do GitHub Actions após a publicação. Os tempos da máquina emulada servem apenas para acompanhar os testes.
+Em 23/11, o Alpine x86-64 recompilou o serviço headless de `e8d4350` em Release após conferir os SHA-256 dos fontes e testes. Os 12 testes passaram em 11,38 s. O serviço releu os três blocos esperados de uma gravação física do Windows e confirmou a sequência e os CRCs. Em uma gravação simulada com máscara 138, o limite de 1.037 pontos por canal produziu 3.111 amostras nos três canais ativos, sem gaps ou overruns reportados. O instrumento permaneceu no Windows durante essa execução. Log local em `.work/linux-verify-20261123-084814/serial.log`.
+
+Ainda faltam aquisição em host Linux nativo, execução no Raspberry Pi e o resultado do GitHub Actions após a publicação. Os tempos da máquina emulada servem apenas para acompanhar os testes.
 
 ## Estado da bancada em 22 de novembro de 2026
 
