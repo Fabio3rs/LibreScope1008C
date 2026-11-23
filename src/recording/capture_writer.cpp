@@ -80,7 +80,10 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     if (!file_) {
         return std::unexpected(core::DeviceError::IoError);
     }
-    std::setvbuf(file_, stream_buffer_.get(), _IOFBF, stream_buffer_bytes);
+    if (std::setvbuf(file_, stream_buffer_.get(), _IOFBF, stream_buffer_bytes) != 0) {
+        std::fclose(std::exchange(file_, nullptr));
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
@@ -120,7 +123,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Escreve cabeçalho no arquivo
     // A normal trigger may wait indefinitely before the first sample block.
-    if (std::fwrite(&header_, sizeof(header_), 1, file_) != 1 || std::fflush(file_) != 0) {
+    if (std::fwrite(&header_, sizeof(header_), 1, file_) != 1 ||
+        std::fflush(file_) != 0 || std::ferror(file_)) {
         std::fclose(std::exchange(file_, nullptr));
         return std::unexpected(core::DeviceError::IoError);
     }
