@@ -8,6 +8,7 @@
 #error "libusb header not found"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <expected>
 #include <string>
@@ -106,7 +107,12 @@ public:
         std::array<unsigned char, 256> serial{};
         const auto length = libusb_get_string_descriptor_ascii(
             dev_handle_, descriptor.iSerialNumber, serial.data(), static_cast<int>(serial.size()));
-        if (length <= 0) return {};
+        if (length <= 0 || static_cast<size_t>(length) > serial.size()) return {};
+        const auto end = serial.begin() + length;
+        // The ASCII descriptor can contain control bytes on this device.
+        if (!std::all_of(serial.begin(), end, [](unsigned char byte) {
+                return byte >= 0x20 && byte <= 0x7e;
+            })) return {};
         return {reinterpret_cast<const char*>(serial.data()), static_cast<size_t>(length)};
     }
 
