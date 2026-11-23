@@ -26,8 +26,9 @@ capture() {
         cat "$output/$mode.log" >&2
         return 1
     fi
-    "$daemon" --verify-file "$file"
+    # Print any gap location before strict verification returns a failure.
     "$daemon" --scan-gaps "$file"
+    "$daemon" --verify-file "$file"
 }
 
 capture triggered --rate 1 --trigger normal
