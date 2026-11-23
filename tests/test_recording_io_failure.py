@@ -2,18 +2,20 @@
 from multiprocessing.connection import Listener
 import os
 import re
+import signal
 from pathlib import Path
 import subprocess
 import sys
 import threading
+import tempfile
 import uuid
 
 
-def run(failing_output):
+def run(failing_output, **kwargs):
     return subprocess.run(
         [sys.argv[1], "--device", "sim", "--output", str(failing_output),
          "--duration", "2", "--verify", "--overwrite"],
-        capture_output=True, timeout=10,
+        capture_output=True, timeout=10, **kwargs,
     )
 
 
@@ -36,6 +38,21 @@ if os.name == "nt":
     counts = re.search(rb"descartados: (\d+), recusados pela fila: (\d+), abandonados na fila: (\d+)", result.stderr)
     if not counts or int(counts[1]) != int(counts[2]) + int(counts[3]):
         raise RuntimeError(f"Missing or inconsistent queue loss counters: {result.stderr!r}")
+elif sys.platform.startswith("linux"):
+    import resource
+
+    def allow_only_header():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (64, 64))
+
+    with tempfile.TemporaryDirectory() as root:
+        output = Path(root) / "limited.lsrec"
+        result = run(output, preexec_fn=allow_only_header)
+        data = output.read_bytes()
+    if len(data) != 64 or not data.startswith(b"LSREC02\0"):
+        raise RuntimeError("The capture did not persist exactly its header")
+    if b"Blocos confirmados por flush: 0," not in result.stderr:
+        raise RuntimeError(f"Unexpected block count at the file size limit: {result.stderr!r}")
 else:
     output = Path("/dev/full")
     if not output.is_char_device():
