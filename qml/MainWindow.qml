@@ -168,7 +168,7 @@ ApplicationWindow {
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         function selectRates(preferred) {
-            remoteRate.model = scopeController.serviceRateOptions(remoteDevice.currentText, remoteMode.currentText)
+            remoteRate.model = scopeController.serviceRateOptions(remoteDevice.currentText, remoteMode.currentText, preTrigger.value)
             const row = remoteRate.indexOfValue(preferred)
             remoteRate.currentIndex = row >= 0 ? row : 0
         }
@@ -180,6 +180,7 @@ ApplicationWindow {
             selectedMask = scopeController.serviceChannelMask
             remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
             selectMode(scopeController.serviceMode)
+            preTrigger.value = scopeController.serviceSettings.pre_trigger_percent ?? 50
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
             ranges = settings.channel_ranges || {}
@@ -217,10 +218,28 @@ ApplicationWindow {
                 }
             }
             Label { text: "Modo" }
-            ComboBox {
-                id: remoteMode
-                objectName: "serviceAcquisitionMode"
-                onActivated: serviceConfig.selectRates(remoteRate.currentValue)
+            RowLayout {
+                ComboBox {
+                    id: remoteMode
+                    objectName: "serviceAcquisitionMode"
+                    onActivated: serviceConfig.selectRates(remoteRate.currentValue)
+                }
+                Label { text: "Pré-disparo (%)"; visible: serviceConfig.usbTrigger }
+                SpinBox {
+                    id: preTrigger
+                    objectName: "servicePreTrigger"
+                    Accessible.name: "Pré-disparo em porcentagem"
+                    visible: serviceConfig.usbTrigger
+                    enabled: remoteRate.currentValue !== 0
+                    from: 0
+                    to: 100
+                    value: 50
+                    Layout.minimumHeight: 44
+                    onValueModified: {
+                        const offersPeakRate = remoteRate.model[0].id === 0
+                        if (offersPeakRate !== (value === 50)) serviceConfig.selectRates(remoteRate.currentValue)
+                    }
+                }
             }
             Label { text: "Canais" }
             GridLayout {
@@ -327,6 +346,7 @@ ApplicationWindow {
                 settings.trigger = triggerMode.currentIndex === 1 ? "normal" : "auto"
                 settings.trigger_edge = triggerEdge.currentIndex === 1 ? "falling" : "rising"
                 settings.trigger_channel = triggerChannel
+                settings.pre_trigger_percent = preTrigger.value
             }
             scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,
                 remoteRate.currentValue, remoteMode.currentText, settings)

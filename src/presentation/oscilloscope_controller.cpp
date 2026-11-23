@@ -144,17 +144,18 @@ double OscilloscopeController::usbChannelRate(const QString& mode, int rate, int
     return service::configured_channel_rate_hz("usb", acquisition, code, std::popcount(static_cast<unsigned>(mask)));
 }
 
-QVariantList OscilloscopeController::serviceRateOptions(const QString& device, const QString& mode) const {
+QVariantList OscilloscopeController::serviceRateOptions(const QString& device, const QString& mode, int preTrigger) const {
     const bool usb = device == "usb";
     const auto acquisition = mode == "scan" ? core::AcquisitionMode::Scan :
         mode == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered;
     QVariantList options;
+    if (preTrigger < 0)
+        preTrigger = device == service_device_ && mode == service_mode() ? service_config_.value("pre_trigger_percent").toInt(50) : 50;
     for (size_t i = 0; i < core::selectable_sample_rates.size(); ++i) {
         const auto code = core::selectable_sample_rates[i];
         if (usb ? !protocol::supports_usb_rate(acquisition, code)
                 : (mode == "scan" || code == core::SampleRateCode::Rate_Roll)) continue;
-        if (i == 0 && usb && device == service_device_ && mode == service_mode() &&
-            service_config_.value("pre_trigger_percent").toInt(50) != 50) continue;
+        if (i == 0 && usb && preTrigger != 50) continue;
         const bool words = usb && mode != "triggered";
         const double hz = words ? protocol::continuous_word_rate_hz(acquisition, code) :
             usb ? protocol::triggered_aggregate_rate_hz(code) : core::aggregate_sample_rate_hz(code);
@@ -186,7 +187,7 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     if (device != "usb") config.remove("channel_ranges");
     if (device == "usb" && settings.contains("storage")) config["storage"] = settings.value("storage");
     if (device == "usb" && selected_mode == "triggered") {
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel"})
+        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "pre_trigger_percent"})
             if (settings.contains(field)) config[field] = settings.value(field);
     }
     const int source = config.value("trigger_channel").toInt();

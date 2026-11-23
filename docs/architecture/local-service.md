@@ -56,6 +56,8 @@ In Qt Quick, open **Aquisição** while the service is idle and select the indiv
 
 For USB Triggered acquisition, the **Disparo** row selects automatic or normal triggering, rising or falling edges, and an active physical input. **Primeiro ativo** follows the lowest enabled channel as the mask changes. Confirm the dialog to apply the selections together.
 
+**Pré-disparo (%)** sets the requested position within the capture window. At the maximum rate the control is fixed at 50%. At another rate, editing the percentage preserves the selected rate and offers the maximum rate again when the percentage returns to 50%.
+
 For USB acquisition, **Faixa de entrada** selects an enabled physical input and its nominal voltage range. Edits take effect together on OK. IPC clients can include `"channel_ranges":{"1":"2.5V","8":"400mV"}` in a configure request with CH1 and CH8 enabled. Active inputs omitted from the map use ±20 V. An invalid input or range rejects the entire configuration. Status reports only overrides, and the LSREC header records the effective range for every active input. The Qt dialog offers range editing when the service advertises the map in its replies.
 
 On the Windows bench, an IPC client recorded 33 verified raw blocks on CH1 at ±2.5 V and 35 after restoring ±20 V. At each range the LSREC header contained the requested code and the 512 preview points matched the nominal conversion of the same file block within 10 µV. Both full-window measurements reported 1 kHz. Bench files are in `.work/ipc-range-20261123-103243/`.

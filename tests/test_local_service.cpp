@@ -115,8 +115,9 @@ int main(int argc, char** argv) {
                 s["trigger_edge"] == "rising" && s["trigger_channel"].toInt() == 4 &&
                 s["channel_ranges"].toObject() == QJsonObject{{"1","400mV"}} &&
                 s["pre_trigger_percent"].toInt() == 37; }), "GUI trigger edit did not round trip");
-            gui.configureServiceMask("usb", 137, 2, "triggered", {{"trigger_channel", 0}});
-            require(poll([&] { return !gui.service_settings().contains("trigger_channel"); }),
+            gui.configureServiceMask("usb", 137, 2, "triggered", {{"trigger_channel", 0}, {"pre_trigger_percent", 0}});
+            require(poll([&] { return !gui.service_settings().contains("trigger_channel") &&
+                    gui.service_settings()["pre_trigger_percent"].toInt(-1) == 0; }),
                     "GUI failed to restore first active trigger source");
             gui.configureServiceMask("usb", 137, 10, "scan");
             require(poll([&] { auto s = op("status"); return s["mode"] == "scan" && s["rate"].toInt() == 10 &&

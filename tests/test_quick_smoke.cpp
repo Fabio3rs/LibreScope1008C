@@ -367,6 +367,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     auto* source = dialog->findChild<QQuickItem*>("serviceTriggerSource");
+    auto* position = dialog->findChild<QQuickItem*>("servicePreTrigger");
+    if (!position || !position->isVisible() || position->property("value").toInt() != 50) return 1;
+    const auto initialRate = rate->property("currentValue").toInt();
+    if (initialRate <= 0 || !position->isEnabled()) return 1;
+    position->setProperty("value", 37);
+    QMetaObject::invokeMethod(position, "valueModified");
+    if (rate->property("count").toInt() != 9 || rate->property("currentValue").toInt() != initialRate) return 1;
+    position->setProperty("value", 50);
+    QMetaObject::invokeMethod(position, "valueModified");
+    rate->setProperty("currentIndex", 0);
+    if (rate->property("count").toInt() != 10 || position->isEnabled()) return 1;
     if (!raw->isVisible()) return 1;
     const auto rawPos = raw->mapToScene(raw->boundingRect().center()).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, rawPos, window);
@@ -383,7 +394,7 @@ int main(int argc, char* argv[]) {
     if (dialog->property("triggerChannel").toInt() != 0) return 1;
     mode->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 1));
-    if (source->isVisible() || rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
+    if (source->isVisible() || position->isVisible() || rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
         std::cerr << "FAIL: Roll rate selector lost the USB rate index\n";
         return 1;
     }
