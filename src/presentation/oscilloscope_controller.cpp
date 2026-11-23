@@ -3,6 +3,8 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include "hantek/service/socket_name.hpp"
+#include "hantek/protocol/packets.hpp"
+#include <QLocale>
 #include <fstream>
 #include <cmath>
 #include <filesystem>
@@ -130,13 +132,42 @@ void OscilloscopeController::configureService(const QString& device, int channel
                      {"rate", rate}, {"storage", "volts"}, {"mode", "triggered"}});
 }
 
-void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate) {
+QVariantList OscilloscopeController::serviceRateOptions(const QString& device, const QString& mode) const {
+    const bool usb = device == "usb";
+    const auto acquisition = mode == "scan" ? core::AcquisitionMode::Scan :
+        mode == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered;
+    QVariantList options;
+    for (size_t i = 0; i < core::selectable_sample_rates.size(); ++i) {
+        const auto code = core::selectable_sample_rates[i];
+        if (usb ? !protocol::supports_usb_rate(acquisition, code)
+                : (mode == "scan" || code == core::SampleRateCode::Rate_Roll)) continue;
+        if (i == 0 && usb && device == service_device_ && mode == service_mode() &&
+            service_config_.value("pre_trigger_percent").toInt(50) != 50) continue;
+        const bool words = usb && mode != "triggered";
+        const double hz = words ? protocol::continuous_word_rate_hz(acquisition, code) :
+            usb ? protocol::triggered_aggregate_rate_hz(code) : core::aggregate_sample_rate_hz(code);
+        const double scale = words ? 1 : hz >= 1e6 ? 1e6 : hz >= 1000 ? 1000 : 1;
+        const QString unit = words ? tr(" palavras/s") : scale == 1e6 ? " MSa/s" : scale == 1000 ? " kSa/s" : " Sa/s";
+        options.append(QVariantMap{{"id", static_cast<int>(i)}, {"hz", hz},
+            {"label", QLocale().toString(hz / scale, 'g', 6) + unit}});
+    }
+    return options;
+}
+
+void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate, const QString& mode) {
     if (mask < 1 || mask > 255 || service_config_.isEmpty()) return;
-    if (service_device_ == device && service_channel_mask() == mask && service_rate() == rate) return;
+    const auto selected_mode = mode.isEmpty() ? (device == service_device_ ? service_mode() : QString("triggered")) : mode;
+    if (service_device_ == device && service_channel_mask() == mask && service_rate() == rate &&
+        service_mode() == selected_mode) return;
     QJsonObject config = device == service_device_ ? service_config_ :
         QJsonObject{{"mode", "triggered"}, {"storage", "volts"}};
     config["op"] = "configure";
     config["device"] = device;
+    config["mode"] = selected_mode;
+    if (selected_mode != "triggered") {
+        config.remove("trigger");
+        config.remove("pre_trigger_percent");
+    }
     config["channel_mask"] = mask;
     config["rate"] = rate;
     service_request(config);

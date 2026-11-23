@@ -354,6 +354,24 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: CH8 touch selection did not update the service mask\n";
         return 1;
     }
+    auto* device = dialog->findChild<QObject*>("serviceAcquisitionDevice");
+    auto* mode = dialog->findChild<QObject*>("serviceAcquisitionMode");
+    auto* rate = dialog->findChild<QObject*>("serviceAcquisitionRate");
+    if (!device || !mode || !rate) return 1;
+    device->setProperty("currentIndex", 1);
+    QMetaObject::invokeMethod(device, "activated", Q_ARG(int, 1));
+    mode->setProperty("currentIndex", 1);
+    QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 1));
+    if (rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
+        std::cerr << "FAIL: Roll rate selector lost the USB rate index\n";
+        return 1;
+    }
+    mode->setProperty("currentIndex", 2);
+    QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 2));
+    if (rate->property("count").toInt() != 1 || rate->property("currentValue").toInt() != 10) {
+        std::cerr << "FAIL: Scan rate selector did not select index 10\n";
+        return 1;
+    }
     QMetaObject::invokeMethod(dialog, "close");
     QTest::qWait(150);
 #endif

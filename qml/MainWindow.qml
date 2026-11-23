@@ -157,10 +157,20 @@ ApplicationWindow {
         anchors.centerIn: parent
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
+        function selectRates(preferred) {
+            remoteRate.model = scopeController.serviceRateOptions(remoteDevice.currentText, remoteMode.currentText)
+            const row = remoteRate.indexOfValue(preferred)
+            remoteRate.currentIndex = row >= 0 ? row : 0
+        }
+        function selectMode(preferred) {
+            remoteMode.model = remoteDevice.currentText === "usb" ? ["triggered", "roll", "scan"] : ["triggered", "roll"]
+            remoteMode.currentIndex = Math.max(0, remoteMode.find(preferred))
+        }
         onAboutToShow: {
             selectedMask = scopeController.serviceChannelMask
             remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
-            remoteRate.currentIndex = scopeController.serviceRate
+            selectMode(scopeController.serviceMode)
+            selectRates(scopeController.serviceRate)
             standardButton(Dialog.Ok).enabled = selectedMask !== 0
         }
         onSelectedMaskChanged: {
@@ -170,7 +180,22 @@ ApplicationWindow {
         contentItem: GridLayout {
             columns: 2
             Label { text: "Dispositivo" }
-            ComboBox { id: remoteDevice; model: ["sim", "usb"] }
+            ComboBox {
+                id: remoteDevice
+                objectName: "serviceAcquisitionDevice"
+                model: ["sim", "usb"]
+                onActivated: {
+                    const rate = remoteRate.currentValue
+                    serviceConfig.selectMode(currentText === scopeController.serviceDevice ? scopeController.serviceMode : "triggered")
+                    serviceConfig.selectRates(rate)
+                }
+            }
+            Label { text: "Modo" }
+            ComboBox {
+                id: remoteMode
+                objectName: "serviceAcquisitionMode"
+                onActivated: serviceConfig.selectRates(remoteRate.currentValue)
+            }
             Label { text: "Canais" }
             GridLayout {
                 objectName: "serviceInputs"
@@ -188,10 +213,16 @@ ApplicationWindow {
                     }
                 }
             }
-            Label { text: "Taxa agregada" }
-            ComboBox { id: remoteRate; model: timebaseCombo.model.concat(["Roll / Scan"]) }
+            Label { text: remoteDevice.currentText === "sim" ? "Taxa por canal" : "Taxa agregada" }
+            ComboBox {
+                id: remoteRate
+                objectName: "serviceAcquisitionRate"
+                textRole: "label"
+                valueRole: "id"
+            }
         }
-        onAccepted: scopeController.configureServiceMask(remoteDevice.currentText, selectedMask, remoteRate.currentIndex)
+        onAccepted: scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,
+                                                        remoteRate.currentValue, remoteMode.currentText)
     }
 
     // 2. Área Central com Divisão: Osciloscópio (Esquerda) + Utility (Direita)

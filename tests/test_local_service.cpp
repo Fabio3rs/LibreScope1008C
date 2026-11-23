@@ -89,10 +89,22 @@ int main(int argc, char** argv) {
                     "failed to seed USB configuration");
             require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
                                      && !gui.isChannelActive(0); }), "GUI did not follow remote mask");
+            auto options = gui.serviceRateOptions("usb", "triggered");
+            require(options.size() == 9 && options.front().toMap()["id"].toInt() == 1 &&
+                    options[3].toMap()["hz"].toDouble() == 75000, "wrong USB timebases for 37% pre-trigger");
+            auto roll = gui.serviceRateOptions("usb", "roll");
+            require(roll.size() == 3 && roll.front().toMap()["id"].toInt() == 8 &&
+                    roll.front().toMap()["hz"].toDouble() == 4012, "wrong Roll rates");
+            auto scan = gui.serviceRateOptions("usb", "scan");
+            require(scan.size() == 1 && scan.front().toMap()["id"].toInt() == 10 &&
+                    scan.front().toMap()["hz"].toDouble() == 800, "wrong Scan rate");
             gui.configureServiceMask("usb", 137, 2);
             require(poll([&] { auto s = op("status"); return s["channel_mask"].toInt() == 137 &&
                 s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
                 s["pre_trigger_percent"].toInt() == 37; }), "GUI lost trigger or storage selection");
+            gui.configureServiceMask("usb", 137, 10, "scan");
+            require(poll([&] { auto s = op("status"); return s["mode"] == "scan" && s["rate"].toInt() == 10 &&
+                    !s.contains("trigger") && s["storage"] == "raw"; }), "GUI could not configure Scan");
             gui.configureService("sim", 2, 3);
             require(poll([&] { return op("status")["channels"].toInt() == 2; }), "GUI configure failed");
             require(poll([&] { return gui.service_channel_mask() == 3; }), "GUI did not update mask");
