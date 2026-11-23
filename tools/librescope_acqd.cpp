@@ -623,13 +623,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto stopped = device->stop_acquisition();
     // The producer has joined. A successful rearm can still have delivered no data.
     const bool final_read_failed = usb_device && !stopped && recoverable_usb_error(stopped.error());
-    const bool terminal_gap = recovery_sequence == next_sequence || final_read_failed ||
+    const size_t unpublished_bytes = usb_device && !reopening ? usb_device->unpublished_stream_bytes() : 0;
+    const bool terminal_gap = recovery_sequence == next_sequence || final_read_failed || unpublished_bytes != 0 ||
                               (usb_device && usb_device->discarded_since(next_sequence));
     if (terminal_gap && preview) preview->begin_usb_recovery(next_sequence);
-    size_t unpublished_bytes = 0;
     size_t cancelled_bytes = 0;
-    if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
-        unpublished_bytes = reopening ? 0 : usb->unpublished_stream_bytes();
+    if (const auto* usb = usb_device) {
         if (auto lost = usb->discarded_windows())
             std::cout << "Janelas USB descartadas nesta sessao: " << lost << "\n";
         if (recovery_bytes) std::cout << "Bytes descartados ao reabrir USB: " << recovery_bytes << "\n";
