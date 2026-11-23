@@ -135,21 +135,23 @@ int scan_gaps(const std::filesystem::path& path) {
         return 1;
     }
     uint64_t windows = 0, gaps = 0;
-    std::optional<double> previous_time;
-    const auto report = [&](const CaptureGap& gap, std::optional<double> resumed_time) {
-        auto sequence = [](std::optional<uint64_t> value) { return value ? Json(std::to_string(*value)) : Json(); };
+    std::optional<uint64_t> previous_time_ns;
+    const auto report = [&](const CaptureGap& gap, std::optional<uint64_t> resumed_time_ns) {
+        auto decimal = [](std::optional<uint64_t> value) { return value ? Json(std::to_string(*value)) : Json(); };
+        auto seconds = [](std::optional<uint64_t> ns) { return ns ? Json(static_cast<double>(*ns) / 1e9) : Json(); };
         std::cout << Json(Json::object{{"event", "gap"}, {"reason", std::string(to_string(gap.reason))},
             {"begin_offset", std::to_string(gap.begin_offset)}, {"end_offset", std::to_string(gap.end_offset)},
-            {"previous_block_time_s", previous_time ? Json(*previous_time) : Json()},
-            {"resumed_block_time_s", resumed_time ? Json(*resumed_time) : Json()},
-            {"expected_sequence", sequence(gap.expected_sequence)}, {"resumed_sequence", sequence(gap.resumed_sequence)}}).dump() << '\n';
+            {"previous_block_time_s", seconds(previous_time_ns)},
+            {"resumed_block_time_s", seconds(resumed_time_ns)},
+            {"previous_block_time_ns", decimal(previous_time_ns)}, {"resumed_block_time_ns", decimal(resumed_time_ns)},
+            {"expected_sequence", decimal(gap.expected_sequence)}, {"resumed_sequence", decimal(gap.resumed_sequence)}}).dump() << '\n';
         ++gaps;
     };
     for (;;) {
         std::optional<CaptureGap> gap;
         auto window = reader.read_next_recovering([&](const CaptureGap& found) { gap = found; }, {}, false);
-        if (gap) report(*gap, window ? std::optional(window->timestamp_seconds) : std::nullopt);
-        if (window) { previous_time = window->timestamp_seconds; ++windows; continue; }
+        if (gap) report(*gap, window ? window->host_timestamp_ns : std::nullopt);
+        if (window) { previous_time_ns = window->host_timestamp_ns; ++windows; continue; }
         if (window.error() != ReadError::EndOfFile) {
             std::cerr << to_string(window.error()) << '\n';
             return 1;

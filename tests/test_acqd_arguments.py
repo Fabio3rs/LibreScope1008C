@@ -178,6 +178,20 @@ with tempfile.TemporaryDirectory() as temp:
         assert scanned.returncode == 0 and damaged.read_bytes() == data, scanned.stderr
         return [json.loads(line) for line in scanned.stdout.splitlines()]
     assert scan(multi) == [{"event":"summary", "readable_blocks":str(len(offsets)), "gap_regions":"0"}]
+    # Adjacent Unix nanoseconds at this epoch round to the same double in seconds.
+    stamps = bytearray(multi)
+    base_ns = 1_760_000_000_000_000_001
+    for index, offset in enumerate(offsets):
+        stamps[offset+12:offset+20] = (base_ns + index).to_bytes(8, "little")
+    for lost in (0, 1, len(offsets)-1):
+        bad = stamps.copy()
+        bad[offsets[lost]+36] ^= 1
+        gap, _ = scan(bad)
+        before = str(base_ns + lost - 1) if lost else None
+        after = str(base_ns + lost + 1) if lost + 1 < len(offsets) else None
+        assert (gap["previous_block_time_ns"], gap["resumed_block_time_ns"]) == (before, after)
+        assert gap["previous_block_time_s"] == (int(before) / 1e9 if before else None)
+        assert gap["resumed_block_time_s"] == (int(after) / 1e9 if after else None)
     for damage in ("crc", "layout", "missing", "flag", "junk", "tail"):
         bad = bytearray(multi)
         start, end = offsets[1:3]
