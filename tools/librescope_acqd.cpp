@@ -11,6 +11,7 @@
 #include <thread>
 #include <chrono>
 #include <iomanip>
+#include <optional>
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -38,6 +39,33 @@ bool parse_nonnegative(std::string_view text, T& number) {
     return result.ec == std::errc{} && result.ptr == end;
 }
 
+int verify_capture(const std::filesystem::path& capture_path, std::ostream& errors,
+                   std::optional<uint64_t> expected_blocks = std::nullopt) {
+    hantek::recording::CaptureReader reader;
+    auto rd_open = reader.open(capture_path);
+    if (!rd_open) {
+        errors << "[ERRO] Falha ao abrir arquivo para validacao: " << to_string(rd_open.error()) << "\n";
+        return 1;
+    }
+
+    auto batches_res = reader.verify_remaining();
+    if (!batches_res) {
+        errors << "[FALHA] Erro de leitura/corrupcao no arquivo: " << to_string(batches_res.error()) << ", blocos validos: " << reader.valid_blocks_read() << "\n";
+        return 1;
+    }
+
+    if (expected_blocks && reader.valid_blocks_read() != *expected_blocks) {
+        errors << "[FALHA] Contagem de blocos diverge da sessao de gravacao\n";
+        return 1;
+    }
+    std::cout << "[VALIDACAO OK] Estrutura, sequencia e CRC dos blocos presentes verificados.\n"
+              << "Blocos Lidos e Validados: " << reader.valid_blocks_read() << "\n"
+              << "Blocos Corrompidos:       " << reader.corrupted_blocks_count() << "\n"
+              << "Gaps Identificados:       " << reader.gaps_detected() << "\n"
+              << "Truncamento Anomalo:      " << (reader.is_truncated() ? "Sim" : "Nao") << "\n";
+    return 0;
+}
+
 void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Servico Headless de Aquisicao e Datalogging\n"
               << "Uso: " << prog << " [opcoes]\n\n"
@@ -50,6 +78,7 @@ void print_help(const char* prog) {
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
+              << "  --verify-file <arquivo>   Verifica um arquivo existente em modo somente leitura\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
 #ifdef HANTEK_LOCAL_SERVICE
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
@@ -315,28 +344,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 6. Validacao pos-gravacao (se solicitada)
     if (verify_after_run) {
         std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-        hantek::recording::CaptureReader reader;
-        auto rd_open = reader.open(capture_path);
-        if (!rd_open) {
-            errors << "[ERRO] Falha ao abrir arquivo para validacao: " << to_string(rd_open.error()) << "\n";
-            return 1;
-        }
-
-        auto batches_res = reader.verify_remaining();
-        if (!batches_res) {
-            errors << "[FALHA] Erro de leitura/corrupcao no arquivo: " << to_string(batches_res.error()) << ", blocos validos: " << reader.valid_blocks_read() << "\n";
-            return 1;
-        }
-
-        if (reader.valid_blocks_read() != writer.telemetry().total_blocks()) {
-            errors << "[FALHA] Contagem de blocos diverge da sessao de gravacao\n";
-            return 1;
-        }
-        std::cout << "[VALIDACAO OK] Estrutura, sequencia, contagem e CRC verificados.\n"
-                  << "Blocos Lidos e Validados: " << reader.valid_blocks_read() << "\n"
-                  << "Blocos Corrompidos:       " << reader.corrupted_blocks_count() << "\n"
-                  << "Gaps Identificados:       " << reader.gaps_detected() << "\n"
-                  << "Truncamento Anomalo:      " << (reader.is_truncated() ? "Sim" : "Nao") << "\n";
+        return verify_capture(capture_path, errors, writer.telemetry().total_blocks());
     }
 
     return 0;
@@ -352,6 +360,13 @@ int main(int argc, char** argv) {
 #ifdef SIGBREAK
     std::signal(SIGBREAK, signal_handler);
 #endif
+    if (argc > 1 && std::string_view(argv[1]) == "--verify-file") {
+        if (argc != 3 || !*argv[2]) {
+            std::cerr << "Uso: --verify-file <arquivo.lsrec>\n";
+            return 1;
+        }
+        return verify_capture(argv[2], std::cerr);
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
 #ifdef HANTEK_LOCAL_SERVICE
         return hantek::service::serve(argc, argv, g_running);

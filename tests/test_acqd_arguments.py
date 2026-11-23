@@ -45,6 +45,15 @@ with tempfile.TemporaryDirectory() as temp:
                  "--output", str(output), "--verify")
     if result.returncode or b"[VALIDACAO OK]" not in result.stdout or not output.exists():
         raise AssertionError(f"valid boundary configuration failed: {result.stderr!r}")
+    original = output.read_bytes()
+    result = run(directory, "--verify-file", str(output))
+    if result.returncode or b"Blocos Lidos e Validados: 1" not in result.stdout or output.read_bytes() != original:
+        raise AssertionError(f"read-only verification failed: {result.stderr!r}")
+    damaged = directory / "truncated.lsrec"
+    damaged.write_bytes(original[:-1])
+    result = run(directory, "--verify-file", str(damaged))
+    if result.returncode != 1 or b"Incomplete final block" not in result.stderr or b"[VALIDACAO OK]" in result.stdout:
+        raise AssertionError(f"truncation not reported: {result.stderr!r}")
     result = run(directory, "--channels", "1", "--rate", "9", "--mode", "roll",
                  "--samples", "18446744073709551615", "--duration", "0.05",
                  "--output", str(directory / "fractional.lsrec"), "--verify")

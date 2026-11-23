@@ -22,6 +22,8 @@ A aquisição entrega cópias dos lotes a uma fila limitada a oito posições re
 
 `--verify` valida um bloco por vez, confere CRC, sequência, flags de perda e total de blocos contra a telemetria da sessão. `CaptureReader::read_all_batches()` recupera o prefixo válido de um arquivo truncado e disponibiliza `is_truncated()` ao chamador. A remoção exata de blocos completos no fim de um arquivo isolado só pode ser confirmada se a contagem esperada for conhecida. O timestamp de bloco representa o relógio do host durante a gravação, enquanto a taxa por canal descreve o intervalo entre as amostras.
 
+Para examinar uma gravação existente, inclusive após uma desconexão, execute `librescope_acqd --verify-file sessao.lsrec`. O comando abre o arquivo somente para leitura, valida um bloco por vez e informa quantos blocos passaram pela verificação. Erros de estrutura, CRC ou sequência resultam em código de saída 1. A contagem pode ser comparada com o log da aquisição. No ensaio Scan interrompido após 122 blocos, os 122 blocos presentes passaram e o SHA-256 permaneceu igual após a leitura.
+
 ## Benchmark do gravador
 
 `cmake --build build --target benchmark_recording` compila o teste de carga. Para executá-lo, passe a duração em segundos e um caminho de saída novo, por exemplo `benchmark_recording 120 sessao.lsrec`. O benchmark usa quatro canais sintéticos de 200 kSa/s configurados por canal e blocos Triggered de 4.000 amostras por canal. Ao terminar ele relê o arquivo inteiro e confere os CRCs e a contagem de blocos.
