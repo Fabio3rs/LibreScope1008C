@@ -219,7 +219,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (device_type == "usb") {
         using UsbDevice = hantek::backends::UsbDevice;
         const bool raw_only = !preview && storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16;
-        device = std::make_unique<UsbDevice>(raw_only ? UsbDevice::Samples::RawOnly : UsbDevice::Samples::RawAndVolts);
+        device = std::make_unique<UsbDevice>(raw_only ? UsbDevice::Samples::RawOnly : UsbDevice::Samples::RawAndVolts, acq_mode);
     } else {
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }

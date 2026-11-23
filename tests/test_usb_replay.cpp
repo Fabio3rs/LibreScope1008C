@@ -51,7 +51,7 @@ void queue_standard_handshake(protocol::CaptureReplayTransport& transport, uint8
     // Frame 21: 0xF3 -> 0xF3
     transport.add_transaction(21, {0xF3}, {0xF3}, "Watchdog Ping");
     // Frame 65: 0xA0 -> 0xA0
-    transport.add_transaction(65, {0xA0, protocol::round_physical_channels(ch_count)}, {0xA0}, "Set Physical Channel Count");
+    transport.add_transaction(65, {0xA0, protocol::triggered_scan_width(rate, ch_count)}, {0xA0}, "Set Physical Channel Count");
     // Frame 69: 0xAA -> 0xAA
     std::vector<uint8_t> open_mask = {0xAA};
     for (int i = 0; i < 8; ++i) open_mask.push_back(i < ch_count ? 1 : 0);
@@ -461,7 +461,8 @@ void test_continuous_modes() {
 void test_roll_unpublished_partial_row_on_error() {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
-    queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_2kSa);
+    queue_standard_handshake(tr, 3, core::SampleRateCode::Rate_2kSa);
+    tr.add_transaction(0, {0xA0, 4}, {0xA0}); // Roll needs a fourth physical lane.
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xA4, 2}, {0xA4});
     tr.add_transaction(0, {0xC0}, {0xC0});
@@ -472,6 +473,7 @@ void test_roll_unpublished_partial_row_on_error() {
     tr.add_transaction(0, {0xF3}, {0xF3});
     tr.add_transaction(0, {0xC7}, {0}); // malformed length, two carry bytes still outstanding
     backends::UsbDevice dev(std::move(replay));
+    TEST_ASSERT(dev.configure_channel(2, {.enabled = true}));
     TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_2kSa) && dev.open());
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Roll));
     wait_for_worker_exit(dev);

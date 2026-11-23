@@ -62,17 +62,11 @@ Este documento consolida a especificação exata e exaustiva do protocolo USB do
 ## 3. Geometria de Aquisição e Divisores de Amostragem
 
 ### 3.1. Tratamento de Canais Ímpares ("Dummy Lanes")
-O hardware amostra internamente em potências pares de canais. Quando o usuário ativa um número ímpar de canais (ex: 3, 5 ou 7 canais):
-* O comando `A0` arredonda a quantidade de canais físicos transmitidos para o próximo par superior:
-  - 1 canal $\rightarrow$ largura física 1
-  - 2 canais $\rightarrow$ largura física 2
-  - 3 canais $\rightarrow$ largura física 4 (1 canal dummy)
-  - 4 canais $\rightarrow$ largura física 4
-  - 5 canais $\rightarrow$ largura física 6 (1 canal dummy)
-  - 6 canais $\rightarrow$ largura física 6
-  - 7 canais $\rightarrow$ largura física 8 (1 canal dummy)
-  - 8 canais $\rightarrow$ largura física 8
-* O software de recepção descarta os dados da canaleta dummy e entrega ao usuário apenas os canais selecionados.
+O comando `A0` configura a quantidade de vias por varredura. Em Triggered até a base 0x17, três, cinco e sete canais ativos ocupam quatro, seis e oito vias, respectivamente. A recepção descarta a via de preenchimento. Nas bases Triggered 0x18 e 0x19, `dsoSetCHNum` (DLL, 0x10005E50) envia a quantidade literal e `dsoHTMiniReadNormalData` (0x10004A60) usa essa mesma largura para separar os canais. Roll e Scan têm geometria própria.
+
+Na bancada, mantivemos o sinal de calibração em CH1 e comparamos as larguras literal e arredondada com três, cinco e sete canais. Foram duas capturas por configuração em cada uma das duas bases lentas. Com três canais e 50% de pré-disparo, usar quatro vias posicionou a divisão dos bancos em 5328/2672 bytes. Usar três vias posicionou-a em 3996/4004. Com cinco e sete vias, a divisão ficou em 4000/4000 e 4004/3996 bytes.
+
+O daemon gravou dois blocos por combinação de base e quantidade de canais. Em cada bloco, a largura de três vias produziu 1333 pontos por canal e uma palavra final. Cinco vias produziram 800 pontos por canal. Sete vias produziram 571 pontos por canal e três palavras finais. A leitura independente confirmou todas as 4000 palavras por bloco, o relógio nominal dividido pela largura, a sequência e o CRC. A excursão entre os percentis 5 e 95 de CH1 ficou em 197–198 códigos ADC e chegou a dois códigos nas demais entradas. A referência de 1 kHz excede Nyquist nessas configurações e serviu para distinguir a via ativa. As gravações antigas continuam descrevendo a largura e a taxa programadas na época. Registros em `.work/slow-odd-20261123-081725/`.
 
 ### 3.2. Formato e Resolução do ADC
 * **Resolução:** 12 bits (`0x000` a `0x0FFF`, ou seja, 0 a 4095).

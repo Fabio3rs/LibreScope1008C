@@ -38,7 +38,10 @@ struct FirstPollTimer {
 #endif
 }
 
-UsbDevice::UsbDevice(Samples samples) : UsbDevice(std::make_unique<UsbTransport>(), samples) {}
+UsbDevice::UsbDevice(Samples samples, AcquisitionMode initial_mode)
+    : UsbDevice(std::make_unique<UsbTransport>(), samples) {
+    configuration_mode_ = initial_mode;
+}
 
 UsbDevice::UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples)
     : transport_(std::move(transport)), samples_(samples) {
@@ -240,7 +243,7 @@ UsbDevice::Result UsbDevice::sync_hardware_configuration() {
     if (auto error = session_error_.load(); error != DeviceError::None)
         return std::unexpected(error);
     const HardwareConfiguration desired{
-        protocol::encode_set_channel_count(active_count), protocol::encode_set_channel_open(mask),
+        protocol::encode_set_channel_count(active_count, sample_rate_, configuration_mode_), protocol::encode_set_channel_open(mask),
         protocol::encode_set_sample_rate(sample_rate_), protocol::encode_set_channel_volt(ranges)
     };
     Result result{};
@@ -270,6 +273,10 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
         return std::unexpected(DeviceError::NotSupported);
     if (std::none_of(channels_config_.begin(), channels_config_.end(),
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
+    if (mode != configuration_mode_) {
+        configuration_mode_ = mode;
+        if (auto result = sync_hardware_configuration(); !result) return result;
+    }
     if (mode == AcquisitionMode::Triggered) {
         const auto& ch = channels_config_[trigger_config_.channel];
         const double gain = core::volts_per_lsb(ch.range) * ch.probe_attenuation;
@@ -545,7 +552,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
         if (config[ch].enabled) active.push_back(ch);
     if (active.empty()) return std::unexpected(DeviceError::InvalidParameter);
     if (mode == AcquisitionMode::Triggered) {
-        const auto width = protocol::round_physical_channels(static_cast<uint8_t>(active.size()));
+        const auto width = protocol::triggered_scan_width(rate, static_cast<uint8_t>(active.size()));
         if (bytes.size() < 2u * width || bytes.size() % 2) return std::unexpected(DeviceError::CommunicationFailed);
         const size_t complete_bytes = bytes.size() - bytes.size() % (2 * width);
         protocol::deinterleave_triggered_samples(bytes.first(complete_bytes), active, batch.raw_channels, rate);

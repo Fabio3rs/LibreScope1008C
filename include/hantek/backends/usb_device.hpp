@@ -18,7 +18,8 @@ namespace hantek::backends {
 class UsbDevice : public core::IDevice {
 public:
     enum class Samples { RawAndVolts, RawOnly };
-    explicit UsbDevice(Samples samples = Samples::RawAndVolts);
+    explicit UsbDevice(Samples samples = Samples::RawAndVolts,
+                       core::AcquisitionMode initial_mode = core::AcquisitionMode::Triggered);
     explicit UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples = Samples::RawAndVolts);
     ~UsbDevice() override;
 
@@ -105,6 +106,7 @@ private:
     std::optional<std::array<uint8_t, 9>> applied_position_;
 
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};
+    core::AcquisitionMode configuration_mode_{core::AcquisitionMode::Triggered};
     core::TriggerConfig trigger_config_{};
     std::array<core::ChannelConfig, 8> channels_config_{};
 

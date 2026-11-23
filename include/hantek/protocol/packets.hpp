@@ -21,6 +21,11 @@ namespace hantek::protocol {
     return user_channels;
 }
 
+[[nodiscard]] constexpr uint8_t triggered_scan_width(core::SampleRateCode rate, uint8_t channels) noexcept {
+    using R = core::SampleRateCode;
+    return rate == R::Rate_4kSa || rate == R::Rate_2kSa ? channels : round_physical_channels(channels);
+}
+
 [[nodiscard]] constexpr double triggered_aggregate_rate_hz(core::SampleRateCode rate) noexcept {
     // USB Triggered timebases measured against the CH1 calibration output.
     using R = core::SampleRateCode;
@@ -35,7 +40,7 @@ namespace hantek::protocol {
 
 [[nodiscard]] constexpr double triggered_channel_rate_hz(core::SampleRateCode rate, uint8_t active_channels) noexcept {
     if (active_channels == 0 || active_channels > 8) return 0.0;
-    return triggered_aggregate_rate_hz(rate) / round_physical_channels(active_channels);
+    return triggered_aggregate_rate_hz(rate) / triggered_scan_width(rate, active_channels);
 }
 
 // Nominal word rates from the independently characterized continuous-mode tables.
@@ -105,8 +110,11 @@ namespace hantek::protocol {
 }
 
 // 0xA0 - Quantidade de Canais Físicos
-[[nodiscard]] constexpr std::array<uint8_t, 2> encode_set_channel_count(uint8_t user_channels) noexcept {
-    uint8_t physical = round_physical_channels(user_channels);
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_set_channel_count(uint8_t user_channels,
+        core::SampleRateCode rate = core::SampleRateCode::Rate_200kSa,
+        core::AcquisitionMode mode = core::AcquisitionMode::Triggered) noexcept {
+    const uint8_t physical = mode == core::AcquisitionMode::Triggered
+        ? triggered_scan_width(rate, user_channels) : round_physical_channels(user_channels);
     return {static_cast<uint8_t>(CommandOpcode::SetChannelCount), physical};
 }
 
@@ -167,7 +175,7 @@ namespace hantek::protocol {
         case R::Rate_8kSa: tick = 1e6 / 7937; break;
         default: break; // Both timing fields are 1 for 0x18 and higher.
     }
-    const unsigned lanes = rate < R::Rate_4kSa ? round_physical_channels(channels) : channels;
+    const unsigned lanes = triggered_scan_width(rate, channels);
     unsigned offset = lanes ? 2 * ((depth / lanes) * percent / 100) : 0;
     // A full first bank stalls these timed bases. The smallest working
     // adjustment is two points per lane. Give the remaining words time to fill.
@@ -331,7 +339,7 @@ inline void deinterleave_triggered_samples(
 
     const size_t word_count = raw_bytes.size() / 2;
     const uint8_t user_ch_count = static_cast<uint8_t>(active_channel_indices.size());
-    const uint8_t physical_width = round_physical_channels(user_ch_count);
+    const uint8_t physical_width = rate ? triggered_scan_width(*rate, user_ch_count) : round_physical_channels(user_ch_count);
 
     // dsoHTMiniReadNormalData restores chronological order for a single lane below 0x18.
     // Without timebase information the caller receives the original wire order.
