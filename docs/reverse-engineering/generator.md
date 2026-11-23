@@ -143,6 +143,13 @@ Os arquivos sintéticos `ensaio-63-posicoes.squ` e `ensaio-1440-posicoes.squ` fo
 | `ensaio-63-posicoes.squ` | `7c59bfd56b15f3cd60f8198a43f4d5ddeff0c9aa746b35e1959d7f5e60a6c2f4` | `BF 3F 00` | Índice `02`, uma posição útil |
 | `ensaio-1440-posicoes.squ` | `24366dca49b6bec03094ff8269197e2392fbdfd6ed79531605d3c2b731babaea` | `BF A0 05` | Índice `18` em hex, 14 posições úteis |
 
+Para conferir uma nova captura, executar `python tools/usb_trace_analysis/generator.py ARQUIVO.pcapng --bus BUS --device ENDERECO` com o barramento e o endereço USB dessa sessão. Em um Download completo com a saída desligada desde BF, espera-se `output_enabled_at_bf: false`, a quantidade prevista de blocos e o hash abaixo no campo `payload_sha256`. Conferir também que nenhum BB de habilitação aparece entre BF e o último ACK B8.
+
+| Posições | SHA-256 dos bytes úteis B8 |
+| ---: | --- |
+| 63 | `3b9826fb764226035205d6749222f3f8e33fb6f7badff037ac658a2440da4173` |
+| 1.440 | `3c59f83eb9869e5bfba876cf75d707272521983dbb2b718712c774d3b88892f1` |
+
 ## 10. Da caixa Set Parameters ao comprimento BF
 
 O construtor de `CDlgSetParameters` fica em `Scope.exe:0x0042EA80` (RVA `0x2EA80`) e usa o recurso de diálogo `0xE4`. O DDX em `0x0042EBF0` liga o campo inteiro `+0x280` ao controle `0x566`; o clamp em `0x0042ECB0` impõe 1–1.440. A rotina em `0x0042EF60` copia esse campo para `+0x17D58` do objeto pai (instrução `0x0042EF7F`). O manipulador em `0x00428AF0` passa o subobjeto CHard em `pai + 0xD8` para a rotina de montagem `0x0043A160`. Logo, `pai + 0x17D58` é o mesmo endereço que `CHard + 0x17C80`, a contagem usada para montar a tabela e passada à DLL no wrapper `0x00439F60`. Isso fecha a cadeia estática entre o campo limitado no diálogo e a contagem BF.
