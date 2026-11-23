@@ -64,8 +64,12 @@ struct Session {
         if (op == "latest" || op == "measurements") {
             const bool latest = op == "latest";
             const bool measure = !latest || request["include_measurements"].bool_value();
-            const auto batch = preview.read(measure ? Preview::measurement_points : Preview::display_points);
+            const auto [revision, snapshot] = preview.read(measure ? Preview::measurement_points : Preview::display_points,
+                latest ? request["if_preview_revision"].string_value() : std::string_view{});
             auto reply = status();
+            reply["preview_revision"] = revision;
+            if (!snapshot) return reply;
+            const auto& batch = *snapshot;
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;
             reply["sample_rate_hz"] = batch.sample_rate_hz;

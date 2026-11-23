@@ -61,6 +61,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
 
     service_.setReadBufferSize(192 * 1024);
     connect(&service_, &QLocalSocket::connected, this, [this] {
+        preview_revision_.clear();
         service_request({{"op", "latest"}});
         timer_->start(150);
     });
@@ -182,7 +183,10 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     }
     if (op != "latest") service_error_.clear();
     auto message = request;
-    if (op == "latest") message["include_measurements"] = true;
+    if (op == "latest") {
+        message["include_measurements"] = true;
+        if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
+    }
     message["v"] = 1;
     pending_ = op;
     service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
@@ -218,6 +222,7 @@ void OscilloscopeController::service_reply() {
         if (active != is_running_) { is_running_ = active; emit runningChanged(active); }
         const auto data = reply.value("latest").toArray();
         if (data.size() == 8) {
+            preview_revision_ = reply.value("preview_revision").toString();
             core::SampleBatch batch;
             batch.sequence_id = reply.value("sequence").toString().toULongLong();
             batch.timestamp_seconds = reply.value("time").toDouble();

@@ -4,6 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <mutex>
 #include <ostream>
@@ -33,10 +35,13 @@ public:
             const auto points = std::min(source.size(), measurement_points);
             latest_.channels[ch].assign(source.begin(), source.begin() + points);
         }
+        ++revision_;
     }
 
-    core::SampleBatch read(size_t limit) const {
+    std::pair<std::string, std::optional<core::SampleBatch>> read(size_t limit, std::string_view known) const {
         std::lock_guard lock(mutex_);
+        auto revision = std::to_string(revision_);
+        if (revision == known) return {std::move(revision), std::nullopt};
         core::SampleBatch out{};
         out.sequence_id = latest_.sequence_id;
         out.timestamp_seconds = latest_.timestamp_seconds;
@@ -45,13 +50,14 @@ public:
             const auto& source = latest_.channels[ch];
             out.channels[ch].assign(source.begin(), source.begin() + std::min(source.size(), limit));
         }
-        return out;
+        return {std::move(revision), std::move(out)};
     }
 
     void reset() {
         std::lock_guard lock(mutex_);
         latest_ = {};
         next_ = {};
+        ++revision_;
     }
 
     std::atomic_bool recording{false};
@@ -60,6 +66,7 @@ public:
 private:
     mutable std::mutex mutex_;
     core::SampleBatch latest_;
+    uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};
 };
 

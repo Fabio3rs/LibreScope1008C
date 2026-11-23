@@ -48,6 +48,12 @@ def check_daemon(executable, directory, fail):
                     return response
 
                 assert request("status")["state"] == "idle"
+                empty = request("latest", include_measurements=True)
+                rev = empty["preview_revision"]
+                assert empty["latest"] == [[]] * 8
+                unchanged = request("latest", include_measurements=True, if_preview_revision=rev)
+                assert unchanged["state"] == "idle" and unchanged["preview_revision"] == rev
+                assert "latest" not in unchanged and "measurements" not in unchanged
                 usb = dict(device="usb", channels=1, rate=1, storage="raw", mode="triggered")
                 assert request("configure", **usb, trigger="normal")["trigger"] == "normal"
                 for invalid in (None, False, "", "invalid"):
@@ -73,13 +79,16 @@ def check_daemon(executable, directory, fail):
                 failed_file = Path(request("start")["file"])
                 status = wait_status(lambda s: s["state"] == "error")
                 assert status["error"] and not failed_file.exists() and int(status["blocks"]) == 0
+                cleared = request("latest", if_preview_revision=rev)
+                assert cleared["preview_revision"] != rev and cleared["latest"] == [[]] * 8
+                assert cleared["error"] == status["error"]
                 if not fail:
                     output.mkdir()
                     started = request("start")
                     recorded = Path(started["file"])
                     assert recorded != failed_file and not started["error"]
                     status = wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
-                    latest = request("latest")
+                    latest = request("latest", if_preview_revision=cleared["preview_revision"])
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6
                     measured = request("measurements")["measurements"][0]

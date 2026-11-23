@@ -134,6 +134,7 @@ private:
     QLocalSocket service_;
     QJsonObject deferred_;
     QString pending_, service_status_, service_device_, service_error_;
+    QString preview_revision_;
     QJsonObject service_config_;
     int service_hidden_mask_{};
     void update_channel_measurements(const core::SampleBatch& batch);

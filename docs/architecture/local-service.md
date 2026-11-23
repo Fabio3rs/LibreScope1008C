@@ -30,6 +30,10 @@ Reprocessing 513 physical CH1 windows of 666 points at 400 kSa/s recovered 1,000
 
 ### Displaying measurements in Qt
 
+Every full `latest` reply includes a string `preview_revision`. A client that already has the desired fields for that revision can send the string back as `if_preview_revision`. On a match, the service returns current status and the revision and skips copying samples, calculating statistics and serializing the arrays. A new batch or session reset changes the revision. Qt clears its saved revision on each connection. A client requesting additional fields for the same snapshot should omit the condition.
+
+On Windows, 24 paired queries of the final preview from a verified eight-block USB recording used eight channels and 500 display points per channel. With measurements requested, median reply sizes were 89,124 bytes for a full reply and 363 bytes for a matching revision. Median client round trips, including Python JSON decoding, were 5.09 ms and 0.10 ms. This measures repeated reads of a stationary preview. Logs and script are in `.work/preview-revision-20261123-093354/`.
+
 A Qt viewer requests `{"v":1,"op":"latest","include_measurements":true}` so the trace and measurement panel refer to the same sequence. This returns the ordinary `latest` arrays plus the per-channel `measurements` array from the same retained batch. Plain `latest` keeps its existing payload. When an earlier daemon omits the measurements, Qt computes them from the available display samples.
 
 In the Qt integration test at 200 kSa/s, the controller reported 100 Hz on simulated CH2 with only 512 points in the displayed trace. On the Windows USB bench the combined IPC request returned 1,000 Hz for CH1 across 26 distinct sequences with six active channels, using 666 points for statistics and 512 for display. All 58 blocks passed independent verification. An earlier run stopped at an invalid ADC window and retained 29 verified blocks. Local records in `.work/qt-measurements-20261123-093136/`.
