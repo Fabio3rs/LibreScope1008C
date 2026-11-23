@@ -126,6 +126,33 @@ int inspect_capture(const std::filesystem::path& path) {
     return 0;
 }
 
+int inspect_usb() {
+    using hantek::core::to_string;
+    using json11::Json;
+    hantek::backends::UsbDevice device;
+    const auto report_error = [](std::string_view operation, hantek::core::DeviceError error) {
+        std::cerr << operation << ": " << to_string(error) << '\n';
+        return 1;
+    };
+    if (auto opened = device.open(); !opened) return report_error("USB", opened.error());
+    const auto version = device.read_arm_version();
+    if (!version) return report_error("Firmware ARM", version.error());
+    const auto calibration = device.read_cal_temperature();
+    if (!calibration) return report_error("Temperatura de calibracao", calibration.error());
+    const auto temperature = device.read_temperature();
+    if (!temperature) return report_error("Temperatura", temperature.error());
+    const auto info = device.get_device_info();
+    if (!info) return report_error("Identificacao USB", info.error());
+    std::cout << Json(Json::object{
+        {"vid", int(info->vid)}, {"pid", int(info->pid)},
+        {"firmware_arm", info->firmware_version},
+        {"serial_number", info->serial_number.empty() ? Json() : Json(info->serial_number)},
+        {"calibration_temperature_word", int(*calibration)},
+        {"temperature_protocol_value", *temperature}
+    }).dump() << '\n';
+    return 0;
+}
+
 int scan_gaps(const std::filesystem::path& path) {
     using namespace hantek::recording;
     using json11::Json;
@@ -187,6 +214,7 @@ void print_help(const char* prog) {
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
+              << "  --inspect-usb              Le identificacao e temperatura do Hantek (JSON)\n"
               << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
@@ -653,6 +681,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
 
 static int run_command(int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--inspect-usb") {
+        if (argc != 2) {
+            std::cerr << "Uso: --inspect-usb\n";
+            return 1;
+        }
+        return inspect_usb();
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--inspect-file") {
         if (argc != 3 || !*argv[2]) {
             std::cerr << "Uso: --inspect-file <arquivo.lsrec>\n";

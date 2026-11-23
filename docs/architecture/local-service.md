@@ -1,5 +1,7 @@
 # Local acquisition service, protocol v1
 
+With the scope available for exclusive USB access, run `librescope_acqd --inspect-usb` to read a JSON diagnostic without starting acquisition. VID and PID identify the USB device matched by the backend. The ARM firmware and calibration temperature word are queried from the scope. The live temperature is labeled as a protocol value pending independent validation of its unit. A serial number unavailable to the backend is reported as `null`.
+
 Start the service in a terminal and give it an existing recording directory.
 
 ```sh
