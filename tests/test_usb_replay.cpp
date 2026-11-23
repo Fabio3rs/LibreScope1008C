@@ -416,7 +416,34 @@ void test_continuous_modes() {
         TEST_ASSERT((received.raw_channels[0] == std::vector<core::RawSample>{0x123, 0x789}));
         TEST_ASSERT((received.raw_channels[1] == std::vector<core::RawSample>{0x456, 0xABC}));
         TEST_ASSERT(received.sample_rate_hz == (scan ? 800.0 / 2 : 802.0 / 3));
+        TEST_ASSERT(dev.quarantined_scan_packets() == (scan ? 1 : 0));
+        TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
     }
+}
+
+void test_roll_unpublished_partial_row_on_error() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_2kSa);
+    tr.add_transaction(0, {0xA3, 0x19}, {0xA3});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA4, 2}, {0xA4});
+    tr.add_transaction(0, {0xC0}, {0xC0});
+    tr.add_transaction(0, {0xC2}, {0xC2});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xC7}, {0, 2});
+    tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64));
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xC7}, {0}); // malformed length, two carry bytes still outstanding
+    backends::UsbDevice dev(std::move(replay));
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_2kSa) && dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Roll));
+    wait_for_worker_exit(dev);
+    auto result = dev.stop_acquisition();
+    TEST_ASSERT(!result && result.error() == core::DeviceError::CommunicationFailed);
+    TEST_ASSERT(dev.unpublished_stream_bytes() == 2);
+    dev.close();
+    TEST_ASSERT(tr.complete());
 }
 
 void test_six_lane_partial_final_scan() {
@@ -576,6 +603,7 @@ int main() {
     run_test("Strict Protocol Divergence Detection", test_strict_tx_divergence_detection);
 
     run_test("Strict Roll and Scan protocol and row framing", test_continuous_modes);
+    run_test("Partial continuous input remains accounted after error", test_roll_unpublished_partial_row_on_error);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
     run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);

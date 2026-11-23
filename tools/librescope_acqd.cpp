@@ -272,6 +272,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "\n\n[STATUS] Concluindo sessao e sincronizando buffers no disco...\n";
     const bool stopped_early = !device->is_acquiring();
     auto stopped = device->stop_acquisition();
+    size_t unpublished_bytes = 0;
+    if (const auto* usb = dynamic_cast<const hantek::backends::UsbDevice*>(device.get())) {
+        unpublished_bytes = usb->unpublished_stream_bytes();
+        if (auto count = usb->quarantined_scan_packets()) {
+            std::cout << "Pacotes Scan isolados: " << count << "\n";
+        }
+        if (unpublished_bytes) errors << "Bytes USB recebidos e nao publicados: " << unpublished_bytes << "\n";
+    }
     device->close();
     queue.finish();
     auto closed = writer.close();
@@ -279,7 +287,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         preview->blocks = writer.telemetry().total_blocks();
         preview->recording = false;
     }
-    if (stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
+    if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
         writer.telemetry().total_blocks() == 0 || writer.telemetry().gap_count()) {
         errors << "[ERRO] Blocos gravados: " << writer.telemetry().total_blocks()
                   << ", descartados: " << queue.dropped() << ", gaps: " << writer.telemetry().gap_count()

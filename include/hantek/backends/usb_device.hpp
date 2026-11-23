@@ -49,6 +49,9 @@ public:
     std::expected<double, core::DeviceError> read_temperature();
     std::expected<protocol::ArmVersion, core::DeviceError> read_arm_version();
     std::expected<uint16_t, core::DeviceError> read_cal_temperature();
+    // Valid after stop, including failed sessions. Reset on the next start.
+    [[nodiscard]] size_t unpublished_stream_bytes() const noexcept { return unpublished_stream_bytes_.load(); }
+    [[nodiscard]] uint64_t quarantined_scan_packets() const noexcept { return quarantined_scan_packets_.load(); }
 
 private:
     using Result = std::expected<void, core::DeviceError>;
@@ -78,6 +81,8 @@ private:
     std::jthread watchdog_;
     std::string firmware_version_;
     std::unique_ptr<protocol::ITransport> transport_{nullptr};
+    std::atomic<size_t> unpublished_stream_bytes_{0};
+    std::atomic<uint64_t> quarantined_scan_packets_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
 

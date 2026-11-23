@@ -228,6 +228,8 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
         return std::unexpected(DeviceError::NotSupported);
     if (std::none_of(channels_config_.begin(), channels_config_.end(),
                      [](const auto& ch){ return ch.enabled; })) return std::unexpected(DeviceError::InvalidParameter);
+    unpublished_stream_bytes_ = 0;
+    quarantined_scan_packets_ = 0;
     acquiring_ = true;
     worker_thread_ = std::jthread([this, mode](std::stop_token stop) {
         auto result = mode == AcquisitionMode::Triggered ? triggered_acquisition_loop(stop) : continuous_acquisition_loop(mode, stop);
@@ -392,7 +394,8 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 // is unclassified. A discontinuity after streaming is an error.
                 n = exchange(drain, reply, reply.size(), 200);
                 if (!n) return std::unexpected(n.error());
-                if (sequence != 0 || !bytes.empty()) return std::unexpected(DeviceError::BufferOverflow);
+                const auto previous = quarantined_scan_packets_.fetch_add(1);
+                if (previous || sequence != 0 || !bytes.empty()) return std::unexpected(DeviceError::BufferOverflow);
                 remaining = 0;
             }
             while (remaining && !stop.stop_requested()) {
@@ -400,6 +403,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 n = exchange(drain, reply, reply.size(), 200);
                 if (!n) return std::unexpected(n.error());
                 bytes.insert(bytes.end(), reply.begin(), reply.begin() + wanted);
+                unpublished_stream_bytes_ = bytes.size();
                 remaining -= wanted;
             }
         }
@@ -409,6 +413,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             auto result = publish(std::span(bytes).first(complete), sequence++, mode, start);
             if (!result) return result;
             bytes.erase(bytes.begin(), bytes.begin() + complete);
+            unpublished_stream_bytes_ = bytes.size();
         } else {
             std::this_thread::sleep_for(10ms);
         }
@@ -459,7 +464,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
         std::lock_guard lock(config_mutex_);
         callback = data_callback_;
     }
-    if (callback && acquiring_) {
+    if (callback) {
         delivering_device = this;
         try { callback(batch); }
         catch (...) {
