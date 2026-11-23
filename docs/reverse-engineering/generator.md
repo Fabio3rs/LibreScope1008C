@@ -117,6 +117,8 @@ O evento `0x36` grava o estado em `+0x1712C` e chama o wrapper de saída; isso i
 
 ## 9. Evidência de capacidade e ensaio pendente
 
+O teardown do sigrok identifica um STM32F103C8T6 e um buffer HC244 nas saídas digitais da placa Mini DSO V1.00.14. O STM32F103C8 tem 64 KiB de flash e 20 KiB de SRAM. Uma tabela de 1.440 bytes caberia em qualquer uma das duas memórias em termos de capacidade bruta. A alocação pelo firmware e a revisão da placa da unidade do PCAP seguem desconhecidas. [Teardown do sigrok](https://sigrok.org/wiki/Hantek_1008C) · [Datasheet da STMicroelectronics](https://www.st.com/resource/en/datasheet/stm32f103c8.pdf)
+
 A instalação local do Hantek não contém uma imagem de firmware separada entre os arquivos examinados por nome e extensão. Isso não exclui recursos embutidos ou um firmware entregue por outro instalador. As 21 capturas compactadas da referência local `hantek-1008c/evidence/windows-usbpcap` também não mostraram OUT de aquisição com enquadramento A1, B8, BA, BC, BF ou EA. A busca usou TShark no endpoint 0x02 e conferiu os comprimentos esperados de cada opcode. Essas fontes não fornecem confirmação de memória do instrumento.
 
 Para medir capacidade acessível ao editor, o próximo ensaio deve capturar o aplicativo original com as saídas desabilitadas e usar um padrão que varie também nas fronteiras de blocos. Conferir a contagem BF, os índices e ACKs B8, depois comparar byte a byte com a leitura BA, se a interface oferecer essa operação. Preservar a captura original e identificar o firmware antes de comparar revisões. O ACK sozinho demonstra aceitação da transação. A leitura de volta compatível demonstra que o padrão ficou acessível naquela sessão.
