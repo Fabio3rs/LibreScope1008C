@@ -1,6 +1,7 @@
 """Verify the simulator daemon reports a real OS write failure and exits nonzero."""
 from multiprocessing.connection import Listener
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -32,6 +33,9 @@ if os.name == "nt":
         raise RuntimeError("The named pipe did not receive the LSREC header")
     if b"Blocos confirmados por flush: 0," not in result.stderr:
         raise RuntimeError(f"Unexpected block count after the pipe closed: {result.stderr!r}")
+    counts = re.search(rb"descartados: (\d+), recusados pela fila: (\d+), abandonados na fila: (\d+)", result.stderr)
+    if not counts or int(counts[1]) != int(counts[2]) + int(counts[3]):
+        raise RuntimeError(f"Missing or inconsistent queue loss counters: {result.stderr!r}")
 else:
     output = Path("/dev/full")
     if not output.is_char_device():

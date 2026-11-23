@@ -21,6 +21,11 @@ class RecordingQueue {
 public:
     using Sink = std::function<std::expected<void, core::DeviceError>(const core::SampleBatch&)>;
     static constexpr size_t capacity = 8;
+    struct Statistics {
+        size_t peak_size{};
+        uint64_t rejected{};
+        uint64_t abandoned{};
+    };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
     explicit RecordingQueue(Sink sink, Flush flush = {})
@@ -30,23 +35,23 @@ public:
     bool submit(const core::SampleBatch& batch) {
         std::lock_guard lock(mutex_);
         if (closing_ || error_ != core::DeviceError::None) {
-            ++dropped_;
+            ++statistics_.rejected;
             return false;
         }
         if (size_ == capacity) {
-            ++dropped_;
+            ++statistics_.rejected;
             error_ = core::DeviceError::BufferOverflow;
             return false;
         }
         try {
             slots_[(head_ + size_) % capacity] = batch;
         } catch (const std::bad_alloc&) {
-            ++dropped_;
+            ++statistics_.rejected;
             error_ = core::DeviceError::BufferOverflow;
             return false;
         }
         ++size_;
-        peak_size_ = std::max(peak_size_, size_);
+        statistics_.peak_size = std::max(statistics_.peak_size, size_);
         available_.notify_one();
         return true;
     }
@@ -66,13 +71,16 @@ public:
         std::lock_guard lock(mutex_);
         return error_;
     }
-    [[nodiscard]] size_t peak_size() const {
+    [[nodiscard]] Statistics statistics() const {
         std::lock_guard lock(mutex_);
-        return peak_size_;
+        return statistics_;
+    }
+    [[nodiscard]] size_t peak_size() const {
+        return statistics().peak_size;
     }
     [[nodiscard]] uint64_t dropped() const {
-        std::lock_guard lock(mutex_);
-        return dropped_;
+        const auto stats = statistics();
+        return stats.rejected + stats.abandoned;
     }
 
 private:
@@ -90,7 +98,7 @@ private:
                     lock.lock();
                     if (!result) {
                         error_ = result.error();
-                        dropped_ += size_;
+                        statistics_.abandoned += size_;
                         size_ = 0;
                         return;
                     }
@@ -107,7 +115,7 @@ private:
             lock.lock();
             if (!result) {
                 error_ = result.error();
-                dropped_ += size_;
+                statistics_.abandoned += size_;
                 size_ = 0;
                 return;
             }
@@ -135,10 +143,9 @@ private:
     std::condition_variable available_;
     size_t head_{};
     size_t size_{};
-    size_t peak_size_{};
+    Statistics statistics_;
     bool closing_{};
     core::DeviceError error_{core::DeviceError::None};
-    uint64_t dropped_{};
     std::thread worker_;
 };
 

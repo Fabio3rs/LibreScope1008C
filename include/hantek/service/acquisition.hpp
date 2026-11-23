@@ -27,10 +27,12 @@ inline std::filesystem::path argument_path(std::string_view text) {
 
 struct RecordingDiagnostics {
     size_t peak_queue_blocks{};
-    uint64_t dropped_blocks{};
+    uint64_t rejected_blocks{};
+    uint64_t abandoned_blocks{};
     uint64_t sequence_gaps{};
     uint64_t flagged_overruns{};
     size_t unpublished_usb_bytes{};
+    uint64_t writer_accepted_blocks{};
 };
 
 // A display consumer may miss a frame. Recording always receives the full batch.

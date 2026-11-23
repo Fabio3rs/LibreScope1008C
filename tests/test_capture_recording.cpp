@@ -544,19 +544,30 @@ void test_bounded_queue_preserves_accepted_blocks() {
     TEST_ASSERT(accepted && !overflow_accepted);
     TEST_ASSERT(queue.peak_size() == RecordingQueue::capacity);
     TEST_ASSERT(queue.dropped() == 1);
+    TEST_ASSERT(queue.statistics().rejected == 1 && queue.statistics().abandoned == 0);
     TEST_ASSERT(queue.error() == core::DeviceError::BufferOverflow);
     TEST_ASSERT(written.size() == RecordingQueue::capacity);
     for (size_t i = 0; i < written.size(); ++i) TEST_ASSERT(written[i] == i);
 }
 
 void test_queue_propagates_disk_failure() {
-    RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+    std::promise<void> entered, release;
+    auto resume = release.get_future();
+    RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        entered.set_value();
+        resume.wait();
         return std::unexpected(core::DeviceError::IoError);
     });
     TEST_ASSERT(queue.submit({}));
+    entered.get_future().wait();
+    const bool second = queue.submit({});
+    const bool third = queue.submit({});
+    release.set_value();
     queue.finish();
+    TEST_ASSERT(second && third && !queue.submit({}));
     TEST_ASSERT(queue.error() == core::DeviceError::IoError);
-    TEST_ASSERT(queue.dropped() == 1);
+    TEST_ASSERT(queue.statistics().rejected == 1 && queue.statistics().abandoned == 3);
+    TEST_ASSERT(queue.dropped() == 4);
 }
 
 void test_idle_queue_flush() {
@@ -581,6 +592,7 @@ void test_idle_queue_flush() {
     TEST_ASSERT(failing.submit({}));
     failing.finish();
     TEST_ASSERT(failing.error() == core::DeviceError::IoError);
+    TEST_ASSERT(failing.dropped() == 0);
 }
 
 void test_raw_preview() {

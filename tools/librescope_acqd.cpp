@@ -420,8 +420,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return result;
     });
     auto update_diagnostics = [&](size_t unpublished_bytes) {
-        if (preview) preview->set_recording_diagnostics({queue.peak_size(), queue.dropped(),
-            writer.telemetry().gap_count(), writer.telemetry().overrun_count(), unpublished_bytes});
+        if (!preview) return;
+        const auto stats = queue.statistics();
+        preview->set_recording_diagnostics({stats.peak_size, stats.rejected, stats.abandoned,
+            writer.telemetry().gap_count(), writer.telemetry().overrun_count(), unpublished_bytes,
+            writer.telemetry().total_blocks()});
     };
     uint64_t samples_submitted = 0;
     std::mutex stop_mutex;
@@ -512,9 +515,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None ||
         writer.telemetry().gap_count()) {
+        const auto stats = queue.statistics();
         errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
                   << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
-                  << ", descartados: " << queue.dropped() << ", gaps: " << writer.telemetry().gap_count()
+                  << ", descartados: " << stats.rejected + stats.abandoned
+                  << ", recusados pela fila: " << stats.rejected << ", abandonados na fila: " << stats.abandoned
+                  << ", gaps: " << writer.telemetry().gap_count()
                   << ", fila: " << to_string(queue.error()) << "\n";
         if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
         if (!stopped) errors << to_string(stopped.error()) << "\n";

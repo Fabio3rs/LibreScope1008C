@@ -72,10 +72,14 @@ struct Session {
             auto reply = status();
             const auto diagnostics = preview.recording_diagnostics();
             reply["peak_queue_blocks"] = static_cast<int>(diagnostics.peak_queue_blocks);
-            reply["dropped_blocks"] = std::to_string(diagnostics.dropped_blocks);
+            reply["rejected_blocks"] = std::to_string(diagnostics.rejected_blocks);
+            reply["abandoned_blocks"] = std::to_string(diagnostics.abandoned_blocks);
+            reply["dropped_blocks"] = std::to_string(diagnostics.rejected_blocks + diagnostics.abandoned_blocks);
             reply["sequence_gaps"] = std::to_string(diagnostics.sequence_gaps);
             reply["flagged_overruns"] = std::to_string(diagnostics.flagged_overruns);
             reply["unpublished_usb_bytes"] = std::to_string(diagnostics.unpublished_usb_bytes);
+            if (state == "error" || state == "finished")
+                reply["writer_accepted_blocks"] = std::to_string(diagnostics.writer_accepted_blocks);
             return reply;
         }
         if (op == "status" || op == "error") return status();
