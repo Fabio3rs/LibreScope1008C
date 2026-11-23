@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <optional>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -23,15 +24,26 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using Seconds = std::chrono::duration<double>;
 
-void print_resources() {
+std::optional<double> process_cpu_seconds() {
 #ifdef _WIN32
     FILETIME created{}, exited{}, kernel{}, user{};
     if (GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user)) {
         auto ticks = [](FILETIME value) {
             return (uint64_t{value.dwHighDateTime} << 32) | value.dwLowDateTime;
         };
-        std::cout << "cpu_seconds=" << (ticks(kernel) + ticks(user)) / 1e7 << '\n';
+        return (ticks(kernel) + ticks(user)) / 1e7;
     }
+#else
+    rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) == 0)
+        return usage.ru_utime.tv_sec + usage.ru_stime.tv_sec +
+               (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6;
+#endif
+    return std::nullopt;
+}
+
+void print_peak_memory() {
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS memory{};
     if (GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory))) {
         std::cout << "peak_rss_bytes=" << memory.PeakWorkingSetSize << '\n';
@@ -39,8 +51,6 @@ void print_resources() {
 #else
     rusage usage{};
     if (getrusage(RUSAGE_SELF, &usage) == 0) {
-        std::cout << "cpu_seconds=" << usage.ru_utime.tv_sec + usage.ru_stime.tv_sec +
-            (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6 << '\n';
 #ifdef __APPLE__
         std::cout << "peak_rss_bytes=" << usage.ru_maxrss << '\n';
 #else
@@ -103,6 +113,7 @@ int main(int argc, char** argv) {
         submit_us.push_back(1e6 * Seconds(Clock::now() - begin).count());
     });
 
+    const auto cpu_before = process_cpu_seconds();
     const auto start = Clock::now();
     if (!sim.start_acquisition(core::AcquisitionMode::Triggered)) return 1;
     while (!failed.load() && Clock::now() - start < std::chrono::seconds(duration)) {
@@ -112,6 +123,7 @@ int main(int argc, char** argv) {
     queue.finish();
     const auto closed = writer.close();
     const double elapsed = Seconds(Clock::now() - start).count();
+    const auto cpu_after = process_cpu_seconds();
 #ifdef _WIN32
     IO_COUNTERS io_after{};
     if (have_io_before && GetProcessIoCounters(GetCurrentProcess(), &io_after)) {
@@ -125,7 +137,8 @@ int main(int argc, char** argv) {
               << "\nMiB_per_second=" << stats.total_bytes() / (1048576.0 * elapsed)
               << "\ngaps=" << stats.gap_count() << "\noverruns=" << stats.overrun_count()
               << "\ndropped_blocks=" << queue.dropped() << '\n';
-    print_resources();
+    if (cpu_after) std::cout << "cpu_seconds=" << *cpu_after << '\n';
+    print_peak_memory();
     if (!stopped || !closed || failed || queue.error() != core::DeviceError::None ||
         stats.gap_count() || latency_ms.empty()) return 1;
     std::sort(latency_ms.begin(), latency_ms.end());
@@ -140,4 +153,9 @@ int main(int argc, char** argv) {
     recording::CaptureReader reader;
     if (!reader.open(argv[2]) || !reader.verify_remaining() || reader.valid_blocks_read() != stats.total_blocks()) return 1;
     std::cout << "verified_blocks=" << reader.valid_blocks_read() << '\n';
+    if (cpu_before && cpu_after) {
+        const double recording_cpu = *cpu_after - *cpu_before;
+        std::cout << "recording_cpu_seconds=" << recording_cpu
+                  << "\nrecording_cpu_us_per_block=" << 1e6 * recording_cpu / reader.valid_blocks_read() << '\n';
+    }
 }

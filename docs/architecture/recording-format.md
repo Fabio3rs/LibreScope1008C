@@ -83,6 +83,8 @@ O ganho de memória depende do maior bloco do arquivo. O ensaio mede leitura com
 
 ## Benchmark do gravador
 
+`recording_cpu_seconds` soma o tempo de CPU de todas as threads do processo entre o início da aquisição e o fim do fechamento do gravador. Inclui o simulador, a fila e o escritor, além da drenagem. A releitura de verificação ocorre depois da medição. Após validar a contagem de blocos e os CRCs, o benchmark publica `recording_cpu_us_per_block`, a mesma diferença dividida pelo número de blocos verificados e convertida em microssegundos. `cpu_seconds` inclui também a inicialização do processo. No Windows, a granularidade dos contadores de CPU pode afetar bastante as execuções curtas.
+
 No Windows, `process_write_operations` e `process_write_bytes` medem a variação dos contadores do processo entre a abertura e o fechamento do arquivo, antes de imprimir o relatório ou verificar os CRCs. Em 5,014 s na VM, o simulador produziu 158 blocos e o Windows contou 159 escritas e 10.117.752 bytes, exatamente o tamanho final do arquivo. Os 158 blocos passaram na verificação, com zero gaps, overruns e descartes. Esses contadores medem operações lógicas do processo. A divisão em requisições no disco físico depende do cache, do sistema de arquivos e do armazenamento do host.
 
 `cmake --build build --target benchmark_recording` compila o teste de carga. Para executá-lo, passe a duração em segundos e um caminho de saída novo, por exemplo `benchmark_recording 120 sessao.lsrec`. O benchmark usa quatro canais sintéticos de 200 kSa/s configurados por canal e blocos Triggered de 4.000 amostras por canal. Ao terminar ele relê o arquivo inteiro e confere os CRCs e a contagem de blocos.
