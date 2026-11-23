@@ -247,3 +247,7 @@ Nesta etapa de consolidação do **LibreScope1008C** (C++23), o foco incidiu sob
 | 9 | `TestQuickSmoke` | Interface Qt Quick QML Scene Graph com 4 screenshots | APROVADO |
 | 10 | `TestBenchmarkRenderer` | Benchmark de geração de geometria vetorial | APROVADO |
 | 11 | `GoogleTestSuite` | Suíte integrada GoogleTest em C++23 | APROVADO |
+
+### Scan de 60 segundos e recuperação de um bloco corrompido
+
+O daemon headless Windows de `1f209d1` gravou 47.946 amostras em ADC bruto do CH1 no modo Scan, índice 10. Os 3.537 blocos passaram na validação de estrutura, sequência e CRC. O pico da fila foi 1/8 e os contadores de lacunas e overruns ficaram em zero. Em uma cópia da gravação, alteramos um bit do primeiro byte do payload do bloco 1768. A verificação estrita retornou código 1 por divergência de CRC. O comando `--scan-gaps` relatou a faixa de offsets [112630, 112692), retomou no bloco 1769 e contabilizou 3.536 blocos legíveis. Os timestamps do host delimitam a região no arquivo. A injeção ocorreu após a captura e exercitou a recuperação na leitura do LSREC. Artefatos locais em `.work/standalone-service/scan-ch1-066875d281ad49df95ab57c3d7d02cf6.lsrec` e sua cópia com sufixo `.corrupt.lsrec`.
