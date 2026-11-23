@@ -520,10 +520,12 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 if (remaining > 8000) return std::unexpected(DeviceError::BufferOverflow);
                 // The observed 0x0BB0 startup indication cleared on one CA.
                 // Its first packet has not been established as acquired samples.
-                if (remaining == 0x0BB0 && sequence == first_sequence && bytes.empty()) {
+                if (remaining == 0x0BB0 && !scan_has_data && bytes.empty()) {
                     n = exchange(drain, reply, reply.size(), 200);
                     if (!n) return std::unexpected(n.error());
                     if (quarantined_scan_packets_.fetch_add(1)) return std::unexpected(DeviceError::BufferOverflow);
+                    last_discarded_sequence_ = sequence++;
+                    ++discarded_windows_;
                     remaining = 0;
                 }
             }

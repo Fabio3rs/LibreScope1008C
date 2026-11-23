@@ -462,6 +462,9 @@ void test_continuous_modes() {
         // A stored binary64 rate may round differently from x87 register arithmetic.
         TEST_ASSERT(std::abs(received.sample_rate_hz - expected_rate) <=
                     std::numeric_limits<double>::epsilon() * expected_rate);
+        const bool quarantined = scan && !oversize;
+        TEST_ASSERT(received.sequence_id == (quarantined ? 1 : 0));
+        TEST_ASSERT(dev.discarded_since(0) == quarantined && !dev.discarded_since(1));
         TEST_ASSERT(dev.quarantined_scan_packets() == (scan && !oversize ? 1 : 0));
         TEST_ASSERT(dev.unpublished_stream_bytes() == 0);
         if (oversize) {
