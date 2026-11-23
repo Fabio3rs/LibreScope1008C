@@ -2,6 +2,7 @@
 """Report generator packets and compare complete BF/B8 and BA patterns."""
 
 import argparse
+import hashlib
 import json
 import subprocess
 
@@ -71,6 +72,7 @@ def analyze(rows):
                 last_pattern = bytes(positions)
                 yield {"event": "upload", "positions": count, "chunks": index,
                        "output_enabled_at_bf": upload_output_enabled,
+                       "payload_sha256": hashlib.sha256(last_pattern).hexdigest(),
                        "final_padding_zero": not any(part[length:]), "out_frame": out_frame}
                 upload = None
             else:
