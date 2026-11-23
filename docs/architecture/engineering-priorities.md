@@ -136,6 +136,8 @@ Em Roll no índice 8, a máscara 145 (CH1, CH5 e CH8) gravou 359 blocos e 3964 p
 
 Uma repetição instrumentada do Roll com máscara 145 e índice 8 somou 39.760 bytes anunciados em C7 e 39.640 bytes úteis lidos em C8. Os 120 bytes restantes ficaram na última janela anunciada quando a sessão parou. O LSREC validado continha 3964 pontos em cada um dos três canais. A contabilidade fecha em dez bytes USB por linha segundo a geometria usada pelo backend, sem resíduo parcial publicado. Esse balanço verifica o caminho USB → arquivo e não atribui significado elétrico às duas palavras fora dos canais ativos. Sonda e log em `.work/roll-sparse-wire/`.
 
+Na repetição com dump bruto de C8 (máscara 145, índice 8), o agrupamento de quatro palavras espalhou uma excursão de 449–457 contagens por todas as colunas. Com cinco palavras, as excursões foram 219, 4, 4, 5 e 4 contagens, respectivamente. Apenas a primeira coluna reteve a amplitude da referência aplicada ao CH1. A comparação sustenta cinco palavras por linha nessa configuração, de forma independente da contagem de linhas do gravador. O LSREC da mesma sessão passou na validação com 327 blocos. Arquivos em `.work/roll-sparse-wire/`, incluindo `roll-wire.bin` e `geometry.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
