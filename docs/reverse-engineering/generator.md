@@ -6,6 +6,19 @@ A seção 3.13, pp. 31–33, descreve padrões com 3, 5 ou 8 trilhas, número de
 
 Fonte local: `Hantek1008_Manual.pdf`, SHA-256 `66a921dd17dd17a5d06395007d63bbfd494564acf6231553ec929a48f562a577`. A numeração impressa começa duas páginas depois da abertura do PDF.
 
+## Resultados e limites da evidência
+
+| Questão | Resultado atual | Evidência |
+| --- | --- | --- |
+| Capacidade e maior transferência | 300 posições aceitas no slot 0, em cinco blocos. O editor limita a 1.440 posições, que exigem 24 blocos. A capacidade física máxima está em aberto. | PCAP para 300; binário para 1.440. |
+| Unidade, bits e cabeçalhos | Uma posição em BF equivale a um byte em B8, com um bit por trilha. Cada B8 tem opcode, índice e 62 bytes reservados para estados. | Decompilado e comparação SQU/PCAP. |
+| Duração, frequência e clock | O mesmo argumento B9 configura a tabela completa. A escala elétrica, o sincronismo entre pinos e o jitter ainda requerem medição. | Binário e ACKs; faixa nominal de até 250 kHz no manual. |
+| Mudança de frequência | B9 foi de 50 para 100 µs sem reenvio da tabela, com ACK e saída habilitada no protocolo. | PCAP. |
+| Repetição e autonomia | O host envia a tabela em blocos finitos. A repetição elétrica sem reenvio contínuo ainda requer observação dos pinos. | PCAP do Download; ensaio elétrico pendente. |
+| Tipo de memória e persistência | EA tem ACK e está ligado a **Save Speed to device**. O conteúdo persistido e o meio de armazenamento ainda são desconhecidos. | Menu, binário e PCAP; leitura BA e ciclo de alimentação pendentes. |
+| Revisões | A unidade testada tem firmware ARM 1.9 e `bcdDevice 0x0200`. As referências com resposta E9 também mostram 1.9. | PCAPs; comparação entre revisões pendente. |
+| Aquisição simultânea | A4 e A5 responderam com a saída habilitada no protocolo a 100 µs. Falta observar a saída elétrica junto com a transferência de amostras. | PCAP e análise do ramo rápido no binário. |
+
 ## 1. Comandos de Hardware (`HTNTLVDll.dll`)
 
 ### 1.1. Ativação de Saída do Gerador (`dsoSetGeneratorOutput` - RVA `0x6AD0`)
@@ -32,7 +45,7 @@ A função envia um pacote de sete bytes iniciado por A0 e solicita 10 bytes de 
 O `Scope.exe` analisado importa `dsoSetGeneratorTimeUS` pelo IAT `0x00486258`, e **Set Speed** segue pelo evento `0x35` até B9. `dsoSetFrequency` não consta da tabela de importação do executável. O estado compartilhado vincula a exportação à família de transferência A1 no binário, com uso no instrumento e na interface ainda sem confirmação.
 
 ## 2. Padrões de Diagnóstico Automotivo
-Os sinais de simulação de sensores utilizam tabelas de pulsos pré-calculadas enviadas ao microcontrolador ou alternadas via temporizador em hardware, garantindo sincronismo adequado para testes de bancada de centrais de injeção eletrônica (ECU).
+O editor representa padrões automotivos em uma grade de 0° a 720°. O Scope gera e transmite uma tabela de estados digitais. A implementação da reprodução no firmware, o sincronismo e a precisão nos pinos ainda precisam de evidência elétrica.
 
 ## 3. Referências cruzadas no Ghidra
 
