@@ -152,6 +152,8 @@ Com o decodificador de linhas de `ed595e6`, Roll e Scan com máscara 145 gravara
 
 Com o build `e5299c4`, três sessões físicas headless de quatro segundos em ADC bruto com máscara 145 gravaram 268 blocos em Roll, 134 em Scan e 50 em Triggered normal. A verificação independente com `--expect-blocks` encontrou as três contagens, com estrutura e CRC válidos e zero lacunas de sequência. Em Triggered, 950 intervalos entre bordas ascendentes de CH1 tiveram mediana de 50 amostras a 50 kSa/s por canal, equivalente a 1 kHz. Gravações e logs em `.work/usb-final-20261123-141648/`.
 
+O build headless Release de Windows de 32 bits (MinGW GCC 16.2) passou nos 13 testes após `0296773`. Com libusb de 32 bits e WinUSB, gravou três sessões físicas de quatro segundos em ADC bruto com máscara 145, com 50 blocos em Triggered normal, 283 em Roll e 122 em Scan. O executável de 64 bits releu os três arquivos e confirmou as contagens, a sequência e os CRCs. Logs e arquivos em `.work/usb32-20261123-142221/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Aplicar a referência a cada entrada restante e verificar disparo normal na fonte selecionada. Com sinal no CH1, o controle CH1 → CH8 → CH1 produziu 36 → 0 → 36 blocos. CH1 também foi ensaiado nas três faixas. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
