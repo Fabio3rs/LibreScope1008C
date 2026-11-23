@@ -112,6 +112,8 @@ Os dois PCAPs locais `captura1` e `captura2` não têm comandos C9 no endpoint O
 
 Em Horizontal_TriggerScan_Boundary, os três primeiros C9 positivos chegaram 30,49–31,41 ms após o ACK de C2, sempre no segundo C9. O intervalo desde o OUT A4 01 foi de 1,899–1,903 s. Isso localiza a espera principal antes de C2 nessas três transições. Em HorizontalTimeDivRanges, os sete primeiros C9 positivos apareceram 30,47–1110,84 ms após A4 01, sem ACK de C2 observado nesse intervalo. Para comparar a bancada com a sequência oficial de disparo por software, a referência mais direta é Horizontal_TriggerScan_Boundary, frames 4923, 6817 e 7962.
 
+Com o polling A5 reduzido, um ensaio Windows de Scan de 120 s com oito canais no índice 10 gravou 4195 blocos e 95.648 amostras agregadas, sem lacunas de sequência, overruns ou blocos corrompidos. A validação no fechamento e a releitura com `--expect-blocks 4195` passaram. O primeiro C9 positivo anunciou 2512 bytes e o primeiro bloco teve 157 pontos por canal. Excluindo esse bloco, a entrega foi de 99,943 Sa/s por canal. Os intervalos entre entregas ao host tiveram mediana de 31,13 ms, P99 de 32,14 ms e máximo de 46,97 ms. O arquivo e o log estão em `.work/scan-stability-20261123-133913.lsrec` e no respectivo `.lsrec.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
