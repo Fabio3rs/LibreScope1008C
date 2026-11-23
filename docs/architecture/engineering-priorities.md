@@ -120,6 +120,8 @@ Com todos os oito canais habilitados, a mesma sonda repetiu três partidas Scan 
 
 Na mesma instância física do backend, a sequência Scan → Triggered com disparo normal → Scan entregou 135, 47 e 134 blocos, respectivamente, em janelas de quatro segundos. A etapa Triggered usou o seletor Rate_200kSa com a referência ligada ao CH1 e o disparo automático desativado. O diagnóstico C9 zerou em Triggered e voltou a indicar 3004 bytes no segundo Scan. A verificação foi feita nos callbacks, sem gravar LSREC. Fonte e log em `.work/scan-physical-restart/normal.cpp` e `normal.log`.
 
+Na repetição Scan → Triggered normal → Scan, os callbacks da etapa Triggered declararam 100 kSa/s por canal para o seletor agregado de 200 kSa/s. Em 48 blocos, 910 intervalos entre bordas ascendentes de CH1 tiveram mediana de 100 pontos, compatível com a referência de 1 kHz. A volta a Scan também entregou dados. O ensaio usou a mesma conexão USB e analisou as amostras nos callbacks. Fonte e log em `.work/scan-physical-restart/normal-frequency.cpp` e `normal-frequency.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
