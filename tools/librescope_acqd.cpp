@@ -85,6 +85,7 @@ void print_help(const char* prog) {
               << "  --channel-mask <1..255>   Mascara decimal de canais; bit 0 = CH1, bit 7 = CH8\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
+              << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
@@ -108,13 +109,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     uint8_t channel_mask = 0;
     std::string acq_mode_str = "triggered";
     std::string trigger;
+    std::optional<hantek::core::TriggerSlope> trigger_edge;
     std::optional<unsigned> pre_trigger;
     auto storage = hantek::recording::SampleStorageFormat::Float32_Volts;
     bool verify_after_run = false;
 
     bool help = false;
-    constexpr std::array<std::string_view, 11> options{
-        "--channel-mask",
+    constexpr std::array<std::string_view, 12> options{
+        "--channel-mask", "--trigger-edge",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger"
     };
     for (int i = 1; i < argc; ++i) {
@@ -148,6 +150,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         } else if (arg == "--trigger") {
             valid = value == "auto" || value == "normal";
             trigger = value;
+        } else if (arg == "--trigger-edge") {
+            valid = value == "rising" || value == "falling";
+            trigger_edge = value == "falling" ? hantek::core::TriggerSlope::Falling : hantek::core::TriggerSlope::Rising;
         } else if (arg == "--pre-trigger") {
             unsigned percent{};
             valid = parse_nonnegative(value, percent) && percent <= 100;
@@ -193,7 +198,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     channel_count = std::popcount(channel_mask);
     const auto first_channel = static_cast<uint8_t>(std::countr_zero(channel_mask));
     using hantek::core::AcquisitionMode;
-    if ((!trigger.empty() || pre_trigger) && (device_type != "usb" || acq_mode_str != "triggered")) {
+    if ((!trigger.empty() || pre_trigger || trigger_edge) && (device_type != "usb" || acq_mode_str != "triggered")) {
         errors << "Opcoes de disparo requerem --device usb e --mode triggered\n";
         return 1;
     }
@@ -261,7 +266,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (device_type == "usb" && acq_mode == AcquisitionMode::Triggered) {
         const bool automatic = trigger != "normal";
         const auto percent = static_cast<uint8_t>(pre_trigger.value_or(50));
-        if (auto result = device->configure_trigger({.channel = first_channel, .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
+        const auto slope = trigger_edge.value_or(hantek::core::TriggerSlope::Rising);
+        if (auto result = device->configure_trigger({.channel = first_channel, .slope = slope, .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
             errors << "[ERRO] Falha ao configurar disparo: " << to_string(result.error()) << "\n";
             return 1;
         }

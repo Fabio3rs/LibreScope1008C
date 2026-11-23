@@ -21,7 +21,7 @@ Json::object error(std::string detail) {
 
 struct Session {
     std::filesystem::path directory;
-    std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger;
+    std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
     int rate{3}, pre_trigger_percent{50};
     uint8_t channel_mask{15};
     std::string state{"idle"}, file, last_error;
@@ -51,6 +51,7 @@ struct Session {
                 {"blocks", std::to_string(preview.blocks.load())}, {"error", last_error}};
         if (!trigger.empty()) {
             result["trigger"] = trigger;
+            result["trigger_edge"] = trigger_edge;
             result["pre_trigger_percent"] = pre_trigger_percent;
         }
         return result;
@@ -114,6 +115,10 @@ struct Session {
                     || !(mask >= 1 && mask <= 255) || std::floor(mask) != mask))
                 return error("use channels or an integer channel_mask from 1 to 255");
             const bool triggered_usb = d == "usb" && m == "triggered";
+            const bool has_edge = request.object_items().contains("trigger_edge");
+            const auto edge = has_edge ? request["trigger_edge"].string_value() : "rising";
+            if (has_edge && (!triggered_usb || (edge != "rising" && edge != "falling")))
+                return error("trigger_edge must be rising or falling for USB triggered acquisition");
             const bool has_position = request.object_items().contains("pre_trigger_percent");
             const auto& position = request["pre_trigger_percent"];
             const double percent = has_position ? position.number_value() : 50;
@@ -138,6 +143,7 @@ struct Session {
             device = d; storage = s; mode = m; rate = r;
             channel_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
             trigger = triggered_usb ? t : "";
+            trigger_edge = triggered_usb ? edge : "";
             pre_trigger_percent = static_cast<int>(percent);
             return status();
         }
@@ -150,7 +156,8 @@ struct Session {
         std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
             "--mode", mode, "--rate", std::to_string(rate), "--channel-mask", std::to_string(channel_mask),
             "--duration", "0", "--verify", "--output", file};
-        if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--pre-trigger", std::to_string(pre_trigger_percent)});
+        if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--trigger-edge", trigger_edge,
+                                                       "--pre-trigger", std::to_string(pre_trigger_percent)});
         preview.reset();
         preview.blocks = 0; preview.recording = false;
         worker_error.clear(); last_error.clear();

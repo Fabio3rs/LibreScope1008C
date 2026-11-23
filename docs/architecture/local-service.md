@@ -38,6 +38,12 @@ A Qt viewer requests `{"v":1,"op":"latest","include_measurements":true}` so the 
 
 In the Qt integration test at 200 kSa/s, the controller reported 100 Hz on simulated CH2 with only 512 points in the displayed trace. On the Windows USB bench the combined IPC request returned 1,000 Hz for CH1 across 26 distinct sequences with six active channels, using 666 points for statistics and 512 for display. All 58 blocks passed independent verification. An earlier run stopped at an invalid ADC window and retained 29 verified blocks. Local records in `.work/qt-measurements-20261123-093136/`.
 
+### Trigger edge
+
+For USB Triggered acquisition, pass `--trigger-edge falling` on the CLI or set `"trigger_edge":"falling"` in the IPC configure request. The default is `rising`. Status reports the selected edge. Use `--trigger normal` (IPC `"trigger":"normal"`) to wait for the signal to cross the threshold. Qt preserves the edge when editing the channel mask in Triggered mode.
+
+On Windows, three consecutive recordings on one IPC connection used eight active channels, 100 kSa/s per channel and the 1 kHz CH1 reference. The rising, falling and rising settings produced 9, 9 and 8 verified windows. Subtracting the median of CH1 points 239–244 from that of points 254–259 (zero-based) gave +195.5 to +197, −196.5 to −195.5 and +196 ADC counts, respectively. Bench files are in `.work/headless-edge-20261123-093921/`.
+
 ### Selecting physical inputs
 
 While Qt is waiting for a service reply, a newer pending configuration replaces the preceding unsent configuration. Start and stop retain their order relative to configuration changes. If the daemon rejects a configuration, Qt discards a start queued immediately after it and displays the error. In the Windows integration test, three rapid channel-mask edits followed by Start previously left the recorder idle. The test now verifies the final selection (CH2 and CH8) in the daemon status and the LSREC header. It also checks that rejecting a simulated Scan configuration leaves the service idle.
