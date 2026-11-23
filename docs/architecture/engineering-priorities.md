@@ -23,6 +23,8 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 
 No Windows, foram exercitados MSVC x64 com AddressSanitizer e MinGW x64 com UBSan em modo trap, além de sondas físicas libusb x86 e x64. O teste de falha de escrita fechou o pipe do Windows durante a sessão e verificou que o daemon retornou erro. O último teste de cinco canais terminou sem blocos e o Windows deixou de listar o instrumento. Não se determinou se a desconexão ocorreu antes ou depois da falha de protocolo. A VM não dispõe de uma distribuição WSL utilizável. Medidas de Linux, Raspberry Pi, GPU e aquisição contínua física ainda dependem desses ambientes. [Configuração de sanitizers](sanitizers.md) · [Procedimento dos drivers](../../scripts/windows/README.md)
 
+No checkout de `766d25c`, somente com fontes versionados, GoogleTest no commit fixado e SDK libusb externo, a suíte x64 com Qt e UBSan passou em 16/16 testes e a i686 headless com UBSan em 11/11. O replay foi repetido 24 vezes sob contenção de um núcleo, preservando as transações obrigatórias do watchdog. O ensaio MSVC x64 com ASan passou em 12/12 testes com o AMR local opcional. Na releitura das cinco gravações físicas, o estimador de frequência entre bordas encontrou média de 1.000,00 Hz em CH1 para cada largura ensaiada (128 blocos ao todo).
+
 ## Histórico anterior à bancada WinUSB
 
 ### 1. Resumo Executivo das Implementações
