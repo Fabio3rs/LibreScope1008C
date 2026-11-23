@@ -12,6 +12,14 @@ The service starts idle. In Qt Quick select **Serviço local**, open **Aquisiç�
 
 The daemon and its local control protocol build with C++23 and libusb. To build only headless tools even on a system with Qt installed, configure with `cmake -S . -B build -DLIBRESCOPE_BUILD_GUI=OFF` and build `librescope_acqd`. Windows uses native named pipes and Linux uses Unix domain sockets. The JSON codec is the bundled MIT-licensed json11 library (upstream commit `2df9473fb3605980db55ecddf34392a2e832ad35`). The GUI defaults to the service named `librescope`. Set `LIBRESCOPE_ENDPOINT` for another name.
 
+With the Hantek attached on Linux and a signal on CH1 that crosses 0 V on a rising edge, run the USB smoke check from the repository root.
+
+```sh
+scripts/linux/check-hantek-usb.sh ./build/librescope_acqd /tmp
+```
+
+The script checks libusb access, then records five seconds each in Triggered, Roll and Scan. It prints the path of a new directory containing the raw captures and acquisition logs. For each capture it reports gap locations and requires strict verification of structure, sequence and CRC. Use a reference below 200 Hz to evaluate the waveform across all three configurations. The internal 1 kHz reference can exercise capture and recording, with aliasing in Roll and Scan.
+
 A five-second Windows Scan test with eight channels replaced the first positive C9 reply (2896 bytes) with 2992 at the libusb boundary. The daemon isolated one CA packet, recorded 110 valid blocks starting at sequence 1, and finalized successfully with a gap. Independent `--scan-gaps` inspection found one region at offset 64, expected sequence 0 and resumed sequence 1, with no preceding block timestamp. The test verifies reporting of the deliberate discard. The actual scope remained connected, and its original C9 reply was altered only in the test executable. Artifacts are in `.work/scan-start-gap/`.
 
 After removing repeated A5 polling once a Scan session publishes its first complete batch, a nine-second Windows run with eight physical inputs injected a timeout on the 50th data-drain reply. The daemon reopened USB and resumed in the same LSREC. Independent gap inspection found 179 readable blocks and one region (expected sequence 24, resumed 25). The neighboring host block timestamps were 2.179 s apart. This run used a link-time shim on a connected device. Logs and capture are in `.work/scan-poll-recovery/`.
