@@ -998,6 +998,13 @@ void test_configuration_deltas() {
     tr.add_transaction(0, {0xA2, 2,3,3,3,3,3,3,3}, {0xA2});
     tr.add_transaction(0, {0xA3, 0x11}, {0xA3});
     tr.add_transaction(0, {0xF4}, {0xF4});
+    tr.add_transaction(0, {0xB0}, {0xB0});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA0, 4}, {0xA0});
+    tr.add_transaction(0, {0xAA, 1,1,1,1,0,0,0,0}, {0xAA});
+    tr.add_transaction(0, {0xA3, 0x11}, {0xA3});
+    tr.add_transaction(0, {0xA2, 2,3,3,3,3,3,3,3}, {0xA2});
+    tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
     TEST_ASSERT(dev.open());
     core::ChannelConfig channel{};
@@ -1011,6 +1018,10 @@ void test_configuration_deltas() {
     TEST_ASSERT(dev.configure_channel(0, channel));
     TEST_ASSERT(dev.configure_channel(0, channel));
     TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa));
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa));
+    dev.close();
+    TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.configure_channel(0, channel));
     TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa));
     dev.close();
     TEST_ASSERT(tr.complete());
