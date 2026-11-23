@@ -31,6 +31,8 @@ Uma leitura de diagnóstico no Windows, com o Hantek conectado via WinUSB, retor
 
 Como teste da hipótese de usar apenas o ganho linear de Scope.exe 0x004378D0, tomamos os valores B6 de CH1 para os códigos de faixa 2 e 3 (139 e 505). Multiplicar a escala nominal por 205,2/139 e 513/505, respectivamente, transforma os patamares físicos de 1685 e 196 contagens em 3,109 e 1,991 Vpp. Antes desses fatores, as escalas nominais deram 2,106 e 1,960 Vpp para o mesmo sinal. A razão entre as estimativas piora de 1,075 para 1,562 com a hipótese linear. O teste rejeita aplicar isoladamente esses fatores às escalas nominais. A correção por amplitude e polaridade e a escala usada pelo Scope ainda precisam ser reconstruídas e validadas. Amostras em `.work/relative-gain-20261123-085449/summary.txt`.
 
+O caminho de exibição em Scope.exe 0x00406910 aplica `dsoGetVoltZoom` ao inteiro corrigido por 0x00406380 antes de armazená-lo como amostra de 16 bits, com inversão opcional. Na DLL, `dsoGetVoltZoom` (0x100045C0) devolve fatores de zoom por índice de V/div. Para os índices 2, 3 e 4, todos na faixa física A2=2, os fatores são 10, 5 e 2,5. Para os índices 5, 6, 7 e 8, todos na faixa física A2=3, são 10, 5, 2,5 e 1. O resultado dessa função varia com o zoom de exibição dentro da mesma faixa física. Para reconstruir volts, é necessário seguir o uso dessa amostra de 16 bits até o cálculo de medida ou exportação.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
