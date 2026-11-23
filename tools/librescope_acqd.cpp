@@ -62,7 +62,14 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
 
     auto batches_res = reader.verify_remaining();
     if (!batches_res) {
-        errors << "[FALHA] Erro de leitura/corrupcao no arquivo: " << to_string(batches_res.error()) << ", blocos validos: " << reader.valid_blocks_read() << "\n";
+        errors << "[FALHA] Verificacao do arquivo: " << to_string(batches_res.error())
+               << ", blocos com estrutura e payload validados: " << reader.valid_blocks_read() << "\n";
+        if (reader.gaps_detected()) errors << "Gaps de sequencia: " << reader.gaps_detected() << "\n";
+        const auto& flags = reader.acquisition_errors();
+        if (flags.first_sequence)
+            errors << "Flags de aquisicao: primeira sequencia " << *flags.first_sequence
+                   << ", overruns: " << flags.overruns << ", blocos marcados como truncados: " << flags.truncated_blocks
+                   << ", erros de hardware: " << flags.hardware_errors << "\n";
         return 1;
     }
 

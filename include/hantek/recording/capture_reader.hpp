@@ -27,6 +27,13 @@ enum class ReadError {
 
 std::string_view to_string(ReadError error) noexcept;
 
+struct RecordedAcquisitionErrors {
+    uint64_t overruns{};
+    uint64_t truncated_blocks{};
+    uint64_t hardware_errors{};
+    std::optional<uint64_t> first_sequence;
+};
+
 /// Leitor e validador de integridade de capturas binárias LibreScope (.lsrec)
 class CaptureReader {
 public:
@@ -79,6 +86,7 @@ public:
     [[nodiscard]] uint64_t corrupted_blocks_count() const noexcept { return corrupted_blocks_; }
     [[nodiscard]] uint64_t gaps_detected() const noexcept { return gaps_detected_; }
     [[nodiscard]] bool is_truncated() const noexcept { return is_truncated_; }
+    [[nodiscard]] const RecordedAcquisitionErrors& acquisition_errors() const noexcept { return acquisition_errors_; }
 
 private:
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
@@ -91,7 +99,7 @@ private:
     uint64_t valid_blocks_read_{0};
     uint64_t corrupted_blocks_{0};
     uint64_t gaps_detected_{0};
-    bool acquisition_error_{false};
+    RecordedAcquisitionErrors acquisition_errors_;
     bool is_truncated_{false};
     std::optional<ReadError> first_read_error_;
     std::vector<uint8_t> payload_buffer_;

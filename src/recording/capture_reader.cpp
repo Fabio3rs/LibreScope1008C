@@ -36,7 +36,7 @@ CaptureReader::CaptureReader(CaptureReader&& other) noexcept
     , valid_blocks_read_(other.valid_blocks_read_)
     , corrupted_blocks_(other.corrupted_blocks_)
     , gaps_detected_(other.gaps_detected_)
-    , acquisition_error_(other.acquisition_error_)
+    , acquisition_errors_(other.acquisition_errors_)
     , is_truncated_(other.is_truncated_)
     , first_read_error_(other.first_read_error_)
 {
@@ -54,7 +54,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
         valid_blocks_read_ = other.valid_blocks_read_;
         corrupted_blocks_ = other.corrupted_blocks_;
         gaps_detected_ = other.gaps_detected_;
-        acquisition_error_ = other.acquisition_error_;
+        acquisition_errors_ = other.acquisition_errors_;
         is_truncated_ = other.is_truncated_;
         first_read_error_ = other.first_read_error_;
         other.is_open_ = false;
@@ -112,7 +112,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     valid_blocks_read_ = 0;
     corrupted_blocks_ = 0;
     gaps_detected_ = 0;
-    acquisition_error_ = false;
+    acquisition_errors_ = {};
     is_truncated_ = false;
     first_read_error_.reset();
 
@@ -239,7 +239,13 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
     }
-    acquisition_error_ |= (b_hdr.flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError)) != 0;
+    if (b_hdr.flags & (Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError)) {
+        if (!acquisition_errors_.first_sequence)
+            acquisition_errors_.first_sequence.emplace(static_cast<uint64_t>(b_hdr.seq_id));
+        acquisition_errors_.overruns += (b_hdr.flags & Flag_BufferOverrun) != 0;
+        acquisition_errors_.truncated_blocks += (b_hdr.flags & Flag_Truncated) != 0;
+        acquisition_errors_.hardware_errors += (b_hdr.flags & Flag_HardwareError) != 0;
+    }
     expected_seq_ = b_hdr.seq_id + 1;
     ++valid_blocks_read_;
     return {};
@@ -271,7 +277,7 @@ std::expected<void, ReadError> CaptureReader::verify_remaining() {
         if (next) continue;
         if (next.error() != ReadError::EndOfFile) return std::unexpected(next.error());
         if (gaps_detected_) return std::unexpected(ReadError::SequenceGap);
-        if (acquisition_error_) return std::unexpected(ReadError::AcquisitionError);
+        if (acquisition_errors_.first_sequence) return std::unexpected(ReadError::AcquisitionError);
         return {};
     }
 }

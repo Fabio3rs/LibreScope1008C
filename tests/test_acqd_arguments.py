@@ -172,6 +172,23 @@ with tempfile.TemporaryDirectory() as temp:
         offsets.append(pos)
         pos += 36 + int.from_bytes(multi[pos + 24:pos + 28], "little")
     assert pos == len(multi)
+    flagged = bytearray(multi)
+    flagged[offsets[0] + 29] |= 0x0a  # overrun and hardware error
+    flagged[offsets[1] + 29] |= 0x06  # overrun and truncated-block flag
+    damaged.write_bytes(flagged)
+    result = run(directory, "--verify-file", str(damaged))
+    assert result.returncode == 1 and b"Acquisition error" in result.stderr
+    summary = b"primeira sequencia 0, overruns: 2, blocos marcados como truncados: 1, erros de hardware: 1"
+    assert summary in result.stderr and damaged.read_bytes() == flagged
+    flagged[offsets[1] + 29] |= 0x01  # a gap also takes precedence over acquisition errors
+    damaged.write_bytes(flagged)
+    result = run(directory, "--verify-file", str(damaged))
+    assert result.returncode == 1 and b"Gaps de sequencia: 1" in result.stderr and summary in result.stderr
+    # A block with a bad payload CRC cannot contribute to the flag counts.
+    flagged[offsets[1] + 36] ^= 1
+    damaged.write_bytes(flagged)
+    result = run(directory, "--verify-file", str(damaged))
+    assert result.returncode == 1 and b"overruns: 1, blocos marcados como truncados: 0" in result.stderr
     result = run(directory, "--verify-file", str(multi_path),
                  "--expect-blocks", str(len(offsets)))
     assert result.returncode == 0
