@@ -167,29 +167,36 @@ std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBat
         return std::unexpected(ReadError::InvalidBlock);
     }
 
-    payload_buffer_.resize(b_hdr.payload_bytes);
-    file_.read(reinterpret_cast<char*>(payload_buffer_.data()), b_hdr.payload_bytes);
-    if (file_.bad()) return std::unexpected(ReadError::IoError);
-    if (!file_.good()) {
-        is_truncated_ = true;
-        corrupted_blocks_++;
-        return std::unexpected(ReadError::PayloadTruncated);
+    const size_t payload_size = b_hdr.payload_bytes;
+    constexpr size_t verification_chunk = 64 * 1024;
+    payload_buffer_.resize(output ? payload_size : std::min(payload_size, verification_chunk));
+    const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
+    bool invalid_adc = false;
+    uint32_t actual_crc = 0;
+    for (size_t offset = 0; offset < payload_size;) {
+        const size_t length = std::min(payload_buffer_.size(), payload_size - offset);
+        auto chunk = std::span(payload_buffer_).first(length);
+        file_.read(reinterpret_cast<char*>(chunk.data()), length);
+        if (file_.bad()) return std::unexpected(ReadError::IoError);
+        if (!file_.good()) {
+            is_truncated_ = true;
+            ++corrupted_blocks_;
+            return std::unexpected(ReadError::PayloadTruncated);
+        }
+        actual_crc = Crc32::calculate(chunk, ~actual_crc);
+        // Chunk boundaries and the start of the ADC tail are both word aligned.
+        for (size_t high = std::max(adc_offset, offset) - offset + 1; high < length; high += 2)
+            invalid_adc |= chunk[high] > 0x0f;
+        offset += length;
     }
-
-    // Valida integridade via CRC32 do payload
-    uint32_t actual_crc = Crc32::calculate(std::span<const uint8_t>(payload_buffer_.data(), b_hdr.payload_bytes));
     if (actual_crc != b_hdr.block_crc32) {
         corrupted_blocks_++;
         return std::unexpected(ReadError::ChecksumMismatch);
     }
 
-    // ADC words are little endian, including the optional tail after float channels.
-    const size_t adc_offset = raw ? 0 : payload_buffer_.size() - tail_bytes;
-    for (size_t high = adc_offset + 1; high < payload_buffer_.size(); high += 2) {
-        if (payload_buffer_[high] > 0x0f) {
-            ++corrupted_blocks_;
-            return std::unexpected(ReadError::InvalidBlock);
-        }
+    if (invalid_adc) {
+        ++corrupted_blocks_;
+        return std::unexpected(ReadError::InvalidBlock);
     }
     if (output) {
         output->sequence_id = b_hdr.seq_id;

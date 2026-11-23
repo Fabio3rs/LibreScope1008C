@@ -41,6 +41,8 @@ Para examinar uma gravação existente, inclusive após uma desconexão, execute
 
 ## Custo da verificação por streaming
 
+O verificador lê no máximo 64 KiB de payload por vez e acumula o CRC até o fim do bloco. Na VM Windows x64, três execuções de `--verify-file` sobre um bloco sintético de 48 MiB tiveram mediana de 53,23 MiB de pico de memória residente antes da alteração e 5,40 MiB depois (PeakWorkingSetSize do processo). Os tempos medianos de execução foram 125 e 116 ms. O ensaio compara o mesmo arquivo local e inclui a inicialização do processo. Cortar o último byte produziu erro de bloco incompleto; alterar esse byte mantendo o comprimento produziu erro de CRC. O leitor também confirmou as contagens esperadas de duas gravações USB anteriores, 96 blocos Roll e 108 Scan. Arquivo e script de medição em `.work/stream-crc-20261123-084402/`.
+
 O leitor verifica CRC e domínio de 12 bits diretamente no buffer reutilizado do payload. Apenas a reprodução que solicita um lote cria os vetores por canal. O verificador e o replay aplicam os mesmos testes às palavras ADC brutas e às palavras finais de uma varredura parcial em arquivos de volts.
 
 No Windows x64 com MinGW Release, comparamos o executável de `42f16b4` e o leitor com essa alteração, usando os mesmos arquivos locais e a contagem esperada de blocos. Cada binário fez uma leitura de aquecimento e cinco medições por arquivo, alternando a ordem. Os números são medianas do tempo de processo observado pelo chamador e do pico de conjunto de trabalho registrado pelo Windows.

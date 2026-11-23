@@ -425,9 +425,10 @@ void test_partial_physical_scans() {
         CaptureWriter writer;
         TEST_ASSERT(writer.open(path, 800000, 0x3f, format));
         core::SampleBatch batch{};
+        constexpr size_t points = 10923;
         for (size_t ch = 0; ch < 6; ++ch) {
-            batch.channels[ch] = {static_cast<float>(ch)};
-            batch.raw_channels[ch] = {static_cast<uint16_t>(ch)};
+            batch.channels[ch].assign(points, static_cast<float>(ch));
+            batch.raw_channels[ch].assign(points, static_cast<uint16_t>(ch));
         }
         batch.trailing_adc_words = {12, 25, 50, 4095};
         batch.physical_scan_width = 4;
@@ -436,8 +437,9 @@ void test_partial_physical_scans() {
         TEST_ASSERT(writer.write_batch(batch));
         TEST_ASSERT(writer.close());
         TEST_ASSERT(writer.telemetry().trailing_adc_words() == 4);
-        TEST_ASSERT(writer.telemetry().total_samples() == 6);
+        TEST_ASSERT(writer.telemetry().total_samples() == 6 * points);
         CaptureReader reader;
+        TEST_ASSERT(reader.open(path) && reader.verify_remaining());
         TEST_ASSERT(reader.open(path));
         auto decoded = reader.read_next_block();
         TEST_ASSERT(decoded && decoded->physical_scan_width == 6);
@@ -452,7 +454,7 @@ void test_partial_physical_scans() {
             std::vector<uint8_t> payload(header.payload_bytes);
             TEST_ASSERT(file.read(reinterpret_cast<char*>(payload.data()), payload.size()));
             // Exercise the ADC domain check independently of CRC, in each layout.
-            const size_t high = format == SampleStorageFormat::Float32_Volts ? payload.size() - 1 : 1;
+            const size_t high = format == SampleStorageFormat::Float32_Volts ? payload.size() - 1 : 65537;
             payload[high] = 0x10;
             header.block_crc32 = Crc32::calculate(payload);
             file.seekp(sizeof(CaptureFileHeader));
