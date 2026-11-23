@@ -39,21 +39,16 @@ sudo apt install -y \
 
 O osciloscópio Hantek 1008C utiliza os identificadores USB oficiais **VID `0783`** e **PID `5725`**. Para permitir acesso sem privilégios de root (`sudo`):
 
-1. Copie o arquivo de regra oficial fornecido no repositório:
+1. Copie a [regra USB do projeto](../../udev/99-hantek1008c.rules):
    ```bash
    sudo cp udev/99-hantek1008c.rules /etc/udev/rules.d/
    ```
-2. Conteúdo da regra:
-   ```udev
-   # Hantek 1008C USB Oscilloscope / DAQ
-   SUBSYSTEM=="usb", ATTR{idVendor}=="0783", ATTR{idProduct}=="5725", MODE="0666", GROUP="plugdev"
-   ```
-3. Recarregue os serviços do udev:
+2. Recarregue as regras do udev:
    ```bash
    sudo udevadm control --reload-rules
    sudo udevadm trigger
    ```
-4. Garanta que o usuário atual pertença ao grupo `plugdev`:
+3. Garanta que o usuário atual pertença ao grupo `plugdev`:
    ```bash
    sudo usermod -aG plugdev $USER
    ```
