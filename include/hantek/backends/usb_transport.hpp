@@ -8,7 +8,9 @@
 #error "libusb header not found"
 #endif
 
+#include <array>
 #include <expected>
+#include <string>
 #include <span>
 #include <limits>
 #include "hantek/protocol/transport.hpp"
@@ -94,6 +96,18 @@ public:
 
     [[nodiscard]] bool is_open() const noexcept {
         return dev_handle_ != nullptr;
+    }
+
+    [[nodiscard]] std::string serial_number() const {
+        if (!dev_handle_) return {};
+        libusb_device_descriptor descriptor{};
+        if (libusb_get_device_descriptor(libusb_get_device(dev_handle_), &descriptor) < 0 ||
+            descriptor.iSerialNumber == 0) return {};
+        std::array<unsigned char, 256> serial{};
+        const auto length = libusb_get_string_descriptor_ascii(
+            dev_handle_, descriptor.iSerialNumber, serial.data(), static_cast<int>(serial.size()));
+        if (length <= 0) return {};
+        return {reinterpret_cast<const char*>(serial.data()), static_cast<size_t>(length)};
     }
 
     std::expected<void, core::DeviceError> write_bulk(

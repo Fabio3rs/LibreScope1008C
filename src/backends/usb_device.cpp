@@ -192,6 +192,8 @@ std::expected<core::DeviceInfo, DeviceError> UsbDevice::get_device_info() const 
     core::DeviceInfo info{};
     info.product = "1008C USB Automotive Oscilloscope";
     info.firmware_version = firmware_version_;
+    if (const auto* usb = dynamic_cast<const UsbTransport*>(transport_.get()))
+        info.serial_number = usb->serial_number();
     return info;
 }
 
