@@ -116,6 +116,8 @@ Com o polling A5 reduzido, um ensaio Windows de Scan de 120 s com oito canais no
 
 Uma sonda de bancada abriu o Hantek uma vez no Windows e iniciou e parou três aquisições Scan de quatro segundos na mesma instância do backend. Os callbacks receberam 134, 121 e 133 blocos, com 1587, 1587 e 1588 pontos no CH1. As primeiras contagens C9 foram 3008, 3004 e 3008 bytes. A conexão permaneceu aberta após cada parada. O ensaio verificou a entrega pelo backend, sem passar pelo gravador LSREC. Fonte e log em `.work/scan-physical-restart/`.
 
+Com todos os oito canais habilitados, a mesma sonda repetiu três partidas Scan de quatro segundos no mesmo handle. Cada partida entregou 76 blocos. As primeiras contagens C9 foram 1424, 1984 e 1504 bytes, equivalentes a 89, 124 e 94 pontos por canal em linhas completas. Os totais de CH1 foram 298, 333 e 303 pontos. Em cada execução, a diferença entre o total e os pontos equivalentes ao primeiro C9 foi de 209 pontos. Portanto, a variação inicial também aparece sem reabrir o USB entre aquisições. Fonte e log em `.work/scan-physical-restart/restart8.cpp` e `run8.log`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
