@@ -308,6 +308,8 @@ Um microbenchmark Windows com MinGW em `-O3` repetiu 12.000 vezes a separação 
 
 Ao repetir o microbenchmark com os 327 tamanhos de lote do LSREC da mesma sessão, a mediana de três execuções caiu de 452,79 ms para 195,98 ms. Cada execução fez 12.000 passagens sobre esses lotes. O checksum foi igual nas seis execuções. A medição segue isolada do transporte e do disco. Fonte e resultados em `.work/roll-deinterleave-ab/batches.cpp` e `batches.log`.
 
+Na comparação física de ponta a ponta no Windows, quatro sessões de dez segundos em Roll, índice 8, máscara 145 e ADC bruto foram executadas na ordem anterior, atual, atual, anterior. A versão atual incluiu percurso por linha, pré-alocação por canal e índices na pilha. A CPU total foi de 343,75, 609,38, 312,50 e 125,00 ms, respectivamente. Todas passaram na validação e gravaram 23.829–23.871 amostras agregadas. A dispersão do custo total e o número de repetições limitam a conclusão a respeito de CPU no daemon. Resultados em `.work/roll-end-to-end-ab/`.
+
 ### Scan com três, cinco e sete canais
 
 Na bancada com apenas CH1 ligado à referência, a sonda leu o fluxo bruto de CA com A3=1A e os primeiros 3, 5 ou 7 canais ativos. Em cada ensaio, agrupamos o primeiro lote e o restante do fluxo separadamente. As larguras de 4, 6 e 8 palavras mantiveram o sinal na primeira posição e as demais entradas estáveis. Agrupar pelo número de canais ativos misturou níveis de CH1 em todas as colunas. A interpretação anterior afetava também a taxa por canal gravada nos arquivos Scan dessas três configurações.
