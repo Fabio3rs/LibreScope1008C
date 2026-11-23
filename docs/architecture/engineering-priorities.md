@@ -25,6 +25,21 @@ Na VM Windows, o executável headless de `daa0a4d` gravou oito canais em ADC bru
 
 O observador amostrou o conjunto de trabalho e o tempo de CPU do processo a cada 100 ms. A vazão divide os bytes do arquivo pelo tempo entre lançar o processo e observar a saída. A taxa de pontos entregues usa as amostras posteriores ao primeiro bloco e o intervalo da primeira à última escrita. Em Triggered, essa medida inclui rearmamento e transferência entre capturas. O índice programado determina o espaçamento das amostras dentro de cada captura. A dispersão da CPU em sessões curtas limita a comparação entre Roll e Scan. Scripts, contagens, logs e arquivos locais em `.work/process-cost-20261123-014247/`.
 
+### Tempo por etapa no Triggered
+
+Em 23/11/2026, uma cópia instrumentada do backend Release marcou as etapas com `steady_clock`, guardou uma linha por captura em memória e escreveu o diagnóstico ao parar. O daemon headless adquiriu CH1 com a referência de 1 kHz, oito canais, disparo normal e índice de taxa 1. Três sessões de quatro segundos produziram 195 blocos de 8.000 bytes de ADC. A releitura de cada arquivo pelo executável de produção confirmou a contagem, a sequência e os CRCs.
+
+| Etapa por bloco | Mediana | P95 |
+| --- | ---: | ---: |
+| Armar captura e habilitar trigger (A4 e C0) | 2,54 ms | 2,66 ms |
+| Aguardar prontidão, incluindo A5 e keepalive quando devido | 18,01 ms | 20,84 ms |
+| Consultar comprimentos e ler ambos os bancos (C6 e A6) | 41,81 ms | 44,92 ms |
+| Preparar o bloco e retornar do callback de gravação | 0,030 ms | 0,050 ms |
+
+A leitura dos bancos ocupou 67,3% do tempo somado dessas etapas. Cada banco de 4.000 bytes exige 63 consultas A6, cada uma com um OUT e um IN. O intervalo inclui o instrumento, o transporte USB e o escalonamento na VM. A escrita em disco ocorre em outra thread.
+
+Em três sessões adicionais, 186 blocos passaram pela mesma verificação. Cada bloco exigiu duas consultas A5. A mediana da soma das duas transações foi 0,776 ms. A pausa solicitada de 5 ms entre elas durou 16,48 ms na mediana e 27,50 ms no P95, medidos ao redor de `sleep_for`. O instante exato em que o instrumento ficou pronto fica entre as duas respostas. Uma comparação de temporizadores pode usar o mesmo intervalo solicitado e medir também CPU e número de consultas. Scripts, marcações por bloco e capturas locais em `.work/trigger-phases-20261123-014505/` e `.work/trigger-wait-20261123-014538/`.
+
 ### Validação headless em Linux
 
 Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.
