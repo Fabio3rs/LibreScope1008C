@@ -114,6 +114,8 @@ Em Horizontal_TriggerScan_Boundary, os três primeiros C9 positivos chegaram 30,
 
 Com o polling A5 reduzido, um ensaio Windows de Scan de 120 s com oito canais no índice 10 gravou 4195 blocos e 95.648 amostras agregadas, sem lacunas de sequência, overruns ou blocos corrompidos. A validação no fechamento e a releitura com `--expect-blocks 4195` passaram. O primeiro C9 positivo anunciou 2512 bytes e o primeiro bloco teve 157 pontos por canal. Excluindo esse bloco, a entrega foi de 99,943 Sa/s por canal. Os intervalos entre entregas ao host tiveram mediana de 31,13 ms, P99 de 32,14 ms e máximo de 46,97 ms. O arquivo e o log estão em `.work/scan-stability-20261123-133913.lsrec` e no respectivo `.lsrec.log`.
 
+Uma sonda de bancada abriu o Hantek uma vez no Windows e iniciou e parou três aquisições Scan de quatro segundos na mesma instância do backend. Os callbacks receberam 134, 121 e 133 blocos, com 1587, 1587 e 1588 pontos no CH1. As primeiras contagens C9 foram 3008, 3004 e 3008 bytes. A conexão permaneceu aberta após cada parada. O ensaio verificou a entrega pelo backend, sem passar pelo gravador LSREC. Fonte e log em `.work/scan-physical-restart/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
