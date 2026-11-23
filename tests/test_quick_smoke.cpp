@@ -5,6 +5,9 @@
 #include <QQuickItem>
 #include <QPixmap>
 #include <QImage>
+#ifdef QT_TESTLIB_LIB
+#include <QTest>
+#endif
 #include <QDateTime>
 #include <QFontDatabase>
 #include <iostream>
@@ -213,6 +216,42 @@ int main(int argc, char* argv[]) {
         gen_ctrl.stop();
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Generator-Latest.png)\n" << std::flush;
+
+    window->resize(800, 480);
+    for (int i = 0; i < 5; ++i) app.processEvents();
+    auto* zoomIn = window->findChild<QQuickItem*>("zoomInButton");
+    auto* wave = window->findChild<QQuickItem*>("waveformItem");
+    auto* panel = window->findChild<QQuickItem*>("channelPanel");
+    if (window->size() != QSize(800, 480) || !zoomIn || !zoomIn->isVisible() ||
+        zoomIn->height() < 44 || !wave || !panel || panel->property("contentHeight").toReal() <= panel->height()) {
+        std::cerr << "FAIL: compact control layout\n";
+        return 1;
+    }
+#ifdef QT_TESTLIB_LIB
+    auto* touchscreen = QTest::createTouchDevice();
+    const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
+    const auto initialZoom = wave->property("zoom").toDouble();
+    QTest::touchEvent(window, touchscreen).press(0, center, window);
+    QTest::touchEvent(window, touchscreen).release(0, center, window);
+    app.processEvents();
+    if (wave->property("zoom").toDouble() <= initialZoom) {
+        std::cerr << "FAIL: touchscreen zoom button\n";
+        return 1;
+    }
+    const auto from = panel->mapToScene(QPointF(panel->width()/2, panel->height()-24)).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, from, window);
+    for (int step = 1; step <= 6; ++step) {
+        QTest::touchEvent(window, touchscreen).move(0, from - QPoint(0, step*25), window);
+        QTest::qWait(15);
+    }
+    QTest::touchEvent(window, touchscreen).release(0, from - QPoint(0,150), window);
+    app.processEvents();
+    if (panel->property("contentY").toDouble() <= 0) {
+        std::cerr << "FAIL: channel controls did not scroll on touch\n";
+        return 1;
+    }
+#endif
+    if (!window->grabWindow().save("docs/screenshots/QtQuick-Compact.png")) return 1;
 
     scope_ctrl.stop();
     std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;

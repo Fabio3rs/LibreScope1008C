@@ -9,13 +9,15 @@ ApplicationWindow {
     visible: true
     width: 1240
     height: 780
-    minimumWidth: 900
-    minimumHeight: 600
+    minimumWidth: 800
+    minimumHeight: 480
+    readonly property bool compact: width < 1050 || height < 600
     title: "Hantek 1008C Native - Qt Quick Scene Graph Oscilloscope (Linux/RPi)"
     color: "#0D1117"
 
     // 1. Barra Superior de Controle e Menu Principal
     header: ToolBar {
+        implicitHeight: Math.max(48, controls.implicitHeight + 4)
         background: Rectangle {
             color: "#161B22"
             border.color: "#30363D"
@@ -23,12 +25,14 @@ ApplicationWindow {
         }
 
         RowLayout {
+            id: controls
             anchors.fill: parent
             anchors.leftMargin: 8
             anchors.rightMargin: 8
             spacing: 8
 
             Button {
+                Layout.minimumHeight: 44
                 text: "☰ Funções"
                 onClicked: functionDialog.open()
             }
@@ -36,6 +40,7 @@ ApplicationWindow {
             Rectangle { width: 1; height: 24; color: "#30363D" }
 
             ComboBox {
+                Layout.minimumHeight: 44
                 model: ["Simulador", "Replay AMR", "Serviço local"]
                 currentIndex: scopeController ? scopeController.mode : 0
                 onActivated: (index) => {
@@ -45,6 +50,7 @@ ApplicationWindow {
             }
 
             Button {
+                Layout.minimumHeight: 44
                 id: runBtn
                 text: scopeController && scopeController.mode === 2
                       ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
@@ -58,6 +64,7 @@ ApplicationWindow {
             }
 
             Button {
+                Layout.minimumHeight: 44
                 visible: scopeController && scopeController.mode !== 2
                 text: "Single"
                 onClicked: {
@@ -68,12 +75,14 @@ ApplicationWindow {
             Rectangle { width: 1; height: 24; color: "#30363D" }
 
             Text {
-                text: "Base de Tempo:"
+                visible: !appWindow.compact
+                text: "Taxa:"
                 color: "#8B949E"
                 font.pixelSize: 11
             }
 
             ComboBox {
+                Layout.minimumHeight: 44
                 id: timebaseCombo
                 enabled: scopeController && scopeController.mode !== 2
                 model: [
@@ -89,21 +98,28 @@ ApplicationWindow {
             Rectangle { width: 1; height: 24; color: "#30363D" }
 
             Button {
+                Layout.minimumHeight: 44
+                visible: !appWindow.compact
                 text: "Diagnóstico 🚗"
                 onClicked: vehicleDiagDialog.open()
             }
 
             Button {
+                Layout.minimumHeight: 44
+                visible: !appWindow.compact
                 text: "Gerador ⚡"
                 onClicked: generatorDialog.open()
             }
 
             Button {
+                Layout.minimumHeight: 44
+                visible: !appWindow.compact
                 text: "Abrir AMR..."
                 onClicked: fileDialog.open()
             }
 
             Button {
+                Layout.minimumHeight: 44
                 text: "Aquisição"
                 visible: scopeController && scopeController.mode === 2
                 enabled: scopeController && scopeController.serviceReady && !scopeController.running
@@ -117,6 +133,8 @@ ApplicationWindow {
                 color: "#58A6FF"
                 font.bold: true
                 font.pixelSize: 12
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 elide: Text.ElideLeft
             }
         }
@@ -162,6 +180,7 @@ ApplicationWindow {
 
                 WaveformSceneGraphItem {
                     id: waveformItem
+                    objectName: "waveformItem"
                     anchors.fill: parent
                     controller: scopeController
                 }
@@ -218,6 +237,27 @@ ApplicationWindow {
                         } else {
                             waveformItem.zoom = waveformItem.zoom / 1.15
                         }
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 4
+                    visible: appWindow.compact
+                    Button {
+                        width: 48; height: 44
+                        text: "−"
+                        font.pixelSize: 22
+                        Accessible.name: "Reduzir zoom"
+                        onClicked: waveformItem.zoom /= 1.5
+                    }
+                    Button {
+                        objectName: "zoomInButton"
+                        width: 48; height: 44
+                        text: "+"
+                        font.pixelSize: 22
+                        Accessible.name: "Ampliar sinal"
+                        onClicked: waveformItem.zoom *= 1.5
                     }
                 }
             }
@@ -280,56 +320,53 @@ ApplicationWindow {
                         Text { text: "Freq"; color: "#8B949E"; font.bold: true; font.pixelSize: 10; Layout.fillWidth: true }
                     }
 
-                    // Linhas dos Canais 1 a 4
-                    Repeater {
-                        model: 4
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 4
+                    Flickable {
+                        objectName: "measurementsPanel"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        contentWidth: width
+                        contentHeight: measurementRows.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+                        ColumnLayout {
+                            id: measurementRows
+                            width: parent.width
+                            spacing: 2
+                            Repeater {
+                                model: 8
+                                RowLayout {
+                                    id: measurementRow
+                                    readonly property int channel: index
+                                    Layout.fillWidth: true
+                                    spacing: 4
 
-                            Text {
-                                text: "CH" + (index + 1)
-                                color: scopeController ? scopeController.getChannelColor(index) : "white"
-                                font.bold: true
-                                font.pixelSize: 10
-                                Layout.preferredWidth: 50
-                            }
+                                    Text {
+                                        text: "CH" + (index + 1)
+                                        color: scopeController ? scopeController.getChannelColor(index) : "white"
+                                        font.bold: true
+                                        font.pixelSize: 10
+                                        Layout.preferredWidth: 50
+                                    }
 
-                            Text {
-                                text: scopeController ? scopeController.getMeasurement(index, "vpp") : "---"
-                                color: "#ECEFF1"
-                                font.pixelSize: 10
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: scopeController ? scopeController.getMeasurement(index, "vmax") : "---"
-                                color: "#ECEFF1"
-                                font.pixelSize: 10
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: scopeController ? scopeController.getMeasurement(index, "vmin") : "---"
-                                color: "#ECEFF1"
-                                font.pixelSize: 10
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: scopeController ? scopeController.getMeasurement(index, "vmean") : "---"
-                                color: "#ECEFF1"
-                                font.pixelSize: 10
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: scopeController ? scopeController.getMeasurement(index, "vrms") : "---"
-                                color: "#ECEFF1"
-                                font.pixelSize: 10
-                                Layout.fillWidth: true
-                            }
-                            Text {
-                                text: scopeController ? scopeController.getMeasurement(index, "freq") : "---"
-                                color: "#ECEFF1"
-                                font.pixelSize: 10
-                                Layout.fillWidth: true
+                                    Repeater {
+                                        model: ["vpp", "vmax", "vmin", "vmean", "vrms", "freq"]
+                                        Text {
+                                            id: reading
+                                            color: "#ECEFF1"
+                                            font.pixelSize: 10
+                                            Layout.fillWidth: true
+                                            function refresh() {
+                                                text = scopeController ? scopeController.getMeasurement(measurementRow.channel, modelData) : "---"
+                                            }
+                                            Component.onCompleted: refresh()
+                                            Connections {
+                                                target: scopeController
+                                                function onMeasurementsUpdated() { reading.refresh() }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -345,71 +382,84 @@ ApplicationWindow {
             border.color: "#30363D"
             radius: 3
 
-            ColumnLayout {
+            Flickable {
+                id: channelPanel
+                objectName: "channelPanel"
                 anchors.fill: parent
                 anchors.margins: 8
-                spacing: 6
+                clip: true
+                contentWidth: width
+                contentHeight: channelControls.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                ColumnLayout {
+                    id: channelControls
+                    width: channelPanel.width - 8
+                    spacing: 6
 
-                Text {
-                    text: "Canais Analógicos (CH1 - CH8)"
-                    color: "#ECEFF1"
-                    font.bold: true
-                    font.pixelSize: 12
-                }
+                    Text {
+                        text: "Canais Analógicos (CH1 - CH8)"
+                        color: "#ECEFF1"
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
 
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#30363D" }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: "#30363D" }
 
-                // Lista de Controles dos 8 Canais
-                Repeater {
-                    model: 8
+                    // Lista de Controles dos 8 Canais
+                    Repeater {
+                        model: 8
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+
+                            CheckBox {
+                                Layout.minimumHeight: 44
+                                text: "CH" + (index + 1)
+                                checked: scopeController ? scopeController.isChannelActive(index) : false
+                                palette.windowText: scopeController ? scopeController.getChannelColor(index) : "white"
+                                onToggled: {
+                                    if (scopeController) scopeController.setChannelActive(index, checked)
+                                }
+                            }
+
+                            ComboBox {
+                                Layout.minimumHeight: 44
+                                model: ["100 mV", "500 mV", "1.0 V", "2.0 V", "5.0 V"]
+                                currentIndex: 2 // 1.0 V por padrão
+                                Layout.fillWidth: true
+                                onActivated: (comboIdx) => {
+                                    var divs = [0.1, 0.5, 1.0, 2.0, 5.0]
+                                    if (scopeController) scopeController.setChannelVoltDiv(index, divs[comboIdx])
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Trigger:"
+                        color: "#8B949E"
+                        font.bold: true
+                        font.pixelSize: 11
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 4
-
-                        CheckBox {
-                            text: "CH" + (index + 1)
-                            checked: scopeController ? scopeController.isChannelActive(index) : false
-                            palette.windowText: scopeController ? scopeController.getChannelColor(index) : "white"
-                            onToggled: {
-                                if (scopeController) scopeController.setChannelActive(index, checked)
-                            }
-                        }
-
                         ComboBox {
-                            model: ["100 mV", "500 mV", "1.0 V", "2.0 V", "5.0 V"]
-                            currentIndex: 2 // 1.0 V por padrão
+                            Layout.minimumHeight: 44
+                            model: ["CH1", "CH2", "CH3", "CH4"]
                             Layout.fillWidth: true
-                            onActivated: (comboIdx) => {
-                                var divs = [0.1, 0.5, 1.0, 2.0, 5.0]
-                                if (scopeController) scopeController.setChannelVoltDiv(index, divs[comboIdx])
+                            onActivated: (idx) => {
+                                if (scopeController) scopeController.triggerChannel = idx
                             }
                         }
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
-
-                Text {
-                    text: "Trigger:"
-                    color: "#8B949E"
-                    font.bold: true
-                    font.pixelSize: 11
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    ComboBox {
-                        model: ["CH1", "CH2", "CH3", "CH4"]
-                        Layout.fillWidth: true
-                        onActivated: (idx) => {
-                            if (scopeController) scopeController.triggerChannel = idx
-                        }
-                    }
-                    ComboBox {
-                        model: ["Subida ↗", "Descida ↘"]
-                        Layout.fillWidth: true
-                        onActivated: (idx) => {
-                            if (scopeController) scopeController.triggerSlope = idx
+                        ComboBox {
+                            Layout.minimumHeight: 44
+                            model: ["Subida ↗", "Descida ↘"]
+                            Layout.fillWidth: true
+                            onActivated: (idx) => {
+                                if (scopeController) scopeController.triggerSlope = idx
+                            }
                         }
                     }
                 }

@@ -217,6 +217,10 @@ if (QT_FOUND)
             Qt${QT_VERSION_MAJOR}::Network
             Qt${QT_VERSION_MAJOR}::Qml
         )
+        find_package(Qt${QT_VERSION_MAJOR} QUIET COMPONENTS Test)
+        if (TARGET Qt${QT_VERSION_MAJOR}::Test)
+            target_link_libraries(test_quick_smoke PRIVATE Qt${QT_VERSION_MAJOR}::Test)
+        endif()
         if (TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
             target_link_libraries(test_quick_smoke PRIVATE Qt${QT_VERSION_MAJOR}::QuickControls2)
         endif()

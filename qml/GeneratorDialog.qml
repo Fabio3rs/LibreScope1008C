@@ -7,7 +7,7 @@ Dialog {
     title: "Gerador Digital Virtual (8 Canais)"
     modal: false
     width: 780
-    height: 520
+    height: Math.min(520, parent.height - 8)
     anchors.centerIn: parent
 
     background: Rectangle {
@@ -75,7 +75,7 @@ Dialog {
         // Área Central: Item Scene Graph das 8 Trilhas Digitais
         Rectangle {
             width: parent.width
-            height: 320
+            height: Math.min(320, root.height - 200)
             color: "#080B10"
             border.color: "#2C384B"
             radius: 2
@@ -98,7 +98,7 @@ Dialog {
                     model: 8
                     Item {
                         width: 32
-                        height: 320 / 8
+                        height: parent.height / 8
                         Text {
                             anchors.centerIn: parent
                             text: "D" + (index + 1)

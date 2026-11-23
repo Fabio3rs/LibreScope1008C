@@ -6,7 +6,7 @@ Dialog {
     title: "Vehicle Diagnosis - Presets Automotivos"
     modal: true
     width: 760
-    height: 480
+    height: Math.min(480, parent.height - 8)
     anchors.centerIn: parent
 
     background: Rectangle {
@@ -52,7 +52,7 @@ Dialog {
 
                 delegate: ItemDelegate {
                     width: categoryList.width - 12
-                    height: 32
+                    height: 44
                     highlighted: ListView.isCurrentItem
 
                     contentItem: Text {
