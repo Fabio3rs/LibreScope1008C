@@ -59,11 +59,15 @@ def check_daemon(executable, directory, fail):
                 assert configured["trigger"] == "normal" and configured["trigger_edge"] == "falling"
                 request("configure", expected_ok=False, **usb, trigger_edge="both")
                 assert request("status")["trigger_edge"] == "falling"
+                for invalid in (2, 0, 1.5, "1", None):
+                    request("configure", expected_ok=False, **usb, trigger_channel=invalid)
+                assert request("configure", **usb, trigger="normal", trigger_channel=1)["trigger_channel"] == 1
                 for invalid in (None, False, "", "invalid"):
                     request("configure", expected_ok=False, **usb, trigger=invalid)
                 assert request("status")["trigger"] == "normal"
                 defaults = request("configure", **usb)
                 assert defaults["trigger"] == "auto" and defaults["trigger_edge"] == "rising"
+                assert "trigger_channel" not in defaults
                 settings = request("configure", device="sim", channels=2, rate=3,
                                    storage="volts", mode="triggered")
                 assert settings["channels"] == 2 and "trigger" not in settings

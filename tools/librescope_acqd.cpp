@@ -86,6 +86,7 @@ void print_help(const char* prog) {
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
+              << "  --trigger-channel <1..8>  Canal ativo para disparo USB (padrao: primeiro ativo)\n"
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
@@ -110,13 +111,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::string acq_mode_str = "triggered";
     std::string trigger;
     std::optional<hantek::core::TriggerSlope> trigger_edge;
+    std::optional<unsigned> trigger_channel;
     std::optional<unsigned> pre_trigger;
     auto storage = hantek::recording::SampleStorageFormat::Float32_Volts;
     bool verify_after_run = false;
 
     bool help = false;
-    constexpr std::array<std::string_view, 12> options{
-        "--channel-mask", "--trigger-edge",
+    constexpr std::array<std::string_view, 13> options{
+        "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger"
     };
     for (int i = 1; i < argc; ++i) {
@@ -150,6 +152,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         } else if (arg == "--trigger") {
             valid = value == "auto" || value == "normal";
             trigger = value;
+        } else if (arg == "--trigger-channel") {
+            unsigned channel{};
+            valid = parse_nonnegative(value, channel) && channel >= 1 && channel <= 8;
+            trigger_channel = channel;
         } else if (arg == "--trigger-edge") {
             valid = value == "rising" || value == "falling";
             trigger_edge = value == "falling" ? hantek::core::TriggerSlope::Falling : hantek::core::TriggerSlope::Rising;
@@ -198,8 +204,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     channel_count = std::popcount(channel_mask);
     const auto first_channel = static_cast<uint8_t>(std::countr_zero(channel_mask));
     using hantek::core::AcquisitionMode;
-    if ((!trigger.empty() || pre_trigger || trigger_edge) && (device_type != "usb" || acq_mode_str != "triggered")) {
+    if ((!trigger.empty() || pre_trigger || trigger_edge || trigger_channel) && (device_type != "usb" || acq_mode_str != "triggered")) {
         errors << "Opcoes de disparo requerem --device usb e --mode triggered\n";
+        return 1;
+    }
+    if (trigger_channel && !(channel_mask & (1u << (*trigger_channel - 1)))) {
+        errors << "--trigger-channel requer um canal ativo\n";
         return 1;
     }
     if (rate_code == SampleRateCode::Rate_2_4MSa && pre_trigger.value_or(50) != 50) {
@@ -267,7 +277,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         const bool automatic = trigger != "normal";
         const auto percent = static_cast<uint8_t>(pre_trigger.value_or(50));
         const auto slope = trigger_edge.value_or(hantek::core::TriggerSlope::Rising);
-        if (auto result = device->configure_trigger({.channel = first_channel, .slope = slope, .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
+        const auto source = static_cast<uint8_t>(trigger_channel.value_or(first_channel + 1) - 1);
+        if (auto result = device->configure_trigger({.channel = source, .slope = slope, .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
             errors << "[ERRO] Falha ao configurar disparo: " << to_string(result.error()) << "\n";
             return 1;
         }

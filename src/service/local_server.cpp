@@ -22,7 +22,7 @@ Json::object error(std::string detail) {
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
-    int rate{3}, pre_trigger_percent{50};
+    int rate{3}, pre_trigger_percent{50}, trigger_channel{};
     uint8_t channel_mask{15};
     std::string state{"idle"}, file, last_error;
     Preview preview;
@@ -52,6 +52,7 @@ struct Session {
         if (!trigger.empty()) {
             result["trigger"] = trigger;
             result["trigger_edge"] = trigger_edge;
+            if (trigger_channel) result["trigger_channel"] = trigger_channel;
             result["pre_trigger_percent"] = pre_trigger_percent;
         }
         return result;
@@ -140,8 +141,15 @@ struct Session {
             if ((d == "usb" && !protocol::supports_usb_rate(acquisition_mode, code)) ||
                 (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
                 return error("unsupported rate or mode for selected device");
+            const auto selected_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
+            const auto source = request["trigger_channel"].number_value();
+            if (request.object_items().contains("trigger_channel") &&
+                (!triggered_usb || !request["trigger_channel"].is_number() || !(source >= 1 && source <= 8) ||
+                 source != std::floor(source) || !(selected_mask & (1u << (static_cast<int>(source) - 1)))))
+                return error("trigger_channel requires an active USB triggered input from 1 to 8");
             device = d; storage = s; mode = m; rate = r;
-            channel_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
+            channel_mask = selected_mask;
+            trigger_channel = static_cast<int>(source);
             trigger = triggered_usb ? t : "";
             trigger_edge = triggered_usb ? edge : "";
             pre_trigger_percent = static_cast<int>(percent);
@@ -158,6 +166,7 @@ struct Session {
             "--duration", "0", "--verify", "--output", file};
         if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--trigger-edge", trigger_edge,
                                                        "--pre-trigger", std::to_string(pre_trigger_percent)});
+        if (trigger_channel) args.insert(args.end(), {"--trigger-channel", std::to_string(trigger_channel)});
         preview.reset();
         preview.blocks = 0; preview.recording = false;
         worker_error.clear(); last_error.clear();

@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
             require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
                              {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
-                             {"trigger", "normal"}, {"trigger_edge", "falling"}, {"pre_trigger_percent", 37}})["ok"].toBool(),
+                             {"trigger", "normal"}, {"trigger_edge", "falling"}, {"trigger_channel", 8}, {"pre_trigger_percent", 37}})["ok"].toBool(),
                     "failed to seed USB configuration");
             require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
                                      && !gui.isChannelActive(0); }), "GUI did not follow remote mask");
@@ -101,7 +101,8 @@ int main(int argc, char** argv) {
             gui.configureServiceMask("usb", 137, 2);
             require(poll([&] { auto s = op("status"); return s["channel_mask"].toInt() == 137 &&
                 s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
-                s["pre_trigger_percent"].toInt() == 37 && s["trigger_edge"] == "falling"; }), "GUI lost trigger or storage selection");
+                s["pre_trigger_percent"].toInt() == 37 && s["trigger_edge"] == "falling" &&
+                s["trigger_channel"].toInt() == 8; }), "GUI lost trigger or storage selection");
             gui.configureServiceMask("usb", 137, 10, "scan");
             require(poll([&] { auto s = op("status"); return s["mode"] == "scan" && s["rate"].toInt() == 10 &&
                     !s.contains("trigger") && s["storage"] == "raw"; }), "GUI could not configure Scan");

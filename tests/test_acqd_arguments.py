@@ -31,6 +31,8 @@ with tempfile.TemporaryDirectory() as temp:
         ("--device", "usb", "--mode", "triggered", "--rate", "10"),
         ("--device", "usb", "--trigger", "invalid"), ("--trigger", "normal"),
         ("--device", "usb", "--trigger-edge", "both"), ("--trigger-edge", "rising"),
+        ("--trigger-channel", "1"), ("--device", "usb", "--trigger-channel", "0"),
+        ("--device", "usb", "--trigger-channel", "9"), ("--device", "usb", "--channel-mask", "9", "--trigger-channel", "2"),
         ("--device", "usb", "--mode", "roll", "--rate", "10", "--trigger-edge", "falling"),
         ("--channel-mask", "0"), ("--channel-mask", "256"), ("--channel-mask", "1.5"),
         ("--channel-mask", "2", "--channels", "1"), ("--channels", "1", "--channel-mask", "2"),
@@ -43,7 +45,7 @@ with tempfile.TemporaryDirectory() as temp:
         ("--duration", "--verify"), ("--device", "sim", "--storage", "raw"),
     ]
     errors += [(opt,) for opt in (
-        "--device", "--output", "--duration", "--samples", "--channels", "--rate", "--mode", "--storage", "--trigger", "--pre-trigger", "--trigger-edge",
+        "--device", "--output", "--duration", "--samples", "--channels", "--rate", "--mode", "--storage", "--trigger", "--pre-trigger", "--trigger-edge", "--trigger-channel",
     )]
     for invalid in errors:
         result = run(directory, "--output", str(sentinel), *invalid)

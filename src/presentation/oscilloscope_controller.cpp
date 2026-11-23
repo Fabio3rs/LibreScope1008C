@@ -163,6 +163,9 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     config["op"] = "configure";
     config["device"] = device;
     config["mode"] = selected_mode;
+    const int source = config.value("trigger_channel").toInt();
+    if (selected_mode != "triggered" || source < 1 || source > 8 || !(mask & (1 << (source - 1))))
+        config.remove("trigger_channel");
     if (selected_mode != "triggered") {
         config.remove("trigger");
         config.remove("trigger_edge");
@@ -223,7 +226,7 @@ void OscilloscopeController::service_reply() {
         if (!mask && count >= 1 && count <= 8) mask = (1 << count) - 1;
         service_config_ = {{"channel_mask", mask}, {"rate", reply.value("rate")},
                            {"mode", reply.value("mode")}, {"storage", reply.value("storage")}};
-        for (const auto field : {"trigger", "trigger_edge", "pre_trigger_percent"})
+        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "pre_trigger_percent"})
             if (reply.contains(field)) service_config_[field] = reply.value(field);
         service_hidden_mask_ &= mask;
         for (int ch = 0; ch < 8; ++ch)
