@@ -43,6 +43,8 @@ Uma aplicação offline dos trechos relevantes de 0x00406380 às medianas de pat
 
 Nas capturas de tela 11, 12 e 13 fornecidas pelo usuário, o Scope aparece conectado, com CH1 a 5 V/div e sonda x1. A contagem de pixels amarelos encontrou os patamares dominantes em y=94 e y=155 nas três imagens. A altura de 1249 pixels para oito divisões implica aproximadamente 1,95 Vpp no desenho. A estimativa fica próxima dos 1,934 Vpp calculados offline para A2=3, mas os screenshots e os bancos pertencem a sessões diferentes. A comparação é de geometria da tela. Ainda falta uma leitura numérica simultânea do Scope e uma captura USB pareada para validar a reconstrução.
 
+A captura de tela 13 foi salva às 18:26:43, durante captura1.pcapng, iniciada às 18:24:38 no mesmo fuso. Num intervalo de ±2 s em torno desse horário, extraímos 29 janelas completas de 8000 bytes dos bancos 2 e 3, entre os frames de término 223500 e 239452. A configuração era A0=08, A3=14 e A2=03 nos oito canais. Os patamares dominantes de CH1 foram 2007 e 2203 contagens (21 janelas). Com zero de 2005 ou 2008, ganho 513/505 e escala de 40/4095 V, a estimativa do patamar foi 1,934 Vpp, frente a 1,954 Vpp extraídos da geometria da tela. Esse pareamento por horário associa a imagem à sessão USB, mas não identifica o quadro exato renderizado nem substitui a leitura numérica de Vpp. A comparação vale para A2=3 e 5 V/div.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
