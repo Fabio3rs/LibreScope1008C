@@ -107,6 +107,14 @@ Na captura 1, os frames 26269–26288 registram `A4 01 → A4`, `C0 → C0`, `A5
 O replay estrito combina a configuração do backend com o ciclo do lote 47. O relógio do replay avança 35 ms na resposta de polling pendente para exercitar o vencimento do watchdog. A integração de sessão ociosa testa o temporizador real separadamente. Os testes conferem a ordem dos comandos, o consumo das respostas, as 500 amostras por canal, os metadados de 100 kSa/s e a frequência da onda de referência do CH1. Um teste sintético distribui 4.000 palavras entre seis posições físicas e preserva as quatro palavras do último grupo incompleto em ordem de aquisição. Esta distribuição específica aguarda verificação física com cinco e seis canais ativos.
 
 
+#### Leitura pendente e indicação de captura pronta
+
+O descritor USB da unidade ensaiada expõe dois endpoints de dados na interface 0, ambos bulk de 64 bytes: OUT `0x02` e IN `0x81`. Para verificar se o firmware envia uma indicação espontânea, armamos a aquisição em modo Triggered com oito canais a 800 kSa/s agregados, enviamos o disparo por software `C2` e consumimos seu ACK. Em seguida, deixamos uma leitura de 64 bytes pendente em `0x81`, com timeout solicitado de 22 ms e sem enviar outro comando.
+
+Nas quatro repetições com libusb/WinUSB, a leitura terminou com `LIBUSB_ERROR_TIMEOUT` e zero bytes. Os tempos observados na VM foram 30,87, 33,71, 30,95 e 36,17 ms. Em cada repetição, a primeira consulta subsequente `A5 5A` retornou `A5 02`, e a leitura dos bancos entregou 8.000 bytes.
+
+Nesse caminho, o backend consulta `A5 5A` para detectar a conclusão, lê os bancos e entrega o bloco por callback. Uma leitura USB assíncrona permite aguardar a conclusão da transferência, mas não se observou uma notificação espontânea de captura pronta na janela ensaiada.
+
 ### Roll e Scan
 
 A função `dsoReadScanRollData` em `HTNTLVDll.dll:0x100055E0` interpreta os dois bytes de `C7` ou `C9` como contagem big-endian e as palavras ADC como little-endian. As rotinas em `0x10004C00` e `0x10004E30` separam os canais habilitados em ordem crescente. Roll acrescenta uma palavra auxiliar por linha. Scan usa exatamente uma posição por canal habilitado, inclusive com número ímpar de canais.
