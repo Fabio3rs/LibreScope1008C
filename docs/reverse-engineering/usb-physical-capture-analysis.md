@@ -60,9 +60,13 @@ Utilizando a ferramenta de análise contínua por streaming `tools/usb_trace_ana
 
 ### 3.2. Mecanismo Obrigatório de Consumo de ACKs
 * **Evidência no Barramento:**
-  Todos os comandos de configuração (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, etc.) geram uma resposta imediata de 1 byte no Endpoint IN `0x81` com o valor do próprio opcode.
+  Todos os comandos de configuração (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, etc.) geram uma resposta de 1 byte no Endpoint IN `0x81` com o valor do próprio opcode.
 * **Correção no Driver C++23:**
   A rotina `UsbDevice::sync_hardware_configuration()` agora realiza um `read_bulk()` de 1 byte logo após cada envio. Isso impede que os ACKs fiquem represados na FIFO do dispositivo e dessincronizem as leituras posteriores.
+
+**Latência de reconfiguração.** Nas duas capturas do software original, as 37 transações de faixa vertical (`A2`) levaram de 213,3 a 213,5 ms entre o envio e a resposta. Em `captura1.pcapng`, entre os frames 119381 e 119457, quatro escritas de faixa ocuparam cerca de 853 ms de um ciclo de 874 ms. As três primeiras tinham conteúdo idêntico.
+
+No backend USB, a abertura sincroniza a configuração inicial. Durante a sessão, o driver compara os pacotes de contagem física, máscara, taxa e faixas com os já confirmados. Uma nova abertura invalida esse estado. No ensaio físico, alternar CH1 entre ±20 V e ±2,5 V levou cerca de 213 ms por mudança. Repetir a faixa pela mesma API levou menos de 0,5 ms. A 800 kSa/s agregados com oito canais, o primeiro bloco após cada mudança, disparado por software, preservou o período de 100 pontos em CH1 (1 kHz). O intervalo entre o ACK e a leitura completa do bloco ficou entre 56 e 74 ms nas três aquisições.
 
 ### 3.3. Rotina e Equação do Sensor de Temperatura Interno (`dsoGetNowT`)
 * **Evidência:**

@@ -151,12 +151,12 @@ Os números são previsões do ramo BF/B8, condicionadas aos tamanhos que a inte
 
 Os ensaios com saídas ativas, acesso direto por BA ou ciclo de alimentação são etapas posteriores. Para o próximo PCAP pelo aplicativo original, o marco verificável é o Download com saída desabilitada. O menu inglês analisado não oferece a ação de leitura BA.
 
-Os arquivos sintéticos `ensaio-63-posicoes.squ` e `ensaio-1440-posicoes.squ` foram preparados em `.work/generator-evidence` com a assinatura do arquivo original, oito trilhas e 100 µs. A palavra de índice `i` é `(73*i + 19*(i//256)) & 255`, para índices a partir de zero. As palavras reservadas além do comprimento são preenchidas com zeros. O conteúdo muda em todas as fronteiras de bloco. Para usar o padrão sintético, com a saída desligada, abrir **Load From File** e então **Download**. **Set Parameters** reconstruiria a tabela local.
+Os arquivos sintéticos `synthetic-63-positions.squ` e `synthetic-1440-positions.squ` estão em [patterns](evidence/generator/patterns) com a assinatura do arquivo original, oito trilhas e 100 µs. A palavra de índice `i` é `(73*i + 19*(i//256)) & 255`, para índices a partir de zero. As palavras reservadas além do comprimento são preenchidas com zeros. O conteúdo muda em todas as fronteiras de bloco. Para usar o padrão sintético, com a saída desligada, abrir **Load From File** e então **Download**. **Set Parameters** reconstruiria a tabela local.
 
 | Arquivo | SHA-256 | BF esperado | Último B8 |
 | --- | --- | --- | --- |
-| `ensaio-63-posicoes.squ` | `7c59bfd56b15f3cd60f8198a43f4d5ddeff0c9aa746b35e1959d7f5e60a6c2f4` | `BF 3F 00` | Índice `02`, uma posição útil |
-| `ensaio-1440-posicoes.squ` | `24366dca49b6bec03094ff8269197e2392fbdfd6ed79531605d3c2b731babaea` | `BF A0 05` | Índice `18` em hex, 14 posições úteis |
+| `synthetic-63-positions.squ` | `7c59bfd56b15f3cd60f8198a43f4d5ddeff0c9aa746b35e1959d7f5e60a6c2f4` | `BF 3F 00` | Índice `02`, uma posição útil |
+| `synthetic-1440-positions.squ` | `24366dca49b6bec03094ff8269197e2392fbdfd6ed79531605d3c2b731babaea` | `BF A0 05` | Índice `18` em hex, 14 posições úteis |
 
 Para conferir uma nova captura, executar `python tools/usb_trace_analysis/generator.py ARQUIVO.pcapng --bus BUS --device ENDERECO` com o barramento e o endereço USB dessa sessão. Em um Download completo com a saída desligada desde BF, espera-se `output_enabled_at_bf: false`, a quantidade prevista de blocos e o hash abaixo no campo `payload_sha256`. Conferir também que nenhum BB de habilitação aparece entre BF e o último ACK B8.
 
@@ -220,7 +220,7 @@ O manipulador de atualização de Download em `0x00429A80` é apenas `ret 4`. O 
 | `0x1E` | 16 | Oito níveis iniciais de 16 bits little-endian | `+0x17D5C` |
 | `0x2E` | 2.880 | 1.440 palavras de 16 bits little-endian | `+0x17206` |
 
-O arquivo local `hantek_save_generator_screen.squ` (SHA-256 `686f379547a499694de8ca54d0232759b5e0f9c57ad2577708ff01acff6efea9`) confirma assinatura, tamanho, 50 µs, oito trilhas, 40 posições e oito níveis iniciais iguais a zero. As 40 palavras ativas alternam `0x0000` e `0x00FF`. As 1.400 palavras restantes são zero nesta amostra. A regra de gravação do Scope salva toda a área reservada, independentemente da contagem. Para esse arquivo, a previsão do Download é `BF 28 00` seguido de um B8 de índice 1 com 40 bytes úteis alternando `00` e `FF`. Essa previsão combina evidência de arquivo com o decompilado. Uma captura dessa operação ainda é necessária para verificar os bytes no barramento.
+O arquivo local `scope-default-40-positions.squ` (SHA-256 `686f379547a499694de8ca54d0232759b5e0f9c57ad2577708ff01acff6efea9`) confirma assinatura, tamanho, 50 µs, oito trilhas, 40 posições e oito níveis iniciais iguais a zero. As 40 palavras ativas alternam `0x0000` e `0x00FF`. As 1.400 palavras restantes são zero nesta amostra. A regra de gravação do Scope salva toda a área reservada, independentemente da contagem. Para esse arquivo, a previsão do Download é `BF 28 00` seguido de um B8 de índice 1 com 40 bytes úteis alternando `00` e `FF`. Essa previsão combina evidência de arquivo com o decompilado. A captura da seção Download confirmado verifica essa previsão no barramento.
 
 ### Cobertura adicional das capturas do workspace
 
@@ -256,15 +256,15 @@ Ao confirmar, `0x00428AF0` reconstrói o padrão alternado por meio de `0x0043A1
 
 ### Captura do aplicativo original com Download confirmado
 
-O PCAP `captura_tela_gerador.pcapng` (SHA-256 `a9ccc9ac9540aeee82604251749473ae60f4c55bdaef0d5b15e96791bd72af35`) foi preservado em `.work/generator-evidence` junto com os arquivos SQU. O analisador foi executado com `--bus 1 --device 2`. Cada comando abaixo recebeu um ACK de um byte correspondente, três quadros após o OUT.
+O PCAP `scope-generator-40-and-300-positions.pcapng.gz` (SHA-256 `a9ccc9ac9540aeee82604251749473ae60f4c55bdaef0d5b15e96791bd72af35`) está arquivado com os padrões SQU em [evidence/generator](evidence/generator/README.md). O analisador foi executado com `--bus 1 --device 2`. Cada comando abaixo recebeu um ACK de um byte correspondente, três quadros após o OUT.
 
 | Posições | B7 OUT | BF OUT | B8 OUT | Correspondência com arquivo |
 | ---: | ---: | --- | --- | --- |
-| 40 | 204812 | 204816 (`BF 28 00`) | 204820 | `hantek_save_generator_screen.squ` |
+| 40 | 204812 | 204816 (`BF 28 00`) | 204820 | `scope-default-40-positions.squ` |
 | 40 | 217704 | 217708 (`BF 28 00`) | 217712 | Mesmo padrão de 40 posições |
-| 300 | 416048 | 416052 (`BF 2C 01`) | 416056, 416060, 416064, 416068, 416072 | `teste4.squ` |
+| 300 | 416048 | 416052 (`BF 2C 01`) | 416056, 416060, 416064, 416068, 416072 | `scope-edited-300-positions.squ` |
 
-A concatenação das áreas úteis B8 coincide byte a byte com o byte baixo de cada palavra ativa nos arquivos indicados. Os últimos blocos dos três Downloads têm 22, 22 e 10 bytes de preenchimento zero, respectivamente. O padrão de 300 posições tem quatro blocos completos de 62 e um de 52 posições. `teste3.squ` contém 100 posições e 100 µs, sem BF de 100 posições observado. A captura confirma aceitação no protocolo de pelo menos 300 bytes úteis no slot 0. Ainda faltam BA de leitura de volta e um Download de 1.440 posições para verificar armazenamento e a fronteira do editor.
+A concatenação das áreas úteis B8 coincide byte a byte com o byte baixo de cada palavra ativa nos arquivos indicados. Os últimos blocos dos três Downloads têm 22, 22 e 10 bytes de preenchimento zero, respectivamente. O padrão de 300 posições tem quatro blocos completos de 62 e um de 52 posições. `scope-edited-100-positions.squ` contém 100 posições e 100 µs, sem BF de 100 posições observado. A captura confirma aceitação no protocolo de pelo menos 300 bytes úteis no slot 0. As capturas de 1.440 posições estão nas seções finais. A leitura BA continua pendente.
 
 O último BB confirmado anterior aos três Downloads indica saída habilitada (`BB 08 01`). Portanto, essa captura não verifica a transferência física com saída desligada. Também aparecem B9 em modo 1 com contagem 2.400 (100 µs), e EA com ACK nos quadros 414124/414127. O ACK de EA estabelece que o comando foi aceito e não determina a persistência ou o conteúdo gravado. As capturas de tela mostram oito trilhas, uma grade de 0° a 720° e os dois cursores angulares. Como o CH1 estava ligado ao sinal de calibração na configuração relatada, o traço analógico não foi usado como medição da saída digital.
 
@@ -306,8 +306,8 @@ O cabeçalho e cada bloco são seguidos de leitura de um byte. A rotina testa o 
 
 ### Download de 1.440 posições confirmado
 
-Em `nova_Captura.pcapng` (SHA-256 `33b8519dec8137c24bc2122c35570945307f00cc17275205adada6710505aa27`, preservado em `.work/generator-evidence`), o barramento 1 e dispositivo 2 confirmaram `BF A0 05` nos quadros 131697/131700. Os 24 blocos B8 receberam ACK. O último, com 14 posições úteis e 48 bytes de preenchimento zero, foi enviado no quadro 131793 e confirmado em 131796. O SHA-256 dos bytes úteis coincide com o do padrão sintético de 1.440 posições. A captura demonstra aceitação de pelo menos 1.440 posições pelo protocolo USB. O estado inicial de saída permanece indeterminado no PCAP, pois não há BB registrado para o dispositivo. A leitura de volta ainda é necessária para comprovar o conteúdo acessível após a transferência.
+Em `scope-generator-1440-output-state-unknown.pcapng.gz` (SHA-256 `33b8519dec8137c24bc2122c35570945307f00cc17275205adada6710505aa27` do PCAPNG descompactado), o barramento 1 e dispositivo 2 confirmaram `BF A0 05` nos quadros 131697/131700. Os 24 blocos B8 receberam ACK. O último, com 14 posições úteis e 48 bytes de preenchimento zero, foi enviado no quadro 131793 e confirmado em 131796. O SHA-256 dos bytes úteis coincide com o do padrão sintético de 1.440 posições. A captura demonstra aceitação de pelo menos 1.440 posições pelo protocolo USB. O estado inicial de saída permanece indeterminado no PCAP, pois não há BB registrado para o dispositivo. A leitura de volta ainda é necessária para comprovar o conteúdo acessível após a transferência.
 
 ### Download de 1.440 posições com a saída desligada
 
-Em `nova_saida.pcapng` (SHA-256 `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b`), o Hantek no barramento 1, endereço 2, confirma `BB 08 00` nos quadros 33/36 e `BF A0 05` nos quadros 30013/30016. Os 24 blocos B8 receberam ACK, inclusive o último em 30109/30112. Não há BB de habilitação nem solicitação BA para esse dispositivo na captura. Os bytes úteis coincidem com o padrão sintético de 1.440 posições. E9 retorna `01 09` no quadro 1800, identificando firmware ARM 1.9. O arquivo original foi preservado em `.work/generator-evidence`.
+Em `scope-generator-1440-output-off.pcapng.gz` (SHA-256 `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b`), o Hantek no barramento 1, endereço 2, confirma `BB 08 00` nos quadros 33/36 e `BF A0 05` nos quadros 30013/30016. Os 24 blocos B8 receberam ACK, inclusive o último em 30109/30112. Não há BB de habilitação nem solicitação BA para esse dispositivo na captura. Os bytes úteis coincidem com o padrão sintético de 1.440 posições. E9 retorna `01 09` no quadro 1800, identificando firmware ARM 1.9. O PCAPNG foi arquivado sem alteração dos quadros. Os hashes das capturas são do conteúdo descompactado.

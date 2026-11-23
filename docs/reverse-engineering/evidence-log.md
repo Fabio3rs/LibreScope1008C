@@ -265,7 +265,7 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
 * **Binário:** `HTNTLVDll.dll`
 * **Capturas USB:** `captura1.pcapng` e `captura2.pcapng`
 * **Comportamento Comprovado:**
-  - Todos os comandos de controle (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, `0xF5`, `0xF6`, etc.) geram uma resposta imediata de 1 byte no Endpoint IN `0x81`, contendo o próprio opcode como confirmação de recebimento (ACK).
+  - Todos os comandos de controle (`0xA0`, `0xAA`, `0xA2`, `0xA3`, `0xAC`, `0xC0`, `0xC1`, `0xC2`, `0xF3`, `0xF5`, `0xF6`, etc.) geram uma resposta de 1 byte no Endpoint IN `0x81`, contendo o próprio opcode como confirmação de recebimento (ACK).
   - O driver host deve obrigatoriamente consumir o ACK de cada comando antes de prosseguir; caso contrário, os bytes de ACK permanecem na FIFO do endpoint e desincronizam as consultas subsequentes (`0xC6`, `0xA5`, etc.).
 * **Grau de Confiança:** **Confirmado** (100%).
 
@@ -328,6 +328,6 @@ Para o sensor interno, E4 01 recebeu ACK E4. E6 01 devolveu BF 06 BB 06 BA 06 BB
 
 ### Evidência EV-023: Download de padrão digital no slot 0
 
-Em `captura_tela_gerador.pcapng` (barramento 1, dispositivo 2), os quadros 416048–416075 registram B7, BF e cinco blocos B8, todos confirmados pelo instrumento. Os 300 bytes úteis coincidem byte a byte com as 300 posições ativas de `teste4.squ`. SHA-256 do SQU: `0a4a6c042a9e5a550e5e81b87b346b548c2cfc11cd5a8a7999c73d6841088db9`. Os originais estão em `.work/generator-evidence`. O fixture C++ em `tests/fixtures/generator_upload_fixture.hpp` reproduz os pacotes de comprimento e dados.
+Em `scope-generator-40-and-300-positions.pcapng.gz` (barramento 1, dispositivo 2), os quadros 416048–416075 registram B7, BF e cinco blocos B8, todos confirmados pelo instrumento. Os 300 bytes úteis coincidem byte a byte com as 300 posições ativas de `scope-edited-300-positions.squ`. SHA-256 do SQU: `0a4a6c042a9e5a550e5e81b87b346b548c2cfc11cd5a8a7999c73d6841088db9`. As capturas e padrões estão no [arquivo de evidências](evidence/generator/README.md). O fixture C++ em `tests/fixtures/generator_upload_fixture.hpp` reproduz os pacotes de comprimento e dados.
 
-O limite medido é de pelo menos 300 posições aceitas no slot 0. O limite de 1.440 posições vem do editor no Scope.exe e segue pendente de confirmação no instrumento. A captura não inclui leitura BA ou ciclo de alimentação. Com a saída configurada como ativa, a alteração independente de B9 recebeu ACK e as consultas A5 continuaram respondendo no modo de 100 µs. A reprodução elétrica e a persistência exigem outro ensaio. O relatório reúne os [quadros, endereços e condições de teste](generator.md).
+Uma captura posterior, `scope-generator-1440-output-off.pcapng.gz`, confirma 1.440 posições aceitas no slot 0 com a saída desligada, em 24 blocos B8. A leitura BA e a retenção após um ciclo de alimentação continuam pendentes. Com a saída configurada como ativa, a alteração independente de B9 recebeu ACK e as consultas A5 continuaram respondendo no modo de 100 µs. A reprodução elétrica e a persistência exigem outro ensaio. O relatório reúne os [quadros, endereços e condições de teste](generator.md).

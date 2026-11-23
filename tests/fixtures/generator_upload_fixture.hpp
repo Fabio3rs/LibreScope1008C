@@ -5,8 +5,8 @@
 
 namespace generator_upload_fixture {
 
-// Input comes from the first 300 little-endian words at offset 0x2E of teste4.squ.
-// Expected packets come from captura_tela_gerador.pcapng, frames 416052–416072.
+// Input comes from the first 300 little-endian words at offset 0x2E of scope-edited-300-positions.squ.
+// Expected packets come from scope-generator-40-and-300-positions.pcapng.gz, frames 416052–416072.
 // The source hashes and frame mapping are recorded in docs/reverse-engineering/generator.md.
 inline constexpr std::array<std::uint8_t, 300> positions{
     0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFE, 0x00, 0xFE, 0x00, 0xFE, 0x00, 0xFE,
