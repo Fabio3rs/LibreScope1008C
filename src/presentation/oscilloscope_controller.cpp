@@ -263,7 +263,9 @@ void OscilloscopeController::service_reply() {
         const auto detail = reply.value("error").toString();
         service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);
         QString gap;
-        if (reply.value("recovering_usb").toBool()) gap = tr("Leitura interrompida. Reconectando ao USB…");
+        if (reply.value("recovering_usb").toBool()) gap = tr("Leitura interrompida. Aguardando dados do USB…");
+        else if (reply.contains("gap_pending_sequence"))
+            gap = tr("Leitura interrompida na sequência %1, sem retomada.").arg(reply.value("gap_pending_sequence").toString());
         else if (reply.contains("gap_expected_sequence"))
             gap = tr("Lacuna: esperada sequência %1, retomada em %2").arg(reply.value("gap_expected_sequence").toString(),
                 reply.value("gap_resumed_sequence").toString());

@@ -61,8 +61,12 @@ struct Session {
             result["pre_trigger_percent"] = pre_trigger_percent;
         }
         result["channel_ranges"] = channel_ranges;
-        if (preview.recovering_usb) result["recovering_usb"] = true;
-        if (const auto gap = preview.last_gap()) {
+        const auto gaps = preview.gap_status();
+        if (gaps.pending) {
+            result["gap_pending_sequence"] = std::to_string(*gaps.pending);
+            if (preview.recording) result["recovering_usb"] = true;
+        }
+        if (const auto& gap = gaps.last) {
             result["gap_expected_sequence"] = std::to_string(gap->first);
             result["gap_resumed_sequence"] = std::to_string(gap->second);
         }

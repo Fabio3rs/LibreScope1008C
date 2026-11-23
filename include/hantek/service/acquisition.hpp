@@ -82,23 +82,31 @@ public:
         std::lock_guard lock(mutex_);
         latest_ = {};
         diagnostics_ = {};
-        last_gap_.reset();
-        recovering_usb = false;
+        gaps_ = {};
         next_ = {};
         ++revision_;
     }
 
     std::atomic_bool recording{false};
     std::atomic_uint64_t blocks{0};
-    std::atomic_bool recovering_usb{false};
+    struct GapStatus {
+        std::optional<uint64_t> pending;
+        std::optional<std::pair<uint64_t, uint64_t>> last;
+    };
+
+    void begin_usb_recovery(uint64_t expected) {
+        std::lock_guard lock(mutex_);
+        gaps_.pending = expected;
+    }
 
     void mark_gap(uint64_t expected, uint64_t resumed) {
         std::lock_guard lock(mutex_);
-        last_gap_ = std::pair{expected, resumed};
+        gaps_.last = std::pair{expected, resumed};
+        gaps_.pending.reset();
     }
-    std::optional<std::pair<uint64_t, uint64_t>> last_gap() const {
+    GapStatus gap_status() const {
         std::lock_guard lock(mutex_);
-        return last_gap_;
+        return gaps_;
     }
 
     void set_recording_diagnostics(RecordingDiagnostics diagnostics) {
@@ -114,7 +122,7 @@ public:
 private:
     mutable std::mutex mutex_;
     RecordingDiagnostics diagnostics_;
-    std::optional<std::pair<uint64_t, uint64_t>> last_gap_;
+    GapStatus gaps_;
     core::SampleBatch latest_;
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};

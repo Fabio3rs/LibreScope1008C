@@ -543,7 +543,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 recovery_bytes += usb_device->unpublished_stream_bytes();
                 usb_device->close();
                 reopening = true;
-                if (preview) preview->recovering_usb = true;
+                if (preview) preview->begin_usb_recovery(next_sequence);
                 std::cout << "\n[LACUNA] Leitura USB interrompida; reabrindo a sessao.\n";
             }
             if (running && usb_device->open()) {
@@ -551,7 +551,6 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 // for the interruption; the missing physical duration is unknown.
                 if (usb_device->start_acquisition(acq_mode, next_sequence + 1)) {
                     reopening = false;
-                    if (preview) preview->recovering_usb = false;
                 } else usb_device->close();
             }
         }
@@ -587,7 +586,6 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (preview) {
         preview->blocks = writer.flushed_blocks();
         preview->recording = false;
-        preview->recovering_usb = false;
     }
     if (unpublished_bytes || stopped_early || !stopped || !closed || queue.error() != hantek::core::DeviceError::None) {
         const auto stats = queue.statistics();
