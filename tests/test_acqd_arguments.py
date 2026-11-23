@@ -25,6 +25,8 @@ with tempfile.TemporaryDirectory() as temp:
         ("--channels", value) for value in ("0", "9", "-2", "2foo", "1.5")
     ] + [
         ("--rate", "-1"), ("--rate", "1000"), ("--rate", "2x"),
+        ("--range", "1=2.5V"), ("--device", "usb", "--range", "0=20V"),
+        ("--device", "usb", "--range", "1=5V"), ("--device", "usb", "--channels", "1", "--range", "2=400mV"),
         ("--mode", "scan"), ("--rate", "10"),
         ("--device", "usb", "--mode", "roll", "--rate", "0"),
         ("--device", "usb", "--mode", "scan", "--rate", "9"),

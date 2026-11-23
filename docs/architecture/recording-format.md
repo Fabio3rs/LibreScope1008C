@@ -24,6 +24,10 @@ Em seis sessões físicas Triggered alternadas no Windows, as duas versões grav
 
 ## Compatibilidade
 
+Na CLI USB, use por exemplo `--channel-mask 129 --range 1=2.5V --range 8=20V` para selecionar CH1 e CH8 com faixas diferentes. Cada canal ativo aceita `400mV`, `2.5V` ou `20V`; o padrão é ±20 V. No cabeçalho V2, o bit de valor 4 no byte 35 indica que os bytes 52 a 59 contêm os códigos A2 de CH1 a CH8. Os códigos 1, 2 e 3 correspondem, respectivamente, a ±400 mV, ±2,5 V e ±20 V. Canais inativos recebem zero. A ausência do bit indica faixa desconhecida no arquivo. O CRC do cabeçalho inclui os oito códigos.
+
+Na VM Windows com a referência em CH1, a CLI gravou três blocos brutos por faixa mantendo CH8 em ±20 V. Os nove blocos passaram na verificação. A diferença entre os percentis 90 e 10 de CH1 foi de 2.198–2.199, 1.686–1.687 e 197 contagens, respectivamente. Esses valores verificam a resposta relativa à troca de faixa. A última sessão restaurou CH1 a ±20 V. Gravações e leitor independente em `.work/cli-range-20261123-102916/`.
+
 | Campo | V1 | V2 |
 | --- | --- | --- |
 | Assinatura de oito bytes | `LSREC01\0` | `LSREC02\0` |

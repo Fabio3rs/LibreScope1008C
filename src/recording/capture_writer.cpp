@@ -50,14 +50,16 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     SampleStorageFormat format,
     double channel_rate_hz,
     std::optional<uint64_t> first_sequence,
-    CaptureCreation creation
+    CaptureCreation creation,
+    std::optional<ChannelRanges> ranges
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
         return std::unexpected(core::DeviceError::DeviceBusy);
     }
 
-    if (channel_mask == 0 || !std::isfinite(channel_rate_hz) || channel_rate_hz < 0 ||
+    if (channel_mask == 0 || (ranges && !valid_channel_ranges(channel_mask, *ranges)) ||
+        !std::isfinite(channel_rate_hz) || channel_rate_hz < 0 ||
         !std::isfinite(sample_rate) || sample_rate <= 0 ||
         (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
@@ -93,6 +95,10 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         header_.first_sequence = *first_sequence;
     }
     header_.header_size = sizeof(CaptureFileHeader);
+    if (ranges) {
+        header_.reserved_flags |= HAS_CHANNEL_RANGES;
+        header_.channel_ranges = *ranges;
+    }
 
     auto now = std::chrono::system_clock::now();
     header_.start_timestamp_ns = static_cast<uint64_t>(

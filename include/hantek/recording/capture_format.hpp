@@ -28,6 +28,17 @@ inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
 };
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
 inline constexpr uint8_t HAS_FIRST_SEQUENCE = 2;
+inline constexpr uint8_t HAS_CHANNEL_RANGES = 4;
+using ChannelRanges = std::array<uint8_t, 8>;
+
+constexpr bool valid_channel_ranges(uint8_t mask, const ChannelRanges& ranges) {
+    for (size_t ch = 0; ch < ranges.size(); ++ch) {
+        if (mask & (1u << ch)) {
+            if (ranges[ch] < 1 || ranges[ch] > 3) return false;
+        } else if (ranges[ch] != 0) return false;
+    }
+    return true;
+}
 inline constexpr uint32_t MAX_BLOCK_PAYLOAD_BYTES = 50 * 1024 * 1024;
 static_assert(std::endian::native == std::endian::little, "LSREC requires little-endian serialization");
 static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
@@ -63,7 +74,7 @@ struct CaptureFileHeader {
     uint8_t reserved_flags{0};          ///< V2 usa HAS_CHANNEL_RATE
     double channel_rate_hz{};           ///< V2, valid when HAS_CHANNEL_RATE is set
     uint64_t first_sequence{};          ///< V2, valid when HAS_FIRST_SEQUENCE is set
-    std::array<uint8_t, 8> reserved{}; ///< Preenchimento de alinhamento para 64 bytes
+    ChannelRanges channel_ranges{};    ///< V2 with HAS_CHANNEL_RANGES: A2 codes for CH1..CH8
     uint32_t header_crc32{0};           ///< CRC32 dos primeiros 60 bytes do cabeçalho
 };
 static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");

@@ -46,7 +46,8 @@ public:
         SampleStorageFormat format = SampleStorageFormat::Float32_Volts,
         double channel_rate_hz = 0,
         std::optional<uint64_t> first_sequence = std::nullopt,
-        CaptureCreation creation = CaptureCreation::Replace
+        CaptureCreation creation = CaptureCreation::Replace,
+        std::optional<ChannelRanges> ranges = std::nullopt
     );
 
     /// Fecha arquivo gravado e descarrega buffers pendentes

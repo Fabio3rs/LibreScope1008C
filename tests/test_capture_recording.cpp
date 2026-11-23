@@ -430,6 +430,18 @@ void test_legacy_raw_label_and_invalid_file_headers() {
     };
     CaptureReader reader;
     auto invalid = header;
+    invalid.reserved_flags |= HAS_CHANNEL_RANGES;
+    install_header(invalid);
+    TEST_ASSERT(!reader.open(path));
+    invalid.channel_ranges[0] = 2;
+    invalid.channel_ranges[1] = 1;
+    install_header(invalid);
+    TEST_ASSERT(!reader.open(path));
+    invalid.channel_ranges[1] = 0;
+    install_header(invalid);
+    TEST_ASSERT(reader.open(path) && reader.header().channel_ranges[0] == 2 && reader.verify_remaining());
+    reader.close();
+    invalid = header;
     invalid.version = 99;
     install_header(invalid);
     TEST_ASSERT(!reader.open(path));

@@ -96,7 +96,9 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     const bool invalid_channel_rate = header_.version == CAPTURE_FORMAT_VERSION_2 &&
         (header_.reserved_flags & HAS_CHANNEL_RATE) &&
         (!std::isfinite(header_.channel_rate_hz) || header_.channel_rate_hz <= 0);
-    if (invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
+    const bool invalid_ranges = header_.version == CAPTURE_FORMAT_VERSION_2 &&
+        (header_.reserved_flags & HAS_CHANNEL_RANGES) && !valid_channel_ranges(header_.active_channels_mask, header_.channel_ranges);
+    if (invalid_ranges || invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
         header_.header_size != sizeof(header_) || header_.active_channels_mask == 0 ||
         header_.channel_count != std::popcount(header_.active_channels_mask) ||
         !std::isfinite(header_.sample_rate_hz) || header_.sample_rate_hz <= 0 ||

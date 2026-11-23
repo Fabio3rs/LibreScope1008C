@@ -85,6 +85,7 @@ void print_help(const char* prog) {
               << "  --rate <0.." << hantek::core::selectable_sample_rates.size() - 1 << ">             Indice da taxa agregada (padrao: 3, ou 10 em USB continuo)\n"
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
               << "  --channel-mask <1..255>   Mascara decimal de canais; bit 0 = CH1, bit 7 = CH8\n"
+              << "  --range CH=FAIXA          Faixa USB por canal ativo: 400mV, 2.5V ou 20V (padrao)\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
@@ -111,6 +112,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     int channel_count = 4;
     bool count_specified = false;
     uint8_t channel_mask = 0;
+    std::array<hantek::core::ChannelConfig, 8> channel_settings{};
+    uint8_t ranges_specified = 0;
     std::string acq_mode_str = "triggered";
     std::string trigger;
     std::optional<hantek::core::TriggerSlope> trigger_edge;
@@ -121,7 +124,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto creation = hantek::recording::CaptureCreation::Exclusive;
 
     bool help = false;
-    constexpr std::array<std::string_view, 13> options{
+    constexpr std::array<std::string_view, 14> options{
+        "--range",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger"
     };
@@ -152,6 +156,18 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (arg == "--device") {
             valid = value == "sim" || value == "usb";
             device_type = value;
+        } else if (arg == "--range") {
+            valid = value.size() > 2 && value[1] == '=' && value[0] >= '1' && value[0] <= '8';
+            if (valid) {
+                const unsigned ch = value[0] - '1';
+                const auto range = value.substr(2);
+                using hantek::core::VoltageRange;
+                if (range == "400mV") channel_settings[ch].range = VoltageRange::Range_400mV;
+                else if (range == "2.5V") channel_settings[ch].range = VoltageRange::Range_2V5;
+                else if (range == "20V") channel_settings[ch].range = VoltageRange::Range_20V;
+                else valid = false;
+                ranges_specified |= 1u << ch;
+            }
         } else if (arg == "--output") {
             output_path = value;
         } else if (arg == "--mode") {
@@ -210,6 +226,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     if (!channel_mask) channel_mask = static_cast<uint8_t>((1u << channel_count) - 1);
     channel_count = std::popcount(channel_mask);
+    if (ranges_specified && (device_type != "usb" || (ranges_specified & ~channel_mask))) {
+        errors << "--range requer um canal USB ativo\n";
+        return 1;
+    }
     const auto first_channel = static_cast<uint8_t>(std::countr_zero(channel_mask));
     using hantek::core::AcquisitionMode;
     if ((!trigger.empty() || pre_trigger || trigger_edge || trigger_channel) && (device_type != "usb" || acq_mode_str != "triggered")) {
@@ -267,11 +287,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     // 2. Configura canais e taxa
-    std::array<hantek::core::ChannelConfig, 8> channel_settings{};
+    std::optional<hantek::recording::ChannelRanges> ranges;
+    if (device_type == "usb") ranges.emplace();
     for (int ch = 0; ch < 8; ++ch) {
         auto& cfg = channel_settings[ch];
         cfg.enabled = (channel_mask & (1u << ch)) != 0;
-        cfg.range = hantek::core::VoltageRange::Range_20V;
+        if (ranges && cfg.enabled) (*ranges)[ch] = static_cast<uint8_t>(cfg.range);
         cfg.name = "CH" + std::to_string(ch + 1);
         if (auto configured = device->configure_channel(static_cast<uint8_t>(ch), cfg); !configured) {
             errors << "CH" << ch + 1 << ": " << to_string(configured.error()) << "\n";
@@ -307,7 +328,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 3. Inicializa gravador append-only
     hantek::recording::CaptureWriter writer;
     const auto capture_path = argument_path(output_path);
-    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation);
+    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
     if (!wr_open) {
         errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                << ": " << to_string(wr_open.error()) << "\n";
