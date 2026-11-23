@@ -1,0 +1,31 @@
+# Gravação LSREC e validação
+
+O daemon grava blocos por canal. `--storage volts` guarda valores IEEE 754 de 32 bits e `--storage raw` guarda as contagens originais do ADC USB em palavras little-endian de 16 bits, de 0 a 4095. O valor bruto pode ser convertido novamente com outra calibração. O simulador fornece tensões em volts.
+
+## Compatibilidade
+
+| Campo | V1 | V2 |
+| --- | --- | --- |
+| Assinatura de oito bytes | `LSREC01\0` | `LSREC02\0` |
+| Versão no offset 8 | 1 | 2 |
+| Taxa no offset 24 | Taxa agregada configurada | Taxa agregada configurada |
+| Taxa por canal | Ausente | `double` no offset 36 se o bit 0 do byte 35 estiver ativo |
+| Payload | Floats de 32 bits produzidos pelo gravador V1, inclusive quando marcados como raw | Floats ou contagens de 16 bits de acordo com o byte 33 |
+
+O leitor atual abre capturas V1 do projeto. O arquivo V1 não identifica o backend que produziu a captura, e seu campo de taxa agregada não permite reconstruir com segurança o intervalo entre amostras de um canal USB. Para V2, o daemon registra a taxa por canal declarada pelo simulador e a calculada para o modo USB Triggered. A temporização USB Roll ainda requer validação específica.
+
+O cabeçalho de 64 bytes termina com o CRC32 IEEE dos primeiros 60 bytes. Cada bloco tem um cabeçalho de 36 bytes seguido pelas amostras contíguas de cada canal ativo em ordem crescente. O CRC32 do bloco cobre o payload. Antes de copiar as amostras, o leitor confere a máscara, as dimensões e o comprimento calculado em 64 bits. Cada bloco aceita até 50 MiB de payload. O projeto compila a serialização para hosts little-endian com `float` e `double` IEEE 754.
+
+## Integridade da sessão
+
+A aquisição entrega cópias dos lotes a uma fila limitada a oito posições reutilizadas pelo gravador. O consumidor escreve em disco fora do mutex da fila. Se a fila encher, a sessão conta o lote recusado, interrompe a aquisição e drena os lotes aceitos. Se o disco falhar, o número de descartes inclui o lote em escrita e os lotes aceitos que ficaram pendentes. Uma falha ao descarregar ou fechar o arquivo também resulta em erro do daemon.
+
+`--verify` valida um bloco por vez, confere CRC, sequência, flags de perda e total de blocos contra a telemetria da sessão. `CaptureReader::read_all_batches()` recupera o prefixo válido de um arquivo truncado e disponibiliza `is_truncated()` ao chamador. A remoção exata de blocos completos no fim de um arquivo isolado só pode ser confirmada se a contagem esperada for conhecida. O timestamp de bloco representa o relógio do host durante a gravação, enquanto a taxa por canal descreve o intervalo entre as amostras.
+
+## Benchmark do gravador
+
+`cmake --build build --target benchmark_recording` compila o teste de carga. Para executá-lo, passe a duração em segundos e um caminho de saída novo, por exemplo `benchmark_recording 120 sessao.lsrec`. O benchmark usa quatro canais sintéticos de 200 kSa/s configurados por canal e blocos Triggered de 4.000 amostras por canal. Ao terminar ele relê o arquivo inteiro e confere os CRCs e a contagem de blocos.
+
+O executável mede o tempo desde a entrada do callback de aquisição até o retorno da escrita de cada bloco, incluindo espera na fila e cópia dos dados. Os percentis P95 e P99 usam os valores observados por bloco. A escrita passa pelos buffers do sistema operacional. CPU, pico de memória residente e throughput são medidos antes da verificação final. O throughput inclui a drenagem e o fechamento da gravação.
+
+Na VM Windows x86-64 (MinGW-w64 GCC 13.1, otimização `-O2`), uma execução sintética de 120,043 s produziu 3.811 blocos e 60.976.000 amostras em 244.041.260 bytes. A releitura validou os 3.811 blocos. A taxa observada foi 1,939 MiB/s, com zero gaps, overruns e descartes. O P95 foi 0,343 ms e o P99 foi 0,440 ms. O processo usou 1,641 s de CPU e chegou a 5.033.984 bytes residentes. A cadência observada inclui o temporizador e o escalonamento do simulador nesta VM. As medidas se aplicam ao backend sintético com a carga descrita.

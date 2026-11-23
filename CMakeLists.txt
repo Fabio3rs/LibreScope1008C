@@ -235,6 +235,12 @@ add_executable(test_usb_replay tests/test_usb_replay.cpp)
 target_link_libraries(test_usb_replay PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbReplay COMMAND test_usb_replay WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_executable(benchmark_recording EXCLUDE_FROM_ALL tools/benchmark_recording.cpp)
+target_link_libraries(benchmark_recording PRIVATE hantek_core hantek_recording)
+if(WIN32)
+    target_link_libraries(benchmark_recording PRIVATE psapi)
+endif()
+
 add_executable(test_capture_rec tests/test_capture_recording.cpp)
 target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRecording COMMAND test_capture_rec WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
