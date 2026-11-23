@@ -256,15 +256,16 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::unique_ptr<hantek::core::IDevice> device;
     if (device_type == "usb") {
         using UsbDevice = hantek::backends::UsbDevice;
-        const bool raw_only = !preview && storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16;
+        const bool raw_only = storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16;
         device = std::make_unique<UsbDevice>(raw_only ? UsbDevice::Samples::RawOnly : UsbDevice::Samples::RawAndVolts, acq_mode);
     } else {
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }
 
     // 2. Configura canais e taxa
+    std::array<hantek::core::ChannelConfig, 8> channel_settings{};
     for (int ch = 0; ch < 8; ++ch) {
-        hantek::core::ChannelConfig cfg{};
+        auto& cfg = channel_settings[ch];
         cfg.enabled = (channel_mask & (1u << ch)) != 0;
         cfg.range = hantek::core::VoltageRange::Range_20V;
         cfg.name = "CH" + std::to_string(ch + 1);
@@ -335,7 +336,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::stop_callback service_stop(stop, request_stop);
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (max_samples && samples_submitted >= max_samples) return;
-        if (preview) preview->publish(batch);
+        if (preview) preview->publish(batch, channel_settings);
         const size_t points = batch.sample_count(first_channel);
         if (max_samples && points > max_samples - samples_submitted) {
             auto final_batch = batch;

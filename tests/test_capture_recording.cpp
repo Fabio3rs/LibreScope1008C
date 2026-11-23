@@ -7,6 +7,7 @@
 #include <thread>
 #include <future>
 #include "hantek/recording/recording_queue.hpp"
+#include "hantek/service/acquisition.hpp"
 #include <chrono>
 
 #include "hantek/recording/capture_format.hpp"
@@ -570,10 +571,28 @@ void test_idle_queue_flush() {
     TEST_ASSERT(failing.error() == core::DeviceError::IoError);
 }
 
+void test_raw_preview() {
+    service::Preview preview;
+    std::array<core::ChannelConfig, 8> config{};
+    config[7].range = core::VoltageRange::Range_2V5;
+    config[7].offset_volts = 0.5f;
+    config[7].probe_attenuation = 10;
+    core::SampleBatch batch{};
+    batch.raw_channels[7].assign(service::Preview::measurement_points + 1, 2128);
+    batch.raw_channels[7].front() = 1968;
+    preview.publish(batch, config);
+    auto snapshot = preview.read(service::Preview::measurement_points + 1, {}).second;
+    TEST_ASSERT(snapshot && snapshot->channels[0].empty());
+    TEST_ASSERT(snapshot->channels[7].size() == service::Preview::measurement_points);
+    TEST_ASSERT(std::abs(snapshot->channels[7].front() + 0.5f) < 1e-6f);
+    TEST_ASSERT(std::abs(snapshot->channels[7].back() - 1.5f) < 1e-6f);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Capture Recording & Headless Datalogger Tests ===\n";
 
     run_test("Partial USB scan survives raw and volt storage", test_partial_physical_scans);
+    run_test("Raw preview converts only the measurement window using channel settings", test_raw_preview);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
     run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
     run_test("Idle queue flushes pending data and reports flush failure", test_idle_queue_flush);

@@ -584,14 +584,8 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     batch.sequence_id = sequence;
     batch.timestamp_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     if (samples_ == Samples::RawAndVolts) {
-        for (uint8_t ch : active) {
-            const auto& counts = batch.raw_channels[ch];
-            auto& volts = batch.channels[ch];
-            volts.reserve(counts.size());
-            const auto gain = static_cast<float>(core::volts_per_lsb(config[ch].range)) * config[ch].probe_attenuation;
-            for (auto count : counts)
-                volts.push_back((static_cast<float>(count) - 2048.0f) * gain + config[ch].offset_volts);
-        }
+        for (uint8_t ch : active)
+            core::convert_adc_to_volts(batch.raw_channels[ch], config[ch], batch.channels[ch]);
     }
     DataCallback callback;
     {

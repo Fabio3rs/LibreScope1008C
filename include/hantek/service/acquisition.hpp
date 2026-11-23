@@ -22,7 +22,7 @@ class Preview {
 public:
     static constexpr size_t display_points = 512;
     static constexpr size_t measurement_points = 4000;
-    void publish(const core::SampleBatch& batch) {
+    void publish(const core::SampleBatch& batch, const std::array<core::ChannelConfig, 8>& config) {
         const auto now = std::chrono::steady_clock::now();
         if (now < next_) return;
         std::unique_lock lock(mutex_, std::try_to_lock);
@@ -33,6 +33,12 @@ public:
         latest_.sample_rate_hz = batch.sample_rate_hz;
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             const auto& source = batch.channels[ch];
+            if (source.empty() && !batch.raw_channels[ch].empty()) {
+                const auto counts = std::span(batch.raw_channels[ch]);
+                core::convert_adc_to_volts(counts.first(std::min(counts.size(), measurement_points)),
+                                           config[ch], latest_.channels[ch]);
+                continue;
+            }
             const auto points = std::min(source.size(), measurement_points);
             latest_.channels[ch].assign(source.begin(), source.begin() + points);
         }

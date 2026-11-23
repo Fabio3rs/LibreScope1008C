@@ -58,6 +58,8 @@ For USB Triggered acquisition, the **Disparo** row selects automatic or normal t
 
 In all three USB modes, select **Gravar ADC bruto** to store each 12-bit ADC reading in a 16-bit word for later reprocessing. Clear the checkbox to store floating-point volts. The simulator records volts.
 
+During raw USB recording the acquisition callback and recording queue carry ADC counts. Only windows accepted for preview (at most one per 100 ms) convert up to 4,000 points per channel to nominal volts, using the same channel settings as voltage recording. On the Windows bench, a CH1 session verified all 31 raw blocks. For sequence 30, all 512 displayed points and the minimum and maximum over 4,000 points matched the nominal conversion from the corresponding file payload within 10 µV. The preview reported 1 kHz. Bench files are in `.work/raw-preview-20261123-101025/`.
+
 Two physical CH1 sessions from the Windows headless CLI each recorded 8,000 points in two naturally triggered blocks at 800 kSa/s. Raw storage used 16,136 bytes and volts used 32,136 bytes, including 136 bytes of headers in each file. Both passed sequence and CRC checks with zero reported overruns. Bench files are in `.work/storage-pair-20261123-094756/`.
 
 The acquisition dialog selects the service mode and lists the rate indices that the recorder accepts for that device and mode. USB Triggered uses the measured aggregate clock table. Roll and Scan show aggregate words per second. The live preview shows samples per second for each active channel. A Triggered configuration with pre-trigger other than 50% omits the fixed-center 2.4 MSa/s setting.

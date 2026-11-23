@@ -1,4 +1,5 @@
 #pragma once
+#include "hantek/core/types.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -12,6 +13,15 @@ namespace hantek::core {
 
 using RawSample = uint16_t;      // Amostra crua do ADC de 12 bits (0..4095)
 using VoltageSample = float;     // Amostra convertida em Volts
+
+inline void convert_adc_to_volts(std::span<const RawSample> counts, const ChannelConfig& config,
+                                 std::vector<VoltageSample>& volts) {
+    const auto gain = static_cast<float>(volts_per_lsb(config.range)) * config.probe_attenuation;
+    volts.clear();
+    volts.reserve(counts.size());
+    for (auto count : counts)
+        volts.push_back((static_cast<float>(count) - 2048.0f) * gain + config.offset_volts);
+}
 
 struct ChannelStatistics {
     float min_volts{0.0f};
