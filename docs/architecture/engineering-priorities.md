@@ -140,6 +140,8 @@ Na repetição com dump bruto de C8 (máscara 145, índice 8), o agrupamento de 
 
 No mesmo dump de Roll, a quinta palavra esteve entre −3 e +2 contagens da segunda, com igualdade em 2150 das 3966 linhas. A quarta palavra ficou 245–251 contagens abaixo da segunda. Como somente CH1 recebeu uma referência variável, a proximidade entre a quinta e a segunda palavra pode refletir um nível de repouso semelhante. Uma relação elétrica entre as duas exige estimular CH5 e comparar a resposta das duas colunas.
 
+Em três capturas Roll com máscara 145, alternamos apenas a faixa do CH5 entre ±20 V, ±400 mV e ±20 V. A mediana da segunda e da quinta palavras seguiu a mesma sequência, 1973 → 1884 → 1973 contagens. As medianas da terceira e da quarta permaneceram em 1955 e 1726. Isso associa a quinta palavra à configuração de faixa do CH5 nesse modo e nessa máscara. Ainda falta testar se as duas palavras seguem a mesma forma de onda com um sinal aplicado a CH5. Dumps e arquivos validados em `.work/roll-sparse-wire/ranges/`.
+
 | Prioridade | Condição de entrada | Evidência a obter |
 | --- | --- | --- |
 | P0 | Referência disponível em outra entrada | Confirmar positivamente a fonte de disparo nos demais canais. CH1 já tem ensaios nas três faixas, incluindo repetição nas bordas da janela de disparo. [Medições em códigos AB](../reverse-engineering/usb-protocol.md#janela-de-disparo-do-ch1-por-faixa) |
