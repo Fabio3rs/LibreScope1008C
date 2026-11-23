@@ -26,6 +26,10 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 
 States are `idle`, `starting`, `recording`, `stopping`, `finished` and `error`. Sequence and block counts are decimal strings to preserve 64-bit values. An unknown per-channel clock is reported as zero. An invalid request returns `ok: false` and a diagnostic.
 
+For USB Triggered acquisition, an optional `trigger` string in `configure` selects `auto` (the default on every new configuration) or `normal`. Status reports the effective selection. In auto, the host can issue one software trigger per window after 500 ms if the scope is still waiting. In normal, it waits for a natural trigger until the client stops acquisition. The CLI uses the same settings, for example `librescope_acqd --device usb --mode triggered --trigger normal --channels 1 --duration 5 --output ch1.lsrec --verify`. A timed recording with zero blocks returns an error. Omit the trigger field for simulation, Roll and Scan.
+
 After a failed recording, read the diagnostic with `error`. Once the cause is resolved (for example, the recording directory is available again), send `start` on the same connection. The new session gets a new path, clears the previous error and starts its block count at zero. To verify its file after recording, run `librescope_acqd --verify-file <path>`.
+
+On 2026-11-23, a Windows named-pipe client used the physical Hantek with CH1, raw ADC and 800 kSa/s. It stopped a normal-trigger recording after three seconds with zero blocks. On the same connection it configured auto, started another three-second recording and obtained five blocks. The final state was `finished` with an empty error. A separate `--verify-file` pass confirmed all five blocks. The local bench files are in `.work/ipc-trigger-20261123-010454/`.
 
 Preview publication is limited to one batch per 100 ms and its first 512 consecutive samples per channel. The acquisition callback can skip a display update when a client is reading the previous snapshot. The recording queue handles the full acquisition independently. Preview measurements describe the displayed interval and can miss slower oscillations.

@@ -41,16 +41,22 @@ def check_daemon(executable, directory, fail):
                         raise RuntimeError("service endpoint unavailable")
                     time.sleep(.04)
             with peer:
-                def request(op, **fields):
+                def request(op, expected_ok=True, **fields):
                     peer.write(json.dumps({"v": 1, "op": op, **fields}).encode() + b"\n")
                     response = json.loads(peer.readline())
-                    assert response["ok"], response
+                    assert response["ok"] == expected_ok, response
                     return response
 
                 assert request("status")["state"] == "idle"
+                usb = dict(device="usb", channels=1, rate=1, storage="raw", mode="triggered")
+                assert request("configure", **usb, trigger="normal")["trigger"] == "normal"
+                for invalid in (None, False, "", "invalid"):
+                    request("configure", expected_ok=False, **usb, trigger=invalid)
+                assert request("status")["trigger"] == "normal"
+                assert request("configure", **usb)["trigger"] == "auto"
                 settings = request("configure", device="sim", channels=2, rate=3,
                                    storage="volts", mode="triggered")
-                assert settings["channels"] == 2
+                assert settings["channels"] == 2 and "trigger" not in settings
                 def wait_status(predicate):
                     end = time.monotonic() + 6
                     while True:

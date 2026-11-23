@@ -20,7 +20,7 @@ Json::object error(std::string detail) {
 
 struct Session {
     std::filesystem::path directory;
-    std::string device{"sim"}, storage{"volts"}, mode{"triggered"};
+    std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger;
     int rate{3}, channels{4};
     std::string state{"idle"}, file, last_error;
     Preview preview;
@@ -43,9 +43,11 @@ struct Session {
     }
 
     Json::object status() const {
-        return {{"ok", true}, {"state", state}, {"device", device}, {"storage", storage},
+        Json::object result{{"ok", true}, {"state", state}, {"device", device}, {"storage", storage},
                 {"mode", mode}, {"rate", rate}, {"channels", channels}, {"file", file},
                 {"blocks", std::to_string(preview.blocks.load())}, {"error", last_error}};
+        if (!trigger.empty()) result["trigger"] = trigger;
+        return result;
     }
 
     Json::object handle(const Json& request) {
@@ -87,6 +89,11 @@ struct Session {
             const auto m = request["mode"].string_value();
             const auto r = request["rate"].number_value();
             const auto c = request["channels"].number_value();
+            const bool triggered_usb = d == "usb" && m == "triggered";
+            const bool has_trigger = request.object_items().contains("trigger");
+            const auto t = has_trigger ? request["trigger"].string_value() : "auto";
+            if (has_trigger && (!triggered_usb || (t != "auto" && t != "normal")))
+                return error("trigger must be auto or normal for USB triggered acquisition");
             if ((d != "sim" && d != "usb") || (s != "volts" && s != "raw") ||
                 (s == "raw" && d != "usb") || (m != "triggered" && m != "roll" && m != "scan") ||
                 !request["rate"].is_number() || !(r >= 0 && r < core::selectable_sample_rates.size()) ||
@@ -99,6 +106,7 @@ struct Session {
                 (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
                 return error("unsupported rate or mode for selected device");
             device = d; storage = s; mode = m; rate = r; channels = c;
+            trigger = triggered_usb ? t : "";
             return status();
         }
 
@@ -107,9 +115,10 @@ struct Session {
         name << "capture-" << std::hex << random() << '-' << random() << '-' << random() << ".lsrec";
         const auto path = (directory / name.str()).u8string();
         file.assign(path.begin(), path.end());
-        const std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
+        std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
             "--mode", mode, "--rate", std::to_string(rate), "--channels", std::to_string(channels),
             "--duration", "0", "--verify", "--output", file};
+        if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger});
         preview.reset();
         preview.blocks = 0; preview.recording = false;
         worker_error.clear(); last_error.clear();
