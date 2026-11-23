@@ -45,6 +45,8 @@ Nas capturas de tela 11, 12 e 13 fornecidas pelo usuário, o Scope aparece conec
 
 A captura de tela 13 foi salva às 18:26:43, durante captura1.pcapng, iniciada às 18:24:38 no mesmo fuso. Num intervalo de ±2 s em torno desse horário, extraímos 29 janelas completas de 8000 bytes dos bancos 2 e 3, entre os frames de término 223500 e 239452. A configuração era A0=08, A3=14 e A2=03 nos oito canais. Os patamares dominantes de CH1 foram 2007 e 2203 contagens (21 janelas). Com zero de 2005 ou 2008, ganho 513/505 e escala de 40/4095 V, a estimativa do patamar foi 1,944 Vpp, frente a 1,954 Vpp extraídos da geometria da tela. Esse pareamento por horário associa a imagem à sessão USB, mas não identifica o quadro exato renderizado nem substitui a leitura numérica de Vpp. A comparação vale para A2=3 e 5 V/div.
 
+Nas mesmas 29 janelas do PCAP, usar os extremos de CH1 no banco bruto, em vez dos níveis medianos dos patamares, produz estimativas entre 2,100 e 2,159 Vpp, mediana 2,139 Vpp. O cálculo usa zero 2008, ganho 513/505 e escala de 40/4095 V por contagem corrigida. Os mínimos brutos variaram entre 1994 e 2002 e os máximos entre 2208 e 2216. A diferença em relação à estimativa visual de 1,954 Vpp separa a altura entre patamares do resultado esperado de uma medição sensível aos extremos. Para prever a leitura numérica do Scope ainda é preciso verificar os extremos após sua reconstrução de amostras.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
