@@ -9,6 +9,7 @@
 #include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/protocol/transport.hpp"
+#include "fixtures/generator_upload_fixture.hpp"
 
 using namespace hantek;
 using namespace hantek::protocol;
@@ -411,6 +412,16 @@ void test_digital_pattern_packets() {
     TEST_ASSERT(!encode_digital_pattern({oversized}));
 }
 
+void test_captured_generator_upload() {
+    const auto packets = encode_digital_pattern({generator_upload_fixture::positions});
+    TEST_ASSERT(packets);
+    TEST_ASSERT(packets->length == generator_upload_fixture::length);
+    TEST_ASSERT(packets->chunks.size() == generator_upload_fixture::chunks.size());
+    for (size_t i = 0; i < packets->chunks.size(); ++i) {
+        TEST_ASSERT(packets->chunks[i] == generator_upload_fixture::chunks[i]);
+    }
+}
+
 void test_generator_time_packets() {
     TEST_ASSERT((encode_generator_time(50, 8) == std::array<uint8_t, 6>{0xB9, 1, 0xB0, 4, 0, 0}));
     TEST_ASSERT((encode_generator_time(20, 8) == std::array<uint8_t, 6>{0xB9, 1, 0xE0, 1, 0, 0}));
@@ -457,6 +468,7 @@ int main() {
     run_test("Basic Packet Encoders", test_packet_encoders);
     run_test("Digital pattern length, chunk indices and padding", test_digital_pattern_packets);
     run_test("Generator time packets match the capture and DLL arithmetic", test_generator_time_packets);
+    run_test("Generator upload matches the 300-position USB capture", test_captured_generator_upload);
     run_test("Generator BA readback length and continuation", test_generator_readback_packets);
     run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
     run_test("Channel Open Mask Packet (0xAA)", test_channel_open_mask);
