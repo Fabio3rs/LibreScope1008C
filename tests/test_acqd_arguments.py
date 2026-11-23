@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as temp:
         if (result.returncode != 1 or not result.stderr or b"Backend:" in result.stdout
                 or sentinel.read_bytes() != b"keep existing recording" or list(directory.iterdir()) != [sentinel]):
             raise AssertionError(f"{invalid}: exit={result.returncode}, {result.stdout!r}, {result.stderr!r}")
-    output = directory / "valid.lsrec"
+    output = directory / "valid-\u03a9.lsrec"
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")

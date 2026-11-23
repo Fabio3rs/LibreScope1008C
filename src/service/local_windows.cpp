@@ -1,7 +1,6 @@
 #include "local_transport.hpp"
 #include <windows.h>
 #include <sddl.h>
-#include <shellapi.h>
 #include <vector>
 #include <stdexcept>
 #include <system_error>
@@ -91,14 +90,6 @@ public:
                         []{return true;}) == static_cast<int>(data.size());
     }
 };
-}
-
-std::filesystem::path recording_directory(const char*) {
-    int count{};
-    auto args = CommandLineToArgvW(GetCommandLineW(), &count);
-    std::unique_ptr<void, decltype(&LocalFree)> owner(args, LocalFree);
-    if (!args || count != 4) throw std::runtime_error("Invalid recording directory argument");
-    return args[3];
 }
 
 void listen_local(const std::string& name, const std::atomic_bool& running, const RequestHandler& handle) {

@@ -236,7 +236,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     } else if (device_type == "usb") {
         channel_rate = hantek::protocol::triggered_channel_rate_hz(rate_code, static_cast<uint8_t>(channel_count));
     }
-    const auto capture_path = preview ? std::filesystem::path(std::u8string(output_path.begin(), output_path.end())) : std::filesystem::path(output_path);
+    const auto capture_path = argument_path(output_path);
     auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate);
     if (!wr_open) {
         errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path << "\n";
@@ -350,7 +350,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 
 namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
 
-int main(int argc, char** argv) {
+static int run_command(int argc, char** argv) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 #ifdef SIGBREAK
@@ -361,10 +361,29 @@ int main(int argc, char** argv) {
             std::cerr << "Uso: --verify-file <arquivo.lsrec>\n";
             return 1;
         }
-        return verify_capture(argv[2], std::cerr);
+        return verify_capture(hantek::service::argument_path(argv[2]), std::cerr);
     }
     if (argc > 1 && std::string_view(argv[1]) == "--serve") {
         return hantek::service::serve(argc, argv, g_running);
     }
     return hantek::service::run_acquisition(argc, argv, g_running, nullptr, std::cerr);
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** wide_args) {
+    std::vector<std::string> arguments;
+    std::vector<char*> argv;
+    arguments.reserve(argc);
+    for (int i = 0; i < argc; ++i) {
+        const auto utf8 = std::filesystem::path(wide_args[i]).u8string();
+        arguments.emplace_back(utf8.begin(), utf8.end());
+    }
+    for (auto& argument : arguments) argv.push_back(argument.data());
+    argv.push_back(nullptr);
+    return run_command(argc, argv.data());
+}
+#else
+int main(int argc, char** argv) {
+    return run_command(argc, argv);
+}
+#endif

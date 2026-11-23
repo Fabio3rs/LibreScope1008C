@@ -26,4 +26,6 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 
 States are `idle`, `starting`, `recording`, `stopping`, `finished` and `error`. Sequence and block counts are decimal strings to preserve 64-bit values. An unknown per-channel clock is reported as zero. An invalid request returns `ok: false` and a diagnostic.
 
+After a failed recording, read the diagnostic with `error`. Once the cause is resolved (for example, the recording directory is available again), send `start` on the same connection. The new session gets a new path, clears the previous error and starts its block count at zero. To verify its file after recording, run `librescope_acqd --verify-file <path>`.
+
 Preview publication is limited to one batch per 100 ms and its first 512 consecutive samples per channel. The acquisition callback can skip a display update when a client is reading the previous snapshot. The recording queue handles the full acquisition independently. Preview measurements describe the displayed interval and can miss slower oscillations.

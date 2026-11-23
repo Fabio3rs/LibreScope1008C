@@ -139,7 +139,7 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
         return 1;
     }
     try {
-        auto directory = std::filesystem::absolute(recording_directory(argv[3]));
+        auto directory = std::filesystem::absolute(argument_path(argv[3]));
         if (!std::filesystem::is_directory(directory)) throw std::runtime_error("Invalid recording directory");
         const std::string name = argv[2];
         if (name.empty() || name.size() > 64 ||

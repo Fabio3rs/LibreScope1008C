@@ -14,7 +14,6 @@
 namespace hantek::service {
 
 using RequestHandler = std::function<std::string(const std::string&)>;
-std::filesystem::path recording_directory(const char* argument);
 void listen_local(const std::string& name, const std::atomic_bool& running, const RequestHandler& handle);
 
 // Each peer owns its stream. A stalled reader cannot delay the acquisition

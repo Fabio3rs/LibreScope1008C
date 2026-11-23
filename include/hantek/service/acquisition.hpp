@@ -3,10 +3,16 @@
 #include "hantek/core/samples.hpp"
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <string_view>
 #include <mutex>
 #include <ostream>
 
 namespace hantek::service {
+
+inline std::filesystem::path argument_path(std::string_view text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
 
 // A display consumer may miss a frame. Recording always receives the full batch.
 class Preview {

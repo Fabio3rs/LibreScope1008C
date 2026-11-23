@@ -59,10 +59,6 @@ struct Stream : Descriptor {
 };
 }
 
-std::filesystem::path recording_directory(const char* argument) {
-    return argument;
-}
-
 void listen_local(const std::string& name, const std::atomic_bool& running, const RequestHandler& handle) {
     namespace fs = std::filesystem;
     const char* xdg = std::getenv("XDG_RUNTIME_DIR");

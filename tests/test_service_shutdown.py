@@ -51,21 +51,28 @@ def check_daemon(executable, directory, fail):
                 settings = request("configure", device="sim", channels=2, rate=3,
                                    storage="volts", mode="triggered")
                 assert settings["channels"] == 2
-                if fail:
-                    output.rmdir()
-                recorded = Path(request("start")["file"])
-                end = time.monotonic() + 6
-                while True:
-                    status = request("status")
-                    if fail and status["state"] == "error":
-                        assert status["error"]
-                        break
-                    if not fail and int(status["blocks"]) > 0:
-                        break
-                    if time.monotonic() >= end:
-                        raise RuntimeError(f"unexpected worker state {status}")
-                    time.sleep(.05)
+                def wait_status(predicate):
+                    end = time.monotonic() + 6
+                    while True:
+                        status = request("status")
+                        if predicate(status):
+                            return status
+                        if time.monotonic() >= end:
+                            raise RuntimeError(f"unexpected worker state {status}")
+                        time.sleep(.05)
+
+                # Both sessions begin with a real file-open failure. One exits
+                # with that error; the other recovers on the same connection.
+                output.rmdir()
+                failed_file = Path(request("start")["file"])
+                status = wait_status(lambda s: s["state"] == "error")
+                assert status["error"] and not failed_file.exists() and int(status["blocks"]) == 0
                 if not fail:
+                    output.mkdir()
+                    started = request("start")
+                    recorded = Path(started["file"])
+                    assert recorded != failed_file and not started["error"]
+                    status = wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
                     latest = request("latest")
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6
@@ -79,6 +86,7 @@ def check_daemon(executable, directory, fail):
                 assert status["error"].encode() in text, text
             else:
                 assert recorded.stat().st_size > 64 and b"[VALIDACAO OK]" in text, text
+                subprocess.run([executable, "--verify-file", str(recorded)], check=True, timeout=5)
         finally:
             if daemon.poll() is None:
                 daemon.kill()
