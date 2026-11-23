@@ -599,6 +599,45 @@ void test_trigger_configuration_deltas() {
     TEST_ASSERT(tr.complete());
 }
 
+void test_peak_rate_invalid_adc_window() {
+    constexpr auto rate = core::SampleRateCode::Rate_2_4MSa;
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr, 6, rate);
+    tr.add_transaction(0, {0xAC, 2, 0x9A, 0, 3, 0x42, 0, 3, 0x42}, {0xAC});
+    tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
+    tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
+    for (bool invalid : {false, true}) {
+        tr.add_transaction(0, {0xA4, 1}, {0xA4});
+        tr.add_transaction(0, {0xC0}, {0xC0});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+        tr.add_transaction(0, {0xC6, 2}, {0, 12});
+        tr.add_transaction(0, {0xA6, 2}, std::vector<uint8_t>(12, 0));
+        tr.add_transaction(0, {0xC6, 3}, {0, 2});
+        tr.add_transaction(0, {0xA6, 3}, {0xff, static_cast<uint8_t>(invalid ? 0x1f : 0x0f)});
+    }
+    backends::UsbDevice dev(std::move(replay));
+    for (uint8_t ch = 0; ch < 6; ++ch) {
+        core::ChannelConfig cfg{};
+        cfg.enabled = true;
+        cfg.range = core::VoltageRange::Range_20V;
+        TEST_ASSERT(dev.configure_channel(ch, cfg));
+    }
+    size_t delivered = 0;
+    core::SampleBatch last;
+    dev.set_data_callback([&](const auto& batch) { ++delivered; last = batch; });
+    TEST_ASSERT(dev.configure_sample_rate(rate) && dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
+    wait_for_worker_exit(dev);
+    auto stopped = dev.stop_acquisition();
+    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::InvalidAdcData);
+    TEST_ASSERT(delivered == 1 && last.sequence_id == 0);
+    TEST_ASSERT(last.trailing_adc_words == std::vector<core::RawSample>{4095});
+    TEST_ASSERT(dev.unpublished_stream_bytes() == 14);
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 void test_auto_trigger_deadline() {
     for (bool automatic : {false, true}) {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
@@ -841,6 +880,7 @@ int main() {
     run_test("Auto trigger falls back once and normal trigger waits", test_auto_trigger_deadline);
     run_test("Send only changed trigger source, slope and level", test_trigger_configuration_deltas);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
+    run_test("Peak-rate six-lane capture rejects non-ADC words before masking", test_peak_rate_invalid_adc_window);
     run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);
     run_test("Host preemption does not inject commands into a frozen trace", test_host_delay_does_not_advance_trace);
     run_test("Idle watchdog ACK failure is observable", test_idle_watchdog_error);

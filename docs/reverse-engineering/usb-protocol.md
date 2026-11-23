@@ -81,6 +81,10 @@ Uma segunda série identificou os canais pelo efeito de A2, alternando individua
 * **Estrutura da Palavra:** 16 bits em Little-Endian (`sample = byte0 | (byte1 << 8)`).
 * **Mascara Efetiva:** `sample & 0x0FFF`. Os 4 bits superiores (`bits 12..15`) são descartados/reservados.
 
+Em Triggered com A3=0F e seis vias físicas (cinco ou seis canais ativos), o backend verifica o nibble alto de cada palavra antes de aplicar a máscara, inclusive na varredura final incompleta. Ao encontrar uma palavra acima de 4095, encerra a aquisição com `InvalidAdcData`, contabiliza os bytes da janela rejeitada e preserva os blocos entregues anteriormente. A verificação é específica da configuração em que se observou conteúdo repetido com bits altos. Uma repetição de amostras que permaneça no domínio de 12 bits passa por esse critério.
+
+No replay dos comprimentos C6 e dos pacotes A6 reais da aquisição de máscara 63, a primeira janela entregou 666 pontos por canal e quatro palavras finais. A segunda terminou em erro com 8.000 bytes recebidos e não publicados. Um teste sintético cobre o limite de 4095 e uma palavra inválida na cauda. Em uma nova aquisição física de quatro segundos, o daemon gravou e verificou 70 blocos e 280 palavras finais, com zero gaps e overruns reportados. Registro local em `.work/adc-reject-20261123-091738/`.
+
 ### 3.3. Tabela de Taxas de Amostragem no Modo Triggered
 
 | Código `A3` | Taxa Agregada do Hardware | Taxa com 1 Canal Ativo | Taxa com 4 Canais Ativos | Taxa com 8 Canais Ativos | Base de Tempo Nominal da GUI |

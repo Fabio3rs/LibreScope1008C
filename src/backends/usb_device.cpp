@@ -554,6 +554,12 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     if (mode == AcquisitionMode::Triggered) {
         const auto width = protocol::triggered_scan_width(rate, static_cast<uint8_t>(active.size()));
         if (bytes.size() < 2u * width || bytes.size() % 2) return std::unexpected(DeviceError::CommunicationFailed);
+        // In peak-rate six-lane captures, stale bank contents can include
+        // non-ADC words. Check the wire data before decoding masks those bits.
+        if (width == 6 && rate == core::SampleRateCode::Rate_2_4MSa) {
+            for (size_t i = 1; i < bytes.size(); i += 2)
+                if (bytes[i] & 0xf0) return std::unexpected(DeviceError::InvalidAdcData);
+        }
         const size_t complete_bytes = bytes.size() - bytes.size() % (2 * width);
         protocol::deinterleave_triggered_samples(bytes.first(complete_bytes), active, batch.raw_channels, rate);
         if (complete_bytes < bytes.size()) batch.physical_scan_width = width;
