@@ -229,6 +229,27 @@ int main(int argc, char* argv[]) {
     }
 #ifdef QT_TESTLIB_LIB
     scope_ctrl.stop();
+    // Compare the marker against the expected zero-voltage row on a frozen trace.
+    for (int ch = 1; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
+    scope_ctrl.setChannelVoltDiv(0, 2.0);
+    for (double offset : {-2.0, 2.0}) {
+        scope_ctrl.setChannelOffset(0, offset);
+        const qreal zeroY = wave->height() * (0.5 + offset / 16.0);
+        const auto region = wave->mapRectToScene(QRectF(1, zeroY - 5, 10, 10));
+        auto markerImage = [&] {
+            const auto image = window->grabWindow();
+            const auto dpr = image.devicePixelRatio();
+            return image.copy(QRectF(region.topLeft() * dpr, region.size() * dpr).toAlignedRect());
+        };
+        wave->setProperty("showGroundMarkers", false);
+        const auto hidden = markerImage();
+        wave->setProperty("showGroundMarkers", true);
+        if (hidden.isNull() || hidden == markerImage()) {
+            std::cerr << "FAIL: missing ground marker at projected zero volts\n";
+            return 1;
+        }
+    }
+    scope_ctrl.setChannelOffset(0, 0);
     auto* touchscreen = QTest::createTouchDevice();
     const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
     const auto initialZoom = wave->property("zoom").toDouble();

@@ -185,32 +185,32 @@ ApplicationWindow {
                     controller: scopeController
                 }
 
-                // Overlay de Marcadores de Terra dos Canais (CH1 a CH8)
-                Column {
+                Row {
                     anchors.left: parent.left
                     anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    width: 24
-
+                    anchors.margins: 4
+                    spacing: 3
                     Repeater {
                         model: 8
-                        Item {
-                            width: 24
-                            height: parent.height / 8
+                        Rectangle {
+                            id: channelLabel
+                            width: 26
+                            height: 15
+                            radius: 2
+                            color: scopeController ? scopeController.getChannelColor(index) : "white"
                             visible: scopeController ? scopeController.isChannelActive(index) : false
-                            Rectangle {
-                                width: 18
-                                height: 14
-                                radius: 2
-                                color: scopeController ? scopeController.getChannelColor(index) : "yellow"
-                                anchors.verticalCenter: parent.verticalCenter
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: (index + 1)
-                                    color: "#000000"
-                                    font.bold: true
-                                    font.pixelSize: 10
+                            Connections {
+                                target: scopeController
+                                function onChannelConfigChanged(ch) {
+                                    if (ch === index) channelLabel.visible = scopeController.isChannelActive(ch)
                                 }
+                            }
+                            Text {
+                                anchors.centerIn: parent
+                                text: "CH" + (index + 1)
+                                color: "black"
+                                font.bold: true
+                                font.pixelSize: 10
                             }
                         }
                     }
@@ -413,7 +413,14 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             spacing: 4
 
+                            Connections {
+                                target: scopeController
+                                function onChannelConfigChanged(ch) {
+                                    if (ch === index) channelToggle.checked = scopeController.isChannelActive(ch)
+                                }
+                            }
                             CheckBox {
+                                id: channelToggle
                                 Layout.minimumHeight: 44
                                 text: "CH" + (index + 1)
                                 checked: scopeController ? scopeController.isChannelActive(index) : false

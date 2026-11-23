@@ -298,7 +298,7 @@ void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node
         double offset = controller_->getChannelOffset(i);
         double v_div = controller_->getChannelVoltDiv(i);
         float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
-        float y = y_mid - static_cast<float>(offset) * pixels_per_volt;
+        float y = y_mid + static_cast<float>(offset) * pixels_per_volt;
 
         // Triângulo apontando para o grid
         points.emplace_back(0.0f, y - 5.0f);
