@@ -257,3 +257,5 @@ No mesmo build headless Windows, uma variante de bancada com `--wrap=libusb_bulk
 ### Confirmação de escrita pelo IPC
 
 Uma variante Windows do daemon em `2ee1f5b` usou `--wrap=fflush` para devolver `ENOSPC` nos flushes da captura após gravar o cabeçalho. O IPC terminou em `error` com 8 blocos aceitos, 0 confirmados, 8 sem confirmação e 1 recusado pela fila. A releitura com o binário normal verificou os 8 blocos presentes. O ensaio emulou falha de flush e deixou o fechamento do CRT operar normalmente. Assim, o contador indica ausência de confirmação pelo gravador. Código da injeção e cliente de teste em `.work/flush-ipc-f908b13295674dd7a99d50b364a36a98/`.
+
+O MSVC 2022 x64 compilou `3e8853e` com AddressSanitizer em RelWithDebInfo. Os 13 testes headless passaram em 11,95 s. No mesmo build, uma gravação física de cinco segundos em Triggered normal no CH1, índice 1 e ADC bruto produziu 89 blocos com 356.000 pontos. A fila atingiu 1/8 e reportou zero lacunas e overruns. A verificação estrita e a releitura com `--scan-gaps` confirmaram os 89 blocos. A gravação está em `.work/asan-msvc/raw-ch1-8c82bb7e204448da9f6dd7f3d9fef84e.lsrec`.
