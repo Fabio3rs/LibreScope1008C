@@ -130,3 +130,9 @@ Em três aquisições físicas Scan de seis segundos na VM Windows, o serviço g
 ### Interruption at end of acquisition
 
 A V2 writer can append the eight bytes `4c 53 47 41 50 30 31 00` after the final sample block when USB acquisition ends during an interruption. This marker consumes no sample sequence or timestamp. Its position identifies the first missing sequence after the last verified block. The number of missing samples and the duration remain unknown. Readers recognize the exact bytes only at a block boundary and at EOF. An older reader reports extra data after the valid prefix. Strict verification reports a sequence gap. Recovering replay emits a single region with no resumed sequence.
+
+### Replay memory with an exaggerated length
+
+Before growing its sample buffer beyond 64 KiB, the reader checks how much data remains in the open file. A declared payload that extends past EOF triggers the usual search for the next independently valid block. Replaying blocks that fit the current buffer requires no additional seeks.
+
+A 12,212-byte simulated V2 recording contained four blocks. The second header was edited to declare a structurally plausible 50 MiB payload. Across three Windows runs per build, peak process working set fell from 53.7 MiB to 3.7–3.9 MiB. Both builds recovered sequences 0, 2 and 3 and reported one gap. The regression test also checks all 20,000 float samples of a valid block following the damaged header. Local benchmark inputs and executables are in `.work/replay-length-20261123-115509/`.

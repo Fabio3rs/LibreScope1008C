@@ -261,7 +261,22 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
 
     const size_t payload_size = b_hdr.payload_bytes;
     constexpr size_t verification_chunk = 64 * 1024;
-    payload_buffer_.resize(output && include_samples ? payload_size : std::min(payload_size, verification_chunk));
+    const auto buffer_size = output && include_samples ? payload_size : std::min(payload_size, verification_chunk);
+    if (buffer_size > verification_chunk && buffer_size > payload_buffer_.capacity()) {
+        // A plausible corrupt header can request the full 50 MiB limit in a tiny file.
+        // Check the open stream before growing the replay buffer beyond one chunk.
+        const auto payload_start = file_.tellg();
+        file_.seekg(0, std::ios::end);
+        const auto end = file_.tellg();
+        if (payload_start < 0 || end < 0) return std::unexpected(ReadError::IoError);
+        if (end - payload_start < static_cast<std::streamoff>(payload_size)) {
+            is_truncated_ = true;
+            ++corrupted_blocks_;
+            return std::unexpected(ReadError::PayloadTruncated);
+        }
+        if (!file_.seekg(payload_start)) return std::unexpected(ReadError::IoError);
+    }
+    payload_buffer_.resize(buffer_size);
     const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
     bool invalid_adc = false;
     uint32_t actual_crc = 0;

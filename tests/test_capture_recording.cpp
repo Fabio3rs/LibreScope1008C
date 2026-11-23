@@ -409,6 +409,38 @@ void test_strict_streaming_verification() {
     std::filesystem::remove(path);
 }
 
+void test_replay_exaggerated_payload() {
+    const std::filesystem::path path = "temp_replay_length.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 1000, 1));
+    core::SampleBatch batch{};
+    batch.channels[0] = {1.0f};
+    TEST_ASSERT(writer.write_batch(batch));
+    const auto second = sizeof(CaptureFileHeader) + sizeof(BlockHeader) + sizeof(float);
+    batch.sequence_id = 1;
+    TEST_ASSERT(writer.write_batch(batch));
+    batch.sequence_id = 2;
+    batch.channels[0].assign(20000, 2.5f);
+    TEST_ASSERT(writer.write_batch(batch) && writer.close());
+    {
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(second + offsetof(BlockHeader, points_per_channel));
+        const uint32_t lengths[] = {MAX_BLOCK_PAYLOAD_BYTES / sizeof(float), MAX_BLOCK_PAYLOAD_BYTES};
+        TEST_ASSERT(file.write(reinterpret_cast<const char*>(lengths), sizeof(lengths)));
+    }
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path) && reader.read_next_block());
+    std::vector<CaptureGap> gaps;
+    auto collect = [&](const CaptureGap& gap) { gaps.push_back(gap); };
+    auto resumed = reader.read_next_recovering(collect);
+    TEST_ASSERT(resumed && resumed->sequence_id == 2 && resumed->channels[0] == batch.channels[0]);
+    TEST_ASSERT(gaps.size() == 1 && gaps.front().reason == ReadError::PayloadTruncated);
+    TEST_ASSERT(gaps.front().begin_offset == second && gaps.front().expected_sequence == 1);
+    TEST_ASSERT(reader.read_next_recovering(collect).error() == ReadError::EndOfFile);
+    reader.close();
+    std::filesystem::remove(path);
+}
+
 void test_legacy_raw_label_and_invalid_file_headers() {
     const std::filesystem::path path = "temp_legacy_writer.lsrec";
     CaptureWriter writer;
@@ -643,6 +675,7 @@ int main() {
 
     run_test("Partial USB scan survives raw and volt storage", test_partial_physical_scans);
     run_test("USB interruption at end of recording", test_terminal_usb_gap);
+    run_test("Replay resumes after an exaggerated payload length", test_replay_exaggerated_payload);
     run_test("Raw preview converts only the measurement window using channel settings", test_raw_preview);
     run_test("Bounded queue drains accepted blocks on saturation", test_bounded_queue_preserves_accepted_blocks);
     run_test("Queue propagates disk failure", test_queue_propagates_disk_failure);
