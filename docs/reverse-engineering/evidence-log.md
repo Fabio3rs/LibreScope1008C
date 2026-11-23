@@ -316,7 +316,7 @@ Este registro documenta de forma estrita e verificável todas as evidências obt
 * **Código Desmontado:**
   - Envia pacote de 2 bytes `[0xA5, 0x5A]` (palavra `0x5AA5` em little-endian).
   - Executa leitura de 2 bytes do Endpoint IN.
-  - O byte 1 (`buf[1]`) é extraído como status: `0x02` ou `0x03` indica captura concluída e dados prontos nos bancos 2 e 3.
+  - A DLL devolve o segundo byte. No caminho normal do `Scope.exe` em `0x00460810`, somente o estado 2 leva à rotina de leitura. A contagem nos dois PCAPs e a distinção do caminho Scan estão em [Protocolo USB](usb-protocol.md#prontidão-dos-bancos-no-modo-triggered).
 * **Grau de Confiança:** **Confirmado** (100%).
 
 

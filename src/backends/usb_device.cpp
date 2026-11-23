@@ -393,7 +393,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
                     force_sent = true;
                 }
             }
-            if (protocol::decode_poll_capture_response(reply)) break;
+            if (protocol::decode_poll_capture_response(std::span(reply).first(2))) break;
 #if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
             // Recheck a prompt trigger without increasing the sustained idle polling rate.
             if (std::exchange(first_wait, false) && timer.wait()) continue;

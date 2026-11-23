@@ -176,11 +176,13 @@ void test_poll_and_bank_length_decoders() {
     auto poll_cmd = encode_poll_capture();
     TEST_ASSERT(poll_cmd[0] == 0xA5 && poll_cmd[1] == 0x5A);
 
-    uint8_t resp_not_ready[2] = {0x00, 0x01};
-    TEST_ASSERT(!decode_poll_capture_response(resp_not_ready));
-
-    uint8_t resp_ready[2] = {0x00, 0x02};
-    TEST_ASSERT(decode_poll_capture_response(resp_ready));
+    for (unsigned state = 0; state < 256; ++state) {
+        const uint8_t reply[]{0xA5, static_cast<uint8_t>(state)};
+        TEST_ASSERT(decode_poll_capture_response(reply) == (state == 2));
+    }
+    const uint8_t wrong_echo[]{0, 2}, extra_byte[]{0xA5, 2, 0};
+    TEST_ASSERT(!decode_poll_capture_response(wrong_echo) && !decode_poll_capture_response(extra_byte));
+    TEST_ASSERT(!decode_poll_capture_response(std::span(extra_byte).first(1)));
 
     uint8_t resp_bank_len[2] = {0x0F, 0xA0}; // Big-Endian: (0x0F << 8) | 0xA0 = 4000 bytes
     TEST_ASSERT(decode_bank_length_response(resp_bank_len) == 4000);
@@ -309,7 +311,7 @@ void test_mock_transport_handshake_flow() {
     // Simula fila de respostas USB do dispositivo
     mock.queue_response({0xB0});       // Resposta do handshake
     mock.queue_response({0xA0});       // Resposta de set channel count
-    mock.queue_response({0x00, 0x02}); // Resposta do polling (dados prontos)
+    mock.queue_response({0xA5, 0x02}); // Resposta do polling (dados prontos)
 
     // 1. Envia Init (0xB0)
     auto init_pkt = encode_init();

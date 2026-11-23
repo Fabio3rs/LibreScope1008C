@@ -285,9 +285,8 @@ struct ArmVersion {
 
 // Decodificação de resposta do Polling (2 bytes recebidos via EP 0x81)
 [[nodiscard]] inline bool decode_poll_capture_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 2) return false;
-    // status_high == 0x02 ou 0x03 indica dados prontos na memória do dispositivo
-    return (resp[1] == 0x02 || resp[1] == 0x03);
+    // Scope.exe's normal-bank path requires state 2.
+    return resp.size() == 2 && resp[0] == static_cast<uint8_t>(CommandOpcode::PollCapture) && resp[1] == 2;
 }
 
 // 0xC6 - Consulta do Tamanho do Banco (bank_id: 0x02 ou 0x03)

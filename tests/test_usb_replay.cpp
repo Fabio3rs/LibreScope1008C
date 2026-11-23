@@ -673,6 +673,8 @@ void test_auto_trigger_deadline() {
         if (automatic) tr.add_transaction(0, {0xC2}, {0xC2});
         tr.add_transaction(0, {0xF3}, {0xF3});
         tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 0});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 1});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 3});
         tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
         tr.add_transaction(0, {0xC6, 2}, {0, 0});
         tr.add_transaction(0, {0xC6, 3}, {0, 4});
