@@ -27,6 +27,8 @@ Nos PCAPs do software oficial, três ciclos F5–F6 permitem medir o zero intern
 
 Cada média resume 500 amostras físicas por canal. A equivalência numérica com a média calculada pelo Scope sobre seu buffer de 4000 pontos por canal ainda depende da reconstrução desse buffer. O resíduo também varia por canal. Em ±20 V, o terceiro ciclo deu 1989,8 no CH8 frente a 2014 em B5, diferença de −24,2 contagens. Esse ensaio verifica o zero interno nesta unidade. A escala em volts por contagem e a interpolação de ganho exigem referências externas de amplitude conhecida.
 
+Uma leitura de diagnóstico no Windows, com o Hantek conectado via WinUSB, retornou firmware ARM 1.9 e palavra de temperatura de calibração 1764. Cinco consultas de temperatura em intervalos de aproximadamente 250 ms retornaram 21,686 na conversão atual do protocolo. A unidade física e a relação entre a palavra de calibração e o ganho/offset ainda precisam de validação independente. Fonte e log em `.work/calibration-temperature-current/`.
+
 ---
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
