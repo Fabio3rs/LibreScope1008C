@@ -98,6 +98,7 @@ private:
     };
     std::optional<HardwareConfiguration> applied_;
     std::optional<uint16_t> applied_trigger_level_;
+    std::optional<std::array<uint8_t, 3>> applied_trigger_info_;
     bool scan_position_applied_{false};
 
     core::SampleRateCode sample_rate_{core::SampleRateCode::Rate_200kSa};

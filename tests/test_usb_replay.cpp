@@ -150,6 +150,7 @@ void test_batch47_triggered_waveform_replay() {
 
     // Ciclo de disparo Triggered:
     // 1. Start Capture (0xA4 0x01)
+    tr_ptr->add_transaction(77, {0xC1, 0, 0}, {0xC1});
     tr_ptr->add_transaction(0, {0xAB, 7, 0xD8}, {0xAB});
     tr_ptr->add_transaction(26269, {0xA4, 0x01}, {0xA4});
     // 2. Enable Trigger (0xC0)
@@ -333,6 +334,7 @@ void wait_for_worker_exit(backends::UsbDevice& dev) {
 }
 
 void queue_ready_trigger(protocol::CaptureReplayTransport& tr) {
+    tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
     tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
     tr.add_transaction(26269, {0xA4, 1}, {0xA4});
     tr.add_transaction(26273, {0xC0}, {0xC0});
@@ -522,11 +524,48 @@ void test_six_lane_partial_final_scan() {
     }
 }
 
+void test_trigger_configuration_deltas() {
+    auto replay = std::make_unique<protocol::CaptureReplayTransport>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr);
+    const std::array<core::TriggerConfig, 5> configs{{
+        {}, {.slope = core::TriggerSlope::Falling}, {.slope = core::TriggerSlope::Falling},
+        {.channel = 1, .slope = core::TriggerSlope::Falling},
+        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f}
+    }};
+    for (size_t i = 0; i < configs.size(); ++i) {
+        if (i == 0) tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
+        if (i == 1) tr.add_transaction(0, {0xC1, 0, 1}, {0xC1});
+        if (i == 3) tr.add_transaction(0, {0xC1, 1, 1}, {0xC1});
+        if (i == 0) tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
+        if (i == 4) tr.add_transaction(0, {0xAB, 8, 100}, {0xAB});
+        tr.add_transaction(0, {0xA4, 1}, {0xA4});
+        tr.add_transaction(0, {0xC0}, {0xC0});
+        tr.add_transaction(0, {0xA5, 0x5A}, {0xA5, 2});
+        tr.add_transaction(0, {0xC6, 2}, {0, 0});
+        tr.add_transaction(0, {0xC6, 3}, {0, 4});
+        tr.add_transaction(0, {0xA6, 3}, {1, 0, 2, 0});
+    }
+    tr.add_transaction(0, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    dev.set_data_callback([&](const auto&){ (void)dev.stop_acquisition(); });
+    TEST_ASSERT(dev.open());
+    for (const auto& config : configs) {
+        TEST_ASSERT(dev.configure_trigger(config));
+        TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
+        wait_for_worker_exit(dev);
+        TEST_ASSERT(dev.stop_acquisition());
+    }
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 void test_auto_trigger_deadline() {
     for (bool automatic : {false, true}) {
         auto replay = std::make_unique<protocol::CaptureReplayTransport>();
         auto& tr = *replay;
         queue_standard_handshake(tr);
+        tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
         tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
         tr.add_transaction(0, {0xA4, 1}, {0xA4});
         tr.add_transaction(0, {0xC0}, {0xC0});
@@ -716,6 +755,7 @@ int main() {
     run_test("Partial continuous input remains accounted after error", test_roll_unpublished_partial_row_on_error);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
     run_test("Auto trigger falls back once and normal trigger waits", test_auto_trigger_deadline);
+    run_test("Send only changed trigger source, slope and level", test_trigger_configuration_deltas);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);
     run_test("Failed partial open can retry", test_open_with_bad_ack_can_retry);
     run_test("Host preemption does not inject commands into a frozen trace", test_host_delay_does_not_advance_trace);

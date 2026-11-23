@@ -84,6 +84,7 @@ UsbDevice::Result UsbDevice::open() {
     session_error_ = DeviceError::None;
     applied_.reset();
     applied_trigger_level_.reset();
+    applied_trigger_info_.reset();
     scan_position_applied_ = false;
     firmware_version_.clear();
     auto result = acknowledge(protocol::encode_init());
@@ -186,7 +187,9 @@ UsbDevice::Result UsbDevice::configure_sample_rate(core::SampleRateCode rate) {
 }
 
 UsbDevice::Result UsbDevice::configure_trigger(const core::TriggerConfig& trigger) {
-    if (trigger.channel >= 8) return std::unexpected(DeviceError::InvalidParameter);
+    if (trigger.channel >= 8 ||
+        (trigger.slope != core::TriggerSlope::Rising && trigger.slope != core::TriggerSlope::Falling))
+        return std::unexpected(DeviceError::InvalidParameter);
     std::lock_guard io(io_mutex_);
     if (acquiring_) return std::unexpected(DeviceError::DeviceBusy);
     trigger_config_ = trigger;
@@ -251,6 +254,12 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode) {
         const double level = 2048.0 + (double(trigger_config_.level_volts) - ch.offset_volts) / gain;
         if (!(level >= 0 && level <= 4095)) return std::unexpected(DeviceError::InvalidParameter);
         const auto code = static_cast<uint16_t>(std::lround(level));
+        const auto info = protocol::encode_set_trigger_info(trigger_config_.channel,
+            static_cast<uint8_t>(trigger_config_.slope));
+        if (applied_trigger_info_ != info) {
+            if (auto result = acknowledge(info); !result) return result;
+            applied_trigger_info_ = info;
+        }
         if (applied_trigger_level_ != code) {
             if (auto result = acknowledge(protocol::encode_set_trigger_level(code)); !result) return result;
             applied_trigger_level_ = code;
