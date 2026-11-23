@@ -240,13 +240,17 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
+    const double channel_rate = configured_channel_rate_hz(device_type, acq_mode, rate_code, channel_count);
     std::cout << "========================================================\n"
               << "   LibreScope 1008C - Headless Acquisition Daemon       \n"
               << "========================================================\n"
               << "Backend:         " << device_type << "\n"
               << "Arquivo:         " << output_path << "\n"
               << "Canais Ativos:   " << channel_count << " (mascara " << unsigned(channel_mask) << ")\n"
-              << "Taxa agregada:   " << sample_rate << " Sa/s" << "\n"
+              << "Taxa por canal:  " << channel_rate << " Sa/s\n";
+    if (device_type == "usb")
+        std::cout << "Taxa agregada:   " << sample_rate << (continuous_usb ? " palavras/s\n" : " Sa/s\n");
+    std::cout
               << "Duracao:         " << (duration_sec > 0.0 ? std::to_string(duration_sec) + " s" : "Continua") << "\n"
               << "Modo:            " << acq_mode_str << "\n"
               << "Validacao CRC:   " << (verify_after_run ? "Ativada" : "Desativada") << "\n"
@@ -302,12 +306,6 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 
     // 3. Inicializa gravador append-only
     hantek::recording::CaptureWriter writer;
-    double channel_rate = sample_rate;
-    if (continuous_usb) {
-        channel_rate = hantek::protocol::continuous_channel_rate_hz(acq_mode, rate_code, channel_count);
-    } else if (device_type == "usb") {
-        channel_rate = hantek::protocol::triggered_channel_rate_hz(rate_code, static_cast<uint8_t>(channel_count));
-    }
     const auto capture_path = argument_path(output_path);
     auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation);
     if (!wr_open) {

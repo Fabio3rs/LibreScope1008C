@@ -68,9 +68,16 @@ def check_daemon(executable, directory, fail):
                 defaults = request("configure", **usb)
                 assert defaults["trigger"] == "auto" and defaults["trigger_edge"] == "rising"
                 assert "trigger_channel" not in defaults
+                assert defaults["configured_channel_rate_hz"] == 800000
+                for mode, rate, mask, hz in (("triggered", 1, 31, 800000 / 6),
+                                             ("roll", 8, 137, 4012 / 5), ("scan", 10, 137, 200)):
+                    cfg = request("configure", device="usb", mode=mode, rate=rate, channel_mask=mask, storage="raw")
+                    assert abs(cfg["configured_channel_rate_hz"] - hz) < 1e-6
+                    assert request("status")["configured_channel_rate_hz"] == cfg["configured_channel_rate_hz"]
                 settings = request("configure", device="sim", channels=2, rate=3,
                                    storage="volts", mode="triggered")
                 assert settings["channels"] == 2 and "trigger" not in settings
+                assert settings["configured_channel_rate_hz"] == 200000
                 def wait_status(predicate):
                     end = time.monotonic() + 6
                     while True:

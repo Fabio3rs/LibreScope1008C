@@ -2,6 +2,7 @@
 #include <stop_token>
 
 #include "hantek/core/samples.hpp"
+#include "hantek/protocol/packets.hpp"
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -12,6 +13,13 @@
 #include <ostream>
 
 namespace hantek::service {
+
+inline double configured_channel_rate_hz(std::string_view device, core::AcquisitionMode mode,
+                                         core::SampleRateCode rate, uint8_t channels) {
+    if (device == "sim") return core::aggregate_sample_rate_hz(rate);
+    if (mode == core::AcquisitionMode::Triggered) return protocol::triggered_channel_rate_hz(rate, channels);
+    return protocol::continuous_channel_rate_hz(mode, rate, channels);
+}
 
 inline std::filesystem::path argument_path(std::string_view text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));

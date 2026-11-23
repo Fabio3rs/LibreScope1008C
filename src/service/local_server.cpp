@@ -24,6 +24,7 @@ struct Session {
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
     int rate{3}, pre_trigger_percent{50}, trigger_channel{};
     uint8_t channel_mask{15};
+    double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
     std::string state{"idle"}, file, last_error;
     Preview preview;
     std::atomic_bool done{false};
@@ -46,6 +47,7 @@ struct Session {
     Json::object status() const {
         Json::object result{{"ok", true}, {"state", state}, {"device", device}, {"storage", storage},
                 {"mode", mode}, {"rate", rate}, {"channels", std::popcount(channel_mask)},
+                {"configured_channel_rate_hz", channel_rate_hz},
                 {"channel_mask", static_cast<int>(channel_mask)}, {"file", file},
                 {"blocks", std::to_string(preview.blocks.load())}, {"error", last_error}};
         if (!trigger.empty()) {
@@ -148,6 +150,7 @@ struct Session {
                 return error("trigger_channel requires an active USB triggered input from 1 to 8");
             device = d; storage = s; mode = m; rate = r;
             channel_mask = selected_mask;
+            channel_rate_hz = configured_channel_rate_hz(device, acquisition_mode, code, std::popcount(channel_mask));
             trigger_channel = static_cast<int>(source);
             trigger = triggered_usb ? t : "";
             trigger_edge = triggered_usb ? edge : "";
