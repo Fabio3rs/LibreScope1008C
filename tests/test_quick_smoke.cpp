@@ -272,6 +272,28 @@ int main(int argc, char* argv[]) {
     }
 #ifdef QT_TESTLIB_LIB
     scope_ctrl.stop();
+    // With the traces hidden, the projected band changes only when the trigger line enters it.
+    for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
+    scope_ctrl.set_trigger_channel(7);
+    scope_ctrl.setChannelVoltDiv(7, 0.5);
+    scope_ctrl.setChannelOffset(7, 0.25);
+    scope_ctrl.set_trigger_level(20.0);
+    const auto triggerBand = wave->mapRectToScene(QRectF(wave->width() * 0.15,
+        wave->height() * 0.25 - 2, wave->width() * 0.5, 4));
+    auto triggerPixels = [&] {
+        const auto frame = window->grabWindow();
+        const auto dpr = frame.devicePixelRatio();
+        return frame.copy(QRectF(triggerBand.topLeft() * dpr, triggerBand.size() * dpr).toAlignedRect());
+    };
+    const auto offscreen = triggerPixels();
+    scope_ctrl.set_trigger_level(1.25);
+    if (offscreen.isNull() || offscreen == triggerPixels()) {
+        std::cerr << "FAIL: trigger line missing at CH8 projected voltage\n";
+        return 1;
+    }
+    scope_ctrl.set_trigger_channel(0);
+    scope_ctrl.set_trigger_level(0);
+    scope_ctrl.setChannelActive(0, true);
     // Compare the marker against the expected zero-voltage row on a frozen trace.
     for (int ch = 1; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
     scope_ctrl.setChannelVoltDiv(0, 2.0);

@@ -658,7 +658,10 @@ ApplicationWindow {
                     }
 
                     Text {
-                        text: "Trigger:"
+                        visible: scopeController && (scopeController.mode !== 2 || scopeController.triggerChannel >= 0)
+                        text: scopeController && scopeController.mode === 2
+                            ? "Disparo CH" + (scopeController.triggerChannel + 1) + " · " + scopeController.triggerLevel.toLocaleString(Qt.locale(), 'g', 6) + " V " + (scopeController.triggerSlope ? "↘" : "↗")
+                            : "Disparo"
                         color: "#8B949E"
                         font.bold: true
                         font.pixelSize: 11
@@ -666,9 +669,11 @@ ApplicationWindow {
 
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: scopeController && scopeController.mode !== 2
                         ComboBox {
                             Layout.minimumHeight: 44
-                            model: ["CH1", "CH2", "CH3", "CH4"]
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            currentIndex: scopeController ? scopeController.triggerChannel : 0
                             Layout.fillWidth: true
                             onActivated: (idx) => {
                                 if (scopeController) scopeController.triggerChannel = idx
@@ -677,6 +682,7 @@ ApplicationWindow {
                         ComboBox {
                             Layout.minimumHeight: 44
                             model: ["Subida ↗", "Descida ↘"]
+                            currentIndex: scopeController ? scopeController.triggerSlope : 0
                             Layout.fillWidth: true
                             onActivated: (idx) => {
                                 if (scopeController) scopeController.triggerSlope = idx

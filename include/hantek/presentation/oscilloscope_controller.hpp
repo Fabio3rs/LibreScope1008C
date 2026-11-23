@@ -74,13 +74,13 @@ public:
     void set_timebase_index(int index);
     [[nodiscard]] QString timebase_string() const;
 
-    [[nodiscard]] int trigger_channel() const noexcept { return trigger_channel_; }
+    [[nodiscard]] int trigger_channel() const;
     void set_trigger_channel(int ch);
 
-    [[nodiscard]] double trigger_level() const noexcept { return trigger_level_; }
+    [[nodiscard]] double trigger_level() const;
     void set_trigger_level(double level);
 
-    [[nodiscard]] int trigger_slope() const noexcept { return trigger_slope_; }
+    [[nodiscard]] int trigger_slope() const;
     void set_trigger_slope(int slope);
 
     [[nodiscard]] QString diagnostic_text() const { return diagnostic_text_; }

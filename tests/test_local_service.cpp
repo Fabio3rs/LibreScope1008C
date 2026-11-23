@@ -98,6 +98,8 @@ int main(int argc, char** argv) {
         QString file;
         {
             hantek::presentation::OscilloscopeController gui;
+            gui.set_trigger_channel(5);
+            gui.set_trigger_level(1.5);
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
             require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
@@ -106,7 +108,8 @@ int main(int argc, char** argv) {
                              {"trigger", "normal"}, {"trigger_edge", "falling"}, {"trigger_channel", 8}, {"trigger_level_volts",-0.25}, {"pre_trigger_percent", 37}})["ok"].toBool(),
                     "failed to seed USB configuration");
             require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
-                                     && !gui.isChannelActive(0); }), "GUI did not follow remote mask");
+                                     && !gui.isChannelActive(0) && gui.trigger_level() == -0.25 &&
+                                     gui.trigger_channel() == 7 && gui.trigger_slope() == 1; }), "GUI did not follow remote trigger or mask");
             auto options = gui.serviceRateOptions("usb", "triggered");
             require(options.size() == 9 && options.front().toMap()["id"].toInt() == 1 &&
                     options[3].toMap()["hz"].toDouble() == 75000, "wrong USB timebases for 37% pre-trigger");
@@ -132,12 +135,12 @@ int main(int argc, char** argv) {
                 s["trigger_edge"] == "rising" && s["trigger_channel"].toInt() == 4 &&
                 s["channel_ranges"].toObject() == QJsonObject{{"1","400mV"}} &&
                 s["pre_trigger_percent"].toInt() == 37; }), "GUI trigger edit did not round trip");
-            gui.configureServiceMask("usb", 137, 2, "triggered", {{"trigger_channel", 0}, {"pre_trigger_percent", 0}});
-            require(poll([&] { return !gui.service_settings().contains("trigger_channel") &&
+            gui.configureServiceMask("usb", 136, 2, "triggered", {{"trigger_channel", 0}, {"pre_trigger_percent", 0}});
+            require(poll([&] { return gui.trigger_channel() == 3 && !gui.service_settings().contains("trigger_channel") &&
                     gui.service_settings()["pre_trigger_percent"].toInt(-1) == 0; }),
                     "GUI failed to restore first active trigger source");
             gui.configureServiceMask("usb", 137, 10, "scan");
-            require(poll([&] { auto s = op("status"); return s["mode"] == "scan" && s["rate"].toInt() == 10 &&
+            require(poll([&] { auto s = op("status"); return gui.trigger_channel() == -1 && s["mode"] == "scan" && s["rate"].toInt() == 10 &&
                     !s.contains("trigger") && s["storage"] == "raw"; }), "GUI could not configure Scan");
             gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "volts"}});
             require(poll([&] { return gui.service_settings()["storage"] == "volts"; }), "GUI volts edit failed");
@@ -180,6 +183,12 @@ int main(int argc, char** argv) {
             require(stats["measurements"].toArray()[7].toObject()["vpp"].toDouble() > 0, "missing measurements");
             require(!op("start")["ok"].toBool(), "duplicate start accepted");
             file = data["file"].toString();
+            gui.set_mode(1);
+            require(gui.trigger_channel() == 5 && gui.trigger_level() == 1.5,
+                    "remote trigger changes leaked into replay");
+            gui.set_mode(2);
+            require(poll([&] { return gui.service_ready() && gui.is_running(); }),
+                    "could not reattach to the recording");
         }
         auto written = op("recording")["blocks"].toString().toULongLong();
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&

@@ -373,30 +373,31 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
 
     double trig_lvl = controller_->trigger_level();
     int trig_ch = controller_->trigger_channel();
-    double v_div = controller_->getChannelVoltDiv(trig_ch);
+    double v_div = trig_ch >= 0 ? controller_->getChannelVoltDiv(trig_ch) : 1.0;
     double offset = controller_->getChannelOffset(trig_ch);
 
     float y_mid = height * 0.5f;
     float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
     float y = y_mid - static_cast<float>(trig_lvl - offset) * pixels_per_volt;
 
-    if (y < 0.0f || y > height) {
-        ensure_geometry(node, 0, QSGGeometry::DrawLines, 1.0f);
-        node->markDirty(QSGNode::DirtyGeometry);
-        return;
-    }
+    const bool visible = trig_ch >= 0 && y >= 0 && y <= height;
 
-    // Linha tracejada horizontal
+    // Keep the vertex count stable when a remote trigger disappears or moves offscreen.
+    // D3D11 can omit the first visible frame after a zero-vertex line is expanded again.
     const int segments = 20;
     auto* geom = ensure_geometry(node, segments * 2, QSGGeometry::DrawLines, 1.0f);
 
     auto* v = geom->vertexDataAsPoint2D();
     float seg_len = width / static_cast<float>(segments);
     for (int i = 0; i < segments; ++i) {
-        float x1 = i * seg_len;
-        float x2 = x1 + seg_len * 0.5f;
-        v[i * 2].set(x1, y);
-        v[i * 2 + 1].set(x2, y);
+        const float x1 = i * seg_len;
+        if (visible) {
+            v[i * 2].set(x1, y);
+            v[i * 2 + 1].set(x1 + seg_len * 0.5f, y);
+        } else {
+            v[i * 2].set(-1, -1);
+            v[i * 2 + 1].set(-1, -1);
+        }
     }
 
     node->markDirty(QSGNode::DirtyGeometry);

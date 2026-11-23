@@ -10,6 +10,7 @@
 #include <fstream>
 #include <cmath>
 #include <filesystem>
+#include <tuple>
 #include "hantek/core/amr_parser.hpp"
 #include "hantek/automotive/preset_database.hpp"
 #include "hantek/automotive/ignition_analyzer.hpp"
@@ -251,6 +252,7 @@ void OscilloscopeController::service_reply() {
         service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);
         service_device_ = reply.value("device").toString();
         const int old_mask = service_channel_mask();
+        const auto old_trigger = std::tuple{trigger_channel(), trigger_level(), trigger_slope()};
         int mask = reply.value("channel_mask").toInt();
         const int count = reply.value("channels").toInt();
         if (!mask && count >= 1 && count <= 8) mask = (1 << count) - 1;
@@ -258,6 +260,8 @@ void OscilloscopeController::service_reply() {
                            {"mode", reply.value("mode")}, {"storage", reply.value("storage")}};
         for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "trigger_level_volts", "pre_trigger_percent", "channel_ranges"})
             if (reply.contains(field)) service_config_[field] = reply.value(field);
+        if (old_trigger != std::tuple{trigger_channel(), trigger_level(), trigger_slope()})
+            emit triggerConfigChanged();
         service_hidden_mask_ &= mask;
         for (int ch = 0; ch < 8; ++ch)
             if ((old_mask ^ mask) & (1 << ch)) emit channelConfigChanged(ch);
@@ -314,6 +318,7 @@ void OscilloscopeController::set_mode(int mode) {
     mode_ = mode;
     service_config_ = {};
     service_hidden_mask_ = 0;
+    emit triggerConfigChanged();
     for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
 
     if (mode_ == 0) {
@@ -350,19 +355,36 @@ QString OscilloscopeController::timebase_string() const {
     return "Desconhecido";
 }
 
+int OscilloscopeController::trigger_channel() const {
+    if (mode_ != 2) return trigger_channel_;
+    const auto mask = static_cast<unsigned>(service_channel_mask());
+    if (!mask || !service_config_.contains("trigger")) return -1;
+    return service_config_.value("trigger_channel").toInt(std::countr_zero(mask) + 1) - 1;
+}
+
+double OscilloscopeController::trigger_level() const {
+    return mode_ == 2 ? service_config_.value("trigger_level_volts").toDouble() : trigger_level_;
+}
+
+int OscilloscopeController::trigger_slope() const {
+    return mode_ == 2 ? int(service_config_.value("trigger_edge") == "falling") : trigger_slope_;
+}
+
 void OscilloscopeController::set_trigger_channel(int ch) {
-    if (ch >= 0 && ch < 8) {
+    if (mode_ != 2 && ch >= 0 && ch < 8 && ch != trigger_channel_) {
         trigger_channel_ = ch;
         emit triggerConfigChanged();
     }
 }
 
 void OscilloscopeController::set_trigger_level(double level) {
+    if (mode_ == 2 || !std::isfinite(level) || level == trigger_level_) return;
     trigger_level_ = level;
     emit triggerConfigChanged();
 }
 
 void OscilloscopeController::set_trigger_slope(int slope) {
+    if (mode_ == 2 || slope == trigger_slope_) return;
     trigger_slope_ = slope;
     emit triggerConfigChanged();
 }
