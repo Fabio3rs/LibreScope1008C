@@ -75,6 +75,12 @@ with tempfile.TemporaryDirectory() as temp:
         if (result.returncode != 1 or not result.stderr or b"Backend:" in result.stdout
                 or sentinel.read_bytes() != b"keep existing recording" or list(directory.iterdir()) != [sentinel]):
             raise AssertionError(f"{invalid}: exit={result.returncode}, {result.stdout!r}, {result.stderr!r}")
+    for invalid in (("--calibraton",), ("--calibration", "--output", str(sentinel))):
+        result = run(directory, "--inspect-usb", *invalid)
+        assert result.returncode == 1 and result.stderr.startswith(b"Uso: --inspect-usb")
+        assert not result.stdout
+        assert list(directory.iterdir()) == [sentinel]
+        assert sentinel.read_bytes() == b"keep existing recording"
     output = directory / "valid-\u03a9.lsrec"
     sparse = directory / "sparse.lsrec"
     result = run(directory, "--channel-mask", "138", "--samples", "7", "--duration", "0",
