@@ -237,3 +237,9 @@ No padrão de 300 posições, os quatro ACKs B8 intermediários levaram 0,255–
 No mesmo PCAP, o ACK de `BB 08 01` em 411403 (117,150363 s) precede o Download de 300 posições. O próximo comando de estado de saída é `BB 08 00` em 429680, confirmado em 429683 (131,529700 s). A janela observada entre os ACKs dura 14,379337 s. Entre eles, o último B8 é confirmado em 416075 e o aplicativo envia `A4 01` em 416088, 1,422 ms depois, com ACK em 416091. O poll `A5 5A` retorna `A5 01` em 416099 e `A5 02` em 416107. Filtrando de 416076 a 429675, há 340 respostas `A5 02` no barramento 1, dispositivo 2, endpoint `0x81`.
 
 Isso demonstra que o instrumento continuou respondendo ao início e às consultas de aquisição com a saída configurada como ativa no modo B9 de 100 µs. Nesse trecho não aparecem cargas IN de amostras de 64 bytes ou mais no endereço filtrado. A correspondência elétrica com o padrão, a repetição sem tráfego USB e a simultaneidade com leitura de amostras ainda exigem medição com uma saída digital identificada.
+
+### Alteração de temporização sem Download na captura
+
+No barramento 1, dispositivo 2, o Scope configurou 50 µs em `B9 01 B0 04 00 00` (102024/102027), selecionou o slot 0 e habilitou oito saídas com `BB 08 01` (102032/102035). Em 130866 enviou `B9 01 60 09 00 00`, alterando a contagem de 1.200 para 2.400 (100 µs na fórmula do aplicativo). O ACK chegou em 130869, 0,552 ms após o OUT. Entre a habilitação e o início do Download em 204812, essa alteração aparece sem transações B7, BB, BF ou B8 associadas. O primeiro B7 do Download seguinte ocorre 18,134 s depois da alteração.
+
+A captura confirma em modo 1 que o instrumento aceita alterar a temporização com a saída configurada como ativa, sem desligá-la no protocolo e sem retransmitir a tabela. A observação no USB ainda não determina o instante em que a alteração aparece nos pinos nem se o firmware preserva a fase.
