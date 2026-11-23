@@ -289,6 +289,7 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
     for (uint8_t count : {3, 5, 7}) {
         std::vector<uint8_t> active;
         for (uint8_t ch = 0; ch < count; ++ch) active.push_back(ch);
+        if (count == 3) active = {0, 4, 7};
         std::vector<uint8_t> bytes;
         for (uint8_t row : {0, 1}) {
             for (auto ch : active) bytes.insert(bytes.end(), {uint8_t(10 * row + ch), 0});
@@ -299,6 +300,8 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
         deinterleave_continuous_samples(mode, bytes, active, out);
         for (auto ch : active)
             TEST_ASSERT((out[ch] == std::vector<core::RawSample>{ch, core::RawSample(10 + ch)}));
+        if (count == 3)
+            for (const uint8_t inactive : {1, 2, 3, 5, 6}) TEST_ASSERT(out[inactive].empty());
         const auto rate = roll ? core::SampleRateCode::Rate_4kSa : core::SampleRateCode::Rate_Roll;
         const double expected = roll ? 4012.0 / (count + 2) : 800.0 / (count + 1);
         TEST_ASSERT(continuous_channel_rate_hz(mode, rate, count) == expected);
