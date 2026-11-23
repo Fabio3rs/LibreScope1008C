@@ -7,7 +7,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $hardwareId = 'USB\VID_0783&PID_5725'
-$matchesFound = @(Get-PnpDevice -PresentOnly:(-not $History) | Where-Object {
+$devices = if ($History) { Get-PnpDevice } else { Get-PnpDevice -PresentOnly }
+$matchesFound = @($devices | Where-Object {
     $_.InstanceId.StartsWith($hardwareId + '\', [StringComparison]::OrdinalIgnoreCase)
 })
 if ($InstanceId) {
