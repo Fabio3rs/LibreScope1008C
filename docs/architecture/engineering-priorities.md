@@ -50,6 +50,8 @@ Em outras oito sessões alternadas, com executáveis sem instrumentação, oito 
 
 ### Validação headless em Linux
 
+O commit `d39f0ae` passou por uma recompilação incremental em uma cópia da VM Alpine x86-64 usada no ensaio abaixo. Antes de executar o CMake, o convidado conferiu os SHA-256 dos fontes headless, testes e arquivos de build contra o arquivo exportado pelo Git. Em Release com `LIBRESCOPE_BUILD_GUI=OFF`, o Ninja executou 19 etapas e os 12 testes passaram em 11,82 s. O replay incluiu a resposta curta do segundo banco Triggered, e o teste de serviço exercitou a configuração de trigger, a prévia e a recuperação de erro pelo socket Unix. A inspeção com `ldd` mostrou libusb, libstdc++, libgcc e musl como dependências do serviço. O instrumento permaneceu na VM Windows. Log local em `.work/linux-head-20261123-015035/serial.log`.
+
 Em 23 de novembro, o Alpine Linux 3.22.4 x86-64 (kernel 6.12.81, GCC 14.2.0) compilou os fontes versionados de `3c1d558` e o GoogleTest fixado pelo repositório. O ensaio usou QEMU com emulação de CPU, uma imagem limpa, libusb, build Release com Ninja e `-DLIBRESCOPE_BUILD_GUI=OFF`. O daemon vinculou libusb, libstdc++, libgcc e musl. Os 12 testes registrados passaram, incluindo a gravação simulada pelo socket Unix, recuperação após erro de abertura, encerramento por SIGTERM, verificação posterior do arquivo LSREC, falha de escrita em `/dev/full` e replay USB estrito. Os AMRs dos testes eram sintéticos. Log local: `.work/linux-guest/serial1.log`.
 
 Ainda faltam aquisição com o Hantek físico em Linux, execução no Raspberry Pi e o resultado do GitHub Actions após a publicação. Os tempos da máquina emulada servem apenas para acompanhar os testes.
@@ -69,7 +71,7 @@ O serviço headless grava ADC bruto ou volts, verifica o arquivo por streaming e
 | P0 | Instrumento disponível em exclusividade | Medir a cobertura temporal do primeiro lote em Scan com referência de baixa frequência e caracterizar eventuais perdas de FIFO. Roll e Scan já têm capturas físicas com CRC e separação de canais validados. |
 | P1 | Entradas de referência conhecidas por faixa | Comparar offsets e ganhos por canal com as medidas do aplicativo original e com a fonte. Manter explícita a conversão nominal até essa comparação. |
 | P1 | Janela de bancada para alternar drivers | Reassociar o INF original, comprovar aquisição no Scope e recuperar WinUSB. A visualização Qt durante a gravação USB pelo serviço já passou na bancada Windows. [Ensaio do cliente](local-service.md#observing-a-physical-usb-session-from-qt-quick) |
-| P1 | Host Linux com Hantek e Raspberry Pi | Repetir o build do HEAD, validar USB físico em Linux, medir a interface no Pi e consultar o GitHub Actions após publicação. |
+| P1 | Host Linux com Hantek e Raspberry Pi | Validar USB físico em Linux, medir a interface no Pi e consultar o GitHub Actions após publicação. O build headless Linux de `d39f0ae` passou em QEMU. |
 | P3 | Captura física estável e mensurada | Perfilar CPU por etapa e throughput de drenagem. Só adotar transferências em voo ou SIMD se o perfil e o comportamento do protocolo justificarem. |
 
 ### Validação local e limites
