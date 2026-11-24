@@ -35,12 +35,19 @@ enum class CommandOpcode : uint8_t {
     DdsDownload        = 0xBB, // Nome legado para configuração de saída do gerador
     DigitalPatternChunk = 0xB8, // Bloco de posições digitais do editor
     DigitalPatternLength = 0xBF, // Contagem de posições digitais
+    WriteCalDataBank1  = 0xB1, // Escrita de calibracao de zero (bloco 1, 32B)
+    WriteCalDataBank2  = 0xB2, // Escrita de calibracao de zero (bloco 2, 32B)
+    WriteCalDataBank3  = 0xB3, // Escrita de calibracao de zero (bloco 3, 32B)
+    WriteCalDataBank4  = 0xB4, // Escrita de calibracao de zero (bloco 4, 32B)
     ReadCalDataBank1   = 0xB5, // Leitura de calibracao de offset (banco 1)
     ReadCalDataBank2   = 0xB6, // Leitura de calibracao de offset (banco 2)
     GetCalTemperature  = 0xE5, // Leitura de temperatura de calibracao de fabrica
     StartTemperature   = 0xE4, // Inicia amostragem do sensor de temperatura
     ReadTemperature    = 0xE6, // Leitura de palavras do sensor de temperatura
     GetArmVersion      = 0xE9, // Consulta versao do microcontrolador ARM
+    WriteAmpCalBank1   = 0xF1, // Escrita de calibracao de ganho (bloco 1, 63B)
+    WriteAmpCalBank2   = 0xF2, // Escrita de calibracao de ganho (bloco 2, 63B)
+    WriteAmpCalBank3   = 0xF9, // Escrita de calibracao de ganho (bloco 3, 58B)
     ReadAmpCalBank1    = 0xF7, // Leitura calibracao de ganho (bloco 1)
     ReadAmpCalBank2    = 0xF8, // Leitura calibracao de ganho (bloco 2)
     ReadAmpCalBank3    = 0xFA  // Leitura calibracao de ganho (bloco 3)
@@ -75,12 +82,19 @@ enum class CommandOpcode : uint8_t {
         case CommandOpcode::DdsDownload: return "DdsDownload (0xBB)";
         case CommandOpcode::DigitalPatternChunk: return "DigitalPatternChunk (0xB8)";
         case CommandOpcode::DigitalPatternLength: return "DigitalPatternLength (0xBF)";
+        case CommandOpcode::WriteCalDataBank1: return "WriteCalDataBank1 (0xB1)";
+        case CommandOpcode::WriteCalDataBank2: return "WriteCalDataBank2 (0xB2)";
+        case CommandOpcode::WriteCalDataBank3: return "WriteCalDataBank3 (0xB3)";
+        case CommandOpcode::WriteCalDataBank4: return "WriteCalDataBank4 (0xB4)";
         case CommandOpcode::ReadCalDataBank1: return "ReadCalDataBank1 (0xB5)";
         case CommandOpcode::ReadCalDataBank2: return "ReadCalDataBank2 (0xB6)";
         case CommandOpcode::GetCalTemperature: return "GetCalTemperature (0xE5)";
         case CommandOpcode::StartTemperature: return "StartTemperature (0xE4)";
         case CommandOpcode::ReadTemperature: return "ReadTemperature (0xE6)";
         case CommandOpcode::GetArmVersion: return "GetArmVersion (0xE9)";
+        case CommandOpcode::WriteAmpCalBank1: return "WriteAmpCalBank1 (0xF1)";
+        case CommandOpcode::WriteAmpCalBank2: return "WriteAmpCalBank2 (0xF2)";
+        case CommandOpcode::WriteAmpCalBank3: return "WriteAmpCalBank3 (0xF9)";
         case CommandOpcode::ReadAmpCalBank1: return "ReadAmpCalBank1 (0xF7)";
         case CommandOpcode::ReadAmpCalBank2: return "ReadAmpCalBank2 (0xF8)";
         case CommandOpcode::ReadAmpCalBank3: return "ReadAmpCalBank3 (0xFA)";

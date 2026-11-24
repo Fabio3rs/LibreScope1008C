@@ -375,3 +375,149 @@ Após reiniciar a comparação a cada B0 ou início de arquivo, 3 A2 eram os pri
 No Ghidra, `HTNTLVDll.dll!dsoSetCHVolt` em `0x10006160` chama a escrita dos nove bytes e, em seguida, a leitura de um byte. A rotina verifica o eco A2. Os timestamps mostram que o aplicativo já solicitou a leitura durante a espera longa. A captura no convidado não separa o tempo do firmware, da pilha USB e do encaminhamento pela VM.
 
 Para reproduzir cada linha, execute `python tools/usb_trace_analysis/range_timing.py captura1.pcapng` e repita com a segunda captura. A saída CSV identifica o frame OUT e a configuração. Uma transação incompleta ou ambígua encerra a análise com erro. Se o arquivo terminar após o ACK, o intervalo até o próximo OUT fica em branco.
+
+---
+
+## 4. Calibração de Fábrica e Estrutura da EEPROM (G07)
+
+A calibração do Hantek 1008C é armazenada diretamente na memória EEPROM interna do microcontrolador e dividida em duas tabelas fundamentais:
+1. **Tabela de Calibração de Zero / Offset (128 bytes / 64 palavras `uint16_t` little-endian)**
+2. **Tabela de Calibração de Amplitude / Ganho (184 bytes / 92 palavras `uint16_t` little-endian)**
+
+### 4.1. Tabela de Calibração de Zero (`0xB5` e `0xB6`)
+* **Comandos de Leitura:**
+  * `0xB5`: Requisita o Banco 1 (palavras 0..31, 64 bytes).
+  * `0xB6`: Requisita o Banco 2 (palavras 32..63, 64 bytes).
+* **Comandos de Escrita na EEPROM:**
+  * `0xB1 [32 bytes]`: Grava palavras 0..15 (64 bytes divididos em dois pacotes de 32B).
+  * `0xB2 [32 bytes]`: Grava palavras 16..31.
+  * `0xB3 [32 bytes]`: Grava palavras 32..47.
+  * `0xB4 [32 bytes]`: Grava palavras 48..63.
+  * Cada pacote de escrita aguarda um eco de 1 byte com o próprio opcode.
+
+#### Disposição das 64 Palavras de Zero (Auditada em `Scope.exe:0x004396D1` e `0x004378D0`):
+As 64 palavras são indexadas como 8 grupos de 8 canais (`palavra = grupo * 8 + canal`):
+
+| Grupo | Palavras | Finalidade | Valores Observados no Hardware Real | Comportamento e Interpretação |
+| :---: | :---: | :--- | :--- | :--- |
+| **0** | `0..7` | Offset Range 0 (GND / 0V) | `[2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048]` | Ponto médio ideal do ADC de 12 bits ($2^{11}$). |
+| **1** | `8..15` | Offset Range 1 ($\pm 400\text{ mV}$) | `[1909, 1894, 1894, 1908, 1923, 1897, 1930, 1919]` | Deslocamento de zero na escala mais sensível. |
+| **2** | `16..23`| Offset Range 2 ($\pm 2.5\text{ V}$) | `[1939, 1935, 1931, 1947, 1954, 1935, 1960, 1955]` | Deslocamento de zero na escala intermediária. |
+| **3** | `24..31`| Offset Range 3 ($\pm 20\text{ V}$) | `[2005, 2011, 1995, 2010, 2014, 2001, 2009, 2014]` | Deslocamento de zero na escala padrão de entrada. |
+| **4** | `32..39`| Divisor Escala Range 0 | `[1028, 1028, 1028, 1028, 1028, 1028, 1028, 1028]` | Base nominal de escala ($1028.0 / 1028 = 1.000$). |
+| **5** | `40..47`| Divisor Escala Range 1 | `[184, 170, 175, 174, 186, 171, 182, 178]` | Coeficientes de ganho analógico da faixa $\pm 400\text{ mV}$. |
+| **6** | `48..55`| Divisor Escala Range 2 | `[139, 143, 144, 148, 144, 144, 147, 147]` | Coeficientes de ganho analógico da faixa $\pm 2.5\text{ V}$. |
+| **7** | `56..63`| Divisor Escala Range 3 | `[505, 505, 505, 507, 506, 507, 504, 505]` | Divisor nominal 513; corrige erro resistivo (+1,1% a +1,8%). |
+
+#### Fórmula de Correção de Ganho (`Scope.exe:0x004378D0`):
+Dado o divisor de escala $D = \text{words}[32 + 8 \times r_{\text{idx}} + ch]$:
+$$G = \begin{cases}
+\frac{1028.0}{D}, & \text{se } r_{\text{idx}} = 0 \text{ (GND)} \\
+\frac{205.2}{D}, & \text{se } r_{\text{idx}} = 2 \text{ (Range 2: } \pm 2.5\text{ V)} \\
+\frac{513.0}{D}, & \text{se } r_{\text{idx}} \in \{1, 3\} \text{ (Range 1 ou 3)}
+\end{cases}$$
+Se $D = 0$ ou se o valor lido violar os limites plausíveis de calibração, o decodificador aplica a salvaguarda de fallback nominal $G = 1.0$.
+
+### 4.2. Tabela de Calibração de Amplitude (`0xF7`, `0xF8`, `0xFA`)
+* **Comandos de Leitura:**
+  * `0xF7`: Requisita Banco 1 (palavras 0..31, 64 bytes).
+  * `0xF8`: Requisita Banco 2 (palavras 32..63, 64 bytes).
+  * `0xFA`: Requisita Banco 3 (palavras 64..91, 56 bytes).
+* **Comandos de Escrita na EEPROM:**
+  * `0xF1 [63 bytes]`: Grava bloco 1 (pacote de 64B OUT `[F1, 63B]`).
+  * `0xF2 [63 bytes]`: Grava bloco 2 (pacote de 64B OUT `[F2, 63B]`).
+  * `0xF9 [58 bytes]`: Grava bloco 3 (pacote de 59B OUT `[F9, 58B]`).
+  * Cada pacote de escrita aguarda um eco de 1 byte com o próprio opcode.
+
+#### Cálculo de Ganho Biponto (`HTNTLVDll.dll:dsoGetAmpCalData @ 0x10003D60`):
+$$\Delta = \text{words}[ch + 8 \times \text{group} + 32] - \text{words}[ch + 8 \times \text{group}]$$
+$$G_{\text{amp}} = \begin{cases}
+\frac{1028.0}{\Delta}, & \text{se group} = 0 \\
+\frac{513.0}{\Delta}, & \text{se group} \neq 0
+\end{cases}$$
+Se $\Delta = 0$, retorna fallback nominal $1.0\text{f}$.
+
+### 4.3. Sensor de Temperatura Interno e Versão ARM
+* **Temperatura de Calibração de Fábrica (`0xE5`):**
+  * Retorna 2 bytes em little-endian representando a palavra bruta do ADC obtida na calibração inicial (ex.: 1764 contagens).
+* **Sensor de Temperatura em Execução (`0xE4 01` seguido de `0xE6 01`):**
+  * `0xE4 01`: Inicia conversão analógica no termistor interno do microcontrolador ARM.
+  * `0xE6 01`: Retorna 10 bytes (5 palavras de 16 bits little-endian).
+  * Rotina de cálculo (`HTNTLVDll.dll:dsoGetNowT @ 0x10004310`):
+    $$\overline{\text{ADC}} = \frac{1}{5} \sum_{i=0}^4 \text{word}_i$$
+    $$V_{\text{sense}} = \frac{\overline{\text{ADC}} \times 3.3\text{ V}}{4095.0}$$
+    $$T (^\circ\text{C}) = \frac{1.42\text{ V} - V_{\text{sense}}}{0.00435\text{ V/}^\circ\text{C}} + 15.0^\circ\text{C}$$
+* **Versão de Firmware do Microcontrolador (`0xE9`):**
+  * Retorna 2 bytes: `[major, minor]` (ex.: `[1, 9]` para versão 1.9).
+
+### 4.4. Equação de Conversão Física Completa
+A transformação de uma amostra bruta do ADC ($0 \le \text{raw} \le 4095$) em tensão física calibrada em Volts é dada por:
+$$V = \left( (\text{raw} - \text{offset}_{\text{cal}}(ch, \text{range})) \times \text{volts\_per\_lsb}(\text{range}) \times G_{\text{corr}}(ch, \text{range}) \right) \times \text{atenuação\_ponta}$$
+
+---
+
+## 5. Mapeamento da Cadeia de Comandos e Aquisição
+
+```mermaid
+sequenceDiagram
+    participant Host as Host (LibreScope)
+    participant USB as Hantek 1008C Firmware
+
+    Note over Host,USB: 1. Inicialização de Sessão
+    Host->>USB: 0xB0 (dsoInitDevice)
+    USB-->>Host: 0xB0 (ACK)
+    Host->>USB: 0xF3 (dsoStartWatch keepalive)
+    USB-->>Host: 0xF3 (ACK)
+
+    Note over Host,USB: 2. Diagnóstico e Calibração
+    Host->>USB: 0xE9 (dsoGetARMVersion)
+    USB-->>Host: [0x01, 0x09] (v1.9)
+    Host->>USB: 0xE5 (dsoGetCalT)
+    USB-->>Host: [0xE4, 0x06] (Word 1764)
+    Host->>USB: 0xB5, 0xB6 (dsoReadCalData)
+    USB-->>Host: 64B + 64B (Tabela de Offset)
+    Host->>USB: 0xF7, 0xF8, 0xFA (dsoReadAmpCalData)
+    USB-->>Host: 64B + 64B + 56B (Tabela de Amplitude)
+
+    Note over Host,USB: 3. Configuração de Aquisição
+    Host->>USB: 0xA0 [physical_lanes] (dsoSetCHNum)
+    USB-->>Host: 0xA0 (ACK)
+    Host->>USB: 0xAA [en0..en7] (dsoSetCHOpen)
+    USB-->>Host: 0xAA (ACK)
+    Host->>USB: 0xA2 [r0..r7] (dsoSetCHVolt)
+    USB-->>Host: 0xA2 (ACK ~213 ms)
+    Host->>USB: 0xA3 [rate_code] (dsoSetSampleRate)
+    USB-->>Host: 0xA3 (ACK)
+    Host->>USB: 0xAC [p1..p8] (dsoSetHTrigPos)
+    USB-->>Host: 0xAC (ACK)
+    Host->>USB: 0xAB [lev_h, lev_l] (dsoSetTrigLevel)
+    USB-->>Host: 0xAB (ACK)
+    Host->>USB: 0xC1 [source, slope] (dsoSetTriggerInfo)
+    USB-->>Host: 0xC1 (ACK)
+
+    Note over Host,USB: 4. Armação e Captura
+    Host->>USB: 0xA4 [0x01] (dsoStartCaptureData)
+    USB-->>Host: 0xA4 (ACK)
+    Host->>USB: 0xC0 (dsoTriggerEnable)
+    USB-->>Host: 0xC0 (ACK)
+
+    loop Polling de Prontidão (~5 ms)
+        Host->>USB: 0xA5 0x5A (dsoCaptureFinish)
+        USB-->>Host: [0xA5, status] (0: pendente, 2: pronto)
+    end
+
+    Note over Host,USB: 5. Drenagem de Dados
+    Host->>USB: 0xC6 [0x02] (Query Bank 2)
+    USB-->>Host: [len_h, len_l] (Tamanho em bytes, big-endian)
+    loop Pacotes de 64B
+        Host->>USB: 0xA6 [0x02]
+        USB-->>Host: 64B dados little-endian
+    end
+    Host->>USB: 0xC6 [0x03] (Query Bank 3)
+    USB-->>Host: [len_h, len_l]
+    loop Pacotes de 64B
+        Host->>USB: 0xA6 [0x03]
+        USB-->>Host: 64B dados little-endian
+    end
+```
+

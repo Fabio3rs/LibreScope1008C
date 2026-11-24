@@ -25,7 +25,7 @@
 | **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | **Concluída** | G02 | Scripts em `tools/reverse_engineering/ghidra/`, exportação verificada | Concluída |
 | **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | **Concluída** | G02, G04 | Suíte `TestBehaviorCorpus`, geradores e `behavior-corpus.md` | Avançar para G06 |
 | **G06** | M1 | Especificar formatos legados e configurações | P1 | **Concluída** | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
-| **G07** | M1 | Dúvidas de protocolo e calibração | P0 | Em execução | G02, G04, G05 | EEPROM, A6, C6, comandos A0..E9 | Mapear tabelas de calibração |
+| **G07** | M1 | Dúvidas de protocolo e calibração | P0 | **Concluída** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), comandos E4..E9, fórmulas em `calibration.hpp` | Avançar para G08 |
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | Pendente | G02, G04, G05 | B7, B8, B9, BB, BF, EA, SQU | Documentar protocolo do gerador |
 | **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | Pendente | G01, G02 | Tipos `core::SampleBatch`, `PhysicalQuantity` | Contrato unificado de dados |
 | **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | Pendente | G09, G05 | PreMeas em rampa, ignição sem V/div | Implementar 20 medidas exatas |
@@ -123,6 +123,41 @@
   - `tests/test_legacy_formats.cpp`: 6 casos de teste cobrindo leitura de arquivos SQU reais (`hantek_save_generator_screen.squ`, `teste3.squ`, `teste4.squ`), round-trip de SQU e RFC, injeção de corrupção e truncamento, e exportação TSV/CSV.
   - Registrado no CTest (`TestLegacyFormats`), 100% aprovado (20/20 testes passando no build completo).
 - **Critério de Aceite G06:** Cumprido integralmente.
+
+### [2026-11-23] G07: Resolução de Dúvidas de Protocolo e Calibração
+- **Engenharia Reversa da Calibração na EEPROM:**
+  - **Tabela de Zero / Offset (128 bytes / 64 palavras little-endian):**
+    - Lida via opcodes `0xB5` (Banco 1, 64B) e `0xB6` (Banco 2, 64B).
+    - Gravada via opcodes `0xB1`, `0xB2`, `0xB3`, `0xB4` (32 bytes cada, aguardando eco de 1 byte).
+    - Desmontagem de `Scope.exe` (`0x004396D1` e `0x004378D0`) comprovou que as 64 palavras representam 8 grupos de 8 canais:
+      - Grupo 0 (palavras 0..7): Offset para Range 0 (GND / 0V), nominal 2048.
+      - Grupo 1 (palavras 8..15): Offset para Range 1 ($\pm 400\text{ mV}$), real ~1890-1930.
+      - Grupo 2 (palavras 16..23): Offset para Range 2 ($\pm 2.5\text{ V}$), real ~1930-1960.
+      - Grupo 3 (palavras 24..31): Offset para Range 3 ($\pm 20\text{ V}$), real ~1995-2015.
+      - Grupo 4 (palavras 32..39): Divisor Range 0 (nominal 1028).
+      - Grupo 5 (palavras 40..47): Divisores Range 1 (~170-186).
+      - Grupo 6 (palavras 48..55): Divisores Range 2 (~139-148).
+      - Grupo 7 (palavras 56..63): Divisores Range 3 (~504-507 contra nominal 513, corrigindo tolerância de resistores).
+    - Fórmula de ganho em `Scope.exe` (`0x004378D0`):
+      $G = 1028.0 / D$ (Range 0), $G = 205.2 / D$ (Range 2), $G = 513.0 / D$ (Range 1 e 3).
+  - **Tabela de Amplitude / Ganho (184 bytes / 92 palavras little-endian):**
+    - Lida via opcodes `0xF7` (64B / 32 palavras), `0xF8` (64B / 32 palavras) e `0xFA` (56B / 28 palavras).
+    - Gravada via `0xF1` (63B), `0xF2` (63B) e `0xF9` (58B).
+    - Desmontagem em `HTNTLVDll.dll:dsoGetAmpCalData` (`0x10003D60`): calibração de amplitude biponto ($\Delta = \text{high} - \text{low}$, $G = 1028.0/\Delta$ para grupo 0 e $513.0/\Delta$ para demais grupos).
+  - **Telemetria de Temperatura e Microcontrolador:**
+    - `0xE5`: Palavra de temperatura de calibração de fábrica (ex.: 1764).
+    - `0xE4 01` + `0xE6 01`: Leitura de 5 palavras ADC do termistor interno do microcontrolador ARM.
+      $V_{\text{sense}} = (\overline{\text{ADC}} \times 3.3) / 4095.0$; $T (^\circ\text{C}) = (1.42 - V_{\text{sense}}) / 0.00435 + 15.0$.
+    - `0xE9`: Consulta de versão de firmware ARM (retorna `[major, minor]`, e.g. `[1, 9]`).
+- **Implementação C++23 e Integração:**
+  - Criado `include/hantek/protocol/calibration.hpp` com `ZeroCalibrationTable`, `AmplitudeCalibrationTable`, `ParsedCalibration`, salvaguardas para EEPROM corrompida (fallback para 2048) e codificadores de escrita `encode_write_zero_cal_chunk` e `encode_write_amp_cal_chunk`.
+  - Atualizado `include/hantek/protocol/commands.hpp` com opcodes de escrita (`0xB1`..`0xB4`, `0xF1`, `0xF2`, `0xF9`).
+  - Documentação expandida em `docs/reverse-engineering/usb-protocol.md` com diagramas mermaid da cadeia de comandos e seções detalhadas de calibração.
+- **Suíte de Testes e Validação:**
+  - Criado `tests/test_calibration.cpp` cobrindo 7 conjuntos de validação: calibração nominal padrão, dados reais capturados do hardware físico (`.work/driver-backup/diagnostic-reads.json`), salvaguarda de proteção contra EEPROM corrompida, calibração de amplitude biponto, conversão física completa com atenuação de ponta, decodificação de temperatura/ARM e codificadores de comandos de escrita.
+  - CTest executado em `build_qt6_official`: **21/21 testes passaram (100% de sucesso)**.
+- **Critério de Aceite G07:** Cumprido integralmente.
+
 
 
 
