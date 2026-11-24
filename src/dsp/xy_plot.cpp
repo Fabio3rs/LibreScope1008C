@@ -81,7 +81,7 @@ XyResult XyProcessor::compute(
     float min_y = std::numeric_limits<float>::max();
     float max_y = std::numeric_limits<float>::lowest();
 
-    const bool fast_path = (std::abs(rate_x - rate_y) < 1e-3) && (std::abs(deskew_seconds) < 1e-9);
+    const bool fast_path = rate_x == rate_y && deskew_seconds == 0.0;
 
     if (fast_path) {
         const size_t len = std::min(samples_x.size(), samples_y.size());
@@ -119,8 +119,8 @@ XyResult XyProcessor::compute(
             }
 
             const size_t idx0 = static_cast<size_t>(pos_y);
-            const size_t idx1 = std::min(idx0 + 1, samples_y.size() - 1);
-            const float frac = static_cast<float>(pos_y - static_cast<double>(idx0));
+            const double frac = pos_y - static_cast<double>(idx0);
+            const size_t idx1 = frac == 0.0 ? idx0 : std::min(idx0 + 1, samples_y.size() - 1);
 
             const float y0 = samples_y[idx0];
             const float y1 = samples_y[idx1];
@@ -130,7 +130,7 @@ XyResult XyProcessor::compute(
                 continue;
             }
 
-            const float y = std::lerp(y0, y1, frac);
+            const float y = static_cast<float>(std::lerp(double(y0), double(y1), frac));
             result.points[i] = XyPoint{ x, y, true };
 
             if (x < min_x) min_x = x;
