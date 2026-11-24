@@ -284,6 +284,10 @@ add_executable(test_calibration tests/test_calibration.cpp)
 target_link_libraries(test_calibration PRIVATE hantek_core)
 add_test(NAME TestCalibration COMMAND test_calibration WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_executable(test_sample_contract tests/test_sample_contract.cpp)
+target_link_libraries(test_sample_contract PRIVATE hantek_core)
+add_test(NAME TestSampleContract COMMAND test_sample_contract WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_executable(test_usb tests/test_usb_device.cpp)
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

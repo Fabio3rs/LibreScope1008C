@@ -27,7 +27,7 @@
 | **G06** | M1 | Especificar formatos legados e configurações | P1 | **Concluída** | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | **Concluída** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), comandos E4..E9, fórmulas em `calibration.hpp` | Avançar para G08 |
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | **Concluída** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Avançar para G09 |
-| **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | Pendente | G01, G02 | Tipos `core::SampleBatch`, `PhysicalQuantity` | Contrato unificado de dados |
+| **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | **Concluída** | G01, G02 | `SampleBatch`, `ChannelTransform`, `TimeQuality`, `PhysicalUnit`, `unified-sample-contract.md` | Avançar para G10 |
 | **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | Pendente | G09, G05 | PreMeas em rampa, ignição sem V/div | Implementar 20 medidas exatas |
 | **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | Pendente | G09 | Envelope Min/Max em `Preview` | Substituir corte de 512 pontos iniciais |
 | **G12** | M2 | Estados de aquisição, Single e gravação | P0 | Pendente | G09, G07 | Máquina de estados no backend/serviço | Suporte completo a Single |
@@ -182,6 +182,29 @@
   - Especificação completa consolidada na Seção 11 de `docs/reverse-engineering/generator.md`.
   - CTest em `build_qt6_official`: **21/21 testes passando (100%)**.
 - **Critério de Aceite G08:** Cumprido integralmente.
+
+### [2026-11-23] G09: Unificar Amostras, Unidades, Tempo e Validade
+- **Especificação Arquitetural e Contrato Comum:**
+  - Criado `docs/architecture/unified-sample-contract.md` formalizando o contrato de dados único e comum para USB, simulação, arquivos de gravação (LSREC v1/v2, AMR, CSV), canais de referência (RFC) e canais matemáticos (FFT, álgebra).
+  - Definidos os enums em `include/hantek/core/types.hpp`:
+    - `SignalSource`: `UsbHardware`, `Simulated`, `RecordingReplay`, `ReferenceTrace`, `MathChannel`.
+    - `TimeQuality`: `HardwareClock`, `HostMonotonic`, `InterpolatedOrInferred`, `Unknown`.
+    - `PhysicalUnit`: `Volts`, `Millivolts`, `Amperes`, `Milliamperes`, `Celsius`, `Hertz`, `Seconds`, `RawCounts`, `Unitless`.
+- **Evolução do `SampleBatch` e `ChannelTransform`:**
+  - Atualizado `include/hantek/core/samples.hpp` com a nova estrutura `ChannelTransform` separando estritamente:
+    - Ganho e offset de calibração EEPROM (`cal_gain`, `cal_zero`, `cal_offset`).
+    - Resolução nominal de estágio analógico (`v_per_lsb`).
+    - Fator de ponta atenuadora ou transdutor (`probe_attenuation`, ex: 1X, 10X, 20:1, CC-65 100 A/V).
+    - Parâmetros estritamente visuais da interface (`display_offset_div`, `display_v_per_div`, `display_time_offset_s`).
+  - Amostras físicas calculadas com `raw_to_physical` e reversíveis com `physical_to_raw`.
+  - Inclusão em `SampleBatch` de `session_id`, `source`, `configuration_segment_id`, `time_quality`, `utc_anchor_ns`, `host_arrival_ns`, `trigger_sample_index`, `channel_skew_ns`, `has_discontinuity` e `gap_duration_ns`.
+  - Inclusão de `freq_valid` em `ChannelStatistics`: quando a taxa é desconhecida (`TimeQuality::Unknown` ou $\le 0$), cálculos de frequência/tempo são invalidados (`estimated_freq_hz = 0`, `freq_valid = false`).
+  - Garantia de não-invenção de dados: lacunas entre blocos são registradas explicitamente sem preenchimento artificial.
+- **Suíte de Testes e Validação:**
+  - Criado `tests/test_sample_contract.cpp` cobrindo 6 baterias de testes: origens e formatação; qualidade temporal e bloqueio de medidas com taxa desconhecida; invariância estrita de medidas físicas sob mudanças de zoom/pan/V_div; representação explícita de gaps; transdutor CC-65 e conversão para Amperes com roundtrip; índice de trigger e skew intercanal.
+  - Integrado ao `CMakeLists.txt` como `TestSampleContract`.
+  - CTest em `build_qt6_official`: **22/22 testes passando (100% de sucesso)**.
+- **Critério de Aceite G09:** Cumprido integralmente.
 
 
 

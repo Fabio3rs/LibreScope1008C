@@ -129,4 +129,70 @@ struct DeviceInfo {
     std::string firmware_version{""};
 };
 
+// Origem do lote de dados (G09: contrato unificado de dados)
+enum class SignalSource : uint8_t {
+    UsbHardware     = 0, // Amostragem física do dispositivo USB Hantek 1008C
+    Simulated       = 1, // Gerador virtual sintetizado / mock em software
+    RecordingReplay = 2, // Replay de gravação (LSREC v1/v2, AMR, CSV)
+    ReferenceTrace  = 3, // Traço de referência estático (RFC, AMR de referência)
+    MathChannel     = 4  // Canal calculado matematicamente (A+B, A-B, FFT, etc.)
+};
+
+[[nodiscard]] constexpr std::string_view to_string(SignalSource source) noexcept {
+    switch (source) {
+        case SignalSource::UsbHardware:     return "UsbHardware";
+        case SignalSource::Simulated:       return "Simulated";
+        case SignalSource::RecordingReplay: return "RecordingReplay";
+        case SignalSource::ReferenceTrace:  return "ReferenceTrace";
+        case SignalSource::MathChannel:     return "MathChannel";
+    }
+    return "UnknownSource";
+}
+
+// Qualidade e proveniência temporal da taxa de amostragem
+enum class TimeQuality : uint8_t {
+    HardwareClock          = 0, // Relógio mestre de hardware determinístico
+    HostMonotonic          = 1, // Relógio steady_clock monotônico do host (sujeito a jitter de SO/USB)
+    InterpolatedOrInferred = 2, // Taxa de amostragem estimada ou inferida
+    Unknown                = 3  // Taxa de amostragem desconhecida; invalida medidas temporais exatas
+};
+
+[[nodiscard]] constexpr std::string_view to_string(TimeQuality quality) noexcept {
+    switch (quality) {
+        case TimeQuality::HardwareClock:          return "HardwareClock";
+        case TimeQuality::HostMonotonic:          return "HostMonotonic";
+        case TimeQuality::InterpolatedOrInferred: return "InterpolatedOrInferred";
+        case TimeQuality::Unknown:                return "Unknown";
+    }
+    return "UnknownTimeQuality";
+}
+
+// Unidade física do sinal interpretado
+enum class PhysicalUnit : uint8_t {
+    Volts        = 0, // Tensão (V)
+    Millivolts   = 1, // Tensão (mV)
+    Amperes      = 2, // Corrente (A)
+    Milliamperes = 3, // Corrente (mA)
+    Celsius      = 4, // Temperatura (°C)
+    Hertz        = 5, // Frequência (Hz)
+    Seconds      = 6, // Tempo (s)
+    RawCounts    = 7, // Código bruto do conversor A/D (0..4095)
+    Unitless     = 8  // Adimensional ou razão
+};
+
+[[nodiscard]] constexpr std::string_view to_string(PhysicalUnit unit) noexcept {
+    switch (unit) {
+        case PhysicalUnit::Volts:        return "V";
+        case PhysicalUnit::Millivolts:   return "mV";
+        case PhysicalUnit::Amperes:      return "A";
+        case PhysicalUnit::Milliamperes: return "mA";
+        case PhysicalUnit::Celsius:      return "°C";
+        case PhysicalUnit::Hertz:        return "Hz";
+        case PhysicalUnit::Seconds:      return "s";
+        case PhysicalUnit::RawCounts:    return "counts";
+        case PhysicalUnit::Unitless:     return "";
+    }
+    return "";
+}
+
 } // namespace hantek::core
