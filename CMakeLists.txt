@@ -257,6 +257,13 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         # Benchmark: QPainter vs. QSGGeometry Scene Graph
         add_executable(benchmark_renderer tests/benchmark_renderer.cpp)
         target_link_libraries(benchmark_renderer PRIVATE hantek_core)
+
+        # Benchmark: Full End-to-End Pipeline (G36)
+        add_executable(benchmark_pipeline tests/benchmark_pipeline.cpp)
+        target_link_libraries(benchmark_pipeline PRIVATE hantek_core hantek_recording hantek_usb)
+        if (WIN32)
+            target_link_libraries(benchmark_pipeline PRIVATE psapi)
+        endif()
     endif()
 endif()
 
@@ -356,6 +363,11 @@ endif()
 
 if (TARGET benchmark_renderer)
     add_test(NAME TestBenchmarkRenderer COMMAND benchmark_renderer WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
+if (TARGET benchmark_pipeline)
+    add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
 endif()
 
 # GoogleTest suite if available

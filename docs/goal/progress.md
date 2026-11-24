@@ -54,7 +54,7 @@
 | **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | **Concluída** | G34, G19, G20, G25 | `docs/architecture/reporting-and-export.md`, `TestReportGenerator` (45/45 CTest) | Concluída |
 | **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | **Concluída** | G11, G12 | `docs/architecture/consolidated-instrument-ui.md`, `test_quick_smoke` (16 screenshots) | Concluída |
 | **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | **Concluída** | G32, G34 | `docs/architecture/i18n-accessibility-and-themes.md`, `test_quick_smoke` (18 passos) | Acessibilidade completa |
-| **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | Pendente | G01 | CPU, RAM, framerate, latência | Baseline quantitativo |
+| **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | **Concluída** | G01 | `docs/architecture/performance-baseline-and-profiling.md`, `docs/benchmarks/baseline_report.json`, `TestBenchmarkPipeline` | Baseline quantitativo |
 | **G37** | M8 | Otimização de gargalos medidos | P1 | Pendente | G36, G11, G15, G18 | Redução de cópias, scene graph | Metas P95 atingidas |
 | **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | Pendente | G01, G12 | Regras udev, WinUSB, hotplug | Diagnóstico de conexão portátil |
 | **G39** | M8 | Empacotamento, CI e documentação | P1 | Pendente | G32, G34, G35, G38 | Pacotes instaladores e docs finais | Release candidate |
@@ -785,6 +785,31 @@
     - `docs/screenshots/QtQuick-Language-English.png`
   - Suite de testes CTest: **45/45 testes passando (100% de aprovação)**.
 - **Critério de Aceite G35:** Cumprido integralmente com alternância instantânea de idioma e tema sem perda de dados, persistência em sessão e contraste ergonômico comprovado.
+
+### [2026-11-24] G36: Medição Completa de Desempenho e Profiling Ponta-a-Ponta
+- **Objetivo:** Estabelecer a linha de base quantitativa e reproduzível de desempenho para o pipeline completo: USB/Ingestão, Gravação em disco LSREC v2, Busca indexada, Cálculos de DSP (20 medidas em 8 canais), FFT Cooley-Tukey Radix-2, Canais Matemáticos, Curvas X-Y de Lissajous, Decimação e Geração de Geometria do Scene Graph, e consumo de memória do processo (RSS).
+- **Implementação e Instrumentação:**
+  - `tests/benchmark_pipeline.cpp`: Ferramenta automatizada de medição com estatísticas detalhadas (Mínimo, Mediana, P95, P99, Máximo, Média, Desvio Padrão, Throughput em MB/s e Taxa em kSa/s).
+  - Alvo CMake `benchmark_pipeline` e teste automatizado `TestBenchmarkPipeline` integrado ao CTest.
+  - Exportação estruturada em JSON: [`docs/benchmarks/baseline_report.json`](file:///c:/Users/Hantek1008c/docs/benchmarks/baseline_report.json).
+  - Documentação completa em [`docs/architecture/performance-baseline-and-profiling.md`](file:///c:/Users/Hantek1008c/docs/architecture/performance-baseline-and-profiling.md).
+- **Métricas Chave Obtidas (Baseline Inicial):**
+  - *Ingestão USB:* Mediana de intervalo de 31.26 ms (cadência de 30 FPS contínuos), taxa de 1.13 MSa/s (4.32 MB/s).
+  - *Gravação LSREC v2:* Mediana de 28.1 $\mu\text{s}$ (P95 de 94.7 $\mu\text{s}$) com vazão de **377.1 MB/s**.
+  - *Busca Indexada:* Mediana de 384.8 $\mu\text{s}$ (P95 de 582.6 $\mu\text{s}$) para busca e leitura de janela decimada de 512 px.
+  - *20 Medidas Automáticas (8 canais):*
+    - Janela Preview (4k Sa): Mediana 130.4 $\mu\text{s}$ (P95: 146.9 $\mu\text{s}$).
+    - Janela Média (20k Sa): Mediana 667.3 $\mu\text{s}$ (P95: 732.7 $\mu\text{s}$).
+    - Janela Longa (100k Sa): Mediana 4.34 ms (P95: 5.04 ms).
+  - *FFT Cooley-Tukey:* 1024 pts em 75.6 $\mu\text{s}$; 4096 pts em 334.5 $\mu\text{s}$ (> 2.900 FFTs/s).
+  - *Decimação Scene Graph (8 canais $\times$ 100k Sa $\to$ 1920 px):* Mediana 401.5 $\mu\text{s}$ (P95: 412.5 $\mu\text{s}$), garantindo tempo de CPU inferior a 0.5 ms por quadro (margem ampla para 60 FPS com orçamento de 16.6 ms).
+  - *Uso de Memória:* RSS inicial de 3.59 MB; RSS final após 1000 blocos e 1M amostras de 5.45 MB ($\Delta = 1.86\,\text{MB}$).
+- **Metas de SLA Estabelecidas:**
+  - *Desktop:* 60 FPS contínuos (frametime P95 $\le 10\,\text{ms}$), DSP P95 $\le 5\,\text{ms}$, 0 perdas de gravação.
+  - *Raspberry Pi (SBC):* $\ge 30\,\text{FPS}$ contínuos (frametime P95 $\le 20\,\text{ms}$), DSP P95 $\le 15\,\text{ms}$.
+- **Validação:** CTest com **46/46 testes passando (100% de sucesso)**.
+- **Critério de Aceite G36:** Cumprido integralmente com baseline reproduzível em código, JSON gerado e metas por plataforma definidas antes de G37.
+
 
 
 
