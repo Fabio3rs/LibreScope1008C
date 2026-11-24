@@ -114,9 +114,9 @@ void test_fault_truncation_mid_block_header() {
 
     CaptureReader reader;
     TEST_ASSERT(reader.open(recovered).has_value());
-    auto audit = reader.audit_integrity();
-    TEST_ASSERT(audit.status == CaptureIntegrityStatus::Complete);
-    TEST_ASSERT(audit.closure_reason == ClosureReason::Recovered);
+    const auto verified = reader.verify_remaining();
+    TEST_ASSERT(!verified && verified.error() == ReadError::SequenceGap);
+    TEST_ASSERT(reader.valid_blocks_read() == 4);
     reader.close();
 
     safe_remove(original);
@@ -247,7 +247,9 @@ void test_fault_corrupted_completion_trailer() {
 
     CaptureReader reader;
     TEST_ASSERT(reader.open(recovered).has_value());
-    TEST_ASSERT(reader.audit_integrity().status == CaptureIntegrityStatus::Complete);
+    const auto verified = reader.verify_remaining();
+    TEST_ASSERT(!verified && verified.error() == ReadError::SequenceGap);
+    TEST_ASSERT(reader.valid_blocks_read() == rec_res->valid_blocks_recovered);
     reader.close();
 
     safe_remove(original);
