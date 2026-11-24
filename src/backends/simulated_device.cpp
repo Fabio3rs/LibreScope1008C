@@ -193,10 +193,11 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
     while (!stop_tok.stop_requested() && acquiring_) {
         auto start_time = std::chrono::steady_clock::now();
 
+        size_t emitted_points = batch_size;
         if (synthetic_mode_) {
             emit_synthetic_batch(sequence++, sim_time, batch_size);
         } else {
-            emit_replay_batch(sequence++, sim_time, batch_size);
+            emitted_points = emit_replay_batch(sequence++, sim_time, batch_size);
         }
 
         if (single_shot_) {
@@ -205,7 +206,7 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
         }
 
         const double sample_rate = core::aggregate_sample_rate_hz(sample_rate_code_);
-        const double batch_duration_sec = static_cast<double>(batch_size) / sample_rate;
+        const double batch_duration_sec = static_cast<double>(emitted_points) / sample_rate;
         sim_time += batch_duration_sec;
 
         // Limita a cadência em modo realista de streaming (mínimo 10 ms para renderização gráfica e CPU)
@@ -290,43 +291,35 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
     local_callback(batch);
 }
 
-void SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size) {
+size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size) {
     core::SampleBatch batch{};
     batch.sequence_id = seq;
+    batch.source = core::SignalSource::RecordingReplay;
     batch.timestamp_seconds = timestamp;
+    batch.time_quality = core::TimeQuality::InterpolatedOrInferred;
     batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_code_);
 
     DataCallback local_callback = nullptr;
-    size_t cur = 0;
-    size_t total_points = 0;
-    uint16_t num_ch = 0;
+    size_t count = 0;
 
     {
         std::lock_guard<std::mutex> lock(config_mutex_);
         local_callback = data_callback_;
-        cur = replay_cursor_;
-        total_points = replay_doc_.points_per_channel;
-        num_ch = replay_doc_.channel_count;
-    }
+        const auto total_points = replay_doc_.points_per_channel;
+        const auto num_ch = replay_doc_.channel_count;
+        if (!local_callback || total_points == 0 || num_ch == 0) return 0;
 
-    if (!local_callback || total_points == 0 || num_ch == 0) return;
-
-    for (size_t ch = 0; ch < std::min<size_t>(num_ch, 8); ++ch) {
-        batch.channels[ch].resize(batch_size);
-        const auto& src = replay_doc_.channels[ch].samples;
-
-        for (size_t i = 0; i < batch_size; ++i) {
-            size_t idx = (cur + i) % total_points;
-            batch.channels[ch][i] = src[idx];
+        count = std::min(batch_size, static_cast<size_t>(total_points) - replay_cursor_);
+        batch.has_discontinuity = seq != 0 && replay_cursor_ == 0;
+        for (size_t ch = 0; ch < std::min<size_t>(num_ch, 8); ++ch) {
+            const auto first = replay_doc_.channels[ch].samples.begin() + replay_cursor_;
+            batch.channels[ch].assign(first, first + count);
         }
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(config_mutex_);
-        replay_cursor_ = (cur + batch_size) % total_points;
+        replay_cursor_ = (replay_cursor_ + count) % total_points;
     }
 
     local_callback(batch);
+    return count;
 }
 
 } // namespace hantek::backends

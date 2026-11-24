@@ -67,7 +67,7 @@ public:
 private:
     void acquisition_loop(std::stop_token stop_tok);
     void emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size);
-    void emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size);
+    size_t emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size);
 
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};

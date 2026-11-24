@@ -116,30 +116,43 @@ void test_amr_replay_streaming() {
     auto open_res = dev.open();
     TEST_ASSERT(open_res.has_value());
 
-    auto load_res = dev.load_amr_file("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
+    const auto path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr";
+    auto load_res = dev.load_amr_file(path);
     TEST_ASSERT(load_res.has_value());
-
-    std::atomic<int> batch_count{0};
-    std::atomic<size_t> received_samples{0};
+    const auto source = core::AmrParser::parse_file(path);
+    TEST_ASSERT(source && source->points_per_channel > 0);
+    std::vector<core::SampleBatch> frames;
+    std::promise<void> received;
+    auto ready = received.get_future();
 
     dev.set_data_callback([&](const core::SampleBatch& batch) {
-        ++batch_count;
-        if (batch.is_channel_active(0)) {
-            received_samples += batch.sample_count(0);
-        }
+        if (frames.size() >= 2) return;
+        frames.push_back(batch);
+        if (frames.size() == 2) received.set_value();
     });
 
     auto start_res = dev.start_acquisition(core::AcquisitionMode::Roll);
     TEST_ASSERT(start_res.has_value());
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const auto completed = ready.wait_for(std::chrono::seconds(2));
 
     auto stop_res = dev.stop_acquisition();
     TEST_ASSERT(stop_res.has_value());
     dev.close();
 
-    TEST_ASSERT(batch_count.load() > 0);
-    TEST_ASSERT(received_samples.load() >= 1000);
+    TEST_ASSERT(completed == std::future_status::ready);
+    size_t offset = 0;
+    for (size_t frame = 0; frame < frames.size(); ++frame) {
+        const auto& batch = frames[frame];
+        const auto count = std::min<size_t>(1000, source->points_per_channel - offset);
+        TEST_ASSERT(batch.source == core::SignalSource::RecordingReplay);
+        TEST_ASSERT(batch.time_quality == core::TimeQuality::InterpolatedOrInferred);
+        TEST_ASSERT(batch.has_discontinuity == (frame != 0 && offset == 0));
+        const auto first = source->channels[0].samples.begin() + offset;
+        TEST_ASSERT(batch.channels[0] == std::vector<float>(first, first + count));
+        offset = (offset + count) % source->points_per_channel;
+    }
+    TEST_ASSERT(frames[1].timestamp_seconds == frames[0].sample_count(0) / frames[0].sample_rate_hz);
 }
 
 void test_concurrency_rapid_restart() {
