@@ -918,6 +918,7 @@ int main(int argc, char* argv[]) {
     for (const auto sequence : {0, 2}) {
         const auto name = QStringLiteral("segmento%1.lsrec").arg(sequence);
         block.sequence_id = sequence;
+        block.channels[0].assign(256, 1.0f + sequence);
         if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(), 1000, 1,
                          recording::SampleStorageFormat::Float32_Volts, 0, sequence) ||
             !writer.write_batch(block) || !writer.close()) return 1;
@@ -944,8 +945,24 @@ int main(int argc, char* argv[]) {
         scope_ctrl.replay_block_number() != 1) return 1;
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        !QFileInfo::exists(sessionCsv)) return 1;
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); })) return 1;
+    QFile sessionOutput(sessionCsv);
+    if (!sessionOutput.open(QIODevice::ReadOnly)) return 1;
+    bool sawHeader = false;
+    int sessionRows = 0;
+    while (!sessionOutput.atEnd()) {
+        const auto line = sessionOutput.readLine().trimmed();
+        if (!sawHeader) {
+            sawHeader = line == "Time_s,CH1_V,Gap";
+            continue;
+        }
+        const auto fields = line.split(',');
+        const auto expectedValue = sessionRows < 256 ? "1.00000" : "3.00000";
+        const auto expectedGap = sessionRows == 256 ? "1" : "0";
+        if (fields.size() != 3 || fields[1] != expectedValue || fields[2] != expectedGap) return 1;
+        ++sessionRows;
+    }
+    if (!sawHeader || sessionRows != 512) return 1;
 
     scope_ctrl.stop();
     std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;
