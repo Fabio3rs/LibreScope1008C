@@ -1,0 +1,95 @@
+# Arquitetura de Exportação por Streaming de Sessões e Regiões (G19)
+
+## 1. Visão Geral e Requisitos
+
+A tarefa **G19** implementa o mecanismo de exportação assíncrona por streaming de gravações contínuas, sessões multi-segmentadas (`session_manifest.json`) e janelas/regiões selecionadas para formatos padrão da indústria e formatos legados proprietários.
+
+Os principais requisitos do subsistema são:
+1. **Consumo de Memória Estritamente Delimitado ($O(1)$):** Processamento em blocos com orçamento de streaming (padrão 4096 amostras por iteração), garantindo que a exportação de gravações de múltiplos gigabytes nunca estoure a RAM disponível.
+2. **Suporte a Três Formatos Principais:**
+   - **CSV (RFC 4180):** Padrão científico com cabeçalho descritivo estruturado (`# LibreScope1008C Export`), precisão configurável, referência temporal flexível (`RelativeSeconds`, `AbsoluteTimestamp`, `SampleIndex`), e coluna explícita de descontinuidade/lacuna (`Gap`).
+   - **Legacy TSV / TXT (Scope.exe):** Estritamente compatível com o aplicativo Windows original em dois modos:
+     - *Monocanal (.txt):* Cabeçalhos `#CHANNEL:CHx`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:V`.
+     - *Multicanal (.tsv):* Cabeçalho de colunas `CH1\tCH2\t...` com valores separados por tabulação.
+   - **AMR (HTK-DSO-AM):** Formato binário proprietário Hantek com cabeçalho UTF-16LE, número de canais, contagem de amostras, escalas analógicas min/max e arrays contíguos de floats IEEE-754.
+3. **Seleção de Região e Máscara de Canais:** Exportação de fatias temporais específicas `[start_sample, start_sample + count)` e filtragem arbitrária de canais através de bitmask de 8 bits.
+4. **Cancelamento Cooperativo e Estado Inequívoco de Arquivos Parciais:** Suporte a callback periódico de progresso e sinalizadores atômicos (`std::atomic<bool>`). Em caso de cancelamento ou falha de escrita/disco cheio, o arquivo parcial é removido imediatamente (padrão) ou preservado propositalmente (`keep_partial_on_error == true`), prevenindo arquivos corrompidos silenciosos.
+5. **Caminhos Robustos com Espaços e Unicode:** Manipulação transparente via `std::filesystem::path` em Linux e Windows.
+6. **Ferramenta de Linha de Comando (`librescope_export`):** Utilitário standalone completo com opções de configuração, barra visual de progresso e manipulação de sinais (SIGINT/SIGTERM).
+
+---
+
+## 2. Diagrama de Fluxo de Exportação
+
+```mermaid
+flowchart TD
+    A["Entrada: .lsrec ou session_manifest.json"] --> B["IndexedCaptureReader"]
+    B --> C["StreamingExporter::export_to_file()"]
+    C --> D{"Formato Escolhido"}
+    D -->|CSV| E["export_csv()"]
+    D -->|Legacy TSV| F["export_tsv()"]
+    D -->|AMR| G["export_amr()"]
+    E --> H["Loop de Streaming (Chunks)"]
+    F --> H
+    G --> H
+    H --> I["Leitura por Janela: reader.read_window()"]
+    I --> J["Escrita Bounded em Disco (std::ofstream)"]
+    J --> K{"Cancelamento / Erro?"}
+    K -->|Sim| L["Limpeza: remove arquivo parcial"]
+    K -->|Não| M["Progresso: progress_cb()"]
+    M -->|Mais Amostras| H
+    M -->|Concluído| N["Flush + Close + ExportSummary"]
+```
+
+---
+
+## 3. Formato dos Arquivos Gerados
+
+### 3.1. CSV RFC 4180
+```csv
+# LibreScope1008C Export
+# Format: CSV RFC 4180
+# SampleRateHz: 50000.000
+# TimeReference: RelativeSeconds
+# Units: Volts
+# ActiveChannels: CH1,CH2
+Time_s,CH1_V,CH2_V,Gap
+0.000000000,0.50000,1.00000,0
+0.000020000,0.51000,1.02000,0
+0.000040000,0.52000,1.04000,0
+```
+
+### 3.2. Scope.exe Legacy TXT (Monocanal)
+```txt
+#CHANNEL:CH1
+#CLOCK=0.000020000
+#SIZE=500
+#PROBE=1
+#VOLTDIV=1.0000
+#UNITS:V
+
+0.5000
+0.5100
+0.5200
+```
+
+### 3.3. Scope.exe Legacy TSV (Multicanal)
+```tsv
+CH1	CH2	CH3
+0.5000	1.0000	1.5000
+0.5100	1.0200	1.5300
+```
+
+---
+
+## 4. Cobertura de Testes Automatizados
+
+A suíte `tests/test_streaming_export.cpp` (`TestStreamingExport`) valida:
+1. `test_csv_export_counts_and_values`: Validação numérica e de cabeçalho linha por linha no CSV.
+2. `test_single_channel_legacy_tsv`: Validação dos cabeçalhos `#CHANNEL:CHx` e dados do formato Scope.exe.
+3. `test_multichannel_legacy_tsv`: Validação de colunas tab-separated multicanal.
+4. `test_amr_export_and_roundtrip`: Validação de round-trip exportando para AMR binário e relendo via `AmrParser`.
+5. `test_region_selection_and_channel_mask`: Validação de fatiamento de offset e máscara de canais (ex: CH1 e CH3).
+6. `test_cooperative_cancellation_and_partial_cleanup`: Cancelamento cooperativo com limpeza determinística de arquivo parcial.
+7. `test_unicode_and_spaces_in_path`: Operação com diretórios e arquivos com espaços e acentuação UTF-8 no Windows.
+8. `test_large_streaming_bounded_memory`: Streaming contínuo de 25.000 amostras com chunks de 512 amostras garantindo estabilidade e memória constante $O(1)$.

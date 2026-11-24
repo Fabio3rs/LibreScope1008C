@@ -1,0 +1,171 @@
+#include <iostream>
+#include <string>
+#include <vector>
+#include <filesystem>
+#include <csignal>
+#include <atomic>
+#include <iomanip>
+
+#include "hantek/core/errors.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
+#include "hantek/recording/streaming_exporter.hpp"
+
+namespace {
+
+std::atomic<bool> g_cancelled{false};
+
+void signal_handler(int) {
+    g_cancelled.store(true);
+}
+
+void print_usage(const char* prog) {
+    std::cout << "LibreScope1008C Streaming Exporter (G19)\n"
+              << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
+              << "Opcoes:\n"
+              << "  -o, --output <caminho>     Arquivo de saida (obrigatorio)\n"
+              << "  -f, --format <formato>     Formato: csv (padrao), tsv (legado Scope.exe), amr\n"
+              << "  --channels <lista>         Canais separados por virgula (ex: 1,2,3) ou 'all' (padrao: all)\n"
+              << "  --time-ref <ref>           Referencia temporal: relative (padrao), absolute, sample\n"
+              << "  --start <amostra>          Indice da amostra inicial (padrao: 0)\n"
+              << "  --count <qtd>              Quantidade de amostras a exportar (padrao: ate o final)\n"
+              << "  --chunk <tamanho>          Tamanho do lote de streaming (padrao: 4096)\n"
+              << "  --precision <digitos>      Precisao decimal das voltagens (padrao: 5)\n"
+              << "  --keep-partial             Preserva arquivo parcial em caso de cancelamento\n"
+              << "  -h, --help                 Exibe esta ajuda\n";
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    if (argc < 2) {
+        print_usage(argv[0]);
+        return 1;
+    }
+
+    std::filesystem::path input_path;
+    std::filesystem::path output_path;
+    hantek::recording::ExportOptions options;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help") {
+            print_usage(argv[0]);
+            return 0;
+        } else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
+            output_path = argv[++i];
+        } else if ((arg == "-f" || arg == "--format") && i + 1 < argc) {
+            std::string fmt = argv[++i];
+            if (fmt == "csv") options.format = hantek::recording::ExportFileFormat::Csv;
+            else if (fmt == "tsv" || fmt == "txt") options.format = hantek::recording::ExportFileFormat::LegacyTsv;
+            else if (fmt == "amr") options.format = hantek::recording::ExportFileFormat::Amr;
+            else {
+                std::cerr << "Erro: formato desconhecido '" << fmt << "'. Escolha: csv, tsv, amr.\n";
+                return 1;
+            }
+        } else if (arg == "--channels" && i + 1 < argc) {
+            std::string chs = argv[++i];
+            if (chs != "all") {
+                uint8_t mask = 0;
+                size_t pos = 0;
+                while (pos < chs.size()) {
+                    size_t comma = chs.find(',', pos);
+                    std::string token = chs.substr(pos, (comma == std::string::npos) ? std::string::npos : (comma - pos));
+                    if (!token.empty()) {
+                        int ch = std::stoi(token);
+                        if (ch >= 1 && ch <= 8) {
+                            mask |= static_cast<uint8_t>(1u << (ch - 1));
+                        }
+                    }
+                    if (comma == std::string::npos) break;
+                    pos = comma + 1;
+                }
+                options.channel_mask = mask;
+            }
+        } else if (arg == "--time-ref" && i + 1 < argc) {
+            std::string tr = argv[++i];
+            if (tr == "relative") options.time_reference = hantek::recording::TimeReference::RelativeSeconds;
+            else if (tr == "absolute") options.time_reference = hantek::recording::TimeReference::AbsoluteTimestamp;
+            else if (tr == "sample") options.time_reference = hantek::recording::TimeReference::SampleIndex;
+            else {
+                std::cerr << "Erro: referencia de tempo invalida '" << tr << "'.\n";
+                return 1;
+            }
+        } else if (arg == "--start" && i + 1 < argc) {
+            options.start_sample = std::stoull(argv[++i]);
+        } else if (arg == "--count" && i + 1 < argc) {
+            options.sample_count = std::stoull(argv[++i]);
+        } else if (arg == "--chunk" && i + 1 < argc) {
+            options.chunk_samples = std::stoull(argv[++i]);
+        } else if (arg == "--precision" && i + 1 < argc) {
+            options.float_precision = std::stoi(argv[++i]);
+        } else if (arg == "--keep-partial") {
+            options.keep_partial_on_error = true;
+        } else if (input_path.empty() && arg[0] != '-') {
+            input_path = arg;
+        }
+    }
+
+    if (input_path.empty()) {
+        std::cerr << "Erro: arquivo de entrada nao especificado.\n";
+        return 1;
+    }
+    if (output_path.empty()) {
+        std::cerr << "Erro: caminho de saida (-o) nao especificado.\n";
+        return 1;
+    }
+
+    std::signal(SIGINT, signal_handler);
+    std::signal(SIGTERM, signal_handler);
+
+    hantek::recording::IndexedCaptureReader reader;
+    std::expected<void, hantek::core::DeviceError> open_res;
+    if (input_path.extension() == ".json") {
+        open_res = reader.open_session(input_path);
+    } else {
+        open_res = reader.open_file(input_path);
+    }
+
+    if (!open_res) {
+        std::cerr << "Erro ao abrir gravacao: " << hantek::core::to_string(open_res.error()) << "\n";
+        return 2;
+    }
+
+    std::cout << "[INFO] Sessao aberta: " << reader.total_blocks() << " blocos, "
+              << reader.total_samples_per_channel() << " amostras/ch, "
+              << reader.sample_rate_hz() << " Hz\n";
+
+    hantek::recording::StreamingExporter exporter;
+
+    auto progress_callback = [](const hantek::recording::ExportProgress& prog) -> bool {
+        const int bar_width = 40;
+        int filled = static_cast<int>(prog.progress_fraction * bar_width);
+        std::cout << "\r[EXPORTANDO] [";
+        for (int i = 0; i < bar_width; ++i) {
+            if (i < filled) std::cout << "=";
+            else if (i == filled) std::cout << ">";
+            else std::cout << " ";
+        }
+        std::cout << "] " << std::fixed << std::setprecision(1) << (prog.progress_fraction * 100.0) << "% ("
+                  << prog.samples_written << "/" << prog.total_samples << ")" << std::flush;
+        return !g_cancelled.load();
+    };
+
+    auto res = exporter.export_to_file(reader, output_path, options, progress_callback, &g_cancelled);
+    std::cout << "\n";
+
+    if (!res) {
+        std::cerr << "[FALHA] Exportacao interrompida: " << hantek::core::to_string(res.error()) << "\n";
+        return 3;
+    }
+
+    const auto& sum = *res;
+    std::cout << "[SUCESSO] Exportacao concluida com exito!\n"
+              << "  Arquivo:           " << sum.output_path.string() << "\n"
+              << "  Canais:            " << sum.active_channels_count << "\n"
+              << "  Amostras / canal:  " << sum.samples_written_per_channel << "\n"
+              << "  Tamanho em disco:  " << sum.bytes_written << " bytes\n"
+              << "  Duracao do sinal:  " << std::fixed << std::setprecision(4) << sum.duration_seconds << " s\n"
+              << "  Lacunas (gaps):    " << sum.gaps_recorded << "\n";
+
+    return 0;
+}

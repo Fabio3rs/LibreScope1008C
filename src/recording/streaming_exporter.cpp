@@ -1,0 +1,544 @@
+#include "hantek/recording/streaming_exporter.hpp"
+
+#include <fstream>
+#include <iomanip>
+#include <cstring>
+#include <cmath>
+#include <algorithm>
+
+namespace hantek::recording {
+
+StreamingExporter::StreamingExporter() = default;
+StreamingExporter::~StreamingExporter() = default;
+
+std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_file(
+    IndexedCaptureReader& reader,
+    const std::filesystem::path& output_path,
+    const ExportOptions& options,
+    ProgressCallback progress_cb,
+    const std::atomic<bool>* cancel_flag
+) {
+    if (!reader.is_open()) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+
+    const uint64_t total_in_reader = reader.total_samples_per_channel();
+    if (total_in_reader == 0) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+
+    const uint64_t start = options.start_sample.value_or(0);
+    if (start >= total_in_reader) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+
+    const uint64_t available = total_in_reader - start;
+    const uint64_t count = options.sample_count ? std::min(*options.sample_count, available) : available;
+    if (count == 0) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+
+    const uint8_t effective_mask = reader.channel_mask() & options.channel_mask;
+    if (effective_mask == 0) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+
+    // Cria diretório pai caso não exista
+    if (output_path.has_parent_path()) {
+        std::error_code ec;
+        std::filesystem::create_directories(output_path.parent_path(), ec);
+    }
+
+    switch (options.format) {
+        case ExportFileFormat::Csv:
+            return export_csv(reader, output_path, options, start, count, effective_mask, progress_cb, cancel_flag);
+        case ExportFileFormat::LegacyTsv:
+            return export_tsv(reader, output_path, options, start, count, effective_mask, progress_cb, cancel_flag);
+        case ExportFileFormat::Amr:
+            return export_amr(reader, output_path, options, start, count, effective_mask, progress_cb, cancel_flag);
+    }
+
+    return std::unexpected(core::DeviceError::NotSupported);
+}
+
+std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
+    IndexedCaptureReader& reader,
+    const std::filesystem::path& output_path,
+    const ExportOptions& options,
+    uint64_t start_sample,
+    uint64_t total_samples,
+    uint8_t effective_mask,
+    ProgressCallback progress_cb,
+    const std::atomic<bool>* cancel_flag
+) {
+    std::ofstream os(output_path, std::ios::binary | std::ios::trunc);
+    if (!os.is_open()) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    auto cleanup_on_abort = [&]() {
+        os.close();
+        if (!options.keep_partial_on_error) {
+            std::error_code ec;
+            std::filesystem::remove(output_path, ec);
+        }
+    };
+
+    const double rate_hz = reader.sample_rate_hz();
+    const double dt = (rate_hz > 0.0) ? (1.0 / rate_hz) : 1e-6;
+
+    // 1. Cabeçalho descritivo com metadados estruturados
+    os << "# LibreScope1008C Export\n";
+    os << "# Format: CSV RFC 4180\n";
+    os << "# SampleRateHz: " << std::fixed << std::setprecision(3) << rate_hz << "\n";
+    os << "# TimeReference: ";
+    switch (options.time_reference) {
+        case TimeReference::RelativeSeconds: os << "RelativeSeconds\n"; break;
+        case TimeReference::AbsoluteTimestamp: os << "AbsoluteTimestamp\n"; break;
+        case TimeReference::SampleIndex: os << "SampleIndex\n"; break;
+    }
+    os << "# Units: Volts\n";
+    os << "# ActiveChannels: ";
+    bool first_ch = true;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (effective_mask & (1u << ch)) {
+            if (!first_ch) os << ",";
+            os << "CH" << (ch + 1);
+            first_ch = false;
+        }
+    }
+    os << "\n";
+
+    // 2. Linha com nomes de colunas
+    switch (options.time_reference) {
+        case TimeReference::RelativeSeconds: os << "Time_s"; break;
+        case TimeReference::AbsoluteTimestamp: os << "HostTime_s"; break;
+        case TimeReference::SampleIndex: os << "SampleIndex"; break;
+    }
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (effective_mask & (1u << ch)) {
+            os << ",CH" << (ch + 1) << "_V";
+        }
+    }
+    if (options.include_gap_column) {
+        os << ",Gap";
+    }
+    os << "\n";
+
+    const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
+    uint64_t samples_written = 0;
+    size_t gaps_recorded = 0;
+
+    os << std::fixed << std::setprecision(options.float_precision);
+
+    while (samples_written < total_samples) {
+        if (cancel_flag && cancel_flag->load()) {
+            cleanup_on_abort();
+            return std::unexpected(core::DeviceError::OperationCancelled);
+        }
+
+        const uint64_t current_sample = start_sample + samples_written;
+        const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written);
+
+        auto batch_res = reader.read_window(current_sample, take);
+        if (!batch_res) {
+            cleanup_on_abort();
+            return std::unexpected(batch_res.error());
+        }
+
+        const auto& batch = *batch_res;
+
+        // Detecta se o início deste lote coincide com uma lacuna (gap) gravada no índice
+        bool block_gap = false;
+        auto block_idx_opt = reader.seek_by_sample_index(current_sample);
+        if (block_idx_opt) {
+            const auto& entry = reader.index_entry(*block_idx_opt);
+            if ((entry.flags & BlockFlags::Flag_GapDetected) && entry.global_sample_offset == current_sample) {
+                block_gap = true;
+                ++gaps_recorded;
+            }
+        }
+
+        for (uint64_t i = 0; i < take; ++i) {
+            // Coluna de tempo
+            if (options.time_reference == TimeReference::RelativeSeconds) {
+                const double t = static_cast<double>(samples_written + i) * dt;
+                os << std::setprecision(9) << t << std::setprecision(options.float_precision);
+            } else if (options.time_reference == TimeReference::AbsoluteTimestamp) {
+                const double t = batch.timestamp_seconds + static_cast<double>(i) * dt;
+                os << std::setprecision(9) << t << std::setprecision(options.float_precision);
+            } else {
+                os << (current_sample + i);
+            }
+
+            // Amostras dos canais
+            for (size_t ch = 0; ch < 8; ++ch) {
+                if (!(effective_mask & (1u << ch))) continue;
+                os << ",";
+                if (ch < batch.channels.size() && i < batch.channels[ch].size()) {
+                    os << batch.channels[ch][i];
+                } else {
+                    os << "0.0";
+                }
+            }
+
+            // Coluna de Gap
+            if (options.include_gap_column) {
+                const int gap_val = (i == 0 && block_gap) ? 1 : 0;
+                os << "," << gap_val;
+            }
+            os << "\n";
+        }
+
+        if (!os.good()) {
+            cleanup_on_abort();
+            return std::unexpected(core::DeviceError::IoError);
+        }
+
+        samples_written += take;
+
+        if (progress_cb) {
+            ExportProgress prog;
+            prog.samples_written = samples_written;
+            prog.total_samples = total_samples;
+            prog.progress_fraction = static_cast<double>(samples_written) / static_cast<double>(total_samples);
+            if (!progress_cb(prog)) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::OperationCancelled);
+            }
+        }
+    }
+
+    os.flush();
+    const auto final_pos = os.tellp();
+    os.close();
+
+    if (os.fail()) {
+        cleanup_on_abort();
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    size_t active_ch_count = 0;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (effective_mask & (1u << ch)) ++active_ch_count;
+    }
+
+    ExportSummary summary;
+    summary.samples_written_per_channel = samples_written;
+    summary.active_channels_count = active_ch_count;
+    summary.bytes_written = (final_pos >= 0) ? static_cast<uint64_t>(final_pos) : 0;
+    summary.duration_seconds = static_cast<double>(samples_written) * dt;
+    summary.gaps_recorded = gaps_recorded;
+    summary.output_path = output_path;
+
+    return summary;
+}
+
+std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
+    IndexedCaptureReader& reader,
+    const std::filesystem::path& output_path,
+    const ExportOptions& options,
+    uint64_t start_sample,
+    uint64_t total_samples,
+    uint8_t effective_mask,
+    ProgressCallback progress_cb,
+    const std::atomic<bool>* cancel_flag
+) {
+    std::ofstream os(output_path, std::ios::binary | std::ios::trunc);
+    if (!os.is_open()) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    auto cleanup_on_abort = [&]() {
+        os.close();
+        if (!options.keep_partial_on_error) {
+            std::error_code ec;
+            std::filesystem::remove(output_path, ec);
+        }
+    };
+
+    const double rate_hz = reader.sample_rate_hz();
+    const double dt = (rate_hz > 0.0) ? (1.0 / rate_hz) : 1e-6;
+
+    size_t active_ch_count = 0;
+    int single_ch_idx = -1;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (effective_mask & (1u << ch)) {
+            ++active_ch_count;
+            single_ch_idx = static_cast<int>(ch);
+        }
+    }
+
+    const bool is_single_channel = (active_ch_count == 1);
+
+    if (is_single_channel) {
+        // Formato legado Scope.exe monocanal (.txt)
+        os << "#CHANNEL:CH" << (single_ch_idx + 1) << "\n";
+        os << std::fixed << std::setprecision(9);
+        os << "#CLOCK=" << dt << "\n";
+        os << "#SIZE=" << total_samples << "\n";
+        os << "#PROBE=1\n";
+        os << "#VOLTDIV=1.0000\n";
+        os << "#UNITS:V\n\n";
+    } else {
+        // Formato multicanal tab-separated (.tsv)
+        bool first = true;
+        for (size_t ch = 0; ch < 8; ++ch) {
+            if (effective_mask & (1u << ch)) {
+                if (!first) os << "\t";
+                os << "CH" << (ch + 1);
+                first = false;
+            }
+        }
+        os << "\n";
+    }
+
+    const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
+    uint64_t samples_written = 0;
+    os << std::fixed << std::setprecision(options.float_precision);
+
+    while (samples_written < total_samples) {
+        if (cancel_flag && cancel_flag->load()) {
+            cleanup_on_abort();
+            return std::unexpected(core::DeviceError::OperationCancelled);
+        }
+
+        const uint64_t current_sample = start_sample + samples_written;
+        const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written);
+
+        auto batch_res = reader.read_window(current_sample, take);
+        if (!batch_res) {
+            cleanup_on_abort();
+            return std::unexpected(batch_res.error());
+        }
+
+        const auto& batch = *batch_res;
+
+        for (uint64_t i = 0; i < take; ++i) {
+            if (is_single_channel) {
+                float val = 0.0f;
+                if (single_ch_idx >= 0 && single_ch_idx < static_cast<int>(batch.channels.size())
+                    && i < batch.channels[single_ch_idx].size()) {
+                    val = batch.channels[single_ch_idx][i];
+                }
+                os << val << "\n";
+            } else {
+                bool first = true;
+                for (size_t ch = 0; ch < 8; ++ch) {
+                    if (!(effective_mask & (1u << ch))) continue;
+                    if (!first) os << "\t";
+                    float val = 0.0f;
+                    if (ch < batch.channels.size() && i < batch.channels[ch].size()) {
+                        val = batch.channels[ch][i];
+                    }
+                    os << val;
+                    first = false;
+                }
+                os << "\n";
+            }
+        }
+
+        if (!os.good()) {
+            cleanup_on_abort();
+            return std::unexpected(core::DeviceError::IoError);
+        }
+
+        samples_written += take;
+
+        if (progress_cb) {
+            ExportProgress prog;
+            prog.samples_written = samples_written;
+            prog.total_samples = total_samples;
+            prog.progress_fraction = static_cast<double>(samples_written) / static_cast<double>(total_samples);
+            if (!progress_cb(prog)) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::OperationCancelled);
+            }
+        }
+    }
+
+    os.flush();
+    const auto final_pos = os.tellp();
+    os.close();
+
+    if (os.fail()) {
+        cleanup_on_abort();
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    ExportSummary summary;
+    summary.samples_written_per_channel = samples_written;
+    summary.active_channels_count = active_ch_count;
+    summary.bytes_written = (final_pos >= 0) ? static_cast<uint64_t>(final_pos) : 0;
+    summary.duration_seconds = static_cast<double>(samples_written) * dt;
+    summary.gaps_recorded = 0;
+    summary.output_path = output_path;
+
+    return summary;
+}
+
+std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
+    IndexedCaptureReader& reader,
+    const std::filesystem::path& output_path,
+    const ExportOptions& options,
+    uint64_t start_sample,
+    uint64_t total_samples,
+    uint8_t effective_mask,
+    ProgressCallback progress_cb,
+    const std::atomic<bool>* cancel_flag
+) {
+    if (total_samples > std::numeric_limits<uint32_t>::max()) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+
+    std::fstream fs(output_path, std::ios::binary | std::ios::in | std::ios::out | std::ios::trunc);
+    if (!fs.is_open()) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    auto cleanup_on_abort = [&]() {
+        fs.close();
+        if (!options.keep_partial_on_error) {
+            std::error_code ec;
+            std::filesystem::remove(output_path, ec);
+        }
+    };
+
+    std::vector<size_t> active_channels;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (effective_mask & (1u << ch)) {
+            active_channels.push_back(ch);
+        }
+    }
+
+    const uint16_t num_channels = static_cast<uint16_t>(active_channels.size());
+    const uint32_t num_points = static_cast<uint32_t>(total_samples);
+
+    // 1. Assinatura mágica UTF-16LE para "HTK-DSO-AM" (20 bytes)
+    static constexpr uint8_t MAGIC_DSO[20] = {
+        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
+    };
+    fs.write(reinterpret_cast<const char*>(MAGIC_DSO), 20);
+
+    // 2. Canais (2 bytes) e Pontos (4 bytes)
+    fs.write(reinterpret_cast<const char*>(&num_channels), sizeof(uint16_t));
+    fs.write(reinterpret_cast<const char*>(&num_points), sizeof(uint32_t));
+
+    // 3. Espaço reservado para as escalas min/max (num_channels * 16 bytes)
+    std::vector<double> placeholder_scales(num_channels * 2, 0.0);
+    const size_t scales_offset = 26;
+    fs.write(reinterpret_cast<const char*>(placeholder_scales.data()), placeholder_scales.size() * sizeof(double));
+
+    if (!fs.good()) {
+        cleanup_on_abort();
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    // 4. Gravação streaming por canal de todas as amostras
+    struct ChannelScales {
+        double max_voltage{-std::numeric_limits<double>::infinity()};
+        double min_voltage{std::numeric_limits<double>::infinity()};
+    };
+    std::vector<ChannelScales> scales(num_channels);
+
+    const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
+    uint64_t total_channel_work = static_cast<uint64_t>(num_channels) * num_points;
+    uint64_t channel_work_done = 0;
+
+    for (size_t i = 0; i < active_channels.size(); ++i) {
+        const size_t ch = active_channels[i];
+        uint64_t samples_written_this_ch = 0;
+
+        while (samples_written_this_ch < total_samples) {
+            if (cancel_flag && cancel_flag->load()) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::OperationCancelled);
+            }
+
+            const uint64_t current_sample = start_sample + samples_written_this_ch;
+            const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written_this_ch);
+
+            auto batch_res = reader.read_window(current_sample, take);
+            if (!batch_res) {
+                cleanup_on_abort();
+                return std::unexpected(batch_res.error());
+            }
+
+            const auto& batch = *batch_res;
+            if (ch < batch.channels.size()) {
+                const auto& ch_vec = batch.channels[ch];
+                const size_t write_sz = std::min<size_t>(take, ch_vec.size());
+                if (write_sz > 0) {
+                    fs.write(reinterpret_cast<const char*>(ch_vec.data()), write_sz * sizeof(float));
+                    for (size_t s = 0; s < write_sz; ++s) {
+                        const double v = ch_vec[s];
+                        scales[i].max_voltage = std::max(scales[i].max_voltage, v);
+                        scales[i].min_voltage = std::min(scales[i].min_voltage, v);
+                    }
+                }
+            } else {
+                std::vector<float> zeros(take, 0.0f);
+                fs.write(reinterpret_cast<const char*>(zeros.data()), zeros.size() * sizeof(float));
+                scales[i].max_voltage = std::max(scales[i].max_voltage, 0.0);
+                scales[i].min_voltage = std::min(scales[i].min_voltage, 0.0);
+            }
+
+            if (!fs.good()) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::IoError);
+            }
+
+            samples_written_this_ch += take;
+            channel_work_done += take;
+
+            if (progress_cb) {
+                ExportProgress prog;
+                prog.samples_written = channel_work_done / num_channels;
+                prog.total_samples = total_samples;
+                prog.progress_fraction = static_cast<double>(channel_work_done) / static_cast<double>(total_channel_work);
+                if (!progress_cb(prog)) {
+                    cleanup_on_abort();
+                    return std::unexpected(core::DeviceError::OperationCancelled);
+                }
+            }
+        }
+    }
+
+    // 5. Atualiza as escalas min/max no cabeçalho
+    fs.seekp(scales_offset, std::ios::beg);
+    for (size_t i = 0; i < num_channels; ++i) {
+        double mx = scales[i].max_voltage;
+        double mn = scales[i].min_voltage;
+        if (std::isinf(mx) || std::isinf(mn)) {
+            mx = 0.0;
+            mn = 0.0;
+        }
+        fs.write(reinterpret_cast<const char*>(&mx), sizeof(double));
+        fs.write(reinterpret_cast<const char*>(&mn), sizeof(double));
+    }
+
+    fs.seekp(0, std::ios::end);
+    const auto final_pos = fs.tellp();
+    fs.flush();
+    fs.close();
+
+    if (fs.fail()) {
+        cleanup_on_abort();
+        return std::unexpected(core::DeviceError::IoError);
+    }
+
+    const double rate_hz = reader.sample_rate_hz();
+    const double dt = (rate_hz > 0.0) ? (1.0 / rate_hz) : 1e-6;
+
+    ExportSummary summary;
+    summary.samples_written_per_channel = total_samples;
+    summary.active_channels_count = num_channels;
+    summary.bytes_written = (final_pos >= 0) ? static_cast<uint64_t>(final_pos) : 0;
+    summary.duration_seconds = static_cast<double>(total_samples) * dt;
+    summary.gaps_recorded = 0;
+    summary.output_path = output_path;
+
+    return summary;
+}
+
+} // namespace hantek::recording

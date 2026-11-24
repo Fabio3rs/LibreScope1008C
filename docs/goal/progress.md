@@ -36,8 +36,8 @@
 | **G15** | M3 | Controle de filas, perdas e custo | P0 | **Concluída** | G12, G14 | Buffer bounded, 3 políticas de overflow, abort determinístico (< 100 ms), desacoplamento Preview/UI, `TestRecordingQueueControl` (28/28 CTest) | Concluída |
 | **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | **Concluída** | G14, G15 | `RotatingCaptureWriter`, rotação por tamanho/tempo, `session_manifest.json`, parada limpa < 100 MB (`ClosureReason::DiskSpaceLow`), `TestCaptureRotation` (29/29 CTest) | Concluída |
 | **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | **Concluída** | G14, G15, G16 | `librescope_recovery`, persistência pós-flush (crash), harness de 11 falhas, relatório quantitativo, `TestCaptureDurabilityAndFaults` (30/30 CTest) | Concluída |
-| **G18** | M3 | Replay por janela, índice e cache | P1 | **Concluída** | G14, G15, G16 | `IndexedCaptureReader`, LRU cache < 32MB, seek $O(\log N)$ (0.022 µs), overview zero-load, multi-segment nav, `TestIndexedCaptureReplay` (31/31 CTest) | Avançar para G19 |
-| **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | Pendente | G18, G09, G06 | Exportador assíncrono com progresso | Exportação parcial e integral |
+| **G18** | M3 | Replay por janela, índice e cache | P1 | **Concluída** | G14, G15, G16 | `IndexedCaptureReader`, LRU cache < 32MB, seek $O(\log N)$ (0.022 µs), overview zero-load, multi-segment nav, `TestIndexedCaptureReplay` (31/31 CTest) | Concluída |
+| **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | **Concluída** | G18, G09, G06 | `StreamingExporter`, `librescope_export`, CSV RFC 4180, TSV Scope.exe, AMR round-trip, `TestStreamingExport` (32/32 CTest) | Avançar para G20 (M4) |
 | **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | Pendente | G05, G09, G10 | Vpp, Vmax, Vmin, Vmean, Vrms, Freq, etc. | Catálogo completo com tolerância |
 | **G21** | M4 | Integração de FFT na aplicação | P1 | Pendente | G09, G10 | FFT assíncrona, janelas, escalas | Fluxo completo na UI |
 | **G22** | M4 | Canais matemáticos (+, -, *, /, inv) | P1 | Pendente | G09, G10, G20 | Alinhamento temporal e propagação de unidades | Canal matemático ativo na UI |
@@ -350,6 +350,32 @@
   - Criado `tests/test_indexed_capture_replay.cpp` com 7 baterias completas de testes.
   - CTest em `build_qt6_official`: **31/31 testes passando (100% de sucesso)**.
 - **Critério de Aceite G18:** Cumprido integralmente.
+
+### [2026-11-24] G19: Exportação por Streaming (CSV, AMR, Texto)
+- **Subsistema de Exportação por Streaming (`StreamingExporter`):**
+  - Implementado em `include/hantek/recording/streaming_exporter.hpp` e `src/recording/streaming_exporter.cpp`.
+  - Consumo de memória estritamente delimitado ($O(1)$) através de streaming em blocos parametrizáveis (`chunk_samples`, padrão 4096 amostras), suportando gravações e datasets que excedem a memória física do sistema.
+  - Suporte a seleção de região (`start_sample`, `sample_count`) e seleção arbitrária de canais através de máscara (`channel_mask`).
+- **Três Formatos de Exportação Suportados:**
+  - **CSV (RFC 4180):** Cabeçalho de metadados descritivo estruturado (`# LibreScope1008C Export`), 3 referências temporais selecionáveis (`RelativeSeconds`, `AbsoluteTimestamp`, `SampleIndex`), precisão decimal configurável e coluna explícita de descontinuidade (`Gap`).
+  - **Legacy TSV / TXT:** Compatibilidade estrita com o software original Scope.exe em modo monocanal (com cabeçalhos `#CHANNEL:CHx`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:V`) e multicanal (colunas separadas por `\t`).
+  - **AMR (HTK-DSO-AM):** Exportação binária proprietária Hantek com escrita por canal e atualização de escalas de tensão min/max via seek, validada por round-trip com `AmrParser`.
+- **Cancelamento Cooperativo e Limpeza de Arquivos Parciais:**
+  - Suporte a callback periódico de progresso (`ProgressCallback`) e flag atômica de cancelamento (`std::atomic<bool>`).
+  - Em caso de cancelamento ou falha de escrita, o arquivo incompleto é deterministicamente removido (`keep_partial_on_error == false`), garantindo estado inequívoco em disco.
+- **Utilitário de Linha de Comando (`librescope_export`):**
+  - Implementado em `tools/librescope_export.cpp` com suporte a argumentos de linha de comando (`-o`, `-f`, `--channels`, `--time-ref`, `--start`, `--count`, `--chunk`, `--precision`, `--keep-partial`), exibição de barra de progresso no terminal e tratamento de sinais de interrupção (SIGINT/SIGTERM).
+- **Tratamento de Caminhos Unicode e Espaços:**
+  - Compatibilidade comprovada com caminhos contendo acentuação e espaços no Windows e Linux via `std::filesystem::path`.
+- **Documentação e Testes:**
+  - Criado `docs/architecture/streaming-export.md`.
+  - Criado `tests/test_streaming_export.cpp` com 8 baterias completas de testes.
+  - CTest em `build_qt6_official`: **32/32 testes passando (100% de sucesso)**.
+- **Critério de Aceite G19:** Cumprido integralmente.
+
+> **Marco M3 (Datalogging íntegro e escalável) Concluído com Sucesso!**  
+> Todas as tarefas de M3 (G14, G15, G16, G17, G18, G19) estão 100% implementadas, documentadas e validadas por suítes completas de testes automatizados.
+
 
 
 

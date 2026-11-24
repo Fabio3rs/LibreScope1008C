@@ -109,6 +109,7 @@ add_library(hantek_recording STATIC
     src/recording/capture_recovery.cpp
     src/recording/rotating_capture_writer.cpp
     src/recording/indexed_capture_reader.cpp
+    src/recording/streaming_exporter.cpp
 )
 target_include_directories(hantek_recording PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -136,6 +137,10 @@ target_link_libraries(librescope_acqd PRIVATE hantek_core hantek_recording hante
 # Standalone Capture Recovery Tool
 add_executable(librescope_recovery tools/librescope_recovery.cpp)
 target_link_libraries(librescope_recovery PRIVATE hantek_core hantek_recording)
+
+# Standalone Capture Exporter Tool
+add_executable(librescope_export tools/librescope_export.cpp)
+target_link_libraries(librescope_export PRIVATE hantek_core hantek_recording)
 
 target_sources(librescope_acqd PRIVATE src/service/local_server.cpp vendor/json11/json11.cpp)
 if(WIN32)
@@ -439,6 +444,11 @@ add_executable(test_indexed_capture_replay tests/test_indexed_capture_replay.cpp
 target_link_libraries(test_indexed_capture_replay PRIVATE hantek_core hantek_recording)
 add_test(NAME TestIndexedCaptureReplay COMMAND test_indexed_capture_replay WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestIndexedCaptureReplay PROPERTIES TIMEOUT 15)
+
+add_executable(test_streaming_export tests/test_streaming_export.cpp)
+target_link_libraries(test_streaming_export PRIVATE hantek_core hantek_recording)
+add_test(NAME TestStreamingExport COMMAND test_streaming_export WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestStreamingExport PROPERTIES TIMEOUT 15)
 
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp

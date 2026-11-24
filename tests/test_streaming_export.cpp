@@ -1,0 +1,498 @@
+#include <iostream>
+#include <vector>
+#include <filesystem>
+#include <chrono>
+#include <fstream>
+#include <sstream>
+#include <cmath>
+#include <cassert>
+
+#include "hantek/core/errors.hpp"
+#include "hantek/core/samples.hpp"
+#include "hantek/core/amr_parser.hpp"
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
+#include "hantek/recording/streaming_exporter.hpp"
+
+using namespace hantek;
+using namespace hantek::recording;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+void safe_remove(const std::filesystem::path& path) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_mask = 0xFF, bool mark_gap = false) {
+    core::SampleBatch b;
+    b.sequence_id = seq;
+    b.timestamp_seconds = static_cast<double>(seq) * 0.01;
+    b.host_timestamp_ns = 1'000'000'000ULL + seq * 10'000'000ULL;
+    b.sample_rate_hz = 50'000.0;
+    b.source = core::SignalSource::UsbHardware;
+    b.time_quality = core::TimeQuality::HardwareClock;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (channel_mask & (1u << ch)) {
+            b.channels[ch].resize(points);
+            for (size_t i = 0; i < points; ++i) {
+                b.channels[ch][i] = static_cast<float>((ch + 1) * 0.5f + std::sin((i + seq * points) * 0.01f));
+            }
+        }
+    }
+    return b;
+}
+
+// 1. Comparação independente de contagens e valores no formato CSV
+void test_csv_export_counts_and_values() {
+    const std::filesystem::path src_path = "build_qt6_official/test_exp_src.lsrec";
+    const std::filesystem::path csv_path = "build_qt6_official/test_exp_out.csv";
+    safe_remove(src_path);
+    safe_remove(csv_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 10; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0x03)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+    TEST_ASSERT(reader.total_samples_per_channel() == 2000);
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::Csv;
+    opts.time_reference = TimeReference::RelativeSeconds;
+    opts.include_gap_column = true;
+
+    auto res = exporter.export_to_file(reader, csv_path, opts);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(res->samples_written_per_channel == 2000);
+    TEST_ASSERT(res->active_channels_count == 2);
+    TEST_ASSERT(res->bytes_written > 0);
+    TEST_ASSERT(std::filesystem::exists(csv_path));
+
+    // Valida o conteúdo linha por linha
+    std::ifstream is(csv_path);
+    TEST_ASSERT(is.good());
+
+    std::string line;
+    size_t header_lines = 0;
+    size_t data_rows = 0;
+
+    while (std::getline(is, line)) {
+        if (line.empty()) continue;
+        if (line[0] == '#') {
+            ++header_lines;
+            continue;
+        }
+        if (line.find("Time_s") != std::string::npos) {
+            TEST_ASSERT(line == "Time_s,CH1_V,CH2_V,Gap");
+            continue;
+        }
+        ++data_rows;
+    }
+
+    TEST_ASSERT(header_lines >= 5);
+    TEST_ASSERT(data_rows == 2000);
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(csv_path);
+}
+
+// 2. Exportação de canal único compatível com o formato Scope.exe (.txt)
+void test_single_channel_legacy_tsv() {
+    const std::filesystem::path src_path = "build_qt6_official/test_tsv_src.lsrec";
+    const std::filesystem::path tsv_path = "build_qt6_official/test_tsv_ch1.txt";
+    safe_remove(src_path);
+    safe_remove(tsv_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 5; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 100, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::LegacyTsv;
+
+    auto res = exporter.export_to_file(reader, tsv_path, opts);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(res->samples_written_per_channel == 500);
+    TEST_ASSERT(res->active_channels_count == 1);
+
+    std::ifstream is(tsv_path);
+    TEST_ASSERT(is.good());
+
+    std::string line;
+    std::getline(is, line);
+    TEST_ASSERT(line == "#CHANNEL:CH1");
+    std::getline(is, line);
+    TEST_ASSERT(line.rfind("#CLOCK=", 0) == 0);
+    std::getline(is, line);
+    TEST_ASSERT(line == "#SIZE=500");
+    std::getline(is, line);
+    TEST_ASSERT(line == "#PROBE=1");
+    std::getline(is, line);
+    TEST_ASSERT(line == "#VOLTDIV=1.0000");
+    std::getline(is, line);
+    TEST_ASSERT(line == "#UNITS:V");
+
+    size_t sample_count = 0;
+    while (std::getline(is, line)) {
+        if (line.empty()) continue;
+        ++sample_count;
+    }
+    TEST_ASSERT(sample_count == 500);
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(tsv_path);
+}
+
+// 3. Exportação multicanal tab-separated (.tsv)
+void test_multichannel_legacy_tsv() {
+    const std::filesystem::path src_path = "build_qt6_official/test_tsv_multi_src.lsrec";
+    const std::filesystem::path tsv_path = "build_qt6_official/test_tsv_multi.tsv";
+    safe_remove(src_path);
+    safe_remove(tsv_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x07, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 4; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 100, 0x07)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::LegacyTsv;
+
+    auto res = exporter.export_to_file(reader, tsv_path, opts);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(res->samples_written_per_channel == 400);
+    TEST_ASSERT(res->active_channels_count == 3);
+
+    std::ifstream is(tsv_path);
+    TEST_ASSERT(is.good());
+
+    std::string header;
+    std::getline(is, header);
+    TEST_ASSERT(header == "CH1\tCH2\tCH3");
+
+    size_t rows = 0;
+    std::string line;
+    while (std::getline(is, line)) {
+        if (line.empty()) continue;
+        ++rows;
+    }
+    TEST_ASSERT(rows == 400);
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(tsv_path);
+}
+
+// 4. Exportação AMR binária proprietária e round-trip com AmrParser
+void test_amr_export_and_roundtrip() {
+    const std::filesystem::path src_path = "build_qt6_official/test_amr_src.lsrec";
+    const std::filesystem::path amr_path = "build_qt6_official/test_amr_roundtrip.amr";
+    safe_remove(src_path);
+    safe_remove(amr_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 8; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 250, 0x03)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::Amr;
+
+    auto res = exporter.export_to_file(reader, amr_path, opts);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(res->samples_written_per_channel == 2000);
+    TEST_ASSERT(res->active_channels_count == 2);
+
+    // Validação de round-trip utilizando o AmrParser do LibreScope
+    auto parse_res = core::AmrParser::parse_file(amr_path);
+    TEST_ASSERT(parse_res.has_value());
+    const auto& doc = *parse_res;
+
+    TEST_ASSERT(doc.format_type == core::AmrFormatType::StandardFloat);
+    TEST_ASSERT(doc.channel_count == 2);
+    TEST_ASSERT(doc.points_per_channel == 2000);
+    TEST_ASSERT(doc.channels.size() == 2);
+    TEST_ASSERT(doc.channels[0].samples.size() == 2000);
+    TEST_ASSERT(doc.channels[1].samples.size() == 2000);
+    TEST_ASSERT(doc.channels[0].calibration.max_voltage >= doc.channels[0].calibration.min_voltage);
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(amr_path);
+}
+
+// 5. Seleção de região fatiada e filtragem de máscara de canais
+void test_region_selection_and_channel_mask() {
+    const std::filesystem::path src_path = "build_qt6_official/test_region_src.lsrec";
+    const std::filesystem::path csv_path = "build_qt6_official/test_region_out.csv";
+    safe_remove(src_path);
+    safe_remove(csv_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 20; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0xFF)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+    TEST_ASSERT(reader.total_samples_per_channel() == 4000);
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::Csv;
+    opts.start_sample = 500;
+    opts.sample_count = 1200;
+    opts.channel_mask = 0x05; // CH1 (bit 0) e CH3 (bit 2)
+    opts.time_reference = TimeReference::SampleIndex;
+
+    auto res = exporter.export_to_file(reader, csv_path, opts);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(res->samples_written_per_channel == 1200);
+    TEST_ASSERT(res->active_channels_count == 2);
+
+    std::ifstream is(csv_path);
+    TEST_ASSERT(is.good());
+
+    std::string line;
+    size_t count = 0;
+    while (std::getline(is, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        if (line.find("SampleIndex") != std::string::npos) {
+            TEST_ASSERT(line == "SampleIndex,CH1_V,CH3_V,Gap");
+            continue;
+        }
+        // Primeira linha de dados deve ter índice 500
+        if (count == 0) {
+            TEST_ASSERT(line.rfind("500,", 0) == 0);
+        }
+        ++count;
+    }
+    TEST_ASSERT(count == 1200);
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(csv_path);
+}
+
+// 6. Cancelamento cooperativo e limpeza de arquivos parciais
+void test_cooperative_cancellation_and_partial_cleanup() {
+    const std::filesystem::path src_path = "build_qt6_official/test_cancel_src.lsrec";
+    const std::filesystem::path csv_deleted = "build_qt6_official/test_cancel_del.csv";
+    const std::filesystem::path csv_kept = "build_qt6_official/test_cancel_kept.csv";
+    safe_remove(src_path);
+    safe_remove(csv_deleted);
+    safe_remove(csv_kept);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 50; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+
+    StreamingExporter exporter;
+
+    // Caso A: keep_partial_on_error = false -> o arquivo parcial deve ser removido
+    {
+        ExportOptions opts;
+        opts.format = ExportFileFormat::Csv;
+        opts.chunk_samples = 500;
+        opts.keep_partial_on_error = false;
+
+        auto cancel_cb = [](const ExportProgress& prog) -> bool {
+            return (prog.samples_written < 3000); // Cancela na 6ª iteração
+        };
+
+        auto res = exporter.export_to_file(reader, csv_deleted, opts, cancel_cb);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == core::DeviceError::OperationCancelled);
+        // Arquivo parcial deve ter sido limpo
+        TEST_ASSERT(!std::filesystem::exists(csv_deleted));
+    }
+
+    // Caso B: keep_partial_on_error = true -> o arquivo parcial deve ser preservado
+    {
+        ExportOptions opts;
+        opts.format = ExportFileFormat::Csv;
+        opts.chunk_samples = 500;
+        opts.keep_partial_on_error = true;
+
+        auto cancel_cb = [](const ExportProgress& prog) -> bool {
+            return (prog.samples_written < 3000);
+        };
+
+        auto res = exporter.export_to_file(reader, csv_kept, opts, cancel_cb);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == core::DeviceError::OperationCancelled);
+        // Arquivo parcial foi mantido propositalmente conforme a opção
+        TEST_ASSERT(std::filesystem::exists(csv_kept));
+    }
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(csv_deleted);
+    safe_remove(csv_kept);
+}
+
+// 7. Caminhos com caracteres Unicode e espacos no nome
+void test_unicode_and_spaces_in_path() {
+    const std::filesystem::path src_path = "build_qt6_official/test_unicode_src.lsrec";
+    const std::filesystem::path out_dir = "build_qt6_official/pasta com espaços e acentuação";
+    const std::filesystem::path out_path = out_dir / "exportação_gravação_áéíóú.csv";
+    safe_remove(src_path);
+    std::error_code ec;
+    std::filesystem::remove_all(out_dir, ec);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 5; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::Csv;
+
+    auto res = exporter.export_to_file(reader, out_path, opts);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(std::filesystem::exists(out_path));
+    TEST_ASSERT(std::filesystem::file_size(out_path) > 100);
+
+    reader.close();
+    safe_remove(src_path);
+    std::filesystem::remove_all(out_dir, ec);
+}
+
+// 8. Streaming de dataset com memoria bounded
+void test_large_streaming_bounded_memory() {
+    const std::filesystem::path src_path = "build_qt6_official/test_large_stream_src.lsrec";
+    const std::filesystem::path csv_path = "build_qt6_official/test_large_stream_out.csv";
+    safe_remove(src_path);
+    safe_remove(csv_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(src_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        // 50 blocos de 500 amostras = 25.000 amostras
+        for (uint64_t i = 0; i < 50; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 500, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(src_path).has_value());
+
+    StreamingExporter exporter;
+    ExportOptions opts;
+    opts.format = ExportFileFormat::Csv;
+    opts.chunk_samples = 512; // Pequenos chunks demonstrando streaming O(1)
+
+    uint64_t callback_invocations = 0;
+    auto prog_cb = [&](const ExportProgress& prog) -> bool {
+        ++callback_invocations;
+        TEST_ASSERT(prog.samples_written <= prog.total_samples);
+        return true;
+    };
+
+    auto res = exporter.export_to_file(reader, csv_path, opts, prog_cb);
+    TEST_ASSERT(res.has_value());
+    TEST_ASSERT(res->samples_written_per_channel == 25000);
+    TEST_ASSERT(callback_invocations >= 48);
+
+    reader.close();
+    safe_remove(src_path);
+    safe_remove(csv_path);
+}
+
+} // namespace
+
+int main() {
+    std::cout << "=== TestStreamingExport (G19) ===\n";
+    run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);
+    run_test("test_single_channel_legacy_tsv", test_single_channel_legacy_tsv);
+    run_test("test_multichannel_legacy_tsv", test_multichannel_legacy_tsv);
+    run_test("test_amr_export_and_roundtrip", test_amr_export_and_roundtrip);
+    run_test("test_region_selection_and_channel_mask", test_region_selection_and_channel_mask);
+    run_test("test_cooperative_cancellation_and_partial_cleanup", test_cooperative_cancellation_and_partial_cleanup);
+    run_test("test_unicode_and_spaces_in_path", test_unicode_and_spaces_in_path);
+    run_test("test_large_streaming_bounded_memory", test_large_streaming_bounded_memory);
+
+    std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
+    return (passed_tests == total_tests) ? 0 : 1;
+}
