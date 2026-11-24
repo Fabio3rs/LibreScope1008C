@@ -476,28 +476,38 @@ struct Session {
                     }
                 }
             }
+            auto active_channel = [selected_mask](const std::string& key) {
+                return key.size() == 1 && key[0] >= '1' && key[0] <= '8' &&
+                       (selected_mask & (1u << (key[0] - '1')));
+            };
+            auto probes = d == device ? channel_probes : Json::object{};
+            auto inverts = d == device ? channel_inverts : Json::object{};
             if (request.object_items().contains("channel_probes")) {
-                const auto& pfield = request["channel_probes"];
-                if (pfield.is_object()) {
-                    const std::string ch_key = std::to_string(source_channel);
-                    if (pfield.object_items().contains(ch_key)) {
-                        const auto pstr = pfield[ch_key].string_value();
-                        if (auto ptype = calibration::probe_type_from_string(pstr)) {
-                            trigger_input.probe_attenuation = calibration::get_standard_probe(*ptype).scale_factor;
-                        }
-                    }
-                }
+                const auto& field = request["channel_probes"];
+                if (!field.is_object()) return error("channel_probes requires an object");
+                probes = field.object_items();
+                for (const auto& [key, value] : probes)
+                    if (!active_channel(key) || !calibration::probe_type_from_string(value.string_value()))
+                        return error("channel_probes requires active inputs and known probe profiles");
             }
-            bool source_inv = false;
             if (request.object_items().contains("channel_inverts")) {
-                const auto& ifield = request["channel_inverts"];
-                if (ifield.is_object()) {
-                    const std::string ch_key = std::to_string(source_channel);
-                    if (ifield.object_items().contains(ch_key)) {
-                        source_inv = ifield[ch_key].bool_value();
-                    }
-                }
+                const auto& field = request["channel_inverts"];
+                if (!field.is_object()) return error("channel_inverts requires an object");
+                inverts = field.object_items();
+                for (const auto& [key, value] : inverts)
+                    if (!active_channel(key) || !value.is_bool())
+                        return error("channel_inverts requires active inputs and boolean values");
             }
+            std::erase_if(probes, [&](const auto& entry) { return !active_channel(entry.first); });
+            std::erase_if(inverts, [&](const auto& entry) { return !active_channel(entry.first); });
+
+            const auto trigger_key = std::to_string(source_channel);
+            if (const auto probe = probes.find(trigger_key); probe != probes.end()) {
+                if (auto type = calibration::probe_type_from_string(probe->second.string_value()))
+                    trigger_input.probe_attenuation = calibration::get_standard_probe(*type).scale_factor;
+            }
+            const auto invert = inverts.find(trigger_key);
+            const bool source_inv = invert != inverts.end() && invert->second.bool_value();
             const auto& level = request["trigger_level_volts"];
             if (request.object_items().contains("trigger_level_volts")) {
                 const float check_level = source_inv ? -static_cast<float>(level.number_value()) : static_cast<float>(level.number_value());
@@ -508,12 +518,8 @@ struct Session {
             trigger_level_volts = level.number_value();
             device = d; storage = s; mode = m; rate = r;
             channel_ranges = std::move(ranges);
-            if (request.object_items().contains("channel_probes")) {
-                channel_probes = request["channel_probes"].object_items();
-            }
-            if (request.object_items().contains("channel_inverts")) {
-                channel_inverts = request["channel_inverts"].object_items();
-            }
+            channel_probes = std::move(probes);
+            channel_inverts = std::move(inverts);
             channel_mask = selected_mask;
             channel_rate_hz = configured_channel_rate_hz(device, acquisition_mode, code, std::popcount(channel_mask));
             trigger_channel = static_cast<int>(source);

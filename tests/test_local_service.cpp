@@ -70,6 +70,11 @@ int main(int argc, char** argv) {
         const auto selected = request(sparse);
         require(selected["ok"].toBool() && selected["channels"].toInt() == 3 &&
                 selected["channel_mask"].toInt() == 138, "sparse channel mask lost");
+        auto bad_profile = sparse;
+        bad_profile["channel_mask"] = 1;
+        bad_profile["channel_probes"] = QJsonObject{{"1", "unknown"}};
+        require(!request(bad_profile)["ok"].toBool() && op("status")["channel_mask"].toInt() == 138,
+                "unknown probe changed the confirmed configuration");
         sparse["channels"] = 3;
         require(!request(sparse)["ok"].toBool(), "ambiguous channel selection accepted");
         auto configure = [&](QString device, QString mode, int rate) {
@@ -152,6 +157,13 @@ int main(int argc, char** argv) {
             require(poll([&] { return op("status")["channels"].toInt() == 2; }), "GUI configure failed");
             require(poll([&] { return gui.service_channel_mask() == 3 && gui.service_settings()["storage"] == "volts"; }),
                     "GUI did not restore simulated storage and mask");
+            const auto beforePreset = gui.current_preset_name();
+            require(gui.applyPreset("SEN_CRANK_INDUCTIVE"), "could not request simulated preset");
+            require(gui.current_preset_name() == beforePreset, "preset committed before daemon acknowledgement");
+            require(poll([&] { return gui.current_preset_name() != beforePreset &&
+                gui.service_channel_mask() == 1 && op("status")["channel_mask"].toInt() == 1 &&
+                op("status")["rate"].toInt() == 3; }), "daemon did not confirm the simulated preset");
+            const auto confirmedPreset = gui.current_preset_name();
             gui.configureServiceMask("sim", 130, 3);
             require(poll([&] { return gui.isChannelActive(7) && !gui.isChannelActive(0); }),
                     "CH2/CH8 configuration failed");
@@ -179,6 +191,11 @@ int main(int argc, char** argv) {
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
+            require(gui.applyPreset("IGN_PRI_VOLT_CURR"), "could not request preset while acquisition is active");
+            require(poll([&] { return gui.service_status().contains("acquisition in progress"); }),
+                    "daemon rejection did not reach the viewer");
+            require(gui.current_preset_name() == confirmedPreset && gui.service_channel_mask() == 130,
+                    "rejected preset changed the confirmed GUI state");
             require(gui.applyProcedure("PROC_IGN_PRI_SEC"), "could not select primary/secondary procedure");
             require(poll([&] { return gui.diagnostic_text().startsWith(QString::fromUtf8("CH2 Ignição:")); }),
                     "automatic ignition diagnosis did not consume the service's CH2 window");

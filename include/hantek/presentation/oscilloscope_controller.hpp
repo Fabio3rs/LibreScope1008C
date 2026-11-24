@@ -480,6 +480,8 @@ private slots:
     void on_timer_tick();
 
 private:
+    bool request_service_preset(const QString& presetId, const QString& procedureId = {});
+    bool apply_confirmed_preset(const QString& presetId);
     void advance_replay();
     std::shared_ptr<recording::CaptureReader> replay_reader_;
     std::stop_source replay_stop_;

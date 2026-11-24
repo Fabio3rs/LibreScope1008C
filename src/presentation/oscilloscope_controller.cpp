@@ -10,6 +10,7 @@
 #include "hantek/service/acquisition.hpp"
 #include "hantek/protocol/packets.hpp"
 #include <QLocale>
+#include <algorithm>
 #include <bit>
 #include <fstream>
 #include <cmath>
@@ -237,7 +238,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
         if (last != request) deferred_.append(request);
         return;
     }
-    if (op == "configure" && request.value("device") == service_device_) {
+    if (op == "configure" && !request.contains("_preset") && request.value("device") == service_device_) {
         auto settings = request;
         settings.remove("op");
         settings.remove("device");
@@ -247,6 +248,8 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     }
     if (op != "latest") service_error_.clear();
     auto message = request;
+    message.remove("_preset");
+    message.remove("_procedure");
     if (op == "latest") {
         message["include_measurements"] = true;
         message["include_analysis_samples"] = true;
@@ -352,6 +355,23 @@ void OscilloscopeController::service_reply() {
         if (reply.contains("readback_supported")) {
             generator_readback_supported_ = reply.value("readback_supported").toBool();
             emit generatorStateChanged();
+        }
+        if (const auto preset = pending_.value("_preset").toString(); !preset.isEmpty()) {
+            if (reply.value("device") == pending_.value("device") && reply.value("mode") == pending_.value("mode") &&
+                reply.value("rate") == pending_.value("rate") && reply.value("channel_mask") == pending_.value("channel_mask") &&
+                reply.value("storage") == pending_.value("storage") &&
+                reply.value("channel_probes").toObject() == pending_.value("channel_probes").toObject() &&
+                reply.value("channel_inverts").toObject() == pending_.value("channel_inverts").toObject() &&
+                std::ranges::all_of(std::array{"channel_ranges", "trigger", "trigger_edge", "trigger_channel",
+                                     "trigger_level_volts", "pre_trigger_percent"}, [&](const char* field) {
+                    return !pending_.contains(field) || reply.value(field) == pending_.value(field);
+                }) && apply_confirmed_preset(preset)) {
+                active_procedure_id_ = pending_.value("_procedure").toString();
+            } else {
+                service_status_ = service_error_ = tr("O serviço não confirmou a configuração do preset");
+                if (!deferred_.isEmpty() && deferred_.first().value("op") == "start")
+                    deferred_.removeFirst();
+            }
         }
         const auto data = reply.value("latest").toArray();
         if (data.size() == 8) {
@@ -1016,7 +1036,53 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     return true;
 }
 
+bool OscilloscopeController::request_service_preset(const QString& presetId, const QString& procedureId) {
+    const auto preset = automotive::PresetDatabase::find_by_id(presetId.toStdString());
+    if (!preset || !service_ready() || service_config_.isEmpty()) return false;
+
+    const auto rate = std::ranges::find(core::selectable_sample_rates, preset->sample_rate);
+    if (rate == core::selectable_sample_rates.end()) return false;
+    const auto mode = preset->acquisition_mode == core::AcquisitionMode::Roll ? "roll" :
+                      preset->acquisition_mode == core::AcquisitionMode::Scan ? "scan" : "triggered";
+    int mask = 0;
+    QJsonObject ranges, probes, inverts;
+    for (size_t ch = 0; ch < preset->channel_configs.size() && ch < 8; ++ch) {
+        const auto& cfg = preset->channel_configs[ch];
+        if (!cfg.enabled) continue;
+        mask |= 1 << ch;
+        const auto key = QString::number(ch + 1);
+        if (cfg.range == core::VoltageRange::Range_400mV) ranges[key] = "400mV";
+        if (cfg.range == core::VoltageRange::Range_2V5) ranges[key] = "2.5V";
+        if (cfg.probe_type != calibration::ProbeType::Voltage1X)
+            probes[key] = QString::fromLatin1(calibration::to_string(cfg.probe_type).data());
+        if (cfg.inverted) inverts[key] = true;
+    }
+    if (!mask) return false;
+
+    QJsonObject request{{"op", "configure"}, {"device", service_device_}, {"mode", mode},
+        {"storage", service_config_.value("storage")}, {"rate", static_cast<int>(rate - core::selectable_sample_rates.begin())},
+        {"channel_mask", mask}, {"channel_probes", probes}, {"channel_inverts", inverts},
+        {"_preset", presetId}, {"_procedure", procedureId}};
+    if (service_device_ == "usb") {
+        request["channel_ranges"] = ranges;
+        if (preset->acquisition_mode == core::AcquisitionMode::Triggered) {
+            const auto& trigger = preset->trigger;
+            request["trigger"] = trigger.auto_trigger ? "auto" : "normal";
+            request["trigger_edge"] = trigger.slope == core::TriggerSlope::Rising ? "rising" : "falling";
+            request["trigger_channel"] = trigger.channel + 1;
+            request["trigger_level_volts"] = trigger.level_volts;
+            request["pre_trigger_percent"] = trigger.pre_trigger_percent;
+        }
+    }
+    service_request(request);
+    return true; // queued; confirmed state is committed by service_reply()
+}
+
 bool OscilloscopeController::applyPreset(const QString& presetId) {
+    return mode_ == 2 ? request_service_preset(presetId) : apply_confirmed_preset(presetId);
+}
+
+bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
     auto p = automotive::PresetDatabase::find_by_id(presetId.toStdString());
     if (!p.has_value()) return false;
 
@@ -1030,58 +1096,62 @@ bool OscilloscopeController::applyPreset(const QString& presetId) {
     const auto backup_diag = diagnostic_text_;
 
     try {
-        // 2. Aplicar configurações de canais individuais
-        const size_t preset_ch_count = p->channel_configs.size();
-        for (size_t i = 0; i < 8; ++i) {
-            if (i < preset_ch_count) {
-                const auto& cfg = p->channel_configs[i];
-                channels_[i].active = cfg.enabled;
-                channels_[i].volt_div = cfg.volt_div;
-                channels_[i].offset_volts = cfg.offset_volts;
-                channels_[i].probe_type = cfg.probe_type;
-                channels_[i].inverted = cfg.inverted;
-                channels_[i].profile.probe = calibration::get_standard_probe(cfg.probe_type);
-
-                // Atualizar escala e unidade do canal no lote sob mutex
-                {
-                    std::lock_guard<std::mutex> lock(data_mutex_);
-                    if (i < latest_batch_.transforms.size()) {
-                        latest_batch_.transforms[i].probe_attenuation = channels_[i].profile.probe.scale_factor;
-                        latest_batch_.transforms[i].unit = channels_[i].profile.probe.unit;
-                    }
-                }
-            } else {
-                channels_[i].active = false;
-            }
-            emit channelConfigChanged(static_cast<int>(i));
-        }
-
-        // 3. Aplicar taxa de amostragem / base de tempo
-        int target_tb_index = 3; // 200 kSa/s default
-        for (size_t tb = 0; tb < core::selectable_sample_rates.size(); ++tb) {
-            if (core::selectable_sample_rates[tb] == p->sample_rate) {
-                target_tb_index = static_cast<int>(tb);
-                break;
-            }
-        }
-        set_timebase_index(target_tb_index);
-
-        // 4. Aplicar trigger
-        trigger_channel_ = p->trigger.channel;
-        trigger_level_ = p->trigger.level_volts;
-        trigger_slope_ = (p->trigger.slope == core::TriggerSlope::Rising) ? 0 : 1;
-        emit triggerConfigChanged();
-
-        // 5. Configurar hardware ou simulador
-        if (sim_device_ && mode_ != 2) {
-            (void)sim_device_->configure_sample_rate(p->sample_rate);
+        // Service acquisition controls come from the acknowledged remote settings.
+        // Preserve the local simulator and replay settings when changing a service preset.
+        if (mode_ != 2) {
+            // 2. Aplicar configurações de canais individuais
+            const size_t preset_ch_count = p->channel_configs.size();
             for (size_t i = 0; i < 8; ++i) {
-                core::ChannelConfig ch_cfg;
-                ch_cfg.enabled = channels_[i].active;
-                ch_cfg.range = (i < preset_ch_count) ? p->channel_configs[i].range : core::VoltageRange::Range_20V;
-                ch_cfg.probe_attenuation = channels_[i].profile.probe.scale_factor;
-                ch_cfg.offset_volts = static_cast<float>(channels_[i].offset_volts);
-                (void)sim_device_->configure_channel(static_cast<uint8_t>(i), ch_cfg);
+                if (i < preset_ch_count) {
+                    const auto& cfg = p->channel_configs[i];
+                    channels_[i].active = cfg.enabled;
+                    channels_[i].volt_div = cfg.volt_div;
+                    channels_[i].offset_volts = cfg.offset_volts;
+                    channels_[i].probe_type = cfg.probe_type;
+                    channels_[i].inverted = cfg.inverted;
+                    channels_[i].profile.probe = calibration::get_standard_probe(cfg.probe_type);
+
+                    // Atualizar escala e unidade do canal no lote sob mutex
+                    {
+                        std::lock_guard<std::mutex> lock(data_mutex_);
+                        if (i < latest_batch_.transforms.size()) {
+                            latest_batch_.transforms[i].probe_attenuation = channels_[i].profile.probe.scale_factor;
+                            latest_batch_.transforms[i].unit = channels_[i].profile.probe.unit;
+                        }
+                    }
+                } else {
+                    channels_[i].active = false;
+                }
+                emit channelConfigChanged(static_cast<int>(i));
+            }
+
+            // 3. Aplicar taxa de amostragem / base de tempo
+            int target_tb_index = 3; // 200 kSa/s default
+            for (size_t tb = 0; tb < core::selectable_sample_rates.size(); ++tb) {
+                if (core::selectable_sample_rates[tb] == p->sample_rate) {
+                    target_tb_index = static_cast<int>(tb);
+                    break;
+                }
+            }
+            set_timebase_index(target_tb_index);
+
+            // 4. Aplicar trigger
+            trigger_channel_ = p->trigger.channel;
+            trigger_level_ = p->trigger.level_volts;
+            trigger_slope_ = (p->trigger.slope == core::TriggerSlope::Rising) ? 0 : 1;
+            emit triggerConfigChanged();
+
+            // 5. Configurar hardware ou simulador
+            if (sim_device_) {
+                (void)sim_device_->configure_sample_rate(p->sample_rate);
+                for (size_t i = 0; i < 8; ++i) {
+                    core::ChannelConfig ch_cfg;
+                    ch_cfg.enabled = channels_[i].active;
+                    ch_cfg.range = (i < preset_ch_count) ? p->channel_configs[i].range : core::VoltageRange::Range_20V;
+                    ch_cfg.probe_attenuation = channels_[i].profile.probe.scale_factor;
+                    ch_cfg.offset_volts = static_cast<float>(channels_[i].offset_volts);
+                    (void)sim_device_->configure_channel(static_cast<uint8_t>(i), ch_cfg);
+                }
             }
         }
 
@@ -2336,7 +2406,9 @@ bool OscilloscopeController::applyProcedure(const QString& procedureId) {
 
     // A failed preset must not activate analysis for the new procedure.
     if (!proc->associated_preset_id.empty()) {
-        if (!applyPreset(QString::fromStdString(proc->associated_preset_id))) return false;
+        const auto presetId = QString::fromStdString(proc->associated_preset_id);
+        if (mode_ == 2) return request_service_preset(presetId, procedureId);
+        if (!apply_confirmed_preset(presetId)) return false;
         active_procedure_id_ = procedureId;
         return true;
     }
