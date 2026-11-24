@@ -210,6 +210,13 @@ int main(int argc, char** argv) {
             require(!data.contains("measurements"), "plain preview computed unsolicited measurements");
             require(!data.contains("analysis_f32le"), "plain preview sent unsolicited analysis samples");
             require(!data.contains("preview_sample_indices"), "plain preview sent unsolicited coordinates");
+            require(poll([&] {
+                const auto [samples, positions] = gui.get_channel_trace_copy(1);
+                if (samples.size() != 512 || positions.size() != samples.size()) return false;
+                for (size_t i = 1; i < positions.size(); ++i)
+                    if (std::abs(positions[i] - double(i) / (positions.size() - 1)) > 1e-6) return true;
+                return false;
+            }), "Qt trace did not retain nonuniform coordinates");
             const auto positioned = request({{"v", 1}, {"op", "latest"}, {"include_preview_positions", true},
                                               {"include_analysis_samples", true}});
             const auto indexes = positioned["preview_sample_indices"].toArray()[1].toArray();

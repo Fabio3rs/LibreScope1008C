@@ -459,6 +459,7 @@ public:
 
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
+    std::pair<std::vector<float>, std::vector<double>> get_channel_trace_copy(size_t ch) const;
     std::vector<float> get_ref_data_copy() const;
     std::vector<float> get_math_data_copy() const;
     std::vector<std::pair<float, float>> get_xy_data_copy() const;
@@ -550,6 +551,7 @@ private:
     std::unique_ptr<backends::SimulatedDevice> sim_device_;
     mutable std::mutex data_mutex_;
     std::array<std::vector<float>, 8> service_display_;
+    std::array<std::vector<double>, 8> service_display_positions_;
     core::SampleBatch latest_batch_;
     double display_sample_rate_hz_{0.0};
 

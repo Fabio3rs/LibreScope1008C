@@ -307,10 +307,10 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
                 auto* mat = static_cast<QSGFlatColorMaterial*>(chNode->material());
                 mat->setColor(controller_->getChannelColor(i));
 
-                auto samples = controller_->get_channel_data_copy(i);
+                auto [samples, positions] = controller_->get_channel_trace_copy(i);
                 double v_div = controller_->getChannelVoltDiv(i);
                 double offset = controller_->getChannelOffset(i);
-                build_channel_geometry(chNode, samples, v_div, offset, w, h);
+                build_channel_geometry(chNode, samples, v_div, offset, w, h, positions);
             } else {
                 ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
                 chNode->markDirty(QSGNode::DirtyGeometry);
@@ -449,7 +449,8 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
 }
 
 void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const std::vector<float>& samples,
-                                                   double volt_div, double offset_volts, float width, float height) {
+                                                   double volt_div, double offset_volts, float width, float height,
+                                                   const std::vector<double>& positions) {
     if (samples.empty()) {
         ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5f);
         node->markDirty(QSGNode::DirtyGeometry);
@@ -462,18 +463,25 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
     // pan is measured in viewport widths. Include the adjacent samples so a
     // line crossing either viewport edge is still drawn.
     const size_t last = samples.size() - 1;
+    const bool positioned = positions.size() == samples.size();
     const double left = 0.5 + (pan_ - 0.5) / zoom_;
     const auto x_at = [&](size_t sample) {
-        const double position = last ? static_cast<double>(sample) / last : 0.0;
+        const double position = positioned ? positions[sample] : (last ? static_cast<double>(sample) / last : 0.0);
         return static_cast<float>((position - left) * zoom_ * width);
     };
-    const size_t begin = static_cast<size_t>(std::floor(std::clamp(left, 0.0, 1.0) * last));
-    const size_t end = static_cast<size_t>(std::ceil(std::clamp(left + 1.0 / zoom_, 0.0, 1.0) * last)) + 1;
+    size_t begin = static_cast<size_t>(std::floor(std::clamp(left, 0.0, 1.0) * last));
+    size_t end = static_cast<size_t>(std::ceil(std::clamp(left + 1.0 / zoom_, 0.0, 1.0) * last)) + 1;
+    if (positioned) {
+        const auto first = std::lower_bound(positions.begin(), positions.end(), left);
+        const auto after = std::upper_bound(first, positions.end(), left + 1.0 / zoom_);
+        begin = first == positions.begin() ? 0 : static_cast<size_t>(first - positions.begin() - 1);
+        end = std::min(positions.size(), static_cast<size_t>(after - positions.begin()) + 1);
+    }
     const size_t n_samples = end - begin;
     const size_t target_pixels = std::max<size_t>(1, static_cast<size_t>(std::ceil(width * std::min(zoom_, 1.0))));
 
     // Decimação Min/Max de alta performance (preserva picos e transientes estreitos)
-    if (n_samples > target_pixels * 2) {
+    if (!positioned && n_samples > target_pixels * 2) {
         size_t vertex_count = target_pixels * 2;
         auto* geom = ensure_geometry(node, static_cast<int>(vertex_count), QSGGeometry::DrawLineStrip, 1.5f);
 

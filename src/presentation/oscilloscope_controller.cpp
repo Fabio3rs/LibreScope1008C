@@ -177,6 +177,7 @@ void OscilloscopeController::fail_service_connection(const QString& reason) {
         std::lock_guard lock(data_mutex_);
         latest_batch_ = {};
         service_display_ = {};
+        service_display_positions_ = {};
     }
     stats_ = {};
     refresh_replay_analysis();
@@ -299,6 +300,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     if (op == "latest") {
         message["include_measurements"] = true;
         message["include_analysis_samples"] = true;
+        message["include_preview_positions"] = true;
         if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
     }
     message["v"] = 1;
@@ -427,6 +429,14 @@ void OscilloscopeController::service_reply() {
             preview_revision_ = reply.value("preview_revision").toString();
             core::SampleBatch batch;
             std::array<std::vector<float>, 8> display;
+            std::array<std::vector<double>, 8> positions;
+            const bool positioned = reply.contains("preview_sample_indices") || reply.contains("preview_source_points");
+            const auto indexes = reply.value("preview_sample_indices").toArray();
+            const auto source_points = reply.value("preview_source_points").toArray();
+            if (positioned && (indexes.size() != 8 || source_points.size() != 8)) {
+                fail_service_connection(tr("Resposta inválida do serviço"));
+                return;
+            }
             batch.sequence_id = reply.value("sequence").toString().toULongLong();
             batch.timestamp_seconds = reply.value("time").toDouble();
             batch.sample_rate_hz = reply.value("sample_rate_hz").toDouble();
@@ -437,6 +447,25 @@ void OscilloscopeController::service_reply() {
                 if (values.size() > 512) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
                 for (const auto value : values)
                     display[ch].push_back(static_cast<float>(value.toDouble()));
+                if (!positioned) continue;
+                const auto offsets = indexes[ch].toArray();
+                const auto points = source_points[ch].toInt(-1);
+                if (!indexes[ch].isArray() || offsets.size() != values.size() || points < offsets.size() ||
+                    points > static_cast<int>(service::Preview::measurement_points)) {
+                    fail_service_connection(tr("Resposta inválida do serviço"));
+                    return;
+                }
+                positions[ch].reserve(offsets.size());
+                int previous = -1;
+                for (const auto offset : offsets) {
+                    const int sample = offset.toInt(-1);
+                    if (sample < 0 || sample < previous || sample >= points) {
+                        fail_service_connection(tr("Resposta inválida do serviço"));
+                        return;
+                    }
+                    positions[ch].push_back(points > 1 ? double(sample) / (points - 1) : 0.0);
+                    previous = sample;
+                }
             }
             const auto analysis = reply.value("analysis_f32le").toArray();
             const auto units = reply.value("analysis_units").toArray();
@@ -467,7 +496,11 @@ void OscilloscopeController::service_reply() {
                         batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
                 }
             }
-            { std::lock_guard lock(data_mutex_); service_display_ = std::move(display); }
+            {
+                std::lock_guard lock(data_mutex_);
+                service_display_ = std::move(display);
+                service_display_positions_ = std::move(positions);
+            }
             const auto measurements = reply.value("measurements").toArray();
             if (has_analysis) {
                 update_channel_measurements(batch);
@@ -542,7 +575,7 @@ void OscilloscopeController::set_mode(int mode) {
     if (mode_ == mode || mode < 0 || mode > 2) return;
     if (mode_ == 2) detach_service();
     else stop();
-    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; service_display_ = {}; }
+    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; service_display_ = {}; service_display_positions_ = {}; }
     mode_ = mode;
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
@@ -1498,6 +1531,13 @@ QVariantList OscilloscopeController::getPresetsForCategory(int categoryIndex) co
         }
     }
     return list;
+}
+
+std::pair<std::vector<float>, std::vector<double>> OscilloscopeController::get_channel_trace_copy(size_t ch) const {
+    std::lock_guard lock(data_mutex_);
+    if (ch >= 8) return {};
+    if (mode_ == 2) return {service_display_[ch], service_display_positions_[ch]};
+    return {latest_batch_.channels[ch], {}};
 }
 
 std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) const {

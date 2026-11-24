@@ -53,7 +53,8 @@ protected:
 private:
     void build_grid_geometry(QSGGeometryNode* node, float width, float height);
     void build_channel_geometry(QSGGeometryNode* node, const std::vector<float>& samples,
-                                double volt_div, double offset_volts, float width, float height);
+                                double volt_div, double offset_volts, float width, float height,
+                                const std::vector<double>& positions = {});
     void build_ground_markers_geometry(QSGGeometryNode* node, float width, float height);
     void build_trigger_line_geometry(QSGGeometryNode* node, float width, float height);
     void build_xy_geometry(QSGGeometryNode* node, const std::vector<std::pair<float, float>>& points,
