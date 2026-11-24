@@ -872,14 +872,16 @@ ApplicationWindow {
                     visible: bins.length > 0
                     property var bins: scopeController ? scopeController.replayOverview : []
                     property color traceColor: ScopeTheme.borderHighlight
+                    property color gapColor: ScopeTheme.stateWarning
                     onBinsChanged: requestPaint()
                     onTraceColorChanged: requestPaint()
+                    onGapColorChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     Accessible.name: "Visão geral da sessão"
                     onPaint: {
                         const ctx = getContext("2d")
                         ctx.clearRect(0, 0, width, height)
-                        ctx.fillStyle = ScopeTheme.stateWarning
+                        ctx.fillStyle = gapColor
                         for (let i = 0; i < bins.length; ++i) {
                             if (bins[i][2] === true)
                                 ctx.fillRect(width * i / bins.length, 0, Math.max(2, width / bins.length), 3)

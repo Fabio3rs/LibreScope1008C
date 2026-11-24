@@ -983,6 +983,19 @@ int main(int argc, char* argv[]) {
     if (overviewBins.size() != 2 || scope_ctrl.replay_overview_channel() != 1 ||
         overviewBins[1].toList().value(1).toFloat() != 3.0f || !overview ||
         !QTest::qWaitFor([&] { return overview->isVisible() && overview->width() > 0; })) return 1;
+    const auto gapColor = overview->property("gapColor").value<QColor>();
+    if (!gapColor.isValid() || !QTest::qWaitFor([&] {
+            const auto frame = window->grabWindow();
+            if (frame.isNull()) return false;
+            const auto sample = [&](double fraction) {
+                const auto point = overview->mapToScene(QPointF(overview->width() * fraction, 1));
+                return frame.pixelColor((point * frame.devicePixelRatio()).toPoint());
+            };
+            return sample(0.75) == gapColor && sample(0.25) != gapColor;
+        })) {
+        std::cerr << "Replay overview gap marker missing or painted in the wrong bin\n";
+        return 1;
+    }
     const auto laterBin = overview->mapToScene(QPointF(overview->width() * 0.75, overview->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, laterBin, window);
     QTest::touchEvent(window, touchscreen).release(0, laterBin, window);
