@@ -93,9 +93,10 @@ DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
     int transferred = 0;
     int rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_OUT,
                                   command.data(), command.size(), &transferred, timeout_ms);
-    if (rc != 0 || transferred != static_cast<int>(command.size()))
-        return {"ARM Version", "FAIL", rc != 0
-            ? "Envio E9: " + std::string(libusb_error_name(rc)) : "Envio E9 incompleto", "", rc};
+    if (rc != 0)
+        return {"ARM Version", "FAIL", "Envio E9: " + std::string(libusb_error_name(rc)), "", rc};
+    if (transferred != static_cast<int>(command.size()))
+        return {"ARM Version", "FAIL", "Envio E9 incompleto", ""};
 
     std::array<uint8_t, 64> reply{};
     transferred = 0;
