@@ -114,9 +114,22 @@ void test_report_measurements_follow_selection() {
     std::ifstream report(path, std::ios::binary);
     std::ostringstream content;
     content << report.rdbuf();
+    report.close();
+    assert(content.str().find("Intervalo solicitado") != std::string::npos);
     assert(content.str().find("Vmax (Tensão Máxima)</strong></td><td>2.000 V</td>") != std::string::npos);
     assert(content.str().find("Frequência</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
     assert(content.str().find("+Duty Cycle</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
+
+    options.start_time_s = 0.200;
+    options.end_time_s = 0.300;
+    assert(!storage::ReportGenerator::generate_html_report(path, data, options));
+    std::ifstream previous_report(path, std::ios::binary);
+    std::ostringstream previous_content;
+    previous_content << previous_report.rdbuf();
+    assert(previous_content.str() == content.str());
+    const auto image_path = directory.filePath("empty-selection.png").toStdString();
+    assert(!storage::ReportGenerator::export_waveform_image_file(image_path, data, options));
+    assert(!std::filesystem::exists(image_path));
 }
 
 void test_report_plot_breaks_at_gap() {

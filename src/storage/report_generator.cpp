@@ -41,12 +41,28 @@ bool has_known_sample_rate(const WaveformExportData& data) {
 // Half-open time interval [start, end), with one ULP of tolerance at sample boundaries.
 std::pair<size_t, size_t> sample_bounds(size_t count, double rate, double start, double end) {
     if (!has_time_selection(start, end)) return {0, count};
-    if (!std::isfinite(rate) || rate <= 0.0) return {0, 0};
+    if (!std::isfinite(rate) || rate <= 0.0 ||
+        !std::isfinite(start) || !std::isfinite(end)) return {0, 0};
     const auto index = [count, rate](double time) {
         const double position = std::clamp(time * rate, 0.0, static_cast<double>(count));
         return static_cast<size_t>(std::ceil(std::nextafter(position, 0.0)));
     };
     return {start > 0.0 ? index(start) : 0, end > start ? index(end) : count};
+}
+
+std::expected<void, std::string> validate_time_selection(
+    const WaveformExportData& data, double start, double end) {
+    if (!std::isfinite(start) || !std::isfinite(end))
+        return std::unexpected("Intervalo de tempo inválido.");
+    if (!has_time_selection(start, end)) return {};
+    if (!has_known_sample_rate(data))
+        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida.");
+    for (const auto& channel : data.channels) {
+        if (!channel.active) continue;
+        const auto [begin, stop] = sample_bounds(channel.samples.size(), data.sample_rate_hz, start, end);
+        if (stop > begin) return {};
+    }
+    return std::unexpected("O intervalo selecionado não contém amostras.");
 }
 
 QString path_text(const std::filesystem::path& path) {
@@ -389,8 +405,8 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
     const ReportOptions& options)
 {
     if (filepath.empty()) return std::unexpected("Caminho de arquivo para exportação de imagem vazio.");
-    if (!has_known_sample_rate(data) && has_time_selection(options.start_time_s, options.end_time_s))
-        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
+    if (auto selection = validate_time_selection(data, options.start_time_s, options.end_time_s); !selection)
+        return selection;
 
     QImage img = render_waveform_image(data, options);
     if (img.isNull()) return std::unexpected("Falha ao alocar buffer gráfico de imagem.");
@@ -420,8 +436,8 @@ static std::expected<std::string, std::string> build_report_html(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if (!has_known_sample_rate(data) && has_time_selection(options.start_time_s, options.end_time_s))
-        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
+    if (auto selection = validate_time_selection(data, options.start_time_s, options.end_time_s); !selection)
+        return std::unexpected(selection.error());
 
     // 1. Converter gráfico para imagem Base64 PNG
     std::string base64_image;
@@ -479,6 +495,13 @@ static std::expected<std::string, std::string> build_report_html(
          << (data.source ? core::to_string(*data.source) : "Desconhecida") << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de Tempo</span><span class=\"meta-value\">" << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
+    if (has_time_selection(options.start_time_s, options.end_time_s)) {
+        const auto start = format_time_value(std::max(0.0, options.start_time_s)).toStdString();
+        const auto end = options.end_time_s > options.start_time_s
+            ? format_time_value(options.end_time_s).toStdString() : "fim do lote";
+        html << "    <div class=\"meta-item\"><span class=\"meta-label\">Intervalo solicitado</span>"
+             << "<span class=\"meta-value\">" << start << " a " << end << "</span></div>\n";
+    }
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Modo de Aquisição</span><span class=\"meta-value\">" << escape_html(data.acquisition_mode) << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Disparo (Trigger)</span><span class=\"meta-value\">" << escape_html(data.trigger_description) << "</span></div>\n";
     html << "  </div>\n";
@@ -672,13 +695,12 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         return std::unexpected("Nenhum dado analógico disponível para exportação na sessão.");
     }
 
+    if (auto selection = validate_time_selection(data, start_time_s, end_time_s); !selection)
+        return selection;
     const bool known_rate = has_known_sample_rate(data);
-    if (!known_rate && has_time_selection(start_time_s, end_time_s))
-        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
     const double dt = known_rate ? 1.0 / data.sample_rate_hz : 0.0;
 
     const auto [s_start, s_end] = sample_bounds(max_points, data.sample_rate_hz, start_time_s, end_time_s);
-    if (s_start == s_end) return std::unexpected("O intervalo selecionado não contém amostras.");
 
     core::StagedOutput staging;
     if (!staging.prepare(filepath, true))
