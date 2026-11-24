@@ -385,7 +385,7 @@ public:
     [[nodiscard]] double fft_window_duration() const;
     [[nodiscard]] double fft_nyquist_frequency() const;
     [[nodiscard]] bool fft_valid() const;
-    void trigger_fft_calculation();
+    void trigger_fft_calculation(bool new_samples = false);
     void refresh_replay_analysis();
     void refresh_automotive_analysis(const core::SampleBatch& batch);
 
@@ -585,6 +585,7 @@ private:
     mutable std::mutex fft_mutex_;
     dsp::FftResult latest_fft_{};
     uint64_t fft_request_{};
+    uint64_t fft_configuration_revision_{};
     bool fft_pending_{false};
 
     // Estado do canal matemático (G22)

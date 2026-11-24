@@ -1679,7 +1679,7 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
     for (size_t ch = 0; ch < 8; ++ch) {
         stats_[ch] = batch.calculate_statistics(ch);
     }
-    trigger_fft_calculation();
+    trigger_fft_calculation(true);
     trigger_math_calculation();
     trigger_xy_calculation();
     trigger_cursor_calculation();
@@ -1853,8 +1853,10 @@ void OscilloscopeController::refresh_replay_analysis() {
     trigger_cursor_calculation();
 }
 
-void OscilloscopeController::trigger_fft_calculation() {
+void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     const auto request = ++fft_request_;
+    if (!new_samples) ++fft_configuration_revision_;
+    const auto configuration = fft_configuration_revision_;
     if (!fft_enabled_) return;
     if (fft_pending_) return;
 
@@ -1883,18 +1885,17 @@ void OscilloscopeController::trigger_fft_calculation() {
     const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 2));
     fft_pending_ = true;
     auto* watcher = new QFutureWatcher<dsp::FftResult>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request, configuration] {
         watcher->deleteLater();
+        if (fft_enabled_ && configuration == fft_configuration_revision_) {
+            {
+                std::lock_guard lock(fft_mutex_);
+                latest_fft_ = watcher->result();
+            }
+            emit fftResultUpdated();
+        }
         fft_pending_ = false;
-        if (request != fft_request_) {
-            if (fft_enabled_) trigger_fft_calculation();
-            return;
-        }
-        {
-            std::lock_guard lock(fft_mutex_);
-            latest_fft_ = watcher->result();
-        }
-        emit fftResultUpdated();
+        if (fft_enabled_ && request != fft_request_) trigger_fft_calculation(true);
     });
     watcher->setFuture(QtConcurrent::run([s = std::move(samples), rate, win, sc, sz] {
         return dsp::FftProcessor::compute(s, rate, win, sc, sz);

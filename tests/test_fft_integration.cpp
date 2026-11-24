@@ -307,6 +307,24 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(!freqs.isEmpty());
     TEST_ASSERT(mags.size() == phases.size());
     TEST_ASSERT(mags.size() == freqs.size());
+
+    std::vector<double> published;
+    QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, &loop, [&] {
+        if (controller.fft_valid()) published.push_back(controller.fft_peak_frequency());
+    });
+    controller.update_channel_measurements(batch);
+    for (size_t i = 0; i < batch.channels[0].size(); ++i) {
+        batch.channels[0][i] = static_cast<float>(std::sin(
+            2.0 * std::numbers::pi * 2.0 * frequency * (i / 50'000.0)));
+    }
+    controller.update_channel_measurements(batch);
+    for (int i = 0; i < 2 && published.size() < 2; ++i) {
+        timer.start(1000);
+        loop.exec();
+    }
+    TEST_ASSERT(published.size() == 2);
+    TEST_ASSERT_NEAR(published[0], frequency, 1e-6);
+    TEST_ASSERT_NEAR(published[1], 2.0 * frequency, 1e-6);
 }
 
 void test_fft_padding_nyquist_and_gaps() {
