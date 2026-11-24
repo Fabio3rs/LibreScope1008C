@@ -137,6 +137,7 @@ Dialog {
 
                         Label { text: "Janela:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
+                            objectName: "fftWindowSelector"
                             model: ["Retangular", "Hanning", "Hamming", "Blackman", "Bartlett", "Flat-Top"]
                             currentIndex: scopeController ? scopeController.fftWindow : 1
                             Layout.fillWidth: true
@@ -146,6 +147,7 @@ Dialog {
 
                         Label { text: "Escala:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
+                            objectName: "fftScaleSelector"
                             model: ["Pico (V)", "Pico (dB re 1 V)", "RMS (dBV)"]
                             currentIndex: scopeController ? scopeController.fftScale : 1
                             Layout.fillWidth: true

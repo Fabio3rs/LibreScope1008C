@@ -321,6 +321,21 @@ int main(int argc, char* argv[]) {
     // Passo 11: Modal Ferramentas de Análise (FFT, Matemática, X-Y, REF)
     std::cout << "[RUN ] Analysis Tools Dialog Presentation & Offscreen Grab ... " << std::flush;
     auto* analysisDialog = window->findChild<QObject*>("analysisToolsDialog");
+    auto* fftWindow = window->findChild<QObject*>("fftWindowSelector");
+    auto* fftScale = window->findChild<QObject*>("fftScaleSelector");
+    const auto savedWindow = scope_ctrl.fft_window();
+    const auto savedScale = scope_ctrl.fft_scale();
+    if (!fftWindow || !fftScale ||
+        !QMetaObject::invokeMethod(fftWindow, "activated", Q_ARG(int, 5)) ||
+        !QMetaObject::invokeMethod(fftScale, "activated", Q_ARG(int, 2)) ||
+        scope_ctrl.fft_window() != 5 || scope_ctrl.fft_scale() != 2 ||
+        fftWindow->property("currentText").toString() != "Flat-Top" ||
+        fftScale->property("currentText").toString() != "RMS (dBV)") {
+        std::cerr << "FAIL: incorrect FFT selector mappings\n";
+        return 1;
+    }
+    scope_ctrl.set_fft_window(savedWindow);
+    scope_ctrl.set_fft_scale(savedScale);
     if (analysisDialog) {
         QMetaObject::invokeMethod(analysisDialog, "open");
         for (int i = 0; i < 10; ++i) {
