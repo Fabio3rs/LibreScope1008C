@@ -472,6 +472,7 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         float maximum = -minimum;
         for (size_t i = begin; i < end; ++i) {
             if (gaps && entries_[i].gap_before) (*gaps)[bin] = true;
+            if (!(entries_[i].channel_mask & (1u << ch))) continue;
             minimum = std::min(minimum, entries_[i].min_volts[ch]);
             maximum = std::max(maximum, entries_[i].max_volts[ch]);
         }

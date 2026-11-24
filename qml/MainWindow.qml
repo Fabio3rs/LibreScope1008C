@@ -893,7 +893,7 @@ ApplicationWindow {
                             if (bins[i][2] === true)
                                 ctx.fillRect(width * i / bins.length, 0, Math.max(2, width / bins.length), 3)
                         }
-                        const hasEnvelope = bin => typeof bin[0] === "number" && typeof bin[1] === "number"
+                        const hasEnvelope = bin => Number.isFinite(bin[0]) && Number.isFinite(bin[1])
                         let low = Infinity, high = -Infinity
                         for (const bin of bins) {
                             if (!hasEnvelope(bin)) continue

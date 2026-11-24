@@ -416,6 +416,10 @@ void test_session_envelope_overview_zero_load() {
     for (size_t i = 2; i < 30; ++i) {
         TEST_ASSERT(min_v[i] <= max_v[i]);
     }
+    reader.get_session_envelope(1, min_v, max_v);
+    TEST_ASSERT(min_v.size() == 30 && max_v.size() == 30);
+    TEST_ASSERT(std::ranges::all_of(min_v, [](float value) { return std::isnan(value); }));
+    TEST_ASSERT(std::ranges::all_of(max_v, [](float value) { return std::isnan(value); }));
 
     reader.close();
     safe_remove(file_path);
