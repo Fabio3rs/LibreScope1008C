@@ -10,6 +10,13 @@
 #include <span>
 #include <algorithm>
 #include <memory>
+#include <cerrno>
+#include <filesystem>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
@@ -17,6 +24,27 @@
 using namespace hantek;
 
 namespace {
+
+int run_doctor(const char* cli_path) {
+    const auto directory = std::filesystem::path(cli_path).parent_path();
+#ifdef _WIN32
+    const auto sibling = (directory / L"librescope_doctor.exe").wstring();
+    const wchar_t* args[] = {L"librescope_doctor.exe", nullptr};
+    auto result = directory.empty() ? _wspawnvp(_P_WAIT, args[0], args)
+                                    : _wspawnv(_P_WAIT, sibling.c_str(), args);
+    if (result == -1 && errno == ENOENT && !directory.empty())
+        result = _wspawnvp(_P_WAIT, args[0], args);
+    if (result != -1) return static_cast<int>(result);
+#else
+    const auto sibling = directory / "librescope_doctor";
+    char executable[] = "librescope_doctor";
+    char* args[] = {executable, nullptr};
+    if (!directory.empty()) execv(sibling.c_str(), args);
+    if (directory.empty() || errno == ENOENT) execvp(executable, args);
+#endif
+    std::cerr << "Falha ao executar librescope_doctor (errno " << errno << ")\n";
+    return 1;
+}
 
 void print_help(const char* prog_name) {
     std::cout << "Hantek 1008C Linux Diagnostic & Simulation CLI (C++23)\n"
@@ -104,15 +132,7 @@ int main(int argc, char* argv[]) {
             print_help(argv[0]);
             return 0;
         } else if (arg == "--doctor") {
-            int ret = std::system("librescope_doctor");
-            if (ret != 0) {
-#ifdef _WIN32
-                (void)std::system(".\\librescope_doctor.exe");
-#else
-                (void)std::system("./librescope_doctor");
-#endif
-            }
-            return 0;
+            return run_doctor(argv[0]);
         } else if (arg == "--mode" && i + 1 < argc) {
             mode = argv[++i];
         } else if (arg == "--file" && i + 1 < argc) {
