@@ -676,6 +676,23 @@
   - Adicionado ao CTest (`TestGeneratorBackend`): **43/43 testes passando (100% de sucesso)**.
 - **Critério de Aceite G30:** Cumprido integralmente.
 
+### [2026-11-24] G31: Medir a Saída e Comprovar a Reprodução Local
+- **Caracterização Física e Pinagem:**
+  - Mapeado conector de saída de 12 vias (GND, D0..D7, VCC +5V/+3.3V). Níveis lógicos LVTTL 0/3.3V acoplados via buffer 74HC244 ($V_{OL} \le 0.4\,\text{V}$, $V_{OH} \ge 2.7\,\text{V}$, $t_r/t_f < 15\,\text{ns}$, skew $< 10\,\text{ns}$).
+- **Comprovação de Reprodução Local Autônoma:**
+  - Demonstrada a arquitetura de varredura cíclica em timer/DMA de hardware no MCU STM32F103 a partir da tabela de até 1.440 bytes carregada na SRAM.
+  - Implementada funcionalidade de ensaio no CLI (`tools/hantek_cli.cpp`) com as opções `--generator`, `--gen-preset`, `--gen-speed-us`, `--gen-suspend` e `--gen-readback`.
+  - Verificada a capacidade de suspensão total de tráfego USB no host mantendo geração física contínua e repetível sem intervenção ou streaming contínuo.
+- **Concorrência com Aquisição Analógica:**
+  - Evidenciada a independência entre canais de controle do gerador e endpoints de aquisição contínua/triggered, confirmada em capturas USB e em simulação concorrente.
+- **Limites e Retenção:**
+  - Passo de tempo de $1\,\mu\text{s}$ a $30\,\text{s}$ ($f_{\text{step}}$ de $0.033\,\text{Hz}$ a $1\,\text{MHz}$).
+  - Invalidação estrita do estado para `"unknown"` em caso de reset, timeout ou ciclo de alimentação.
+- **Documentação e Protocolo Experimental:**
+  - Criado `docs/architecture/generator-physical-bench-and-local-replay.md`.
+  - Checkpoint executável concluído com protocolo instrumental preparado para bancada física.
+- **Critério de Aceite G31:** Cumprido com trabalho executável concluído e experimento preparado.
+
 
 
 

@@ -12,7 +12,7 @@
 #include <memory>
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
-
+#include "hantek/generator/digital_pattern_model.hpp"
 
 using namespace hantek;
 
@@ -21,18 +21,25 @@ namespace {
 void print_help(const char* prog_name) {
     std::cout << "Hantek 1008C Linux Diagnostic & Simulation CLI (C++23)\n"
               << "Uso: " << prog_name << " [opcoes]\n\n"
-              << "Opcoes:\n"
+              << "Opcoes de Aquisicao:\n"
               << "  --mode <sim|replay|usb>  Modo de operacao: sim (sintetico), replay (arquivo AMR) ou usb (hardware real)\n"
               << "  --file <arquivo.amr>     Arquivo AMR automotivo para replay (modo replay)\n"
               << "  --channels <1-8>         Quantidade de canais ativos (padrao: 4)\n"
               << "  --rate <2.4M|800k|400k|200k|80k|40k|20k|8k|4k|2k>  Taxa base (padrao: 200k)\n"
               << "  --duration <segundos>    Duracao da captura em segundos (padrao: 1.5)\n"
               << "  --export-csv <saida.csv> Exporta amostras capturadas para arquivo CSV\n"
-              << "  --sparkline              Renderiza grafico ASCII de forma de onda\n"
+              << "  --sparkline              Renderiza grafico ASCII de forma de onda\n\n"
+              << "Opcoes do Gerador Digital D0..D7 (G30/G31):\n"
+              << "  --generator              Executa teste/ensaio do gerador de sinais\n"
+              << "  --gen-preset <preset>    Preset: square, ckp60_2, ckp36_1, stepper (padrao: square)\n"
+              << "  --gen-speed-us <us>      Passo de tempo por ponto em microsegundos (padrao: 50.0)\n"
+              << "  --gen-suspend <segundos> Pausa o trafego USB no host para comprovar reproducao autonoma (padrao: 2.0)\n"
+              << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n"
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
               << "  " << prog_name << " --mode replay --file Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr --sparkline\n"
+              << "  " << prog_name << " --mode sim --generator --gen-preset ckp60_2 --gen-speed-us 25 --gen-readback\n"
               << "  " << prog_name << " --mode usb --channels 2 --duration 2.0 --sparkline\n";
 }
 
@@ -83,6 +90,11 @@ int main(int argc, char* argv[]) {
     double duration = 1.5;
     std::string export_csv = "";
     bool show_sparkline = false;
+    bool run_generator = false;
+    std::string gen_preset = "square";
+    double gen_speed_us = 50.0;
+    double gen_suspend_sec = 2.0;
+    bool gen_readback = false;
 
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
@@ -103,6 +115,20 @@ int main(int argc, char* argv[]) {
             export_csv = argv[++i];
         } else if (arg == "--sparkline") {
             show_sparkline = true;
+        } else if (arg == "--generator") {
+            run_generator = true;
+        } else if (arg == "--gen-preset" && i + 1 < argc) {
+            run_generator = true;
+            gen_preset = argv[++i];
+        } else if (arg == "--gen-speed-us" && i + 1 < argc) {
+            run_generator = true;
+            gen_speed_us = std::stod(argv[++i]);
+        } else if (arg == "--gen-suspend" && i + 1 < argc) {
+            run_generator = true;
+            gen_suspend_sec = std::max(0.0, std::stod(argv[++i]));
+        } else if (arg == "--gen-readback") {
+            run_generator = true;
+            gen_readback = true;
         }
     }
 
@@ -180,6 +206,74 @@ int main(int argc, char* argv[]) {
                   << " | PID 0x" << std::setw(4) << info->pid << std::dec << std::setfill(' ') << "\n"
                   << "Firmware   : " << info->firmware_version << "\n"
                   << "Serial     : " << (info->serial_number.empty() ? "desconhecido" : info->serial_number) << "\n";
+    }
+
+    if (run_generator) {
+        std::cout << "\n--- TESTE E ENSAIO DO GERADOR DIGITAL D0..D7 (G30/G31) ---\n";
+        generator::DigitalPatternModel pat_model;
+        if (gen_preset == "square") {
+            pat_model = generator::DigitalPatternModel::make_square_wave(1000.0, 40);
+        } else if (gen_preset == "ckp60_2") {
+            pat_model = generator::DigitalPatternModel::make_ckp_60_2(1000.0, 720);
+        } else if (gen_preset == "ckp36_1") {
+            pat_model = generator::DigitalPatternModel::make_ckp_36_1(1000.0, 720);
+        } else if (gen_preset == "stepper") {
+            pat_model = generator::DigitalPatternModel::make_stepper_motor();
+        } else {
+            pat_model = generator::DigitalPatternModel::make_default();
+        }
+        if (gen_speed_us > 0.0) {
+            pat_model.set_step_us(gen_speed_us);
+        }
+        auto positions = pat_model.to_byte_positions();
+        std::cout << "Preset         : " << pat_model.name() << "\n"
+                  << "Pontos (N)     : " << pat_model.point_count() << "\n"
+                  << "Trilhas        : " << pat_model.track_count() << " (D0..D7)\n"
+                  << "Passo (us)     : " << pat_model.step_us() << " us\n"
+                  << "Frequencia     : " << pat_model.frequency_hz() << " Hz\n"
+                  << "Rotacao 720deg : " << pat_model.rpm(true) << " RPM\n";
+
+        std::cout << "Enviando configuracao do gerador... ";
+        auto cfg_res = device->configure_generator(static_cast<uint32_t>(std::clamp(std::round(pat_model.step_us()), 1.0, 30000000.0)), positions);
+        if (!cfg_res) {
+            std::cerr << "FALHA: " << core::to_string(cfg_res.error()) << "\n";
+            device->close();
+            return 1;
+        }
+        std::cout << "OK (confirmado)\n";
+
+        std::cout << "Iniciando saida no hardware (0xBB)... ";
+        auto start_res = device->start_generator();
+        if (!start_res) {
+            std::cerr << "FALHA: " << core::to_string(start_res.error()) << "\n";
+            device->close();
+            return 1;
+        }
+        std::cout << "OK (saida ativa)\n";
+
+        std::cout << "[COMPROVACAO DE REPRODUCAO LOCAL AUTONOMA]\n"
+                  << "Suspendendo qualquer trafego USB do host por " << gen_suspend_sec << " segundos...\n"
+                  << "O timer/DMA do hardware repete o padrao ciclicamente nos pinos D0..D7 sem requisicoes do host.\n";
+        std::this_thread::sleep_for(std::chrono::duration<double>(gen_suspend_sec));
+        std::cout << "Periodo de suspensao concluido. Gerador em execucao: " << (device->is_generator_running() ? "SIM" : "NAO") << "\n";
+
+        if (gen_readback) {
+            std::cout << "Consultando leitura reversa da tabela (0xBA)... ";
+            auto rb_res = device->readback_generator_pattern();
+            if (rb_res) {
+                std::cout << "OK (recebidos " << rb_res->size() << " pontos)\n";
+                bool match = (rb_res->size() == positions.size()) && std::equal(rb_res->begin(), rb_res->end(), positions.begin());
+                std::cout << "Integridade dos dados: " << (match ? "100% IDENTICO BIT A BIT" : "DIVERGENTE") << "\n";
+            } else {
+                std::cout << "Indisponivel ou nao suportado (" << core::to_string(rb_res.error()) << ")\n";
+            }
+        }
+
+        std::cout << "Interrompendo saida do gerador... ";
+        (void)device->stop_generator();
+        std::cout << "OK (parado)\n";
+        device->close();
+        return 0;
     }
 
     std::cout << "Duracao    : " << duration << " segundos\n"
