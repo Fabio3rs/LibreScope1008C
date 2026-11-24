@@ -5,6 +5,7 @@
 #include <expected>
 #include <memory>
 #include <span>
+#include <vector>
 #include "hantek/core/errors.hpp"
 #include "hantek/core/types.hpp"
 #include "hantek/core/samples.hpp"
@@ -42,6 +43,9 @@ public:
     virtual std::expected<void, DeviceError> start_generator() = 0;
     virtual std::expected<void, DeviceError> stop_generator() = 0;
     [[nodiscard]] virtual bool is_generator_running() const noexcept = 0;
+    virtual std::expected<std::vector<uint8_t>, DeviceError> readback_generator_pattern() {
+        return std::unexpected(DeviceError::NotSupported);
+    }
 };
 
 } // namespace hantek::core

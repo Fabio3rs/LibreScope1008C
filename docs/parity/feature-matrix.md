@@ -123,7 +123,7 @@ Este documento é a referência canônica do estado de paridade funcional entre 
 | **PAR-GEN-03** | Configuração de temporização B9 (velocidade em µs) | `dsoSetGeneratorTimeUS` | Observado | Integrada | Passou | Passou | Concluída | G08/G30 |
 | **PAR-GEN-04** | Habilitação de saída B7 e BB | `dsoSetGeneratorOutput` | Observado | Integrada | Passou | Passou | Concluída | G08/G30 |
 | **PAR-GEN-05** | Upload de padrão na memória do dispositivo (BF / B8) | `dsoHTMiniFlash` em blocos de 62 bytes | Observado | Integrada | Passou | Passou | Concluída | G08/G30 |
-| **PAR-GEN-06** | Acionamento e monitoramento pelo daemon de serviço | Operação via IPC `librescope_acqd` | Evolução identificada | Parcial | Pendente | Pendente | Em execução | G30 |
+| **PAR-GEN-06** | Acionamento e monitoramento pelo daemon de serviço | Operação via IPC `librescope_acqd` | Evolução identificada | Integrada | Passou | Passou | Concluída | G30 |
 | **PAR-GEN-07** | Validação física de saída elétrica contínua | Medição em pinos D0..D7 de 0 a 250 kHz | Observado | Pendente | Pendente | Pendente | Bloqueada (Bancada) | G31 |
 
 ---

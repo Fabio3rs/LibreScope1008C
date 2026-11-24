@@ -1,6 +1,9 @@
 #include "hantek/service/acquisition.hpp"
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/protocol/packets.hpp"
+#include "hantek/protocol/digital_pattern.hpp"
+#include "hantek/backends/simulated_device.hpp"
+#include "hantek/backends/usb_device.hpp"
 #include "local_transport.hpp"
 #include "vendor/json11/json11.hpp"
 #include <cmath>
@@ -40,6 +43,36 @@ struct Session {
     std::string worker_error;
     std::jthread worker;
 
+    // Estado e persistência do gerador de sinais (G30)
+    bool generator_running{false};
+    bool generator_configured{false};
+    uint32_t generator_period_us{50};
+    uint32_t generator_points{40};
+    std::vector<uint8_t> generator_pattern{};
+    std::string generator_state_origin{"unknown"}; // "device_reported", "inferred_confirmed", "unknown"
+    std::string generator_last_error;
+    std::unique_ptr<core::IDevice> idle_device_;
+
+    core::IDevice* get_or_create_device(std::string& err) {
+        if (auto* dev = preview.active_device.load()) {
+            return dev;
+        }
+        if (!idle_device_) {
+            if (device == "usb") {
+                idle_device_ = std::make_unique<backends::UsbDevice>();
+            } else {
+                idle_device_ = std::make_unique<backends::SimulatedDevice>();
+            }
+            auto open_res = idle_device_->open();
+            if (!open_res) {
+                err = "failed to open device: " + std::string(to_string(open_res.error()));
+                idle_device_.reset();
+                return nullptr;
+            }
+        }
+        return idle_device_.get();
+    }
+
     explicit Session(const std::filesystem::path& dir) : directory(dir) {}
 
     void refresh() {
@@ -48,6 +81,7 @@ struct Session {
             last_error = worker_error;
             if (!last_error.empty()) {
                 state = "error";
+                generator_state_origin = "unknown";
             } else if (single_mode && preview.single_acquisitions_completed.load() >= 1) {
                 state = "finished";
             } else {
@@ -111,6 +145,14 @@ struct Session {
         if (const auto& gap = gaps.last) {
             result["gap_expected_sequence"] = std::to_string(gap->first);
             result["gap_resumed_sequence"] = std::to_string(gap->second);
+        }
+        result["generator_running"] = generator_running;
+        result["generator_configured"] = generator_configured;
+        result["generator_points"] = static_cast<int>(generator_points);
+        result["generator_period_us"] = static_cast<int>(generator_period_us);
+        result["generator_state_origin"] = generator_state_origin;
+        if (!generator_last_error.empty()) {
+            result["generator_error"] = generator_last_error;
         }
         return result;
     }
@@ -210,7 +252,123 @@ struct Session {
             return status();
         }
         if (op == "reconnect") {
+            if (idle_device_) {
+                idle_device_->close();
+                idle_device_.reset();
+            }
+            generator_state_origin = "unknown";
             return status();
+        }
+        if (op == "generator_configure") {
+            const auto& period_val = request["period_us"];
+            const auto& pattern_val = request["pattern"];
+            if (!period_val.is_number() || period_val.number_value() <= 0.0 ||
+                !pattern_val.is_array() || pattern_val.array_items().empty() ||
+                pattern_val.array_items().size() > protocol::DigitalPattern::editor_position_limit) {
+                generator_state_origin = "unknown";
+                generator_last_error = "invalid generator configuration parameters";
+                return error(generator_last_error);
+            }
+            std::vector<uint8_t> pts;
+            pts.reserve(pattern_val.array_items().size());
+            for (const auto& item : pattern_val.array_items()) {
+                if (!item.is_number() || item.number_value() < 0 || item.number_value() > 255) {
+                    generator_state_origin = "unknown";
+                    generator_last_error = "pattern item must be 0..255";
+                    return error(generator_last_error);
+                }
+                pts.push_back(static_cast<uint8_t>(item.number_value()));
+            }
+            const uint32_t period_us = static_cast<uint32_t>(period_val.number_value());
+            std::string err;
+            auto* dev = get_or_create_device(err);
+            if (!dev) {
+                generator_state_origin = "unknown";
+                generator_last_error = err;
+                return error(err);
+            }
+            auto cfg_res = dev->configure_generator(period_us, pts);
+            if (!cfg_res) {
+                generator_state_origin = "unknown";
+                generator_last_error = "configure failed: " + std::string(to_string(cfg_res.error()));
+                return error(generator_last_error);
+            }
+            generator_period_us = period_us;
+            generator_points = static_cast<uint32_t>(pts.size());
+            generator_pattern = std::move(pts);
+            generator_configured = true;
+            generator_state_origin = "inferred_confirmed";
+            generator_last_error.clear();
+            return status();
+        }
+        if (op == "generator_start") {
+            std::string err;
+            auto* dev = get_or_create_device(err);
+            if (!dev) {
+                generator_state_origin = "unknown";
+                generator_last_error = err;
+                return error(err);
+            }
+            auto start_res = dev->start_generator();
+            if (!start_res) {
+                generator_state_origin = "unknown";
+                generator_last_error = "start failed: " + std::string(to_string(start_res.error()));
+                return error(generator_last_error);
+            }
+            generator_running = true;
+            generator_state_origin = "inferred_confirmed";
+            generator_last_error.clear();
+            return status();
+        }
+        if (op == "generator_stop") {
+            std::string err;
+            auto* dev = get_or_create_device(err);
+            if (!dev) {
+                generator_state_origin = "unknown";
+                generator_last_error = err;
+                return error(err);
+            }
+            auto stop_res = dev->stop_generator();
+            if (!stop_res) {
+                generator_state_origin = "unknown";
+                generator_last_error = "stop failed: " + std::string(to_string(stop_res.error()));
+                return error(generator_last_error);
+            }
+            generator_running = false;
+            generator_state_origin = "inferred_confirmed";
+            generator_last_error.clear();
+            return status();
+        }
+        if (op == "generator_readback") {
+            std::string err;
+            auto* dev = get_or_create_device(err);
+            if (!dev) {
+                generator_state_origin = "unknown";
+                generator_last_error = err;
+                return error(err);
+            }
+            auto read_res = dev->readback_generator_pattern();
+            if (!read_res) {
+                if (read_res.error() == core::DeviceError::NotSupported) {
+                    auto reply = status();
+                    reply["readback_supported"] = false;
+                    return reply;
+                }
+                generator_state_origin = "unknown";
+                generator_last_error = "readback failed: " + std::string(to_string(read_res.error()));
+                return error(generator_last_error);
+            }
+            generator_pattern = *read_res;
+            generator_points = static_cast<uint32_t>(generator_pattern.size());
+            generator_state_origin = "device_reported";
+            generator_last_error.clear();
+            Json::array arr;
+            for (uint8_t b : generator_pattern) arr.push_back(b);
+            auto reply = status();
+            reply["readback_supported"] = true;
+            reply["readback_points"] = static_cast<int>(generator_points);
+            reply["readback_pattern"] = std::move(arr);
+            return reply;
         }
         if (op == "arm_single") {
             if (worker.joinable()) return error("acquisition in progress");
@@ -352,6 +510,10 @@ struct Session {
     }
 
     Json::object start_worker() {
+        if (idle_device_) {
+            idle_device_->close();
+            idle_device_.reset();
+        }
         if (record_enabled) {
             std::random_device random;
             std::ostringstream name;
@@ -446,6 +608,10 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
             session.worker.request_stop();
             session.worker.join();
             session.last_error = session.worker_error;
+        }
+        if (session.idle_device_) {
+            session.idle_device_->close();
+            session.idle_device_.reset();
         }
         if (!session.last_error.empty()) std::cerr << session.last_error << '\n';
         return session.last_error.empty() ? 0 : 1;

@@ -128,8 +128,12 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString refUnit READ ref_unit NOTIFY referenceChanged)
     Q_PROPERTY(bool refValid READ ref_valid NOTIFY referenceChanged)
 
-    // Gerador de Funções e Editor Digital D0..D7 (G29)
+    // Gerador de Funções e Editor Digital D0..D7 (G29/G30)
     Q_PROPERTY(bool generatorRunning READ generator_running WRITE set_generator_running NOTIFY generatorStateChanged)
+    Q_PROPERTY(bool generatorConfigured READ generator_configured NOTIFY generatorStateChanged)
+    Q_PROPERTY(QString generatorStateOrigin READ generator_state_origin NOTIFY generatorStateChanged)
+    Q_PROPERTY(QString generatorLastError READ generator_last_error NOTIFY generatorStateChanged)
+    Q_PROPERTY(bool generatorHardwareReadbackSupported READ generator_readback_supported NOTIFY generatorStateChanged)
     Q_PROPERTY(int generatorPointCount READ generator_point_count NOTIFY generatorPatternChanged)
     Q_PROPERTY(int generatorTrackCount READ generator_track_count NOTIFY generatorPatternChanged)
     Q_PROPERTY(double generatorStepUs READ generator_step_us NOTIFY generatorPatternChanged)
@@ -278,8 +282,16 @@ public:
     Q_INVOKABLE int getGeneratorPointMask(int point) const;
     Q_INVOKABLE QList<int> getGeneratorTrackSamples(int track) const;
     Q_INVOKABLE QVariantMap getGeneratorSummary() const;
+    Q_INVOKABLE bool startGenerator();
+    Q_INVOKABLE bool stopGenerator();
+    Q_INVOKABLE bool uploadGeneratorPattern();
+    Q_INVOKABLE bool readbackGeneratorPattern();
     [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
     void set_generator_running(bool running);
+    [[nodiscard]] bool generator_configured() const noexcept { return generator_configured_; }
+    [[nodiscard]] QString generator_state_origin() const { return generator_state_origin_; }
+    [[nodiscard]] QString generator_last_error() const { return generator_last_error_; }
+    [[nodiscard]] bool generator_readback_supported() const noexcept { return generator_readback_supported_; }
     [[nodiscard]] int generator_point_count() const noexcept;
     [[nodiscard]] int generator_track_count() const noexcept;
     [[nodiscard]] double generator_step_us() const noexcept;
@@ -506,6 +518,10 @@ private:
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
     bool generator_running_{false};
+    bool generator_configured_{false};
+    QString generator_state_origin_{"unknown"};
+    QString generator_last_error_{};
+    bool generator_readback_supported_{true};
     mutable std::mutex generator_mutex_;
     generator::DigitalPatternModel generator_pattern_{};
 

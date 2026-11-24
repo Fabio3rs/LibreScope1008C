@@ -572,6 +572,15 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     } else {
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }
+    struct ActiveDeviceScope {
+        Preview* prev;
+        explicit ActiveDeviceScope(Preview* p, hantek::core::IDevice* d) : prev(p) {
+            if (prev) prev->active_device.store(d);
+        }
+        ~ActiveDeviceScope() {
+            if (prev) prev->active_device.store(nullptr);
+        }
+    } active_scope(preview, device.get());
 
     // 2. Configura canais e taxa
     std::optional<hantek::recording::ChannelRanges> ranges;

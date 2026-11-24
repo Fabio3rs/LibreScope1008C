@@ -54,6 +54,7 @@ public:
     std::expected<void, core::DeviceError> start_generator() override;
     std::expected<void, core::DeviceError> stop_generator() override;
     [[nodiscard]] bool is_generator_running() const noexcept override;
+    std::expected<std::vector<uint8_t>, core::DeviceError> readback_generator_pattern() override;
 
     // Recursos específicos de simulação
     std::expected<void, core::ParseError> load_amr_file(const std::filesystem::path& file_path);
@@ -71,6 +72,9 @@ private:
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
     std::atomic<bool> generator_running_{false};
+    std::atomic<bool> generator_configured_{false};
+    uint32_t generator_period_us_{50};
+    std::vector<uint8_t> generator_pattern_{};
     std::atomic<bool> loop_playback_{true};
     std::atomic<bool> synthetic_mode_{true};
     std::atomic<bool> single_shot_{false};

@@ -61,9 +61,14 @@ public:
     void set_track_pulse(size_t track, size_t start_point, size_t pulse_width, bool high = true);
     void clear_all();
 
-    // Exportação de amostras para visualização (QML / UI)
+    // Exportação de amostras para visualização (QML / UI) e transmissão
     [[nodiscard]] std::vector<uint8_t> get_track_samples(size_t track) const;
     [[nodiscard]] std::span<const uint16_t> words() const noexcept { return std::span<const uint16_t>(words_.data(), num_points_); }
+    [[nodiscard]] std::vector<uint8_t> to_byte_positions() const {
+        std::vector<uint8_t> result(num_points_);
+        for (size_t i = 0; i < num_points_; ++i) result[i] = static_cast<uint8_t>(words_[i] & 0xFF);
+        return result;
+    }
 
     // Validação estrita
     [[nodiscard]] bool is_valid() const noexcept;

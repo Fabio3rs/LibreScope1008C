@@ -36,6 +36,7 @@ void SimulatedDevice::close() {
         (void)stop_acquisition();
     }
     generator_running_ = false;
+    generator_configured_ = false;
     connected_ = false;
 }
 
@@ -119,10 +120,16 @@ bool SimulatedDevice::is_acquiring() const noexcept {
     return acquiring_;
 }
 
-std::expected<void, core::DeviceError> SimulatedDevice::configure_generator([[maybe_unused]] uint32_t period_us, [[maybe_unused]] std::span<const uint8_t> pattern) {
+std::expected<void, core::DeviceError> SimulatedDevice::configure_generator(uint32_t period_us, std::span<const uint8_t> pattern) {
     if (!connected_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
+    if (period_us == 0 || pattern.empty() || pattern.size() > 1440) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
+    generator_period_us_ = period_us;
+    generator_pattern_.assign(pattern.begin(), pattern.end());
+    generator_configured_ = true;
     return {};
 }
 
@@ -141,6 +148,16 @@ std::expected<void, core::DeviceError> SimulatedDevice::stop_generator() {
 
 bool SimulatedDevice::is_generator_running() const noexcept {
     return generator_running_;
+}
+
+std::expected<std::vector<uint8_t>, core::DeviceError> SimulatedDevice::readback_generator_pattern() {
+    if (!connected_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    if (!generator_configured_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    return generator_pattern_;
 }
 
 std::expected<void, core::ParseError> SimulatedDevice::load_amr_file(const std::filesystem::path& file_path) {

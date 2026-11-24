@@ -83,8 +83,10 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
         timer_->stop();
         pending_ = {}; deferred_.clear();
         is_running_ = false;
+        generator_state_origin_ = "unknown";
         emit runningChanged(false);
         emit serviceChanged();
+        emit generatorStateChanged();
     });
     start();
 }
@@ -302,6 +304,52 @@ void OscilloscopeController::service_reply() {
         if (rec != is_recording_) {
             is_recording_ = rec;
             emit recordingChanged(is_recording_);
+        }
+        if (reply.contains("generator_running")) {
+            const bool gen_run = reply.value("generator_running").toBool();
+            const bool gen_cfg = reply.value("generator_configured").toBool();
+            const QString gen_orig = reply.value("generator_state_origin").toString();
+            const QString gen_err = reply.value("generator_error").toString();
+            bool changed = false;
+            if (generator_running_ != gen_run) {
+                generator_running_ = gen_run;
+                changed = true;
+            }
+            if (generator_configured_ != gen_cfg) {
+                generator_configured_ = gen_cfg;
+                changed = true;
+            }
+            if (generator_state_origin_ != gen_orig) {
+                generator_state_origin_ = gen_orig;
+                changed = true;
+            }
+            if (generator_last_error_ != gen_err) {
+                generator_last_error_ = gen_err;
+                changed = true;
+            }
+            if (changed) emit generatorStateChanged();
+        }
+        if (reply.contains("readback_pattern") && reply.value("readback_pattern").isArray()) {
+            const auto arr = reply.value("readback_pattern").toArray();
+            std::vector<uint8_t> pts;
+            pts.reserve(arr.size());
+            for (const auto& item : arr) {
+                pts.push_back(static_cast<uint8_t>(item.toInt()));
+            }
+            if (!pts.empty()) {
+                std::lock_guard lock(generator_mutex_);
+                generator_pattern_.set_point_count(pts.size());
+                for (size_t i = 0; i < pts.size(); ++i) {
+                    generator_pattern_.set_point_mask(i, pts[i]);
+                }
+                generator_state_origin_ = "device_reported";
+                emit generatorPatternChanged();
+                emit generatorStateChanged();
+            }
+        }
+        if (reply.contains("readback_supported")) {
+            generator_readback_supported_ = reply.value("readback_supported").toBool();
+            emit generatorStateChanged();
         }
         const auto data = reply.value("latest").toArray();
         if (data.size() == 8) {
@@ -2393,10 +2441,125 @@ QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current
     return res;
 }
 
-void OscilloscopeController::set_generator_running(bool running) {
-    if (generator_running_ != running) {
-        generator_running_ = running;
+bool OscilloscopeController::startGenerator() {
+    if (mode_ == 2) {
+        service_request({{"op", "generator_start"}});
+        return true;
+    }
+    if (sim_device_) {
+        if (!generator_configured_) {
+            (void)uploadGeneratorPattern();
+        }
+        auto res = sim_device_->start_generator();
+        if (res.has_value()) {
+            generator_running_ = true;
+            generator_state_origin_ = "inferred_confirmed";
+            generator_last_error_.clear();
+            emit generatorStateChanged();
+            return true;
+        } else {
+            generator_state_origin_ = "unknown";
+            const auto err_view = to_string(res.error());
+            generator_last_error_ = QString::fromUtf8(err_view.data(), static_cast<qsizetype>(err_view.size()));
+            emit generatorStateChanged();
+            return false;
+        }
+    }
+    return false;
+}
+
+bool OscilloscopeController::stopGenerator() {
+    if (mode_ == 2) {
+        service_request({{"op", "generator_stop"}});
+        return true;
+    }
+    if (sim_device_) {
+        auto res = sim_device_->stop_generator();
+        generator_running_ = false;
+        generator_state_origin_ = "inferred_confirmed";
+        generator_last_error_.clear();
         emit generatorStateChanged();
+        return true;
+    }
+    return false;
+}
+
+bool OscilloscopeController::uploadGeneratorPattern() {
+    uint32_t period_us = 50;
+    std::vector<uint8_t> positions;
+    {
+        std::lock_guard lock(generator_mutex_);
+        period_us = static_cast<uint32_t>(std::clamp(std::round(generator_pattern_.step_us()), 1.0, 30000000.0));
+        positions = generator_pattern_.to_byte_positions();
+    }
+    if (positions.empty()) return false;
+
+    if (mode_ == 2) {
+        QJsonArray arr;
+        for (uint8_t b : positions) arr.append(b);
+        service_request({{"op", "generator_configure"}, {"period_us", static_cast<int>(period_us)}, {"pattern", arr}});
+        return true;
+    }
+    if (sim_device_) {
+        auto res = sim_device_->configure_generator(period_us, positions);
+        if (res.has_value()) {
+            generator_configured_ = true;
+            generator_state_origin_ = "inferred_confirmed";
+            generator_last_error_.clear();
+            emit generatorStateChanged();
+            return true;
+        } else {
+            generator_state_origin_ = "unknown";
+            const auto err_view = to_string(res.error());
+            generator_last_error_ = QString::fromUtf8(err_view.data(), static_cast<qsizetype>(err_view.size()));
+            emit generatorStateChanged();
+            return false;
+        }
+    }
+    return false;
+}
+
+bool OscilloscopeController::readbackGeneratorPattern() {
+    if (mode_ == 2) {
+        service_request({{"op", "generator_readback"}});
+        return true;
+    }
+    if (sim_device_) {
+        auto res = sim_device_->readback_generator_pattern();
+        if (res.has_value()) {
+            {
+                std::lock_guard lock(generator_mutex_);
+                generator_pattern_.set_point_count(res->size());
+                for (size_t i = 0; i < res->size(); ++i) {
+                    generator_pattern_.set_point_mask(i, (*res)[i]);
+                }
+            }
+            generator_state_origin_ = "device_reported";
+            generator_last_error_.clear();
+            emit generatorPatternChanged();
+            emit generatorStateChanged();
+            return true;
+        } else {
+            if (res.error() == core::DeviceError::NotSupported) {
+                generator_readback_supported_ = false;
+                emit generatorStateChanged();
+                return false;
+            }
+            generator_state_origin_ = "unknown";
+            const auto err_view = to_string(res.error());
+            generator_last_error_ = QString::fromUtf8(err_view.data(), static_cast<qsizetype>(err_view.size()));
+            emit generatorStateChanged();
+            return false;
+        }
+    }
+    return false;
+}
+
+void OscilloscopeController::set_generator_running(bool running) {
+    if (running) {
+        (void)startGenerator();
+    } else {
+        (void)stopGenerator();
     }
 }
 

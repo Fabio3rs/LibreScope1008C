@@ -49,6 +49,7 @@ public:
     std::expected<void, core::DeviceError> start_generator() override;
     std::expected<void, core::DeviceError> stop_generator() override;
     [[nodiscard]] bool is_generator_running() const noexcept override;
+    std::expected<std::vector<uint8_t>, core::DeviceError> readback_generator_pattern() override;
 
     // Diagnósticos e propriedades de hardware auditadas no protocolo USB
     struct FactoryCalibration {
@@ -111,6 +112,10 @@ private:
     std::atomic<uint64_t> last_discarded_sequence_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
+    std::atomic<bool> generator_running_{false};
+    std::atomic<bool> generator_configured_{false};
+    uint32_t generator_period_us_{50};
+    std::vector<uint8_t> generator_pattern_{};
 
     // Wire state confirmed in the current USB session, protected by io_mutex_.
     struct HardwareConfiguration {

@@ -1,4 +1,5 @@
 #include "hantek/backends/usb_device.hpp"
+#include "hantek/protocol/digital_pattern.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -167,6 +168,8 @@ void UsbDevice::join_acquisition() {
 }
 
 void UsbDevice::close() {
+    generator_running_ = false;
+    generator_configured_ = false;
     if (delivering_device == this) {
         acquiring_ = false;
         // Allow the active callback to close without joining itself.
@@ -348,12 +351,128 @@ UsbDevice::Result UsbDevice::stop_acquisition() {
 
 bool UsbDevice::is_acquiring() const noexcept { return acquiring_; }
 
-UsbDevice::Result UsbDevice::configure_generator(uint32_t, std::span<const uint8_t>) {
-    return std::unexpected(DeviceError::NotSupported);
+UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<const uint8_t> pattern) {
+    if (period_us == 0 || pattern.empty() || pattern.size() > protocol::DigitalPattern::editor_position_limit) {
+        return std::unexpected(DeviceError::InvalidParameter);
+    }
+    std::lock_guard io(io_mutex_);
+    if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
+
+    // 1. Seleciona slot 0
+    auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
+    if (!slot_ack) return std::unexpected(slot_ack.error());
+
+    // 2. Codifica comprimento e blocos B8 de até 62 posições úteis
+    protocol::DigitalPattern dig_pattern{.positions = pattern};
+    auto encoded = protocol::encode_digital_pattern(dig_pattern);
+    if (!encoded) return std::unexpected(encoded.error());
+
+    // 3. Anuncia comprimento BF
+    auto len_ack = acknowledge(encoded->length);
+    if (!len_ack) return std::unexpected(len_ack.error());
+
+    // 4. Transfere blocos B8
+    for (const auto& chunk : encoded->chunks) {
+        auto chunk_ack = acknowledge(chunk);
+        if (!chunk_ack) return std::unexpected(chunk_ack.error());
+    }
+
+    // 5. Ajusta temporização B9
+    auto timing = protocol::encode_generator_time(static_cast<double>(period_us), 8);
+    if (!timing) return std::unexpected(timing.error());
+    auto timing_ack = acknowledge(*timing);
+    if (!timing_ack) return std::unexpected(timing_ack.error());
+
+    generator_period_us_ = period_us;
+    generator_pattern_.assign(pattern.begin(), pattern.end());
+    generator_configured_ = true;
+    return {};
 }
-UsbDevice::Result UsbDevice::start_generator() { return std::unexpected(DeviceError::NotSupported); }
-UsbDevice::Result UsbDevice::stop_generator() { return {}; }
-bool UsbDevice::is_generator_running() const noexcept { return false; }
+
+UsbDevice::Result UsbDevice::start_generator() {
+    std::lock_guard io(io_mutex_);
+    if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
+
+    // 1. Seleciona slot 0
+    auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
+    if (!slot_ack) return std::unexpected(slot_ack.error());
+
+    // 2. Habilita saída no hardware (8 trilhas, enable = true)
+    auto out_ack = acknowledge(protocol::encode_generator_output(8, true));
+    if (!out_ack) return std::unexpected(out_ack.error());
+
+    generator_running_ = true;
+    return {};
+}
+
+UsbDevice::Result UsbDevice::stop_generator() {
+    std::lock_guard io(io_mutex_);
+    if (!connected_ || session_error_ != DeviceError::None) {
+        generator_running_ = false;
+        return {};
+    }
+
+    // 1. Seleciona slot 0
+    auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
+    if (!slot_ack) {
+        generator_running_ = false;
+        return std::unexpected(slot_ack.error());
+    }
+
+    // 2. Desabilita saída no hardware (8 trilhas, enable = false)
+    auto out_ack = acknowledge(protocol::encode_generator_output(8, false));
+    generator_running_ = false;
+    if (!out_ack) return std::unexpected(out_ack.error());
+
+    return {};
+}
+
+bool UsbDevice::is_generator_running() const noexcept {
+    return generator_running_.load();
+}
+
+std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_generator_pattern() {
+    std::lock_guard io(io_mutex_);
+    if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
+
+    // 1. Seleciona slot 0
+    auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
+    if (!slot_ack) return std::unexpected(slot_ack.error());
+
+    // 2. Consulta readback BA
+    std::array<uint8_t, 64> first_reply{};
+    auto query = protocol::encode_generator_readback_query();
+    auto ex_res = exchange(query, first_reply, 2);
+    if (!ex_res) return std::unexpected(ex_res.error());
+
+    const size_t count = first_reply[0] | (size_t{first_reply[1]} << 8);
+    if (count == 0 || count > protocol::DigitalPattern::editor_position_limit) {
+        return std::unexpected(DeviceError::CommunicationFailed);
+    }
+
+    std::vector<std::array<uint8_t, 64>> replies;
+    replies.push_back(first_reply);
+
+    constexpr size_t first_capacity = 62;
+    constexpr size_t continuation_capacity = 64;
+    const size_t first_count = std::min(count, first_capacity);
+    const size_t remaining = count - first_count;
+    const size_t continuation_chunks = (remaining + continuation_capacity - 1) / continuation_capacity;
+
+    for (size_t i = 0; i < continuation_chunks; ++i) {
+        std::array<uint8_t, 64> continuation{};
+        auto read = transport_->read_bulk(continuation, 500);
+        if (!read || *read < 1) {
+            auto ex = exchange(query, continuation, 1);
+            if (!ex) return std::unexpected(ex.error());
+        }
+        replies.push_back(continuation);
+    }
+
+    auto decoded = protocol::decode_digital_pattern(replies);
+    if (!decoded) return std::unexpected(decoded.error());
+    return *decoded;
+}
 
 std::expected<bool, core::DeviceError> UsbDevice::append_bank(
         uint8_t bank, std::vector<uint8_t>& bytes, std::stop_token stop) {

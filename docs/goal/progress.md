@@ -650,6 +650,32 @@
   - Adicionado ao CTest (`TestDigitalPattern`): **42/42 testes passando (100% de sucesso)**.
 - **Critério de Aceite G29:** Cumprido integralmente.
 
+### [2026-11-24] G30: Implementar o Gerador no Backend e no Serviço
+- **Implementação no Backend USB (`UsbDevice`):**
+  - Implementado `configure_generator(period_us, pattern)` executando o sequenciamento auditado: seleção de slot 0 (`0xB7`), anúncio de comprimento (`0xBF`), fragmentação e envio de blocos de até 62 posições úteis (`0xB8` com padding zero até 64 bytes) e temporização (`0xB9` com cálculo de ticks para modo 1 e modo 2).
+  - Implementado `start_generator()` enviando slot 0 (`0xB7`) e habilitação de 8 trilhas (`[0xBB, 8, 1]`), com confirmação de ACK de hardware e atualização de `generator_running_`.
+  - Implementado `stop_generator()` enviando slot 0 (`0xB7`) e desabilitação (`[0xBB, 8, 0]`), com confirmação e atualização atômica de `generator_running_`.
+  - Implementado `readback_generator_pattern()` com consulta `0xBA`, decodificação de comprimento LE16 e agregação de blocos de resposta via `protocol::decode_digital_pattern()`.
+  - Salvaguardas estritas: validação de parâmetros (1..1440 pontos, período > 0), timeout de transporte, tratamento de erro com invalidação imediata e reset atômico de estados em `close()`.
+- **Implementação no Backend Simulado (`SimulatedDevice`):**
+  - Suporte completo a `configure_generator`, `start_generator`, `stop_generator`, `is_generator_running` e `readback_generator_pattern` em memória para execução e testes autônomos.
+- **Integração no Serviço Daemon IPC (`librescope_acqd` / `Session`):**
+  - Adicionadas operações JSON: `generator_configure`, `generator_start`, `generator_stop`, `generator_readback`.
+  - Rastreamento estrito de origem do estado (`generator_state_origin`):
+    - `"device_reported"`: Confirmado por leitura física de hardware (`0xBA`).
+    - `"inferred_confirmed"`: Confirmado pela recepção íntegra de ACKs dos comandos (`0xBF`, `0xB8`, `0xB9`, `0xBB`).
+    - `"unknown"`: Estado incerto (início a frio, erro de comunicação, timeout, ou após reconexão IPC `reconnect`).
+  - Consolidação dos campos do gerador no payload de resposta de `status()` e encerramento limpo de dispositivos ociosos antes de iniciar workers de aquisição.
+- **Integração na Camada de Apresentação (`OscilloscopeController`):**
+  - Novas propriedades: `generatorConfigured`, `generatorStateOrigin`, `generatorLastError`, `generatorHardwareReadbackSupported`.
+  - Novos métodos invocáveis: `startGenerator()`, `stopGenerator()`, `uploadGeneratorPattern()`, `readbackGeneratorPattern()`.
+  - Sincronização automática com respostas do serviço IPC e com o backend simulado.
+- **Suíte de Testes Automatizados e Documentação:**
+  - Criado `docs/architecture/generator-backend-and-service.md`.
+  - Criado `tests/test_generator_backend.cpp` cobrindo 7 cenários: sequenciamento USB com `MockTransport`, start/stop com `0xBB`, readback com `0xBA`, injeção de falhas e timeout, simulação, integração no controller e teste de IPC fim a fim contra o daemon real `librescope_acqd --serve`.
+  - Adicionado ao CTest (`TestGeneratorBackend`): **43/43 testes passando (100% de sucesso)**.
+- **Critério de Aceite G30:** Cumprido integralmente.
+
 
 
 
