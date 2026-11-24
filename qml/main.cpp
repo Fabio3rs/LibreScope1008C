@@ -31,12 +31,13 @@ int main(int argc, char* argv[]) {
                   << "  --software       Força o backend de renderização por software do Scene Graph\n"
                   << "  --help, -h       Exibe esta mensagem de ajuda\n\n"
                   << "Variáveis de ambiente suportadas:\n"
-                  << "  QSG_RHI_BACKEND  opengl | vulkan | d3d11 | software\n";
+                  << "  QSG_RHI_BACKEND  opengl | vulkan | d3d11\n"
+                  << "  QT_QUICK_BACKEND software\n";
         return 0;
     }
 
     if (raw_args.contains("--software")) {
-        qputenv("QSG_RHI_BACKEND", "software");
+        qputenv("QT_QUICK_BACKEND", "software");
     }
 
     QGuiApplication app(argc, argv);
@@ -99,7 +100,7 @@ int main(int argc, char* argv[]) {
         if (is_kiosk) {
             rootWin->showFullScreen();
         }
-        std::cout << " Active Graphics API: " << rootWin->graphicsApi() << "\n"
+        std::cout << " Active Graphics API: " << rootWin->rendererInterface()->graphicsApi() << "\n"
                   << " Render Window Size: " << rootWin->width() << "x" << rootWin->height() << "\n"
                   << " Device Pixel Ratio: " << rootWin->devicePixelRatio() << "\n"
                   << " Kiosk Mode: " << (is_kiosk ? "ENABLED" : "disabled") << "\n"
