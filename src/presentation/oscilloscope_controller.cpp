@@ -449,7 +449,8 @@ void OscilloscopeController::service_reply() {
                 const auto values = data[ch].toArray();
                 if (values.size() > 512) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
                 for (const auto value : values)
-                    display[ch].push_back(static_cast<float>(value.toDouble()));
+                    display[ch].push_back(static_cast<float>(
+                        value.toDouble(std::numeric_limits<double>::quiet_NaN())));
                 if (!positioned) continue;
                 const auto offsets = indexes[ch].toArray();
                 const auto points = source_points[ch].toInt(-1);
