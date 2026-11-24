@@ -1,6 +1,9 @@
 #include <iostream>
 #include <vector>
 #include <fstream>
+#include <filesystem>
+#include <cstdint>
+#include <utility>
 #include <sstream>
 #include <cmath>
 #include <stdexcept>
@@ -49,16 +52,19 @@ void run_test(const char* name, void (*test_func)()) {
 
 // 1. Leitura de arquivos SQU originais do repositório
 void test_read_existing_squ_files() {
-    const std::vector<std::string> squ_files = {
-        "hantek_save_generator_screen.squ",
-        "teste3.squ",
-        "teste4.squ"
+    const std::filesystem::path fixtures =
+        "docs/reverse-engineering/evidence/generator/patterns";
+    const std::pair<const char*, std::uint32_t> squ_files[] = {
+        {"scope-default-40-positions.squ", 40},
+        {"scope-edited-100-positions.squ", 100},
+        {"scope-edited-300-positions.squ", 300}
     };
 
-    for (const auto& filename : squ_files) {
-        std::ifstream file(filename, std::ios::binary);
+    for (const auto& [filename, expected_points] : squ_files) {
+        const auto path = fixtures / filename;
+        std::ifstream file(path, std::ios::binary);
         if (!file.is_open()) {
-            continue;
+            throw std::runtime_error("Could not open SQU fixture: " + path.string());
         }
 
         auto result = SquFormat::read(file);
@@ -66,8 +72,7 @@ void test_read_existing_squ_files() {
         const auto& pat = result.value();
 
         TEST_ASSERT(pat.num_tracks == 8);
-        TEST_ASSERT(pat.num_points > 0);
-        TEST_ASSERT(pat.num_points <= SquPattern::kMaxPoints);
+        TEST_ASSERT(pat.num_points == expected_points);
         TEST_ASSERT(pat.speed_us > 0.0);
     }
 }
