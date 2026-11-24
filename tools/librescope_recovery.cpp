@@ -95,7 +95,8 @@ static int rebuild_manifest(const std::filesystem::path& base) {
                 if (header.reserved_flags & HAS_CHANNEL_RATE)
                     segment["channel_rate_hz"] = header.channel_rate_hz;
             }
-            if (report.status == CaptureIntegrityStatus::Complete && report.closure_reason)
+            segment["has_completion_trailer"] = report.has_completion_trailer;
+            if (report.closure_reason)
                 segment["closure_reason"] = std::string(to_string(*report.closure_reason));
             blocks += report.total_blocks_found;
             samples += report.total_samples_per_channel;

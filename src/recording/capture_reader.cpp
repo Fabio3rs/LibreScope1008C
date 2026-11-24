@@ -521,6 +521,11 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     report.gaps_detected = gaps_detected_;
     report.corrupted_blocks_count = corrupted_blocks_;
     report.is_truncated = is_truncated_;
+    if (trailer_) {
+        report.has_completion_trailer = true;
+        report.closure_reason = static_cast<ClosureReason>(trailer_->closure_reason);
+        report.trailer_total_blocks = trailer_->total_blocks;
+    }
 
     if (timestamp_anomaly) {
         report.status = CaptureIntegrityStatus::Corrupted;
@@ -540,18 +545,13 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         return report;
     }
 
-    if (trailer_.has_value()) {
-        report.has_completion_trailer = true;
-        report.closure_reason = static_cast<ClosureReason>(trailer_->closure_reason);
-        report.trailer_total_blocks = trailer_->total_blocks;
-
+    if (report.has_completion_trailer) {
         report.status = CaptureIntegrityStatus::Complete;
         report.diagnostic_message = "Gravacao completa e integra com trailer verificado (fechamento: " +
             std::string(to_string(*report.closure_reason)) + ")";
         return report;
     }
 
-    report.has_completion_trailer = false;
     report.status = CaptureIntegrityStatus::InterruptedRecoverable;
     report.diagnostic_message = "Gravacao interrompida recuperavel (ausencia de trailer de conclusao; blocos prefixo integram dados validos)";
     return report;

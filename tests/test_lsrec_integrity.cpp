@@ -570,6 +570,16 @@ void test_audit_counts_each_gap_once_on_repeat() {
         TEST_ASSERT(report.gaps_detected == 2 && report.total_blocks_found == 2);
         TEST_ASSERT(reader.acquisition_errors().overruns == 1);
     }
+    reader.close();
+    TEST_ASSERT(writer.open(path, 100'000, 0x0F));
+    TEST_ASSERT(writer.write_batch(make_test_batch(0, 1'000'000'000ULL)));
+    TEST_ASSERT(writer.write_batch(make_test_batch(2, 1'020'000'000ULL)));
+    TEST_ASSERT(writer.close(false, ClosureReason::DiskSpaceLow, true));
+    TEST_ASSERT(reader.open(path));
+    const auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted && report.gaps_detected == 1);
+    TEST_ASSERT(report.has_completion_trailer && report.closure_reason == ClosureReason::DiskSpaceLow);
+    TEST_ASSERT(report.trailer_total_blocks == 2);
 }
 
 int main() {
