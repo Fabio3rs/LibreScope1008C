@@ -212,13 +212,18 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
 
     uint64_t running_sample_offset = 0;
     for (size_t i = 0; i < segs_array.size(); ++i) {
+        const auto& segment = segs_array[i];
+        const auto& path = segment["file_path"].string_value();
+        const auto& name = segment["file_name"].string_value();
+        if (path.find('\0') != std::string::npos || name.find('\0') != std::string::npos) {
+            close();
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
         std::filesystem::path seg_path;
         try {
-            const auto& path = segs_array[i]["file_path"].string_value();
             seg_path = std::filesystem::path(std::u8string(path.begin(), path.end()));
             if (!seg_path.empty() && seg_path.is_relative())
                 seg_path = manifest_path.parent_path() / seg_path;
-            const auto& name = segs_array[i]["file_name"].string_value();
             if (!name.empty()) {
                 auto sibling = manifest_path.parent_path() /
                     std::filesystem::path(std::u8string(name.begin(), name.end()));
@@ -230,7 +235,6 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             close();
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
-        const auto& segment = segs_array[i];
         if (segment.object_items().contains("file_size_bytes")) {
             const auto& size = segment["file_size_bytes"].string_value();
             uint64_t expected_size = 0;
