@@ -126,13 +126,14 @@ MathResult MathProcessor::compute(
 {
     MathResult result;
 
-    if (samples_a.empty() || rate_a <= 0.0) {
+    if (samples_a.empty() || !std::isfinite(rate_a) || rate_a <= 0.0) {
         result.status = MathStatus::EmptyInput;
         result.error_message = "Canal A sem amostras válidas ou taxa nula";
         return result;
     }
 
-    if (op != MathOperator::Invert && (samples_b.empty() || rate_b <= 0.0)) {
+    if (op != MathOperator::Invert && (samples_b.empty() || !std::isfinite(rate_b) ||
+                                      rate_b <= 0.0 || !std::isfinite(time_offset_b))) {
         result.status = MathStatus::EmptyInput;
         result.error_message = "Canal B sem amostras válidas ou taxa nula";
         return result;
@@ -164,7 +165,7 @@ MathResult MathProcessor::compute(
     }
 
     bool div_zero = false;
-    const bool fast_aligned = (std::abs(rate_a - rate_b) < 1e-3) && (std::abs(time_offset_b) < 1e-9);
+    const bool fast_aligned = rate_a == rate_b && time_offset_b == 0.0;
 
     if (fast_aligned) {
         const size_t len = std::min(samples_a.size(), samples_b.size());
@@ -228,26 +229,32 @@ MathResult MathProcessor::compute(
         const size_t len = samples_a.size();
         result.samples.resize(len);
 
-        const double dt_a = 1.0 / rate_a;
+        const double step_b = rate_b / rate_a;
+        const double offset_b = -time_offset_b * rate_b;
         const double b_max_idx = static_cast<double>(samples_b.size() - 1);
 
         for (size_t i = 0; i < len; ++i) {
-            const double t = static_cast<double>(i) * dt_a;
-            const double t_in_b = t - time_offset_b;
-            const double pos_b = t_in_b * rate_b;
+            const double pos_b = static_cast<double>(i) * step_b + offset_b;
 
             float vb = 0.0f;
-            if (pos_b < 0.0 || pos_b > b_max_idx) {
+            if (!std::isfinite(pos_b) || pos_b < 0.0 || pos_b > b_max_idx) {
                 // Fora do intervalo temporal de B
                 result.samples[i] = std::numeric_limits<float>::quiet_NaN();
                 continue;
             }
 
             const size_t idx0 = static_cast<size_t>(pos_b);
-            const size_t idx1 = std::min(idx0 + 1, samples_b.size() - 1);
-            const float frac = static_cast<float>(pos_b - static_cast<double>(idx0));
-
-            vb = (1.0f - frac) * samples_b[idx0] + frac * samples_b[idx1];
+            const double frac = pos_b - static_cast<double>(idx0);
+            if (frac == 0.0) {
+                vb = samples_b[idx0];
+            } else {
+                const auto idx1 = idx0 + 1;
+                if (!std::isfinite(samples_b[idx0]) || !std::isfinite(samples_b[idx1])) {
+                    result.samples[i] = std::numeric_limits<float>::quiet_NaN();
+                    continue;
+                }
+                vb = static_cast<float>(std::lerp(double(samples_b[idx0]), double(samples_b[idx1]), frac));
+            }
             vb *= scale_b;
 
             const float va = samples_a[i] * scale_a;
