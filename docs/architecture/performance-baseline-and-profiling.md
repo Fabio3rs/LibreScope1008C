@@ -14,6 +14,9 @@ chamadas de escrita e da abertura do índice.
 
 `--channels 1` ou `--channels 8` seleciona a máscara da aquisição simulada e
 da captura LSREC. Os demais ensaios de DSP mantêm suas cargas sintéticas fixas.
+`--raw16` usa contagens ADC sintéticas pré-calculadas. O perfil padrão grava
+valores físicos em float32. A geração e a quantização ficam fora da medição de
+escrita.
 
 ## 1. Visão Geral e Metodologia
 A etapa **G36** estabelece a linha de base quantitativa e reproduzível de desempenho do pipeline completo do **LibreScope1008C**, medindo latências, taxas de transferência, alocações de memória e uso de recursos antes da aplicação de otimizações na etapa **G37**.

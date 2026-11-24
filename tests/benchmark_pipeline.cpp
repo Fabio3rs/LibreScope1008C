@@ -137,6 +137,7 @@ int main(int argc, char** argv) {
     const char* json_path = nullptr;
     bool sync_on_close = false;
     unsigned channel_count = 8;
+    bool raw_samples = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--sync-on-close" && !sync_on_close) {
@@ -147,8 +148,10 @@ int main(int argc, char** argv) {
         } else if (arg == "--channels" && i + 1 < argc &&
                    (std::string_view(argv[i + 1]) == "1" || std::string_view(argv[i + 1]) == "8")) {
             channel_count = argv[++i][0] == '1' ? 1 : 8;
+        } else if (arg == "--raw16" && !raw_samples) {
+            raw_samples = true;
         } else {
-            std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--sync-on-close] [--json arquivo.json]\n";
+            std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--raw16] [--sync-on-close] [--json arquivo.json]\n";
             return 2;
         }
     }
@@ -163,6 +166,7 @@ int main(int argc, char** argv) {
 
     std::vector<BenchmarkStats> results;
     const auto profile = std::to_string(channel_count) + "ch";
+    const std::string sample_format = raw_samples ? "raw16" : "float32";
 
     // -------------------------------------------------------------------------
     // 1. Ingestão e Conversão de Pacotes (SimulatedDevice)
@@ -224,7 +228,9 @@ int main(int argc, char** argv) {
     {
         hantek::recording::CaptureWriter writer;
         const auto channel_mask = static_cast<uint8_t>((1u << channel_count) - 1);
-        if (!writer.open(bench_lsrec, 200000.0, channel_mask, hantek::recording::SampleStorageFormat::Float32_Volts)) {
+        const auto format = raw_samples ? hantek::recording::SampleStorageFormat::RawAdc12_Int16
+                                        : hantek::recording::SampleStorageFormat::Float32_Volts;
+        if (!writer.open(bench_lsrec, 200000.0, channel_mask, format)) {
             std::cerr << "FAIL: nao foi possivel criar arquivo temporario LSREC\n";
             return 1;
         }
@@ -234,7 +240,14 @@ int main(int argc, char** argv) {
         hantek::core::SampleBatch batch{};
         batch.sample_rate_hz = 200000.0;
         for (size_t ch = 0; ch < channel_count; ++ch) {
-            batch.channels[ch] = generate_synthetic_signal(samples_per_channel, 1000.0f + ch * 100.0f);
+            auto signal = generate_synthetic_signal(samples_per_channel, 1000.0f + ch * 100.0f);
+            if (raw_samples) {
+                auto& raw = batch.raw_channels[ch];
+                raw.reserve(samples_per_channel);
+                for (const auto value : signal) raw.push_back(batch.transforms[ch].physical_to_raw(value));
+            } else {
+                batch.channels[ch] = std::move(signal);
+            }
         }
 
         std::vector<double> times_us;
@@ -252,7 +265,8 @@ int main(int argc, char** argv) {
             }
             double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
             times_us.push_back(elapsed);
-            total_bytes_written += sizeof(hantek::recording::BlockHeader) + channel_count * samples_per_channel * sizeof(float);
+            const auto sample_bytes = raw_samples ? sizeof(hantek::core::RawSample) : sizeof(float);
+            total_bytes_written += sizeof(hantek::recording::BlockHeader) + channel_count * samples_per_channel * sample_bytes;
         }
         const auto close_start = std::chrono::steady_clock::now();
         const auto closed = writer.close(false, hantek::recording::ClosureReason::Normal,
@@ -263,7 +277,7 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        auto stats = BenchmarkStats::compute("LSREC v3 Block Write (" + profile + " x 500 Sa)",
+        auto stats = BenchmarkStats::compute("LSREC v3 Block Write (" + profile + " x 500 Sa, " + sample_format + ")",
                                              times_us, total_bytes_written, num_blocks * samples_per_channel * channel_count);
         results.push_back(stats);
         std::vector<double> close_us{std::chrono::duration<double, std::micro>(close_end - close_start).count()};
@@ -529,6 +543,7 @@ int main(int argc, char** argv) {
                  << "  \"task\": \"G36\",\n"
                  << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
                  << "  \"capture_channels\": " << channel_count << ",\n"
+                 << "  \"capture_format\": \"" << sample_format << "\",\n"
                  << "  \"environment\": {\n"
                  << "    \"compiler\": \"" LIBRESCOPE_BENCH_COMPILER "\",\n"
                  << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
