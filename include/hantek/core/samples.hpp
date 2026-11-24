@@ -305,12 +305,20 @@ struct SampleBatch {
             }
             timing_samples = timing_samples.subspan(best_begin, best_size);
         }
-        if (is_sample_rate_valid() && stats.vpp_volts > 0.02f && timing_samples.size() >= 4) {
+        double timing_base = stats.base_volts;
+        double timing_top = stats.top_volts;
+        if (finite_count != n && timing_samples.size() >= 4) {
+            const auto extremes = std::minmax_element(timing_samples.begin(), timing_samples.end());
+            timing_base = *extremes.first;
+            timing_top = *extremes.second;
+        }
+        const double timing_amplitude = timing_top - timing_base;
+        if (is_sample_rate_valid() && timing_amplitude > 0.02 && timing_samples.size() >= 4) {
             const auto s = timing_samples;
             const auto n = s.size();
             const double dt = 1.0 / sample_rate_hz;
-            const float thresh = stats.mid_volts;
-            const float h = stats.vpp_volts * 0.05f; // Histerese de 5% para rejeição de ruído
+            const double thresh = std::midpoint(timing_base, timing_top);
+            const double h = timing_amplitude * 0.05; // Histerese de 5% para rejeição de ruído
 
             std::vector<double> rising_edges;
             std::vector<double> falling_edges;
@@ -422,9 +430,9 @@ struct SampleBatch {
             }
 
             // 8. Tempos de Subida (Rise Time) e Descida (Fall Time) entre 10% e 90%
-            if (stats.vamp_volts > 0.02f) {
-                const float v10 = stats.base_volts + 0.10f * stats.vamp_volts;
-                const float v90 = stats.base_volts + 0.90f * stats.vamp_volts;
+            {
+                const double v10 = timing_base + 0.10 * timing_amplitude;
+                const double v90 = timing_base + 0.90 * timing_amplitude;
 
                 double sum_rise = 0.0;
                 size_t count_rise = 0;

@@ -234,10 +234,12 @@ void test_triangle_long_transition_times() {
     TEST_ASSERT_NEAR(single_rise.rise_time_sec, 0.004f, 0.000001f);
 
     signal[1500] = std::numeric_limits<float>::quiet_NaN();
+    std::fill_n(signal.begin(), 1500, 20.0f);
     const auto gapped = SignalProcessor::calculate_all_measurements(signal, rate);
     TEST_ASSERT(gapped.freq_valid && gapped.rise_valid && gapped.fall_valid);
     TEST_ASSERT_NEAR(gapped.estimated_freq_hz, 100.0f, 0.01f);
     TEST_ASSERT_NEAR(gapped.rise_time_sec, 0.004f, 0.000001f);
+    TEST_ASSERT_NEAR(gapped.max_volts, 20.0f, 0.001f);
 }
 
 void test_measurement_gaps_keep_voltage_statistics() {
