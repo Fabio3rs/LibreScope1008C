@@ -119,9 +119,19 @@ std::vector<float> generate_synthetic_signal(size_t count, float freq = 1000.0f,
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 1 && (argc != 3 || std::string_view(argv[1]) != "--json")) {
-        std::cerr << "Uso: benchmark_pipeline [--json arquivo.json]\n";
-        return 2;
+    const char* json_path = nullptr;
+    bool sync_on_close = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--sync-on-close" && !sync_on_close) {
+            sync_on_close = true;
+        } else if (arg == "--json" && !json_path && i + 1 < argc &&
+                   !std::string_view(argv[i + 1]).starts_with("--")) {
+            json_path = argv[++i];
+        } else {
+            std::cerr << "Uso: benchmark_pipeline [--sync-on-close] [--json arquivo.json]\n";
+            return 2;
+        }
     }
     std::cout << "========================================================================================\n"
               << " Hantek 1008C Native - End-to-End Pipeline Performance Benchmark (G36)\n"
@@ -226,7 +236,8 @@ int main(int argc, char** argv) {
             total_bytes_written += sizeof(hantek::recording::BlockHeader) + 8 * samples_per_channel * sizeof(float);
         }
         const auto close_start = std::chrono::steady_clock::now();
-        const auto closed = writer.close();
+        const auto closed = writer.close(false, hantek::recording::ClosureReason::Normal,
+                                         std::nullopt, sync_on_close);
         const auto close_end = std::chrono::steady_clock::now();
         if (!closed) {
             std::cerr << "Falha ao fechar a captura de benchmark\n";
@@ -236,7 +247,8 @@ int main(int argc, char** argv) {
         auto stats = BenchmarkStats::compute("LSREC v3 Block Write (8ch x 500 Sa)", times_us, total_bytes_written, num_blocks * samples_per_channel * 8);
         results.push_back(stats);
         std::vector<double> close_us{std::chrono::duration<double, std::micro>(close_end - close_start).count()};
-        results.push_back(BenchmarkStats::compute("LSREC v3 Close (no disk sync)", close_us));
+        results.push_back(BenchmarkStats::compute(
+            sync_on_close ? "LSREC v3 Close (disk sync)" : "LSREC v3 Close (no disk sync)", close_us));
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us, Throughput: "
                   << stats.throughput_mbs << " MB/s)\n";
     }
@@ -487,16 +499,17 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // Exportação opcional do relatório estruturado em JSON.
     // -------------------------------------------------------------------------
-    if (argc == 3) {
-        std::ofstream json_out(argv[2]);
+    if (json_path) {
+        std::ofstream json_out(json_path);
         if (!json_out) {
-            std::cerr << "Falha ao abrir relatório: " << argv[2] << '\n';
+            std::cerr << "Falha ao abrir relatório: " << json_path << '\n';
             return 1;
         }
         const auto now = std::time(nullptr);
         json_out << "{\n"
                  << "  \"timestamp\": \"" << std::put_time(std::gmtime(&now), "%Y-%m-%dT%H:%M:%SZ") << "\",\n"
                  << "  \"task\": \"G36\",\n"
+                 << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
                  << "  \"environment\": {\n"
                  << "    \"compiler\": \"" LIBRESCOPE_BENCH_COMPILER "\",\n"
                  << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
@@ -539,7 +552,7 @@ int main(int argc, char** argv) {
         json_out << "  ]\n}\n";
         json_out.close();
         if (!json_out) {
-            std::cerr << "Falha ao gravar relatório: " << argv[2] << '\n';
+            std::cerr << "Falha ao gravar relatório: " << json_path << '\n';
             return 1;
         }
     }

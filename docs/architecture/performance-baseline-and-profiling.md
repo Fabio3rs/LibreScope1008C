@@ -8,6 +8,10 @@ reportada corresponde ao conjunto residente atual ou ao pico. A validação de U
 físico, renderização apresentada e concorrência de ponta a ponta exige ensaios
 próprios.
 
+Use `--sync-on-close` para medir o fechamento com sincronização de disco. O
+relatório indica a opção selecionada e mede o fechamento separadamente das
+chamadas de escrita e da abertura do índice.
+
 ## 1. Visão Geral e Metodologia
 A etapa **G36** estabelece a linha de base quantitativa e reproduzível de desempenho do pipeline completo do **LibreScope1008C**, medindo latências, taxas de transferência, alocações de memória e uso de recursos antes da aplicação de otimizações na etapa **G37**.
 
