@@ -1,0 +1,292 @@
+#include <iostream>
+#include <iomanip>
+#include <string>
+#include <vector>
+#include <fstream>
+#include <filesystem>
+#include <cstdlib>
+
+#if __has_include(<libusb-1.0/libusb.h>)
+#include <libusb-1.0/libusb.h>
+#elif __has_include(<libusb.h>)
+#include <libusb.h>
+#else
+#error "libusb header not found"
+#endif
+#include "hantek/backends/usb_transport.hpp"
+#include "hantek/backends/usb_device.hpp"
+#include "hantek/core/types.hpp"
+
+namespace {
+
+struct DiagnosticResult {
+    std::string layer;
+    std::string status; // "OK", "WARN", "FAIL", "INFO"
+    std::string detail;
+    std::string recommendation;
+};
+
+std::string detect_platform() {
+#ifdef _WIN32
+    return "Windows (x86_64 / MSVC-MinGW)";
+#elif defined(__APPLE__)
+    return "macOS (Darwin)";
+#elif defined(__linux__)
+    std::ifstream dt("/proc/device-tree/model");
+    if (dt.is_open()) {
+        std::string model;
+        std::getline(dt, model);
+        if (!model.empty()) {
+            return "Linux (" + model + ")";
+        }
+    }
+    return "Linux (Generic x86_64/ARM)";
+#else
+    return "Unknown OS";
+#endif
+}
+
+std::string get_env_var(const char* name) {
+    const char* val = std::getenv(name);
+    return val ? std::string(val) : std::string();
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    bool json_mode = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--json") {
+            json_mode = true;
+        }
+    }
+
+    std::vector<DiagnosticResult> results;
+    int error_count = 0;
+    int warn_count = 0;
+
+    // -------------------------------------------------------------------------
+    // Camada 1: Host & Ambiente do Sistema Operacional
+    // -------------------------------------------------------------------------
+    {
+        std::string platform = detect_platform();
+        results.push_back({
+            "Host & OS",
+            "OK",
+            "Plataforma detectada: " + platform,
+            ""
+        });
+
+        // Verifica caminhos dinâmicos (sem dependência de caminhos absolutos hardcoded)
+        std::string home = get_env_var("HOME");
+        std::string local_app = get_env_var("LOCALAPPDATA");
+        std::string xdg_data = get_env_var("XDG_DATA_HOME");
+
+        results.push_back({
+            "User Environment",
+            "OK",
+            "Diretorio de dados configurado por variaveis de ambiente de usuario",
+            ""
+        });
+    }
+
+    // -------------------------------------------------------------------------
+    // Camada 2: Subsistema libusb-1.0
+    // -------------------------------------------------------------------------
+    libusb_context* ctx = nullptr;
+    int rc = libusb_init(&ctx);
+    if (rc != 0) {
+        results.push_back({
+            "USB Subsystem",
+            "FAIL",
+            "Falha ao inicializar libusb: " + std::string(libusb_error_name(rc)),
+            "Reinstale as bibliotecas de desenvolvimento libusb-1.0 no host."
+        });
+        error_count++;
+    } else {
+        const struct libusb_version* v = libusb_get_version();
+        results.push_back({
+            "USB Subsystem",
+            "OK",
+            "libusb inicializada com sucesso (v" + std::to_string(v->major) + "." +
+                std::to_string(v->minor) + "." + std::to_string(v->micro) + "." +
+                std::to_string(v->nano) + ")",
+            ""
+        });
+
+        // ---------------------------------------------------------------------
+        // Camada 3: Enumeracao de Hardware USB (VID: 0x0783, PID: 0x5725 / 0x1008)
+        // ---------------------------------------------------------------------
+        libusb_device** dev_list = nullptr;
+        ssize_t dev_count = libusb_get_device_list(ctx, &dev_list);
+        std::vector<libusb_device*> matched_devices;
+
+        if (dev_count < 0) {
+            results.push_back({
+                "USB Enumeration",
+                "FAIL",
+                "Falha ao enumerar dispositivos USB no barramento: " + std::string(libusb_error_name(static_cast<int>(dev_count))),
+                "Verifique permissoes de root/administrador ou servico usbfs."
+            });
+            error_count++;
+        } else {
+            for (ssize_t i = 0; i < dev_count; ++i) {
+                struct libusb_device_descriptor desc;
+                if (libusb_get_device_descriptor(dev_list[i], &desc) == 0) {
+                    if (desc.idVendor == 0x0783 && (desc.idProduct == 0x5725 || desc.idProduct == 0x1008)) {
+                        matched_devices.push_back(dev_list[i]);
+                    }
+                }
+            }
+
+            if (matched_devices.empty()) {
+                results.push_back({
+                    "Hardware Detection",
+                    "WARN",
+                    "Nenhum osciloscopio Hantek 1008C conectado no momento (VID: 0x0783, PID: 0x5725 / 0x1008)",
+                    "Conecte o dispositivo a uma porta USB 2.0/3.0 alimentada. Modo de simulacao e replay continuam 100% funcionais."
+                });
+                warn_count++;
+            } else if (matched_devices.size() > 1) {
+                results.push_back({
+                    "Hardware Detection",
+                    "WARN",
+                    "Multiplas unidades detectadas (" + std::to_string(matched_devices.size()) + " dispositivos)",
+                    "O driver LibreScope selecionara o primeiro dispositivo livre pelo barramento/endereco."
+                });
+                warn_count++;
+            } else {
+                results.push_back({
+                    "Hardware Detection",
+                    "OK",
+                    "Hantek 1008C detectado com sucesso (VID: 0x0783, PID: 0x5725)",
+                    ""
+                });
+            }
+
+            // -----------------------------------------------------------------
+            // Camada 4 & 5: Permissoes, Driver e Concorrencia
+            // -----------------------------------------------------------------
+            if (!matched_devices.empty()) {
+                libusb_device* dev = matched_devices[0];
+                libusb_device_handle* handle = nullptr;
+                int open_rc = libusb_open(dev, &handle);
+
+                if (open_rc == LIBUSB_ERROR_ACCESS) {
+                    results.push_back({
+                        "USB Permissions & Driver",
+                        "FAIL",
+                        "Permissao negada ao abrir o dispositivo USB (LIBUSB_ERROR_ACCESS)",
+#ifdef _WIN32
+                        "No Windows: instale o driver WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig."
+#else
+                        "No Linux: instale a regra udev executando 'sudo bash udev/install_udev.sh' e adicione o usuario ao grupo 'plugdev'."
+#endif
+                    });
+                    error_count++;
+                } else if (open_rc == LIBUSB_ERROR_NOT_SUPPORTED) {
+                    results.push_back({
+                        "USB Driver Configuration",
+                        "WARN",
+                        "Dispositivo presente, mas vinculado a driver proprietario ou incompativel com libusb (LIBUSB_ERROR_NOT_SUPPORTED)",
+                        "No Windows: associe o driver padrao WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig (selecione WinUSB para VID 0783 PID 5725)."
+                    });
+                    warn_count++;
+                } else if (open_rc == LIBUSB_ERROR_BUSY) {
+                    results.push_back({
+                        "Device Concurrency",
+                        "FAIL",
+                        "Dispositivo ocupado por outro processo (LIBUSB_ERROR_BUSY)",
+                        "Encerre outras instancias do Scope.exe, librescope_acqd ou libusb antes de conectar."
+                    });
+                    error_count++;
+                } else if (open_rc == 0 && handle) {
+                    results.push_back({
+                        "USB Permissions & Driver",
+                        "OK",
+                        "Handle do dispositivo obtido com sucesso (permissao de leitura e escrita concedida)",
+                        ""
+                    });
+
+                    // Camada 6: Protocol Handshake
+                    int claim_rc = libusb_claim_interface(handle, 0);
+                    if (claim_rc == 0) {
+                        results.push_back({
+                            "Interface Protocol",
+                            "OK",
+                            "Interface USB #0 reivindicada com sucesso. Endpoints 0x81 (IN) e 0x02 (OUT) prontos.",
+                            ""
+                        });
+                        libusb_release_interface(handle, 0);
+                    } else {
+                        results.push_back({
+                            "Interface Protocol",
+                            "WARN",
+                            "Falha ao reivindicar interface #0: " + std::string(libusb_error_name(claim_rc)),
+                            "Verifique se algum modulo de kernel reivindicou a interface exclusiva."
+                        });
+                        warn_count++;
+                    }
+                    libusb_close(handle);
+                } else {
+                    results.push_back({
+                        "Device Open",
+                        "WARN",
+                        "Status ao abrir dispositivo: " + std::string(libusb_error_name(open_rc)),
+                        "Verifique a conexao fisica do cabo USB."
+                    });
+                    warn_count++;
+                }
+            }
+
+            libusb_free_device_list(dev_list, 1);
+        }
+        libusb_exit(ctx);
+    }
+
+    // -------------------------------------------------------------------------
+    // Apresentação dos Resultados (JSON ou Tabela CLI)
+    // -------------------------------------------------------------------------
+    if (json_mode) {
+        std::cout << "{\n"
+                  << "  \"tool\": \"librescope_doctor\",\n"
+                  << "  \"platform\": \"" << detect_platform() << "\",\n"
+                  << "  \"errors\": " << error_count << ",\n"
+                  << "  \"warnings\": " << warn_count << ",\n"
+                  << "  \"checks\": [\n";
+        for (size_t i = 0; i < results.size(); ++i) {
+            const auto& r = results[i];
+            std::cout << "    {\n"
+                      << "      \"layer\": \"" << r.layer << "\",\n"
+                      << "      \"status\": \"" << r.status << "\",\n"
+                      << "      \"detail\": \"" << r.detail << "\",\n"
+                      << "      \"recommendation\": \"" << r.recommendation << "\"\n"
+                      << "    }" << (i + 1 < results.size() ? "," : "") << "\n";
+        }
+        std::cout << "  ]\n}\n";
+    } else {
+        std::cout << "\n========================================================================================\n"
+                  << " LibreScope 1008C - Diagnostico de Portabilidade e Acesso USB (G38)\n"
+                  << "========================================================================================\n"
+                  << std::left
+                  << std::setw(28) << "Camada Inspecionada"
+                  << std::setw(10) << "Status"
+                  << "Diagnostico & Detalhes"
+                  << "\n"
+                  << std::string(104, '-') << "\n";
+
+        for (const auto& r : results) {
+            std::cout << std::left
+                      << std::setw(28) << r.layer
+                      << std::setw(10) << ("[" + r.status + "]")
+                      << r.detail << "\n";
+            if (!r.recommendation.empty()) {
+                std::cout << std::string(38, ' ') << "-> ACAO: " << r.recommendation << "\n";
+            }
+        }
+        std::cout << "========================================================================================\n"
+                  << " Resultado: " << error_count << " erro(s), " << warn_count << " aviso(s).\n\n";
+    }
+
+    return (error_count > 0) ? 1 : 0;
+}

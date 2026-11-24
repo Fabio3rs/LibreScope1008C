@@ -940,10 +940,15 @@ void OscilloscopeController::advance_replay() {
 bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     std::string path = (QUrl(filePath).isLocalFile() ? QUrl(filePath).toLocalFile() : filePath).toStdString();
     if (!std::filesystem::exists(path)) {
+        const std::filesystem::path app_dir = QCoreApplication::applicationDirPath().toStdString();
         if (std::filesystem::exists("../" + path)) {
             path = "../" + path;
-        } else if (std::filesystem::exists("C:/Users/Hantek1008c/" + path)) {
-            path = "C:/Users/Hantek1008c/" + path;
+        } else if (std::filesystem::exists("../../" + path)) {
+            path = "../../" + path;
+        } else if (std::filesystem::exists(app_dir / path)) {
+            path = (app_dir / path).string();
+        } else if (std::filesystem::exists(app_dir / "../" / path)) {
+            path = (app_dir / "../" / path).lexically_normal().string();
         }
     }
 

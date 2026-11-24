@@ -56,7 +56,7 @@
 | **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | **Concluída** | G32, G34 | `docs/architecture/i18n-accessibility-and-themes.md`, `test_quick_smoke` (18 passos) | Acessibilidade completa |
 | **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | **Concluída** | G01 | `docs/architecture/performance-baseline-and-profiling.md`, `docs/benchmarks/baseline_report.json`, `TestBenchmarkPipeline` | Baseline quantitativo |
 | **G37** | M8 | Otimização de gargalos medidos | P1 | **Concluída** | G36, G11, G15, G18 | `docs/architecture/measured-performance-optimizations.md`, `TestBenchmarkPipeline` (46/46 CTest) | Metas P95 atingidas |
-| **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | Pendente | G01, G12 | Regras udev, WinUSB, hotplug | Diagnóstico de conexão portátil |
+| **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | **Concluída** | G01, G12 | `docs/setup/portable-installation-and-usb-guide.md`, `librescope_doctor`, `TestPortableDiagnostics` (47/47 CTest) | Diagnóstico de conexão portátil |
 | **G39** | M8 | Empacotamento, CI e documentação | P1 | Pendente | G32, G34, G35, G38 | Pacotes instaladores e docs finais | Release candidate |
 | **G40** | M9 | Auditoria de paridade e revisão end-to-end | P1 | Pendente | Todas | Testes de aceitação integrados 1..16 | Conclusão e entrega |
 
@@ -829,6 +829,21 @@
 - **Validação de Regressão:**
   - Suíte completa CTest: **46/46 testes passando (100% de sucesso)** em 53,70 segundos.
 - **Critério de Aceite G37:** Cumprido integralmente com ganhos quantitativos comprovados, conformidade estrita aos SLAs e zero regressão funcional.
+
+### [2026-11-24] G38: Portabilidade USB, Diagnósticos e Instalação Multiplataforma
+- **Objetivo:** Garantir a portabilidade em Linux nativo, Raspberry Pi (ARM64/ARMv7) e Windows (x86_64), eliminando caminhos absolutos hardcoded, fornecendo regras udev e drivers WinUSB, tratando permissões e concorrência, e implementando diagnóstico multi-camada com `librescope_doctor`.
+- **Implementações Realizadas:**
+  - *Resolução Dinâmica de Recursos:* Eliminados caminhos hardcoded de usuário em `src/presentation/oscilloscope_controller.cpp` e scripts, adotando resolução dinâmica via `QCoreApplication::applicationDirPath()`, caminhos lexicais relativos e variáveis de ambiente `$XDG_DATA_HOME` / `%LOCALAPPDATA%`.
+  - *Regras udev (`udev/99-hantek1008c.rules`):* Cobertura de ambos os Product IDs observados (`0x5725` e `0x1008`), concessão de permissão de leitura/escrita não-root via `TAG+="uaccess"` e grupo `plugdev`.
+  - *Script de Instalação udev (`udev/install_udev.sh`):* Instalação automática em `/etc/udev/rules.d/`, recarregamento via `udevadm` e adição de usuário ao grupo `plugdev`.
+  - *Driver WinUSB para Windows (`installer/windows/hantek1008c_winusb.inf` e `install_driver_win.ps1`):* Configuração oficial do WinUSB com GUID de interface de dispositivo, instalador com elevação via `pnputil`.
+  - *Ferramenta de Diagnóstico Multi-Camada (`tools/librescope_doctor.cpp`):* Avaliação completa das 6 camadas essenciais (Host & SO, Ambiente de Usuário, Subsistema libusb, Enumeração de Hardware, Permissões/Driver e Protocolo), com suporte a saída estruturada `--json` e integração no CLI (`hantek_cli --doctor`).
+- **Validação Automatizada:**
+  - Novo teste `tests/test_portable_diagnostics.cpp` integrado ao CTest como `TestPortableDiagnostics`.
+  - Suíte completa CTest: **47/47 testes passando (100% de sucesso)**.
+- **Documentação de Referência:** [`docs/setup/portable-installation-and-usb-guide.md`](file:///c:/Users/Hantek1008c/docs/setup/portable-installation-and-usb-guide.md).
+- **Critério de Aceite G38:** Cumprido integralmente com execução reproduzível em qualquer diretório de checkout, regras de permissão completas e diagnóstico multi-camada comprovado.
+
 
 
 

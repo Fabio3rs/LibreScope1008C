@@ -197,14 +197,15 @@ def analyze_capture(pcap_path, device_address=2, max_transactions=None):
     }
 
 if __name__ == "__main__":
-    pcap1 = r"C:\Users\Hantek1008c\captura1.pcapng"
-    pcap2 = r"C:\Users\Hantek1008c\captura2.pcapng"
+    base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    pcap1 = os.path.join(base_dir, "captura1.pcapng")
+    pcap2 = os.path.join(base_dir, "captura2.pcapng")
     
-    res1 = analyze_capture(pcap1)
-    res2 = analyze_capture(pcap2)
+    res1 = analyze_capture(pcap1) if os.path.exists(pcap1) else {}
+    res2 = analyze_capture(pcap2) if os.path.exists(pcap2) else {}
     
     # Salva resumo em JSON
-    out_dir = r"C:\Users\Hantek1008c\.work\usb-traces"
+    out_dir = os.path.join(base_dir, ".work", "usb-traces")
     os.makedirs(out_dir, exist_ok=True)
     
     with open(os.path.join(out_dir, "captura1_summary.json"), "w", encoding="utf-8") as f:

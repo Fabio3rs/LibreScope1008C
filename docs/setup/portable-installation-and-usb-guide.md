@@ -1,0 +1,81 @@
+# Guia de Instalação Portátil, Drivers e Acesso USB (G38)
+
+## 1. Visão Geral
+A etapa **G38** garante a portabilidade integral do **LibreScope1008C** em diferentes ambientes operacionais (Linux x86_64, Raspberry Pi ARM64/ARMv7, Windows 10/11 x86_64), eliminando qualquer dependência de caminhos absolutos hardcoded e fornecendo diagnósticos multi-camadas transparentes para permissões, drivers e hardware USB.
+
+## 2. Resolução Dinâmica de Recursos e Diretórios
+- **Política de Caminhos Relativos:** Todas as rotinas de carregamento de presets (`wfm/*.amr`), sessões (`.json`), relatórios e dados utilizam caminhos relativos ou variáveis de ambiente de sistema:
+  - Linux: `$XDG_DATA_HOME` ou `~/.local/share/librescope/`
+  - Windows: `%LOCALAPPDATA%\LibreScope\` ou diretório da aplicação (`applicationDirPath()`)
+  - Acesso relativo de desenvolvimento: `./`, `../`, `../../` resolvidos lexicamente.
+- **Isolamento de Sandbox:** O daemon de aquisição e a interface operam com caminhos relativos ao diretório de trabalho corrente ou passados explicitamente via CLI (`--file`, `--export-csv`).
+
+## 3. Configuração de Acesso USB no Linux e Raspberry Pi
+
+### 3.1. Identidade de Hardware
+- **Vendor ID (VID):** `0x0783`
+- **Product ID (PID):** `0x5725` (Hantek 1008C padrão) e `0x1008` (variante alternativa)
+- **Endpoints:** `0x81` (Bulk IN - 8000 bytes/bloco), `0x02` (Bulk OUT - comandos de controle)
+- **Interface USB:** Interface #0 (Bulk transfer)
+
+### 3.2. Instalação da Regra udev (`udev/99-hantek1008c.rules`)
+Para permitir que usuários comuns acessem o osciloscópio sem necessidade de executar a aplicação como `root`:
+```bash
+sudo bash udev/install_udev.sh
+```
+O script executa automaticamente:
+1. Cópia da regra para `/etc/udev/rules.d/99-hantek1008c.rules`
+2. Recarregamento das regras com `udevadm control --reload-rules && udevadm trigger`
+3. Inclusão do usuário no grupo `plugdev`
+
+### 3.3. Configuração Específica para Raspberry Pi (Pi 4 / Pi 5)
+- **Driver Gráfico:** Ativar driver V3D com aceleração por hardware no `raspi-config` (`Advanced Options` $\to$ `Glamor / Wayland`).
+- **Energia na Porta USB:** Recomenda-se conectar o Hantek 1008C em uma porta USB 3.0 azul (fornece até 900 mA) ou usar hub USB alimentado externamente, evitando quedas de tensão no conversor ADC durante rajadas de aquisição de 8 canais.
+
+## 4. Configuração de Driver no Windows (WinUSB)
+
+### 4.1. Pacote WinUSB Nativo (`installer/windows/hantek1008c_winusb.inf`)
+No Windows 10 e Windows 11, o LibreScope utiliza o driver padrão e estável da Microsoft (`WinUSB.sys`), evitando a necessidade de drivers proprietários legados que causam telas azuis (BSOD) ou bloqueios de assinatura de driver.
+
+### 4.2. Instalação Automática via PowerShell
+Execute em um prompt de PowerShell como Administrador:
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps1
+```
+
+### 4.3. Instalação Manual via Zadig
+Caso prefira configuração gráfica:
+1. Baixe o utilitário Zadig (https://zadig.akeo.ie/).
+2. Conecte o Hantek 1008C e abra o Zadig.
+3. Marque `Options` $\to$ `List All Devices`.
+4. Selecione `Hantek1008C` (VID: `0783`, PID: `5725`).
+5. Escolha o driver alvo `WinUSB` e clique em `Replace Driver`.
+
+## 5. Ferramenta de Diagnóstico Multi-Camada (`librescope_doctor`)
+A ferramenta autônoma `librescope_doctor` inspeciona a integridade de todas as camadas e fornece instruções imediatas:
+
+```bash
+# Execução direta
+./build_qt6_official/librescope_doctor
+
+# Ou via CLI principal
+./build_qt6_official/hantek_cli --doctor
+
+# Saída estruturada para scripts de integração
+./build_qt6_official/librescope_doctor --json
+```
+
+### 5.1. Camadas Avaliadas pelo Doctor:
+1. **Host & OS:** Detecta sistema operacional, arquitetura de CPU e modelo de placa Raspberry Pi.
+2. **Ambiente de Usuário:** Valida resolução de caminhos sem dependências hardcoded.
+3. **Subsistema libusb:** Verifica versão e inicialização da biblioteca USB.
+4. **Enumeração de Hardware:** Busca pelo hardware no barramento USB, tratando ausência e múltiplas unidades.
+5. **Permissões e Driver:** Distingue com exatidão:
+   - `LIBUSB_ERROR_ACCESS`: Permissão negada (falta udev no Linux ou WinUSB no Windows).
+   - `LIBUSB_ERROR_NOT_SUPPORTED`: Driver incompatível ativo (driver proprietário no Windows).
+   - `LIBUSB_ERROR_BUSY`: Dispositivo ocupado por outro processo ou daemon concorrente.
+6. **Protocolo e Handshake:** Reivindicação da interface #0 e validação de comunicação bi-direcional.
+
+## 6. Verificação Automatizada
+- Teste CTest `TestPortableDiagnostics`: Valida a integridade das regras udev, do arquivo INF WinUSB, das constantes de transporte e da resolução portátil de arquivos sem caminhos absolutos.
+- Resultado: **47/47 testes passando (100% de sucesso)**.

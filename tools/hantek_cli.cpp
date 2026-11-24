@@ -34,7 +34,9 @@ void print_help(const char* prog_name) {
               << "  --gen-preset <preset>    Preset: square, ckp60_2, ckp36_1, stepper (padrao: square)\n"
               << "  --gen-speed-us <us>      Passo de tempo por ponto em microsegundos (padrao: 50.0)\n"
               << "  --gen-suspend <segundos> Pausa o trafego USB no host para comprovar reproducao autonoma (padrao: 2.0)\n"
-              << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n"
+              << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n\n"
+              << "Opcoes de Diagnostico e Portabilidade (G38):\n"
+              << "  --doctor                 Executa diagnostico de 6 camadas (host, driver, udev/WinUSB, hardware, protocolo)\n"
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
@@ -100,6 +102,16 @@ int main(int argc, char* argv[]) {
         std::string_view arg = argv[i];
         if (arg == "--help" || arg == "-h") {
             print_help(argv[0]);
+            return 0;
+        } else if (arg == "--doctor") {
+            int ret = std::system("librescope_doctor");
+            if (ret != 0) {
+#ifdef _WIN32
+                (void)std::system(".\\librescope_doctor.exe");
+#else
+                (void)std::system("./librescope_doctor");
+#endif
+            }
             return 0;
         } else if (arg == "--mode" && i + 1 < argc) {
             mode = argv[++i];

@@ -150,6 +150,10 @@ target_link_libraries(librescope_recovery PRIVATE hantek_core hantek_recording)
 add_executable(librescope_export tools/librescope_export.cpp)
 target_link_libraries(librescope_export PRIVATE hantek_core hantek_recording)
 
+# Portable Multi-Layer USB Diagnostic Doctor (G38)
+add_executable(librescope_doctor tools/librescope_doctor.cpp)
+target_link_libraries(librescope_doctor PRIVATE hantek_core hantek_usb)
+
 target_sources(librescope_acqd PRIVATE src/service/local_server.cpp vendor/json11/json11.cpp)
 if(WIN32)
     target_sources(librescope_acqd PRIVATE src/service/local_windows.cpp)
@@ -369,6 +373,11 @@ if (TARGET benchmark_pipeline)
     add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
 endif()
+
+add_executable(test_portable_diagnostics tests/test_portable_diagnostics.cpp)
+target_link_libraries(test_portable_diagnostics PRIVATE hantek_core hantek_usb)
+add_test(NAME TestPortableDiagnostics COMMAND test_portable_diagnostics WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestPortableDiagnostics PROPERTIES TIMEOUT 15)
 
 # GoogleTest suite if available
 if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/googletest/googletest")
