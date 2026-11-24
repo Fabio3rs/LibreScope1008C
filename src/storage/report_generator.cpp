@@ -710,16 +710,15 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         out << t;
         for (const auto* ch : active_chs) {
             out << sep;
-            if (i < ch->samples.size()) {
+            if (i < ch->samples.size() && std::isfinite(ch->samples[i])) {
                 out << ch->samples[i];
-            } else {
-                out << "0.000000";
             }
         }
         out << "\n";
     }
 
     out.close();
+    if (!out) return std::unexpected("Falha de I/O ao gravar dados exportados");
     return {};
 }
 

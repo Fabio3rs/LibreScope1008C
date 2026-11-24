@@ -409,6 +409,19 @@ void test_data_table_exports() {
     assert(t_last <= 0.00501);
     crop_in.close();
 
+    data.channels[0].samples[1] = std::numeric_limits<float>::quiet_NaN();
+    data.channels[1].samples.resize(1);
+    const auto gaps_path = test_dir + "/gaps.csv";
+    assert(storage::ReportGenerator::export_data_table(gaps_path, data, "csv"));
+    std::ifstream gaps(gaps_path);
+    std::getline(gaps, line);
+    std::getline(gaps, line);
+    std::getline(gaps, line);
+    assert(line == "0.000010,,");
+    std::getline(gaps, line);
+    assert(line.back() == ',' && line.find(",,") == std::string::npos);
+    gaps.close();
+
     std::filesystem::remove_all(test_dir);
     std::cout << " -> OK" << std::endl;
 }
