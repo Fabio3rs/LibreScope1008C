@@ -197,10 +197,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
 
     uint64_t running_sample_offset = 0;
     for (size_t i = 0; i < segs_array.size(); ++i) {
-        std::filesystem::path seg_path = segs_array[i]["file_path"].string_value();
-        if (!std::filesystem::exists(seg_path) && manifest_path.has_parent_path()) {
-            seg_path = manifest_path.parent_path() / segs_array[i]["file_name"].string_value();
-        }
+        auto seg_path = std::filesystem::u8path(segs_array[i]["file_path"].string_value());
+        const auto& name = segs_array[i]["file_name"].string_value();
+        if (!name.empty() && (seg_path.empty() || !std::filesystem::exists(seg_path)))
+            seg_path = manifest_path.parent_path() / std::filesystem::u8path(name);
         auto res = index_segment_file(seg_path, i, running_sample_offset);
         if (!res) {
             close();

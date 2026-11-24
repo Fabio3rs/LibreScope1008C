@@ -36,7 +36,7 @@ void print_usage(const char* prog) {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+static int run_export(int argc, char* argv[]) {
     if (argc < 2) {
         print_usage(argv[0]);
         return 1;
@@ -52,7 +52,7 @@ int main(int argc, char* argv[]) {
             print_usage(argv[0]);
             return 0;
         } else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
-            output_path = argv[++i];
+            output_path = std::filesystem::u8path(argv[++i]);
         } else if ((arg == "-f" || arg == "--format") && i + 1 < argc) {
             std::string fmt = argv[++i];
             if (fmt == "csv") options.format = hantek::recording::ExportFileFormat::Csv;
@@ -100,8 +100,8 @@ int main(int argc, char* argv[]) {
             options.float_precision = std::stoi(argv[++i]);
         } else if (arg == "--keep-partial") {
             options.keep_partial_on_error = true;
-        } else if (input_path.empty() && arg[0] != '-') {
-            input_path = arg;
+        } else if (input_path.empty() && !arg.empty() && arg[0] != '-') {
+            input_path = std::filesystem::u8path(arg);
         }
     }
 
@@ -159,8 +159,9 @@ int main(int argc, char* argv[]) {
     }
 
     const auto& sum = *res;
+    const auto output_utf8 = sum.output_path.u8string();
     std::cout << "[SUCESSO] Exportacao concluida com exito!\n"
-              << "  Arquivo:           " << sum.output_path.string() << "\n"
+              << "  Arquivo:           " << std::string(output_utf8.begin(), output_utf8.end()) << "\n"
               << "  Canais:            " << sum.active_channels_count << "\n"
               << "  Amostras / canal:  " << sum.samples_written_per_channel << "\n"
               << "  Tamanho em disco:  " << sum.bytes_written << " bytes\n"
@@ -169,3 +170,22 @@ int main(int argc, char* argv[]) {
 
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** wide_args) {
+    std::vector<std::string> arguments;
+    arguments.reserve(argc);
+    for (int i = 0; i < argc; ++i) {
+        const auto utf8 = std::filesystem::path(wide_args[i]).u8string();
+        arguments.emplace_back(utf8.begin(), utf8.end());
+    }
+    std::vector<char*> argv;
+    for (auto& argument : arguments) argv.push_back(argument.data());
+    argv.push_back(nullptr);
+    return run_export(argc, argv.data());
+}
+#else
+int main(int argc, char** argv) {
+    return run_export(argc, argv);
+}
+#endif

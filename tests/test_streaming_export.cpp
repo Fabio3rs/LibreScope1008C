@@ -107,15 +107,19 @@ void test_csv_host_time_and_internal_gaps() {
 void test_export_mixed_segment_layout() {
     const auto directory = test::temp_directory();
     const auto manifest = directory / "mixed_layout.json";
+    const auto first_name = u8"mixed_\u6ce2.lsrec";
     {
         std::ofstream output(manifest);
-        output << R"({"segments":[{"file_name":"mixed_a.lsrec"},{"file_name":"mixed_b.lsrec"}]})";
+        const std::u8string_view first_utf8(first_name);
+        output << R"({"segments":[{"file_name":")"
+               << std::string(first_utf8.begin(), first_utf8.end())
+               << R"("},{"file_name":"mixed_b.lsrec"}]})";
     }
     for (int segment = 0; segment < 2; ++segment) {
         const uint8_t mask = segment == 0 ? 1 : 2;
         const auto rate = segment == 0 ? 1000.0 : 2000.0;
         CaptureWriter writer;
-        TEST_ASSERT(writer.open(directory / (segment == 0 ? "mixed_a.lsrec" : "mixed_b.lsrec"), rate, mask));
+        TEST_ASSERT(writer.open(directory / (segment == 0 ? first_name : u8"mixed_b.lsrec"), rate, mask));
         auto batch = make_batch(segment, 2, mask);
         batch.host_timestamp_ns = segment == 0 ? 2'000'000'000ULL : 1'000'000'000ULL;
         batch.channels[segment].assign(2, 1.0f + segment);
