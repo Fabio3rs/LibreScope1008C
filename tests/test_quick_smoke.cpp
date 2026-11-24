@@ -1318,7 +1318,16 @@ int main(int argc, char* argv[]) {
         unknownClock.time_quality = core::TimeQuality::Unknown;
         unknownClock.channels[0].assign(256, 1.0f);
         unknownClock.channels[1].assign(256, 2.0f);
+        auto knownClock = unknownClock;
+        knownClock.time_quality = core::TimeQuality::HardwareClock;
+        for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
+            knownClock.channels[0][i] = std::sin(static_cast<double>(i) * 0.1);
+        xy.set_fft_enabled(true);
+        xy.update_channel_measurements(knownClock);
+        if (!QTest::qWaitFor([&] { return xy.fft_valid(); })) return 1;
         xy.update_channel_measurements(unknownClock);
+        if (xy.fft_valid()) return 1;
+        xy.set_fft_enabled(false);
         for (const auto& diagnosis : {xy.runIgnitionAnalysis(), xy.runCrankshaftAnalysis(),
                                      xy.runInjectorAnalysis(), xy.runCkpCmpCorrelation()}) {
             const auto reason = diagnosis.value("quality_assessment", diagnosis.value("diagnostic_summary"));
