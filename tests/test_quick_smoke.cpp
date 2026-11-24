@@ -525,6 +525,11 @@ int main(int argc, char* argv[]) {
         if (!grabPref.isNull()) {
             grabPref.save("docs/screenshots/QtQuick-Preferences.png");
         }
+        auto* intensity = prefDialog->findChild<QObject*>("gridIntensitySlider");
+        const auto oldIntensity = scope_ctrl.grid_intensity();
+        scope_ctrl.set_grid_intensity(0.37);
+        if (!intensity || std::abs(intensity->property("value").toDouble() - 0.37) > 1e-6) return 1;
+        scope_ctrl.set_grid_intensity(oldIntensity);
         QMetaObject::invokeMethod(prefDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
     }

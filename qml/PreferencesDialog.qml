@@ -152,7 +152,8 @@ Dialog {
                     id: gridStyleCombo
                     model: ["Contínua (Solid)", "Tracejada (Dashed)", "Pontilhada (Dotted)", "Eixos Centrais / Mira (Crosshairs)"]
                     readonly property var styles: ["solid", "dashed", "dotted", "crosshairs"]
-                    currentIndex: scopeController ? Math.max(0, styles.indexOf(scopeController.gridStyle)) : 0
+                    currentIndex: scopeController && scopeController.gridStyle === "cross" ? 3
+                        : scopeController ? Math.max(0, styles.indexOf(scopeController.gridStyle)) : 0
                     Layout.fillWidth: true
                     Layout.minimumHeight: 44
                     onActivated: (idx) => {
@@ -161,22 +162,31 @@ Dialog {
                 }
 
                 Label { text: "Intensidade:"; color: ScopeTheme.textSecondary }
-                TouchComboBox {
-                    id: gridIntensityCombo
-                    model: ["20%", "40%", "60%", "80%", "100%"]
-                    readonly property var vals: [0.2, 0.4, 0.6, 0.8, 1.0]
-                    currentIndex: 2 // 60%
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.minimumHeight: 44
-                    onActivated: (idx) => {
-                        if (scopeController) scopeController.gridIntensity = vals[idx]
+                    Slider {
+                        id: gridIntensitySlider
+                        objectName: "gridIntensitySlider"
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: 48
+                        from: 0.05
+                        to: 1.0
+                        stepSize: 0.01
+                        value: scopeController ? scopeController.gridIntensity : 0.3
+                        Accessible.name: "Intensidade da grade"
+                        onMoved: { if (scopeController) scopeController.gridIntensity = value }
+                    }
+                    Label {
+                        text: Math.round(gridIntensitySlider.value * 100) + "%"
+                        color: ScopeTheme.textSecondary
                     }
                 }
             }
 
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 12
+                columns: root.width > 660 ? 3 : 1
+                columnSpacing: 12
 
                 CheckBox {
                     text: "Exibir Grade Reticulada"

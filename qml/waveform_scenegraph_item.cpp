@@ -351,7 +351,7 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
     const float dx = width / 10.0f;
     const float dy = height / 8.0f;
 
-    if (style == "crosshairs") {
+    if (style == "crosshairs" || style == "cross") {
         const int total_vertices = 4 + (num_v_lines * num_h_lines * 4);
         auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
         auto* v = geom->vertexDataAsPoint2D();
