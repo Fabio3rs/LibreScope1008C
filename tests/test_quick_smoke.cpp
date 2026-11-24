@@ -1272,6 +1272,32 @@ int main(int argc, char* argv[]) {
         std::cerr << "Recovered session did not show both gaps and the intact waveform\n";
         return 1;
     }
+    const auto recoveredCsvPath = gapDir.filePath(QStringLiteral("recovered.csv"));
+    if (!scope_ctrl.exportReplayCsv(recoveredCsvPath) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        scope_ctrl.replay_export_status() != "Captura exportada") return 1;
+    QFile recoveredCsv(recoveredCsvPath);
+    if (!recoveredCsv.open(QIODevice::ReadOnly)) return 1;
+    bool sawTerminalGap = false;
+    bool sawRecoveredHeader = false;
+    int recoveredRows = 0;
+    while (!recoveredCsv.atEnd()) {
+        const auto row = recoveredCsv.readLine().trimmed();
+        if (row.startsWith('#')) {
+            sawTerminalGap |= row == "# TerminalGapAtSampleIndex: 256";
+        } else if (!sawRecoveredHeader) {
+            sawRecoveredHeader = row == "Time_s,CH1_V,Gap";
+        } else {
+            const auto fields = row.split(',');
+            if (fields.size() != 3 || fields[1] != "3.00000" ||
+                fields[2] != (recoveredRows == 0 ? "1" : "0")) return 1;
+            ++recoveredRows;
+        }
+    }
+    if (!sawTerminalGap || recoveredRows != 256) {
+        std::cerr << "Recovered session export did not preserve samples and gaps\n";
+        return 1;
+    }
 
     {
         presentation::OscilloscopeController xy;
