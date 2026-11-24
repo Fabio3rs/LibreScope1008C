@@ -1,6 +1,7 @@
 #include <iostream>
 #include <iomanip>
 #include <sstream>
+#include <optional>
 #include <string>
 #include <vector>
 #include <fstream>
@@ -34,6 +35,7 @@ struct DiagnosticResult {
     std::string status; // "OK", "WARN", "FAIL", "INFO"
     std::string detail;
     std::string recommendation;
+    std::optional<int> libusb_code = std::nullopt;
 };
 
 #ifdef _WIN32
@@ -93,14 +95,14 @@ DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
                                   command.data(), command.size(), &transferred, timeout_ms);
     if (rc != 0 || transferred != static_cast<int>(command.size()))
         return {"ARM Version", "FAIL", rc != 0
-            ? "Envio E9: " + std::string(libusb_error_name(rc)) : "Envio E9 incompleto", ""};
+            ? "Envio E9: " + std::string(libusb_error_name(rc)) : "Envio E9 incompleto", "", rc};
 
     std::array<uint8_t, 64> reply{};
     transferred = 0;
     rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_IN,
                               reply.data(), reply.size(), &transferred, timeout_ms);
     if (rc != 0)
-        return {"ARM Version", "FAIL", "Recepcao E9: " + std::string(libusb_error_name(rc)), ""};
+        return {"ARM Version", "FAIL", "Recepcao E9: " + std::string(libusb_error_name(rc)), "", rc};
     if (transferred != 2)
         return {"ARM Version", "FAIL", "Resposta E9 com tamanho inesperado: " + std::to_string(transferred), ""};
     const auto version = hantek::protocol::decode_arm_version_response(std::span(reply).first(2));
@@ -193,7 +195,8 @@ int main(int argc, char* argv[]) {
             "USB Subsystem",
             "FAIL",
             "Falha ao inicializar libusb: " + std::string(libusb_error_name(rc)),
-            "Verifique se o sistema tem uma controladora USB ativa. Em uma VM, confira a configuracao USB do convidado."
+            "Verifique se o sistema tem uma controladora USB ativa. Em uma VM, confira a configuracao USB do convidado.",
+            rc
         });
         error_count++;
     } else {
@@ -219,7 +222,8 @@ int main(int argc, char* argv[]) {
                 "USB Enumeration",
                 "FAIL",
                 "Falha ao enumerar dispositivos USB no barramento: " + std::string(libusb_error_name(static_cast<int>(dev_count))),
-                "Verifique permissoes de root/administrador ou servico usbfs."
+                "Verifique permissoes de root/administrador ou servico usbfs.",
+                static_cast<int>(dev_count)
             });
             error_count++;
         } else {
@@ -240,7 +244,7 @@ int main(int argc, char* argv[]) {
                         const int config_rc = libusb_get_active_config_descriptor(device, &config);
                         if (config_rc != 0) {
                             results.push_back({"USB Descriptors", "WARN",
-                                std::string(libusb_error_name(config_rc)), ""});
+                                std::string(libusb_error_name(config_rc)), "", config_rc});
                             ++warn_count;
                             continue;
                         }
@@ -309,10 +313,11 @@ int main(int argc, char* argv[]) {
                         "FAIL",
                         "Permissao negada ao abrir o dispositivo USB (LIBUSB_ERROR_ACCESS)",
 #ifdef _WIN32
-                        "No Windows: instale o driver WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig."
+                        "No Windows: instale o driver WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig.",
 #else
-                        "No Linux: instale a regra udev executando 'sudo bash udev/install_udev.sh' e adicione o usuario ao grupo 'plugdev'."
+                        "No Linux: instale a regra udev executando 'sudo bash udev/install_udev.sh' e adicione o usuario ao grupo 'plugdev'.",
 #endif
+                        open_rc
                     });
                     error_count++;
                 } else if (open_rc == LIBUSB_ERROR_NOT_SUPPORTED) {
@@ -320,7 +325,8 @@ int main(int argc, char* argv[]) {
                         "USB Driver Configuration",
                         "FAIL",
                         "Dispositivo presente, mas vinculado a driver proprietario ou incompativel com libusb (LIBUSB_ERROR_NOT_SUPPORTED)",
-                        "No Windows: associe o driver padrao WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig (selecione WinUSB para VID 0783 PID 5725)."
+                        "No Windows: associe o driver padrao WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig (selecione WinUSB para VID 0783 PID 5725).",
+                        open_rc
                     });
                     error_count++;
                 } else if (open_rc == LIBUSB_ERROR_BUSY) {
@@ -328,7 +334,8 @@ int main(int argc, char* argv[]) {
                         "Device Concurrency",
                         "FAIL",
                         "Dispositivo ocupado por outro processo (LIBUSB_ERROR_BUSY)",
-                        "Encerre outras instancias do Scope.exe, librescope_acqd ou libusb antes de conectar."
+                        "Encerre outras instancias do Scope.exe, librescope_acqd ou libusb antes de conectar.",
+                        open_rc
                     });
                     error_count++;
                 } else if (open_rc == 0 && handle) {
@@ -359,7 +366,8 @@ int main(int argc, char* argv[]) {
                             "Interface Claim",
                             "FAIL",
                             "Falha ao reivindicar interface #0: " + std::string(libusb_error_name(claim_rc)),
-                            "Verifique se algum modulo de kernel reivindicou a interface exclusiva."
+                            "Verifique se algum modulo de kernel reivindicou a interface exclusiva.",
+                            claim_rc
                         });
                         error_count++;
                     }
@@ -369,7 +377,8 @@ int main(int argc, char* argv[]) {
                         "Device Open",
                         "FAIL",
                         "Status ao abrir dispositivo: " + std::string(libusb_error_name(open_rc)),
-                        "Verifique a conexao fisica do cabo USB."
+                        "Verifique a conexao fisica do cabo USB.",
+                        open_rc
                     });
                     error_count++;
                 }
@@ -400,7 +409,8 @@ int main(int argc, char* argv[]) {
                       << "      \"layer\": " << json11::Json(r.layer).dump() << ",\n"
                       << "      \"status\": " << json11::Json(r.status).dump() << ",\n"
                       << "      \"detail\": " << json11::Json(r.detail).dump() << ",\n"
-                      << "      \"recommendation\": " << json11::Json(r.recommendation).dump() << "\n"
+                      << "      \"recommendation\": " << json11::Json(r.recommendation).dump() << ",\n"
+                      << "      \"libusb_code\": " << (r.libusb_code ? std::to_string(*r.libusb_code) : "null") << "\n"
                       << "    }" << (i + 1 < results.size() ? "," : "") << "\n";
         }
         std::cout << "  ]\n}\n";
