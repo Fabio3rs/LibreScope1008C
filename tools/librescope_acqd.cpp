@@ -295,6 +295,7 @@ void print_help(const char* prog) {
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --rotate-bytes N          Rotaciona entre blocos apos atingir N bytes de dados\n"
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
+              << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
               << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
               << "  --audit <arquivo>         Audita integridade e encerramento do arquivo LSREC (JSON)\n"
               << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
@@ -341,12 +342,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool write_trailer = true;
     uint64_t rotate_bytes = 0;
     uint64_t rotate_seconds = 0;
+    std::optional<uint64_t> disk_reserve_bytes;
     auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
-    constexpr std::array<std::string_view, 20> options{
+    constexpr std::array<std::string_view, 21> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert", "--queue-policy", "--rotate-bytes", "--rotate-seconds"
+        "--probe", "--invert", "--queue-policy", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -470,6 +472,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         } else if (arg == "--rotate-seconds") {
             valid = parse_nonnegative(value, rotate_seconds) && rotate_seconds > 0 &&
                     rotate_seconds <= static_cast<uint64_t>(std::chrono::seconds::max().count());
+        } else if (arg == "--disk-reserve-bytes") {
+            uint64_t bytes = 0;
+            valid = parse_nonnegative(value, bytes);
+            if (valid) disk_reserve_bytes = bytes;
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
@@ -490,9 +496,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         print_help(argv[0]);
         return 0;
     }
-    const bool rotating = rotate_bytes || rotate_seconds;
+    const bool rotating = rotate_bytes || rotate_seconds || disk_reserve_bytes.has_value();
     if (rotating && !record) {
-        errors << "Rotacao exige gravacao de captura\n";
+        errors << "Rotacao e reserva de disco exigem gravacao de captura\n";
         return 1;
     }
 
@@ -657,6 +663,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     hantek::recording::RotationPolicy rotation;
     if (rotate_bytes) rotation.max_segment_bytes = rotate_bytes;
     if (rotate_seconds) rotation.max_segment_duration = std::chrono::seconds(rotate_seconds);
+    if (disk_reserve_bytes) rotation.min_disk_free_bytes = *disk_reserve_bytes;
     rotation.enable_completion_trailer = write_trailer;
     const auto& telemetry = rotating ? rotated.telemetry() : writer.telemetry();
     const auto flushed_blocks = [&] { return rotating ? rotated.flushed_blocks() : writer.flushed_blocks(); };
@@ -668,6 +675,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (!wr_open) {
             errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                    << ": " << to_string(wr_open.error()) << "\n";
+            if (rotating && wr_open.error() == hantek::core::DeviceError::BufferOverflow)
+                errors << "Espaco livre abaixo da reserva de " << rotation.min_disk_free_bytes << " bytes.\n";
             std::error_code ec;
             if (creation == hantek::recording::CaptureCreation::Exclusive && std::filesystem::exists(capture_path, ec))
                 errors << "O caminho ja existe. Escolha outro nome ou use --overwrite para substituir.\n";

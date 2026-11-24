@@ -147,6 +147,16 @@ with tempfile.TemporaryDirectory() as temp:
     assert result.returncode == 0 and result.stdout.count(b"[VALIDACAO OK]") >= 2, result.stderr
     timed_manifest = json.loads(timed.with_suffix(".lsrec.manifest.json").read_text(encoding="utf-8"))
     assert timed_manifest["final"] and timed_manifest["total_segments"] >= 2
+    reserved = directory / "reserved.lsrec"
+    result = run(directory, "--device", "sim", "--samples", "1", "--disk-reserve-bytes",
+                 str(2**64 - 1), "--output", str(reserved))
+    assert result.returncode != 0 and b"Espaco livre abaixo da reserva" in result.stderr
+    assert not reserved.exists() and not reserved.with_suffix(".lsrec.manifest.json").exists()
+    result = run(directory, "--device", "sim", "--samples", "1", "--disk-reserve-bytes", "0",
+                 "--output", str(reserved), "--verify")
+    assert result.returncode == 0 and reserved.exists(), result.stderr
+    reserved_manifest = json.loads(reserved.with_suffix(".lsrec.manifest.json").read_text(encoding="utf-8"))
+    assert reserved_manifest["final"] and reserved_manifest["total_segments"] == 1
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")
