@@ -487,6 +487,13 @@ void OscilloscopeController::service_reply() {
                 return;
             }
             if (has_analysis) {
+                const auto timeQuality = reply.value("analysis_time_quality").toInt(
+                    static_cast<int>(core::TimeQuality::InterpolatedOrInferred));
+                batch.time_quality = timeQuality >= 0 && timeQuality <= static_cast<int>(core::TimeQuality::Unknown)
+                    ? static_cast<core::TimeQuality>(timeQuality) : core::TimeQuality::Unknown;
+                bool hostTimeValid = false;
+                const auto hostTime = reply.value("analysis_host_time_ns").toString().toULongLong(&hostTimeValid);
+                if (hostTimeValid) batch.host_timestamp_ns = hostTime;
                 if (reply.value("analysis_time").isDouble())
                     batch.timestamp_seconds = reply.value("analysis_time").toDouble();
                 bool firstSequenceValid = false;

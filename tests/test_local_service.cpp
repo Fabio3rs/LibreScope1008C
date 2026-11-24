@@ -457,6 +457,11 @@ int main(int argc, char** argv) {
             expectedAnalysis += QByteArray::fromBase64(span.toObject()["analysis_f32le"].toString().toLatin1());
         require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
+        const auto firstAnalysis = analysisHistory[0].toObject();
+        require(firstAnalysis["time_quality"].isDouble() &&
+                rollAnalysis["analysis_time_quality"] == firstAnalysis["time_quality"] &&
+                rollAnalysis["analysis_host_time_ns"] == firstAnalysis["host_time_ns"],
+                "analysis clock metadata did not match the first block");
         const auto rollFile = op("status")["file"].toString();
         {
             hantek::recording::CaptureReader recorded;
