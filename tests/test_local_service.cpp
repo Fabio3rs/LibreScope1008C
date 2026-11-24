@@ -415,6 +415,16 @@ int main(int argc, char** argv) {
             expectedAnalysis += QByteArray::fromBase64(span.toObject()["analysis_f32le"].toString().toLatin1());
         require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
+        {
+            hantek::presentation::OscilloscopeController replay;
+            replay.set_fft_channel(0);
+            replay.set_fft_size(1024);
+            replay.set_fft_enabled(true);
+            require(replay.loadLsrecFile(op("status")["file"].toString()), "1 kHz LSREC replay did not open");
+            require(poll([&] { return replay.fft_valid() && replay.get_channel_data_copy(0).size() == 1000 &&
+                    std::abs(replay.fft_peak_frequency() - 1000.0) <= replay.fft_frequency_step(); }),
+                    "1 kHz LSREC replay FFT did not match the reference within one bin");
+        }
         require(configure("sim", "triggered", 3), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;

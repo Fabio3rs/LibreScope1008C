@@ -3,7 +3,9 @@
 #include <thread>
 #include <atomic>
 #include <cassert>
+#include <future>
 #include "hantek/backends/simulated_device.hpp"
+#include "hantek/dsp/fft_processor.hpp"
 
 using namespace hantek;
 
@@ -89,6 +91,26 @@ void test_synthetic_streaming() {
     dev.close();
 }
 
+void test_direct_reference_tone_fft() {
+    std::promise<core::SampleBatch> published;
+    auto batch = published.get_future();
+    backends::SimulatedDevice dev;
+    TEST_ASSERT(dev.open());
+    backends::SyntheticChannelParams tone;
+    tone.frequency_hz = 1000;
+    dev.set_synthetic_channel(0, tone);
+    dev.set_single_shot(true);
+    dev.set_data_callback([&](const core::SampleBatch& samples) { published.set_value(samples); });
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered));
+    TEST_ASSERT(batch.wait_for(std::chrono::seconds(2)) == std::future_status::ready);
+    const auto samples = batch.get();
+    dev.close();
+    const auto result = dsp::FftProcessor::compute(samples.channels[0], samples.sample_rate_hz,
+        dsp::FftWindowType::Hanning, dsp::FftScaleType::Linear, 4096);
+    TEST_ASSERT(samples.source == core::SignalSource::Simulated && samples.channels[0].size() == 4000);
+    TEST_ASSERT(!result.magnitudes.empty() && std::abs(result.peak_frequency - 1000.0) <= result.frequency_step);
+}
+
 void test_amr_replay_streaming() {
     backends::SimulatedDevice dev;
     auto open_res = dev.open();
@@ -142,6 +164,7 @@ int main() {
 
     run_test("Device Lifecycle and Info", test_lifecycle_and_info);
     run_test("Synthetic Signal Streaming and Statistics", test_synthetic_streaming);
+    run_test("Direct reference tone FFT", test_direct_reference_tone_fft);
     run_test("AMR File Replay Streaming", test_amr_replay_streaming);
     run_test("Rapid Start/Stop Concurrency", test_concurrency_rapid_restart);
 
