@@ -64,8 +64,9 @@ Dialog {
             spacing: 8
 
             TouchButton {
+                objectName: "saveSessionButton"
                 Layout.fillWidth: true
-                Layout.minimumHeight: 44
+                Layout.minimumHeight: 48
                 primary: true
                 iconText: "💾"
                 text: "Salvar Sessão..."
@@ -73,16 +74,18 @@ Dialog {
             }
 
             TouchButton {
+                objectName: "restoreSessionButton"
                 Layout.fillWidth: true
-                Layout.minimumHeight: 44
+                Layout.minimumHeight: 48
                 iconText: "📂"
                 text: "Restaurar Sessão..."
                 onClicked: restoreSessionDialog.open()
             }
 
             TouchButton {
+                objectName: "resetSessionButton"
                 Layout.fillWidth: true
-                Layout.minimumHeight: 44
+                Layout.minimumHeight: 48
                 danger: true
                 iconText: "↺"
                 text: "Redefinir Padrões"

@@ -951,6 +951,17 @@ int main(int argc, char* argv[]) {
     // Teste e Capturas Multi-Resolução Responsivas (UX-03 & UX-11)
     std::cout << "[RUN ] Responsive Layout & Multi-Resolution Screenshots ... " << std::flush;
     window->grabWindow().save("docs/screenshots/QtQuick-800x480.png");
+    if (!QMetaObject::invokeMethod(sessionDialog, "open")) return 1;
+    for (const auto* name : {"saveSessionButton", "restoreSessionButton", "resetSessionButton"}) {
+        auto* action = sessionDialog->findChild<QQuickItem*>(name);
+        if (!action || !action->isVisible() || action->width() < 48 || action->height() < 48 ||
+            !QRectF(window->contentItem()->boundingRect()).contains(action->mapRectToScene(action->boundingRect()))) {
+            std::cerr << "Session action unavailable at 800x480: " << name << '\n';
+            return 1;
+        }
+    }
+    QMetaObject::invokeMethod(sessionDialog, "close");
+    app.processEvents();
 
     // Validação Rigorosa de Cursores T1/T2 e V1/V2 (UX-04 e UX-05)
     std::cout << "[RUN ] Cursor Mathematics & Touch Coordinates Verification ... " << std::flush;
