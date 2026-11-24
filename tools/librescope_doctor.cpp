@@ -314,7 +314,7 @@ int main(int argc, char* argv[]) {
                         "FAIL",
                         "Permissao negada ao abrir o dispositivo USB (LIBUSB_ERROR_ACCESS)",
 #ifdef _WIN32
-                        "No Windows: instale o driver WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig.",
+                        "No Windows: associe WinUSB ao Hantek (VID 0783 PID 5725) pelo Zadig ou use librescope_driver com um INF WinUSB ja registrado.",
 #else
                         "No Linux: instale a regra udev executando 'sudo bash udev/install_udev.sh' e adicione o usuario ao grupo 'plugdev'.",
 #endif
@@ -326,7 +326,7 @@ int main(int argc, char* argv[]) {
                         "USB Driver Configuration",
                         "FAIL",
                         "Dispositivo presente, mas vinculado a driver proprietario ou incompativel com libusb (LIBUSB_ERROR_NOT_SUPPORTED)",
-                        "No Windows: associe o driver padrao WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig (selecione WinUSB para VID 0783 PID 5725).",
+                        "No Windows: use Zadig para associar WinUSB ao VID 0783 PID 5725, ou librescope_driver para selecionar um INF WinUSB ja registrado.",
                         open_rc
                     });
                     error_count++;

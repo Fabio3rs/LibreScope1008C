@@ -49,6 +49,10 @@ o aparelho quando houver mais de um.
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps1
 ```
+O caminho acima é relativo ao checkout. No ZIP instalado, o script está em
+`share/librescope/windows/install_driver_win.ps1` e o executável
+`librescope_driver.exe` está em `bin`.
+
 O script registra o pacote no repositório do Windows. Se um Hantek presente
 ainda estiver com outro driver, o script retorna 1. Para trocar a associação
 da instância, use o Gerenciador de Dispositivos ou o procedimento abaixo.
