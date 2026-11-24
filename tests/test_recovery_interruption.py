@@ -2,6 +2,7 @@
 import hashlib
 import json
 import csv
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -77,6 +78,12 @@ with tempfile.TemporaryDirectory() as root:
                     "--rotate-bytes", "1", "--output", base], check=True, timeout=8)
     manifest = base.with_suffix(".lsrec.manifest.json")
     original_manifest = json.loads(manifest.read_bytes())
+    relocated = directory / "copia-\u6ce2"
+    relocated.mkdir()
+    shutil.copyfile(manifest, relocated / manifest.name)
+    for segment in original_manifest["segments"]:
+        name = segment["file_name"]
+        shutil.copyfile(directory / name, relocated / name)
     manifest.write_bytes(b"{corrupt")
     first, second, third = [directory / f"{base.stem}_part{index:04}.lsrec" for index in (1, 2, 3)]
     first_original = digest(first)
@@ -121,3 +128,12 @@ with tempfile.TemporaryDirectory() as root:
     assert all(row["CH1_V"] and row["CH8_V"] for row in rows)
     assert manifest.read_bytes() == b"{corrupt"
     assert digest(first) == first_original and digest(third) == third_original
+    second.write_bytes(b"stale file at the original path")
+    relocated_csv = relocated / "sessao.csv"
+    subprocess.run([exporter, relocated / manifest.name, "--start", "3999", "--count", "3",
+                    "--channels", "8", "--time-ref", "sample", "-o", relocated_csv],
+                   check=True, timeout=8)
+    lines = relocated_csv.read_text().splitlines()
+    rows = list(csv.DictReader(lines[lines.index("SampleIndex,CH8_V,Gap"):]))
+    assert [row["SampleIndex"] for row in rows] == ["3999", "4000", "4001"]
+    assert all(row["Gap"] == "0" and row["CH8_V"] for row in rows)

@@ -199,8 +199,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
     for (size_t i = 0; i < segs_array.size(); ++i) {
         auto seg_path = std::filesystem::u8path(segs_array[i]["file_path"].string_value());
         const auto& name = segs_array[i]["file_name"].string_value();
-        if (!name.empty() && (seg_path.empty() || !std::filesystem::exists(seg_path)))
-            seg_path = manifest_path.parent_path() / std::filesystem::u8path(name);
+        if (!name.empty()) {
+            auto sibling = manifest_path.parent_path() / std::filesystem::u8path(name);
+            std::error_code error;
+            if (std::filesystem::is_regular_file(sibling, error) || seg_path.empty())
+                seg_path = std::move(sibling);
+        }
         const bool gap = segs_array[i]["missing_segments_before"].number_value() > 0 ||
                          segs_array[i]["sequence_discontinuity_before"].bool_value();
         auto res = index_segment_file(seg_path, i, running_sample_offset, gap);
