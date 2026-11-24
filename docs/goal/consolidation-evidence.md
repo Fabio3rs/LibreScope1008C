@@ -102,6 +102,7 @@ Este quadro usa os critérios do [relatório histórico de G40](../parity/final-
 
 - Iniciado em 24/11/2026 às 20:09:16 UTC, Windows x64 MinGW 16.2 Release, revisão `98db6fb`, PID inicial 17720. Simulador em Roll, oito canais, taxa configurada de 8 kSa/s por canal, Float32, duração de 28.800 s, rotação a 256 MiB, sincronização no fechamento, reserva de 8 GiB e política de parar em caso de fila cheia. O ensaio curto anterior gravou 440.000 amostras agregadas em seis segundos, sem perdas. A projeção de aproximadamente 8,5 GB cabe no espaço livre inicial de 20,1 GB.
 - O monitor coleta a cada 30 s working set, pico, memória privada, quantidade de arquivos e espaço livre. No primeiro ponto após iniciar, o working set foi de 6,35 MB. Ao terminar, o monitor exige fechamento normal, zero descartes e lacunas, contagem consistente entre manifesto e segmentos, verificação de cada segmento e abertura integral do manifesto com verificação dos CRCs, seguida da exportação de 16 amostras. Saída do daemon, telemetria e resultado ficam em `.work/soak-roll-8h-20261124-200916/`. O ensaio usa o daemon headless e dados simulados. A aceitação permanece pendente do término e da verificação.
+- No primeiro checkpoint, `final=false`, o segmento de 268.461.808 bytes contém 8.380 blocos consecutivos (sequências 0–8.379), 8.380.000 amostras por canal e trailer normal. A CLI verificou todos os blocos sem lacunas ou corrupção. A leitura independente com zlib confirmou o CRC32 `a9c278a5` do segmento inteiro. Aos 931 s, o daemon tinha aberto o segundo segmento e usava 6,73 MB de working set.
 
 ## C01 — Baseline Windows
 
@@ -123,6 +124,8 @@ Rechecagem em `b443b5a`, Windows x64. O dispositivo segue presente com status Pn
 Execução única do binário preexistente `build_qt6_official/benchmark_pipeline.exe`, em diretório isolado, com logs em `.work/c19-legacy-benchmark`. A origem exata do binário ainda não foi comprovada e o programa antigo grava metadados de ambiente e data fixos. Resultados servem para preparação do ensaio: P95 de 475,6 µs para busca e janela do índice, 3,805 ms para 20 medidas em oito canais de 100 mil amostras e 633,5 µs para decimação de geometria. A execução não mede USB físico, FPS, durabilidade nem oito horas de gravação. C19 continua aberto.
 
 ## C01, C02 e C03 — Seguimento
+
+- O mesmo checkout separado, atualizado para `1da5967`, passou em 52/52 testes offscreen a partir de `TEMP` em 26,59 s. Os testes obrigatórios cobrem a referência AMR sem taxa presumida, o replay que não concatena o fim com o início no mesmo bloco e o fim/rearme sem loop. `TestSimulatedVendorReplay` passou também no checkout principal com a captura do fornecedor. Logs de checkout limpo em `.work/goal-clean-headless-516f1db/{build,ctest}-qt67-amr.log`.
 
 - Windows x64, checkout separado de `98db6fb`, build limpo Qt 6.7.0 Release com C e C++ MinGW 13.1 x64. A configuração confirmou o frontend Qt Quick e o CTest offscreen executado de `TEMP` passou em 52/52 testes em 29,20 s. A comparação com o build habitual mostrou uma única diferença na lista, o replay opcional de arquivos do fornecedor. Logs `.work/goal-clean-headless-516f1db/{config,build,ctest}-qt67-matched.log`. Com C x86 e C++ x64, o detector de arquitetura do Qt não habilitou o frontend nesta VM.
 
