@@ -46,7 +46,7 @@ struct SegmentRecord {
 /// Gravador de sessões particionadas em múltiplos segmentos contínuos com manifesto de sessão
 class RotatingCaptureWriter {
 public:
-    using DiskSpaceProvider = std::function<uint64_t(const std::filesystem::path&)>;
+    using DiskSpaceProvider = std::function<std::optional<uint64_t>(const std::filesystem::path&)>;
 
     RotatingCaptureWriter();
     ~RotatingCaptureWriter();
@@ -117,7 +117,7 @@ private:
     [[nodiscard]] std::expected<void, core::DeviceError> start_new_segment(uint64_t next_seq);
     [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason,
         bool terminal_gap = false, bool complete = true);
-    [[nodiscard]] uint64_t check_disk_space(const std::filesystem::path& path) const;
+    [[nodiscard]] std::expected<void, core::DeviceError> check_disk_reserve() const;
     [[nodiscard]] std::expected<void, core::DeviceError> write_manifest(ClosureReason reason, bool final);
     bool manifest_published_{false};
 

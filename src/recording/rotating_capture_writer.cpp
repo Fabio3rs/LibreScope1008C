@@ -15,14 +15,7 @@ static std::string utf8_path(const std::filesystem::path& path) {
     return {utf8.begin(), utf8.end()};
 }
 
-RotatingCaptureWriter::RotatingCaptureWriter() {
-    disk_space_provider_ = [](const std::filesystem::path& path) -> uint64_t {
-        std::error_code ec;
-        auto dir = path.parent_path().empty() ? std::filesystem::current_path() : path.parent_path();
-        auto space = std::filesystem::space(dir, ec);
-        return ec ? std::numeric_limits<uint64_t>::max() : space.available;
-    };
-}
+RotatingCaptureWriter::RotatingCaptureWriter() = default;
 
 RotatingCaptureWriter::~RotatingCaptureWriter() {
     if (is_open_) {
@@ -114,24 +107,28 @@ std::filesystem::path RotatingCaptureWriter::make_segment_path(size_t index) con
     return base_path_.parent_path() / stem;
 }
 
-uint64_t RotatingCaptureWriter::check_disk_space(const std::filesystem::path& path) const {
+std::expected<void, core::DeviceError> RotatingCaptureWriter::check_disk_reserve() const {
+    if (!policy_.min_disk_free_bytes) return {};
+    std::optional<uint64_t> available;
     if (disk_space_provider_) {
-        return disk_space_provider_(path);
+        available = disk_space_provider_(current_segment_path_);
+    } else {
+        std::error_code error;
+        auto directory = current_segment_path_.parent_path();
+        if (directory.empty()) directory = ".";
+        const auto space = std::filesystem::space(directory, error);
+        if (!error && space.available != static_cast<uintmax_t>(-1)) available = space.available;
     }
-    std::error_code ec;
-    auto dir = path.parent_path().empty() ? std::filesystem::current_path() : path.parent_path();
-    auto space = std::filesystem::space(dir, ec);
-    return ec ? std::numeric_limits<uint64_t>::max() : space.available;
+    if (!available) return std::unexpected(core::DeviceError::IoError);
+    if (*available < policy_.min_disk_free_bytes) return std::unexpected(core::DeviceError::DiskSpaceLow);
+    return {};
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(uint64_t next_seq) {
     ++current_segment_index_;
     current_segment_path_ = make_segment_path(current_segment_index_);
 
-    if (policy_.min_disk_free_bytes &&
-        check_disk_space(current_segment_path_) < policy_.min_disk_free_bytes) {
-        return std::unexpected(core::DeviceError::DiskSpaceLow);
-    }
+    if (auto reserve = check_disk_reserve(); !reserve) return reserve;
 
     auto res = current_writer_.open(
         current_segment_path_,
@@ -263,13 +260,14 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
 
     // 1. Verificação contínua de espaço em disco
-    if (policy_.min_disk_free_bytes &&
-        check_disk_space(current_segment_path_) < policy_.min_disk_free_bytes) {
-        const auto closed = close_current_segment(ClosureReason::DiskSpaceLow);
+    if (auto reserve = check_disk_reserve(); !reserve) {
+        const bool low = reserve.error() == core::DeviceError::DiskSpaceLow;
+        const auto reason = low ? ClosureReason::DiskSpaceLow : ClosureReason::IoError;
+        const auto closed = close_current_segment(reason);
         is_open_ = false;
         if (!closed) return closed;
-        if (auto checkpoint = write_manifest(ClosureReason::DiskSpaceLow, true); !checkpoint) return checkpoint;
-        return std::unexpected(core::DeviceError::DiskSpaceLow);
+        if (auto checkpoint = write_manifest(reason, low); !checkpoint) return checkpoint;
+        return reserve;
     }
 
     // 2. Verificação de necessidade de rotação

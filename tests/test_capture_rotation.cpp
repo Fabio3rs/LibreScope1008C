@@ -426,6 +426,20 @@ void test_disk_reserve_during_segment_switch() {
     TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1)));
     TEST_ASSERT(writer.write_batch(make_batch(1, 4, 1)));
     TEST_ASSERT(writer.close() && checks == 4);
+
+    policy.min_disk_free_bytes = 100;
+    bool probe_failed = false;
+    writer.set_disk_space_provider([&](const auto&) -> std::optional<uint64_t> {
+        if (probe_failed) return std::nullopt;
+        return 200;
+    });
+    TEST_ASSERT(open("probe-failure.lsrec"));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1)));
+    probe_failed = true;
+    const auto failed = writer.write_batch(make_batch(1, 4, 1));
+    TEST_ASSERT(!failed && failed.error() == core::DeviceError::IoError);
+    TEST_ASSERT(!writer.is_open() && writer.segments().size() == 1);
+    TEST_ASSERT(writer.segments().front().closure_reason == ClosureReason::IoError);
 }
 
 int main() {
