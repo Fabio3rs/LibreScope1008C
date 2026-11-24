@@ -138,6 +138,7 @@ int main(int argc, char** argv) {
     bool sync_on_close = false;
     unsigned channel_count = 8;
     bool raw_samples = false;
+    bool replay_cache = true;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--sync-on-close" && !sync_on_close) {
@@ -150,8 +151,11 @@ int main(int argc, char** argv) {
             channel_count = argv[++i][0] == '1' ? 1 : 8;
         } else if (arg == "--raw16" && !raw_samples) {
             raw_samples = true;
+        } else if (arg == "--no-replay-cache" && replay_cache) {
+            replay_cache = false;
         } else {
-            std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--raw16] [--sync-on-close] [--json arquivo.json]\n";
+            std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--raw16] [--sync-on-close] "
+                         "[--no-replay-cache] [--json arquivo.json]\n";
             return 2;
         }
     }
@@ -167,6 +171,9 @@ int main(int argc, char** argv) {
     std::vector<BenchmarkStats> results;
     const auto profile = std::to_string(channel_count) + "ch";
     const std::string sample_format = raw_samples ? "raw16" : "float32";
+    uint64_t replay_cache_hits = 0;
+    uint64_t replay_cache_misses = 0;
+    size_t replay_cache_bytes = 0;
 
     // -------------------------------------------------------------------------
     // 1. Ingestão e Conversão de Pacotes (SimulatedDevice)
@@ -293,6 +300,7 @@ int main(int argc, char** argv) {
     std::cout << "[BENCH 3/7] Leitura Indexada e Busca Aleatoria (IndexedCaptureReader) ... " << std::flush;
     {
         hantek::recording::IndexedCaptureReader reader;
+        if (!replay_cache) reader.set_cache_memory_limit(0);
         const auto index_start = std::chrono::steady_clock::now();
         const auto indexed = reader.open_file(bench_lsrec);
         const auto index_end = std::chrono::steady_clock::now();
@@ -308,22 +316,28 @@ int main(int argc, char** argv) {
         std::vector<double> seek_times_us;
         seek_times_us.reserve(seek_iterations);
 
-        for (size_t i = 0; i < seek_iterations; ++i) {
-            size_t sample_offset = (i * 7919) % (total_samples > 2000 ? total_samples - 2000 : 1);
-            auto t0 = std::chrono::steady_clock::now();
-            auto win = reader.read_window(sample_offset, 1000, 512);
-            auto t1 = std::chrono::steady_clock::now();
-            if (!win) {
-                std::cerr << "Falha ao ler a janela na amostra " << sample_offset << '\n';
-                return 1;
+        for (const auto* pass : {"first pass", "repeat"}) {
+            seek_times_us.clear();
+            for (size_t i = 0; i < seek_iterations; ++i) {
+                size_t sample_offset = (i * 7919) % (total_samples > 2000 ? total_samples - 2000 : 1);
+                auto t0 = std::chrono::steady_clock::now();
+                auto win = reader.read_window(sample_offset, 1000, 512);
+                auto t1 = std::chrono::steady_clock::now();
+                if (!win) {
+                    std::cerr << "Falha ao ler a janela na amostra " << sample_offset << '\n';
+                    return 1;
+                }
+                seek_times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
             }
-            double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
-            seek_times_us.push_back(elapsed);
+            auto stats = BenchmarkStats::compute(
+                std::string("Indexed Capture Random Seek & Window Read (512 px, ") + pass + ")", seek_times_us);
+            results.push_back(stats);
+            std::cout << pass << " (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us) ";
         }
-
-        auto stats = BenchmarkStats::compute("Indexed Capture Random Seek & Window Read (512 px)", seek_times_us);
-        results.push_back(stats);
-        std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us)\n";
+        replay_cache_hits = reader.cache_hits();
+        replay_cache_misses = reader.cache_misses();
+        replay_cache_bytes = reader.cache_memory_bytes();
+        std::cout << '\n';
     }
 
     // -------------------------------------------------------------------------
@@ -544,6 +558,10 @@ int main(int argc, char** argv) {
                  << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
                  << "  \"capture_channels\": " << channel_count << ",\n"
                  << "  \"capture_format\": \"" << sample_format << "\",\n"
+                 << "  \"replay_cache_enabled\": " << (replay_cache ? "true" : "false") << ",\n"
+                 << "  \"replay_cache_hits\": " << replay_cache_hits << ",\n"
+                 << "  \"replay_cache_misses\": " << replay_cache_misses << ",\n"
+                 << "  \"replay_cache_bytes\": " << replay_cache_bytes << ",\n"
                  << "  \"environment\": {\n"
                  << "    \"compiler\": \"" LIBRESCOPE_BENCH_COMPILER "\",\n"
                  << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
