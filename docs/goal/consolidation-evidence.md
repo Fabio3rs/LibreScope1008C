@@ -10,9 +10,9 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 | --- | --- | --- | --- |
 | R01 | testado offline (índice e janela) | `8a5d3a0`, regressão raw16 com três faixas e máscara esparsa | C03, leitura sequencial, exportação e metadados de perfil |
 | R02 | testado offline (janela e CSV) | `a3cf41b`, timestamp em três blocos, duas lacunas, mudança de taxa e máscara | C04, domínios de relógio, duração de lacuna, cursores/DSP e visualização |
-| R03 | testado offline (validação compartilhada de payload) | `7e63d72`, CRC rejeitado na indexação e releitura, trailer e lacuna terminal | C05, proteger metadados no formato em disco e expandir matriz de integridade |
+| R03 | testado offline (payload e metadados V3) | `00b7e32`, CRC de bloco V3, leitura V1/V2 e migração | C05, codificação explícita dos campos, consistência do trailer e testes de limites |
 | R04 | não iniciado | Caminho do gravador real até rotação e trailer | C07, capturar pelo daemon e inspecionar arquivo e manifesto |
-| R05 | não iniciado | Segurança de recuperação e diagnóstico de perda | C07/C08, falhas de I/O e colisão com origem |
+| R05 | testado offline (recuperação exclusiva) | `fcc2864`, aliases, destino existente, concorrência e lacuna terminal | C07/C08, publicação temporária, falhas de I/O e validação integrada da fila |
 | R06 | não iniciado | Origem dos dados de análise no serviço | C10, comparar dados integrais com preview reduzido |
 | R07 | não iniciado | Distribuição de dados e isolamento de consumidores | C10, teste de serviço com redução visual e gravação simultânea |
 | R08 | não iniciado | Presets, Single e estado aplicado | C12, aplicar preset simulado e verificar falha parcial |
@@ -98,3 +98,11 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 - `7e63d72`: flip de um byte de payload reproduziu divergência entre leitores. A abertura indexada e uma releitura em cache miss descartam o bloco alterado. O teste preserva o prefixo íntegro de arquivo com `LSGAP01` e rejeita dados anexados após o trailer. Windows headless 27/27 e Qt 6.7 Release 47/47, logs `.work/c05-ctest.log` e `.work/c05-gui-ctest.log`. LSREC v1/v2 ainda usam CRC do payload. Um campo de cabeçalho de bloco alterado plausivelmente antes de indexar continua fora da cobertura desse CRC. C05 e a recuperação indexada do C09 seguem abertos.
 
 - Em `9b8ce4e`, o índice calcula envelopes diretamente no payload validado. Em cinco rodadas alternadas por variante, no mesmo LSREC sintético de um bloco de 48 MiB e MinGW Release, a mediana da abertura foi 37,3 ms antes da validação compartilhada, 137,7 ms com duas cópias e 123,2 ms com um buffer. O pico mediano do working set foi 51,8 MiB, 99,8 MiB e 51,8 MiB. Todas as variantes encontraram 3.145.728 amostras por canal. O custo temporal restante inclui a validação do payload. Teste local em `.work/c05-index-probe.csv`. CTest headless 27/27 e Qt Release 47/47 nos logs `.work/c05-single-buffer-*-ctest.log`.
+
+## C05 — CRC de metadados no formato V3
+
+`00b7e32` passou a gravar LSREC V3 com CRC IEEE sobre os 32 primeiros bytes do cabeçalho de bloco e o payload. Os testes alteram timestamp plausível, sequência e flags sem alterar o payload, verificam a regra legada V2 e recuperam V1 com rótulo raw contendo floats. A migração com a CLI de um bloco raw16 V2 de 48 MiB produziu V3 com 3.145.728 amostras por canal e SHA-256 da origem inalterado. CTest Windows headless 27/27 e Qt 6.7 Release 47/47 nessa rodada. O teste dirigido de recuperação V1 também passou em headless. C05 segue aberto para codificação canônica explícita e auditoria consistente da conclusão entre leitores.
+
+## C08 — Destino exclusivo de recuperação
+
+`fcc2864` usa identidade física e criação exclusiva do destino. O teste confronta caminhos equivalentes, hardlink e symlink quando suportados, destino existente e dois recuperadores concorrentes. Verifica bytes da origem, contagem no CH3 e marcador terminal no destino. Os casos de bloco final truncado e trailer corrompido passam a exigir diagnóstico terminal e confirmar a contagem do prefixo válido. Windows headless 27/27, log `.work/c08-recovery-ctest.log`. Em caso de falha de escrita, a saída exclusiva pode ficar como arquivo parcial. Publicação via arquivo temporário e verificação integrada das políticas de fila permanecem abertas.
