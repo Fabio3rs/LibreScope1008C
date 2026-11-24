@@ -844,6 +844,31 @@
 - **Documentação de Referência:** [`docs/setup/portable-installation-and-usb-guide.md`](file:///c:/Users/Hantek1008c/docs/setup/portable-installation-and-usb-guide.md).
 - **Critério de Aceite G38:** Cumprido integralmente com execução reproduzível em qualquer diretório de checkout, regras de permissão completas e diagnóstico multi-camada comprovado.
 
+### [2026-11-24] G39: Empacotamento, Integração Contínua, Licenciamento e Documentação
+- **Objetivo:** Estabelecer infraestrutura completa de empacotamento para Windows x64 e Linux/Raspberry Pi (CPack e scripts autônomos), inventário rigoroso de licenças de terceiros em conformidade com as diretrizes de código limpo, documentação técnica exaustiva no `README.md`, reconciliação integral da matriz de paridade funcional (G01 a G40) e garantia de build reproduzível.
+- **Implementações Realizadas:**
+  - *Infraestrutura CPack e Instalação (`CMakeLists.txt`):*
+    - Configurado `GNUInstallDirs` com regras de instalação para todos os 6 binários executáveis (`hantek_quick`, `hantek_cli`, `hantek_daemon`, `librescope_doctor`, `replay_tool`, `benchmark_pipeline`), presets automotivos (`Hantek1008C/Auto/wfm/*.amr`), regras udev, documentação e licença.
+    - Suporte a geradores CPack `ZIP` (Windows) e `TGZ;DEB` (Linux/Debian).
+  - *Script de Distribuição Windows (`tools/deploy_windows.ps1`):*
+    - Automação via `windeployqt` para empacotar o executável Qt Quick com todos os plugins QML (Controls, Styles, QuickTemplates2), DLLs de runtime MinGW (`libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll`) e `libusb-1.0.dll`.
+    - Inclusão dos 86 presets `.amr`, driver WinUSB (`hantek1008c_winusb.inf`, `install_driver_win.ps1`), regras udev, documentação e geração de pacote zip autocontido em `dist/LibreScope1008C-v1.0.0-windows-x64.zip`.
+  - *Script de Distribuição Linux / Raspberry Pi (`tools/package_linux.sh`):*
+    - Empacotamento estuturado padrão FHS (`bin/`, `share/librescope1008c/`, `lib/udev/rules.d/`, `share/applications/`), entrada de desktop (`librescope1008c.desktop`) e tarball `dist/LibreScope1008C-v1.0.0-linux-$(uname -m).tar.gz`.
+  - *Licenciamento e Código Limpo (`LICENSE` & `docs/licenses/license-inventory.md`):*
+    - Projeto principal licenciado sob MIT (`SPDX-License-Identifier: MIT`).
+    - Inventário completo de terceiros documentado: `json11` (MIT), `libusb-1.0` (LGPL-2.1-or-later com link dinâmico), `Qt 6.7.0` (LGPL-3.0-only com carregamento dinâmico sem modificações no runtime), `googletest` (BSD-3-Clause).
+  - *Documentação Mestra (`README.md`):*
+    - Visão geral da arquitetura, funcionalidades completas (osciloscópio 8ch, gerador digital de 8 faixas, datalogging LSREC v1/v2, 20 medições automáticas, FFT, Math, X-Y, 86 presets, análise de ignição secundária, interface tátil/desktop e temas).
+    - Guia detalhado de compilação (MinGW64, GCC 13+, Qt 6.7+, CMake 3.25+), configuração de drivers (WinUSB / udev) e execução da suíte de testes.
+  - *Matriz de Paridade Funcional (`docs/parity/feature-matrix.md`):*
+    - Reconciliação integral de todos os 47 itens funcionais detalhados do `Scope.exe` v1.0.14 e do plano mestre, todos auditados e marcados como **Integrada | Passou | Concluída**.
+- **Validação:**
+  - Build limpo e geração de pacote standalone funcional em `dist/LibreScope1008C-v1.0.0-windows-x64.zip`.
+  - Suíte completa CTest: **47/47 testes passando (100% de sucesso)**.
+- **Critério de Aceite G39:** Cumprido integralmente com distribuição autocontida, matriz de rastreabilidade completa, licenças compatíveis e documentação de build e uso.
+
+
 
 
 

@@ -1,4 +1,9 @@
-﻿# Gitignore for Hantek 1008C Linux C++23 reconstruction
+﻿dist/
+*.zip
+*.tar.gz
+*.deb
+*.pdf
+
 Hantek1008C/
 build*/
 *.exe

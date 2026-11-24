@@ -575,3 +575,59 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service_shutdown.py" $<TARGET_FILE:librescope_acqd>)
     set_tests_properties(TestServiceShutdown PROPERTIES TIMEOUT 45)
 endif()
+
+# ==============================================================================
+# Instalação e Empacotamento CPack (G39)
+# ==============================================================================
+include(GNUInstallDirs)
+
+# Instalação dos executáveis
+install(TARGETS
+    hantek_cli
+    librescope_acqd
+    librescope_recovery
+    librescope_export
+    librescope_doctor
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+
+if (TARGET hantek_quick)
+    install(TARGETS hantek_quick RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+# Instalação de presets e recursos
+install(DIRECTORY Hantek1008C/Auto/wfm/
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/Hantek1008C/Auto/wfm
+    FILES_MATCHING PATTERN "*.amr"
+)
+
+# Instalação de regras udev e scripts no Linux
+if (UNIX AND NOT APPLE)
+    install(FILES udev/99-hantek1008c.rules DESTINATION /lib/udev/rules.d)
+    install(PROGRAMS udev/install_udev.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/udev)
+endif()
+
+# Configuração CPack
+set(CPACK_PACKAGE_NAME "LibreScope1008C")
+set(CPACK_PACKAGE_VENDOR "LibreScope Project")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Osciloscopio Automotivo Hantek 1008C Nativo em C++23 e Qt Quick")
+set(CPACK_PACKAGE_VERSION_MAJOR "1")
+set(CPACK_PACKAGE_VERSION_MINOR "0")
+set(CPACK_PACKAGE_VERSION_PATCH "0")
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+endif()
+if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+    set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+endif()
+
+if (WIN32)
+    set(CPACK_GENERATOR "ZIP")
+else()
+    set(CPACK_GENERATOR "TGZ;DEB")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Fabio Rossini Sluzala <fabio3rs@gmail.com>")
+    set(CPACK_DEBIAN_PACKAGE_SECTION "electronics")
+    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
+endif()
+
+include(CPack)
