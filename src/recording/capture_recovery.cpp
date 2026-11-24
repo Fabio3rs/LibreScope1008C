@@ -50,7 +50,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         ranges = h.channel_ranges;
     }
     double ch_rate = (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) ? h.channel_rate_hz : 0.0;
-    std::optional<uint64_t> first_seq = (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) ? std::optional(h.first_sequence) : std::nullopt;
+    std::optional<uint64_t> first_seq;
+    if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE))
+        first_seq = static_cast<uint64_t>(h.first_sequence);
 
     auto wr_res = writer.open(
         staging.file(),

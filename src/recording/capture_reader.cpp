@@ -524,7 +524,9 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     if (trailer_) {
         report.has_completion_trailer = true;
         report.closure_reason = static_cast<ClosureReason>(trailer_->closure_reason);
-        report.trailer_total_blocks = trailer_->total_blocks;
+        // Read the packed field by value before optional's forwarding assignment.
+        const uint64_t trailer_total_blocks = trailer_->total_blocks;
+        report.trailer_total_blocks = trailer_total_blocks;
     }
 
     if (timestamp_anomaly) {

@@ -284,7 +284,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                      header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     std::optional<uint64_t> expected;
     if (has_extended_capture_header(header.version) && (header.reserved_flags & HAS_FIRST_SEQUENCE))
-        expected = header.first_sequence;
+        expected = static_cast<uint64_t>(header.first_sequence);
     else if (!entries_.empty())
         expected = entries_.back().seq_id + 1;
 
