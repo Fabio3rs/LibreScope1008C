@@ -294,7 +294,7 @@ void test_accented_utf8_characters() {
     opt.subtitle = "Análise de Tensão e Corrente no Primário da Bobina";
     opt.vehicle_or_equipment = "Volkswagen Gol 1.6 MSI Flex - Injeção ME17.5.24";
     opt.technician_name = "João da Silva & José Gonçalves";
-    opt.notes = "Veículo apresentava falha intermitente na ignição do cilindro 3. Medição confirmou tempo de carga de 2,3 ms com atenuação de 20:1.";
+    opt.notes = "Veículo apresentava falha intermitente na ignição. Tensão < 3 V & sinal instável.";
 
     std::string test_dir = "test_export_utf8";
     std::filesystem::create_directories(test_dir);
@@ -313,7 +313,8 @@ void test_accented_utf8_characters() {
 
     assert(content.find("Relatório de Diagnóstico") != std::string::npos);
     assert(content.find("Volkswagen Gol 1.6 MSI Flex") != std::string::npos);
-    assert(content.find("João da Silva & José Gonçalves") != std::string::npos);
+    assert(content.find("João da Silva &amp; José Gonçalves") != std::string::npos);
+    assert(content.find("Tensão &lt; 3 V &amp; sinal instável.") != std::string::npos);
     assert(content.find("falha intermitente na ignição") != std::string::npos);
 
     // Gerar PDF com acentuação

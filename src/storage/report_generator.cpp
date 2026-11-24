@@ -414,11 +414,14 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
         base64_image = ba.toBase64().toStdString();
     }
 
+    const auto escape_html = [](const std::string& text) {
+        return QString::fromStdString(text).toHtmlEscaped().toStdString();
+    };
     std::stringstream html;
     html << "<!DOCTYPE html>\n";
     html << "<html lang=\"pt-BR\">\n<head>\n";
     html << "  <meta charset=\"UTF-8\">\n";
-    html << "  <title>" << options.title << "</title>\n";
+    html << "  <title>" << escape_html(options.title) << "</title>\n";
     html << "  <style>\n";
     html << "    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #1D2939; background: #FFF; }\n";
     html << "    .header-box { border-bottom: 2px solid #0284C7; padding-bottom: 12px; margin-bottom: 24px; }\n";
@@ -441,30 +444,30 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
 
     // Cabeçalho
     html << "  <div class=\"header-box\">\n";
-    html << "    <h1>" << options.title << "</h1>\n";
-    html << "    <p class=\"subtitle\">" << options.subtitle << "</p>\n";
+    html << "    <h1>" << escape_html(options.title) << "</h1>\n";
+    html << "    <p class=\"subtitle\">" << escape_html(options.subtitle) << "</p>\n";
     html << "  </div>\n";
 
     // Metadados do Ensaio
     std::string ts = options.timestamp.empty() ? get_current_timestamp_iso() : options.timestamp;
     html << "  <div class=\"meta-grid\">\n";
-    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Veículo / Equipamento</span><span class=\"meta-value\">" << options.vehicle_or_equipment << "</span></div>\n";
-    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Técnico / Operador</span><span class=\"meta-value\">" << options.technician_name << "</span></div>\n";
-    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Data e Hora</span><span class=\"meta-value\">" << ts << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Veículo / Equipamento</span><span class=\"meta-value\">" << escape_html(options.vehicle_or_equipment) << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Técnico / Operador</span><span class=\"meta-value\">" << escape_html(options.technician_name) << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Data e Hora</span><span class=\"meta-value\">" << escape_html(ts) << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Instrumento</span><span class=\"meta-value\">Hantek 1008C (LibreScope)</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Origem dos dados</span><span class=\"meta-value\">"
          << (data.source ? core::to_string(*data.source) : "Desconhecida") << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de Tempo</span><span class=\"meta-value\">" << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
-    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Modo de Aquisição</span><span class=\"meta-value\">" << data.acquisition_mode << "</span></div>\n";
-    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Disparo (Trigger)</span><span class=\"meta-value\">" << data.trigger_description << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Modo de Aquisição</span><span class=\"meta-value\">" << escape_html(data.acquisition_mode) << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Disparo (Trigger)</span><span class=\"meta-value\">" << escape_html(data.trigger_description) << "</span></div>\n";
     html << "  </div>\n";
 
     // Observações
     if (!options.notes.empty()) {
         html << "  <div class=\"notes-box\">\n";
         html << "    <strong>Observações Técnicas e Diagnóstico:</strong><br/>\n";
-        html << "    " << options.notes << "\n";
+        html << "    " << escape_html(options.notes) << "\n";
         html << "  </div>\n";
     }
 
@@ -484,11 +487,11 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
         html << "    <tbody>\n";
         for (const auto& ch : data.channels) {
             html << "      <tr>\n";
-            html << "        <td><strong>" << ch.name << "</strong></td>\n";
+            html << "        <td><strong>" << escape_html(ch.name) << "</strong></td>\n";
             html << "        <td>" << (ch.active ? "<span style=\"color:#16A34A;font-weight:bold;\">Ativo</span>" : "<span style=\"color:#94A3B8;\">Inativo</span>") << "</td>\n";
-            html << "        <td>" << ch.volt_div << " " << ch.unit << "/div</td>\n";
+            html << "        <td>" << ch.volt_div << " " << escape_html(ch.unit) << "/div</td>\n";
             html << "        <td>" << ch.offset_volts << " V</td>\n";
-            html << "        <td>" << ch.probe_name << "</td>\n";
+            html << "        <td>" << escape_html(ch.probe_name) << "</td>\n";
             html << "        <td>" << (ch.inverted ? "Sim" : "Não") << "</td>\n";
             html << "        <td>" << ch.samples.size() << "</td>\n";
             html << "      </tr>\n";
@@ -519,7 +522,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
         html << "  <table>\n";
         html << "    <thead>\n      <tr><th>Parâmetro de Medição</th>";
         for (const auto& ch : data.channels) {
-            if (ch.active) html << "<th>" << ch.name << "</th>";
+            if (ch.active) html << "<th>" << escape_html(ch.name) << "</th>";
         }
         html << "</tr>\n    </thead>\n    <tbody>\n";
 
@@ -561,7 +564,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
                 if (!selection_stats[i].valid || !(selection_stats[i].*r.validity)) {
                     html << "<td><span style=\"color:#94A3B8;\">---</span></td>";
                 } else {
-                    html << "<td>" << r.formatter(selection_stats[i], ch.unit).toStdString() << "</td>";
+                    html << "<td>" << r.formatter(selection_stats[i], ch.unit).toHtmlEscaped().toStdString() << "</td>";
                 }
             }
             html << "</tr>\n";
@@ -571,7 +574,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
 
     // Rodapé
     html << "  <div class=\"footer\">\n";
-    html << "    " << options.company_name << " | Emitido via LibreScope 1008C Native | Relatório em Conformidade com G33\n";
+    html << "    " << escape_html(options.company_name) << " | Emitido via LibreScope 1008C Native | Relatório em Conformidade com G33\n";
     html << "  </div>\n";
     html << "</body>\n</html>\n";
 
