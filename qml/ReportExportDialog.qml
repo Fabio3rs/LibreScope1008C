@@ -189,6 +189,7 @@ Dialog {
                 Layout.fillWidth: true
                 visible: root.exportError.length > 0
                 text: root.exportError
+                textFormat: Text.PlainText
                 color: "#FFB4AB"
                 wrapMode: Text.WordWrap
             }
@@ -267,8 +268,10 @@ Dialog {
             }
             if (saved)
                 root.close()
-            else
-                root.exportError = "Falha ao exportar. Verifique o destino e tente novamente."
+            else {
+                const detail = scopeController ? scopeController.lastReportExportError() : ""
+                root.exportError = detail || "Falha ao exportar. Verifique o destino e tente novamente."
+            }
         }
     }
 }

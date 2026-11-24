@@ -342,6 +342,7 @@ public:
     Q_INVOKABLE bool exportHtmlReport(const QString& filePath, const QVariantMap& reportOptions = {});
     Q_INVOKABLE bool exportData(const QString& filePath, const QString& format = "csv", double startTime = 0.0, double endTime = -1.0);
     Q_INVOKABLE QVariantMap getExportCapabilities() const;
+    Q_INVOKABLE QString lastReportExportError() const { return report_export_error_; }
 
     [[nodiscard]] QString theme() const { return theme_; }
     void set_theme(const QString& t);
@@ -627,6 +628,7 @@ private:
     mutable std::mutex ref_mutex_;
     dsp::ReferenceTrace latest_ref_{};
     QString ref_file_error_;
+    QString report_export_error_;
     void set_ref_file_error(QString error);
 
     // Estado do Gerador Digital D0..D7 (G29/G30)

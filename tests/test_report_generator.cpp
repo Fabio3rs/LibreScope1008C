@@ -545,9 +545,10 @@ void test_controller_integration() {
     assert(full_image != cropped_image);
     assert(!QImage(jpeg_path).isNull());
 
-    batch.sample_rate_hz = 0.0;
+    batch.time_quality = core::TimeQuality::Unknown;
     ctrl.update_channel_measurements(batch);
     assert(!ctrl.exportImage(url(cropped_image_path), 800, 450, true, 0.004, 0.008));
+    assert(ctrl.lastReportExportError().contains("taxa de amostragem conhecida"));
     assert(QImage(cropped_image_path) == cropped_image);
 
     // Testar exportação de relatório PDF
@@ -558,6 +559,7 @@ void test_controller_integration() {
 
     bool pdf_ok = ctrl.exportPdfReport(url(pdf_path), rep_opt);
     assert(pdf_ok);
+    assert(ctrl.lastReportExportError().isEmpty());
     assert(QFileInfo::exists(pdf_path));
 
     // Testar exportação de relatório HTML

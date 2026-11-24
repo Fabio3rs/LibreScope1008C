@@ -3799,14 +3799,17 @@ storage::WaveformExportData prepare_export_data(
 
 bool OscilloscopeController::exportImage(const QString& filePath, int width, int height,
                                          bool printFriendly, double startTime, double endTime) {
-    if (filePath.trimmed().isEmpty()) return false;
+    if (filePath.trimmed().isEmpty()) {
+        report_export_error_ = "Caminho de exportação vazio.";
+        return false;
+    }
 
     core::SampleBatch batch;
     double rate;
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = batch.sample_rate_hz;
+        rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3821,18 +3824,22 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
     opt.end_time_s = endTime;
 
     auto res = storage::ReportGenerator::export_waveform_image_file(report_output_path(filePath), data, opt);
+    report_export_error_ = res ? QString{} : QString::fromStdString(res.error());
     return res.has_value();
 }
 
 bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVariantMap& reportOptions) {
-    if (filePath.trimmed().isEmpty()) return false;
+    if (filePath.trimmed().isEmpty()) {
+        report_export_error_ = "Caminho de exportação vazio.";
+        return false;
+    }
 
     core::SampleBatch batch;
     double rate;
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = batch.sample_rate_hz;
+        rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3842,18 +3849,22 @@ bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVar
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
     auto res = storage::ReportGenerator::generate_pdf_report(report_output_path(filePath), data, opt);
+    report_export_error_ = res ? QString{} : QString::fromStdString(res.error());
     return res.has_value();
 }
 
 bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVariantMap& reportOptions) {
-    if (filePath.trimmed().isEmpty()) return false;
+    if (filePath.trimmed().isEmpty()) {
+        report_export_error_ = "Caminho de exportação vazio.";
+        return false;
+    }
 
     core::SampleBatch batch;
     double rate;
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = batch.sample_rate_hz;
+        rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3863,18 +3874,22 @@ bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVa
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
     auto res = storage::ReportGenerator::generate_html_report(report_output_path(filePath), data, opt);
+    report_export_error_ = res ? QString{} : QString::fromStdString(res.error());
     return res.has_value();
 }
 
 bool OscilloscopeController::exportData(const QString& filePath, const QString& format, double startTime, double endTime) {
-    if (filePath.trimmed().isEmpty()) return false;
+    if (filePath.trimmed().isEmpty()) {
+        report_export_error_ = "Caminho de exportação vazio.";
+        return false;
+    }
 
     core::SampleBatch batch;
     double rate;
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = batch.sample_rate_hz;
+        rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3883,6 +3898,7 @@ bool OscilloscopeController::exportData(const QString& filePath, const QString& 
 
     auto res = storage::ReportGenerator::export_data_table(
         report_output_path(filePath), data, format.toLower().toStdString(), startTime, endTime);
+    report_export_error_ = res ? QString{} : QString::fromStdString(res.error());
     return res.has_value();
 }
 
