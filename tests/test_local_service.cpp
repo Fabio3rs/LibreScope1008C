@@ -251,6 +251,27 @@ int main(int argc, char** argv) {
         require(repeatedStop["ok"].toBool() && (repeatedStop["state"] == "stopping" ||
                 repeatedStop["state"] == "finished"), "duplicate stop changed session outcome");
         require(poll([&] { return op("status")["state"] == "finished"; }), "service did not finalize file");
+        const auto retained = op("history");
+        const auto first = retained["first_sequence"].toString().toULongLong();
+        require(first > 0, "test did not expire an old history block");
+        QJsonObject region{{"v", 1}, {"op", "history_range"}, {"generation", retained["generation"]},
+                           {"sequence", QString::number(first - 1)}, {"channel", 2}, {"blocks", 3}};
+        const auto regionReply = request(region);
+        const auto spans = regionReply["spans"].toArray();
+        require(regionReply["ok"].toBool() && spans.size() == 3 &&
+                spans[0].toObject()["unavailable"] == "not_retained", "history masked an expired block");
+        for (int index = 1; index <= 2; ++index) {
+            const auto segment = spans[index].toObject();
+            require(segment["sequence"].toString().toULongLong() == first + index - 1 &&
+                    segment["total_points"] == "4000" &&
+                    QByteArray::fromBase64(segment["analysis_f32le"].toString().toLatin1()).size() == 16000,
+                    "history did not return an independently timed complete block");
+        }
+        region["channel"] = 3;
+        require(request(region)["spans"].toArray()[1].toObject()["unavailable"] == "channel_absent",
+                "inactive history channel implied captured samples");
+        region["sequence"] = "18446744073709551615";
+        require(!request(region)["ok"].toBool(), "overflowing history interval was accepted");
         hantek::recording::CaptureReader reader;
         require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");
         require(reader.header().active_channels_mask == 130, "file header lost the final channel selection");

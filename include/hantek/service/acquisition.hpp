@@ -120,12 +120,20 @@ public:
         return result;
     }
 
-    [[nodiscard]] std::optional<core::SampleBatch> read(uint64_t generation, uint64_t sequence) const {
+    static constexpr size_t max_query_blocks = 4;
+    using BlockRange = std::vector<std::optional<core::SampleBatch>>;
+
+    [[nodiscard]] std::optional<BlockRange> read_range(uint64_t generation, uint64_t first, size_t count) const {
+        if (count == 0 || count > max_query_blocks || count - 1 > UINT64_MAX - first)
+            return std::nullopt;
         std::lock_guard lock(mutex_);
         if (generation != generation_) return std::nullopt;
-        const auto it = std::ranges::lower_bound(blocks_, sequence, {}, &core::SampleBatch::sequence_id);
-        if (it == blocks_.end() || it->sequence_id != sequence) return std::nullopt;
-        return *it;
+        BlockRange result(count);
+        auto it = std::ranges::lower_bound(blocks_, first, {}, &core::SampleBatch::sequence_id);
+        for (size_t index = 0; index < count && it != blocks_.end(); ++index) {
+            if (it->sequence_id == first + index) result[index] = *it++;
+        }
+        return result;
     }
 
 private:

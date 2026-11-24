@@ -49,6 +49,33 @@ std::string encode_analysis_samples(std::span<const float> samples) {
     return result;
 }
 
+Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t start) {
+    const auto count = batch.sample_count(ch);
+    constexpr size_t page_points = 4000;
+    Json::object reply{{"sequence", std::to_string(batch.sequence_id)}, {"offset", static_cast<double>(start)}, {"total_points", std::to_string(count)},
+        {"sample_rate_hz", batch.sample_rate_hz}, {"time", batch.timestamp_seconds},
+        {"time_quality", static_cast<int>(batch.time_quality)}, {"unit", static_cast<int>(batch.transforms[ch].unit)},
+        {"gap_before", batch.has_discontinuity}};
+    if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);
+    if (batch.gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch.gap_duration_ns);
+    if (batch.host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch.host_timestamp_ns);
+    const auto& volts = batch.channels[ch];
+    if (start < volts.size())
+        reply["analysis_f32le"] = encode_analysis_samples(std::span(volts).subspan(start, std::min(page_points, volts.size() - start)));
+    const auto& raw = batch.raw_channels[ch];
+    if (start < raw.size()) {
+        Json::array values;
+        for (auto value : std::span(raw).subspan(start, std::min(page_points, raw.size() - start)))
+            values.emplace_back(static_cast<int>(value));
+        reply["raw16"] = std::move(values);
+    }
+    Json::array tail;
+    for (auto value : batch.trailing_adc_words) tail.emplace_back(static_cast<int>(value));
+    reply["trailing_adc_words"] = std::move(tail);
+    reply["physical_scan_width"] = static_cast<int>(batch.physical_scan_width);
+    return reply;
+}
+
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
@@ -200,7 +227,7 @@ struct Session {
                 {"first_sequence", h.first ? Json(std::to_string(*h.first)) : Json()},
                 {"last_sequence", h.last ? Json(std::to_string(*h.last)) : Json()}};
         }
-        if (op == "history_block") {
+        if (op == "history_block" || op == "history_range") {
             const auto& sequence = request["sequence"].string_value();
             const auto& generation = request["generation"].string_value();
             auto parse_index = [](std::string_view value, uint64_t& result) {
@@ -210,40 +237,39 @@ struct Session {
             };
             uint64_t id = 0, capture = 0;
             const double channel = request["channel"].number_value();
-            const double offset = request["offset"].number_value();
             if (!parse_index(sequence, id) || !parse_index(generation, capture) ||
-                !(channel >= 1 && channel <= 8) || std::floor(channel) != channel ||
-                !(offset >= 0 && offset <= std::numeric_limits<uint32_t>::max()) || std::floor(offset) != offset)
-                return error("history_block requires decimal generation and sequence, channel 1..8 and optional nonnegative offset");
-            const auto batch = preview.history.read(capture, id);
-            if (!batch) return error("history block no longer available");
+                !(channel >= 1 && channel <= 8) || std::floor(channel) != channel)
+                return error("history query requires decimal generation and sequence and channel 1..8");
             const auto ch = static_cast<size_t>(channel - 1);
-            const auto start = static_cast<size_t>(offset);
-            const auto count = batch->sample_count(ch);
-            if (start >= count) return error("history channel or offset outside block");
-            constexpr size_t page_points = 4000;
-            Json::object reply{{"ok", true}, {"generation", generation}, {"sequence", sequence}, {"offset", offset}, {"total_points", std::to_string(count)},
-                {"sample_rate_hz", batch->sample_rate_hz}, {"time", batch->timestamp_seconds},
-                {"time_quality", static_cast<int>(batch->time_quality)}, {"unit", static_cast<int>(batch->transforms[ch].unit)},
-                {"gap_before", batch->has_discontinuity}};
-            if (batch->trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch->trigger_sample_index);
-            if (batch->gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch->gap_duration_ns);
-            if (batch->host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch->host_timestamp_ns);
-            const auto& volts = batch->channels[ch];
-            if (start < volts.size())
-                reply["analysis_f32le"] = encode_analysis_samples(std::span(volts).subspan(start, std::min(page_points, volts.size() - start)));
-            const auto& raw = batch->raw_channels[ch];
-            if (start < raw.size()) {
-                Json::array values;
-                for (auto value : std::span(raw).subspan(start, std::min(page_points, raw.size() - start)))
-                    values.emplace_back(static_cast<int>(value));
-                reply["raw16"] = std::move(values);
+            if (op == "history_block") {
+                const auto& offset = request["offset"];
+                const auto start = offset.number_value();
+                if ((!offset.is_null() && !offset.is_number()) ||
+                    !(start >= 0 && start <= std::numeric_limits<uint32_t>::max()) || std::floor(start) != start)
+                    return error("history_block offset must be a nonnegative integer");
+                const auto range = preview.history.read_range(capture, id, 1);
+                if (!range || !range->front()) return error("history block no longer available");
+                const auto& batch = *range->front();
+                if (start >= batch.sample_count(ch)) return error("history channel or offset outside block");
+                auto reply = history_page(batch, ch, static_cast<size_t>(start));
+                reply["ok"] = true;
+                reply["generation"] = generation;
+                return reply;
             }
-            Json::array tail;
-            for (auto value : batch->trailing_adc_words) tail.emplace_back(static_cast<int>(value));
-            reply["trailing_adc_words"] = std::move(tail);
-            reply["physical_scan_width"] = static_cast<int>(batch->physical_scan_width);
-            return reply;
+
+            const double count = request["blocks"].number_value();
+            if (!(count >= 1 && count <= AcquisitionHistory::max_query_blocks) || std::floor(count) != count)
+                return error("history_range requires an integer block count from 1 to 4");
+            const auto range = preview.history.read_range(capture, id, static_cast<size_t>(count));
+            if (!range) return error("invalid history generation or sequence range");
+            Json::array spans;
+            for (size_t index = 0; index < range->size(); ++index) {
+                const auto& block = (*range)[index];
+                if (block && block->sample_count(ch)) spans.emplace_back(history_page(*block, ch, 0));
+                else spans.emplace_back(Json::object{{"sequence", std::to_string(id + index)},
+                    {"unavailable", block ? "channel_absent" : "not_retained"}});
+            }
+            return Json::object{{"ok", true}, {"generation", generation}, {"spans", std::move(spans)}};
         }
         if (op == "recording") {
             auto reply = status();
