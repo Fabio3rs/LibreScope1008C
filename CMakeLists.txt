@@ -272,19 +272,19 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         # Benchmark: QPainter vs. QSGGeometry Scene Graph
         add_executable(benchmark_renderer tests/benchmark_renderer.cpp)
         target_link_libraries(benchmark_renderer PRIVATE hantek_core)
-
-        # Benchmark: Full End-to-End Pipeline (G36)
-        add_executable(benchmark_pipeline tests/benchmark_pipeline.cpp)
-        target_compile_definitions(benchmark_pipeline PRIVATE
-            LIBRESCOPE_BENCH_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
-            LIBRESCOPE_BENCH_CONFIG="$<CONFIG>"
-            LIBRESCOPE_BENCH_OS="${CMAKE_SYSTEM_NAME}"
-            LIBRESCOPE_BENCH_ARCH="${CMAKE_SYSTEM_PROCESSOR}")
-        target_link_libraries(benchmark_pipeline PRIVATE hantek_core hantek_recording hantek_usb)
-        if (WIN32)
-            target_link_libraries(benchmark_pipeline PRIVATE psapi)
-        endif()
     endif()
+endif()
+
+# Synthetic pipeline stages also run in headless builds.
+add_executable(benchmark_pipeline tests/benchmark_pipeline.cpp)
+target_compile_definitions(benchmark_pipeline PRIVATE
+    LIBRESCOPE_BENCH_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+    LIBRESCOPE_BENCH_CONFIG="$<CONFIG>"
+    LIBRESCOPE_BENCH_OS="${CMAKE_SYSTEM_NAME}"
+    LIBRESCOPE_BENCH_ARCH="${CMAKE_SYSTEM_PROCESSOR}")
+target_link_libraries(benchmark_pipeline PRIVATE hantek_recording)
+if (WIN32)
+    target_link_libraries(benchmark_pipeline PRIVATE psapi)
 endif()
 
 # Testing
@@ -403,10 +403,8 @@ if (TARGET benchmark_renderer)
     add_test(NAME TestBenchmarkRenderer COMMAND benchmark_renderer WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 endif()
 
-if (TARGET benchmark_pipeline)
-    add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
-    set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
-endif()
+add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
+set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
 
 add_executable(test_portable_diagnostics tests/test_portable_diagnostics.cpp)
 target_link_libraries(test_portable_diagnostics PRIVATE hantek_core hantek_usb)

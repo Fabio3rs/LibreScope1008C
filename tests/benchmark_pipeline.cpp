@@ -411,9 +411,9 @@ int main(int argc, char** argv) {
     }
 
     // -------------------------------------------------------------------------
-    // 7. Decimação Min/Max de Geometria do Scene Graph (8 Canais)
+    // 7. Decimação min/max em CPU (8 canais).
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 7/7] Construcao de Geometria Scene Graph (8ch x 100k Sa) ... " << std::flush;
+    std::cout << "[BENCH 7/7] Decimacao min/max em CPU (8ch x 100k Sa) ... " << std::flush;
     {
         const size_t num_samples = 100000;
         const size_t target_pixels = 1920; // 1080p
@@ -428,7 +428,6 @@ int main(int argc, char** argv) {
 
         for (size_t it = 0; it < iterations; ++it) {
             auto t0 = std::chrono::steady_clock::now();
-            size_t vertex_count = 0;
             float accum = 0.0f;
 
             for (size_t ch = 0; ch < 8; ++ch) {
@@ -446,7 +445,6 @@ int main(int argc, char** argv) {
                         if (samples[i] > max_val) max_val = samples[i];
                     }
                     accum += min_val + max_val;
-                    vertex_count += 2;
                 }
             }
             if (accum == 0.12345f) std::cout << " ";
@@ -454,7 +452,7 @@ int main(int argc, char** argv) {
             times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
         }
 
-        auto stats = BenchmarkStats::compute("Scene Graph Geometry Decimation (8ch x 100k Sa -> 1920px)", times_us);
+        auto stats = BenchmarkStats::compute("CPU Min/Max Decimation (8ch x 100k Sa -> 1920 columns)", times_us);
         results.push_back(stats);
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us)\n";
     }
