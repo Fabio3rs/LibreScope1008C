@@ -296,6 +296,38 @@ int main(int argc, char** argv) {
             inspect.showGapNeighbor();
             require(inspect.get_channel_data_copy(1).empty(), "terminal gap displayed invented samples");
         }
+        require(configure("sim", "roll", 3), "could not select simulator Roll");
+        require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
+                "Single silently changed the continuous configuration");
+        require(configure("sim", "triggered", 3), "could not restore Triggered mode");
+        QString previousSingleFile;
+        hantek::presentation::OscilloscopeController singleViewer;
+        singleViewer.set_mode(2);
+        require(poll([&] { return singleViewer.service_ready() && singleViewer.service_channel_mask() == 1; }),
+                "Single viewer did not attach");
+        for (int arm = 0; arm < 2; ++arm) {
+            if (arm == 0) {
+                const auto armed = op("arm_single");
+                require(armed["ok"].toBool() && armed["state"] == "armed", "Single did not acknowledge arming");
+            } else {
+                singleViewer.single();
+            }
+            require(poll([&] {
+                const auto current = op("status");
+                return current["state"] == "finished" && current["file"].toString() != previousSingleFile;
+            }), "Single did not finish a new recording");
+            const auto settled = op("status");
+            const auto singleFile = settled["file"].toString();
+            require(!singleFile.isEmpty() && settled["blocks"] == "1", "Single produced more or fewer than one block");
+            hantek::recording::CaptureReader singleReader;
+            require(singleReader.open(QFileInfo(singleFile).filesystemFilePath()).has_value() &&
+                    singleReader.verify_remaining().has_value() && singleReader.valid_blocks_read() == 1,
+                    "Single finished before a complete block was available");
+            previousSingleFile = singleFile;
+        }
+        require(op("start")["ok"].toBool(), "could not start continuous simulation after Single");
+        require(op("cancel")["ok"].toBool(), "continuous cancellation failed");
+        require(poll([&] { return op("status")["state"] == "idle"; }), "cancellation did not settle idle");
         require(op("error")["error"].toString().isEmpty(), "unexpected error");
         require(op("start")["file"].toString() != file, "repeat recording reused path");
         require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }), "repeat start failed");

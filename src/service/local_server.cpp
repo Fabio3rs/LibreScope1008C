@@ -60,6 +60,7 @@ struct Session {
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
     std::string state{"idle"}, file, last_error;
     bool single_mode{false};
+    bool cancel_pending{false};
     bool record_enabled{true};
     Preview preview;
     std::atomic_bool done{false};
@@ -106,11 +107,13 @@ struct Session {
             if (!last_error.empty()) {
                 state = "error";
                 generator_state_origin = "unknown";
-            } else if (single_mode && preview.single_acquisitions_completed.load() >= 1) {
-                state = "finished";
             } else {
-                state = "finished";
+                state = cancel_pending ? "idle" : "finished";
             }
+            if (cancel_pending) single_mode = false;
+            cancel_pending = false;
+        } else if (state == "stopping") {
+            return;
         } else if (state == "starting") {
             if (single_mode) {
                 state = "armed";
@@ -121,7 +124,7 @@ struct Session {
             }
         } else if (worker.joinable()) {
             if (single_mode && preview.get_state() == Preview::State::Completed) {
-                state = "finished";
+                state = "stopping";
             } else if (preview.recording) {
                 state = "recording";
             } else {
@@ -279,11 +282,13 @@ struct Session {
         }
         if (op == "cancel") {
             if (worker.joinable()) {
+                cancel_pending = true;
                 worker.request_stop();
-                worker.join();
+                state = "stopping";
+            } else {
+                state = "idle";
+                single_mode = false;
             }
-            state = "idle";
-            single_mode = false;
             return status();
         }
         if (op == "reconnect") {
@@ -407,9 +412,8 @@ struct Session {
         }
         if (op == "arm_single") {
             if (worker.joinable()) return error("acquisition in progress");
+            if (mode != "triggered") return error("Single requires Triggered acquisition");
             single_mode = true;
-            mode = "triggered";
-            if (trigger.empty()) trigger = "normal";
             return start_worker();
         }
         if (op != "configure" && op != "start") return error("unknown operation");
@@ -451,6 +455,8 @@ struct Session {
             if ((d == "usb" && !protocol::supports_usb_rate(acquisition_mode, code)) ||
                 (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
                 return error("unsupported rate or mode for selected device");
+            if (request["single"].bool_value() && acquisition_mode != core::AcquisitionMode::Triggered)
+                return error("Single requires Triggered acquisition");
             const auto selected_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
             const auto source = request["trigger_channel"].number_value();
             if (request.object_items().contains("trigger_channel") &&
@@ -537,6 +543,8 @@ struct Session {
             return status();
         }
 
+        if (request["single"].bool_value() && mode != "triggered")
+            return error("Single requires Triggered acquisition");
         if (request.object_items().contains("single")) {
             single_mode = request["single"].bool_value();
         } else if (trigger == "single") {
@@ -577,7 +585,7 @@ struct Session {
             args.push_back("--single");
         }
         if (!trigger.empty()) {
-            args.insert(args.end(), {"--trigger", (trigger == "single" ? "normal" : trigger),
+            args.insert(args.end(), {"--trigger", (single_mode || trigger == "single" ? "normal" : trigger),
                                      "--trigger-edge", trigger_edge,
                                      "--pre-trigger", std::to_string(pre_trigger_percent),
                                      "--trigger-level", Json(static_cast<float>(trigger_level_volts)).dump()});
