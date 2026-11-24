@@ -1323,7 +1323,10 @@ int main(int argc, char* argv[]) {
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
             knownClock.channels[0][i] = std::sin(static_cast<double>(i) * 0.1);
         xy.set_fft_enabled(true);
+        xy.set_math_enabled(true);
+        xy.set_xy_mode_enabled(true);
         xy.update_channel_measurements(knownClock);
+        if (!xy.math_valid() || !xy.xy_valid()) return 1;
         if (!QTest::qWaitFor([&] { return xy.fft_valid(); })) return 1;
         xy.set_cursor_mode(3);
         xy.set_cursor1_time(0.001);
@@ -1332,11 +1335,13 @@ int main(int argc, char* argv[]) {
         xy.set_cursor2_voltage(2);
         if (xy.cursor_delta_time() == "---") return 1;
         xy.update_channel_measurements(unknownClock);
-        if (xy.fft_valid()) return 1;
+        if (xy.fft_valid() || xy.math_valid() || xy.xy_valid()) return 1;
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() == "---") return 1;
         xy.set_cursor_mode(4);
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() != "---") return 1;
         xy.set_cursor_mode(0);
+        xy.set_math_enabled(false);
+        xy.set_xy_mode_enabled(false);
         xy.set_fft_enabled(false);
         for (const auto& diagnosis : {xy.runIgnitionAnalysis(), xy.runCrankshaftAnalysis(),
                                      xy.runInjectorAnalysis(), xy.runCkpCmpCorrelation()}) {

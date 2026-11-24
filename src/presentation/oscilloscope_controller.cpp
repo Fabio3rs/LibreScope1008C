@@ -2109,7 +2109,8 @@ void OscilloscopeController::trigger_math_calculation() {
 
     {
         std::lock_guard lock(data_mutex_);
-        if (math_channel_a_ >= 0 && math_channel_a_ < 8 && latest_batch_.has_voltage_samples(math_channel_a_)) {
+        if (latest_batch_.is_sample_rate_valid() && math_channel_a_ >= 0 && math_channel_a_ < 8 &&
+            latest_batch_.has_voltage_samples(math_channel_a_)) {
             samples_a = latest_batch_.channels[math_channel_a_];
             rate_a = latest_batch_.sample_rate_hz;
             if (static_cast<size_t>(math_channel_a_) < latest_batch_.transforms.size()) {
@@ -2118,7 +2119,8 @@ void OscilloscopeController::trigger_math_calculation() {
                 unit_a = channels_[math_channel_a_].profile.probe.unit;
             }
         }
-        if (!math_use_scalar_b_ && math_channel_b_ >= 0 && math_channel_b_ < 8 && latest_batch_.has_voltage_samples(math_channel_b_)) {
+        if (latest_batch_.is_sample_rate_valid() && !math_use_scalar_b_ && math_channel_b_ >= 0 &&
+            math_channel_b_ < 8 && latest_batch_.has_voltage_samples(math_channel_b_)) {
             samples_b = latest_batch_.channels[math_channel_b_];
             rate_b = latest_batch_.sample_rate_hz;
             if (static_cast<size_t>(math_channel_b_) < latest_batch_.transforms.size()) {
@@ -2235,7 +2237,8 @@ void OscilloscopeController::trigger_xy_calculation() {
 
     {
         std::lock_guard lock(data_mutex_);
-        if (xy_channel_x_ >= 0 && xy_channel_x_ < 8 && latest_batch_.has_voltage_samples(xy_channel_x_)) {
+        if (latest_batch_.is_sample_rate_valid() && xy_channel_x_ >= 0 && xy_channel_x_ < 8 &&
+            latest_batch_.has_voltage_samples(xy_channel_x_)) {
             samples_x = latest_batch_.channels[xy_channel_x_];
             rate_x = latest_batch_.sample_rate_hz;
             if (static_cast<size_t>(xy_channel_x_) < latest_batch_.transforms.size()) {
@@ -2244,7 +2247,8 @@ void OscilloscopeController::trigger_xy_calculation() {
                 unit_x = channels_[xy_channel_x_].profile.probe.unit;
             }
         }
-        if (xy_channel_y_ >= 0 && xy_channel_y_ < 8 && latest_batch_.has_voltage_samples(xy_channel_y_)) {
+        if (latest_batch_.is_sample_rate_valid() && xy_channel_y_ >= 0 && xy_channel_y_ < 8 &&
+            latest_batch_.has_voltage_samples(xy_channel_y_)) {
             samples_y = latest_batch_.channels[xy_channel_y_];
             rate_y = latest_batch_.sample_rate_hz;
             if (static_cast<size_t>(xy_channel_y_) < latest_batch_.transforms.size()) {
