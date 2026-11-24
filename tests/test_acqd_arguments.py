@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert path.stat().st_size == 64 + blocks * 36 + points * 4 + 64
     rotated = directory / "rota\u00e7\u00e3o-\u6ce2\u5f62.lsrec"
     result = run(directory, "--channels", "1", "--samples", "8001", "--rotate-bytes", "1",
-                 "--output", str(rotated), "--verify")
+                 "--output", str(rotated), "--verify", "--sync-on-close")
     assert result.returncode == 0, result.stderr
     assert result.stdout.count(b"[VALIDACAO OK]") == 3
     manifest = json.loads(rotated.with_suffix(".lsrec.manifest.json").read_text(encoding="utf-8"))

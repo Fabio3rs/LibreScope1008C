@@ -160,7 +160,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
 std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason, bool terminal_gap, bool complete) {
     if (!current_writer_.is_open()) return {};
 
-    auto close_res = current_writer_.close(terminal_gap, reason, complete && policy_.enable_completion_trailer);
+    auto close_res = current_writer_.close(terminal_gap, reason,
+                                           complete && policy_.enable_completion_trailer, policy_.sync_segments);
     if (!close_res) return close_res;
 
     // Mede tamanho final do arquivo e calcula checksum CRC32 do segmento

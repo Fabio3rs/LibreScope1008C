@@ -296,6 +296,7 @@ void print_help(const char* prog) {
               << "  --rotate-bytes N          Rotaciona entre blocos apos atingir N bytes de dados\n"
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
+              << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
               << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
               << "  --audit <arquivo>         Audita integridade e encerramento do arquivo LSREC (JSON)\n"
               << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
@@ -340,6 +341,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool single_mode = false;
     bool record = true;
     bool write_trailer = true;
+    bool sync_on_close = false;
     uint64_t rotate_bytes = 0;
     uint64_t rotate_seconds = 0;
     std::optional<uint64_t> disk_reserve_bytes;
@@ -374,6 +376,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         if (arg == "--no-record" || arg == "--preview-only") {
             record = false;
+            continue;
+        }
+        if (arg == "--sync-on-close") {
+            sync_on_close = true;
             continue;
         }
         if (arg == "--trailer" || arg == "--no-trailer") {
@@ -497,8 +503,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 0;
     }
     const bool rotating = rotate_bytes || rotate_seconds || disk_reserve_bytes.has_value();
-    if (rotating && !record) {
-        errors << "Rotacao e reserva de disco exigem gravacao de captura\n";
+    if ((rotating || sync_on_close) && !record) {
+        errors << "Rotacao, reserva de disco e sincronizacao exigem gravacao de captura\n";
         return 1;
     }
 
@@ -665,6 +671,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (rotate_seconds) rotation.max_segment_duration = std::chrono::seconds(rotate_seconds);
     if (disk_reserve_bytes) rotation.min_disk_free_bytes = *disk_reserve_bytes;
     rotation.enable_completion_trailer = write_trailer;
+    rotation.sync_segments = sync_on_close;
     const auto& telemetry = rotating ? rotated.telemetry() : writer.telemetry();
     const auto flushed_blocks = [&] { return rotating ? rotated.flushed_blocks() : writer.flushed_blocks(); };
     const auto capture_path = argument_path(output_path);
@@ -912,7 +919,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         const bool record_complete = !device_failed && queue_error == hantek::core::DeviceError::None &&
                                      telemetry.total_blocks() > 0;
         auto closed = rotating ? rotated.close(closure_reason, terminal_gap, record_complete)
-                                   : writer.close(terminal_gap, closure_reason, write_trailer && record_complete);
+                                   : writer.close(terminal_gap, closure_reason, write_trailer && record_complete, sync_on_close);
         update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
         if (preview) {
             preview->blocks = flushed_blocks();

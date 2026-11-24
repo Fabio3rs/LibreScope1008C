@@ -24,6 +24,7 @@ struct RotationPolicy {
     std::optional<std::chrono::seconds> max_segment_duration = std::nullopt; ///< Duração máxima de cada segmento em segundos
     uint64_t min_disk_free_bytes = 100 * 1024 * 1024;                    ///< Limite mínimo de segurança de espaço livre (100 MB)
     bool enable_completion_trailer = true;                               ///< Emite trailer LSEND01 em todos os segmentos
+    bool sync_segments = false;                                          ///< Solicita sincronização do arquivo ao fechar cada segmento
 };
 
 /// Metadados registrados por segmento fechado

@@ -58,7 +58,8 @@ public:
     std::expected<void, core::DeviceError> close(
         bool terminal_usb_gap = false,
         ClosureReason reason = ClosureReason::Normal,
-        std::optional<bool> write_trailer = std::nullopt
+        std::optional<bool> write_trailer = std::nullopt,
+        bool sync_file = false
     );
 
     /// Verifica se o arquivo está aberto para escrita
