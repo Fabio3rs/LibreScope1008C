@@ -39,8 +39,10 @@ CaptureReader::CaptureReader(CaptureReader&& other) noexcept
     , valid_blocks_read_(other.valid_blocks_read_)
     , corrupted_blocks_(other.corrupted_blocks_)
     , gaps_detected_(other.gaps_detected_)
+    , total_samples_per_channel_(other.total_samples_per_channel_)
     , acquisition_errors_(other.acquisition_errors_)
     , is_truncated_(other.is_truncated_)
+    , trailer_(other.trailer_)
     , first_read_error_(other.first_read_error_)
 {
     other.is_open_ = false;
@@ -57,8 +59,10 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
         valid_blocks_read_ = other.valid_blocks_read_;
         corrupted_blocks_ = other.corrupted_blocks_;
         gaps_detected_ = other.gaps_detected_;
+        total_samples_per_channel_ = other.total_samples_per_channel_;
         acquisition_errors_ = other.acquisition_errors_;
         is_truncated_ = other.is_truncated_;
+        trailer_ = other.trailer_;
         first_read_error_ = other.first_read_error_;
         other.is_open_ = false;
     }
@@ -115,8 +119,10 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     valid_blocks_read_ = 0;
     corrupted_blocks_ = 0;
     gaps_detected_ = 0;
+    total_samples_per_channel_ = 0;
     acquisition_errors_ = {};
     is_truncated_ = false;
+    trailer_.reset();
     first_read_error_.reset();
 
     return {};
@@ -236,6 +242,28 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         ++gaps_detected_;
         return std::unexpected(ReadError::SequenceGap);
     }
+    if (count >= static_cast<std::streamsize>(CAPTURE_TRAILER_MAGIC.size()) &&
+        std::memcmp(&b_hdr, CAPTURE_TRAILER_MAGIC.data(), CAPTURE_TRAILER_MAGIC.size()) == 0) {
+        CaptureCompletionTrailer tr{};
+        const size_t copy_bytes = std::min<size_t>(static_cast<size_t>(count), sizeof(b_hdr));
+        std::memcpy(&tr, &b_hdr, copy_bytes);
+        const size_t needed = sizeof(CaptureCompletionTrailer) - copy_bytes;
+        if (needed > 0) {
+            file_.read(reinterpret_cast<char*>(&tr) + copy_bytes, needed);
+            if (file_.gcount() != static_cast<std::streamsize>(needed)) {
+                is_truncated_ = true;
+                ++corrupted_blocks_;
+                return std::unexpected(ReadError::PayloadTruncated);
+            }
+        }
+        if (is_valid_trailer(tr)) {
+            trailer_ = tr;
+            return std::unexpected(ReadError::EndOfFile);
+        } else {
+            ++corrupted_blocks_;
+            return std::unexpected(ReadError::ChecksumMismatch);
+        }
+    }
     const auto marker = BLOCK_SYNC_MARKER;
     if (std::memcmp(&b_hdr, &marker, std::min<size_t>(count, sizeof(marker))) != 0) {
         ++corrupted_blocks_;
@@ -351,6 +379,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     }
     expected_seq_ = b_hdr.seq_id + 1;
     if (flags) *flags = b_hdr.flags;
+    total_samples_per_channel_ += b_hdr.points_per_channel;
     ++valid_blocks_read_;
     return {};
 }
@@ -384,6 +413,148 @@ std::expected<void, ReadError> CaptureReader::verify_remaining() {
         if (acquisition_errors_.first_sequence) return std::unexpected(ReadError::AcquisitionError);
         return {};
     }
+}
+
+CaptureIntegrityReport CaptureReader::audit_integrity() {
+    CaptureIntegrityReport report{};
+    if (!is_open_) {
+        report.status = CaptureIntegrityStatus::Corrupted;
+        report.diagnostic_message = "Arquivo nao aberto ou nao encontrado";
+        return report;
+    }
+
+    if (header_.version == CAPTURE_FORMAT_VERSION) {
+        report.demonstrated_guarantees = "Versao 1 (legada): CRC32 por bloco e cabecalho; sem trailer de conclusao";
+    } else if (header_.version == CAPTURE_FORMAT_VERSION_2) {
+        report.demonstrated_guarantees = "Versao 2: CRC32 por bloco, cabecalho estendido com taxas e ranges, suporte a trailer LSEND01";
+    } else {
+        report.status = CaptureIntegrityStatus::UnsupportedVersion;
+        report.diagnostic_message = "Versao do formato nao suportada: " + std::to_string(header_.version);
+        return report;
+    }
+
+    file_.clear();
+    file_.seekg(sizeof(CaptureFileHeader), std::ios::beg);
+    if (!file_.good()) {
+        report.status = CaptureIntegrityStatus::Corrupted;
+        report.diagnostic_message = "Falha ao posicionar no inicio dos blocos";
+        return report;
+    }
+
+    uint64_t blocks_count = 0;
+    uint64_t gaps = 0;
+    uint64_t initial_sequence = header_.first_sequence;
+    uint64_t expected_sequence = initial_sequence;
+    std::optional<uint64_t> previous_timestamp_ns;
+    bool timestamp_anomaly = false;
+
+    trailer_.reset();
+    is_truncated_ = false;
+    valid_blocks_read_ = 0;
+    corrupted_blocks_ = 0;
+    gaps_detected_ = 0;
+    total_samples_per_channel_ = 0;
+    first_read_error_.reset();
+
+    for (;;) {
+        core::SampleBatch batch;
+        uint8_t flags = 0;
+        auto res = decode_next_block(&batch, &flags, false);
+        if (res.has_value()) {
+            if (blocks_count == 0) {
+                initial_sequence = batch.sequence_id;
+                expected_sequence = initial_sequence;
+            }
+            ++blocks_count;
+            if (batch.host_timestamp_ns) {
+                if (previous_timestamp_ns && *batch.host_timestamp_ns < *previous_timestamp_ns) {
+                    timestamp_anomaly = true;
+                }
+                previous_timestamp_ns = batch.host_timestamp_ns;
+            }
+            if ((blocks_count > 1 || (header_.reserved_flags & HAS_FIRST_SEQUENCE)) && batch.sequence_id != expected_sequence) {
+                ++gaps;
+            }
+            if (flags & Flag_GapDetected) {
+                ++gaps;
+            }
+            expected_sequence = batch.sequence_id + 1;
+            continue;
+        }
+
+        if (res.error() == ReadError::EndOfFile) {
+            break;
+        } else if (res.error() == ReadError::SequenceGap) {
+            ++gaps;
+            break;
+        } else {
+            report.status = CaptureIntegrityStatus::Corrupted;
+            report.corrupted_blocks_count = corrupted_blocks_;
+            report.gaps_detected = gaps_detected_ + gaps;
+            report.is_truncated = is_truncated_;
+            report.total_blocks_found = blocks_count;
+            report.total_samples_per_channel = total_samples_per_channel_;
+            report.diagnostic_message = std::string("Bloco corrompido ou truncado: ") + std::string(to_string(res.error()));
+            return report;
+        }
+    }
+
+    report.total_blocks_found = blocks_count;
+    report.total_samples_per_channel = total_samples_per_channel_;
+    report.gaps_detected = gaps;
+    report.corrupted_blocks_count = corrupted_blocks_;
+    report.is_truncated = is_truncated_;
+
+    if (timestamp_anomaly) {
+        report.status = CaptureIntegrityStatus::Corrupted;
+        report.diagnostic_message = "Inversao temporal / timestamp inconsistente entre blocos";
+        return report;
+    }
+
+    if (gaps > 0) {
+        report.status = CaptureIntegrityStatus::Corrupted;
+        report.diagnostic_message = "Descontinuidade de sequencia (blocos removidos ou perdidos)";
+        return report;
+    }
+
+    if (corrupted_blocks_ > 0) {
+        report.status = CaptureIntegrityStatus::Corrupted;
+        report.diagnostic_message = "Blocos corrompidos detectados";
+        return report;
+    }
+
+    if (trailer_.has_value()) {
+        report.has_completion_trailer = true;
+        report.closure_reason = static_cast<ClosureReason>(trailer_->closure_reason);
+        report.trailer_total_blocks = trailer_->total_blocks;
+
+        if (trailer_->total_blocks != blocks_count) {
+            report.status = CaptureIntegrityStatus::Corrupted;
+            report.diagnostic_message = "Contagem divergente de blocos: trailer indica " +
+                std::to_string(trailer_->total_blocks) + ", mas foram encontrados " + std::to_string(blocks_count);
+            return report;
+        }
+        if (trailer_->total_samples_per_channel != total_samples_per_channel_) {
+            report.status = CaptureIntegrityStatus::Corrupted;
+            report.diagnostic_message = "Contagem divergente de amostras por canal com o trailer";
+            return report;
+        }
+        if (!is_valid_trailer(*trailer_)) {
+            report.status = CaptureIntegrityStatus::Corrupted;
+            report.diagnostic_message = "CRC32 do trailer de conclusao invalido";
+            return report;
+        }
+
+        report.status = CaptureIntegrityStatus::Complete;
+        report.diagnostic_message = "Gravacao completa e integra com trailer verificado (fechamento: " +
+            std::string(to_string(*report.closure_reason)) + ")";
+        return report;
+    }
+
+    report.has_completion_trailer = false;
+    report.status = CaptureIntegrityStatus::InterruptedRecoverable;
+    report.diagnostic_message = "Gravacao interrompida recuperavel (ausencia de trailer de conclusao; blocos prefixo integram dados validos)";
+    return report;
 }
 
 } // namespace hantek::recording

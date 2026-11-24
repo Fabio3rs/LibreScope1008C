@@ -50,8 +50,16 @@ public:
         std::optional<ChannelRanges> ranges = std::nullopt
     );
 
+    /// Habilita ou desabilita a emissao de trailer de conclusao ao fechar
+    void enable_completion_trailer(bool enable = true) noexcept { enable_trailer_ = enable; }
+    [[nodiscard]] bool is_completion_trailer_enabled() const noexcept { return enable_trailer_; }
+
     /// Fecha arquivo gravado e descarrega buffers pendentes
-    std::expected<void, core::DeviceError> close(bool terminal_usb_gap = false);
+    std::expected<void, core::DeviceError> close(
+        bool terminal_usb_gap = false,
+        ClosureReason reason = ClosureReason::Normal,
+        std::optional<bool> write_trailer = std::nullopt
+    );
 
     /// Verifica se o arquivo está aberto para escrita
     [[nodiscard]] bool is_open() const noexcept;
@@ -83,8 +91,11 @@ private:
     std::FILE* file_{};
     CaptureFileHeader header_{};
     uint64_t expected_seq_{0};
+    uint64_t initial_sequence_{0};
+    uint64_t total_samples_per_channel_{0};
     uint64_t flushed_blocks_{0};
     bool is_open_{false};
+    bool enable_trailer_{false};
     mutable std::mutex write_mutex_;
     SessionTelemetry telemetry_;
     std::vector<uint8_t> payload_buffer_;

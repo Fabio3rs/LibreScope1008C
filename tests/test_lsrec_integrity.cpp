@@ -1,0 +1,435 @@
+#include <iostream>
+#include <vector>
+#include <filesystem>
+#include <cstring>
+#include <fstream>
+#include <cassert>
+#include <cmath>
+
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/capture_recovery.hpp"
+
+using namespace hantek;
+using namespace hantek::recording;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+void safe_remove(const std::filesystem::path& path) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+std::vector<uint8_t> read_entire_file(const std::filesystem::path& path) {
+    std::ifstream is(path, std::ios::binary | std::ios::ate);
+    TEST_ASSERT(is.good());
+    auto size = is.tellg();
+    std::vector<uint8_t> buffer(size);
+    is.seekg(0, std::ios::beg);
+    is.read(reinterpret_cast<char*>(buffer.data()), size);
+    return buffer;
+}
+
+void write_entire_file(const std::filesystem::path& path, const std::vector<uint8_t>& data) {
+    std::ofstream os(path, std::ios::binary | std::ios::trunc);
+    TEST_ASSERT(os.good());
+    os.write(reinterpret_cast<const char*>(data.data()), data.size());
+}
+
+core::SampleBatch make_test_batch(uint64_t seq, uint64_t timestamp_ns, size_t points = 100, double rate = 100'000.0) {
+    core::SampleBatch batch{};
+    batch.sequence_id = seq;
+    batch.host_timestamp_ns = timestamp_ns;
+    batch.sample_rate_hz = rate;
+    for (size_t ch = 0; ch < 4; ++ch) {
+        batch.channels[ch].resize(points);
+        for (size_t i = 0; i < points; ++i) {
+            batch.channels[ch][i] = static_cast<float>(seq * 1000 + ch * 100 + i) * 0.01f;
+        }
+    }
+    return batch;
+}
+
+} // namespace
+
+// 1. Validação estrutural do layout e CRC32 do trailer de 64 bytes
+void test_trailer_structure_and_crc() {
+    static_assert(sizeof(CaptureCompletionTrailer) == 64, "Trailer must be exactly 64 bytes");
+
+    CaptureCompletionTrailer tr{};
+    tr.magic = CAPTURE_TRAILER_MAGIC;
+    tr.version = 1;
+    tr.trailer_size = sizeof(CaptureCompletionTrailer);
+    tr.closure_reason = static_cast<uint32_t>(ClosureReason::Normal);
+    tr.gaps_count = 0;
+    tr.total_blocks = 42;
+    tr.total_samples_per_channel = 42000;
+    tr.end_timestamp_ns = 1760000000000000000ULL;
+    tr.first_sequence = 0;
+    tr.overruns_count = 0;
+    tr.trailer_crc32 = calculate_trailer_crc32(tr);
+
+    TEST_ASSERT(is_valid_trailer(tr));
+
+    // Corrompe 1 bit
+    tr.closure_reason = 999;
+    TEST_ASSERT(!is_valid_trailer(tr));
+}
+
+// 2. Gravação completa com trailer verificável
+void test_complete_recording_with_trailer() {
+    std::filesystem::path path = "temp_test_complete.lsrec";
+    safe_remove(path);
+
+    CaptureWriter writer;
+    auto wr_res = writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts, 25'000.0, 0);
+    TEST_ASSERT(wr_res.has_value());
+    writer.enable_completion_trailer(true);
+
+    const size_t num_blocks = 5;
+    for (size_t i = 0; i < num_blocks; ++i) {
+        auto batch = make_test_batch(i, 1000000000ULL + i * 10000000ULL, 200, 25'000.0);
+        auto w_res = writer.write_batch(batch);
+        TEST_ASSERT(w_res.has_value());
+    }
+
+    auto cl_res = writer.close(false, ClosureReason::Normal, true);
+    TEST_ASSERT(cl_res.has_value());
+
+    CaptureReader reader;
+    auto rd_res = reader.open(path);
+    TEST_ASSERT(rd_res.has_value());
+
+    auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Complete);
+    TEST_ASSERT(report.has_completion_trailer == true);
+    TEST_ASSERT(report.closure_reason.has_value() && *report.closure_reason == ClosureReason::Normal);
+    TEST_ASSERT(report.total_blocks_found == 5);
+    TEST_ASSERT(report.total_samples_per_channel == 1000);
+    TEST_ASSERT(report.gaps_detected == 0);
+    TEST_ASSERT(report.corrupted_blocks_count == 0);
+    TEST_ASSERT(!report.is_truncated);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 3. Gravação interrompida terminando exatamente na borda de um bloco (ausência de conclusão identificável)
+void test_interrupted_recoverable_at_block_boundary() {
+    std::filesystem::path path = "temp_test_unclosed.lsrec";
+    safe_remove(path);
+
+    CaptureWriter writer;
+    auto wr_res = writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts, 25'000.0, 0);
+    TEST_ASSERT(wr_res.has_value());
+    writer.enable_completion_trailer(false);
+
+    for (size_t i = 0; i < 4; ++i) {
+        auto batch = make_test_batch(i, 1000000000ULL + i * 10000000ULL, 150, 25'000.0);
+        auto w_res = writer.write_batch(batch);
+        TEST_ASSERT(w_res.has_value());
+    }
+
+    // Fecha sem trailer
+    auto cl_res = writer.close(false, ClosureReason::Normal, false);
+    TEST_ASSERT(cl_res.has_value());
+
+    CaptureReader reader;
+    auto rd_res = reader.open(path);
+    TEST_ASSERT(rd_res.has_value());
+
+    auto report = reader.audit_integrity();
+    // Ausência de conclusão identificável mesmo quando termina na borda de bloco!
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::InterruptedRecoverable);
+    TEST_ASSERT(report.has_completion_trailer == false);
+    TEST_ASSERT(report.total_blocks_found == 4);
+    TEST_ASSERT(report.total_samples_per_channel == 600);
+    TEST_ASSERT(report.corrupted_blocks_count == 0);
+    TEST_ASSERT(!report.is_truncated);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 4. Detecção de adulteração de payload (CRC Mismatch)
+void test_corrupted_payload_detection() {
+    std::filesystem::path path = "temp_test_bad_payload.lsrec";
+    safe_remove(path);
+
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    writer.enable_completion_trailer(true);
+
+    for (size_t i = 0; i < 3; ++i) {
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value());
+    }
+    writer.close(false, ClosureReason::Normal, true);
+
+    auto bytes = read_entire_file(path);
+    // Adultera 1 byte de amostra no meio do arquivo
+    bytes[64 + 36 + 50] ^= 0x5A;
+    write_entire_file(path, bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path).has_value());
+    auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted);
+    TEST_ASSERT(report.corrupted_blocks_count > 0);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 5. Detecção de inversão / adulteração temporal (timestamp inconsistente)
+void test_timestamp_inversion_detection() {
+    std::filesystem::path path = "temp_test_bad_timestamp.lsrec";
+    safe_remove(path);
+
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    writer.enable_completion_trailer(true);
+
+    for (size_t i = 0; i < 3; ++i) {
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, 2000000000ULL + i * 10000000ULL, 100)).has_value());
+    }
+    writer.close(false, ClosureReason::Normal, true);
+
+    auto bytes = read_entire_file(path);
+    // Cada bloco tem 36B header + 4*100*4B = 1600B payload = 1636B
+    // Bloco 1 começa no offset 64 + 1636 = 1700
+    // Campo timestamp_ns fica no offset 12..19 do cabeçalho do bloco (offset 1700 + 12 = 1712)
+    uint64_t bad_ts = 1000000000ULL; // timestamp muito anterior ao bloco 0!
+    std::memcpy(&bytes[1712], &bad_ts, sizeof(bad_ts));
+    write_entire_file(path, bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path).has_value());
+    auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted);
+    TEST_ASSERT(report.diagnostic_message.find("timestamp inconsistente") != std::string::npos);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 6. Detecção de bloco truncado no meio
+void test_truncated_block_detection() {
+    std::filesystem::path path = "temp_test_trunc.lsrec";
+    safe_remove(path);
+
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    writer.enable_completion_trailer(true);
+
+    for (size_t i = 0; i < 3; ++i) {
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value());
+    }
+    writer.close(false, ClosureReason::Normal, true);
+
+    auto bytes = read_entire_file(path);
+    // Trunca 100 bytes do final
+    bytes.resize(bytes.size() - 100);
+    write_entire_file(path, bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path).has_value());
+    auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 7. Remoção de blocos inteiros com trailer presente detecta divergência
+void test_removed_blocks_detection() {
+    std::filesystem::path path = "temp_test_removed_block.lsrec";
+    safe_remove(path);
+
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    writer.enable_completion_trailer(true);
+
+    for (size_t i = 0; i < 4; ++i) {
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value());
+    }
+    writer.close(false, ClosureReason::Normal, true);
+
+    auto bytes = read_entire_file(path);
+    const size_t block_size = 36 + 4 * 100 * sizeof(float); // 1636
+    // Remove o bloco 2 (offset 64 + 2 * 1636 = 3336) mantendo o trailer final
+    bytes.erase(bytes.begin() + 64 + 2 * block_size, bytes.begin() + 64 + 3 * block_size);
+    write_entire_file(path, bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path).has_value());
+    auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 8. Arquivo legado V1 (LSREC01) e preservação de garantias
+void test_legacy_v1_file_guarantees() {
+    std::filesystem::path path = "temp_test_legacy_v1.lsrec";
+    safe_remove(path);
+
+    // Cria arquivo V1 manualmente
+    CaptureFileHeader h{};
+    h.magic = CAPTURE_FILE_MAGIC;
+    h.version = 1;
+    h.header_size = sizeof(CaptureFileHeader);
+    h.start_timestamp_ns = 1700000000000000000ULL;
+    h.sample_rate_hz = 100'000.0;
+    h.active_channels_mask = 0x03;
+    h.sample_format = static_cast<uint8_t>(SampleStorageFormat::Float32_Volts);
+    h.channel_count = 2;
+    h.header_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&h), 60));
+
+    std::vector<uint8_t> data(sizeof(CaptureFileHeader));
+    std::memcpy(data.data(), &h, sizeof(h));
+
+    // Bloco 0
+    BlockHeader bh{};
+    bh.sync_marker = BLOCK_SYNC_MARKER;
+    bh.seq_id = 0;
+    bh.timestamp_ns = 1700000000000000000ULL;
+    bh.points_per_channel = 10;
+    bh.payload_bytes = 10 * 2 * sizeof(float);
+    bh.channel_mask = 0x03;
+    bh.flags = 0;
+    std::vector<float> samples(20, 1.23f);
+    bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
+
+    data.resize(sizeof(CaptureFileHeader) + sizeof(BlockHeader) + bh.payload_bytes);
+    std::memcpy(data.data() + sizeof(CaptureFileHeader), &bh, sizeof(bh));
+    std::memcpy(data.data() + sizeof(CaptureFileHeader) + sizeof(bh), samples.data(), bh.payload_bytes);
+
+    write_entire_file(path, data);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path).has_value());
+    auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::InterruptedRecoverable);
+    TEST_ASSERT(report.demonstrated_guarantees.find("Versao 1 (legada)") != std::string::npos);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 9. Versão não suportada
+void test_unsupported_version_detection() {
+    std::filesystem::path path = "temp_test_unsupported.lsrec";
+    safe_remove(path);
+
+    CaptureFileHeader h{};
+    h.magic = {'L','S','R','E','C','9','9',0};
+    h.version = 99;
+    h.header_size = 64;
+    h.sample_rate_hz = 100000.0;
+    h.active_channels_mask = 1;
+    h.channel_count = 1;
+    h.header_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(&h), 60));
+
+    std::vector<uint8_t> data(64);
+    std::memcpy(data.data(), &h, 64);
+    write_entire_file(path, data);
+
+    CaptureReader reader;
+    auto res = reader.open(path);
+    // Mágica desconhecida rejeitada logo no open()
+    TEST_ASSERT(!res.has_value());
+    TEST_ASSERT(res.error() == ReadError::InvalidMagic);
+
+    reader.close();
+    safe_remove(path);
+}
+
+// 10. Recuperação não destrutiva: gera saída separada e conserva arquivo original intacto
+void test_recovery_conserves_origin_and_produces_complete_output() {
+    std::filesystem::path input_path = "temp_recover_input.lsrec";
+    std::filesystem::path output_path = "temp_recover_output.lsrec";
+    safe_remove(input_path);
+    safe_remove(output_path);
+
+    // Cria arquivo com 4 blocos, sem trailer
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(input_path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    writer.enable_completion_trailer(false);
+    for (size_t i = 0; i < 4; ++i) {
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value());
+    }
+    writer.close(false, ClosureReason::Normal, false);
+
+    // Salva cópia exata do conteúdo de entrada
+    auto original_bytes = read_entire_file(input_path);
+
+    // Executa recuperação
+    auto rec_res = recover_capture(input_path, output_path);
+    TEST_ASSERT(rec_res.has_value());
+    const auto& report = *rec_res;
+    TEST_ASSERT(report.success);
+    TEST_ASSERT(report.valid_blocks_recovered == 4);
+    TEST_ASSERT(report.total_samples_per_channel == 400);
+
+    // 1. Conservação da origem: input_path não foi alterado em nenhum byte!
+    auto current_input_bytes = read_entire_file(input_path);
+    TEST_ASSERT(current_input_bytes == original_bytes);
+
+    // 2. Arquivo recuperado possui status Complete e trailer com ClosureReason::Recovered
+    CaptureReader rec_reader;
+    TEST_ASSERT(rec_reader.open(output_path).has_value());
+    auto audit = rec_reader.audit_integrity();
+    TEST_ASSERT(audit.status == CaptureIntegrityStatus::Complete);
+    TEST_ASSERT(audit.has_completion_trailer);
+    TEST_ASSERT(audit.closure_reason.has_value() && *audit.closure_reason == ClosureReason::Recovered);
+    TEST_ASSERT(audit.total_blocks_found == 4);
+    TEST_ASSERT(audit.total_samples_per_channel == 400);
+
+    rec_reader.close();
+    safe_remove(input_path);
+    safe_remove(output_path);
+}
+
+int main() {
+    std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
+
+    run_test("test_trailer_structure_and_crc", test_trailer_structure_and_crc);
+    run_test("test_complete_recording_with_trailer", test_complete_recording_with_trailer);
+    run_test("test_interrupted_recoverable_at_block_boundary", test_interrupted_recoverable_at_block_boundary);
+    run_test("test_corrupted_payload_detection", test_corrupted_payload_detection);
+    run_test("test_timestamp_inversion_detection", test_timestamp_inversion_detection);
+    run_test("test_truncated_block_detection", test_truncated_block_detection);
+    run_test("test_removed_blocks_detection", test_removed_blocks_detection);
+    run_test("test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees);
+    run_test("test_unsupported_version_detection", test_unsupported_version_detection);
+    run_test("test_recovery_conserves_origin_and_produces_complete_output", test_recovery_conserves_origin_and_produces_complete_output);
+
+    std::cout << "\nResultado: " << passed_tests << " de " << total_tests << " testes passaram.\n";
+    return (passed_tests == total_tests) ? 0 : 1;
+}

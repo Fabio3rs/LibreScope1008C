@@ -106,6 +106,7 @@ add_library(hantek_recording STATIC
     src/recording/capture_writer.cpp
     src/recording/capture_reader.cpp
     src/recording/session_telemetry.cpp
+    src/recording/capture_recovery.cpp
 )
 target_include_directories(hantek_recording PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -407,6 +408,11 @@ add_executable(test_probe_and_calibration_profiles tests/test_probe_and_calibrat
 target_link_libraries(test_probe_and_calibration_profiles PRIVATE hantek_core hantek_recording)
 add_test(NAME TestProbeAndCalibrationProfiles COMMAND test_probe_and_calibration_profiles WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestProbeAndCalibrationProfiles PROPERTIES TIMEOUT 15)
+
+add_executable(test_lsrec_integrity tests/test_lsrec_integrity.cpp)
+target_link_libraries(test_lsrec_integrity PRIVATE hantek_core hantek_recording)
+add_test(NAME TestLsrecIntegrity COMMAND test_lsrec_integrity WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestLsrecIntegrity PROPERTIES TIMEOUT 15)
 
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp

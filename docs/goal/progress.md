@@ -32,7 +32,7 @@
 | **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | **Concluída** | G09 | Decimação min/max cronológica em `include/hantek/dsp/decimation.hpp`, `Preview` e SceneGraph; `TestPreviewEnvelope` | Concluída |
 | **G12** | M2 | Estados de aquisição, Single e gravação | P0 | **Concluída** | G09, G07 | Máquina de estados `Preview::State`, modo Single com parada limpa, `--no-record`, `TestAcquisitionStateMachine` (25/25 CTest) | Avançar para G13 |
 | **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | **Concluída** | G09, G07 | `probe_profile.hpp`, `CalibrationProfile`, inversão e trigger, CLI `--probe`/`--invert`, `TestProbeAndCalibrationProfiles` (26/26 CTest) | Concluída |
-| **G14** | M3 | Evoluir LSREC com integridade | P0 | Pendente | G09 | Formato LSREC v2, CRC32, trailer | Garantia de integridade |
+| **G14** | M3 | Evoluir LSREC com integridade | P0 | **Concluída** | G09 | Trailer de 64B (`LSEND01`), 4 estados de integridade, `audit_integrity`, `recover_capture`, `TestLsrecIntegrity` (27/27 CTest) | Concluída |
 | **G15** | M3 | Controle de filas, perdas e custo | P0 | Pendente | G12, G14 | Buffer bounded, detecção de gaps | Orçamento de memória estrito |
 | **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | Pendente | G14, G15 | Sessões multi-segmento | Gravação contínua 8h+ |
 | **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | Pendente | G14, G15, G16 | Injeção de falhas e recovery tool | Testes de interrupção abrupta |
@@ -261,6 +261,30 @@
   - Criado `tests/test_probe_and_calibration_profiles.cpp` com 6 baterias de testes: transformações diretas e inversas com tolerância $< 0,01\%$; corrente CC-65/CC-650 e tara; inversão e declive de trigger; serialização JSON de perfil; reprocessamento não destrutivo de lotes.
   - CTest em `build_qt6_official`: **26/26 testes passando (100% de sucesso)**.
 - **Critério de Aceite G13:** Cumprido integralmente.
+
+### [2026-11-24] G14: Evolução do LSREC com Integridade e Encerramento Verificável
+- **Registro Final Verificável de Encerramento (Completion Trailer - 64 bytes):**
+  - Implementado `CaptureCompletionTrailer` empacotado (`#pragma pack(push, 1)`) com assinatura mágica `LSEND01\0`.
+  - Campos protegidos por CRC32 próprio: `magic`, `version`, `trailer_size`, `closure_reason` (`ClosureReason`: Normal, SingleCompleted, MaxSamplesReached, DiskSpaceLow, DeviceDisconnected, IoError, Recovered, Interrupted), `gaps_count`, `total_blocks`, `total_samples_per_channel`, `end_timestamp_ns`, `first_sequence`, `overruns_count`, `trailer_crc32`.
+  - `CaptureWriter::close()`: suporte a emissão configurável do trailer (`enable_completion_trailer()` ou flag CLI `--trailer`).
+- **Classificação Formal de Integridade (`CaptureIntegrityStatus` & `CaptureReader::audit_integrity`):**
+  - `Complete`: cabeçalho válido, todos os blocos com CRC32 verificado, sequência monotônica contígua sem gaps, e trailer de encerramento íntegro com contagens de blocos e amostras 100% coincidentes.
+  - `InterruptedRecoverable`: arquivo sem trailer (interrupção abrupta, queda de energia ou versão antiga), terminando perfeitamente na borda de um bloco; prefixo de blocos íntegro e legível. Cumpre o critério: *"ausência de conclusão permanece identificável mesmo quando o arquivo termina exatamente na borda de um bloco"*.
+  - `Corrupted`: detecção de falha de CRC no payload ou no trailer, truncamento parcial de bloco, inversão temporal de relógio entre blocos ou blocos removidos antes do trailer.
+  - `UnsupportedVersion`: detecção e rejeição imediata de versões ou mágicas não suportadas.
+- **Retrocompatibilidade e Garantias Demonstráveis:**
+  - Arquivos legados V1 (`LSREC01\0`) e V2 sem trailer continuam legíveis e reportam suas garantias demonstráveis ("Versão 1 legada: CRC32 por bloco e cabeçalho, sem trailer").
+- **Ferramenta de Recuperação Não Destrutiva (`recover_capture`):**
+  - Módulo `hantek_recovery` (`include/hantek/recording/capture_recovery.hpp` e `src/recording/capture_recovery.cpp`).
+  - Preservação estrita da origem: arquivo original é aberto somente-leitura e não tem nenhum byte modificado.
+  - Gera arquivo de saída independente contendo exclusivamente os blocos íntegros e encerra com trailer certificado `ClosureReason::Recovered`.
+  - CLI atualizado com comandos `--audit <arquivo>`, `--recover <in> --recover-out <out>` e `--trailer`.
+- **Documentação e Suíte de Testes:**
+  - Criado `docs/architecture/lsrec-v2-integrity.md`.
+  - Criado `tests/test_lsrec_integrity.cpp` com 10 baterias de testes: layout de trailer e CRC; arquivo completo com trailer; gravação interrompida na borda de bloco; corrupção de payload; inversão de timestamp; bloco truncado no meio; remoção de blocos com trailer; garantias de arquivo legado V1; versão não suportada; recuperação não destrutiva conservando origem.
+  - CTest em `build_qt6_official`: **27/27 testes passando (100% de sucesso)**.
+- **Critério de Aceite G14:** Cumprido integralmente.
+
 
 
 

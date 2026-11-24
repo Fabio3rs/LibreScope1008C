@@ -23,6 +23,7 @@
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/recording_queue.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "vendor/json11/json11.hpp"
@@ -95,6 +96,10 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
               << "Blocos Corrompidos:       " << reader.corrupted_blocks_count() << "\n"
               << "Gaps Identificados:       " << reader.gaps_detected() << "\n"
               << "Truncamento Anomalo:      " << (reader.is_truncated() ? "Sim" : "Nao") << "\n";
+    if (reader.has_completion_trailer()) {
+        std::cout << "Trailer de Conclusao:     Sim (Fechamento: "
+                  << to_string(static_cast<hantek::recording::ClosureReason>(reader.completion_trailer()->closure_reason)) << ")\n";
+    }
     return 0;
 }
 
@@ -207,6 +212,61 @@ int scan_gaps(const std::filesystem::path& path) {
     }
 }
 
+int audit_capture(const std::filesystem::path& path) {
+    using namespace hantek::recording;
+    using json11::Json;
+    CaptureReader reader;
+    if (auto opened = reader.open(path); !opened) {
+        std::cerr << "[ERRO] Falha ao abrir arquivo para auditoria: " << to_string(opened.error()) << '\n';
+        return 1;
+    }
+    auto report = reader.audit_integrity();
+    Json::object out{
+        {"status", std::string(to_string(report.status))},
+        {"total_blocks", std::to_string(report.total_blocks_found)},
+        {"total_samples_per_channel", std::to_string(report.total_samples_per_channel)},
+        {"gaps_detected", std::to_string(report.gaps_detected)},
+        {"corrupted_blocks", std::to_string(report.corrupted_blocks_count)},
+        {"is_truncated", report.is_truncated},
+        {"has_completion_trailer", report.has_completion_trailer},
+        {"diagnostic_message", report.diagnostic_message},
+        {"demonstrated_guarantees", report.demonstrated_guarantees}
+    };
+    if (report.closure_reason) {
+        out["closure_reason"] = std::string(to_string(*report.closure_reason));
+    }
+    if (report.trailer_total_blocks) {
+        out["trailer_total_blocks"] = std::to_string(*report.trailer_total_blocks);
+    }
+    std::cout << Json(std::move(out)).dump() << '\n';
+    return (report.status == CaptureIntegrityStatus::Complete ||
+            report.status == CaptureIntegrityStatus::InterruptedRecoverable) ? 0 : 1;
+}
+
+int recover_file(const std::filesystem::path& in_path, const std::filesystem::path& out_path) {
+    using namespace hantek::recording;
+    using json11::Json;
+    auto res = recover_capture(in_path, out_path);
+    if (!res) {
+        std::cerr << "[ERRO] Falha na recuperacao: " << hantek::core::to_string(res.error()) << '\n';
+        return 1;
+    }
+    const auto& r = *res;
+    Json::object out{
+        {"success", r.success},
+        {"valid_blocks_recovered", std::to_string(r.valid_blocks_recovered)},
+        {"corrupted_blocks_discarded", std::to_string(r.corrupted_blocks_discarded)},
+        {"gaps_detected", std::to_string(r.gaps_detected)},
+        {"total_samples_per_channel", std::to_string(r.total_samples_per_channel)},
+        {"original_status", std::string(to_string(r.original_status))},
+        {"input_file", in_path.string()},
+        {"output_file", out_path.string()},
+        {"message", r.message}
+    };
+    std::cout << Json(std::move(out)).dump() << '\n';
+    return r.success ? 0 : 1;
+}
+
 void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Servico Headless de Aquisicao e Datalogging\n"
               << "Uso: " << prog << " [opcoes]\n\n"
@@ -232,6 +292,9 @@ void print_help(const char* prog) {
               << "  --trigger-level <volts>   Nivel nominal de disparo USB no canal selecionado (padrao 0 V)\n"
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
+              << "  --trailer                 Grava trailer verificavel de conclusao ao encerrar a sessao\n"
+              << "  --audit <arquivo>         Audita integridade e encerramento do arquivo LSREC (JSON)\n"
+              << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
               << "  --inspect-usb [--calibration] Le diagnosticos USB e, opcionalmente, tabelas brutas (JSON)\n"
@@ -272,6 +335,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool describe_rate = false;
     bool single_mode = false;
     bool record = true;
+    bool write_trailer = false;
     constexpr std::array<std::string_view, 17> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
@@ -302,6 +366,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         if (arg == "--no-record" || arg == "--preview-only") {
             record = false;
+            continue;
+        }
+        if (arg == "--trailer") {
+            write_trailer = true;
             continue;
         }
         if (std::ranges::find(options, arg) == options.end()) {
@@ -552,6 +620,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     const auto capture_path = argument_path(output_path);
     if (record) {
         auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
+        if (write_trailer) writer.enable_completion_trailer(true);
         if (!wr_open) {
             errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                    << ": " << to_string(wr_open.error()) << "\n";
@@ -756,7 +825,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     if (record) {
         if (terminal_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
-        auto closed = writer.close(terminal_gap);
+        auto closure_reason = single_mode ? hantek::recording::ClosureReason::SingleCompleted
+                                          : (max_samples > 0 ? hantek::recording::ClosureReason::MaxSamplesReached
+                                                             : hantek::recording::ClosureReason::Normal);
+        auto closed = writer.close(terminal_gap, closure_reason, write_trailer ? std::optional(true) : std::nullopt);
         update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
         if (preview) {
             preview->blocks = writer.flushed_blocks();
@@ -850,6 +922,20 @@ static int run_command(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--scan-gaps") {
         if (argc != 3 || !*argv[2]) { std::cerr << "Uso: --scan-gaps <arquivo.lsrec>\n"; return 1; }
         return scan_gaps(hantek::service::argument_path(argv[2]));
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--audit") {
+        if (argc != 3 || !*argv[2]) {
+            std::cerr << "Uso: --audit <arquivo.lsrec>\n";
+            return 1;
+        }
+        return audit_capture(hantek::service::argument_path(argv[2]));
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--recover") {
+        if (argc < 4 || !*argv[2] || std::string_view(argv[3]) != "--recover-out" || argc != 5 || !*argv[4]) {
+            std::cerr << "Uso: --recover <input.lsrec> --recover-out <output.lsrec>\n";
+            return 1;
+        }
+        return recover_file(hantek::service::argument_path(argv[2]), hantek::service::argument_path(argv[4]));
     }
     if (argc > 1 && std::string_view(argv[1]) == "--verify-file") {
         std::optional<uint64_t> expected;

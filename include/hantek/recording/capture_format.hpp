@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <array>
 #include <string_view>
+#include <string>
+#include <optional>
 #include <cstring>
 #include <bit>
 #include <limits>
@@ -29,8 +31,57 @@ inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
 inline constexpr uint8_t HAS_FIRST_SEQUENCE = 2;
 inline constexpr uint8_t HAS_CHANNEL_RANGES = 4;
+inline constexpr uint8_t HAS_COMPLETION_TRAILER = 8;
 // Optional V2 trailer at EOF. The first missing sequence follows the last block.
 inline constexpr std::array<uint8_t, 8> USB_GAP_TRAILER{'L','S','G','A','P','0','1',0};
+
+/// Mágica de encerramento formal verificável do arquivo de captura (LSEND01\0)
+inline constexpr std::array<uint8_t, 8> CAPTURE_TRAILER_MAGIC{'L','S','E','N','D','0','1',0};
+
+/// Motivo formal de encerramento da gravação
+enum class ClosureReason : uint32_t {
+    Normal             = 0, ///< Encerramento voluntário normal pelo operador ou aplicação
+    SingleCompleted    = 1, ///< Conclusão de disparo único (modo Single)
+    MaxSamplesReached  = 2, ///< Limite configurado de amostras ou duração atingido
+    DiskSpaceLow       = 3, ///< Encerramento preventivo por limite de orçamento ou espaço em disco
+    DeviceDisconnected = 4, ///< Dispositivo desconectado pelo operador ou falha de barramento
+    IoError            = 5, ///< Falha de escrita / I/O em disco
+    Recovered          = 6, ///< Arquivo sintetizado por ferramenta de recuperação a partir de dados resgatados
+    Interrupted        = 7  ///< Interrupção por sinal do SO (SIGINT/SIGTERM) ou cancelamento abrupto
+};
+
+constexpr std::string_view to_string(ClosureReason reason) noexcept {
+    switch (reason) {
+    case ClosureReason::Normal: return "Normal";
+    case ClosureReason::SingleCompleted: return "SingleCompleted";
+    case ClosureReason::MaxSamplesReached: return "MaxSamplesReached";
+    case ClosureReason::DiskSpaceLow: return "DiskSpaceLow";
+    case ClosureReason::DeviceDisconnected: return "DeviceDisconnected";
+    case ClosureReason::IoError: return "IoError";
+    case ClosureReason::Recovered: return "Recovered";
+    case ClosureReason::Interrupted: return "Interrupted";
+    }
+    return "Unknown";
+}
+
+/// Classificação de integridade do arquivo LSREC
+enum class CaptureIntegrityStatus {
+    Complete,               ///< Íntegro com encerramento formal verificado
+    InterruptedRecoverable, ///< Interrompido sem trailer de encerramento, mas com blocos íntegros recuperáveis
+    Corrupted,              ///< Corrupção de CRC, truncamento de bloco no meio ou anomalia estrutural
+    UnsupportedVersion      ///< Mágica desconhecida ou versão superior não suportada
+};
+
+constexpr std::string_view to_string(CaptureIntegrityStatus status) noexcept {
+    switch (status) {
+    case CaptureIntegrityStatus::Complete: return "Complete";
+    case CaptureIntegrityStatus::InterruptedRecoverable: return "InterruptedRecoverable";
+    case CaptureIntegrityStatus::Corrupted: return "Corrupted";
+    case CaptureIntegrityStatus::UnsupportedVersion: return "UnsupportedVersion";
+    }
+    return "Unknown";
+}
+
 using ChannelRanges = std::array<uint8_t, 8>;
 
 constexpr bool valid_channel_ranges(uint8_t mask, const ChannelRanges& ranges) {
@@ -96,6 +147,22 @@ struct BlockHeader {
 };
 static_assert(sizeof(BlockHeader) == 36, "BlockHeader deve possuir exatamente 36 bytes");
 
+/// Registro final verificável de encerramento de sessão / trailer (64 bytes exatos)
+struct CaptureCompletionTrailer {
+    std::array<uint8_t, 8> magic{CAPTURE_TRAILER_MAGIC}; ///< 'LSEND01\0'
+    uint32_t version{1};                                  ///< Versão do trailer (1)
+    uint32_t trailer_size{sizeof(CaptureCompletionTrailer)}; ///< Tamanho (64 bytes)
+    uint32_t closure_reason{0};                           ///< ClosureReason
+    uint32_t gaps_count{0};                               ///< Contagem de gaps detectados
+    uint64_t total_blocks{0};                             ///< Total de blocos de dados gravados no arquivo
+    uint64_t total_samples_per_channel{0};                ///< Total acumulado de amostras por canal ativo
+    uint64_t end_timestamp_ns{0};                         ///< Timestamp Unix de término da captura (ns)
+    uint64_t first_sequence{0};                           ///< Número de sequência inicial
+    uint32_t overruns_count{0};                           ///< Contagem de overruns de hardware
+    uint32_t trailer_crc32{0};                            ///< CRC32 dos primeiros 60 bytes do trailer
+};
+static_assert(sizeof(CaptureCompletionTrailer) == 64, "CaptureCompletionTrailer deve possuir exatamente 64 bytes");
+
 #pragma pack(pop)
 
 // Tail words occupy the first lanes of an incomplete physical scan in wire order.
@@ -131,6 +198,36 @@ public:
 
 private:
     static inline constexpr std::array<uint32_t, 256> TABLE = make_crc32_table();
+};
+
+inline uint32_t calculate_trailer_crc32(const CaptureCompletionTrailer& trailer) noexcept {
+    auto span = std::span<const uint8_t>(
+        reinterpret_cast<const uint8_t*>(&trailer),
+        sizeof(CaptureCompletionTrailer) - sizeof(uint32_t)
+    );
+    return Crc32::calculate(span);
+}
+
+inline bool is_valid_trailer(const CaptureCompletionTrailer& trailer) noexcept {
+    if (trailer.magic != CAPTURE_TRAILER_MAGIC) return false;
+    if (trailer.trailer_size != sizeof(CaptureCompletionTrailer)) return false;
+    if (trailer.version != 1) return false;
+    return trailer.trailer_crc32 == calculate_trailer_crc32(trailer);
+}
+
+/// Relatório estruturado de integridade de arquivo de captura LSREC
+struct CaptureIntegrityReport {
+    CaptureIntegrityStatus status{CaptureIntegrityStatus::Corrupted};
+    uint64_t total_blocks_found{0};
+    uint64_t total_samples_per_channel{0};
+    uint64_t gaps_detected{0};
+    uint64_t corrupted_blocks_count{0};
+    bool is_truncated{false};
+    bool has_completion_trailer{false};
+    std::optional<ClosureReason> closure_reason;
+    std::optional<uint64_t> trailer_total_blocks;
+    std::string diagnostic_message;
+    std::string demonstrated_guarantees;
 };
 
 } // namespace hantek::recording

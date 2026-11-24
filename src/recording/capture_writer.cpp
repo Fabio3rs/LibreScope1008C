@@ -21,8 +21,11 @@ CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
     stream_buffer_ = std::move(other.stream_buffer_);
     header_ = other.header_;
     expected_seq_ = other.expected_seq_;
+    initial_sequence_ = other.initial_sequence_;
+    total_samples_per_channel_ = other.total_samples_per_channel_;
     flushed_blocks_ = other.flushed_blocks_;
     is_open_ = other.is_open_;
+    enable_trailer_ = other.enable_trailer_;
     telemetry_ = other.telemetry_;
     other.is_open_ = false;
 }
@@ -35,8 +38,11 @@ CaptureWriter& CaptureWriter::operator=(CaptureWriter&& other) noexcept {
         stream_buffer_ = std::move(other.stream_buffer_);
         header_ = other.header_;
         expected_seq_ = other.expected_seq_;
+        initial_sequence_ = other.initial_sequence_;
+        total_samples_per_channel_ = other.total_samples_per_channel_;
         flushed_blocks_ = other.flushed_blocks_;
         is_open_ = other.is_open_;
+        enable_trailer_ = other.enable_trailer_;
         telemetry_ = other.telemetry_;
         other.is_open_ = false;
     }
@@ -130,6 +136,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     }
 
     expected_seq_ = first_sequence.value_or(0);
+    initial_sequence_ = expected_seq_;
+    total_samples_per_channel_ = 0;
     flushed_blocks_ = 0;
     is_open_ = true;
     telemetry_.reset();
@@ -137,11 +145,36 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     return {};
 }
 
-std::expected<void, core::DeviceError> CaptureWriter::close(bool terminal_usb_gap) {
+std::expected<void, core::DeviceError> CaptureWriter::close(
+    bool terminal_usb_gap,
+    ClosureReason reason,
+    std::optional<bool> write_trailer
+) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
-        const bool trailer_written = !terminal_usb_gap ||
-            std::fwrite(USB_GAP_TRAILER.data(), 1, USB_GAP_TRAILER.size(), file_) == USB_GAP_TRAILER.size();
+        bool trailer_written = true;
+        const bool should_write_trailer = write_trailer.value_or(enable_trailer_);
+        if (terminal_usb_gap) {
+            trailer_written = std::fwrite(USB_GAP_TRAILER.data(), 1, USB_GAP_TRAILER.size(), file_) == USB_GAP_TRAILER.size();
+        } else if (should_write_trailer) {
+            CaptureCompletionTrailer trailer{};
+            trailer.magic = CAPTURE_TRAILER_MAGIC;
+            trailer.version = 1;
+            trailer.trailer_size = sizeof(CaptureCompletionTrailer);
+            trailer.closure_reason = static_cast<uint32_t>(reason);
+            trailer.gaps_count = static_cast<uint32_t>(telemetry_.gap_count());
+            trailer.total_blocks = telemetry_.total_blocks();
+            trailer.total_samples_per_channel = total_samples_per_channel_;
+            auto now = std::chrono::system_clock::now();
+            trailer.end_timestamp_ns = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()
+            );
+            trailer.first_sequence = initial_sequence_;
+            trailer.overruns_count = static_cast<uint32_t>(telemetry_.overrun_count());
+            trailer.trailer_crc32 = calculate_trailer_crc32(trailer);
+            trailer_written = std::fwrite(&trailer, sizeof(trailer), 1, file_) == 1;
+        }
+
         const bool flushed = std::fflush(file_) == 0 && !std::ferror(file_);
         if (flushed) flushed_blocks_ = telemetry_.total_blocks();
         const bool closed = std::fclose(std::exchange(file_, nullptr)) == 0;
@@ -254,6 +287,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     }
 
     expected_seq_ = batch.sequence_id + 1;
+    total_samples_per_channel_ += points_per_channel;
     telemetry_.record_block(
         static_cast<uint32_t>(total_samples),
         static_cast<uint32_t>(sizeof(BlockHeader) + payload_bytes),

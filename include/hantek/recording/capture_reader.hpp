@@ -101,6 +101,15 @@ public:
     [[nodiscard]] uint64_t gaps_detected() const noexcept { return gaps_detected_; }
     [[nodiscard]] bool is_truncated() const noexcept { return is_truncated_; }
     [[nodiscard]] const RecordedAcquisitionErrors& acquisition_errors() const noexcept { return acquisition_errors_; }
+    [[nodiscard]] bool has_completion_trailer() const noexcept { return trailer_.has_value(); }
+    [[nodiscard]] const std::optional<CaptureCompletionTrailer>& completion_trailer() const noexcept { return trailer_; }
+    [[nodiscard]] uint64_t total_samples_per_channel() const noexcept { return total_samples_per_channel_; }
+
+    /**
+     * @brief Realiza auditoria rigorosa de integridade e encerramento verificável (G14)
+     * Classifica o arquivo em: Complete, InterruptedRecoverable, Corrupted ou UnsupportedVersion.
+     */
+    [[nodiscard]] CaptureIntegrityReport audit_integrity();
 
 private:
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
@@ -114,8 +123,10 @@ private:
     uint64_t valid_blocks_read_{0};
     uint64_t corrupted_blocks_{0};
     uint64_t gaps_detected_{0};
+    uint64_t total_samples_per_channel_{0};
     RecordedAcquisitionErrors acquisition_errors_;
     bool is_truncated_{false};
+    std::optional<CaptureCompletionTrailer> trailer_;
     std::optional<ReadError> first_read_error_;
     std::vector<uint8_t> payload_buffer_;
 };

@@ -191,7 +191,7 @@ struct Session {
         }
         if (op == "stop") {
             if (worker.joinable()) { worker.request_stop(); state = "stopping"; }
-            else state = "idle";
+            else if (state != "finished") state = "idle";
             return status();
         }
         if (op == "cancel") {
