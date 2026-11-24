@@ -162,8 +162,8 @@ if (-not $isAdmin) {
     exit $elevated.ExitCode
 }
 
-Write-Host "[1/2] Adicionando e instalando pacote de driver com pnputil..." -ForegroundColor Green
-& pnputil.exe /add-driver "$infPath" /install
+Write-Host "[1/2] Registrando pacote de driver com pnputil..." -ForegroundColor Green
+& pnputil.exe /add-driver "$infPath"
 $pnpCode = $LASTEXITCODE
 if ($pnpCode -ne 0) { exit $pnpCode }
 
@@ -176,7 +176,7 @@ if (!$bindings.Count) {
 }
 $bindings | Format-Table -AutoSize
 if ($bindings | Where-Object { $_.Service -ne 'WinUSB' -or $_.Status -ne 'OK' }) {
-    Write-Warning "A associacao WinUSB ainda nao esta ativa em todos os dispositivos Hantek presentes."
+    Write-Warning "Pacote registrado. Para associar WinUSB, selecione a instancia do Hantek no Gerenciador de Dispositivos ou no Zadig."
     exit 1
 }
 

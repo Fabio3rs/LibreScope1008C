@@ -39,7 +39,7 @@ O LibreScope utiliza o driver padrão da Microsoft (`WinUSB.sys`). O INF
 no repositório é um modelo de empacotamento e depende do catálogo assinado
 `hantek1008c.cat`, que ainda não é distribuído com o projeto.
 
-### 4.2. Instalação Automática via PowerShell
+### 4.2. Registro do Pacote via PowerShell
 Com o pacote assinado completo, execute em um prompt de PowerShell como Administrador.
 Para consultar a associação atual sem elevar privilégios, acrescente `-Inspect`.
 `-ListCompatible` mostra os pacotes compatíveis já registrados no Windows.
@@ -49,6 +49,9 @@ o aparelho quando houver mais de um.
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps1
 ```
+O script registra o pacote no repositório do Windows. Se um Hantek presente
+ainda estiver com outro driver, o script retorna 1. Para trocar a associação
+da instância, use o Gerenciador de Dispositivos ou o procedimento abaixo.
 
 ### 4.3. Instalação Manual via Zadig
 Use este fluxo para associar o WinUSB a partir da distribuição atual do projeto.
