@@ -22,6 +22,15 @@ core::DeviceError indexed_read_error(ReadError error) {
     }
 }
 
+size_t cached_batch_bytes(const core::SampleBatch& batch) {
+    size_t bytes = sizeof(batch) + batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
+    for (const auto& channel : batch.channels)
+        bytes += channel.capacity() * sizeof(core::VoltageSample);
+    for (const auto& channel : batch.raw_channels)
+        bytes += channel.capacity() * sizeof(core::RawSample);
+    return bytes;
+}
+
 } // namespace
 
 std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
@@ -523,15 +532,11 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     if (!disk_res) return disk_res;
 
     // Mede tamanho em bytes do lote para o cache
-    size_t batch_bytes = sizeof(core::SampleBatch);
-    for (size_t ch = 0; ch < 8; ++ch) {
-        batch_bytes += disk_res->channels[ch].capacity() * sizeof(core::VoltageSample);
-        batch_bytes += disk_res->raw_channels[ch].capacity() * sizeof(core::RawSample);
-    }
+    const auto batch_bytes = cached_batch_bytes(*disk_res);
     if (batch_bytes > cache_limit_bytes_) return disk_res;
 
     // Evicção LRU se exceder o teto de memória configurado
-    while (current_cache_bytes_ + batch_bytes > cache_limit_bytes_ && !lru_list_.empty()) {
+    while (current_cache_bytes_ > cache_limit_bytes_ - batch_bytes) {
         auto last = --lru_list_.end();
         current_cache_bytes_ -= last->approximate_bytes;
         lru_map_.erase(last->block_index);
@@ -589,11 +594,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             ++cache_misses_;
             auto disk_res = read_block_from_disk(entry);
             if (!disk_res) return disk_res;
-            size_t batch_bytes = sizeof(core::SampleBatch);
-            for (size_t ch = 0; ch < 8; ++ch) {
-                batch_bytes += disk_res->channels[ch].capacity() * sizeof(core::VoltageSample);
-                batch_bytes += disk_res->raw_channels[ch].capacity() * sizeof(core::RawSample);
-            }
+            const auto batch_bytes = cached_batch_bytes(*disk_res);
             if (batch_bytes > cache_limit_bytes_) {
                 uncached.emplace(std::move(*disk_res));
                 block = &*uncached;
