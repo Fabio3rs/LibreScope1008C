@@ -478,6 +478,25 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
         end = std::min(positions.size(), static_cast<size_t>(after - positions.begin()) + 1);
     }
     const size_t n_samples = end - begin;
+    const auto visible = std::span(samples).subspan(begin, n_samples);
+    if (!std::ranges::all_of(visible, [](float sample) { return std::isfinite(sample); })) {
+        size_t vertices = 0;
+        for (size_t i = begin + 1; i < end; ++i)
+            if (std::isfinite(samples[i - 1]) && std::isfinite(samples[i])) vertices += 2;
+        auto* geom = ensure_geometry(node, static_cast<int>(vertices), QSGGeometry::DrawLines, 1.5f);
+        auto* vertex = geom->vertexDataAsPoint2D();
+        const auto append = [&](size_t i) {
+            const auto y = y_mid - (samples[i] - static_cast<float>(offset_volts)) * pixels_per_volt;
+            (vertex++)->set(x_at(i), std::clamp(y, 0.0f, height));
+        };
+        for (size_t i = begin + 1; i < end; ++i) {
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) continue;
+            append(i - 1);
+            append(i);
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+        return;
+    }
     const size_t target_pixels = std::max<size_t>(1, static_cast<size_t>(std::ceil(width * std::min(zoom_, 1.0))));
 
     // Decimação Min/Max de alta performance (preserva picos e transientes estreitos)

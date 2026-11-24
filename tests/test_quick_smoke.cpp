@@ -1050,6 +1050,30 @@ int main(int argc, char* argv[]) {
             std::cerr << "FAIL: X-Y renderer did not preserve the gap between two valid traces\n";
             return 1;
         }
+        xy.set_xy_mode_enabled(false);
+        xy.set_math_channel_a(0);
+        xy.set_math_channel_b(1);
+        xy.set_math_operator(static_cast<int>(dsp::MathOperator::Divide));
+        xy.set_math_enabled(true);
+        gapped.channels[0].assign(9, 0);
+        gapped.channels[1] = {1, 1, 1, 0, 0, 0, 1, 1, 1};
+        xy.update_channel_measurements(gapped);
+        const auto magenta = [](const QImage& image, double relX) {
+            if (image.isNull()) return false;
+            const auto x = static_cast<int>(image.width() * relX);
+            for (int y = image.height() / 2 - 2; y <= image.height() / 2 + 2; ++y) {
+                const auto color = image.pixelColor(x, y);
+                if (color.red() > 140 && color.green() < 100 && color.blue() > 150) return true;
+            }
+            return false;
+        };
+        if (!QTest::qWaitFor([&] {
+                xyFrame = xyWindow.grabWindow();
+                return magenta(xyFrame, 0.125) && magenta(xyFrame, 0.875);
+            }) || magenta(xyFrame, 0.5)) {
+            std::cerr << "FAIL: MATH renderer did not preserve the division-by-zero gap\n";
+            return 1;
+        }
     }
 
     scope_ctrl.stop();
