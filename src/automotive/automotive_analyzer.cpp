@@ -325,10 +325,12 @@ CrankshaftDiagnostic AutomotiveAnalyzer::analyze_crankshaft(
         }
     }
 
-    if (max_ratio > 2.0) {
+    // Um dente ausente produz um intervalo de dois períodos. A margem
+    // acomoda a quantização dos cruzamentos e pequenas variações de rotação.
+    if (max_ratio >= 1.75) {
         diag.missing_tooth_detected = true;
         diag.missing_tooth_index = tooth_edges[missing_idx];
-        diag.detected_pattern = (max_ratio > 2.3) ? "60-2" : "36-1";
+        diag.detected_pattern = (max_ratio >= 2.5) ? "60-2" : "36-1";
 
         // Estimar RPM
         const double teeth_per_rev = (diag.detected_pattern == "60-2") ? 60.0 : 36.0;

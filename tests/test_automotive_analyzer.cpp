@@ -38,8 +38,9 @@ void test_ignition_secondary_synthetic() {
 
     // 4. Oscilações amortecidas da bobina: 4 períodos
     for (size_t i = 650; i < 750; ++i) {
-        float t_osc = static_cast<float>(i - 650) * 0.1f;
-        samples[i] = 2.0f * std::exp(-0.05f * static_cast<float>(i - 650)) * std::sin(t_osc);
+        const auto offset = static_cast<double>(i - 650);
+        const auto phase = 2.0 * PI * offset / 25.0;
+        samples[i] = static_cast<float>(2.0 * std::exp(-0.012 * offset) * std::sin(phase));
     }
 
     // Caso A: Polaridade Positiva
@@ -67,40 +68,28 @@ void test_ignition_secondary_synthetic() {
     std::cout << "  -> PASSED: Synthetic secondary ignition detected (Pos & Neg polarity)" << std::endl;
 }
 
-void test_ignition_secondary_real_amr() {
+void test_ignition_secondary_real_amr(const std::filesystem::path& directory) {
     std::cout << "[TEST] test_ignition_secondary_real_amr..." << std::endl;
+    const auto path = directory / "AM_IGNITION_S_SDPL.amr";
+    auto doc = core::AmrParser::parse_file(path);
+    assert(doc.has_value());
+    assert(doc->channel_count >= 1);
+    assert(!doc->channels[0].samples.empty());
 
-    std::string path = "Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr";
-    if (!std::filesystem::exists(path)) {
-        path = "../" + path;
-    }
-    if (!std::filesystem::exists(path)) {
-        path = "C:/Users/Hantek1008c/Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr";
-    }
+    // Amostras do arquivo real
+    const auto& ch0 = doc->channels[0].samples;
+    double sample_rate = 100000.0;
 
-    if (std::filesystem::exists(path)) {
-        auto doc = core::AmrParser::parse_file(path);
-        assert(doc.has_value());
-        assert(doc->channel_count >= 1);
-        assert(!doc->channels[0].samples.empty());
+    auto diag = AutomotiveAnalyzer::analyze_ignition(
+        ch0, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);
 
-        // Amostras do arquivo real
-        const auto& ch0 = doc->channels[0].samples;
-        double sample_rate = 100000.0;
+    assert(diag.valid);
+    assert(diag.fire_peak_voltage > 1.0);
+    assert(diag.burn_time_ms > 0.3);
+    assert(!diag.quality_assessment.empty());
 
-        auto diag = AutomotiveAnalyzer::analyze_ignition(
-            ch0, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);
-
-        assert(diag.valid);
-        assert(diag.fire_peak_voltage > 1.0);
-        assert(diag.burn_time_ms > 0.3);
-        assert(!diag.quality_assessment.empty());
-
-        std::cout << "  -> PASSED: Real AMR secondary ignition analyzed: "
-                  << diag.format_report(0) << std::endl;
-    } else {
-        std::cout << "  -> SKIPPED (Real file not found in current path)" << std::endl;
-    }
+    std::cout << "  -> PASSED: Real AMR secondary ignition analyzed: "
+              << diag.format_report(0) << std::endl;
 }
 
 void test_crankshaft_pattern_detection() {
@@ -207,8 +196,8 @@ void test_ckp_cmp_correlation() {
               << "°, " << corr.tooth_offset << " teeth)" << std::endl;
 }
 
-void test_injector_synthetic_and_real() {
-    std::cout << "[TEST] test_injector_synthetic_and_real..." << std::endl;
+void test_injector_synthetic() {
+    std::cout << "[TEST] test_injector_synthetic..." << std::endl;
 
     const double sample_rate = 50000.0; // 50 kSa/s (dt = 20 us)
     const size_t n = 2000;
@@ -234,24 +223,19 @@ void test_injector_synthetic_and_real() {
     assert(std::abs(diag.supply_voltage_v - 13.8) < 1.0);
     assert(std::abs(diag.peak_current_a - 1.2) < 0.1);
 
-    // Testar com arquivo AMR real se disponível
-    std::string path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_IP_IVC.amr";
-    if (!std::filesystem::exists(path)) path = "../" + path;
-    if (!std::filesystem::exists(path)) path = "C:/Users/Hantek1008c/Hantek1008C/Auto/wfm/AM_ACTUATORS_IP_IVC.amr";
+}
 
-    if (std::filesystem::exists(path)) {
-        auto doc = core::AmrParser::parse_file(path);
-        assert(doc.has_value());
-        assert(doc->channel_count >= 1);
-        auto diag_real = AutomotiveAnalyzer::analyze_injector(
-            doc->channels[0].samples, 100000.0);
-        assert(diag_real.valid);
-        assert(diag_real.injection_time_ms > 0.5 && diag_real.injection_time_ms < 15.0);
-        assert(diag_real.flyback_voltage_v > 20.0);
-        std::cout << "  -> PASSED: Real AMR injector analyzed: " << diag_real.format_report(0) << std::endl;
-    } else {
-        std::cout << "  -> PASSED: Synthetic injector analyzed (Ti=" << diag.injection_time_ms << " ms)" << std::endl;
-    }
+void test_injector_real_amr(const std::filesystem::path& directory) {
+    const auto path = directory / "AM_ACTUATORS_IP_IVC.amr";
+    auto doc = core::AmrParser::parse_file(path);
+    assert(doc.has_value());
+    assert(doc->channel_count >= 1);
+    auto diag_real = AutomotiveAnalyzer::analyze_injector(
+        doc->channels[0].samples, 100000.0);
+    assert(diag_real.valid);
+    assert(diag_real.injection_time_ms > 0.5 && diag_real.injection_time_ms < 15.0);
+    assert(diag_real.flyback_voltage_v > 20.0);
+    std::cout << "  -> PASSED: Real AMR injector analyzed: " << diag_real.format_report(0) << std::endl;
 }
 
 void test_quality_and_edge_cases() {
@@ -328,14 +312,21 @@ int main(int argc, char* argv[]) {
 
     try {
         test_ignition_secondary_synthetic();
-        test_ignition_secondary_real_amr();
         test_crankshaft_pattern_detection();
         test_ckp_cmp_correlation();
-        test_injector_synthetic_and_real();
+        test_injector_synthetic();
         test_quality_and_edge_cases();
         test_oscilloscope_controller_automotive_integration();
 
-        std::cout << "\n>>> ALL 7 AUTOMOTIVE ANALYSIS TESTS PASSED SUCCESSFULLY! <<<" << std::endl;
+        if (argc == 2) {
+            const auto directory = std::filesystem::path(argv[1]);
+            test_ignition_secondary_real_amr(directory);
+            test_injector_real_amr(directory);
+        } else if (argc != 1) {
+            std::cerr << "Usage: test_automotive_analyzer [vendor waveform directory]\n";
+            return 1;
+        }
+        std::cout << "\nAutomotive analysis checks passed.\n";
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "EXCEPTION: " << e.what() << std::endl;
