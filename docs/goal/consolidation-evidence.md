@@ -134,6 +134,8 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 ## C09 — Exportação de sessões movidas e recuperadas
 
+- Windows x64, Qt 6.7 e MinGW 13.1 Release, revisão `2a692dc`. Build completo e 53/53 testes offscreen em 78,57 s. Inclui recuperação com CRC inválido, retomada após pressão na fila, manifesto com caminho relativo, exportação das lacunas e os dois smokes Qt Quick. Na sessão recuperada de um bloco, a interface mostra perdas no início e no fim e mantém as 256 amostras verificadas. Log em `.work/recovery-full-ctest.log`.
+
 - `librescope_recovery --rebuild-manifest --skip-damaged` gera um manifesto separado com os segmentos verificáveis e um inventário dos omitidos. No Windows, três execuções consecutivas de `TestRecoveryInterruption` confirmaram CRC inválido no segmento intermediário, hash do segmento danificado preservado, retomada marcada no CSV, lacuna terminal, lacuna na primeira amostra quando só o último segmento sobrevive e falha explícita sem JSON quando nenhum segmento é utilizável.
 
 - Windows x64, Qt 6.7 e MinGW 13.1 Release, revisão `6791104`. Build completo e 53/53 testes offscreen em 81,09 s. A suíte inclui exportação com lacunas nas fronteiras, metadados de posição da seleção e os cenários de interrupção e retomada em pipe. Um ensaio manual com os binários de produção exportou três amostras de dois canais a partir do índice 128 e verificou o cabeçalho e os tempos relativos 0, 5 e 10 µs. O exemplo da [documentação do exportador](../architecture/streaming-export.md) usa os dados dessa execução simulada. Log da suíte em `.work/export-full-ctest.log`.
