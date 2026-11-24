@@ -78,12 +78,48 @@ public:
         return {std::move(revision), dsp::decimate_sample_batch(latest_, limit)};
     }
 
+    enum class State {
+        Disconnected,
+        Ready,
+        Configuring,
+        Armed,
+        Acquiring,
+        Stopping,
+        Completed,
+        Error
+    };
+
+    std::atomic<State> state{State::Ready};
+    std::atomic_bool is_single{false};
+    std::atomic_uint64_t single_acquisitions_completed{0};
+    std::atomic_bool record_enabled{true};
+
+    void set_state(State s) { state.store(s); }
+    [[nodiscard]] State get_state() const { return state.load(); }
+
+    static constexpr const char* state_to_string(State s) noexcept {
+        switch (s) {
+            case State::Disconnected: return "disconnected";
+            case State::Ready: return "ready";
+            case State::Configuring: return "configuring";
+            case State::Armed: return "armed";
+            case State::Acquiring: return "acquiring";
+            case State::Stopping: return "stopping";
+            case State::Completed: return "completed";
+            case State::Error: return "error";
+        }
+        return "ready";
+    }
+
     void reset() {
         std::lock_guard lock(mutex_);
         latest_ = {};
         diagnostics_ = {};
         gaps_ = {};
         next_ = {};
+        state.store(State::Ready);
+        is_single.store(false);
+        single_acquisitions_completed.store(0);
         ++revision_;
     }
 

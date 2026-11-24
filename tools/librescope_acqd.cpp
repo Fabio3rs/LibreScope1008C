@@ -266,6 +266,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 
     bool help = false;
     bool describe_rate = false;
+    bool single_mode = false;
+    bool record = true;
     constexpr std::array<std::string_view, 15> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
@@ -287,6 +289,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         if (arg == "--overwrite") {
             creation = hantek::recording::CaptureCreation::Replace;
+            continue;
+        }
+        if (arg == "--single") {
+            single_mode = true;
+            continue;
+        }
+        if (arg == "--no-record" || arg == "--preview-only") {
+            record = false;
             continue;
         }
         if (std::ranges::find(options, arg) == options.end()) {
@@ -320,8 +330,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             valid = value == "triggered" || value == "roll" || value == "scan";
             acq_mode_str = value;
         } else if (arg == "--trigger") {
-            valid = value == "auto" || value == "normal";
-            trigger = value;
+            valid = value == "auto" || value == "normal" || value == "single";
+            if (value == "single") {
+                single_mode = true;
+                trigger = "normal";
+            } else {
+                trigger = value;
+            }
         } else if (arg == "--trigger-channel") {
             unsigned channel{};
             valid = parse_nonnegative(value, channel) && channel >= 1 && channel <= 8;
@@ -493,24 +508,33 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
-    // 3. Inicializa gravador append-only
+    auto* sim_dev = dynamic_cast<hantek::backends::SimulatedDevice*>(device.get());
+    if (sim_dev && single_mode) {
+        sim_dev->set_single_shot(true);
+    }
+
+    // 3. Inicializa gravador append-only (se habilitado)
     hantek::recording::CaptureWriter writer;
     const auto capture_path = argument_path(output_path);
-    auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
-    if (!wr_open) {
-        errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
-               << ": " << to_string(wr_open.error()) << "\n";
-        std::error_code ec;
-        if (creation == hantek::recording::CaptureCreation::Exclusive && std::filesystem::exists(capture_path, ec))
-            errors << "O caminho ja existe. Escolha outro nome ou use --overwrite para substituir.\n";
-        device->close();
-        return 1;
+    if (record) {
+        auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
+        if (!wr_open) {
+            errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
+                   << ": " << to_string(wr_open.error()) << "\n";
+            std::error_code ec;
+            if (creation == hantek::recording::CaptureCreation::Exclusive && std::filesystem::exists(capture_path, ec))
+                errors << "O caminho ja existe. Escolha outro nome ou use --overwrite para substituir.\n";
+            device->close();
+            return 1;
+        }
     }
 
     // 4. Configura callback de aquisição
-    hantek::recording::RecordingQueue queue([&writer](const auto& batch) {
+    hantek::recording::RecordingQueue queue([&writer, record](const auto& batch) -> std::expected<void, hantek::core::DeviceError> {
+        if (!record) return {};
         return writer.write_batch(batch);
-    }, [&writer, preview] {
+    }, [&writer, preview, record]() -> std::expected<void, hantek::core::DeviceError> {
+        if (!record) return {};
         auto result = writer.flush();
         if (result && preview) preview->blocks = writer.flushed_blocks();
         return result;
@@ -519,8 +543,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (!preview) return;
         const auto stats = queue.statistics();
         preview->set_recording_diagnostics({stats.peak_size, stats.rejected, stats.abandoned,
-            writer.telemetry().gap_count(), writer.telemetry().overrun_count(), unpublished_bytes,
-            writer.telemetry().total_blocks(), cancelled_bytes});
+            record ? writer.telemetry().gap_count() : 0,
+            record ? writer.telemetry().overrun_count() : 0,
+            unpublished_bytes,
+            record ? writer.telemetry().total_blocks() : 0,
+            cancelled_bytes});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
@@ -535,22 +562,35 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     };
     std::stop_callback service_stop(stop, request_stop);
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
+        if (single_mode && preview && preview->single_acquisitions_completed.load() >= 1) return;
         if (max_samples && samples_submitted >= max_samples) return;
         if (batch.sequence_id != next_sequence) {
             std::cout << "\n[LACUNA] Sequencia esperada " << next_sequence << ", retomada " << batch.sequence_id << "\n";
             if (preview) preview->mark_gap(next_sequence, batch.sequence_id);
         }
         next_sequence = batch.sequence_id + 1;
-        if (preview) preview->publish(batch, channel_settings);
+        if (preview) {
+            preview->set_state(Preview::State::Acquiring);
+            preview->publish(batch, channel_settings);
+        }
         const size_t points = batch.sample_count(first_channel);
-        if (max_samples && points > max_samples - samples_submitted) {
-            const auto remaining = static_cast<size_t>(max_samples - samples_submitted);
-            if (queue.submit(batch, remaining)) samples_submitted += remaining;
-            request_stop();
-        } else if (queue.submit(batch)) {
-            samples_submitted += points;
-            if (max_samples && samples_submitted >= max_samples) request_stop();
-        } else {
+        if (record) {
+            if (max_samples && points > max_samples - samples_submitted) {
+                const auto remaining = static_cast<size_t>(max_samples - samples_submitted);
+                if (queue.submit(batch, remaining)) samples_submitted += remaining;
+                request_stop();
+            } else if (queue.submit(batch)) {
+                samples_submitted += points;
+                if (max_samples && samples_submitted >= max_samples) request_stop();
+            } else {
+                request_stop();
+            }
+        }
+        if (single_mode) {
+            if (preview) {
+                preview->single_acquisitions_completed.fetch_add(1);
+                preview->set_state(Preview::State::Completed);
+            }
             request_stop();
         }
     });
@@ -560,16 +600,29 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (!start_res) {
         errors << "[ERRO] Falha ao iniciar aquisicao: " << to_string(start_res.error()) << "\n";
         device->close();
-        queue.finish();
-        update_diagnostics(0);
-        if (auto closed = writer.close(); !closed)
-            errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
+        if (record) {
+            queue.finish();
+            update_diagnostics(0);
+            if (auto closed = writer.close(); !closed)
+                errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
+        }
+        if (preview) preview->set_state(Preview::State::Error);
         return 1;
     }
 
-    std::cout << "[STATUS] Gravando fluxo de captura... Pressione Ctrl+C para encerrar.\n";
+    std::cout << "[STATUS] " << (record ? "Gravando fluxo de captura..." : "Transmitindo preview sem gravacao...")
+              << " Pressione Ctrl+C para encerrar.\n";
 
-    if (preview) preview->recording = true;
+    if (preview) {
+        preview->is_single.store(single_mode);
+        preview->record_enabled.store(record);
+        preview->recording.store(record);
+        if (single_mode || (acq_mode == hantek::core::AcquisitionMode::Triggered && trigger == "normal")) {
+            preview->set_state(Preview::State::Armed);
+        } else {
+            preview->set_state(Preview::State::Acquiring);
+        }
+    }
     using Seconds = std::chrono::duration<double>;
     const auto start_tp = std::chrono::steady_clock::now();
     auto* usb_device = dynamic_cast<hantek::backends::UsbDevice*>(device.get());
@@ -619,7 +672,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     std::cout << "\n\n[STATUS] Concluindo sessao e sincronizando buffers no disco...\n";
-    const bool stopped_early = !device->is_acquiring();
+    const bool intentional_stop = (single_mode && preview && preview->single_acquisitions_completed.load() >= 1) ||
+                                  (max_samples && samples_submitted >= max_samples) ||
+                                  !running.load() ||
+                                  stop.stop_requested();
+    const bool stopped_early = !device->is_acquiring() && !intentional_stop;
     auto stopped = device->stop_acquisition();
     // The producer has joined. A successful rearm can still have delivered no data.
     const bool final_read_failed = usb_device && !stopped && recoverable_usb_error(stopped.error());
@@ -647,51 +704,75 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     device->close();
     queue.finish();
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
-    if (terminal_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
-    auto closed = writer.close(terminal_gap);
-    update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
+    if (record) {
+        if (terminal_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
+        auto closed = writer.close(terminal_gap);
+        update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
+        if (preview) {
+            preview->blocks = writer.flushed_blocks();
+            preview->recording = false;
+        }
+        const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
+        if (device_failed || !closed || queue.error() != hantek::core::DeviceError::None) {
+            const auto stats = queue.statistics();
+            errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
+                      << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
+                      << ", descartados: " << stats.rejected + stats.abandoned
+                      << ", recusados pela fila: " << stats.rejected << ", abandonados na fila: " << stats.abandoned
+                      << ", gaps: " << writer.telemetry().gap_count()
+                      << ", fila: " << to_string(queue.error()) << "\n";
+            if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
+            if (!stopped) errors << to_string(stopped.error()) << "\n";
+            if (!closed) errors << to_string(closed.error()) << "\n";
+            if (preview) preview->set_state(Preview::State::Error);
+            return 1;
+        }
+        if (writer.telemetry().total_blocks() == 0) {
+            if (stop.stop_requested())
+                errors << "[SEM DADOS] Parada solicitada antes do primeiro bloco de amostras.\n";
+            else
+                errors << "[SEM DADOS] A aquisicao terminou sem receber um bloco de amostras.\n";
+            if (preview) preview->set_state(Preview::State::Error);
+            return 1;
+        }
+
+        const auto gap_regions = writer.telemetry().gap_count() + terminal_gap;
+        std::cout << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
+                  << "Total de Amostras:  " << writer.telemetry().total_samples() << "\n"
+                  << "Total Gravado:      " << (writer.telemetry().total_bytes() / (1024.0 * 1024.0)) << " MB\n"
+                  << "Gaps de Sequencia:  " << gap_regions << "\n"
+                  << "Overruns de Buffer: " << writer.telemetry().overrun_count() << "\n";
+
+        if (const auto trailing = writer.telemetry().trailing_adc_words(); trailing != 0) {
+            std::cout << "Palavras ADC finais fora de uma varredura completa: " << trailing << "\n";
+        }
+
+        // 6. Validacao pos-gravacao (se solicitada)
+        if (verify_after_run) {
+            std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
+            if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), gap_regions); result)
+                return result;
+        }
+    } else {
+        update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
+        if (preview) {
+            preview->recording = false;
+        }
+        const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
+        if (device_failed || queue.error() != hantek::core::DeviceError::None) {
+            if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
+            if (!stopped) errors << to_string(stopped.error()) << "\n";
+            if (preview) preview->set_state(Preview::State::Error);
+            return 1;
+        }
+    }
+
     if (preview) {
-        preview->blocks = writer.flushed_blocks();
-        preview->recording = false;
-    }
-    const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
-    if (device_failed || !closed || queue.error() != hantek::core::DeviceError::None) {
-        const auto stats = queue.statistics();
-        errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()
-                  << ", aceitos pelo gravador: " << writer.telemetry().total_blocks()
-                  << ", descartados: " << stats.rejected + stats.abandoned
-                  << ", recusados pela fila: " << stats.rejected << ", abandonados na fila: " << stats.abandoned
-                  << ", gaps: " << writer.telemetry().gap_count()
-                  << ", fila: " << to_string(queue.error()) << "\n";
-        if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
-        if (!stopped) errors << to_string(stopped.error()) << "\n";
-        if (!closed) errors << to_string(closed.error()) << "\n";
-        return 1;
-    }
-    if (writer.telemetry().total_blocks() == 0) {
-        if (stop.stop_requested())
-            errors << "[SEM DADOS] Parada solicitada antes do primeiro bloco de amostras.\n";
-        else
-            errors << "[SEM DADOS] A aquisicao terminou sem receber um bloco de amostras.\n";
-        return 1;
-    }
-
-    const auto gap_regions = writer.telemetry().gap_count() + terminal_gap;
-    std::cout << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
-              << "Total de Amostras:  " << writer.telemetry().total_samples() << "\n"
-              << "Total Gravado:      " << (writer.telemetry().total_bytes() / (1024.0 * 1024.0)) << " MB\n"
-              << "Gaps de Sequencia:  " << gap_regions << "\n"
-              << "Overruns de Buffer: " << writer.telemetry().overrun_count() << "\n";
-
-    if (const auto trailing = writer.telemetry().trailing_adc_words(); trailing != 0) {
-        std::cout << "Palavras ADC finais fora de uma varredura completa: " << trailing << "\n";
-    }
-
-    // 6. Validacao pos-gravacao (se solicitada)
-    if (verify_after_run) {
-        std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-        if (auto result = verify_capture(capture_path, errors, writer.telemetry().total_blocks(), gap_regions); result)
-            return result;
+        if (single_mode && preview->single_acquisitions_completed.load() >= 1) {
+            preview->set_state(Preview::State::Completed);
+        } else {
+            preview->set_state(Preview::State::Ready);
+        }
     }
 
     std::cout << "[STATUS] Gravacao concluida com sucesso!\n";
@@ -743,6 +824,7 @@ static int run_command(int argc, char** argv) {
     return hantek::service::run_acquisition(argc, argv, g_running, nullptr, std::cerr);
 }
 
+#ifndef LIBRESCOPE_ACQD_NO_MAIN
 #ifdef _WIN32
 int wmain(int argc, wchar_t** wide_args) {
     std::vector<std::string> arguments;
@@ -760,4 +842,5 @@ int wmain(int argc, wchar_t** wide_args) {
 int main(int argc, char** argv) {
     return run_command(argc, argv);
 }
+#endif
 #endif

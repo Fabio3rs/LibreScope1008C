@@ -182,6 +182,11 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
             emit_replay_batch(sequence++, sim_time, batch_size);
         }
 
+        if (single_shot_) {
+            acquiring_ = false;
+            break;
+        }
+
         const double sample_rate = core::aggregate_sample_rate_hz(sample_rate_code_);
         const double batch_duration_sec = static_cast<double>(batch_size) / sample_rate;
         sim_time += batch_duration_sec;

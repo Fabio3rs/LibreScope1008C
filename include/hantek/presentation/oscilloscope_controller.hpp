@@ -31,6 +31,8 @@ struct ChannelPresentationConfig {
 class OscilloscopeController : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(QString acquisitionState READ acquisition_state NOTIFY acquisitionStateChanged)
+    Q_PROPERTY(bool isRecording READ is_recording NOTIFY recordingChanged)
     Q_PROPERTY(QString serviceStatus READ service_status NOTIFY serviceChanged)
     Q_PROPERTY(QString serviceDevice READ service_device NOTIFY serviceChanged)
     Q_PROPERTY(int serviceChannelMask READ service_channel_mask NOTIFY serviceChanged)
@@ -97,6 +99,10 @@ public:
     [[nodiscard]] QString current_preset_name() const { return current_preset_name_; }
     [[nodiscard]] int channel_count() const noexcept { return 8; }
 
+    [[nodiscard]] QString acquisition_state() const { return acquisition_state_; }
+    [[nodiscard]] bool is_recording() const { return is_recording_; }
+    Q_INVOKABLE void cancelAcquisition();
+
     // Métodos invocáveis a partir do QML
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
@@ -144,6 +150,8 @@ signals:
     void channelConfigChanged(int ch);
     void dataUpdated();
     void measurementsUpdated();
+    void acquisitionStateChanged(const QString& state);
+    void recordingChanged(bool recording);
 
 private slots:
     void on_timer_tick();
@@ -179,6 +187,8 @@ private:
     double display_sample_rate_hz_{0.0};
 
     bool is_running_{false};
+    QString acquisition_state_{"ready"};
+    bool is_recording_{false};
     int mode_{0}; // 0 = Synthetic, 1 = Replay AMR, 2 = Hardware USB
     int timebase_index_{3}; // 200 kSa/s por padrão
     int trigger_channel_{0};

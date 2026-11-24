@@ -392,6 +392,16 @@ target_link_libraries(test_preview_envelope PRIVATE hantek_core hantek_recording
 add_test(NAME TestPreviewEnvelope COMMAND test_preview_envelope WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestPreviewEnvelope PROPERTIES TIMEOUT 15)
 
+add_executable(test_acquisition_state_machine
+    tests/test_acquisition_state_machine.cpp
+    tools/librescope_acqd.cpp
+    vendor/json11/json11.cpp
+)
+target_compile_definitions(test_acquisition_state_machine PRIVATE LIBRESCOPE_ACQD_NO_MAIN)
+target_link_libraries(test_acquisition_state_machine PRIVATE hantek_core hantek_recording hantek_usb)
+add_test(NAME TestAcquisitionStateMachine COMMAND test_acquisition_state_machine WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestAcquisitionStateMachine PROPERTIES TIMEOUT 15)
+
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp
         include/hantek/presentation/oscilloscope_controller.hpp

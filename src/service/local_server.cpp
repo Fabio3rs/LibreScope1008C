@@ -29,6 +29,8 @@ struct Session {
     Json::object channel_ranges;
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
     std::string state{"idle"}, file, last_error;
+    bool single_mode{false};
+    bool record_enabled{true};
     Preview preview;
     std::atomic_bool done{false};
     // Written by the worker, read only after it has joined.
@@ -41,18 +43,53 @@ struct Session {
         if (done.exchange(false)) {
             worker.join();
             last_error = worker_error;
-            state = last_error.empty() ? "finished" : "error";
-        } else if (state == "starting" && preview.recording) {
-            state = "recording";
+            if (!last_error.empty()) {
+                state = "error";
+            } else if (single_mode && preview.single_acquisitions_completed.load() >= 1) {
+                state = "finished";
+            } else {
+                state = "finished";
+            }
+        } else if (state == "starting") {
+            if (single_mode) {
+                state = "armed";
+            } else if (preview.recording) {
+                state = "recording";
+            } else if (worker.joinable()) {
+                state = (preview.get_state() == Preview::State::Armed) ? "armed" : "acquiring";
+            }
+        } else if (worker.joinable()) {
+            if (single_mode && preview.get_state() == Preview::State::Completed) {
+                state = "finished";
+            } else if (preview.recording) {
+                state = "recording";
+            } else {
+                state = (preview.get_state() == Preview::State::Armed) ? "armed" : "acquiring";
+            }
         }
     }
 
     Json::object status() const {
-        Json::object result{{"ok", true}, {"state", state}, {"device", device}, {"storage", storage},
-                {"mode", mode}, {"rate", rate}, {"channels", std::popcount(channel_mask)},
-                {"configured_channel_rate_hz", channel_rate_hz},
-                {"channel_mask", static_cast<int>(channel_mask)}, {"file", file},
-                {"blocks", std::to_string(preview.blocks.load())}, {"error", last_error}};
+        std::string reported_state = state;
+        if (reported_state == "ready") reported_state = "idle";
+
+        Json::object result{
+            {"ok", true},
+            {"state", reported_state},
+            {"acquisition_state", (state == "idle" ? "ready" : (state == "finished" ? "completed" : state))},
+            {"device", device},
+            {"storage", storage},
+            {"mode", mode},
+            {"rate", rate},
+            {"channels", std::popcount(channel_mask)},
+            {"configured_channel_rate_hz", channel_rate_hz},
+            {"channel_mask", static_cast<int>(channel_mask)},
+            {"file", (record_enabled ? file : "")},
+            {"recording", preview.recording.load()},
+            {"single", single_mode},
+            {"blocks", std::to_string(preview.blocks.load())},
+            {"error", last_error}
+        };
         if (!trigger.empty()) {
             result["trigger"] = trigger;
             result["trigger_edge"] = trigger_edge;
@@ -149,7 +186,27 @@ struct Session {
         }
         if (op == "stop") {
             if (worker.joinable()) { worker.request_stop(); state = "stopping"; }
+            else state = "idle";
             return status();
+        }
+        if (op == "cancel") {
+            if (worker.joinable()) {
+                worker.request_stop();
+                worker.join();
+            }
+            state = "idle";
+            single_mode = false;
+            return status();
+        }
+        if (op == "reconnect") {
+            return status();
+        }
+        if (op == "arm_single") {
+            if (worker.joinable()) return error("acquisition in progress");
+            single_mode = true;
+            mode = "triggered";
+            if (trigger.empty()) trigger = "normal";
+            return start_worker();
         }
         if (op != "configure" && op != "start") return error("unknown operation");
         if (worker.joinable()) return error("acquisition in progress");
@@ -177,8 +234,8 @@ struct Session {
                 return error("pre_trigger_percent requires USB triggered, integer 0..100, or 50 at rate 0");
             const bool has_trigger = request.object_items().contains("trigger");
             const auto t = has_trigger ? request["trigger"].string_value() : "auto";
-            if (has_trigger && (!triggered_usb || (t != "auto" && t != "normal")))
-                return error("trigger must be auto or normal for USB triggered acquisition");
+            if (has_trigger && (!triggered_usb || (t != "auto" && t != "normal" && t != "single")))
+                return error("trigger must be auto, normal or single for USB triggered acquisition");
             if ((d != "sim" && d != "usb") || (s != "volts" && s != "raw") ||
                 (s == "raw" && d != "usb") || (m != "triggered" && m != "roll" && m != "scan") ||
                 !request["rate"].is_number() || !(r >= 0 && r < core::selectable_sample_rates.size()) ||
@@ -229,27 +286,70 @@ struct Session {
             trigger = triggered_usb ? t : "";
             trigger_edge = triggered_usb ? edge : "";
             pre_trigger_percent = static_cast<int>(percent);
+            if (request.object_items().contains("record")) {
+                record_enabled = request["record"].bool_value();
+            }
+            if (request.object_items().contains("single")) {
+                single_mode = request["single"].bool_value();
+            } else if (t == "single") {
+                single_mode = true;
+            }
             return status();
         }
 
-        std::random_device random;
-        std::ostringstream name;
-        name << "capture-" << std::hex << random() << '-' << random() << '-' << random() << ".lsrec";
-        const auto path = (directory / name.str()).u8string();
-        file.assign(path.begin(), path.end());
+        if (request.object_items().contains("single")) {
+            single_mode = request["single"].bool_value();
+        } else if (trigger == "single") {
+            single_mode = true;
+        } else {
+            single_mode = false;
+        }
+        if (request.object_items().contains("record")) {
+            record_enabled = request["record"].bool_value();
+        }
+        return start_worker();
+    }
+
+    Json::object start_worker() {
+        if (record_enabled) {
+            std::random_device random;
+            std::ostringstream name;
+            name << "capture-" << std::hex << random() << '-' << random() << '-' << random() << ".lsrec";
+            const auto path = (directory / name.str()).u8string();
+            file.assign(path.begin(), path.end());
+        } else {
+            file.clear();
+        }
+
         std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
             "--mode", mode, "--rate", std::to_string(rate), "--channel-mask", std::to_string(channel_mask),
-            "--duration", "0", "--verify", "--output", file};
-        if (!trigger.empty()) args.insert(args.end(), {"--trigger", trigger, "--trigger-edge", trigger_edge,
-                                                       "--pre-trigger", std::to_string(pre_trigger_percent),
-                                                       "--trigger-level", Json(static_cast<float>(trigger_level_volts)).dump()});
+            "--duration", "0"};
+        if (record_enabled) {
+            args.insert(args.end(), {"--verify", "--output", file});
+        } else {
+            args.push_back("--no-record");
+        }
+        if (single_mode) {
+            args.push_back("--single");
+        }
+        if (!trigger.empty()) {
+            args.insert(args.end(), {"--trigger", (trigger == "single" ? "normal" : trigger),
+                                     "--trigger-edge", trigger_edge,
+                                     "--pre-trigger", std::to_string(pre_trigger_percent),
+                                     "--trigger-level", Json(static_cast<float>(trigger_level_volts)).dump()});
+        }
         if (trigger_channel) args.insert(args.end(), {"--trigger-channel", std::to_string(trigger_channel)});
         for (const auto& [channel, range] : channel_ranges)
             args.insert(args.end(), {"--range", channel + "=" + range.string_value()});
+
         preview.reset();
-        preview.blocks = 0; preview.recording = false;
-        worker_error.clear(); last_error.clear();
-        state = "starting";
+        preview.blocks = 0;
+        preview.recording = record_enabled;
+        preview.is_single = single_mode;
+        worker_error.clear();
+        last_error.clear();
+        state = single_mode ? "armed" : (record_enabled ? "starting" : "acquiring");
+
         worker = std::jthread([this, strings = args](std::stop_token stop) mutable {
             std::atomic_bool running{true};
             std::vector<char*> argv;

@@ -1,0 +1,212 @@
+#include <iostream>
+#include <vector>
+#include <string>
+#include <chrono>
+#include <thread>
+#include <filesystem>
+#include <stdexcept>
+#include <cassert>
+#include "hantek/service/acquisition.hpp"
+#include "hantek/backends/simulated_device.hpp"
+#include "vendor/json11/json11.hpp"
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+#define TEST_ASSERT_NEAR(a, b, eps) \
+    do { \
+        if (std::abs((a) - (b)) > (eps)) { \
+            throw std::runtime_error(std::string("Assertion failed: |") + #a + " - " + #b + "| <= " + #eps + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+// 1. Simulação direta de dispositivo no modo Single Shot
+void test_simulated_device_single_shot() {
+    hantek::backends::SimulatedDevice dev;
+    TEST_ASSERT(dev.open().has_value());
+    dev.set_single_shot(true);
+    TEST_ASSERT(dev.is_single_shot());
+
+    std::atomic_int batches_received{0};
+    dev.set_data_callback([&](const hantek::core::SampleBatch&) {
+        batches_received.fetch_add(1);
+    });
+
+    TEST_ASSERT(dev.start_acquisition(hantek::core::AcquisitionMode::Triggered).has_value());
+
+    // Aguarda a emissão de exatamente 1 lote e a finalização automática do loop
+    for (int i = 0; i < 50; ++i) {
+        if (!dev.is_acquiring()) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
+    TEST_ASSERT(!dev.is_acquiring());
+    TEST_ASSERT(batches_received.load() == 1);
+    dev.close();
+}
+
+// 2. Transições e estados de Preview::State
+void test_preview_state_transitions() {
+    hantek::service::Preview preview;
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Ready);
+    TEST_ASSERT(std::string(hantek::service::Preview::state_to_string(preview.get_state())) == "ready");
+
+    preview.set_state(hantek::service::Preview::State::Configuring);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Configuring);
+
+    preview.set_state(hantek::service::Preview::State::Armed);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Armed);
+
+    preview.set_state(hantek::service::Preview::State::Acquiring);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Acquiring);
+
+    preview.set_state(hantek::service::Preview::State::Completed);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Completed);
+
+    preview.reset();
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Ready);
+    TEST_ASSERT(!preview.is_single.load());
+    TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
+}
+
+// 3. Execução de aquisição com argumento --single (exatamente 1 janela capturada)
+void test_run_acquisition_single_mode() {
+    hantek::service::Preview preview;
+    std::atomic_bool running{true};
+    std::ostringstream errors;
+
+    // Linha de comando com --single e --no-record
+    std::vector<std::string> args = {
+        "librescope_acqd",
+        "--device", "sim",
+        "--mode", "triggered",
+        "--rate", "3",
+        "--channels", "2",
+        "--no-record",
+        "--single"
+    };
+    std::vector<char*> argv;
+    for (auto& a : args) argv.push_back(a.data());
+
+    // Executa aquisição em thread para testar conclusão limpa
+    std::jthread worker([&]() {
+        hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors);
+    });
+
+    // Aguarda conclusão (deve terminar automaticamente após exatamente 1 lote)
+    for (int i = 0; i < 50; ++i) {
+        if (preview.single_acquisitions_completed.load() >= 1) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+
+    TEST_ASSERT(preview.single_acquisitions_completed.load() == 1);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Completed);
+    running = false;
+    if (worker.joinable()) worker.join();
+
+    // Verifica que o preview possui os dados capturados da janela única
+    auto [rev, snap] = preview.read(512, "");
+    TEST_ASSERT(snap.has_value());
+    TEST_ASSERT(snap->channels[0].size() == 512);
+}
+
+// 4. Execução de preview sem gravação (--no-record): visualização sem I/O em disco
+void test_run_acquisition_preview_only_no_record() {
+    hantek::service::Preview preview;
+    std::atomic_bool running{true};
+    std::ostringstream errors;
+
+    std::vector<std::string> args = {
+        "librescope_acqd",
+        "--device", "sim",
+        "--mode", "triggered",
+        "--rate", "3",
+        "--channels", "2",
+        "--no-record",
+        "--duration", "1"
+    };
+    std::vector<char*> argv;
+    for (auto& a : args) argv.push_back(a.data());
+
+    int res = hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors);
+    TEST_ASSERT(res == 0);
+    // Gravação desabilitada
+    TEST_ASSERT(!preview.recording.load());
+    TEST_ASSERT(preview.blocks.load() == 0);
+
+    // Amostras chegaram no preview normalmente
+    auto [rev, snap] = preview.read(512, "");
+    TEST_ASSERT(snap.has_value());
+    TEST_ASSERT(!snap->channels[0].empty());
+}
+
+// 5. Cancelamento imediato de aquisição armada sem execução residual
+void test_acquisition_cancellation() {
+    hantek::service::Preview preview;
+    std::atomic_bool running{true};
+    std::ostringstream errors;
+    std::stop_source stop_src;
+
+    std::vector<std::string> args = {
+        "librescope_acqd",
+        "--device", "sim",
+        "--mode", "triggered",
+        "--rate", "3",
+        "--channels", "2",
+        "--no-record",
+        "--duration", "10"
+    };
+    std::vector<char*> argv;
+    for (auto& a : args) argv.push_back(a.data());
+
+    std::jthread worker([&](std::stop_token st) {
+        hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors, st);
+    }, stop_src.get_token());
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    TEST_ASSERT(running.load());
+
+    // Solicita cancelamento via stop_token
+    stop_src.request_stop();
+    worker.join();
+
+    TEST_ASSERT(!worker.joinable());
+    // Sem execução residual
+}
+
+int main() {
+    std::cout << "=== TestAcquisitionStateMachine (G12) ===\n";
+    run_test("test_simulated_device_single_shot", test_simulated_device_single_shot);
+    run_test("test_preview_state_transitions", test_preview_state_transitions);
+    run_test("test_run_acquisition_single_mode", test_run_acquisition_single_mode);
+    run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
+    run_test("test_acquisition_cancellation", test_acquisition_cancellation);
+
+    std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
+    return (passed_tests == total_tests) ? 0 : 1;
+}

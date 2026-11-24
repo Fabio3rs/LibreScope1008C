@@ -286,8 +286,18 @@ void OscilloscopeController::service_reply() {
         service_hidden_mask_ &= mask;
         for (int ch = 0; ch < 8; ++ch)
             if ((old_mask ^ mask) & (1 << ch)) emit channelConfigChanged(ch);
-        const bool active = state == "starting" || state == "recording" || state == "stopping";
+        const bool active = state == "starting" || state == "recording" || state == "stopping" || state == "acquiring" || state == "armed";
         if (active != is_running_) { is_running_ = active; emit runningChanged(active); }
+        const auto acq = reply.value("acquisition_state").toString();
+        if (!acq.isEmpty() && acq != acquisition_state_) {
+            acquisition_state_ = acq;
+            emit acquisitionStateChanged(acquisition_state_);
+        }
+        const bool rec = reply.value("recording").toBool();
+        if (rec != is_recording_) {
+            is_recording_ = rec;
+            emit recordingChanged(is_recording_);
+        }
         const auto data = reply.value("latest").toArray();
         if (data.size() == 8) {
             preview_revision_ = reply.value("preview_revision").toString();
@@ -326,17 +336,34 @@ void OscilloscopeController::service_reply() {
 }
 
 void OscilloscopeController::single() {
-    if (mode_ == 2) return;
+    if (mode_ == 2) {
+        service_request({{"op", "arm_single"}});
+        return;
+    }
     if (replay_reader_) {
         stop();
         if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
         else advance_replay();
         return;
     }
-    start();
-    QTimer::singleShot(150, this, [this]() {
-        if (mode_ != 2) stop();
-    });
+    if (sim_device_) {
+        sim_device_->set_single_shot(true);
+        (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
+        is_running_ = true;
+        acquisition_state_ = "armed";
+        emit runningChanged(true);
+        emit acquisitionStateChanged(acquisition_state_);
+    }
+}
+
+void OscilloscopeController::cancelAcquisition() {
+    if (mode_ == 2) {
+        service_request({{"op", "cancel"}});
+    } else {
+        stop();
+    }
+    acquisition_state_ = "ready";
+    emit acquisitionStateChanged(acquisition_state_);
 }
 
 void OscilloscopeController::set_mode(int mode) {

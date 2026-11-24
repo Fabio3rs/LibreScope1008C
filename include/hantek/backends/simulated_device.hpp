@@ -58,6 +58,8 @@ public:
     // Recursos específicos de simulação
     std::expected<void, core::ParseError> load_amr_file(const std::filesystem::path& file_path);
     void set_loop_playback(bool loop) noexcept { loop_playback_ = loop; }
+    void set_single_shot(bool single) noexcept { single_shot_ = single; }
+    [[nodiscard]] bool is_single_shot() const noexcept { return single_shot_; }
     void set_synthetic_channel(uint8_t ch, const SyntheticChannelParams& params);
     void use_synthetic_mode(bool enable) noexcept { synthetic_mode_ = enable; }
 
@@ -71,6 +73,7 @@ private:
     std::atomic<bool> generator_running_{false};
     std::atomic<bool> loop_playback_{true};
     std::atomic<bool> synthetic_mode_{true};
+    std::atomic<bool> single_shot_{false};
 
     core::AcquisitionMode mode_{core::AcquisitionMode::Triggered};
     core::SampleRateCode sample_rate_code_{core::SampleRateCode::Rate_200kSa};
