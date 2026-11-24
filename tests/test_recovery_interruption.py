@@ -23,8 +23,8 @@ def digest(path):
 
 with tempfile.TemporaryDirectory() as root:
     directory = Path(root)
-    source = directory / "source.lsrec"
-    destination = directory / "output.lsrec"
+    source = directory / "origem-\u6ce2.lsrec"
+    destination = directory / "sa\u00edda-\u5f62.lsrec"
     with source.open("wb") as stream:
         header = struct.pack("<8sIIQdBBBBdQ8s", b"LSREC03\0", 3, 64, 1_000_000_000,
                              100_000.0, 1, 0, 1, 3, 100_000.0, 0, b"")
@@ -70,14 +70,12 @@ with tempfile.TemporaryDirectory() as root:
     assert digest(source) == original
     assert list(directory.glob(".librescope-output-*/payload")) == [staged]
 
-    base = directory / "rotation.lsrec"
+    base = directory / "rota\u00e7\u00e3o-\u6ce2\u5f62.lsrec"
     subprocess.run([acqd, "--device", "sim", "--channels", "1", "--samples", "8001",
                     "--rotate-bytes", "1", "--output", base], check=True, timeout=8)
     manifest = base.with_suffix(".lsrec.manifest.json")
     manifest.write_bytes(b"{corrupt")
-    first = directory / "rotation_part0001.lsrec"
-    second = directory / "rotation_part0002.lsrec"
-    third = directory / "rotation_part0003.lsrec"
+    first, second, third = [directory / f"{base.stem}_part{index:04}.lsrec" for index in (1, 2, 3)]
     first_original = digest(first)
     second.rename(directory / "unrelated_part0002.lsrec")
     third.write_bytes(third.read_bytes()[:-64])
@@ -88,6 +86,7 @@ with tempfile.TemporaryDirectory() as root:
     assert rebuilt["reconstructed"] and not rebuilt["final"]
     assert rebuilt["total_blocks"] == "2" and rebuilt["total_samples_per_channel"] == "4001"
     assert [s["index"] for s in rebuilt["segments"]] == [1, 3]
+    assert [s["file_name"] for s in rebuilt["segments"]] == [first.name, third.name]
     assert rebuilt["segments"][0]["integrity"] == "Complete"
     assert rebuilt["segments"][1]["integrity"] == "InterruptedRecoverable"
     assert rebuilt["segments"][1]["missing_segments_before"] == 1

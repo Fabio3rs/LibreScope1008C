@@ -11,6 +11,11 @@
 
 using namespace hantek::recording;
 
+static std::string utf8_path(const std::filesystem::path& path) {
+    const auto utf8 = path.u8string();
+    return {utf8.begin(), utf8.end()};
+}
+
 static int rebuild_manifest(const std::filesystem::path& base) {
     using json11::Json;
     const auto directory = base.has_parent_path() ? base.parent_path() : std::filesystem::path(".");
@@ -41,9 +46,8 @@ static int rebuild_manifest(const std::filesystem::path& base) {
     uint64_t blocks = 0, samples = 0;
     uint64_t expected_index = 1;
     for (const auto& [index, path] : paths) {
-        const auto name = path.filename().u8string();
         Json::object segment{{"index", static_cast<double>(index)},
-                             {"file_name", std::string(name.begin(), name.end())}};
+                             {"file_name", utf8_path(path.filename())}};
         if (index != expected_index)
             segment["missing_segments_before"] = static_cast<double>(index - expected_index);
         expected_index = static_cast<uint64_t>(index) + 1;
@@ -84,16 +88,21 @@ void print_help(const char* prog) {
               << "  " << prog << " --help                           Exibe esta ajuda\n";
 }
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
+    const auto program = utf8_path(argv[0]);
     if (argc < 2) {
-        print_help(argv[0]);
+        print_help(program.c_str());
         return 1;
     }
 
-    std::string_view arg1(argv[1]);
+    const std::filesystem::path arg1(argv[1]);
     if (arg1 == "--rebuild-manifest") {
         if (argc != 3) {
-            print_help(argv[0]);
+            print_help(program.c_str());
             return 1;
         }
         try {
@@ -104,7 +113,7 @@ int main(int argc, char** argv) {
         }
     }
     if (arg1 == "--help" || arg1 == "-h") {
-        print_help(argv[0]);
+        print_help(program.c_str());
         return 0;
     }
 
@@ -115,7 +124,7 @@ int main(int argc, char** argv) {
         }
         std::filesystem::path file_path = argv[2];
         if (!std::filesystem::exists(file_path)) {
-            std::cerr << "[ERRO] Arquivo nao encontrado: " << file_path.string() << "\n";
+            std::cerr << "[ERRO] Arquivo nao encontrado: " << utf8_path(file_path) << "\n";
             return 1;
         }
 
@@ -128,7 +137,7 @@ int main(int argc, char** argv) {
 
         auto report = reader.audit_integrity();
         std::cout << "\n=== Relatorio de Auditoria LSREC ===\n"
-                  << "Arquivo: " << file_path.string() << "\n"
+                  << "Arquivo: " << utf8_path(file_path) << "\n"
                   << "Status de Integridade: " << to_string(report.status) << "\n"
                   << "Versao do Formato: " << reader.header().version << "\n"
                   << "Possui Trailer Formal: " << (report.has_completion_trailer ? "Sim (LSEND01)" : "Nao") << "\n"
@@ -147,12 +156,12 @@ int main(int argc, char** argv) {
         std::filesystem::path out_path = argv[2];
 
         if (!std::filesystem::exists(in_path)) {
-            std::cerr << "[ERRO] Arquivo de origem nao encontrado: " << in_path.string() << "\n";
+            std::cerr << "[ERRO] Arquivo de origem nao encontrado: " << utf8_path(in_path) << "\n";
             return 1;
         }
 
-        std::cout << "[INFO] Iniciando recuperacao nao-destrutiva de '" << in_path.string()
-                  << "' para '" << out_path.string() << "'...\n";
+        std::cout << "[INFO] Iniciando recuperacao nao-destrutiva de '" << utf8_path(in_path)
+                  << "' para '" << utf8_path(out_path) << "'...\n";
 
         auto rec_res = recover_capture(in_path, out_path);
         if (!rec_res) {
@@ -162,8 +171,8 @@ int main(int argc, char** argv) {
 
         const auto& rep = *rec_res;
         std::cout << "\n=== Relatorio de Recuperacao LSREC ===\n"
-                  << "Origem: " << rep.input_path.string() << "\n"
-                  << "Destino Recuperado: " << rep.output_path.string() << "\n"
+                  << "Origem: " << utf8_path(rep.input_path) << "\n"
+                  << "Destino Recuperado: " << utf8_path(rep.output_path) << "\n"
                   << "Status Original: " << to_string(rep.original_status) << "\n"
                   << "Blocos Validos Recuperados: " << rep.valid_blocks_recovered << "\n"
                   << "Amostras Recuperadas por Canal: " << rep.total_samples_per_channel << "\n"
@@ -177,6 +186,6 @@ int main(int argc, char** argv) {
         return rep.success ? 0 : 1;
     }
 
-    print_help(argv[0]);
+    print_help(program.c_str());
     return 1;
 }
