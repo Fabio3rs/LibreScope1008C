@@ -88,6 +88,7 @@ else()
 endif()
 
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/include")
+find_package(Threads REQUIRED)
 
 # Core static library
 add_library(hantek_core STATIC
@@ -108,6 +109,7 @@ add_library(hantek_core STATIC
 target_include_directories(hantek_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
+target_link_libraries(hantek_core PUBLIC Threads::Threads)
 
 # Recording & Headless Datalogging static library
 add_library(hantek_recording STATIC
@@ -129,7 +131,7 @@ add_library(hantek_usb STATIC src/backends/usb_device.cpp)
 target_include_directories(hantek_usb PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
-target_link_libraries(hantek_usb PUBLIC libusb)
+target_link_libraries(hantek_usb PUBLIC libusb Threads::Threads)
 
 # Executables (CLI e Validador)
 add_executable(amr_validator tools/amr_validator.cpp)
