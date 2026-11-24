@@ -2,16 +2,84 @@
 #include <filesystem>
 #include <string_view>
 #include <iomanip>
+#include <charconv>
+#include <map>
 
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "vendor/json11/json11.hpp"
 
 using namespace hantek::recording;
+
+static int rebuild_manifest(const std::filesystem::path& base) {
+    using json11::Json;
+    const auto directory = base.has_parent_path() ? base.parent_path() : std::filesystem::path(".");
+    const auto prefix = base.stem().native() + std::filesystem::path("_part").native();
+    const auto extension = base.extension().native();
+    std::map<uint32_t, std::filesystem::path> paths;
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        if (!entry.is_regular_file() || entry.path().extension().native() != extension) continue;
+        const auto stem = entry.path().stem().native();
+        if (!stem.starts_with(prefix)) continue;
+        const auto suffix = stem.substr(prefix.size());
+        if (suffix.size() < 4 || suffix.find_first_not_of(std::filesystem::path("0123456789").native())
+                != decltype(suffix)::npos) continue;
+        const std::string digits(suffix.begin(), suffix.end());
+        uint32_t index{};
+        if (std::from_chars(digits.data(), digits.data() + digits.size(), index).ec != std::errc{} ||
+            index == 0 || !paths.emplace(index, entry.path()).second) {
+            std::cerr << "[ERRO] Numeracao de segmentos invalida ou duplicada\n";
+            return 1;
+        }
+    }
+    if (paths.empty()) {
+        std::cerr << "[ERRO] Nenhum segmento encontrado\n";
+        return 1;
+    }
+
+    Json::array segments;
+    uint64_t blocks = 0, samples = 0;
+    uint64_t expected_index = 1;
+    for (const auto& [index, path] : paths) {
+        const auto name = path.filename().u8string();
+        Json::object segment{{"index", static_cast<double>(index)},
+                             {"file_name", std::string(name.begin(), name.end())}};
+        if (index != expected_index)
+            segment["missing_segments_before"] = static_cast<double>(index - expected_index);
+        expected_index = static_cast<uint64_t>(index) + 1;
+        CaptureReader reader;
+        if (const auto opened = reader.open(path); !opened) {
+            segment["integrity"] = "Unreadable";
+            segment["diagnostic"] = std::string(to_string(opened.error()));
+        } else {
+            const auto report = reader.audit_integrity();
+            segment["integrity"] = std::string(to_string(report.status));
+            segment["total_blocks"] = std::to_string(report.total_blocks_found);
+            segment["total_samples_per_channel"] = std::to_string(report.total_samples_per_channel);
+            segment["gaps"] = std::to_string(report.gaps_detected);
+            if (reader.header().reserved_flags & HAS_FIRST_SEQUENCE)
+                segment["first_sequence"] = std::to_string(reader.header().first_sequence);
+            if (report.status == CaptureIntegrityStatus::Complete && report.closure_reason)
+                segment["closure_reason"] = std::string(to_string(*report.closure_reason));
+            blocks += report.total_blocks_found;
+            samples += report.total_samples_per_channel;
+        }
+        segments.push_back(std::move(segment));
+    }
+    std::cout << Json(Json::object{
+        {"manifest_version", 1}, {"reconstructed", true}, {"final", false},
+        {"closure_reason", "Recovered"}, {"total_segments", static_cast<double>(segments.size())},
+        {"total_blocks", std::to_string(blocks)}, {"total_samples_per_channel", std::to_string(samples)},
+        {"segments", std::move(segments)}
+    }).dump() << '\n';
+    return 0;
+}
 
 void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Utilitario de Diagnostico e Recuperacao de Gravacoes LSREC (G17)\n"
               << "Uso:\n"
               << "  " << prog << " --audit <arquivo.lsrec>           Audita integridade e relata estado\n"
+              << "  " << prog << " --rebuild-manifest <base.lsrec>  Reconstrui manifesto parcial em JSON na saida padrao\n"
               << "  " << prog << " <origem.lsrec> <destino.lsrec>   Recupera blocos validos de forma nao-destrutiva\n"
               << "  " << prog << " --help                           Exibe esta ajuda\n";
 }
@@ -23,6 +91,18 @@ int main(int argc, char** argv) {
     }
 
     std::string_view arg1(argv[1]);
+    if (arg1 == "--rebuild-manifest") {
+        if (argc != 3) {
+            print_help(argv[0]);
+            return 1;
+        }
+        try {
+            return rebuild_manifest(argv[2]);
+        } catch (const std::filesystem::filesystem_error& error) {
+            std::cerr << "[ERRO] " << error.what() << '\n';
+            return 1;
+        }
+    }
     if (arg1 == "--help" || arg1 == "-h") {
         print_help(argv[0]);
         return 0;

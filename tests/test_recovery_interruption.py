@@ -1,5 +1,6 @@
 """Kill a real recovery after staging starts and verify safe retry."""
 import hashlib
+import json
 from pathlib import Path
 import struct
 import subprocess
@@ -68,3 +69,27 @@ with tempfile.TemporaryDirectory() as root:
     subprocess.run([acqd, "--verify-file", destination, "--expect-blocks", "256"], check=True, timeout=8)
     assert digest(source) == original
     assert list(directory.glob(".librescope-output-*/payload")) == [staged]
+
+    base = directory / "rotation.lsrec"
+    subprocess.run([acqd, "--device", "sim", "--channels", "1", "--samples", "8001",
+                    "--rotate-bytes", "1", "--output", base], check=True, timeout=8)
+    manifest = base.with_suffix(".lsrec.manifest.json")
+    manifest.write_bytes(b"{corrupt")
+    first = directory / "rotation_part0001.lsrec"
+    second = directory / "rotation_part0002.lsrec"
+    third = directory / "rotation_part0003.lsrec"
+    first_original = digest(first)
+    second.rename(directory / "unrelated_part0002.lsrec")
+    third.write_bytes(third.read_bytes()[:-64])
+    third_original = digest(third)
+    result = subprocess.run([recovery, "--rebuild-manifest", base], check=True,
+                            capture_output=True, timeout=8)
+    rebuilt = json.loads(result.stdout)
+    assert rebuilt["reconstructed"] and not rebuilt["final"]
+    assert rebuilt["total_blocks"] == "2" and rebuilt["total_samples_per_channel"] == "4001"
+    assert [s["index"] for s in rebuilt["segments"]] == [1, 3]
+    assert rebuilt["segments"][0]["integrity"] == "Complete"
+    assert rebuilt["segments"][1]["integrity"] == "InterruptedRecoverable"
+    assert rebuilt["segments"][1]["missing_segments_before"] == 1
+    assert manifest.read_bytes() == b"{corrupt"
+    assert digest(first) == first_original and digest(third) == third_original
