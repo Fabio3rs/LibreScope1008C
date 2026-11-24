@@ -6,6 +6,8 @@ import HantekQml 1.0
 
 Dialog {
     id: root
+    property string exportError: ""
+    onOpened: exportError = ""
     title: "Exportar Imagens e Relatórios Técnicos"
     modal: true
     width: Math.min(720, parent.width - 16)
@@ -85,7 +87,7 @@ Dialog {
                         "Imagem da Forma de Onda (PNG)",
                         "Imagem da Forma de Onda (JPEG)",
                         "Dados Tabulares Científicos (CSV)",
-                        "Dados Compatíveis Scope.exe (TXT)"
+                        "Dados Tabulados com Metadados (TXT)"
                     ]
                     currentIndex: 0
                 }
@@ -165,6 +167,14 @@ Dialog {
                 color: "#37475A"
             }
 
+            Label {
+                Layout.fillWidth: true
+                visible: root.exportError.length > 0
+                text: root.exportError
+                color: "#FFB4AB"
+                wrapMode: Text.WordWrap
+            }
+
             // Botão de Exportação
             TouchButton {
                 Layout.fillWidth: true
@@ -174,6 +184,8 @@ Dialog {
                 text: "Exportar Documento..."
                 onClicked: {
                     const idx = formatCombo.currentIndex
+                    root.exportError = ""
+                    saveDocDialog.defaultSuffix = ["pdf", "html", "png", "jpg", "csv", "txt"][idx]
                     if (idx === 0) {
                         saveDocDialog.title = "Exportar Relatório PDF"
                         saveDocDialog.nameFilters = ["Documentos PDF (*.pdf)"]
@@ -195,7 +207,7 @@ Dialog {
                         saveDocDialog.nameFilters = ["Arquivos CSV (*.csv)"]
                         saveDocDialog.open()
                     } else {
-                        saveDocDialog.title = "Exportar Dados TXT (Scope.exe)"
+                        saveDocDialog.title = "Exportar Dados Tabulados"
                         saveDocDialog.nameFilters = ["Arquivos de Texto (*.txt)"]
                         saveDocDialog.open()
                     }
@@ -208,32 +220,28 @@ Dialog {
         id: saveDocDialog
         fileMode: FileDialog.SaveFile
         onAccepted: {
-            if (!scopeController) return
             const p = selectedFile.toString()
             const idx = formatCombo.currentIndex
+            let saved = false
 
-            if (idx === 0) {
-                scopeController.exportPdfReport(p, {
+            if (scopeController && (idx === 0 || idx === 1)) {
+                const options = {
                     title: reportTitle.text,
-                    author: reportAuthor.text,
+                    technician_name: reportAuthor.text,
                     notes: reportNotes.text,
                     print_friendly: printFriendlyCheck.checked
-                })
-            } else if (idx === 1) {
-                scopeController.exportHtmlReport(p, {
-                    title: reportTitle.text,
-                    author: reportAuthor.text,
-                    notes: reportNotes.text,
-                    print_friendly: printFriendlyCheck.checked
-                })
-            } else if (idx === 2 || idx === 3) {
-                scopeController.exportImage(p, 1280, 720, printFriendlyCheck.checked)
-            } else if (idx === 4) {
-                scopeController.exportData(p, "csv")
-            } else {
-                scopeController.exportData(p, "txt")
+                }
+                saved = idx === 0 ? scopeController.exportPdfReport(p, options)
+                                  : scopeController.exportHtmlReport(p, options)
+            } else if (scopeController && (idx === 2 || idx === 3)) {
+                saved = scopeController.exportImage(p, 1280, 720, printFriendlyCheck.checked)
+            } else if (scopeController) {
+                saved = scopeController.exportData(p, idx === 4 ? "csv" : "txt")
             }
-            root.close()
+            if (saved)
+                root.close()
+            else
+                root.exportError = "Falha ao exportar. Verifique o destino e tente novamente."
         }
     }
 }

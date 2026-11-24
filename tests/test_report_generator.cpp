@@ -497,7 +497,8 @@ void test_controller_integration() {
     QVariantMap caps = ctrl.getExportCapabilities();
     assert(caps.contains("imageFormats"));
     assert(caps.contains("reportFormats"));
-    assert(caps.contains("tableFormats"));
+    const QStringList expected_table_formats{"csv", "txt", "tsv"};
+    assert(caps.value("tableFormats").toStringList() == expected_table_formats);
     assert(caps.value("supportsRegionSelection").toBool());
     assert(caps.value("supportsPrintFriendly").toBool());
 

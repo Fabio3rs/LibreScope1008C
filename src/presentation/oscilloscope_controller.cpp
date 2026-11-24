@@ -3878,7 +3878,7 @@ QVariantMap OscilloscopeController::getExportCapabilities() const {
     QVariantMap caps;
     caps["imageFormats"] = QStringList{"png", "jpg", "jpeg", "bmp"};
     caps["reportFormats"] = QStringList{"pdf", "html"};
-    caps["tableFormats"] = QStringList{"csv", "txt", "tsv", "xls", "doc"};
+    caps["tableFormats"] = QStringList{"csv", "txt", "tsv"};
     caps["supportsRegionSelection"] = true;
     caps["supportsPrintFriendly"] = true;
     caps["supports20Measurements"] = true;
