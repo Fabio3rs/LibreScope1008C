@@ -1,4 +1,5 @@
 #include "staged_output.hpp"
+#include "file_sync.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -436,11 +437,18 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     StagedOutput staging;
     const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
     if (!staging.prepare(manifest_path_, replace)) return std::unexpected(core::DeviceError::IoError);
-    std::ofstream os(staging.file(), std::ios::binary);
-    if (!os) return std::unexpected(core::DeviceError::IoError);
-    os << json_text;
-    os.close();
-    if (!os || !staging.publish(manifest_path_, replace)) return std::unexpected(core::DeviceError::IoError);
+#ifdef _WIN32
+    auto* file = _wfopen(staging.file().c_str(), L"wb");
+#else
+    auto* file = std::fopen(staging.file().c_str(), "wb");
+#endif
+    if (!file) return std::unexpected(core::DeviceError::IoError);
+    const bool written = std::fwrite(json_text.data(), 1, json_text.size(), file) == json_text.size();
+    const bool flushed = written && std::fflush(file) == 0 && !std::ferror(file);
+    const bool synced = !policy_.sync_segments || (flushed && sync_flushed_file(file));
+    const bool closed = std::fclose(file) == 0;
+    if (!flushed || !synced || !closed || !staging.publish(manifest_path_, replace))
+        return std::unexpected(core::DeviceError::IoError);
     manifest_published_ = true;
     return {};
 }

@@ -1,13 +1,11 @@
 #include "hantek/recording/capture_writer.hpp"
+#include "file_sync.hpp"
 #include <chrono>
 #include <utility>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
-#else
-#include <cerrno>
-#include <unistd.h>
 #endif
 
 namespace hantek::recording {
@@ -181,18 +179,7 @@ std::expected<void, core::DeviceError> CaptureWriter::close(
 
         const bool flushed = std::fflush(file_) == 0 && !std::ferror(file_);
         if (flushed) flushed_blocks_ = telemetry_.total_blocks();
-        bool synced = true;
-        if (flushed && sync_file) {
-#ifdef _WIN32
-            synced = _commit(_fileno(file_)) == 0;
-#else
-            int result;
-            do {
-                result = fsync(fileno(file_));
-            } while (result < 0 && errno == EINTR);
-            synced = result == 0;
-#endif
-        }
+        const bool synced = !sync_file || (flushed && sync_flushed_file(file_));
         const bool closed = std::fclose(std::exchange(file_, nullptr)) == 0;
         is_open_ = false;
         if (!trailer_written || !flushed || !synced || !closed) {
