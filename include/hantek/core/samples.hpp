@@ -327,31 +327,29 @@ struct SampleBatch {
 
             enum class State { Unknown, Low, High };
             State state = State::Unknown;
+            double crossing = -1.0;
 
             for (size_t i = 0; i < n; ++i) {
-                const float val = s[i];
-                if (state == State::Low && val > thresh + h) {
-                    // Cruzamento de subida entre i-1 e i
-                    if (i > 0 && s[i] != s[i - 1]) {
-                        const double frac = (thresh - s[i - 1]) / (s[i] - s[i - 1]);
-                        rising_edges.push_back(static_cast<double>(i - 1) + std::clamp(frac, 0.0, 1.0));
-                    } else {
-                        rising_edges.push_back(static_cast<double>(i));
-                    }
-                    state = State::High;
-                } else if (state == State::High && val < thresh - h) {
-                    // Cruzamento de descida entre i-1 e i
-                    if (i > 0 && s[i] != s[i - 1]) {
-                        const double frac = (thresh - s[i - 1]) / (s[i] - s[i - 1]);
-                        falling_edges.push_back(static_cast<double>(i - 1) + std::clamp(frac, 0.0, 1.0));
-                    } else {
-                        falling_edges.push_back(static_cast<double>(i));
-                    }
-                    state = State::Low;
-                } else if (state == State::Unknown) {
+                const double val = s[i];
+                if (state == State::Unknown) {
                     if (val > thresh + h) state = State::High;
                     else if (val < thresh - h) state = State::Low;
+                    continue;
                 }
+                const double previous = s[i - 1];
+                const bool rising = state == State::Low;
+                const bool beyond_midpoint = rising ? val > thresh : val < thresh;
+                if (!beyond_midpoint) {
+                    crossing = -1.0;
+                    continue;
+                }
+                if (rising ? previous <= thresh : previous >= thresh)
+                    crossing = static_cast<double>(i - 1) + (thresh - previous) / (val - previous);
+                if (rising ? val <= thresh + h : val >= thresh - h) continue;
+                if (crossing >= 0.0)
+                    (rising ? rising_edges : falling_edges).push_back(crossing);
+                state = rising ? State::High : State::Low;
+                crossing = -1.0;
             }
 
             // 5. Frequência e Período
