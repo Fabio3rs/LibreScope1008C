@@ -1042,6 +1042,7 @@ void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
     replay_stop_.request_stop();
     replay_stop_ = std::stop_source{};
     replay_block_ = 0;
+    replay_cache_bytes_ = 0;
     if (!replay_export_busy()) {
         replay_export_status_.clear();
         emit replayExportChanged();
@@ -1142,6 +1143,7 @@ void OscilloscopeController::advance_replay() {
         QString gap;
         QString error;
         bool terminal_gap = false;
+        std::optional<size_t> cache_bytes;
     };
     const auto reader = replay_reader_;
     const auto index = replay_index_;
@@ -1153,6 +1155,7 @@ void OscilloscopeController::advance_replay() {
         watcher->deleteLater();
         if (reader != replay_reader_ || index != replay_index_) return;
         replay_pending_ = false;
+        if (frame->cache_bytes) replay_cache_bytes_ = *frame->cache_bytes;
         if (!frame->gap.isEmpty()) {
             std::lock_guard lock(data_mutex_);
             if (latest_batch_.max_voltage_sample_count()) {
@@ -1200,6 +1203,7 @@ void OscilloscopeController::advance_replay() {
                 const auto& entry = index->index_entry(block);
                 if (entry.gap_before) frame->gap = tr("Lacuna antes da sequência %1").arg(entry.seq_id);
                 auto batch = index->read_block(block);
+                frame->cache_bytes = index->cache_memory_bytes();
                 if (batch) frame->batch = std::move(*batch);
                 else frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
                 if (block + 1 == blocks) {

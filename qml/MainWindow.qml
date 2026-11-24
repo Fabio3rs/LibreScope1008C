@@ -862,6 +862,12 @@ ApplicationWindow {
                 }
                 Label { text: scopeController ? "/ " + scopeController.replayBlockCount : "" }
                 Label {
+                    objectName: "replayCacheUsage"
+                    readonly property double bytes: scopeController ? scopeController.replayCacheBytes : 0
+                    text: bytes >= 1048576 ? "Cache " + (bytes / 1048576).toFixed(1) + " MiB"
+                                           : "Cache " + Math.ceil(bytes / 1024) + " KiB"
+                }
+                Label {
                     visible: sessionOverview.visible
                     text: scopeController ? "CH" + scopeController.replayOverviewChannel : ""
                 }

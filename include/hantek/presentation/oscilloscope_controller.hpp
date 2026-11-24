@@ -64,6 +64,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockNumber READ replay_block_number NOTIFY replayPositionChanged)
+    Q_PROPERTY(qulonglong replayCacheBytes READ replay_cache_bytes NOTIFY replayPositionChanged)
     Q_PROPERTY(QVariantList replayOverview READ replay_overview NOTIFY replayOverviewChanged)
     Q_PROPERTY(int replayOverviewChannel READ replay_overview_channel NOTIFY replayOverviewChanged)
     Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
@@ -191,6 +192,7 @@ public:
     QString replay_position() const { return replay_position_; }
     int replay_block_count() const;
     int replay_block_number() const;
+    qulonglong replay_cache_bytes() const noexcept { return replay_index_ ? replay_cache_bytes_ : 0; }
     QVariantList replay_overview() const { return replay_index_ ? replay_overview_ : QVariantList{}; }
     int replay_overview_channel() const { return replay_index_ ? replay_overview_channel_ : 0; }
     bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
@@ -527,6 +529,7 @@ private:
     std::shared_ptr<recording::IndexedCaptureReader> replay_index_;
     std::shared_ptr<std::atomic<bool>> replay_index_cancel_;
     size_t replay_block_ = 0;
+    qulonglong replay_cache_bytes_ = 0;
     QVariantList replay_overview_;
     int replay_overview_channel_ = 0;
     std::stop_source replay_stop_;

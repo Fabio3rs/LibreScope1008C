@@ -1121,6 +1121,9 @@ int main(int argc, char* argv[]) {
     if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return 1;
     auto* blockSelector = window->findChild<QQuickItem*>("replayBlockSelector");
+    auto* cacheUsage = window->findChild<QQuickItem*>("replayCacheUsage");
+    if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay_cache_bytes() == 0 ||
+        !cacheUsage->property("text").toString().contains("KiB")) return 1;
     if (scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 2 ||
         scope_ctrl.seekReplayBlock(3) || !blockSelector ||
         !QTest::qWaitFor([&] { return blockSelector->isVisible() && blockSelector->height() >= 44 &&
