@@ -20,6 +20,7 @@
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/dsp/fft_processor.hpp"
+#include "hantek/dsp/math_channel.hpp"
 
 namespace hantek::presentation {
 
@@ -73,6 +74,17 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool fftValid READ fft_valid NOTIFY fftResultUpdated)
     Q_PROPERTY(int sampleCount READ sample_count NOTIFY dataUpdated)
     Q_PROPERTY(double timeSpanSeconds READ time_span_seconds NOTIFY dataUpdated)
+
+    // Canal Matemático Integrado (G22)
+    Q_PROPERTY(bool mathEnabled READ math_enabled WRITE set_math_enabled NOTIFY mathConfigChanged)
+    Q_PROPERTY(int mathOperator READ math_operator WRITE set_math_operator NOTIFY mathConfigChanged)
+    Q_PROPERTY(int mathChannelA READ math_channel_a WRITE set_math_channel_a NOTIFY mathConfigChanged)
+    Q_PROPERTY(int mathChannelB READ math_channel_b WRITE set_math_channel_b NOTIFY mathConfigChanged)
+    Q_PROPERTY(double mathScalarB READ math_scalar_b WRITE set_math_scalar_b NOTIFY mathConfigChanged)
+    Q_PROPERTY(bool mathUseScalarB READ math_use_scalar_b WRITE set_math_use_scalar_b NOTIFY mathConfigChanged)
+    Q_PROPERTY(QString mathUnit READ math_unit NOTIFY mathResultUpdated)
+    Q_PROPERTY(QString mathStatus READ math_status NOTIFY mathResultUpdated)
+    Q_PROPERTY(bool mathValid READ math_valid NOTIFY mathResultUpdated)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -165,6 +177,10 @@ public:
     Q_INVOKABLE QVariantList getFftPhases() const;
     Q_INVOKABLE QVariantList getFftFrequencies() const;
 
+    // Métodos Q_INVOKABLE para extração de dados do Canal Matemático (G22)
+    Q_INVOKABLE QList<double> getMathSamples() const;
+    Q_INVOKABLE QString getMathMeasurement(const QString& param) const;
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
@@ -181,6 +197,24 @@ public:
     [[nodiscard]] double fft_nyquist_frequency() const;
     [[nodiscard]] bool fft_valid() const;
     void trigger_fft_calculation();
+
+    // Métodos e controle do Canal Matemático (G22)
+    [[nodiscard]] bool math_enabled() const noexcept { return math_enabled_; }
+    void set_math_enabled(bool enabled);
+    [[nodiscard]] int math_operator() const noexcept { return math_operator_; }
+    void set_math_operator(int op);
+    [[nodiscard]] int math_channel_a() const noexcept { return math_channel_a_; }
+    void set_math_channel_a(int ch);
+    [[nodiscard]] int math_channel_b() const noexcept { return math_channel_b_; }
+    void set_math_channel_b(int ch);
+    [[nodiscard]] double math_scalar_b() const noexcept { return math_scalar_b_; }
+    void set_math_scalar_b(double val);
+    [[nodiscard]] bool math_use_scalar_b() const noexcept { return math_use_scalar_b_; }
+    void set_math_use_scalar_b(bool use);
+    [[nodiscard]] QString math_unit() const;
+    [[nodiscard]] QString math_status() const;
+    [[nodiscard]] bool math_valid() const;
+    void trigger_math_calculation();
 
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
@@ -211,6 +245,8 @@ signals:
     void fftScaleChanged(int scale);
     void fftSizeChanged(int size);
     void fftResultUpdated();
+    void mathConfigChanged();
+    void mathResultUpdated();
 
 private slots:
     void on_timer_tick();
@@ -268,6 +304,16 @@ private:
     int fft_size_{1024};
     mutable std::mutex fft_mutex_;
     dsp::FftResult latest_fft_{};
+
+    // Estado do canal matemático (G22)
+    bool math_enabled_{false};
+    int math_operator_{0}; // 0 = Add (A + B)
+    int math_channel_a_{0};
+    int math_channel_b_{1};
+    double math_scalar_b_{0.0};
+    bool math_use_scalar_b_{false};
+    mutable std::mutex math_mutex_;
+    dsp::MathResult latest_math_{};
 
     QTimer* timer_{nullptr};
 };

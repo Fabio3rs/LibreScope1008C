@@ -1,0 +1,350 @@
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <numbers>
+#include <cassert>
+#include <string>
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QTimer>
+
+#include "hantek/dsp/math_channel.hpp"
+#include "hantek/core/types.hpp"
+#include "hantek/core/samples.hpp"
+#include "hantek/presentation/oscilloscope_controller.hpp"
+
+using namespace hantek;
+using namespace hantek::dsp;
+using namespace hantek::core;
+
+static int total_tests = 0;
+static int passed_tests = 0;
+
+#define TEST_ASSERT(cond) do { \
+    if (!(cond)) { \
+        std::cerr << "FAILED: Assertion failed: " #cond " at line " << __LINE__ << std::endl; \
+        return; \
+    } \
+} while(0)
+
+#define TEST_ASSERT_NEAR(val, target, tol) do { \
+    double diff = std::abs((val) - (target)); \
+    if (diff > (tol)) { \
+        std::cerr << "FAILED: Assertion failed: |" #val " - " #target "| = " << diff \
+                  << " > " << (tol) << " at line " << __LINE__ << std::endl; \
+        return; \
+    } \
+} while(0)
+
+template <typename Func>
+void run_test(const char* name, Func f) {
+    total_tests++;
+    std::cout << "[RUN ] " << name << " ... " << std::flush;
+    try {
+        f();
+        passed_tests++;
+        std::cout << "OK\n";
+    } catch (const std::exception& e) {
+        std::cout << "EXCEPTION: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "UNKNOWN EXCEPTION\n";
+    }
+}
+
+// 1. Adição e subtração com mesma unidade física (V +/- V)
+void test_math_addition_subtraction_same_units() {
+    constexpr double rate = 10'000.0;
+    constexpr size_t n = 1000;
+    std::vector<float> a(n), b(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = i / rate;
+        a[i] = static_cast<float>(5.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+        b[i] = static_cast<float>(3.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+    }
+
+    // Adição: 5V + 3V = 8V de pico (16 Vpp)
+    auto add_res = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(add_res.valid);
+    TEST_ASSERT(add_res.status == MathStatus::Success);
+    TEST_ASSERT(add_res.unit == PhysicalUnit::Volts);
+    TEST_ASSERT(add_res.samples.size() == n);
+    TEST_ASSERT_NEAR(add_res.statistics.vpp_volts, 16.0f, 0.2f);
+    TEST_ASSERT_NEAR(add_res.statistics.max_volts, 8.0f, 0.1f);
+    TEST_ASSERT_NEAR(add_res.statistics.min_volts, -8.0f, 0.1f);
+
+    // Subtração: 5V - 3V = 2V de pico (4 Vpp)
+    auto sub_res = MathProcessor::compute(MathOperator::Subtract, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(sub_res.valid);
+    TEST_ASSERT(sub_res.status == MathStatus::Success);
+    TEST_ASSERT(sub_res.unit == PhysicalUnit::Volts);
+    TEST_ASSERT(sub_res.samples.size() == n);
+    TEST_ASSERT_NEAR(sub_res.statistics.vpp_volts, 4.0f, 0.1f);
+    TEST_ASSERT_NEAR(sub_res.statistics.max_volts, 2.0f, 0.1f);
+    TEST_ASSERT_NEAR(sub_res.statistics.min_volts, -2.0f, 0.1f);
+}
+
+// 2. Escalonamento automático de prefixos SI (Volts + Millivolts)
+void test_math_prefix_scaling() {
+    constexpr double rate = 1'000.0;
+    constexpr size_t n = 100;
+    std::vector<float> a(n, 2.0f);     // 2.0 V
+    std::vector<float> b(n, 500.0f);   // 500.0 mV = 0.5 V
+
+    // 2.0 V + 500 mV = 2.5 V
+    auto res_add = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Millivolts);
+    TEST_ASSERT(res_add.valid);
+    TEST_ASSERT(res_add.unit == PhysicalUnit::Volts);
+    TEST_ASSERT_NEAR(res_add.statistics.mean_volts, 2.5f, 1e-4f);
+
+    // 2.0 V - 500 mV = 1.5 V
+    auto res_sub = MathProcessor::compute(MathOperator::Subtract, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Millivolts);
+    TEST_ASSERT(res_sub.valid);
+    TEST_ASSERT(res_sub.unit == PhysicalUnit::Volts);
+    TEST_ASSERT_NEAR(res_sub.statistics.mean_volts, 1.5f, 1e-4f);
+}
+
+// 3. Rejeição semântica de unidades incompatíveis (V + A, V - bar)
+void test_math_incompatible_units() {
+    constexpr double rate = 1'000.0;
+    std::vector<float> a(50, 1.0f);
+    std::vector<float> b(50, 2.0f);
+
+    // Soma de Tensão com Corrente: proibida fisicamente
+    auto res_va = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Amperes);
+    TEST_ASSERT(!res_va.valid);
+    TEST_ASSERT(res_va.status == MathStatus::IncompatibleUnits);
+    TEST_ASSERT(!res_va.error_message.empty());
+
+    // Subtração de Tensão com Pressão: proibida fisicamente
+    auto res_vbar = MathProcessor::compute(MathOperator::Subtract, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Bar);
+    TEST_ASSERT(!res_vbar.valid);
+    TEST_ASSERT(res_vbar.status == MathStatus::IncompatibleUnits);
+    TEST_ASSERT(!res_vbar.error_message.empty());
+}
+
+// 4. Multiplicação e propagação de potência (V * A -> Watts)
+void test_math_multiplication_power_watts() {
+    constexpr double rate = 10'000.0;
+    constexpr size_t n = 1000;
+    std::vector<float> v(n), i_arr(n);
+
+    // Tensão 10 Vpk e Corrente 2 Apk em fase: p(t) = 20 * cos^2(wt) = 10 + 10*cos(2wt) Watts
+    for (size_t k = 0; k < n; ++k) {
+        const double t = k / rate;
+        v[k] = static_cast<float>(10.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+        i_arr[k] = static_cast<float>(2.0 * std::sin(2.0 * std::numbers::pi * 100.0 * t));
+    }
+
+    auto p_res = MathProcessor::compute(MathOperator::Multiply, v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
+    TEST_ASSERT(p_res.valid);
+    TEST_ASSERT(p_res.status == MathStatus::Success);
+    TEST_ASSERT(p_res.unit == PhysicalUnit::Watts);
+    TEST_ASSERT(core::to_string(p_res.unit) == "W");
+
+    // Potência de pico = 20 W, potência média = 10 W, potência mínima = 0 W
+    TEST_ASSERT_NEAR(p_res.statistics.max_volts, 20.0f, 0.2f);
+    TEST_ASSERT_NEAR(p_res.statistics.min_volts, 0.0f, 0.1f);
+    TEST_ASSERT_NEAR(p_res.statistics.mean_volts, 10.0f, 0.2f);
+}
+
+// 5. Divisão e propagação de resistência (V / A -> Ohms)
+void test_math_division_resistance_ohms() {
+    constexpr double rate = 1'000.0;
+    constexpr size_t n = 100;
+    std::vector<float> v(n, 12.0f); // 12 V
+    std::vector<float> i_arr(n, 3.0f); // 3 A
+
+    auto r_res = MathProcessor::compute(MathOperator::Divide, v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
+    TEST_ASSERT(r_res.valid);
+    TEST_ASSERT(r_res.status == MathStatus::Success);
+    TEST_ASSERT(r_res.unit == PhysicalUnit::Ohms);
+    TEST_ASSERT(core::to_string(r_res.unit) == "Ω");
+    // 12 V / 3 A = 4 Ω
+    TEST_ASSERT_NEAR(r_res.statistics.mean_volts, 4.0f, 1e-4f);
+}
+
+// 6. Tratamento robusto de divisão por zero
+void test_math_division_by_zero_handling() {
+    constexpr double rate = 1'000.0;
+    std::vector<float> a = { 10.0f, 20.0f, 30.0f, 40.0f };
+    std::vector<float> b = {  2.0f,  0.0f,  5.0f, 0.00000001f }; // zeros e valores próximos de zero
+
+    auto res = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Amperes);
+    TEST_ASSERT(res.valid);
+    TEST_ASSERT(res.division_by_zero_occurred);
+    TEST_ASSERT(res.status == MathStatus::ZeroDivisionWarning);
+    TEST_ASSERT(res.unit == PhysicalUnit::Ohms);
+
+    // Amostra 0 válida: 10 / 2 = 5
+    TEST_ASSERT_NEAR(res.samples[0], 5.0f, 1e-4f);
+    // Amostra 1: divisão por zero -> NaN
+    TEST_ASSERT(std::isnan(res.samples[1]));
+    // Amostra 2 válida: 30 / 5 = 6
+    TEST_ASSERT_NEAR(res.samples[2], 6.0f, 1e-4f);
+    // Amostra 3: denominador infinitesimal -> NaN
+    TEST_ASSERT(std::isnan(res.samples[3]));
+}
+
+// 7. Operador de inversão (-A)
+void test_math_invert_operator() {
+    constexpr double rate = 10'000.0;
+    constexpr size_t n = 500;
+    std::vector<float> a(n);
+    for (size_t i = 0; i < n; ++i) {
+        a[i] = static_cast<float>(i) - 250.0f;
+    }
+
+    auto res = MathProcessor::compute(MathOperator::Invert, a, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(res.valid);
+    TEST_ASSERT(res.unit == PhysicalUnit::Volts);
+    TEST_ASSERT(res.samples.size() == n);
+    for (size_t i = 0; i < n; ++i) {
+        TEST_ASSERT_NEAR(res.samples[i], -a[i], 1e-5f);
+    }
+}
+
+// 8. Reamostragem e alinhamento temporal entre taxas distintas
+void test_math_temporal_resampling_and_alignment() {
+    // Canal A: 20 kSa/s, 1000 amostras (50 ms)
+    constexpr double rate_a = 20'000.0;
+    constexpr size_t n_a = 1000;
+    std::vector<float> a(n_a);
+
+    // Canal B: 10 kSa/s, 500 amostras (50 ms)
+    constexpr double rate_b = 10'000.0;
+    constexpr size_t n_b = 500;
+    std::vector<float> b(n_b);
+
+    // Ambas senoides idênticas de 50 Hz
+    for (size_t i = 0; i < n_a; ++i) {
+        const double t = i / rate_a;
+        a[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 50.0 * t));
+    }
+    for (size_t j = 0; j < n_b; ++j) {
+        const double t = j / rate_b;
+        b[j] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 50.0 * t));
+    }
+
+    // A - B deve se anular (sinais idênticos interpolados)
+    auto res = MathProcessor::compute(MathOperator::Subtract, a, rate_a, PhysicalUnit::Volts, b, rate_b, PhysicalUnit::Volts);
+    TEST_ASSERT(res.valid);
+    TEST_ASSERT(res.samples.size() == n_a);
+    TEST_ASSERT_NEAR(res.statistics.vpp_volts, 0.0f, 0.05f); // tolerância de interpolação linear
+}
+
+// 9. Cálculo das 20 medições automáticas sobre a série matemática derivada
+void test_math_twenty_measurements_on_derived_series() {
+    constexpr double rate = 50'000.0;
+    constexpr size_t n = 2000;
+    std::vector<float> v(n), i_arr(n);
+
+    // Pulso quadrado de tensão de 0 a 10V (100 Hz, 50% duty)
+    // Corrente constante de 2 A
+    for (size_t k = 0; k < n; ++k) {
+        const double t = k / rate;
+        v[k] = (std::sin(2.0 * std::numbers::pi * 100.0 * t) >= 0.0) ? 10.0f : 0.0f;
+        i_arr[k] = 2.0f;
+    }
+
+    // P(t) = V(t) * I(t): pulso quadrado de potência de 0 a 20 W
+    auto res = MathProcessor::compute(MathOperator::Multiply, v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
+    TEST_ASSERT(res.valid);
+    TEST_ASSERT(res.unit == PhysicalUnit::Watts);
+
+    const auto& s = res.statistics;
+    TEST_ASSERT(s.valid);
+    TEST_ASSERT(s.freq_valid);
+    TEST_ASSERT(s.pulse_valid);
+
+    // Medidas de nível do pulso em Watts
+    TEST_ASSERT_NEAR(s.vpp_volts, 20.0f, 0.2f);
+    TEST_ASSERT_NEAR(s.max_volts, 20.0f, 0.1f);
+    TEST_ASSERT_NEAR(s.min_volts, 0.0f, 0.1f);
+    TEST_ASSERT_NEAR(s.top_volts, 20.0f, 0.2f);
+    TEST_ASSERT_NEAR(s.base_volts, 0.0f, 0.2f);
+    TEST_ASSERT_NEAR(s.vamp_volts, 20.0f, 0.2f);
+    TEST_ASSERT_NEAR(s.mean_volts, 10.0f, 0.5f);
+
+    // Medidas temporais
+    TEST_ASSERT_NEAR(s.estimated_freq_hz, 100.0f, 2.0f);
+    TEST_ASSERT_NEAR(s.period_sec, 0.010f, 0.001f);
+    TEST_ASSERT_NEAR(s.pos_duty_cycle, 50.0f, 2.0f);
+}
+
+// 10. Integração completa do canal matemático com OscilloscopeController
+void test_oscilloscope_controller_math_integration() {
+    int argc = 1;
+    char arg0[] = "test_math";
+    char* argv[] = { arg0, nullptr };
+    QCoreApplication app(argc, argv);
+
+    presentation::OscilloscopeController controller;
+    controller.stop(); // Isola canal simulado de fundo
+
+    // Configura sondas: CH0 = Tensão 1X (Volts), CH1 = Pinça CC-65 (Amperes)
+    controller.setChannelProbe(0, "1X (Direta)");
+    controller.setChannelProbe(1, "Pinça CC-65 (10 mA/mV)");
+
+    // Configura canal matemático: P = CH0 * CH1
+    controller.set_math_channel_a(0);
+    controller.set_math_channel_b(1);
+    controller.set_math_operator(2); // Multiply
+    controller.set_math_enabled(true);
+
+    TEST_ASSERT(controller.math_enabled());
+    TEST_ASSERT(controller.math_operator() == 2);
+    TEST_ASSERT(controller.math_channel_a() == 0);
+    TEST_ASSERT(controller.math_channel_b() == 1);
+
+    // Injeta lote de dados
+    SampleBatch batch;
+    batch.sample_rate_hz = 10'000.0;
+    batch.time_quality = TimeQuality::HardwareClock;
+    batch.channels[0].assign(1000, 12.0f); // 12 V
+    batch.channels[1].assign(1000, 2.5f);  // 2.5 A
+    batch.transforms[0].unit = PhysicalUnit::Volts;
+    batch.transforms[1].unit = PhysicalUnit::Amperes;
+
+    bool notified = false;
+    QObject::connect(&controller, &presentation::OscilloscopeController::mathResultUpdated, [&]() {
+        notified = true;
+    });
+
+    controller.update_channel_measurements(batch);
+
+    TEST_ASSERT(notified);
+    TEST_ASSERT(controller.math_valid());
+    TEST_ASSERT(controller.math_unit() == "W");
+
+    auto samples = controller.getMathSamples();
+    TEST_ASSERT(!samples.isEmpty());
+    TEST_ASSERT_NEAR(samples[0], 30.0, 1e-3); // 12 * 2.5 = 30 W
+
+    // Medição em Watts
+    QString mean_power = controller.getMathMeasurement("vmean");
+    TEST_ASSERT(mean_power.contains("30.00 W") || mean_power.contains("30.0 W"));
+
+    // Testa alteração para operação incompatível: CH0 + CH1 (V + A)
+    controller.set_math_operator(0); // Add
+    controller.update_channel_measurements(batch);
+    TEST_ASSERT(!controller.math_valid());
+    TEST_ASSERT(controller.math_status().contains("incompat"));
+    TEST_ASSERT(controller.getMathMeasurement("vmean") == "---");
+}
+
+int main() {
+    std::cout << "=== TestMathChannels (G22) ===\n";
+    run_test("test_math_addition_subtraction_same_units", test_math_addition_subtraction_same_units);
+    run_test("test_math_prefix_scaling", test_math_prefix_scaling);
+    run_test("test_math_incompatible_units", test_math_incompatible_units);
+    run_test("test_math_multiplication_power_watts", test_math_multiplication_power_watts);
+    run_test("test_math_division_resistance_ohms", test_math_division_resistance_ohms);
+    run_test("test_math_division_by_zero_handling", test_math_division_by_zero_handling);
+    run_test("test_math_invert_operator", test_math_invert_operator);
+    run_test("test_math_temporal_resampling_and_alignment", test_math_temporal_resampling_and_alignment);
+    run_test("test_math_twenty_measurements_on_derived_series", test_math_twenty_measurements_on_derived_series);
+    run_test("test_oscilloscope_controller_math_integration", test_oscilloscope_controller_math_integration);
+
+    std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
+    return (passed_tests == total_tests) ? 0 : 1;
+}

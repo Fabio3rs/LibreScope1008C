@@ -95,6 +95,7 @@ add_library(hantek_core STATIC
     src/automotive/preset_database.cpp
     src/automotive/ignition_analyzer.cpp
     src/dsp/fft_processor.cpp
+    src/dsp/math_channel.cpp
     vendor/json11/json11.cpp
 )
 target_include_directories(hantek_core PUBLIC
@@ -471,6 +472,13 @@ if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     target_link_libraries(test_fft_integration PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_test(NAME TestFftIntegration COMMAND test_fft_integration WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestFftIntegration PROPERTIES TIMEOUT 15)
+
+    add_executable(test_math_channels tests/test_math_channels.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_math_channels PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestMathChannels COMMAND test_math_channels WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestMathChannels PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND)

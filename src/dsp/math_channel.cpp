@@ -1,0 +1,323 @@
+#include "hantek/dsp/math_channel.hpp"
+#include "hantek/dsp/measurements.hpp"
+#include <cmath>
+#include <limits>
+#include <algorithm>
+
+namespace hantek::dsp {
+
+static std::pair<std::string_view, float> base_unit_factor(core::PhysicalUnit unit) {
+    using core::PhysicalUnit;
+    switch (unit) {
+        case PhysicalUnit::Volts:        return {"V", 1.0f};
+        case PhysicalUnit::Millivolts:   return {"V", 1e-3f};
+        case PhysicalUnit::Kilovolts:    return {"V", 1e3f};
+        case PhysicalUnit::Amperes:      return {"A", 1.0f};
+        case PhysicalUnit::Milliamperes: return {"A", 1e-3f};
+        case PhysicalUnit::Celsius:      return {"°C", 1.0f};
+        case PhysicalUnit::Hertz:        return {"Hz", 1.0f};
+        case PhysicalUnit::Seconds:      return {"s", 1.0f};
+        case PhysicalUnit::Bar:          return {"bar", 1.0f};
+        case PhysicalUnit::Psi:          return {"psi", 1.0f};
+        case PhysicalUnit::KPa:          return {"kPa", 1.0f};
+        case PhysicalUnit::Watts:        return {"W", 1.0f};
+        case PhysicalUnit::Ohms:         return {"Ω", 1.0f};
+        case PhysicalUnit::VoltsSquared: return {"V²", 1.0f};
+        case PhysicalUnit::Unitless:     return {"", 1.0f};
+        case PhysicalUnit::RawCounts:    return {"counts", 1.0f};
+    }
+    return {"", 1.0f};
+}
+
+std::pair<core::PhysicalUnit, std::string>
+MathProcessor::derive_unit(MathOperator op, core::PhysicalUnit unit_a, core::PhysicalUnit unit_b,
+                           float& scale_a, float& scale_b) {
+    using core::PhysicalUnit;
+    scale_a = 1.0f;
+    scale_b = 1.0f;
+
+    if (op == MathOperator::Invert) {
+        return {unit_a, ""};
+    }
+
+    const auto [base_a, factor_a] = base_unit_factor(unit_a);
+    const auto [base_b, factor_b] = base_unit_factor(unit_b);
+
+    if (op == MathOperator::Add || op == MathOperator::Subtract) {
+        // Se uma for adimensional e a outra não, assume escalar na unidade da outra
+        if (unit_a == PhysicalUnit::Unitless && unit_b != PhysicalUnit::Unitless) {
+            return {unit_b, ""};
+        }
+        if (unit_b == PhysicalUnit::Unitless && unit_a != PhysicalUnit::Unitless) {
+            return {unit_a, ""};
+        }
+        // Se ambas têm a mesma grandeza base (ex: Volts e Millivolts, ou Amperes e Milliamperes)
+        if (base_a == base_b && !base_a.empty()) {
+            scale_b = factor_b / factor_a;
+            return {unit_a, ""};
+        }
+        if (unit_a == unit_b) {
+            return {unit_a, ""};
+        }
+        return {PhysicalUnit::Unitless,
+            "Unidades físicas incompatíveis para " + std::string(to_string(op)) + ": " +
+            std::string(core::to_string(unit_a)) + " e " + std::string(core::to_string(unit_b))};
+    }
+
+    if (op == MathOperator::Multiply) {
+        // Se uma for adimensional, o resultado herda a unidade da outra
+        if (unit_a == PhysicalUnit::Unitless) return {unit_b, ""};
+        if (unit_b == PhysicalUnit::Unitless) return {unit_a, ""};
+
+        // V * A ou A * V -> W (Watts)
+        if ((base_a == "V" && base_b == "A") || (base_a == "A" && base_b == "V")) {
+            scale_a = factor_a;
+            scale_b = factor_b;
+            return {PhysicalUnit::Watts, ""};
+        }
+
+        // V * V -> V²
+        if (base_a == "V" && base_b == "V") {
+            scale_a = factor_a;
+            scale_b = factor_b;
+            return {PhysicalUnit::VoltsSquared, ""};
+        }
+
+        return {PhysicalUnit::Unitless, ""};
+    }
+
+    if (op == MathOperator::Divide) {
+        // Divisão por adimensional: preserva unidade de A
+        if (unit_b == PhysicalUnit::Unitless) return {unit_a, ""};
+
+        // V / A -> Ω (Ohms)
+        if (base_a == "V" && base_b == "A") {
+            scale_a = factor_a;
+            scale_b = factor_b;
+            return {PhysicalUnit::Ohms, ""};
+        }
+
+        // Mesma grandeza base: razão adimensional
+        if (base_a == base_b && !base_a.empty()) {
+            scale_a = factor_a;
+            scale_b = factor_b;
+            return {PhysicalUnit::Unitless, ""};
+        }
+
+        if (unit_a == unit_b) {
+            return {PhysicalUnit::Unitless, ""};
+        }
+
+        return {PhysicalUnit::Unitless, ""};
+    }
+
+    return {unit_a, ""};
+}
+
+MathResult MathProcessor::compute(
+    MathOperator op,
+    std::span<const float> samples_a,
+    double rate_a,
+    core::PhysicalUnit unit_a,
+    std::span<const float> samples_b,
+    double rate_b,
+    core::PhysicalUnit unit_b,
+    double time_offset_b)
+{
+    MathResult result;
+
+    if (samples_a.empty() || rate_a <= 0.0) {
+        result.status = MathStatus::EmptyInput;
+        result.error_message = "Canal A sem amostras válidas ou taxa nula";
+        return result;
+    }
+
+    if (op != MathOperator::Invert && (samples_b.empty() || rate_b <= 0.0)) {
+        result.status = MathStatus::EmptyInput;
+        result.error_message = "Canal B sem amostras válidas ou taxa nula";
+        return result;
+    }
+
+    float scale_a = 1.0f;
+    float scale_b = 1.0f;
+    auto [derived_unit, err_msg] = derive_unit(op, unit_a, unit_b, scale_a, scale_b);
+
+    if (!err_msg.empty()) {
+        result.status = MathStatus::IncompatibleUnits;
+        result.error_message = std::move(err_msg);
+        result.unit = derived_unit;
+        return result;
+    }
+
+    result.unit = derived_unit;
+    result.sample_rate_hz = rate_a;
+
+    if (op == MathOperator::Invert) {
+        result.samples.resize(samples_a.size());
+        for (size_t i = 0; i < samples_a.size(); ++i) {
+            result.samples[i] = -samples_a[i];
+        }
+        result.status = MathStatus::Success;
+        result.valid = true;
+        result.statistics = SignalProcessor::calculate_all_measurements(result.samples, result.sample_rate_hz);
+        return result;
+    }
+
+    bool div_zero = false;
+    const bool fast_aligned = (std::abs(rate_a - rate_b) < 1e-3) && (std::abs(time_offset_b) < 1e-9);
+
+    if (fast_aligned) {
+        const size_t len = std::min(samples_a.size(), samples_b.size());
+        result.samples.resize(len);
+
+        for (size_t i = 0; i < len; ++i) {
+            const float va = samples_a[i] * scale_a;
+            const float vb = samples_b[i] * scale_b;
+            float vr = 0.0f;
+
+            switch (op) {
+                case MathOperator::Add:
+                    vr = va + vb;
+                    break;
+                case MathOperator::Subtract:
+                    vr = va - vb;
+                    break;
+                case MathOperator::Multiply:
+                    vr = va * vb;
+                    break;
+                case MathOperator::Divide:
+                    if (std::abs(vb) < 1e-7f) {
+                        vr = std::numeric_limits<float>::quiet_NaN();
+                        div_zero = true;
+                    } else {
+                        vr = va / vb;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            result.samples[i] = vr;
+        }
+    } else {
+        // Alinhamento temporal com interpolação linear de B no grid temporal de A
+        const size_t len = samples_a.size();
+        result.samples.resize(len);
+
+        const double dt_a = 1.0 / rate_a;
+        const double b_max_idx = static_cast<double>(samples_b.size() - 1);
+
+        for (size_t i = 0; i < len; ++i) {
+            const double t = static_cast<double>(i) * dt_a;
+            const double t_in_b = t - time_offset_b;
+            const double pos_b = t_in_b * rate_b;
+
+            float vb = 0.0f;
+            if (pos_b < 0.0 || pos_b > b_max_idx) {
+                // Fora do intervalo temporal de B
+                result.samples[i] = std::numeric_limits<float>::quiet_NaN();
+                continue;
+            }
+
+            const size_t idx0 = static_cast<size_t>(pos_b);
+            const size_t idx1 = std::min(idx0 + 1, samples_b.size() - 1);
+            const float frac = static_cast<float>(pos_b - static_cast<double>(idx0));
+
+            vb = (1.0f - frac) * samples_b[idx0] + frac * samples_b[idx1];
+            vb *= scale_b;
+
+            const float va = samples_a[i] * scale_a;
+            float vr = 0.0f;
+
+            switch (op) {
+                case MathOperator::Add:
+                    vr = va + vb;
+                    break;
+                case MathOperator::Subtract:
+                    vr = va - vb;
+                    break;
+                case MathOperator::Multiply:
+                    vr = va * vb;
+                    break;
+                case MathOperator::Divide:
+                    if (std::abs(vb) < 1e-7f) {
+                        vr = std::numeric_limits<float>::quiet_NaN();
+                        div_zero = true;
+                    } else {
+                        vr = va / vb;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            result.samples[i] = vr;
+        }
+    }
+
+    if (div_zero) {
+        result.division_by_zero_occurred = true;
+        result.status = MathStatus::ZeroDivisionWarning;
+        result.error_message = "Divisão por zero detectada em uma ou mais amostras";
+    } else {
+        result.status = MathStatus::Success;
+    }
+
+    result.valid = true;
+    result.statistics = SignalProcessor::calculate_all_measurements(result.samples, result.sample_rate_hz);
+    return result;
+}
+
+MathResult MathProcessor::compute_scalar(
+    MathOperator op,
+    std::span<const float> samples_a,
+    double rate_a,
+    core::PhysicalUnit unit_a,
+    float scalar_b)
+{
+    MathResult result;
+    if (samples_a.empty() || rate_a <= 0.0) {
+        result.status = MathStatus::EmptyInput;
+        result.error_message = "Canal A sem amostras válidas ou taxa nula";
+        return result;
+    }
+
+    result.sample_rate_hz = rate_a;
+    result.unit = unit_a;
+    result.samples.resize(samples_a.size());
+    bool div_zero = false;
+
+    for (size_t i = 0; i < samples_a.size(); ++i) {
+        const float va = samples_a[i];
+        float vr = 0.0f;
+        switch (op) {
+            case MathOperator::Add:      vr = va + scalar_b; break;
+            case MathOperator::Subtract: vr = va - scalar_b; break;
+            case MathOperator::Multiply: vr = va * scalar_b; break;
+            case MathOperator::Divide:
+                if (std::abs(scalar_b) < 1e-7f) {
+                    vr = std::numeric_limits<float>::quiet_NaN();
+                    div_zero = true;
+                } else {
+                    vr = va / scalar_b;
+                }
+                break;
+            case MathOperator::Invert:
+                vr = -va;
+                break;
+        }
+        result.samples[i] = vr;
+    }
+
+    if (div_zero) {
+        result.division_by_zero_occurred = true;
+        result.status = MathStatus::ZeroDivisionWarning;
+        result.error_message = "Divisão por zero por escalar";
+    } else {
+        result.status = MathStatus::Success;
+    }
+
+    result.valid = true;
+    result.statistics = SignalProcessor::calculate_all_measurements(result.samples, result.sample_rate_hz);
+    return result;
+}
+
+} // namespace hantek::dsp

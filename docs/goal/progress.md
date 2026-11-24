@@ -435,6 +435,32 @@
   - Adicionado ao CTest (`TestFftIntegration`): **34/34 testes passando (100% de sucesso)**.
 - **Critério de Aceite G21:** Cumprido integralmente.
 
+### [2026-11-24] G22: Implementar Canais Matemáticos com Unidades e Tempo Coerentes
+- **Operadores Fundamentais e Combinações:**
+  - Implementado `dsp::MathProcessor` suportando adição ($A + B$), subtração ($A - B$), multiplicação ($A \times B$), divisão ($A / B$), inversão ($-A$) e operações com constante escalar ($A \pm K$, $A \times K$, $A / K$).
+- **Alinhamento Temporal e Reamostragem:**
+  - Caminho rápido $O(N)$ direto para taxas idênticas e sem defasagem temporal.
+  - Reamostragem temporal contínua por interpolação linear do sinal B sobre o grid de tempo do sinal A para taxas distintas ou desfasamento relativo (`time_offset_b`), impedindo emparelhamento ingênuo de índices com instantes físicos diferentes.
+- **Álgebra de Unidades Físicas e Escalonamento SI:**
+  - Adição/subtração com mesma dimensão e conversão automática de prefixo SI (ex.: $\text{V} + \text{mV} \to \text{V}$, $\text{A} - \text{mA} \to \text{A}$).
+  - Rejeição semântica estrita de combinações dimensionais absurdas ($\text{V} + \text{A}$, $\text{V} - \text{bar}$), assinalando `IncompatibleUnits` e gerando mensagem de erro descritiva.
+  - Propagação física de potência instantânea: $\text{V} \times \text{A} \to \text{Watts}$ ($\text{W}$).
+  - Propagação de resistência/impedância: $\text{V} / \text{A} \to \Omega$ ($\text{Ohms}$).
+  - Propagação de razões adimensionais: $\text{V} / \text{V} \to \text{Unitless}$, $\text{A} / \text{A} \to \text{Unitless}$.
+- **Tratamento Robusto de Exceções Numéricas:**
+  - Divisão por zero ou por valor infinitesimal ($|B| < 1\times 10^{-7}$) gera `NaN` controlado e assinala advertência `ZeroDivisionWarning` (`division_by_zero_occurred = true`), sem interrupção de fluxo, congelamento de interface ou estouro de ponto flutuante.
+- **Medições Automáticas sobre a Série Derivada (G20 + G22):**
+  - O resultado matemático alimenta diretamente o motor de medições paramétricas (`SignalProcessor::calculate_all_measurements()`), provendo todas as 20 medições analíticas (True RMS, Vpp, Potência Média, Frequência, Período, Duty Cycle, etc.) na unidade física correta diretamente da forma de onda derivada.
+- **Integração com Apresentação e QML (`OscilloscopeController`):**
+  - Expostas propriedades reativas `mathEnabled`, `mathOperator`, `mathChannelA`, `mathChannelB`, `mathScalarB`, `mathUseScalarB`, `mathUnit`, `mathStatus`, `mathValid`.
+  - Métodos invocáveis `getMathSamples()` e `getMathMeasurement(param)`.
+  - Sinal de atualização reativa `mathResultUpdated()`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/math-channels.md`.
+  - Criado `tests/test_math_channels.cpp` (10 casos de teste cobrindo todas as operações, prefixos SI, unidades derivadas W e $\Omega$, rejeição semântica, divisão por zero, alinhamento temporal, 20 medições sobre série derivada e integração com o controller).
+  - Adicionado ao CTest (`TestMathChannels`): **35/35 testes passando (100% de sucesso)**.
+- **Critério de Aceite G22:** Cumprido integralmente.
+
 
 
 

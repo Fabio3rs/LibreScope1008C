@@ -1073,6 +1073,7 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
         stats_[ch] = batch.calculate_statistics(ch);
     }
     trigger_fft_calculation();
+    trigger_math_calculation();
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
@@ -1231,6 +1232,199 @@ void OscilloscopeController::trigger_fft_calculation() {
             emit fftResultUpdated();
         }, Qt::QueuedConnection);
     });
+}
+
+void OscilloscopeController::set_math_enabled(bool enabled) {
+    if (math_enabled_ != enabled) {
+        math_enabled_ = enabled;
+        emit mathConfigChanged();
+        trigger_math_calculation();
+    }
+}
+
+void OscilloscopeController::set_math_operator(int op) {
+    if (math_operator_ != op && op >= 0 && op <= 4) {
+        math_operator_ = op;
+        emit mathConfigChanged();
+        trigger_math_calculation();
+    }
+}
+
+void OscilloscopeController::set_math_channel_a(int ch) {
+    if (math_channel_a_ != ch && ch >= 0 && ch < 8) {
+        math_channel_a_ = ch;
+        emit mathConfigChanged();
+        trigger_math_calculation();
+    }
+}
+
+void OscilloscopeController::set_math_channel_b(int ch) {
+    if (math_channel_b_ != ch && ch >= 0 && ch < 8) {
+        math_channel_b_ = ch;
+        emit mathConfigChanged();
+        trigger_math_calculation();
+    }
+}
+
+void OscilloscopeController::set_math_scalar_b(double val) {
+    if (math_scalar_b_ != val) {
+        math_scalar_b_ = val;
+        emit mathConfigChanged();
+        trigger_math_calculation();
+    }
+}
+
+void OscilloscopeController::set_math_use_scalar_b(bool use) {
+    if (math_use_scalar_b_ != use) {
+        math_use_scalar_b_ = use;
+        emit mathConfigChanged();
+        trigger_math_calculation();
+    }
+}
+
+QString OscilloscopeController::math_unit() const {
+    std::lock_guard lock(math_mutex_);
+    return QString::fromUtf8(core::to_string(latest_math_.unit).data());
+}
+
+QString OscilloscopeController::math_status() const {
+    std::lock_guard lock(math_mutex_);
+    if (!latest_math_.error_message.empty()) {
+        return QString::fromStdString(latest_math_.error_message);
+    }
+    return QString::fromUtf8(dsp::to_string(latest_math_.status).data());
+}
+
+bool OscilloscopeController::math_valid() const {
+    std::lock_guard lock(math_mutex_);
+    return latest_math_.valid;
+}
+
+QList<double> OscilloscopeController::getMathSamples() const {
+    std::lock_guard lock(math_mutex_);
+    QList<double> list;
+    list.reserve(static_cast<qsizetype>(latest_math_.samples.size()));
+    for (float v : latest_math_.samples) {
+        list.append(static_cast<double>(v));
+    }
+    return list;
+}
+
+QString OscilloscopeController::getMathMeasurement(const QString& param) const {
+    std::lock_guard lock(math_mutex_);
+    if (!latest_math_.valid) return "---";
+    const auto& s = latest_math_.statistics;
+    const QString unit = QString::fromUtf8(core::to_string(latest_math_.unit).data());
+    const QString p = param.toLower();
+
+    auto format_time = [](float t_sec) -> QString {
+        if (t_sec <= 0.0f) return "0.0 s";
+        if (t_sec >= 1.0f) return QString::number(t_sec, 'f', 3) + " s";
+        if (t_sec >= 1e-3f) return QString::number(t_sec * 1e3f, 'f', 3) + " ms";
+        if (t_sec >= 1e-6f) return QString::number(t_sec * 1e6f, 'f', 3) + " us";
+        return QString::number(t_sec * 1e9f, 'f', 1) + " ns";
+    };
+
+    auto format_freq = [](float f_hz) -> QString {
+        if (f_hz >= 1e6f) return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
+        if (f_hz >= 1e3f) return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
+        return QString::number(f_hz, 'f', 1) + " Hz";
+    };
+
+    // 12 Medidas de Nível
+    if (p == "vpp" || p == "pp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
+    if (p == "vmax" || p == "max") return QString::number(s.max_volts, 'f', 2) + " " + unit;
+    if (p == "vmin" || p == "min") return QString::number(s.min_volts, 'f', 2) + " " + unit;
+    if (p == "vmean" || p == "mean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
+    if (p == "vamp" || p == "amp") return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
+    if (p == "vtop" || p == "top") return QString::number(s.top_volts, 'f', 2) + " " + unit;
+    if (p == "vbase" || p == "base") return QString::number(s.base_volts, 'f', 2) + " " + unit;
+    if (p == "vmid" || p == "mid") return QString::number(s.mid_volts, 'f', 2) + " " + unit;
+    if (p == "vrms" || p == "rms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
+        return s.cycle_rms_valid ? QString::number(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
+    }
+    if (p == "overshoot" || p == "+overshoot") {
+        return s.overshoot_valid ? QString::number(s.overshoot_percent, 'f', 1) + " %" : "---";
+    }
+    if (p == "preshoot" || p == "-overshoot") {
+        return s.overshoot_valid ? QString::number(s.preshoot_percent, 'f', 1) + " %" : "---";
+    }
+
+    // 8 Medidas Temporais
+    if (p == "freq" || p == "frequency") {
+        return s.freq_valid ? format_freq(s.estimated_freq_hz) : "---";
+    }
+    if (p == "period") {
+        return s.freq_valid ? format_time(s.period_sec) : "---";
+    }
+    if (p == "rise" || p == "rise_time" || p == "risetime") {
+        return s.transitions_valid ? format_time(s.rise_time_sec) : "---";
+    }
+    if (p == "fall" || p == "fall_time" || p == "falltime") {
+        return s.transitions_valid ? format_time(s.fall_time_sec) : "---";
+    }
+    if (p == "pos_width" || p == "+width" || p == "pwidth") {
+        return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
+    }
+    if (p == "neg_width" || p == "-width" || p == "nwidth") {
+        return s.pulse_valid ? format_time(s.neg_width_sec) : "---";
+    }
+    if (p == "pos_duty" || p == "+duty" || p == "duty") {
+        return s.pulse_valid ? QString::number(s.pos_duty_cycle, 'f', 1) + " %" : "---";
+    }
+    if (p == "neg_duty" || p == "-duty") {
+        return s.pulse_valid ? QString::number(s.neg_duty_cycle, 'f', 1) + " %" : "---";
+    }
+
+    return "---";
+}
+
+void OscilloscopeController::trigger_math_calculation() {
+    if (!math_enabled_) return;
+
+    std::vector<float> samples_a, samples_b;
+    double rate_a = 0.0, rate_b = 0.0;
+    core::PhysicalUnit unit_a = core::PhysicalUnit::Volts;
+    core::PhysicalUnit unit_b = core::PhysicalUnit::Volts;
+
+    {
+        std::lock_guard lock(data_mutex_);
+        if (math_channel_a_ >= 0 && math_channel_a_ < 8 && latest_batch_.has_voltage_samples(math_channel_a_)) {
+            samples_a = latest_batch_.channels[math_channel_a_];
+            rate_a = latest_batch_.sample_rate_hz;
+            if (static_cast<size_t>(math_channel_a_) < latest_batch_.transforms.size()) {
+                unit_a = latest_batch_.transforms[math_channel_a_].unit;
+            } else if (math_channel_a_ >= 0 && math_channel_a_ < 8) {
+                unit_a = channels_[math_channel_a_].profile.probe.unit;
+            }
+        }
+        if (!math_use_scalar_b_ && math_channel_b_ >= 0 && math_channel_b_ < 8 && latest_batch_.has_voltage_samples(math_channel_b_)) {
+            samples_b = latest_batch_.channels[math_channel_b_];
+            rate_b = latest_batch_.sample_rate_hz;
+            if (static_cast<size_t>(math_channel_b_) < latest_batch_.transforms.size()) {
+                unit_b = latest_batch_.transforms[math_channel_b_].unit;
+            } else if (math_channel_b_ >= 0 && math_channel_b_ < 8) {
+                unit_b = channels_[math_channel_b_].profile.probe.unit;
+            }
+        }
+    }
+
+    const auto op = static_cast<dsp::MathOperator>(std::clamp(math_operator_, 0, 4));
+    dsp::MathResult res;
+    if (math_use_scalar_b_) {
+        res = dsp::MathProcessor::compute_scalar(
+            op, samples_a, rate_a, unit_a, static_cast<float>(math_scalar_b_));
+    } else {
+        res = dsp::MathProcessor::compute(
+            op, samples_a, rate_a, unit_a, samples_b, rate_b, unit_b);
+    }
+
+    {
+        std::lock_guard lock(math_mutex_);
+        latest_math_ = std::move(res);
+    }
+    emit mathResultUpdated();
 }
 
 } // namespace hantek::presentation

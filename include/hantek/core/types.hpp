@@ -181,7 +181,10 @@ enum class PhysicalUnit : uint8_t {
     Kilovolts    = 9, // Alta tensão / ignição secundária (kV)
     Bar          = 10, // Pressão (bar)
     Psi          = 11, // Pressão (psi)
-    KPa          = 12  // Pressão (kPa)
+    KPa          = 12, // Pressão (kPa)
+    Watts        = 13, // Potência (W = V * A)
+    Ohms         = 14, // Resistência (Ω = V / A)
+    VoltsSquared = 15  // V² (V * V)
 };
 
 [[nodiscard]] constexpr std::string_view to_string(PhysicalUnit unit) noexcept {
@@ -199,6 +202,9 @@ enum class PhysicalUnit : uint8_t {
         case PhysicalUnit::Bar:          return "bar";
         case PhysicalUnit::Psi:          return "psi";
         case PhysicalUnit::KPa:          return "kPa";
+        case PhysicalUnit::Watts:        return "W";
+        case PhysicalUnit::Ohms:         return "Ω";
+        case PhysicalUnit::VoltsSquared: return "V²";
     }
     return "";
 }
