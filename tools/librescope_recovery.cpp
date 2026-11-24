@@ -4,10 +4,12 @@
 #include <iomanip>
 #include <charconv>
 #include <map>
+#include <sstream>
 
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "vendor/json11/json11.hpp"
+#include "src/recording/segment_checksum.hpp"
 
 using namespace hantek::recording;
 
@@ -51,6 +53,14 @@ static int rebuild_manifest(const std::filesystem::path& base) {
         if (index != expected_index)
             segment["missing_segments_before"] = static_cast<double>(index - expected_index);
         expected_index = static_cast<uint64_t>(index) + 1;
+        if (const auto checksum = segment_checksum(path)) {
+            std::ostringstream crc;
+            crc << "0x" << std::hex << std::setfill('0') << std::setw(8) << checksum->crc32;
+            segment["file_size_bytes"] = std::to_string(checksum->bytes);
+            segment["file_crc32"] = crc.str();
+        } else {
+            segment["checksum_error"] = true;
+        }
         CaptureReader reader;
         if (const auto opened = reader.open(path); !opened) {
             segment["integrity"] = "Unreadable";

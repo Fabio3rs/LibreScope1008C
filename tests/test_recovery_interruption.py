@@ -87,6 +87,10 @@ with tempfile.TemporaryDirectory() as root:
     assert rebuilt["total_blocks"] == "2" and rebuilt["total_samples_per_channel"] == "4001"
     assert [s["index"] for s in rebuilt["segments"]] == [1, 3]
     assert [s["file_name"] for s in rebuilt["segments"]] == [first.name, third.name]
+    for segment, path in zip(rebuilt["segments"], (first, third)):
+        payload = path.read_bytes()
+        assert int(segment["file_size_bytes"]) == len(payload)
+        assert int(segment["file_crc32"], 16) == zlib.crc32(payload)
     assert rebuilt["segments"][0]["integrity"] == "Complete"
     assert rebuilt["segments"][1]["integrity"] == "InterruptedRecoverable"
     assert rebuilt["segments"][1]["missing_segments_before"] == 1

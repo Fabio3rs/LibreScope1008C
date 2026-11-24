@@ -1,5 +1,6 @@
 #include "staged_output.hpp"
 #include "file_sync.hpp"
+#include "segment_checksum.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -166,30 +167,15 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
     if (!close_res) return close_res;
 
     // Mede tamanho final do arquivo e calcula checksum CRC32 do segmento
-    std::error_code ec;
-    uint64_t size_bytes = std::filesystem::file_size(current_segment_path_, ec);
-    if (ec) return std::unexpected(core::DeviceError::IoError);
-
-    uint32_t file_crc = 0;
-    std::ifstream is(current_segment_path_, std::ios::binary);
-    if (is.good()) {
-        std::vector<uint8_t> buffer(64 * 1024);
-        while (is.good()) {
-            is.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
-            const auto count = static_cast<size_t>(is.gcount());
-            if (count > 0) {
-                file_crc = Crc32::calculate(std::span(buffer.data(), count), ~file_crc);
-            }
-        }
-    }
-    if (!is.eof() || is.bad()) return std::unexpected(core::DeviceError::IoError);
+    const auto checksum = segment_checksum(current_segment_path_);
+    if (!checksum) return std::unexpected(core::DeviceError::IoError);
 
     SegmentRecord rec;
     rec.index = current_segment_index_;
     rec.file_path = current_segment_path_;
     rec.file_name = utf8_path(current_segment_path_.filename());
-    rec.file_size_bytes = size_bytes;
-    rec.file_crc32 = file_crc;
+    rec.file_size_bytes = checksum->bytes;
+    rec.file_crc32 = checksum->crc32;
     rec.first_sequence = current_segment_first_seq_;
     rec.last_sequence = current_segment_last_seq_;
     rec.total_blocks = current_segment_blocks_;
