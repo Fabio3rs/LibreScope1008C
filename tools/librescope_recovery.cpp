@@ -71,8 +71,19 @@ static int rebuild_manifest(const std::filesystem::path& base) {
             segment["total_blocks"] = std::to_string(report.total_blocks_found);
             segment["total_samples_per_channel"] = std::to_string(report.total_samples_per_channel);
             segment["gaps"] = std::to_string(report.gaps_detected);
-            if (reader.header().reserved_flags & HAS_FIRST_SEQUENCE)
-                segment["first_sequence"] = std::to_string(reader.header().first_sequence);
+            const auto& header = reader.header();
+            segment["capture_version"] = static_cast<double>(header.version);
+            segment["channel_mask"] = static_cast<int>(header.active_channels_mask);
+            segment["sample_rate_hz"] = header.sample_rate_hz;
+            segment["sample_format"] = header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16)
+                ? "RawAdc12_Int16" : "Float32_Volts";
+            segment["file_start_timestamp_ns"] = std::to_string(header.start_timestamp_ns);
+            if (has_extended_capture_header(header.version)) {
+                if (header.reserved_flags & HAS_FIRST_SEQUENCE)
+                    segment["first_sequence"] = std::to_string(header.first_sequence);
+                if (header.reserved_flags & HAS_CHANNEL_RATE)
+                    segment["channel_rate_hz"] = header.channel_rate_hz;
+            }
             if (report.status == CaptureIntegrityStatus::Complete && report.closure_reason)
                 segment["closure_reason"] = std::string(to_string(*report.closure_reason));
             blocks += report.total_blocks_found;
