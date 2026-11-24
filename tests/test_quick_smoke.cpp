@@ -1,4 +1,5 @@
 #include <cmath>
+#include <algorithm>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <thread>
 #include <chrono>
+#include <random>
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/presentation/generator_controller.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -75,6 +77,39 @@ int main(int argc, char* argv[]) {
     }
 
     window->show();
+
+    const auto args = app.arguments();
+    const auto replayBench = args.indexOf("--benchmark-replay");
+    if (replayBench >= 0) {
+        if (replayBench + 1 >= args.size()) return 1;
+        using Clock = std::chrono::steady_clock;
+        const auto elapsed_ms = [](auto start) {
+            return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        };
+        const auto opened = Clock::now();
+        if (!scope_ctrl.loadReplayManifest(args[replayBench + 1]) ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == 1; }, 30000)) return 1;
+        std::cout << "Replay open to first block (ms): " << elapsed_ms(opened) << '\n';
+        auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
+        if (!overview || !overview->isVisible() || scope_ctrl.replay_overview().isEmpty()) return 1;
+        std::mt19937 random(42);
+        const auto count = scope_ctrl.replay_block_count();
+        std::vector<double> timings;
+        for (int i = 0; i < 128; ++i) {
+            const int block = 1 + random() % count;
+            if (block == scope_ctrl.replay_block_number()) continue;
+            const auto start = Clock::now();
+            if (!scope_ctrl.seekReplayBlock(block) ||
+                !QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == block; })) return 1;
+            timings.push_back(elapsed_ms(start));
+        }
+        if (timings.empty()) return 1;
+        std::sort(timings.begin(), timings.end());
+        std::cout << "Replay random seek p50/p95 (ms): " << timings[timings.size() / 2] << " / "
+                  << timings[timings.size() * 95 / 100] << "; queries=" << timings.size()
+                  << "; blocks=" << count << '\n';
+        return 0;
+    }
 
     // Bench mode attaches to an already running recorder on LIBRESCOPE_ENDPOINT.
     if (app.arguments().contains("--observe-service")) {
