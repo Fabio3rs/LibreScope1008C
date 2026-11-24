@@ -601,6 +601,17 @@ int main(int argc, char* argv[]) {
     auto* dialog = window->findChild<QObject*>("serviceConfig");
     if (!dialog || !QMetaObject::invokeMethod(dialog, "open")) return 1;
     QTest::qWait(150);
+    auto* segmentTime = dialog->findChild<QQuickItem*>("recordingSegmentTime");
+    if (!segmentTime || segmentTime->height() < 44 || segmentTime->property("value").toInt() != 0)
+        return 1;
+    const auto increaseTime = segmentTime->mapToScene(
+        QPointF(segmentTime->width() - 22, segmentTime->height() / 2)).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, increaseTime, window);
+    QTest::touchEvent(window, touchscreen).release(0, increaseTime, window);
+    if (!QTest::qWaitFor([&] { return segmentTime->property("value").toInt() == 1; })) {
+        std::cerr << "FAIL: touch did not increment the recording segment duration\n";
+        return 1;
+    }
     auto* inputs = dialog->findChild<QQuickItem*>("serviceInputs");
     if (!inputs) return 1;
     for (auto* input : inputs->childItems()) {

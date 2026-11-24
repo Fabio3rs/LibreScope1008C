@@ -403,7 +403,7 @@ ApplicationWindow {
                 }
             }
             Label { text: "Segmento da gravação (MiB)" }
-            SpinBox {
+            TouchSpinBox {
                 id: recordingSegment
                 objectName: "recordingSegment"
                 from: 0
@@ -413,7 +413,7 @@ ApplicationWindow {
                 Accessible.description: "Zero desativa o limite por tamanho"
             }
             Label { text: "Duração do segmento (s)" }
-            SpinBox {
+            TouchSpinBox {
                 id: recordingSegmentTime
                 objectName: "recordingSegmentTime"
                 from: 0
