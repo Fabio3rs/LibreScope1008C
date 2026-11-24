@@ -10,10 +10,10 @@ Este documento estabelece o confronto detalhado entre o software oficial da Hant
 | Projeto | Repositório de Origem | Branch / PR | Commit SHA Fixado | Licença | Papel no Estudo |
 |---|---|---|---|---|---|
 | **Hantek Original v1.0.14** | `Hantek1008C/` (Instalador local) | Release v1.0.14 | `aada415a9b86...` (`Scope.exe`) | Proprietária Hantek | Referência canônica de paridade funcional |
-| **vk4tmz / hantek-1008c** | `https://github.com/vk4tmz/hantek-1008c.git` | `main` | `23d4c23577d70fa7285a2ce2b509eb3ae39455eb` | GPL-3.0 | Mapeamento de timebase, A2, A3, AC e ensaios físicos |
-| **vk4tmz / libsigrok PR #301** | `https://github.com/vk4tmz/libsigrok-forked.git` | `feature/hantek-1008c-upstream` | `cc935c7e191b7e6f6631ad0ec2840d21a719d3f1` | GPL-3.0+ | Driver sigrok em C: deinterleave, dummy lanes, keepalive |
-| **mfg92 / hantek1008py** | `https://github.com/mfg92/hantek1008py.git` | `master` | `302e45a27cfcf0ebf6e7275d27b9c9f7a5538eef` | Apache-2.0 | Implementação em Python/pyusb; gerador limitado a 62 bytes |
-| **vk4tmz / pulseview PR #132** | `https://github.com/vk4tmz/pulseview_forked.git` | `feature/device-mode-selector` | `a0f58525b5974c449c25bb2a4ad689531aa772ef` | GPL-3.0+ | UI Qt/PulseView: seletores de modo, níveis de detalhe |
+| **vk4tmz / hantek-1008c** | `https://github.com/vk4tmz/hantek-1008c.git` | `main` | `23d4c2378622527fd3e524d1b443ff7253effb87` | GPL-3.0 | Mapeamento de timebase, A2, A3, AC e ensaios físicos |
+| **vk4tmz / libsigrok PR #301** | `https://github.com/vk4tmz/libsigrok-forked.git` | `feature/hantek-1008c-upstream` | `cc935c700ec538538bd7886f04b18156296cd379` | GPL-3.0+ | Driver sigrok em C: deinterleave, dummy lanes, keepalive |
+| **mfg92 / hantek1008py** | `https://github.com/mfg92/hantek1008py.git` | `master` | `302e45ad9d47dafec8a57c36aaca0b76647b221d` | Apache-2.0 | Implementação em Python/pyusb; gerador limitado a 62 bytes |
+| **vk4tmz / pulseview PR #132** | `https://github.com/vk4tmz/pulseview_forked.git` | `feature/device-mode-selector` | `a0f5852235f910f9ef2685947942cff97a5b4b08` | GPL-3.0+ | UI Qt/PulseView: seletores de modo, níveis de detalhe |
 | **LibreScope1008C** | `c:\Users\Hantek1008c` | `main` | `0f7873b18dc0...` (HEAD auditado) | GPL-3.0 / MIT | Implementação modular C++23 e Qt Quick |
 
 > [!IMPORTANT]

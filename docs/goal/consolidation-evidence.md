@@ -8,7 +8,7 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 
 | ID | Estado inicial | Evidência ou hipótese a conferir | Próximo teste |
 | --- | --- | --- | --- |
-| R01 | não iniciado | Fórmula fixa no índice e no decodificador raw16 de `src/recording/indexed_capture_reader.cpp`, confirmada por inspeção | C03, comparar 2548 em três faixas em todos os leitores |
+| R01 | testado offline (índice e janela) | `8a5d3a0`, regressão raw16 com três faixas e máscara esparsa | C03, leitura sequencial, exportação e metadados de perfil |
 | R02 | não iniciado | Leitura do cabeçalho tem timestamp, mas precisa ser verificada na janela e no exportador | C04, iniciar dentro de bloco e cruzar gaps |
 | R03 | não iniciado | Cobertura de CRC e concordância entre leitores | C05, corromper campos plausíveis e truncar arquivo |
 | R04 | não iniciado | Caminho do gravador real até rotação e trailer | C07, capturar pelo daemon e inspecionar arquivo e manifesto |
@@ -81,3 +81,9 @@ Commit `9034c47`, Windows x64 em VM AMD EPYC-Milan, GCC MinGW 13.1, libusb 1.0.3
 ## C19 — Ensaio preliminar de referência
 
 Execução única do binário preexistente `build_qt6_official/benchmark_pipeline.exe`, em diretório isolado, com logs em `.work/c19-legacy-benchmark`. A origem exata do binário ainda não foi comprovada e o programa antigo grava metadados de ambiente e data fixos. Resultados servem para preparação do ensaio: P95 de 475,6 µs para busca e janela do índice, 3,805 ms para 20 medidas em oito canais de 100 mil amostras e 633,5 µs para decimação de geometria. A execução não mede USB físico, FPS, durabilidade nem oito horas de gravação. C19 continua aberto.
+
+## C01, C02 e C03 — Seguimento
+
+- Qt Release, 47/47 em `de0f40a`, execução paralela a partir de `$env:TEMP`, log `.work/c01-win64-gui-final-ctest.log`. O caso de AMR proprietário passou a ser executado mediante diretório explícito, com asserções preservadas. A variante de injetor falhou com o arquivo local; investigar escala, taxa e polaridade em C12/C17 antes de atribuir a falha ao algoritmo ou à captura.
+- As quatro referências de upstream foram corrigidas a partir de `git ls-remote` das branches documentadas. Isso verifica os hashes das referências, sem revalidar as inferências de protocolo.
+- C03 reproduziu o erro de amplitude no novo teste antes da correção. Em `8a5d3a0`, `TestIndexedCaptureReplay` verifica índice e janela para ADC 2548 em CH1/CH3/CH6 com 400 mV, 2,5 V e 20 V. CTest headless 27/27, log `.work/c03-win64-headless-ctest.log`. O replay indexado usa o ganho nominal da faixa gravada; para raw16 sem faixa, preserva a interpretação histórica de 20 V. A indicação pública dessa limitação, os metadados históricos de calibração e o contrato compartilhado seguem pendentes.

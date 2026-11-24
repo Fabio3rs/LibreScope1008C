@@ -9,7 +9,7 @@ Este documento registra as implementações abertas e projetos de pesquisa utili
 ### 1.1. vk4tmz / hantek-1008c
 * **URL:** `https://github.com/vk4tmz/hantek-1008c.git`
 * **Branch:** `main`
-* **Commit SHA:** `23d4c23577d70fa7285a2ce2b509eb3ae39455eb`
+* **Commit SHA:** `23d4c2378622527fd3e524d1b443ff7253effb87`
 * **Licença:** GNU General Public License v3.0 (GPL-3.0)
 * **Componentes Relevantes:**
   - `docs/protocol.md`: Registro de comandos USB, pacotes e respostas confirmadas em hardware físico.
@@ -25,7 +25,7 @@ Este documento registra as implementações abertas e projetos de pesquisa utili
 ### 1.2. vk4tmz / libsigrok-forked (PR #301)
 * **URL:** `https://github.com/vk4tmz/libsigrok-forked.git`
 * **Branch:** `feature/hantek-1008c-upstream`
-* **Commit SHA:** `cc935c7e191b7e6f6631ad0ec2840d21a719d3f1`
+* **Commit SHA:** `cc935c700ec538538bd7886f04b18156296cd379`
 * **Pull Request:** [sigrokproject/libsigrok#301](https://github.com/sigrokproject/libsigrok/pull/301)
 * **Licença:** GNU General Public License v3.0 or later (GPL-3.0-or-later)
 * **Caminhos de Código Importantes:**
@@ -44,7 +44,7 @@ Este documento registra as implementações abertas e projetos de pesquisa utili
 ### 1.3. mfg92 / hantek1008py
 * **URL:** `https://github.com/mfg92/hantek1008py.git`
 * **Branch:** `master`
-* **Commit SHA:** `302e45a27cfcf0ebf6e7275d27b9c9f7a5538eef`
+* **Commit SHA:** `302e45ad9d47dafec8a57c36aaca0b76647b221d`
 * **Licença:** Apache License 2.0
 * **Componentes Relevantes:**
   - `hantek1008/hantek1008.py`: Implementação em Python puro utilizando `pyusb` para configuração e leitura de canais.
@@ -56,7 +56,7 @@ Este documento registra as implementações abertas e projetos de pesquisa utili
 ### 1.4. vk4tmz / pulseview_forked (PR #132)
 * **URL:** `https://github.com/vk4tmz/pulseview_forked.git`
 * **Branch:** `feature/device-mode-selector`
-* **Commit SHA:** `a0f58525b5974c449c25bb2a4ad689531aa772ef`
+* **Commit SHA:** `a0f5852235f910f9ef2685947942cff97a5b4b08`
 * **Pull Request:** [sigrokproject/pulseview#132](https://github.com/sigrokproject/pulseview/pull/132)
 * **Licença:** GNU General Public License v3.0 or later (GPL-3.0-or-later)
 * **Componentes Relevantes:**
