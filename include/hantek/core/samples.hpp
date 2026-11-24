@@ -65,14 +65,38 @@ inline void convert_adc_to_physical(std::span<const RawSample> counts, const Cha
 }
 
 struct ChannelStatistics {
-    float min_volts{0.0f};
-    float max_volts{0.0f};
-    float vpp_volts{0.0f};
-    float mean_volts{0.0f};
-    float rms_volts{0.0f};
-    float estimated_freq_hz{0.0f};
-    bool valid{false};
-    bool freq_valid{false}; // Indica se a estimativa de frequência é válida (exige taxa conhecida)
+    // 12 Medidas de Nível / Tensão:
+    float vpp_volts{0.0f};           // 1. Vpp (Pico a pico)
+    float max_volts{0.0f};           // 2. Vmax (Máximo)
+    float min_volts{0.0f};           // 3. Vmin (Mínimo)
+    float mean_volts{0.0f};          // 4. Vmean (Média aritmética)
+    float vamp_volts{0.0f};          // 5. Vamp (Amplitude = Vtop - Vbase)
+    float top_volts{0.0f};           // 6. Vtop (Nível superior / teto modal do pulso)
+    float base_volts{0.0f};          // 7. Vbase (Nível inferior / base modal do pulso)
+    float mid_volts{0.0f};           // 8. Vmid (Ponto intermediário 50%)
+    float rms_volts{0.0f};           // 9. Vrms (RMS em toda a janela)
+    float cycle_rms_volts{0.0f};     // 10. Vcrms (RMS de ciclo em número inteiro de períodos)
+    float overshoot_percent{0.0f};   // 11. Overshoot (% sobrelevação = (Vmax - Vtop)/Vamp * 100%)
+    float preshoot_percent{0.0f};    // 12. Preshoot (% pré-oscilação = (Vbase - Vmin)/Vamp * 100%)
+
+    // 8 Medidas Temporais:
+    float estimated_freq_hz{0.0f};   // 13. Frequência (Hz)
+    float period_sec{0.0f};          // 14. Período (s)
+    float rise_time_sec{0.0f};       // 15. Tempo de Subida (10% a 90%)
+    float fall_time_sec{0.0f};       // 16. Tempo de Descida (90% a 10%)
+    float pos_width_sec{0.0f};       // 17. Largura Positiva (+Width, tempo em nível alto)
+    float neg_width_sec{0.0f};       // 18. Largura Negativa (-Width, tempo em nível baixo)
+    float pos_duty_cycle{0.0f};      // 19. +Duty Cycle (% razão cíclica positiva)
+    float neg_duty_cycle{0.0f};      // 20. -Duty Cycle (% razão cíclica negativa)
+
+    // Sinalizadores de validade e saturação:
+    bool valid{false};               // Se os dados básicos do canal são válidos
+    bool freq_valid{false};          // Se frequência e período são válidos
+    bool pulse_valid{false};         // Se largura de pulso e duty cycle são válidos
+    bool transitions_valid{false};   // Se tempos de subida/descida são válidos
+    bool cycle_rms_valid{false};     // Se Vcrms é válido (requer pelo menos 1 ciclo completo)
+    bool overshoot_valid{false};     // Se overshoot / preshoot são válidos
+    bool saturated{false};           // Se houve saturação/clipping nos limites do ADC
 };
 
 struct SampleBatch {
@@ -167,7 +191,9 @@ struct SampleBatch {
 
         const auto& s = channels[ch];
         const size_t n = s.size();
+        if (n == 0) return stats;
 
+        // 1. Extremos básicos e somas para média e RMS
         float min_v = s[0];
         float max_v = s[0];
         double sum = 0.0;
@@ -187,33 +213,263 @@ struct SampleBatch {
         stats.mean_volts = static_cast<float>(sum / n);
         stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / n));
 
-        // Estimativa simples de frequência por contagem de cruzamento por zero/média (com histerese)
-        // Regra do contrato G09: taxa desconhecida ou inválida impede medidas temporais apresentadas como exatas
-        if (is_sample_rate_valid() && stats.vpp_volts > 0.05f) {
-            const float threshold = stats.mean_volts;
-            const float hysteresis = stats.vpp_volts * 0.1f;
-            struct Edges { size_t count{}, first{}, last{}; };
-            Edges rising, falling;
-            enum class Level { Unknown, Low, High };
-            auto level = Level::Unknown;
-            for (size_t i = 0; i < n; ++i) {
-                auto next = level;
-                if (s[i] > threshold + hysteresis) next = Level::High;
-                else if (s[i] < threshold - hysteresis) next = Level::Low;
-                if (next == level) continue;
-                if (level != Level::Unknown) {
-                    auto& edges = next == Level::High ? rising : falling;
-                    if (edges.count++ == 0) edges.first = i;
-                    edges.last = i;
-                }
-                level = next;
+        // 2. Vtop e Vbase (detecção modal por histograma de 100 bins conforme IEEE 181)
+        if (stats.vpp_volts < 0.02f || n < 10) {
+            stats.top_volts = max_v;
+            stats.base_volts = min_v;
+            stats.vamp_volts = stats.vpp_volts;
+            stats.mid_volts = (max_v + min_v) * 0.5f;
+            stats.overshoot_valid = (stats.vamp_volts > 0.005f);
+            stats.overshoot_percent = 0.0f;
+            stats.preshoot_percent = 0.0f;
+        } else {
+            std::array<size_t, 100> hist{};
+            std::array<double, 100> bin_sum{};
+            const float bin_w = stats.vpp_volts / 100.0f;
+
+            for (float v : s) {
+                int bin = static_cast<int>((v - min_v) / bin_w);
+                if (bin < 0) bin = 0;
+                if (bin > 99) bin = 99;
+                ++hist[bin];
+                bin_sum[bin] += v;
             }
 
-            const auto& edges = rising.count > 1 ? rising : falling;
-            if (edges.count > 1) {
-                const double periods_per_sample = static_cast<double>(edges.count - 1) / (edges.last - edges.first);
-                stats.estimated_freq_hz = static_cast<float>(sample_rate_hz * periods_per_sample);
-                stats.freq_valid = true;
+            // Encontra pico modal na metade superior (bins 50..99) e inferior (bins 0..49)
+            size_t top_bin = 50;
+            size_t max_top_count = 0;
+            for (size_t b = 50; b < 100; ++b) {
+                if (hist[b] > max_top_count) {
+                    max_top_count = hist[b];
+                    top_bin = b;
+                }
+            }
+
+            size_t base_bin = 0;
+            size_t max_base_count = 0;
+            for (size_t b = 0; b < 50; ++b) {
+                if (hist[b] > max_base_count) {
+                    max_base_count = hist[b];
+                    base_bin = b;
+                }
+            }
+
+            // Calcula média das amostras nos bins modais
+            float vtop = (max_top_count > 0) ? static_cast<float>(bin_sum[top_bin] / hist[top_bin]) : max_v;
+            float vbase = (max_base_count > 0) ? static_cast<float>(bin_sum[base_bin] / hist[base_bin]) : min_v;
+
+            // Se distribuição não tiver modos separados (ex: senoide pura, triângulo), usa extremos
+            if (vtop <= vbase || max_top_count < 2 || max_base_count < 2) {
+                vtop = max_v;
+                vbase = min_v;
+            }
+
+            stats.top_volts = vtop;
+            stats.base_volts = vbase;
+            stats.vamp_volts = vtop - vbase;
+            stats.mid_volts = (vtop + vbase) * 0.5f;
+
+            // 3. Overshoot e Preshoot
+            if (stats.vamp_volts > 0.01f) {
+                stats.overshoot_valid = true;
+                stats.overshoot_percent = (max_v > stats.top_volts) ?
+                    ((max_v - stats.top_volts) / stats.vamp_volts * 100.0f) : 0.0f;
+                stats.preshoot_percent = (min_v < stats.base_volts) ?
+                    ((stats.base_volts - min_v) / stats.vamp_volts * 100.0f) : 0.0f;
+            }
+        }
+
+        // 4. Medidas Temporais e Vcrms via interpolação linear dos cruzamentos
+        if (is_sample_rate_valid() && stats.vpp_volts > 0.02f && n >= 4) {
+            const double dt = 1.0 / sample_rate_hz;
+            const float thresh = stats.mid_volts;
+            const float h = stats.vpp_volts * 0.05f; // Histerese de 5% para rejeição de ruído
+
+            std::vector<double> rising_edges;
+            std::vector<double> falling_edges;
+
+            enum class State { Unknown, Low, High };
+            State state = State::Unknown;
+
+            for (size_t i = 0; i < n; ++i) {
+                const float val = s[i];
+                if (state == State::Low && val > thresh + h) {
+                    // Cruzamento de subida entre i-1 e i
+                    if (i > 0 && s[i] != s[i - 1]) {
+                        const double frac = (thresh - s[i - 1]) / (s[i] - s[i - 1]);
+                        rising_edges.push_back(static_cast<double>(i - 1) + std::clamp(frac, 0.0, 1.0));
+                    } else {
+                        rising_edges.push_back(static_cast<double>(i));
+                    }
+                    state = State::High;
+                } else if (state == State::High && val < thresh - h) {
+                    // Cruzamento de descida entre i-1 e i
+                    if (i > 0 && s[i] != s[i - 1]) {
+                        const double frac = (thresh - s[i - 1]) / (s[i] - s[i - 1]);
+                        falling_edges.push_back(static_cast<double>(i - 1) + std::clamp(frac, 0.0, 1.0));
+                    } else {
+                        falling_edges.push_back(static_cast<double>(i));
+                    }
+                    state = State::Low;
+                } else if (state == State::Unknown) {
+                    if (val > thresh + h) state = State::High;
+                    else if (val < thresh - h) state = State::Low;
+                }
+            }
+
+            // 5. Frequência e Período
+            if (rising_edges.size() >= 2) {
+                const double total_samples_period = (rising_edges.back() - rising_edges.front()) / static_cast<double>(rising_edges.size() - 1);
+                stats.period_sec = static_cast<float>(total_samples_period * dt);
+                if (stats.period_sec > 0.0f) {
+                    stats.estimated_freq_hz = static_cast<float>(1.0 / stats.period_sec);
+                    stats.freq_valid = true;
+                }
+            } else if (falling_edges.size() >= 2) {
+                const double total_samples_period = (falling_edges.back() - falling_edges.front()) / static_cast<double>(falling_edges.size() - 1);
+                stats.period_sec = static_cast<float>(total_samples_period * dt);
+                if (stats.period_sec > 0.0f) {
+                    stats.estimated_freq_hz = static_cast<float>(1.0 / stats.period_sec);
+                    stats.freq_valid = true;
+                }
+            }
+
+            // 6. Larguras de Pulso (+Width, -Width) e Duty Cycles (+Duty, -Duty)
+            if (stats.freq_valid && !rising_edges.empty() && !falling_edges.empty()) {
+                double sum_pos_w = 0.0;
+                size_t count_pos_w = 0;
+                double sum_neg_w = 0.0;
+                size_t count_neg_w = 0;
+
+                for (size_t r = 0; r < rising_edges.size(); ++r) {
+                    const double t_r = rising_edges[r];
+                    // Encontra primeira borda de descida após esta subida
+                    for (size_t f = 0; f < falling_edges.size(); ++f) {
+                        const double t_f = falling_edges[f];
+                        if (t_f > t_r) {
+                            if (r + 1 < rising_edges.size() && t_f > rising_edges[r + 1]) {
+                                break; // Já passou para o próximo ciclo
+                            }
+                            sum_pos_w += (t_f - t_r) * dt;
+                            ++count_pos_w;
+                            if (r + 1 < rising_edges.size()) {
+                                sum_neg_w += (rising_edges[r + 1] - t_f) * dt;
+                                ++count_neg_w;
+                            }
+                            break;
+                        }
+                    }
+                }
+
+                if (count_pos_w > 0) {
+                    stats.pos_width_sec = static_cast<float>(sum_pos_w / count_pos_w);
+                    if (count_neg_w > 0) {
+                        stats.neg_width_sec = static_cast<float>(sum_neg_w / count_neg_w);
+                    } else if (stats.period_sec > stats.pos_width_sec) {
+                        stats.neg_width_sec = stats.period_sec - stats.pos_width_sec;
+                    }
+                    if (stats.period_sec > 0.0f) {
+                        stats.pos_duty_cycle = std::clamp((stats.pos_width_sec / stats.period_sec) * 100.0f, 0.0f, 100.0f);
+                        stats.neg_duty_cycle = std::clamp(100.0f - stats.pos_duty_cycle, 0.0f, 100.0f);
+                        stats.pulse_valid = true;
+                    }
+                }
+            }
+
+            // 7. Vcrms (RMS de ciclo sobre número inteiro de períodos)
+            if (rising_edges.size() >= 2) {
+                const size_t first_idx = static_cast<size_t>(std::clamp<double>(std::round(rising_edges.front()), 0.0, static_cast<double>(n - 1)));
+                const size_t last_idx = static_cast<size_t>(std::clamp<double>(std::round(rising_edges.back()), 0.0, static_cast<double>(n)));
+                if (last_idx > first_idx) {
+                    double cycle_sum_sq = 0.0;
+                    for (size_t i = first_idx; i < last_idx; ++i) {
+                        cycle_sum_sq += static_cast<double>(s[i]) * s[i];
+                    }
+                    stats.cycle_rms_volts = static_cast<float>(std::sqrt(cycle_sum_sq / static_cast<double>(last_idx - first_idx)));
+                    stats.cycle_rms_valid = true;
+                }
+            } else {
+                stats.cycle_rms_volts = stats.rms_volts;
+            }
+
+            // 8. Tempos de Subida (Rise Time) e Descida (Fall Time) entre 10% e 90%
+            if (stats.vamp_volts > 0.02f) {
+                const float v10 = stats.base_volts + 0.10f * stats.vamp_volts;
+                const float v90 = stats.base_volts + 0.90f * stats.vamp_volts;
+
+                double sum_rise = 0.0;
+                size_t count_rise = 0;
+                double sum_fall = 0.0;
+                size_t count_fall = 0;
+
+                // Transições de subida
+                for (double r_cross : rising_edges) {
+                    size_t center = static_cast<size_t>(std::clamp<double>(r_cross, 0.0, static_cast<double>(n - 1)));
+                    size_t scan_start = (center > 100) ? (center - 100) : 0;
+                    size_t scan_end = std::min(center + 100, n - 1);
+
+                    double t10 = -1.0;
+                    double t90 = -1.0;
+
+                    for (size_t i = scan_start + 1; i <= scan_end; ++i) {
+                        if (t10 < 0.0 && s[i - 1] <= v10 && s[i] > v10) {
+                            t10 = static_cast<double>(i - 1) + (v10 - s[i - 1]) / (s[i] - s[i - 1]);
+                        }
+                        if (t10 >= 0.0 && t90 < 0.0 && s[i - 1] <= v90 && s[i] >= v90) {
+                            t90 = static_cast<double>(i - 1) + (v90 - s[i - 1]) / (s[i] - s[i - 1]);
+                            break;
+                        }
+                    }
+
+                    if (t10 >= 0.0 && t90 > t10) {
+                        sum_rise += (t90 - t10) * dt;
+                        ++count_rise;
+                    }
+                }
+
+                // Transições de descida
+                for (double f_cross : falling_edges) {
+                    size_t center = static_cast<size_t>(std::clamp<double>(f_cross, 0.0, static_cast<double>(n - 1)));
+                    size_t scan_start = (center > 100) ? (center - 100) : 0;
+                    size_t scan_end = std::min(center + 100, n - 1);
+
+                    double t90 = -1.0;
+                    double t10 = -1.0;
+
+                    for (size_t i = scan_start + 1; i <= scan_end; ++i) {
+                        if (t90 < 0.0 && s[i - 1] >= v90 && s[i] < v90) {
+                            t90 = static_cast<double>(i - 1) + (v90 - s[i - 1]) / (s[i] - s[i - 1]);
+                        }
+                        if (t90 >= 0.0 && t10 < 0.0 && s[i - 1] >= v10 && s[i] <= v10) {
+                            t10 = static_cast<double>(i - 1) + (v10 - s[i - 1]) / (s[i] - s[i - 1]);
+                            break;
+                        }
+                    }
+
+                    if (t90 >= 0.0 && t10 > t90) {
+                        sum_fall += (t10 - t90) * dt;
+                        ++count_fall;
+                    }
+                }
+
+                if (count_rise > 0) {
+                    stats.rise_time_sec = static_cast<float>(sum_rise / count_rise);
+                    stats.transitions_valid = true;
+                }
+                if (count_fall > 0) {
+                    stats.fall_time_sec = static_cast<float>(sum_fall / count_fall);
+                    stats.transitions_valid = true;
+                }
+            }
+        }
+
+        // 8. Saturação / Clipping (verifica amostras nos limites do ADC de 12 bits se houver raw_channels)
+        if (ch < raw_channels.size() && !raw_channels[ch].empty()) {
+            for (auto raw : raw_channels[ch]) {
+                if (raw <= 10 || raw >= 4085) {
+                    stats.saturated = true;
+                    break;
+                }
             }
         }
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include "hantek/core/types.hpp"
+#include "hantek/core/samples.hpp"
 
 namespace hantek::dsp {
 
@@ -30,6 +31,21 @@ struct PeakTroughArray {
 
 class SignalProcessor {
 public:
+    /**
+     * @brief Calcula o conjunto completo das 20 medidas automáticas do osciloscópio (G20)
+     * 12 medidas de tensão: Vpp, Vmax, Vmin, Vmean, Vamp, Vtop, Vbase, Vmid, Vrms, Vcrms, Overshoot, Preshoot
+     * 8 medidas temporais: Freq, Período, RiseTime, FallTime, +Width, -Width, +Duty, -Duty
+     */
+    static core::ChannelStatistics calculate_all_measurements(
+        std::span<const float> samples,
+        double sample_rate_hz
+    ) {
+        core::SampleBatch b;
+        b.sample_rate_hz = sample_rate_hz;
+        b.time_quality = (sample_rate_hz > 0.0) ? core::TimeQuality::HardwareClock : core::TimeQuality::Unknown;
+        b.channels[0].assign(samples.begin(), samples.end());
+        return b.calculate_statistics(0);
+    }
     /**
      * @brief Algoritmo PreMeas auditado em MeasDll.dll: 0x10001240 com correção do defeito de mínimo
      * Rastreia os 5 maiores picos e os 5 menores vales de forma independente.

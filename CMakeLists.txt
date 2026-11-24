@@ -457,6 +457,13 @@ if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     target_link_libraries(test_measurement_corrections PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_test(NAME TestMeasurementCorrections COMMAND test_measurement_corrections WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestMeasurementCorrections PROPERTIES TIMEOUT 15)
+
+    add_executable(test_twenty_measurements tests/test_twenty_measurements.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_twenty_measurements PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestTwentyMeasurements COMMAND test_twenty_measurements WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestTwentyMeasurements PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND)

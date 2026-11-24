@@ -325,8 +325,16 @@ void OscilloscopeController::service_reply() {
                     const bool valid = !m.isEmpty();
                     const float freq = value("frequency");
                     const bool freq_valid = valid && (freq > 0.0f);
-                    stats_[ch] = {value("min"), value("max"), value("vpp"), value("mean"),
-                                  value("rms"), freq, valid, freq_valid};
+                    core::ChannelStatistics s{};
+                    s.min_volts = value("min");
+                    s.max_volts = value("max");
+                    s.vpp_volts = value("vpp");
+                    s.mean_volts = value("mean");
+                    s.rms_volts = value("rms");
+                    s.estimated_freq_hz = freq;
+                    s.valid = valid;
+                    s.freq_valid = freq_valid;
+                    stats_[ch] = s;
                 }
             } else {
                 update_channel_measurements(batch); // Older daemons return only display samples.
@@ -642,12 +650,68 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     const auto& s = stats_[ch];
     if (!s.valid) return "---";
     const QString unit = getChannelUnit(ch);
-    if (param == "vpp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
-    if (param == "vmax") return QString::number(s.max_volts, 'f', 2) + " " + unit;
-    if (param == "vmin") return QString::number(s.min_volts, 'f', 2) + " " + unit;
-    if (param == "vmean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
-    if (param == "vrms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
-    if (param == "freq") return s.freq_valid ? QString::number(s.estimated_freq_hz, 'f', 1) + " Hz" : "---";
+    const QString p = param.toLower();
+
+    auto format_time = [](float t_sec) -> QString {
+        if (t_sec <= 0.0f) return "0.0 s";
+        if (t_sec >= 1.0f) return QString::number(t_sec, 'f', 3) + " s";
+        if (t_sec >= 1e-3f) return QString::number(t_sec * 1e3f, 'f', 3) + " ms";
+        if (t_sec >= 1e-6f) return QString::number(t_sec * 1e6f, 'f', 3) + " us";
+        return QString::number(t_sec * 1e9f, 'f', 1) + " ns";
+    };
+
+    auto format_freq = [](float f_hz) -> QString {
+        if (f_hz >= 1e6f) return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
+        if (f_hz >= 1e3f) return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
+        return QString::number(f_hz, 'f', 1) + " Hz";
+    };
+
+    // 12 Medidas de Nível / Tensão
+    if (p == "vpp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
+    if (p == "vmax") return QString::number(s.max_volts, 'f', 2) + " " + unit;
+    if (p == "vmin") return QString::number(s.min_volts, 'f', 2) + " " + unit;
+    if (p == "vmean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
+    if (p == "vamp") return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
+    if (p == "vtop") return QString::number(s.top_volts, 'f', 2) + " " + unit;
+    if (p == "vbase") return QString::number(s.base_volts, 'f', 2) + " " + unit;
+    if (p == "vmid") return QString::number(s.mid_volts, 'f', 2) + " " + unit;
+    if (p == "vrms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
+        return s.cycle_rms_valid ? QString::number(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
+    }
+    if (p == "overshoot" || p == "+overshoot") {
+        return s.overshoot_valid ? QString::number(s.overshoot_percent, 'f', 1) + " %" : "---";
+    }
+    if (p == "preshoot" || p == "-overshoot") {
+        return s.overshoot_valid ? QString::number(s.preshoot_percent, 'f', 1) + " %" : "---";
+    }
+
+    // 8 Medidas Temporais
+    if (p == "freq" || p == "frequency") {
+        return s.freq_valid ? format_freq(s.estimated_freq_hz) : "---";
+    }
+    if (p == "period") {
+        return s.freq_valid ? format_time(s.period_sec) : "---";
+    }
+    if (p == "rise" || p == "rise_time" || p == "risetime") {
+        return s.transitions_valid ? format_time(s.rise_time_sec) : "---";
+    }
+    if (p == "fall" || p == "fall_time" || p == "falltime") {
+        return s.transitions_valid ? format_time(s.fall_time_sec) : "---";
+    }
+    if (p == "pos_width" || p == "+width" || p == "pwidth") {
+        return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
+    }
+    if (p == "neg_width" || p == "-width" || p == "nwidth") {
+        return s.pulse_valid ? format_time(s.neg_width_sec) : "---";
+    }
+    if (p == "pos_duty" || p == "+duty" || p == "duty") {
+        return s.pulse_valid ? QString::number(s.pos_duty_cycle, 'f', 1) + " %" : "---";
+    }
+    if (p == "neg_duty" || p == "-duty") {
+        return s.pulse_valid ? QString::number(s.neg_duty_cycle, 'f', 1) + " %" : "---";
+    }
+
     return "---";
 }
 

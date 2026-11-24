@@ -37,8 +37,8 @@
 | **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | **Concluída** | G14, G15 | `RotatingCaptureWriter`, rotação por tamanho/tempo, `session_manifest.json`, parada limpa < 100 MB (`ClosureReason::DiskSpaceLow`), `TestCaptureRotation` (29/29 CTest) | Concluída |
 | **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | **Concluída** | G14, G15, G16 | `librescope_recovery`, persistência pós-flush (crash), harness de 11 falhas, relatório quantitativo, `TestCaptureDurabilityAndFaults` (30/30 CTest) | Concluída |
 | **G18** | M3 | Replay por janela, índice e cache | P1 | **Concluída** | G14, G15, G16 | `IndexedCaptureReader`, LRU cache < 32MB, seek $O(\log N)$ (0.022 µs), overview zero-load, multi-segment nav, `TestIndexedCaptureReplay` (31/31 CTest) | Concluída |
-| **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | **Concluída** | G18, G09, G06 | `StreamingExporter`, `librescope_export`, CSV RFC 4180, TSV Scope.exe, AMR round-trip, `TestStreamingExport` (32/32 CTest) | Avançar para G20 (M4) |
-| **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | Pendente | G05, G09, G10 | Vpp, Vmax, Vmin, Vmean, Vrms, Freq, etc. | Catálogo completo com tolerância |
+| **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | **Concluída** | G18, G09, G06 | `StreamingExporter`, `librescope_export`, CSV RFC 4180, TSV Scope.exe, AMR round-trip, `TestStreamingExport` (32/32 CTest) | Concluída |
+| **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | **Concluída** | G05, G09, G10 | 20 medidas IEEE 181 (12 nível, 8 temporais), histograma modal, Vcrms síncrono, `TestTwentyMeasurements` (33/33 CTest) | Avançar para G21 |
 | **G21** | M4 | Integração de FFT na aplicação | P1 | Pendente | G09, G10 | FFT assíncrona, janelas, escalas | Fluxo completo na UI |
 | **G22** | M4 | Canais matemáticos (+, -, *, /, inv) | P1 | Pendente | G09, G10, G20 | Alinhamento temporal e propagação de unidades | Canal matemático ativo na UI |
 | **G23** | M4 | Modo X-Y com preservação de fase | P1 | Pendente | G09, G11, G07 | Plot de Lissajous e defasagem | Modo X-Y na UI |
@@ -375,6 +375,45 @@
 
 > **Marco M3 (Datalogging íntegro e escalável) Concluído com Sucesso!**  
 > Todas as tarefas de M3 (G14, G15, G16, G17, G18, G19) estão 100% implementadas, documentadas e validadas por suítes completas de testes automatizados.
+
+### [2026-11-24] G20: As Vinte Medidas Automáticas do Osciloscópio
+- **Catálogo Integral das 20 Medições Automáticas:**
+  - **12 Medidas de Nível / Tensão:**
+    1. `vpp`: Tensão Pico a Pico ($V_{\text{max}} - V_{\text{min}}$).
+    2. `vmax`: Tensão Máxima absoluta.
+    3. `vmin`: Tensão Mínima absoluta.
+    4. `vmean`: Tensão Média aritmética sobre todas as amostras.
+    5. `vamp`: Amplitude de Pulso ($V_{\text{top}} - V_{\text{base}}$).
+    6. `vtop`: Nível de Topo modal (histograma de 100 bins na metade superior).
+    7. `vbase`: Nível de Base modal (histograma de 100 bins na metade inferior).
+    8. `vmid`: Ponto médio central ($(V_{\text{top}} + V_{\text{base}}) / 2$).
+    9. `vrms`: True RMS global sobre a janela inteira.
+    10. `vcrms`: Cycle RMS sincronizado sobre número inteiro de períodos fundamentais.
+    11. `overshoot`: Sobressinal positivo em porcentagem ($(V_{\text{max}} - V_{\text{top}}) / V_{\text{amp}} \times 100\%$).
+    12. `preshoot`: Pré-oscilação em porcentagem ($(V_{\text{base}} - V_{\text{min}}) / V_{\text{amp}} \times 100\%$).
+  - **8 Medidas Temporais:**
+    13. `freq`: Frequência fundamental estimada via interpolação linear dos cruzamentos de limiar.
+    14. `period`: Período fundamental em segundos.
+    15. `rise`: Tempo de Subida (Rise Time de 10% a 90% da amplitude).
+    16. `fall`: Tempo de Descida (Fall Time de 90% a 10% da amplitude).
+    17. `pos_width`: Largura Positiva (+Width, tempo em nível alto acima de 50%).
+    18. `neg_width`: Largura Negativa (-Width, tempo em nível baixo abaixo de 50%).
+    19. `pos_duty`: Razão Cíclica Positiva (+Duty Cycle %).
+    20. `neg_duty`: Razão Cíclica Negativa (-Duty Cycle %).
+- **Resolução de Divergência de Nomenclatura (`Vrms` vs `Vcrms`):**
+  - Resolvida a inconsistência entre versões originais de `MeasDll.dll` e `Scope.exe`: `Vrms` integra o buffer completo; `Vcrms` integra número inteiro de ciclos completos, eliminando variações de fase.
+- **Tratamento de Incerteza, Saturação e Casos Inválidos:**
+  - Histerese de 5% de $V_{\text{pp}}$ rejeita ruído térmico em transições.
+  - Sinais puramente DC, ciclos incompletos ou amplitudes minúsculas invalidam explicitamente medidas temporais e de ciclo (`---`), sem gerar NaNs ou divisões por zero.
+  - Sinalizador `saturated` detecta clipping quando amostras atingem os limites do conversor ADC.
+- **Integração com a Apresentação Qt Quick (`OscilloscopeController`):**
+  - Atualizado método invokable `getMeasurement(ch, param)` com suporte a todos os 20 identificadores e aliases (`"+duty"`, `"-width"`, `"crms"`, etc.), formatando unidades físicas dinamicamente (V, mV, s, ms, us, ns, Hz, kHz, MHz, %).
+- **Documentação e Testes:**
+  - Criado `docs/architecture/twenty-automatic-measurements.md`.
+  - Criado `tests/test_twenty_measurements.cpp` com 7 baterias completas de testes analíticos.
+  - CTest em `build_qt6_official`: **33/33 testes passando (100% de sucesso)**.
+- **Critério de Aceite G20:** Cumprido integralmente.
+
 
 
 
