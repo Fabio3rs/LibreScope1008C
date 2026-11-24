@@ -347,6 +347,36 @@ void test_lru_cache_hit_and_eviction() {
     safe_remove(file_path);
 }
 
+void test_cache_budget_includes_partial_scan() {
+    const auto path = test::temp_directory() / "cache_partial_scan.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000.0, 0x03, SampleStorageFormat::Float32_Volts));
+    auto first = make_batch(0, 64, 0x03);
+    auto second = make_batch(1, 64, 0x03);
+    second.physical_scan_width = 2;
+    second.trailing_adc_words = {42};
+    TEST_ASSERT(writer.write_batch(first));
+    TEST_ASSERT(writer.write_batch(second));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(path));
+    TEST_ASSERT(reader.read_block(0));
+    const auto one_block_budget = reader.cache_memory_bytes();
+    TEST_ASSERT(one_block_budget > 0);
+    reader.set_cache_memory_limit(one_block_budget);
+
+    const auto block = reader.read_block(1);
+    TEST_ASSERT(block && block->trailing_adc_words == second.trailing_adc_words);
+    const auto previous_hits = reader.cache_hits();
+    const auto window = reader.read_window(64, 64, 0);
+    TEST_ASSERT(window && window->channels[0] == second.channels[0]);
+    TEST_ASSERT(reader.cache_hits() == previous_hits);
+    TEST_ASSERT(reader.cache_memory_bytes() == one_block_budget);
+    TEST_ASSERT(reader.read_block(0));
+    TEST_ASSERT(reader.cache_hits() == previous_hits + 1);
+}
+
 // 4. Visao geral do envelope da sessao (overview/mipmap) com zero carregamento de blocos na RAM
 void test_session_envelope_overview_zero_load() {
     const std::filesystem::path file_path = test::temp_directory() / "test_envelope_zero_load.lsrec";
@@ -528,6 +558,7 @@ int main() {
     run_test("test_indexing_single_file", test_indexing_single_file);
     run_test("test_random_seek_latency", test_random_seek_latency);
     run_test("test_lru_cache_hit_and_eviction", test_lru_cache_hit_and_eviction);
+    run_test("test_cache_budget_includes_partial_scan", test_cache_budget_includes_partial_scan);
     run_test("test_session_envelope_overview_zero_load", test_session_envelope_overview_zero_load);
     run_test("test_windowed_read_and_decimation", test_windowed_read_and_decimation);
     run_test("test_multi_segment_session_navigation", test_multi_segment_session_navigation);
