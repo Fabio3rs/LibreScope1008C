@@ -125,7 +125,12 @@ void OscilloscopeController::start() {
                 }
                 service_.connectToServer(endpoint);
             }
-        } else service_request({{"op", "start"}});
+        } else {
+            QJsonObject request{{"op", "start"}};
+            if (recording_segment_mib_ > 0)
+                request["rotate_bytes"] = qint64(recording_segment_mib_) * 1024 * 1024;
+            service_request(request);
+        }
         return;
     }
     if (!sim_device_) return;
@@ -311,6 +316,7 @@ void OscilloscopeController::service_reply() {
                 reply.value("gap_resumed_sequence").toString());
         if (gap != replay_position_) { replay_position_ = gap; emit replayPositionChanged(); }
         service_device_ = reply.value("device").toString();
+        recording_manifest_ = reply.value("manifest").toString();
         const int old_mask = service_channel_mask();
         const auto old_trigger = std::tuple{trigger_channel(), trigger_level(), trigger_slope()};
         int mask = reply.value("channel_mask").toInt();

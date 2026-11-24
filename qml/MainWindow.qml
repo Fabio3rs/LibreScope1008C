@@ -356,6 +356,7 @@ ApplicationWindow {
             remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
             selectMode(scopeController.serviceMode)
             preTrigger.value = scopeController.serviceSettings.pre_trigger_percent ?? 50
+            recordingSegment.value = scopeController.recordingSegmentMiB
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
             ranges = settings.channel_ranges || {}
@@ -399,6 +400,24 @@ ApplicationWindow {
                     text: "Gravar ADC bruto"
                     Layout.minimumHeight: 44
                 }
+            }
+            Label { text: "Segmento da gravação (MiB)" }
+            SpinBox {
+                id: recordingSegment
+                objectName: "recordingSegment"
+                from: 0
+                to: 4096
+                editable: true
+                Layout.minimumHeight: 44
+                Accessible.description: "Zero mantém a gravação em um arquivo"
+            }
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: scopeController.recordingManifest.length > 0
+                text: scopeController.recordingManifest
+                wrapMode: Text.WrapAnywhere
+                Accessible.name: "Manifesto da gravação"
             }
             Label { text: "Modo" }
             RowLayout {
@@ -577,6 +596,7 @@ ApplicationWindow {
             }
         }
         onAccepted: {
+            scopeController.recordingSegmentMiB = recordingSegment.value
             let settings = {}
             if (showRanges) settings.channel_ranges = ranges
             if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"

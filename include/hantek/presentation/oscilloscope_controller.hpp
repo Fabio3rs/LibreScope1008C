@@ -53,6 +53,8 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString serviceMode READ service_mode NOTIFY serviceChanged)
     Q_PROPERTY(QJsonObject serviceSettings READ service_settings NOTIFY serviceChanged)
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
+    Q_PROPERTY(int recordingSegmentMiB MEMBER recording_segment_mib_)
+    Q_PROPERTY(QString recordingManifest READ recording_manifest NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
@@ -164,6 +166,7 @@ public:
     int service_rate() const { return service_config_.value("rate").toInt(3); }
     QString service_mode() const { return service_config_.value("mode").toString("triggered"); }
     QJsonObject service_settings() const { return service_config_; }
+    QString recording_manifest() const { return recording_manifest_; }
     bool service_ready() const { return service_.state() == QLocalSocket::ConnectedState; }
     Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
     Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {},
@@ -501,6 +504,8 @@ private:
     QList<QJsonObject> deferred_;
     QJsonObject pending_;
     QString service_status_, service_device_, service_error_;
+    QString recording_manifest_;
+    int recording_segment_mib_ = 0;
     QString preview_revision_;
     QJsonObject service_config_;
     int service_hidden_mask_{};

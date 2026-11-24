@@ -397,6 +397,23 @@ int main(int argc, char** argv) {
                     segmentReader.has_completion_trailer(),
                     "rotated segment could not be verified");
         }
+        {
+            hantek::presentation::OscilloscopeController viewer;
+            viewer.set_mode(2);
+            require(poll([&] { return viewer.service_ready(); }), "rotation viewer could not attach");
+            require(viewer.setProperty("recordingSegmentMiB", 1), "rotation property was unavailable");
+            viewer.start();
+            require(poll([&] { return viewer.is_running() &&
+                    !viewer.recording_manifest().isEmpty() &&
+                    viewer.recording_manifest() != started["manifest"].toString(); }),
+                    "viewer did not start a new rotated session");
+            require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }),
+                    "viewer recording did not write a block");
+            viewer.stop();
+            require(poll([&] { return op("status")["state"] == "finished"; }),
+                    "viewer did not finish the rotated recording");
+            require(QFileInfo::exists(viewer.recording_manifest()), "viewer manifest was not published");
+        }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
         require(op("start")["ok"].toBool(), "start request failed unexpectedly");
         require(poll([&] { auto r = op("error"); return r["state"] == "error" &&

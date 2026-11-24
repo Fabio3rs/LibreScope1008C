@@ -11,7 +11,7 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 | R01 | testado offline (índice e janela) | `8a5d3a0`, regressão raw16 com três faixas e máscara esparsa | C03, leitura sequencial, exportação e metadados de perfil |
 | R02 | testado offline (janela e CSV) | `a3cf41b`, timestamp em três blocos, duas lacunas, mudança de taxa e máscara | C04, domínios de relógio, duração de lacuna, cursores/DSP e visualização |
 | R03 | testado offline (payload e metadados V3) | `00b7e32`, CRC de bloco V3, leitura V1/V2 e migração | C05, codificação explícita dos campos, consistência do trailer e testes de limites |
-| R04 | testado offline na CLI e no daemon | Captura simulada com rotação, manifesto e trailers verificados | C07, integrar à GUI, testar interrupção e verificar com aquisição física |
+| R04 | testado offline na CLI e no daemon, configuração disponível na GUI | Captura simulada com rotação e verificação por segmento, com início e parada também pelo controlador Qt | C07, validar rotação multissegmento pela GUI, interrupção e aquisição física |
 | R05 | testado offline (recuperação exclusiva) | `fcc2864`, aliases, destino existente, concorrência e lacuna terminal | C07/C08, publicação temporária, falhas de I/O e validação integrada da fila |
 | R06 | não iniciado | Origem dos dados de análise no serviço | C10, comparar dados integrais com preview reduzido |
 | R07 | não iniciado | Distribuição de dados e isolamento de consumidores | C10, teste de serviço com redução visual e gravação simultânea |
@@ -151,3 +151,5 @@ A CLI e o daemon passaram a gerar trailer por padrão quando a captura fecha com
 - Na CLI de aquisição, `--rotate-bytes N` define o limite de dados por segmento, aplicado entre blocos. `--verify` verifica cada segmento e a CLI informa o caminho do manifesto. O teste de argumentos verifica uma sessão simulada de 8.001 amostras em três segmentos com trailers. Windows headless 29/29 e Qt 6.7 Release 49/49. Logs `.work/c07-rotate-cli-ctest.log` e `.work/c07-rotate-cli-gui-ctest.log`. A integração ao daemon e a verificação com hardware permanecem abertas.
 
 - O daemon aceita `rotate_bytes` em `start` e informa o primeiro segmento e o manifesto no status. O TestLocalService iniciou e parou uma gravação simulada pelo IPC, reabriu todos os segmentos e verificou um bloco e trailer em cada um. Também rejeitou zero, frações e rotação sem gravação. Qt 6.7 Release, log `.work/c07-daemon-target-ctest.log`.
+
+- A configuração do serviço no Qt Quick oferece limite de segmento em MiB e mostra o caminho do manifesto. O TestLocalService confirmou que o controlador Qt inicia e encerra uma gravação simulada com a política escolhida e publica um novo manifesto. O teste de múltiplos segmentos usa o IPC diretamente. Windows Qt 6.7 Release 49/49, log `.work/c07-gui-rotation-ctest.log`.
