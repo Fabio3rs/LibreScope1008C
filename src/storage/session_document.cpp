@@ -475,11 +475,9 @@ CursorSessionConfig CursorSessionConfig::from_json(
 
 json11::Json ReferenceSessionConfig::to_json() const {
     json11::Json::array smp_array;
-    // Limite de segurança de amostras persistidas em JSON para evitar arquivos massivos
-    size_t count = std::min(samples.size(), static_cast<size_t>(32768));
-    smp_array.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        if (std::isfinite(samples[i])) smp_array.emplace_back(static_cast<double>(samples[i]));
+    smp_array.reserve(samples.size());
+    for (const float sample : samples) {
+        if (std::isfinite(sample)) smp_array.emplace_back(static_cast<double>(sample));
         else smp_array.emplace_back(nullptr);
     }
 
@@ -491,7 +489,7 @@ json11::Json ReferenceSessionConfig::to_json() const {
         {"offset_volts", offset_volts},
         {"unit", unit},
         {"sample_rate_hz", sample_rate_hz},
-        {"samples", smp_array}
+        {"samples", std::move(smp_array)}
     };
 }
 
