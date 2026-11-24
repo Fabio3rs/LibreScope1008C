@@ -1,8 +1,10 @@
 #include <iostream>
 #include <vector>
 #include <chrono>
+#include <charconv>
 #include <ctime>
 #include <numeric>
+#include <limits>
 #include <optional>
 #include <algorithm>
 #include <cmath>
@@ -138,7 +140,8 @@ int main(int argc, char** argv) {
     bool sync_on_close = false;
     unsigned channel_count = 8;
     bool raw_samples = false;
-    bool replay_cache = true;
+    constexpr size_t mib = 1024 * 1024;
+    std::optional<size_t> replay_cache_limit;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--sync-on-close" && !sync_on_close) {
@@ -151,11 +154,21 @@ int main(int argc, char** argv) {
             channel_count = argv[++i][0] == '1' ? 1 : 8;
         } else if (arg == "--raw16" && !raw_samples) {
             raw_samples = true;
-        } else if (arg == "--no-replay-cache" && replay_cache) {
-            replay_cache = false;
+        } else if (arg == "--no-replay-cache" && !replay_cache_limit) {
+            replay_cache_limit = 0;
+        } else if (arg == "--replay-cache-mib" && !replay_cache_limit && i + 1 < argc) {
+            const std::string_view value = argv[++i];
+            size_t count = 0;
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
+            if (error != std::errc{} || end != value.data() + value.size() ||
+                count > std::numeric_limits<size_t>::max() / mib) {
+                std::cerr << "Limite do cache inválido: " << value << '\n';
+                return 2;
+            }
+            replay_cache_limit = count * mib;
         } else {
             std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--raw16] [--sync-on-close] "
-                         "[--no-replay-cache] [--json arquivo.json]\n";
+                         "[--replay-cache-mib N | --no-replay-cache] [--json arquivo.json]\n";
             return 2;
         }
     }
@@ -174,6 +187,8 @@ int main(int argc, char** argv) {
     uint64_t replay_cache_hits = 0;
     uint64_t replay_cache_misses = 0;
     size_t replay_cache_bytes = 0;
+    const size_t cache_limit = replay_cache_limit.value_or(
+        hantek::recording::IndexedCaptureReader::default_cache_memory_bytes);
 
     // -------------------------------------------------------------------------
     // 1. Ingestão e Conversão de Pacotes (SimulatedDevice)
@@ -300,7 +315,7 @@ int main(int argc, char** argv) {
     std::cout << "[BENCH 3/7] Leitura Indexada e Busca Aleatoria (IndexedCaptureReader) ... " << std::flush;
     {
         hantek::recording::IndexedCaptureReader reader;
-        if (!replay_cache) reader.set_cache_memory_limit(0);
+        reader.set_cache_memory_limit(cache_limit);
         const auto index_start = std::chrono::steady_clock::now();
         const auto indexed = reader.open_file(bench_lsrec);
         const auto index_end = std::chrono::steady_clock::now();
@@ -558,7 +573,8 @@ int main(int argc, char** argv) {
                  << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
                  << "  \"capture_channels\": " << channel_count << ",\n"
                  << "  \"capture_format\": \"" << sample_format << "\",\n"
-                 << "  \"replay_cache_enabled\": " << (replay_cache ? "true" : "false") << ",\n"
+                 << "  \"replay_cache_enabled\": " << (cache_limit != 0 ? "true" : "false") << ",\n"
+                 << "  \"replay_cache_limit_bytes\": " << cache_limit << ",\n"
                  << "  \"replay_cache_hits\": " << replay_cache_hits << ",\n"
                  << "  \"replay_cache_misses\": " << replay_cache_misses << ",\n"
                  << "  \"replay_cache_bytes\": " << replay_cache_bytes << ",\n"

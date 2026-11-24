@@ -18,7 +18,8 @@ da captura LSREC. Os demais ensaios de DSP mantêm suas cargas sintéticas fixas
 valores físicos em float32. A geração e a quantização ficam fora da medição de
 escrita.
 
-`--no-replay-cache` desativa o cache interno de blocos. As duas passagens usam
+`--replay-cache-mib N` define o limite do cache interno de blocos.
+`--no-replay-cache` equivale a um limite de zero. As duas passagens usam
 a mesma sequência de buscas. O JSON registra acertos, erros de cache e bytes
 estimados. O cache do sistema operacional permanece ativo nos dois perfis.
 
