@@ -280,6 +280,10 @@ endif()
 
 # Testing
 enable_testing()
+add_test(NAME TestDoctorPassive
+    COMMAND ${CMAKE_COMMAND} -DDOCTOR=$<TARGET_FILE:librescope_doctor>
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doctor_passive.cmake)
+set_tests_properties(TestDoctorPassive PROPERTIES TIMEOUT 10)
 
 # Exercise replay and preset loading in a build-local copy of the expected layout.
 # Each file contains the same synthetic 16-sample triangle wave.
