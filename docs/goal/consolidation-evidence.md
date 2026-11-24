@@ -9,8 +9,8 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 | ID | Estado inicial | Evidência ou hipótese a conferir | Próximo teste |
 | --- | --- | --- | --- |
 | R01 | testado offline (índice e janela) | `8a5d3a0`, regressão raw16 com três faixas e máscara esparsa | C03, leitura sequencial, exportação e metadados de perfil |
-| R02 | não iniciado | Leitura do cabeçalho tem timestamp, mas precisa ser verificada na janela e no exportador | C04, iniciar dentro de bloco e cruzar gaps |
-| R03 | não iniciado | Cobertura de CRC e concordância entre leitores | C05, corromper campos plausíveis e truncar arquivo |
+| R02 | testado offline (janela e CSV) | `a3cf41b`, timestamp em três blocos, duas lacunas, mudança de taxa e máscara | C04, domínios de relógio, duração de lacuna, cursores/DSP e visualização |
+| R03 | testado offline (validação compartilhada de payload) | `7e63d72`, CRC rejeitado na indexação e releitura, trailer e lacuna terminal | C05, proteger metadados no formato em disco e expandir matriz de integridade |
 | R04 | não iniciado | Caminho do gravador real até rotação e trailer | C07, capturar pelo daemon e inspecionar arquivo e manifesto |
 | R05 | não iniciado | Segurança de recuperação e diagnóstico de perda | C07/C08, falhas de I/O e colisão com origem |
 | R06 | não iniciado | Origem dos dados de análise no serviço | C10, comparar dados integrais com preview reduzido |
@@ -91,3 +91,10 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 - Checkout limpo e separado em `8a5d3a0`, Qt 6.7 Release, 46/46 em 17,95 s. O build usou o SDK externo libusb e o submódulo GoogleTest. CTest foi lançado de `$env:TEMP`. O replay opcional do fornecedor não foi registrado nesse checkout, sem afetar os testes obrigatórios. Log `.work/c01-clean-ctest.log`.
 - Em `0316ca7`, o leitor sequencial preserva raw16 e associa a mesma transformação nominal usada pelo índice, pela janela e pela GUI de replay. A regressão verifica também o CSV da máscara esparsa. Validação Windows com 27/27 headless e 47/47 GUI para a mudança de produção, mais a regressão CSV dirigida em headless. Logs `.work/c03-shared-{headless,gui}-ctest.log`. C03 segue aberto para procedência por bloco, calibração, ponta e metadados de janelas que atravessam configurações distintas.
 - A instância Windows usa `oem30.inf`, fornecedor Hantek, versão 3.4.7.0 e código de problema PnP 0. C15 deve distinguir associação válida no PnP de transporte indisponível para libusb.
+
+## C04 e C05 — Replay e exportação
+
+- `a3cf41b`: regressão reproduziu duas lacunas omitidas no CSV. O teste começa dentro de um bloco, cruza dois limites de bloco e um limite de lote de 256 amostras, e compara os timestamps com nove dígitos, inclusive para um valor acima do alcance inteiro exato de double. O caso multissegmento verifica taxas de 1 e 2 kSa/s, canais ausentes em cada segmento e rejeição por TSV/AMR. Windows headless 27/27 e Qt 6.7 Release 47/47, logs `.work/c04-ctest.log` e `.work/c04-gui-ctest.log`. C04 segue aberto para qualidade e domínio do relógio, duração de lacunas, estados de trigger e integração com análise e visualização.
+- `7e63d72`: flip de um byte de payload reproduziu divergência entre leitores. A abertura indexada e uma releitura em cache miss descartam o bloco alterado. O teste preserva o prefixo íntegro de arquivo com `LSGAP01` e rejeita dados anexados após o trailer. Windows headless 27/27 e Qt 6.7 Release 47/47, logs `.work/c05-ctest.log` e `.work/c05-gui-ctest.log`. LSREC v1/v2 ainda usam CRC do payload. Um campo de cabeçalho de bloco alterado plausivelmente antes de indexar continua fora da cobertura desse CRC. C05 e a recuperação indexada do C09 seguem abertos.
+
+- Em `9b8ce4e`, o índice calcula envelopes diretamente no payload validado. Em cinco rodadas alternadas por variante, no mesmo LSREC sintético de um bloco de 48 MiB e MinGW Release, a mediana da abertura foi 37,3 ms antes da validação compartilhada, 137,7 ms com duas cópias e 123,2 ms com um buffer. O pico mediano do working set foi 51,8 MiB, 99,8 MiB e 51,8 MiB. Todas as variantes encontraram 3.145.728 amostras por canal. O custo temporal restante inclui a validação do payload. Teste local em `.work/c05-index-probe.csv`. CTest headless 27/27 e Qt Release 47/47 nos logs `.work/c05-single-buffer-*-ctest.log`.
