@@ -367,6 +367,19 @@ int main(int argc, char** argv) {
         require(configure("sim", "roll", 3), "could not select simulator Roll");
         require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
                 "Single silently changed the continuous configuration");
+        require(op("start")["ok"].toBool(), "could not start simulator Roll");
+        require(poll([&] { return op("history")["blocks"].toString().toULongLong() >= 2; }),
+                "simulator Roll did not publish two history blocks");
+        require(op("stop")["ok"].toBool() &&
+                poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
+        const auto rollHistory = op("history");
+        const auto rollSpans = request({{"v", 1}, {"op", "history_range"}, {"generation", rollHistory["generation"]},
+                                        {"sequence", rollHistory["first_sequence"]}, {"channel", 1}, {"blocks", 2}})
+                                   ["spans"].toArray();
+        require(rollSpans.size() == 2 && rollSpans[0].toObject()["boundary_before"] == "range_start" &&
+                rollSpans[1].toObject()["boundary_before"] == "contiguous" &&
+                rollSpans[1].toObject()["source"].toInt() == static_cast<int>(hantek::core::SignalSource::Simulated),
+                "simulator Roll history lacked sample-clock continuity");
         require(configure("sim", "triggered", 3), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;

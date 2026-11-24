@@ -287,6 +287,11 @@ struct Session {
                          block->transforms[ch].unit != previous->transforms[ch].unit ||
                          block->source != previous->source) boundary = "configuration_change";
                 else if (history_triggered) boundary = "triggered_window";
+                else if (block->source == core::SignalSource::Simulated &&
+                         block->is_sample_rate_valid() && !previous->trailing_adc_words.size() &&
+                         std::abs((block->timestamp_seconds - previous->timestamp_seconds) * block->sample_rate_hz -
+                                  static_cast<double>(previous->sample_count(ch))) < 0.25)
+                    boundary = "contiguous";
                 span["boundary_before"] = boundary;
                 spans.emplace_back(std::move(span));
                 previous = &*block;

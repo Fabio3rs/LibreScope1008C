@@ -223,6 +223,7 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
 void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size) {
     core::SampleBatch batch{};
     batch.sequence_id = seq;
+    batch.source = core::SignalSource::Simulated;
     batch.timestamp_seconds = timestamp;
     batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_code_);
 
