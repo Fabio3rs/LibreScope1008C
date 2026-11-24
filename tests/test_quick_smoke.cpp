@@ -466,6 +466,8 @@ int main(int argc, char* argv[]) {
         const auto oldCursorMode = scope_ctrl.cursor_mode();
         const auto oldCursor1 = scope_ctrl.cursor1_time();
         const auto oldCursor2 = scope_ctrl.cursor2_time();
+        const bool wasRunning = scope_ctrl.is_running();
+        if (wasRunning) scope_ctrl.stop();
         core::SampleBatch exportBatch;
         exportBatch.sample_rate_hz = 1000.0;
         exportBatch.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
@@ -505,6 +507,7 @@ int main(int argc, char* argv[]) {
         scope_ctrl.set_cursor1_time(oldCursor1);
         scope_ctrl.set_cursor2_time(oldCursor2);
         scope_ctrl.set_cursor_mode(oldCursorMode);
+        if (wasRunning) scope_ctrl.start();
         QMetaObject::invokeMethod(reportDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
     } else {
