@@ -202,10 +202,26 @@ with tempfile.TemporaryDirectory() as root:
                    check=True, timeout=recovery_timeout)
     assert "# TerminalGapAtSampleIndex: 4001" in marked_csv.read_text()
 
-    changed.write_bytes(b"unreadable terminal segment")
+    # A valid prefix followed by corrupt bytes is not a valid terminal gap marker.
+    changed.write_bytes(original_third[:-64] + b"invalid trailer")
+    corrupt_tail_digest = digest(changed)
     playable.write_bytes(rebuild_playable())
     report = json.loads(playable.read_bytes())
     assert report["trailing_omitted_segments"] == 2
+    assert [s["index"] for s in report["segments"]] == [1]
+    omitted_tail = report["omitted_segments"][-1]
+    assert omitted_tail["index"] == 3 and omitted_tail["integrity"] == "Corrupted"
+    assert omitted_tail["total_blocks"] == "1" and omitted_tail["total_samples_per_channel"] == "1"
+    assert omitted_tail["diagnostic"]
+    assert digest(changed) == corrupt_tail_digest
+    salvaged_tail = relocated / "salvaged-tail.lsrec"
+    subprocess.run([recovery, changed, salvaged_tail], check=True, timeout=recovery_timeout)
+    salvaged_csv = relocated / "salvaged-tail.csv"
+    subprocess.run([exporter, salvaged_tail, "-o", salvaged_csv], check=True, timeout=recovery_timeout)
+    salvaged_rows = [line for line in salvaged_csv.read_text().splitlines() if not line.startswith("#")]
+    assert len(salvaged_rows) == 2
+    assert "# TerminalGapAtSampleIndex: 1" in salvaged_csv.read_text()
+    assert digest(changed) == corrupt_tail_digest
     terminal_csv = relocated / "terminal.csv"
     subprocess.run([exporter, playable, "--start", "3999", "-o", terminal_csv],
                    check=True, timeout=recovery_timeout)
