@@ -628,6 +628,12 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                 } else if (!channel.empty()) {
                     channel.resize(samples_collected + take, std::numeric_limits<float>::quiet_NaN());
                 }
+                // Display windows join blocks in one trace. Break the line at
+                // a discontinuity while keeping analysis/export windows intact.
+                if (max_display_points > 0 && samples_collected > 0 && span.gap_before &&
+                    !source.empty()) {
+                    channel[samples_collected] = std::numeric_limits<float>::quiet_NaN();
+                }
             }
             samples_collected += take;
         }

@@ -382,7 +382,8 @@ void test_windowed_read_and_decimation() {
         CaptureWriter writer;
         TEST_ASSERT(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
         for (uint64_t i = 0; i < 20; ++i) {
-            TEST_ASSERT(writer.write_batch(make_batch(i, 500, 0x01)).has_value());
+            const auto sequence = i >= 4 ? i + 1 : i;
+            TEST_ASSERT(writer.write_batch(make_batch(sequence, 500, 0x01)).has_value());
         }
         TEST_ASSERT(writer.close().has_value());
     }
@@ -398,6 +399,13 @@ void test_windowed_read_and_decimation() {
     // A contagem de amostras da janela decimada respeita o orçamento de tela
     TEST_ASSERT(win.channels[0].size() <= 512);
     TEST_ASSERT(win.channels[0].size() > 0);
+    TEST_ASSERT(std::ranges::any_of(win.channels[0], [](float value) { return std::isnan(value); }));
+
+    const auto display = reader.read_window(1998, 4, 512);
+    TEST_ASSERT(display && std::isnan(display->channels[0][2]));
+    TEST_ASSERT(std::isfinite(display->channels[0][1]) && std::isfinite(display->channels[0][3]));
+    const auto full = reader.read_window(1998, 4);
+    TEST_ASSERT(full && std::isfinite(full->channels[0][2]));
 
     reader.close();
     safe_remove(file_path);
