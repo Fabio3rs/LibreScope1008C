@@ -58,6 +58,9 @@ sessões de aquisição e execute `librescope_doctor --claim --json`. O modo
 `--claim` retorna 1 se o dispositivo estiver ausente ou se a abertura ou o
 acesso exclusivo falhar. O resultado cobre o transporte até a reivindicação
 da interface.
+Com `--protocol --json`, o diagnóstico também consulta a versão do firmware
+ARM pelo comando USB `E9`, após obter acesso exclusivo. Erros de envio,
+recepção ou resposta inválida retornam 1.
 
 ```bash
 # Execução direta

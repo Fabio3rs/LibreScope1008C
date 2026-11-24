@@ -27,6 +27,31 @@ struct DiagnosticResult {
     std::string recommendation;
 };
 
+DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
+    using hantek::backends::UsbTransport;
+    auto command = hantek::protocol::encode_get_arm_version();
+    constexpr unsigned timeout_ms = 500;
+    int transferred = 0;
+    int rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_OUT,
+                                  command.data(), command.size(), &transferred, timeout_ms);
+    if (rc != 0 || transferred != static_cast<int>(command.size()))
+        return {"ARM Version", "FAIL", rc != 0
+            ? "Envio E9: " + std::string(libusb_error_name(rc)) : "Envio E9 incompleto", ""};
+
+    std::array<uint8_t, 64> reply{};
+    transferred = 0;
+    rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_IN,
+                              reply.data(), reply.size(), &transferred, timeout_ms);
+    if (rc != 0)
+        return {"ARM Version", "FAIL", "Recepcao E9: " + std::string(libusb_error_name(rc)), ""};
+    if (transferred != 2)
+        return {"ARM Version", "FAIL", "Resposta E9 com tamanho inesperado: " + std::to_string(transferred), ""};
+    const auto version = hantek::protocol::decode_arm_version_response(std::span(reply).first(2));
+    if (!version)
+        return {"ARM Version", "FAIL", "Resposta E9 invalida", ""};
+    return {"ARM Version", "OK", std::to_string(version->major) + "." + std::to_string(version->minor), ""};
+}
+
 std::string detect_platform() {
 #ifdef _WIN32
     return "Windows (x86_64 / MSVC-MinGW)";
@@ -57,13 +82,17 @@ std::string get_env_var(const char* name) {
 int main(int argc, char* argv[]) {
     bool json_mode = false;
     bool claim_mode = false;
+    bool protocol_mode = false;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--json") {
             json_mode = true;
         } else if (std::string(argv[i]) == "--claim") {
             claim_mode = true;
+        } else if (std::string(argv[i]) == "--protocol") {
+            claim_mode = true;
+            protocol_mode = true;
         } else {
-            std::cerr << "Uso: librescope_doctor [--json] [--claim]\n";
+            std::cerr << "Uso: librescope_doctor [--json] [--claim|--protocol]\n";
             return 2;
         }
     }
@@ -262,6 +291,11 @@ int main(int argc, char* argv[]) {
                             "Interface USB #0 reivindicada com sucesso.",
                             ""
                         });
+                        if (protocol_mode) {
+                            auto check = probe_arm_version(handle);
+                            if (check.status == "FAIL") ++error_count;
+                            results.push_back(std::move(check));
+                        }
                         libusb_release_interface(handle, 0);
                     } else {
                         results.push_back({
@@ -295,7 +329,7 @@ int main(int argc, char* argv[]) {
     if (json_mode) {
         std::cout << "{\n"
                   << "  \"tool\": \"librescope_doctor\",\n"
-                  << "  \"usb_mode\": \"" << (claim_mode ? "claim" : "enumerate") << "\",\n"
+                  << "  \"usb_mode\": \"" << (protocol_mode ? "protocol" : claim_mode ? "claim" : "enumerate") << "\",\n"
                   << "  \"platform\": \"" << detect_platform() << "\",\n"
                   << "  \"errors\": " << error_count << ",\n"
                   << "  \"warnings\": " << warn_count << ",\n"
