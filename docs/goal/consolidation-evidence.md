@@ -126,6 +126,8 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 ## C01, C02 e C03 — Seguimento
 
+- Windows x64 Qt 6.7 Release. A revisão `592e4bb` passou em 53/53 testes após corrigir a cadência do simulador. O build seguinte compartilhou `hantek_presentation` entre a aplicação Qt e os testes. O grafo Ninja passou de três compilações do controlador nesses executáveis para uma, com uma única compilação também para o gerador de relatórios. A suíte passou novamente em 53/53, em 25,07 s. Logs em `.work/sim-pacing-full-ctest.log` e `.work/shared-presentation-{build,ctest}.log`.
+
 - O mesmo checkout separado, atualizado para `1da5967`, passou em 52/52 testes offscreen a partir de `TEMP` em 26,59 s. Os testes obrigatórios cobrem a referência AMR sem taxa presumida, o replay que não concatena o fim com o início no mesmo bloco e o fim/rearme sem loop. `TestSimulatedVendorReplay` passou também no checkout principal com a captura do fornecedor. Logs de checkout limpo em `.work/goal-clean-headless-516f1db/{build,ctest}-qt67-amr.log`.
 
 - Windows x64, checkout separado de `98db6fb`, build limpo Qt 6.7.0 Release com C e C++ MinGW 13.1 x64. A configuração confirmou o frontend Qt Quick e o CTest offscreen executado de `TEMP` passou em 52/52 testes em 29,20 s. A comparação com o build habitual mostrou uma única diferença na lista, o replay opcional de arquivos do fornecedor. Logs `.work/goal-clean-headless-516f1db/{config,build,ctest}-qt67-matched.log`. Com C x86 e C++ x64, o detector de arquitetura do Qt não habilitou o frontend nesta VM.

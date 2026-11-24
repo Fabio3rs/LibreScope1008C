@@ -193,6 +193,19 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Quick Qml QuickControls2 Concurrent QUIET)
     message(STATUS "Found Qt ${QT_VERSION_MAJOR} (${QT_VERSION})")
 
+    if (TARGET Qt${QT_VERSION_MAJOR}::Concurrent)
+        add_library(hantek_presentation STATIC
+            include/hantek/presentation/oscilloscope_controller.hpp
+            include/hantek/storage/report_generator.hpp
+            src/presentation/oscilloscope_controller.cpp
+            src/storage/report_generator.cpp
+        )
+        target_link_libraries(hantek_presentation PUBLIC
+            hantek_core hantek_recording hantek_usb
+            Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Concurrent
+        )
+    endif()
+
     # 1. Frontend Qt Widgets (Legado preservado)
     add_executable(hantek_gui
         ui/main.cpp
@@ -220,15 +233,11 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
     if (Qt${QT_VERSION_MAJOR}Quick_FOUND AND Qt${QT_VERSION_MAJOR}Qml_FOUND AND TARGET Qt${QT_VERSION_MAJOR}::Concurrent)
         message(STATUS "Configuring Qt Quick Scene Graph frontend (hantek_quick)")
 
-        set(PRESENTATION_SOURCES
-            include/hantek/presentation/oscilloscope_controller.hpp
+        set(QUICK_FRONTEND_SOURCES
             include/hantek/presentation/generator_controller.hpp
-            include/hantek/storage/report_generator.hpp
             qml/waveform_scenegraph_item.hpp
             qml/generator_scenegraph_item.hpp
-            src/presentation/oscilloscope_controller.cpp
             src/presentation/generator_controller.cpp
-            src/storage/report_generator.cpp
             qml/waveform_scenegraph_item.cpp
             qml/generator_scenegraph_item.cpp
             qml/qml.qrc
@@ -236,16 +245,11 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
 
         add_executable(hantek_quick
             qml/main.cpp
-            ${PRESENTATION_SOURCES}
+            ${QUICK_FRONTEND_SOURCES}
         )
         target_link_libraries(hantek_quick PRIVATE
-            hantek_recording Qt${QT_VERSION_MAJOR}::Concurrent
-            hantek_core
-            hantek_usb
-            Qt${QT_VERSION_MAJOR}::Core
-            Qt${QT_VERSION_MAJOR}::Gui
+            hantek_presentation
             Qt${QT_VERSION_MAJOR}::Quick
-            Qt${QT_VERSION_MAJOR}::Network
             Qt${QT_VERSION_MAJOR}::Qml
         )
         if (TARGET Qt${QT_VERSION_MAJOR}::QuickControls2)
@@ -254,16 +258,11 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
 
         add_executable(test_quick_smoke
             tests/test_quick_smoke.cpp
-            ${PRESENTATION_SOURCES}
+            ${QUICK_FRONTEND_SOURCES}
         )
         target_link_libraries(test_quick_smoke PRIVATE
-            hantek_recording Qt${QT_VERSION_MAJOR}::Concurrent
-            hantek_core
-            hantek_usb
-            Qt${QT_VERSION_MAJOR}::Core
-            Qt${QT_VERSION_MAJOR}::Gui
+            hantek_presentation
             Qt${QT_VERSION_MAJOR}::Quick
-            Qt${QT_VERSION_MAJOR}::Network
             Qt${QT_VERSION_MAJOR}::Qml
         )
         find_package(Qt${QT_VERSION_MAJOR} QUIET COMPONENTS Test)
@@ -470,12 +469,8 @@ if (TARGET test_gtest_all)
 endif()
 
 if(TARGET test_quick_smoke AND TARGET Qt6::Network)
-    add_executable(test_local_service tests/test_local_service.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        include/hantek/storage/report_generator.hpp
-        src/presentation/oscilloscope_controller.cpp
-        src/storage/report_generator.cpp)
-    target_link_libraries(test_local_service PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_local_service tests/test_local_service.cpp)
+    target_link_libraries(test_local_service PRIVATE hantek_presentation)
     add_dependencies(test_local_service librescope_acqd)
     add_test(NAME TestLocalService COMMAND test_local_service $<TARGET_FILE:librescope_acqd>)
     set_tests_properties(TestLocalService PROPERTIES TIMEOUT 30)
@@ -530,22 +525,7 @@ target_link_libraries(test_streaming_export PRIVATE hantek_core hantek_recording
 add_test(NAME TestStreamingExport COMMAND test_streaming_export)
 set_tests_properties(TestStreamingExport PROPERTIES TIMEOUT 15)
 
-if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
-    add_library(hantek_presentation STATIC
-        include/hantek/presentation/oscilloscope_controller.hpp
-        include/hantek/storage/report_generator.hpp
-        src/presentation/oscilloscope_controller.cpp
-        src/storage/report_generator.cpp
-    )
-    target_link_libraries(hantek_presentation PUBLIC
-        hantek_core
-        hantek_recording
-        hantek_usb
-        Qt6::Gui
-        Qt6::Network
-        Qt6::Concurrent
-    )
-
+if (TARGET hantek_presentation AND TARGET Qt6::Gui)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp)
     target_link_libraries(test_measurement_corrections PRIVATE hantek_presentation)
     add_test(NAME TestMeasurementCorrections COMMAND test_measurement_corrections WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
