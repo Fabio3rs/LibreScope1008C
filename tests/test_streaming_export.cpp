@@ -180,7 +180,7 @@ void test_export_preserves_existing_paths() {
     TEST_ASSERT(!failed);
     TEST_ASSERT(read_bytes(race) == "created during export");
     for (const auto& entry : std::filesystem::directory_iterator(directory))
-        TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-export-"));
+        TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-output-"));
 
 }
 

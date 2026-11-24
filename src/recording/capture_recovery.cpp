@@ -1,6 +1,7 @@
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_writer.hpp"
+#include "staged_output.hpp"
 
 namespace hantek::recording {
 
@@ -40,6 +41,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         return std::unexpected(core::DeviceError::IoError);
     }
 
+    StagedOutput staging;
+    if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
+
     CaptureWriter writer;
     std::optional<ChannelRanges> ranges;
     if (extended && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
@@ -49,7 +53,7 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     std::optional<uint64_t> first_seq = (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) ? std::optional(h.first_sequence) : std::nullopt;
 
     auto wr_res = writer.open(
-        output_path,
+        staging.file(),
         h.sample_rate_hz,
         h.active_channels_mask,
         storage,
@@ -103,6 +107,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     if (!close_res) {
         return std::unexpected(close_res.error());
     }
+
+    if (recovered > 0 && !staging.publish(output_path))
+        return std::unexpected(core::DeviceError::IoError);
 
     report.success = (recovered > 0);
     report.valid_blocks_recovered = recovered;

@@ -514,9 +514,24 @@ void test_recovery_refuses_aliases_and_existing_destinations() {
     TEST_ASSERT(read_entire_file(source) == original);
 }
 
+void test_recovery_does_not_publish_empty_output() {
+    const auto directory = test::temp_directory();
+    const auto source = directory / "empty_recovery_source.lsrec";
+    const auto destination = directory / "empty_recovery_output.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 100'000, 1));
+    TEST_ASSERT(writer.close());
+    const auto report = recover_capture(source, destination);
+    TEST_ASSERT(report && !report->success && report->valid_blocks_recovered == 0);
+    TEST_ASSERT(!std::filesystem::exists(destination));
+    for (const auto& entry : std::filesystem::directory_iterator(directory))
+        TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-output-"));
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
+    run_test("test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output);
     run_test("test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations);
     run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
     run_test("test_trailer_structure_and_crc", test_trailer_structure_and_crc);

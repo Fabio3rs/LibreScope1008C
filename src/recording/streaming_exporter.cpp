@@ -1,43 +1,15 @@
 #include "hantek/recording/streaming_exporter.hpp"
+#include "staged_output.hpp"
 
 #include <fstream>
 #include <iomanip>
 #include <cstring>
 #include <cmath>
 #include <algorithm>
-#include <random>
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace hantek::recording {
 
 namespace {
-
-struct ExportStaging {
-    std::filesystem::path directory;
-    std::filesystem::path file;
-
-    ~ExportStaging() {
-        std::error_code error;
-        std::filesystem::remove(file, error);
-        std::filesystem::remove(directory, error);
-    }
-};
-
-bool publish_export(const std::filesystem::path& staged, const std::filesystem::path& destination) {
-#ifdef _WIN32
-    return MoveFileW(staged.c_str(), destination.c_str()) != 0;
-#else
-    std::error_code error;
-    std::filesystem::create_hard_link(staged, destination, error);
-    return !error;
-#endif
-}
 
 bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t mask,
                             double rate_hz, bool first_chunk) {
@@ -85,39 +57,24 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
-    std::error_code error;
-    const auto parent = output_path.has_parent_path() ? output_path.parent_path() : std::filesystem::path(".");
-    std::filesystem::create_directories(parent, error);
-    if (error || std::filesystem::exists(output_path, error) || error)
-        return std::unexpected(core::DeviceError::IoError);
-
-    ExportStaging staging;
-    std::random_device random;
-    for (int attempt = 0; attempt < 8; ++attempt) {
-        const auto candidate = parent / (".librescope-export-" + std::to_string(random()));
-        if (std::filesystem::create_directory(candidate, error)) {
-            staging.directory = candidate;
-            break;
-        }
-        if (error) return std::unexpected(core::DeviceError::IoError);
-    }
-    if (staging.directory.empty()) return std::unexpected(core::DeviceError::IoError);
-    staging.file = staging.directory / "payload";
+    StagedOutput staging;
+    if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
 
     auto write = [&]() -> std::expected<ExportSummary, core::DeviceError> {
         switch (options.format) {
         case ExportFileFormat::Csv:
-            return export_csv(reader, staging.file, options, start, count, effective_mask, progress_cb, cancel_flag);
+            return export_csv(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
         case ExportFileFormat::LegacyTsv:
-            return export_tsv(reader, staging.file, options, start, count, effective_mask, progress_cb, cancel_flag);
+            return export_tsv(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
         case ExportFileFormat::Amr:
-            return export_amr(reader, staging.file, options, start, count, effective_mask, progress_cb, cancel_flag);
+            return export_amr(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
         }
         return std::unexpected(core::DeviceError::NotSupported);
     };
     auto result = write();
-    if (result || (options.keep_partial_on_error && std::filesystem::exists(staging.file, error))) {
-        if (!publish_export(staging.file, output_path)) return std::unexpected(core::DeviceError::IoError);
+    std::error_code error;
+    if (result || (options.keep_partial_on_error && std::filesystem::exists(staging.file(), error))) {
+        if (!staging.publish(output_path)) return std::unexpected(core::DeviceError::IoError);
     }
     if (result) result->output_path = output_path;
     return result;

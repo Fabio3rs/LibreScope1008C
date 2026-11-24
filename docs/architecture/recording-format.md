@@ -163,3 +163,6 @@ Uma sonda Windows em `bac1fa3` injetou uma falha no `fwrite` do primeiro payload
 
 
 O índice e a leitura aleatória usam o mesmo decodificador da leitura sequencial. O índice rejeita erro estrutural, CRC ou trailer inválido e preserva o prefixo validado que termina no marcador USB `LSGAP01`. Nesse caso, o CSV registra a fronteira lógica em `TerminalGapAtSampleIndex`. Quando existe trailer de conclusão, o índice também compara as contagens de blocos e amostras e rejeita conteúdo depois do trailer. A ausência de trailer, por si só, é compatível com arquivos legados e gravações interrompidas. O CRC de bloco v1/v2 continua cobrindo apenas o payload.
+
+
+A recuperação grava em uma área temporária irmã do destino. Ela publica o resultado após fechar a gravação e quando há blocos recuperados. A publicação exige um caminho novo, inclusive se outro processo criar o destino durante a recuperação. Falhas de leitura e escrita e recuperações sem blocos deixam o destino final ausente. O Windows usa movimentação sem substituição e as plataformas POSIX usam link físico no sistema de arquivos do destino.
