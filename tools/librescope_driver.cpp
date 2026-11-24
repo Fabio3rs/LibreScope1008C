@@ -32,6 +32,15 @@ struct DeviceSet {
     }
 };
 
+bool find_present_instance(HDEVINFO devices, const char* requested, SP_DEVINFO_DATA& device) {
+    for (DWORD index = 0; SetupDiEnumDeviceInfo(devices, index, &device); ++index) {
+        char instance[MAX_DEVICE_ID_LEN]{};
+        if (SetupDiGetDeviceInstanceIdA(devices, &device, instance, sizeof(instance), nullptr) &&
+            _stricmp(instance, requested) == 0) return true;
+    }
+    return false;
+}
+
 bool acquisition_idle() {
     const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) return false;
@@ -86,10 +95,7 @@ int main(int argc, char** argv) {
     if (devices.handle == INVALID_HANDLE_VALUE) return windows_error("Enumerate present USB devices");
     SP_DEVINFO_DATA device{};
     device.cbSize = sizeof(device);
-    if (!SetupDiOpenDeviceInfoA(devices.handle, argv[2], nullptr, 0, &device))
-        return windows_error("Open specified device");
-    ULONG status{}, problem{};
-    if (CM_Get_DevNode_Status(&status, &problem, device.DevInst, 0) != CR_SUCCESS) {
+    if (!find_present_instance(devices.handle, argv[2], device)) {
         std::cerr << "The specified Hantek instance is not present\n";
         return 1;
     }
@@ -147,7 +153,7 @@ int main(int argc, char** argv) {
     SP_DEVINFO_DATA updated_device{};
     updated_device.cbSize = sizeof(updated_device);
     if (updated.handle == INVALID_HANDLE_VALUE ||
-        !SetupDiOpenDeviceInfoA(updated.handle, argv[2], nullptr, 0, &updated_device))
+        !find_present_instance(updated.handle, argv[2], updated_device))
         return windows_error("Reopen device to verify driver");
     wchar_t installed[MAX_PATH]{};
     DEVPROPTYPE type{};
@@ -156,6 +162,7 @@ int main(int argc, char** argv) {
         return windows_error("Read associated INF");
     const std::string_view inf(argv[3]);
     const std::wstring expected(inf.begin(), inf.end());
+    ULONG status{}, problem{};
     if (type != DEVPROP_TYPE_STRING || _wcsicmp(installed, expected.c_str()) != 0 ||
         CM_Get_DevNode_Status(&status, &problem, updated_device.DevInst, 0) != CR_SUCCESS ||
         problem != 0 || !(status & DN_STARTED)) {
