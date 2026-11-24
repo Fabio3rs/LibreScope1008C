@@ -528,9 +528,38 @@ void test_recovery_does_not_publish_empty_output() {
         TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-output-"));
 }
 
+void test_crc32_unaligned_and_incremental() {
+    std::array<uint8_t, 128> bytes{};
+    uint32_t random = 1;
+    for (auto& byte : bytes) {
+        random = random * 1664525u + 1013904223u;
+        byte = static_cast<uint8_t>(random >> 24);
+    }
+    const auto reference = [](std::span<const uint8_t> data, uint32_t crc) {
+        for (uint8_t byte : data) {
+            crc ^= byte;
+            for (int bit = 0; bit < 8; ++bit)
+                crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0u);
+        }
+        return ~crc;
+    };
+    for (size_t offset = 0; offset < 8; ++offset) {
+        for (size_t size = 0; size <= 64; ++size) {
+            const auto data = std::span(bytes).subspan(offset, size);
+            constexpr uint32_t seed = 0x12345678u;
+            const auto expected = reference(data, seed);
+            TEST_ASSERT(Crc32::calculate(data, seed) == expected);
+            const auto split = size / 2;
+            const auto prefix = Crc32::calculate(data.first(split), seed);
+            TEST_ASSERT(Crc32::calculate(data.subspan(split), ~prefix) == expected);
+        }
+    }
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
+    run_test("test_crc32_unaligned_and_incremental", test_crc32_unaligned_and_incremental);
     run_test("test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output);
     run_test("test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations);
     run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
