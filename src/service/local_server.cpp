@@ -636,21 +636,25 @@ struct Session {
 
         uint64_t rotate_bytes = 0;
         uint64_t rotate_seconds = 0;
-        const auto read_rotation_limit = [&](const char* name, uint64_t& limit) {
+        uint64_t disk_reserve_bytes = 0;
+        const bool has_disk_reserve = request.object_items().contains("disk_reserve_bytes");
+        const auto read_recording_limit = [&](const char* name, uint64_t& limit, double minimum) {
             if (!request.object_items().contains(name)) return true;
             const auto& field = request[name];
             const auto bytes = field.number_value();
             const bool recording = request.object_items().contains("record")
                 ? request["record"].bool_value() : record_enabled;
-            if (!recording || !field.is_number() || !(bytes >= 1 && bytes <= 9007199254740991.0) ||
+            if (!recording || !field.is_number() || !(bytes >= minimum && bytes <= 9007199254740991.0) ||
                 std::floor(bytes) != bytes)
                 return false;
             limit = static_cast<uint64_t>(bytes);
             return true;
         };
-        if (!read_rotation_limit("rotate_bytes", rotate_bytes) ||
-            !read_rotation_limit("rotate_seconds", rotate_seconds))
+        if (!read_recording_limit("rotate_bytes", rotate_bytes, 1) ||
+            !read_recording_limit("rotate_seconds", rotate_seconds, 1))
             return error("rotation limits require recording and positive integer values");
+        if (!read_recording_limit("disk_reserve_bytes", disk_reserve_bytes, 0))
+            return error("disk_reserve_bytes requires recording and nonnegative integer bytes");
         if (request["single"].bool_value() && mode != "triggered")
             return error("Single requires Triggered acquisition");
         if (request.object_items().contains("single")) {
@@ -663,10 +667,12 @@ struct Session {
         if (request.object_items().contains("record")) {
             record_enabled = request["record"].bool_value();
         }
-        return start_worker(rotate_bytes, rotate_seconds);
+        return start_worker(rotate_bytes, rotate_seconds,
+                            has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt);
     }
 
-    Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0) {
+    Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
+                              std::optional<uint64_t> disk_reserve_bytes = std::nullopt) {
         if (idle_device_) {
             idle_device_->close();
             idle_device_.reset();
@@ -680,10 +686,10 @@ struct Session {
             const auto path = (directory / name.str()).u8string();
             output.assign(path.begin(), path.end());
             file = output;
-            if (rotate_bytes || rotate_seconds) {
+            if (rotate_bytes || rotate_seconds || disk_reserve_bytes)
                 manifest = output + ".manifest.json";
+            if (rotate_bytes || rotate_seconds)
                 file.insert(file.size() - std::string_view(".lsrec").size(), "_part0001");
-            }
         } else {
             file.clear();
         }
@@ -695,6 +701,8 @@ struct Session {
             args.insert(args.end(), {"--verify", "--output", output});
             if (rotate_bytes) args.insert(args.end(), {"--rotate-bytes", std::to_string(rotate_bytes)});
             if (rotate_seconds) args.insert(args.end(), {"--rotate-seconds", std::to_string(rotate_seconds)});
+            if (disk_reserve_bytes)
+                args.insert(args.end(), {"--disk-reserve-bytes", std::to_string(*disk_reserve_bytes)});
         } else {
             args.push_back("--no-record");
         }

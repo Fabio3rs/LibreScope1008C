@@ -426,6 +426,16 @@ int main(int argc, char** argv) {
                         "viewer segment did not pass integrity audit");
             }
         }
+        const auto reserve = [&](double bytes) {
+            return request({{"v", 1}, {"op", "start"}, {"disk_reserve_bytes", bytes}});
+        };
+        require(!reserve(-1)["ok"].toBool(), "negative free-space reserve was accepted");
+        const auto reserved = reserve(9007199254740991.0);
+        require(reserved["ok"].toBool(), "valid free-space reserve was rejected synchronously");
+        require(poll([&] { return op("error")["error"].toString().contains("Espaco livre abaixo da reserva"); }),
+                "free-space diagnostic did not reach the service client");
+        require(!QFileInfo::exists(reserved["file"].toString()) &&
+                !QFileInfo::exists(reserved["manifest"].toString()), "failed reserve created recording files");
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
         require(op("start")["ok"].toBool(), "start request failed unexpectedly");
         require(poll([&] { auto r = op("error"); return r["state"] == "error" &&

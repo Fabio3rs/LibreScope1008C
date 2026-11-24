@@ -69,7 +69,7 @@ In the Qt Quick service configuration dialog, set **Segmento da gravação (MiB)
 
 To rotate by elapsed time, pass a positive integer `rotate_seconds` on the daemon's `start` request or use `librescope_acqd --rotate-seconds N`. When both size and time limits are set, the writer rotates at the first block boundary after either limit is reached.
 
-On the CLI, `--disk-reserve-bytes N` sets the minimum free space checked before opening the file and before each block. Zero disables the threshold. With a reserve and no rotation limit, the writer uses the requested single file and publishes a session manifest alongside it.
+Use `--disk-reserve-bytes N` on the CLI or `disk_reserve_bytes` on the daemon's `start` request to set the minimum free space checked before opening the file and before each block. Zero disables the threshold. With a reserve and no rotation limit, the writer uses the requested single file and publishes a session manifest alongside it.
 
 Use `history_block` with the decimal string fields `generation` and `sequence`, integer `channel` from 1 to 8 and optional sample `offset`. Each reply contains up to 4,000 samples from that channel, as `analysis_f32le`, `raw16` or both according to what the backend supplied. The block metadata preserves the original sample rate, time quality, trigger and gap information where available, and any incomplete ADC scan tail. The protocol preserves blocks as independent acquisition windows. Retention eviction or contention can make an individual block unavailable, which the service reports explicitly. A new run changes the generation. The recording queue receives its submission before history and preview processing.
 
