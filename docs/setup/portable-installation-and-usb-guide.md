@@ -79,6 +79,20 @@ repita o comando com o INF original. O código de saída 3 indica que o
 Windows pediu reinício antes da verificação. Na distribuição instalada,
 o script PowerShell e o INF modelo ficam em `share/librescope/windows`.
 
+## Modo quiosque para telas sensíveis ao toque
+
+`hantek_quick --kiosk` inicia em tela cheia. Acrescente `--no-cursor` para
+ocultar o ponteiro ou `--software` para selecionar a renderização por
+software. O botão **Janela** na barra superior volta ao modo janela por
+toque. **Esc** também sai da tela cheia e **F11** alterna entre os modos.
+Para encerrar a aplicação por toque, volte ao modo janela e use o botão
+de fechar do sistema.
+
+O layout foi exercitado em 800 × 480 e 1024 × 600 nos testes Qt Quick.
+Em Linux, a sessão gráfica e os plugins disponíveis no Qt instalado
+determinam o backend de plataforma. A execução física em Raspberry Pi,
+incluindo Wayland, X11 e EGLFS, depende de validação no equipamento.
+
 ## 5. Ferramenta de Diagnóstico Multi-Camada (`librescope_doctor`)
 A ferramenta `librescope_doctor` enumera o Hantek sem abrir a interface por padrão.
 Para verificar a abertura e o acesso exclusivo à interface USB, encerre outras
