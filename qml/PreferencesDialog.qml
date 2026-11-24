@@ -1,0 +1,204 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import HantekQml 1.0
+
+Dialog {
+    id: root
+    title: I18n.tr("preferencias", "Preferências e Aparência")
+    modal: true
+    width: Math.min(680, parent.width - 16)
+    height: Math.min(500, parent.height - 16)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.round((parent.height - height) / 2)
+
+    background: Rectangle {
+        color: ScopeTheme.surfaceDark
+        border.color: ScopeTheme.border
+        border.width: 1
+        radius: 6
+    }
+
+    header: Rectangle {
+        height: 44
+        color: ScopeTheme.surfaceRaised
+        border.color: ScopeTheme.border
+        border.width: 1
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            spacing: 8
+            Text {
+                text: "⚙ " + I18n.tr("preferencias", "Preferências e Aparência Visual")
+                color: ScopeTheme.textPrimary
+                font.bold: true
+                font.pixelSize: 13
+            }
+        }
+
+        Button {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            width: 38
+            height: 34
+            text: "✕"
+            font.pixelSize: 14
+            font.bold: true
+            onClicked: root.close()
+        }
+    }
+
+    contentItem: Flickable {
+        clip: true
+        contentWidth: width
+        contentHeight: prefCol.implicitHeight + 20
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        ColumnLayout {
+            id: prefCol
+            width: parent.width - 12
+            spacing: 12
+
+            // Seção 1: Idioma e Localização
+            Text {
+                text: "1. Idioma e Separador Numérico"
+                color: ScopeTheme.borderHighlight
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    text: "Idioma da Interface:"
+                    color: ScopeTheme.textSecondary
+                }
+
+                TouchComboBox {
+                    id: langCombo
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    model: ["Português (Brasil)", "English (United States)", "Español"]
+                    readonly property var codes: ["pt-BR", "en-US", "es-ES"]
+                    currentIndex: scopeController ? codes.indexOf(scopeController.language) : 0
+                    onActivated: (idx) => {
+                        if (scopeController) {
+                            scopeController.language = codes[idx]
+                            I18n.language = codes[idx]
+                        }
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; height: 1; color: ScopeTheme.border }
+
+            // Seção 2: Tema Visual e Contraste
+            Text {
+                text: "2. Tema Visual e Contraste de Tela"
+                color: ScopeTheme.borderHighlight
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    text: "Esquema de Cores:"
+                    color: ScopeTheme.textSecondary
+                }
+
+                TouchComboBox {
+                    id: themeCombo
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    model: ["Escuro Automotivo (Padrão)", "Claro (Bancada Ensolarada)", "Alto Contraste (WCAG AAA)"]
+                    readonly property var themeKeys: ["automotive_dark", "light", "high_contrast"]
+                    currentIndex: scopeController ? Math.max(0, themeKeys.indexOf(scopeController.theme)) : 0
+                    onActivated: (idx) => {
+                        if (scopeController) {
+                            scopeController.theme = themeKeys[idx]
+                            ScopeTheme.activeTheme = themeKeys[idx]
+                        }
+                    }
+                }
+            }
+
+            Rectangle { Layout.fillWidth: true; height: 1; color: ScopeTheme.border }
+
+            // Seção 3: Estilo e Intensidade da Grade
+            Text {
+                text: "3. Retículo e Grade do Osciloscópio"
+                color: ScopeTheme.borderHighlight
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            GridLayout {
+                columns: root.width > 560 ? 4 : 2
+                columnSpacing: 8
+                rowSpacing: 6
+                Layout.fillWidth: true
+
+                Label { text: "Estilo da Grade:"; color: ScopeTheme.textSecondary }
+                TouchComboBox {
+                    id: gridStyleCombo
+                    model: ["Contínua (Solid)", "Tracejada (Dashed)", "Pontilhada (Dotted)", "Eixos Centrais / Mira (Crosshairs)"]
+                    readonly property var styles: ["solid", "dashed", "dotted", "crosshairs"]
+                    currentIndex: scopeController ? Math.max(0, styles.indexOf(scopeController.gridStyle)) : 0
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    onActivated: (idx) => {
+                        if (scopeController) scopeController.gridStyle = styles[idx]
+                    }
+                }
+
+                Label { text: "Intensidade:"; color: ScopeTheme.textSecondary }
+                TouchComboBox {
+                    id: gridIntensityCombo
+                    model: ["20%", "40%", "60%", "80%", "100%"]
+                    readonly property var vals: [0.2, 0.4, 0.6, 0.8, 1.0]
+                    currentIndex: 2 // 60%
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    onActivated: (idx) => {
+                        if (scopeController) scopeController.gridIntensity = vals[idx]
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                CheckBox {
+                    text: "Exibir Grade Reticulada"
+                    checked: scopeController ? scopeController.showGrid : true
+                    Layout.minimumHeight: 44
+                    onToggled: { if (scopeController) scopeController.showGrid = checked }
+                }
+
+                CheckBox {
+                    text: "Exibir Painel de Canais"
+                    checked: scopeController ? scopeController.showSidebar : true
+                    Layout.minimumHeight: 44
+                    onToggled: { if (scopeController) scopeController.showSidebar = checked }
+                }
+
+                CheckBox {
+                    text: "Exibir Tabela de Medições"
+                    checked: scopeController ? scopeController.showMeasurements : true
+                    Layout.minimumHeight: 44
+                    onToggled: { if (scopeController) scopeController.showMeasurements = checked }
+                }
+            }
+        }
+    }
+}

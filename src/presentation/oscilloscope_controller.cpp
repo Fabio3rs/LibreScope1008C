@@ -690,8 +690,24 @@ void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, 
 }
 
 QColor OscilloscopeController::getChannelColor(int ch) const {
-    if (ch >= 0 && ch < 8) return channels_[ch].color;
-    return QColor(Qt::white);
+    if (ch < 0 || ch >= 8) return QColor(Qt::white);
+
+    // Paletas temáticas adaptativas para bancada ensolarada ou alto contraste
+    if (theme_ == "light") {
+        static const std::array<QColor, 8> light_palette = {
+            QColor("#B45309"), QColor("#0284C7"), QColor("#BE185D"), QColor("#15803D"),
+            QColor("#C2410C"), QColor("#1D4ED8"), QColor("#7E22CE"), QColor("#334155")
+        };
+        return light_palette[ch];
+    }
+    if (theme_ == "high_contrast") {
+        static const std::array<QColor, 8> hc_palette = {
+            QColor("#FFFF00"), QColor("#00FFFF"), QColor("#FF00FF"), QColor("#00FF00"),
+            QColor("#FF8000"), QColor("#0080FF"), QColor("#C000FF"), QColor("#FFFFFF")
+        };
+        return hc_palette[ch];
+    }
+    return channels_[ch].color;
 }
 
 QString OscilloscopeController::getMeasurement(int ch, const QString& param) const {
@@ -701,38 +717,42 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     const QString unit = getChannelUnit(ch);
     const QString p = param.toLower();
 
-    auto format_time = [](float t_sec) -> QString {
-        if (t_sec <= 0.0f) return "0.0 s";
-        if (t_sec >= 1.0f) return QString::number(t_sec, 'f', 3) + " s";
-        if (t_sec >= 1e-3f) return QString::number(t_sec * 1e3f, 'f', 3) + " ms";
-        if (t_sec >= 1e-6f) return QString::number(t_sec * 1e6f, 'f', 3) + " us";
-        return QString::number(t_sec * 1e9f, 'f', 1) + " ns";
+    const QLocale loc = (language_ == "en-US") ? QLocale(QLocale::English, QLocale::UnitedStates)
+                                               : (language_ == "es-ES" ? QLocale(QLocale::Spanish, QLocale::Spain)
+                                                                       : QLocale(QLocale::Portuguese, QLocale::Brazil));
+
+    auto format_time = [&loc](float t_sec) -> QString {
+        if (t_sec <= 0.0f) return loc.toString(0.0, 'f', 1) + " s";
+        if (t_sec >= 1.0f) return loc.toString(t_sec, 'f', 3) + " s";
+        if (t_sec >= 1e-3f) return loc.toString(t_sec * 1e3f, 'f', 3) + " ms";
+        if (t_sec >= 1e-6f) return loc.toString(t_sec * 1e6f, 'f', 3) + " us";
+        return loc.toString(t_sec * 1e9f, 'f', 1) + " ns";
     };
 
-    auto format_freq = [](float f_hz) -> QString {
-        if (f_hz >= 1e6f) return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
-        if (f_hz >= 1e3f) return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
-        return QString::number(f_hz, 'f', 1) + " Hz";
+    auto format_freq = [&loc](float f_hz) -> QString {
+        if (f_hz >= 1e6f) return loc.toString(f_hz / 1e6f, 'f', 3) + " MHz";
+        if (f_hz >= 1e3f) return loc.toString(f_hz / 1e3f, 'f', 3) + " kHz";
+        return loc.toString(f_hz, 'f', 1) + " Hz";
     };
 
     // 12 Medidas de Nível / Tensão
-    if (p == "vpp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
-    if (p == "vmax") return QString::number(s.max_volts, 'f', 2) + " " + unit;
-    if (p == "vmin") return QString::number(s.min_volts, 'f', 2) + " " + unit;
-    if (p == "vmean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
-    if (p == "vamp") return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
-    if (p == "vtop") return QString::number(s.top_volts, 'f', 2) + " " + unit;
-    if (p == "vbase") return QString::number(s.base_volts, 'f', 2) + " " + unit;
-    if (p == "vmid") return QString::number(s.mid_volts, 'f', 2) + " " + unit;
-    if (p == "vrms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    if (p == "vpp") return loc.toString(s.vpp_volts, 'f', 2) + " " + unit;
+    if (p == "vmax") return loc.toString(s.max_volts, 'f', 2) + " " + unit;
+    if (p == "vmin") return loc.toString(s.min_volts, 'f', 2) + " " + unit;
+    if (p == "vmean") return loc.toString(s.mean_volts, 'f', 2) + " " + unit;
+    if (p == "vamp") return loc.toString(s.vamp_volts, 'f', 2) + " " + unit;
+    if (p == "vtop") return loc.toString(s.top_volts, 'f', 2) + " " + unit;
+    if (p == "vbase") return loc.toString(s.base_volts, 'f', 2) + " " + unit;
+    if (p == "vmid") return loc.toString(s.mid_volts, 'f', 2) + " " + unit;
+    if (p == "vrms") return loc.toString(s.rms_volts, 'f', 2) + " " + unit;
     if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
-        return s.cycle_rms_valid ? QString::number(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
+        return s.cycle_rms_valid ? loc.toString(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
     }
     if (p == "overshoot" || p == "+overshoot") {
-        return s.overshoot_valid ? QString::number(s.overshoot_percent, 'f', 1) + " %" : "---";
+        return s.overshoot_valid ? loc.toString(s.overshoot_percent, 'f', 1) + " %" : "---";
     }
     if (p == "preshoot" || p == "-overshoot") {
-        return s.overshoot_valid ? QString::number(s.preshoot_percent, 'f', 1) + " %" : "---";
+        return s.overshoot_valid ? loc.toString(s.preshoot_percent, 'f', 1) + " %" : "---";
     }
 
     // 8 Medidas Temporais
@@ -755,10 +775,10 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
         return s.pulse_valid ? format_time(s.neg_width_sec) : "---";
     }
     if (p == "pos_duty" || p == "+duty" || p == "duty") {
-        return s.pulse_valid ? QString::number(s.pos_duty_cycle, 'f', 1) + " %" : "---";
+        return s.pulse_valid ? loc.toString(s.pos_duty_cycle, 'f', 1) + " %" : "---";
     }
     if (p == "neg_duty" || p == "-duty") {
-        return s.pulse_valid ? QString::number(s.neg_duty_cycle, 'f', 1) + " %" : "---";
+        return s.pulse_valid ? loc.toString(s.neg_duty_cycle, 'f', 1) + " %" : "---";
     }
 
     return "---";
@@ -2773,6 +2793,7 @@ void OscilloscopeController::set_theme(const QString& t) {
     if (theme_ != t) {
         theme_ = t;
         emit preferencesChanged();
+        emit channelConfigChanged(-1);
     }
 }
 
@@ -2816,6 +2837,7 @@ void OscilloscopeController::set_language(const QString& lang) {
     if (language_ != lang) {
         language_ = lang;
         emit preferencesChanged();
+        emit measurementsUpdated();
     }
 }
 

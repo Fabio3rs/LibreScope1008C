@@ -17,7 +17,19 @@ ApplicationWindow {
     property bool showCursorsToggle: false
     property bool channelPanelCollapsed: false
     title: "Hantek 1008C Native - Qt Quick Scene Graph Oscilloscope (Linux/RPi)"
-    color: "#0D1117"
+    color: ScopeTheme.backgroundDark
+
+    Binding {
+        target: ScopeTheme
+        property: "activeTheme"
+        value: scopeController ? scopeController.theme : "automotive_dark"
+    }
+
+    Binding {
+        target: I18n
+        property: "language"
+        value: scopeController ? scopeController.language : "pt-BR"
+    }
 
     function toggleKiosk() {
         if (visibility === Window.FullScreen) {
@@ -103,11 +115,13 @@ ApplicationWindow {
         onActivated: functionDialog.open()
     }
 
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: preferencesDialog.open()
+    }
+
     function channelRateText(hz) {
-        if (!(hz > 0)) return "—"
-        const scale = hz >= 1000000 ? 1000000 : hz >= 1000 ? 1000 : 1
-        const unit = scale === 1000000 ? " MSa/s" : scale === 1000 ? " kSa/s" : " Sa/s"
-        return (hz / scale).toLocaleString(Qt.locale(), "g", 4) + unit + " por canal"
+        return I18n.channelRateText(hz)
     }
 
     // 1. Barra Superior de Controle e Menu Principal
@@ -593,8 +607,8 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                color: "#080B10"
-                border.color: "#30363D"
+                color: ScopeTheme.gridBackground
+                border.color: ScopeTheme.border
                 border.width: 1
                 clip: true
 
@@ -603,6 +617,7 @@ ApplicationWindow {
                     objectName: "waveformItem"
                     anchors.fill: parent
                     controller: scopeController
+                    showGrid: scopeController ? scopeController.showGrid : true
                 }
 
                 Row {
@@ -617,7 +632,7 @@ ApplicationWindow {
                             width: 26
                             height: 15
                             radius: 2
-                            color: scopeController ? scopeController.getChannelColor(index) : "white"
+                            color: ScopeTheme.getChannelColor(index)
                             visible: scopeController ? scopeController.isChannelActive(index) : false
                             Connections {
                                 target: scopeController
@@ -628,7 +643,7 @@ ApplicationWindow {
                             Text {
                                 anchors.centerIn: parent
                                 text: "CH" + (index + 1)
-                                color: "black"
+                                color: ScopeTheme.getChannelTextColor(index)
                                 font.bold: true
                                 font.pixelSize: 10
                             }
@@ -723,8 +738,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 implicitHeight: Math.max(gapNeighborButton.visible ? 48 : 30,
                                          captureStatus.implicitHeight + 8)
-                color: "#161B22"
-                border.color: "#30363D"
+                color: ScopeTheme.surfaceDark
+                border.color: ScopeTheme.border
                 radius: 3
 
                 RowLayout {
@@ -733,8 +748,8 @@ ApplicationWindow {
                     anchors.rightMargin: 8
 
                     Text {
-                        text: "Diagnóstico:"
-                        color: "#8B949E"
+                        text: I18n.tr("diagnostico_banner", "Diagnóstico:")
+                        color: ScopeTheme.textSecondary
                         font.bold: true
                         font.pixelSize: 11
                     }
@@ -742,8 +757,8 @@ ApplicationWindow {
                     Text {
                         id: captureStatus
                         objectName: "captureStatus"
-                        text: scopeController ? (scopeController.replayPosition || scopeController.diagnosticText) : "Aguardando sinal..."
-                        color: "#58A6FF"
+                        text: scopeController ? (scopeController.replayPosition || scopeController.diagnosticText) : I18n.tr("aguardando_sinal", "Aguardando sinal...")
+                        color: ScopeTheme.borderHighlight
                         font.family: "Monospace"
                         font.pixelSize: 11
                         Layout.fillWidth: true
@@ -766,8 +781,9 @@ ApplicationWindow {
                 id: measurementsBox
                 Layout.fillWidth: true
                 property bool collapsed: false
+                visible: scopeController ? scopeController.showMeasurements : true
                 height: collapsed ? 32 : 120
-                color: "#161B22"
+                color: ScopeTheme.surfaceDark
                 border.color: ScopeTheme.border
                 radius: 3
                 clip: true
@@ -858,9 +874,10 @@ ApplicationWindow {
             id: channelPanelContainer
             Layout.preferredWidth: appWindow.channelPanelCollapsed ? 42 : 220
             Layout.fillHeight: true
-            color: "#161B22"
-            border.color: "#30363D"
+            color: ScopeTheme.surfaceDark
+            border.color: ScopeTheme.border
             radius: 3
+            visible: scopeController ? scopeController.showSidebar : true
 
             Flickable {
                 id: channelPanel
@@ -880,7 +897,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
-                            text: appWindow.channelPanelCollapsed ? "CH" : "Canais Analógicos"
+                            text: appWindow.channelPanelCollapsed ? "CH" : I18n.tr("canais_analogicos", "Canais Analógicos")
                             color: ScopeTheme.textPrimary
                             font.bold: true
                             font.pixelSize: 12
@@ -1018,8 +1035,14 @@ ApplicationWindow {
         onSelectExportReport: reportExportDialog.open()
         onSelectSession: sessionDialog.open()
         onSelectAcquisition: serviceConfig.open()
+        onSelectPreferences: preferencesDialog.open()
         onSelectToggleKiosk: appWindow.toggleKiosk()
         onSelectToggleCursors: appWindow.showCursorsToggle = !appWindow.showCursorsToggle
+    }
+
+    PreferencesDialog {
+        id: preferencesDialog
+        objectName: "preferencesDialog"
     }
 
     AnalysisToolsDialog {

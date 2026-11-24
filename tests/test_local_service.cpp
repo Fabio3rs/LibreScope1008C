@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
             require(data["latest"].toArray()[2].toArray().isEmpty(), "inactive CH3 has data");
             require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
             require(!data.contains("measurements"), "plain preview computed unsolicited measurements");
-            require(poll([&] { return gui.getMeasurement(1, "freq") == "100.0 Hz"; }),
+            require(poll([&] { const auto f = gui.getMeasurement(1, "freq"); return f == "100.0 Hz" || f == "100,0 Hz"; }),
                     "Qt failed to use the complete CH2 measurement window");
             require(gui.getMeasurement(0, "freq") == "---", "inactive CH1 has a measurement");
             auto stats = op("measurements");

@@ -140,7 +140,7 @@ struct PreferencesSessionConfig {
     bool show_grid{true};
     bool show_sidebar{true};
     bool show_measurements{true};
-    std::string language{"pt-BR"};   ///< "pt-BR" ou "en-US"
+    std::string language{"pt-BR"};   ///< "pt-BR", "en-US" ou "es-ES"
     int window_width{1240};
     int window_height{780};
 

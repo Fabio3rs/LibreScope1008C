@@ -1,4 +1,5 @@
 singleton ScopeTheme 1.0 ScopeTheme.qml
+singleton I18n 1.0 I18n.qml
 TouchButton 1.0 TouchButton.qml
 TouchIconButton 1.0 TouchIconButton.qml
 TouchSpinBox 1.0 TouchSpinBox.qml
@@ -10,3 +11,4 @@ WaveformCursors 1.0 WaveformCursors.qml
 AnalysisToolsDialog 1.0 AnalysisToolsDialog.qml
 SessionDialog 1.0 SessionDialog.qml
 ReportExportDialog 1.0 ReportExportDialog.qml
+PreferencesDialog 1.0 PreferencesDialog.qml

@@ -72,6 +72,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<presentation::OscilloscopeController>("HantekQml", 1, 0, "OscilloscopeController");
     qmlRegisterType<presentation::GeneratorController>("HantekQml", 1, 0, "GeneratorController");
     qmlRegisterSingletonType(QUrl("qrc:/qml/ScopeTheme.qml"), "HantekQml", 1, 0, "ScopeTheme");
+    qmlRegisterSingletonType(QUrl("qrc:/qml/I18n.qml"), "HantekQml", 1, 0, "I18n");
 
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl;

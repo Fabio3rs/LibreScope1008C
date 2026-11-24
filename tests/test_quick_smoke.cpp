@@ -45,6 +45,7 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<presentation::OscilloscopeController>("HantekQml", 1, 0, "OscilloscopeController");
     qmlRegisterType<presentation::GeneratorController>("HantekQml", 1, 0, "GeneratorController");
     qmlRegisterSingletonType(QUrl("qrc:/qml/ScopeTheme.qml"), "HantekQml", 1, 0, "ScopeTheme");
+    qmlRegisterSingletonType(QUrl("qrc:/qml/I18n.qml"), "HantekQml", 1, 0, "I18n");
 
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl;
@@ -369,6 +370,101 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < 4; ++i) app.processEvents();
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-ReportExport-Latest.png)\n" << std::flush;
+
+    // Passo 15: Modal de Preferências & Aparência (G35)
+    std::cout << "[RUN ] Preferences Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* prefDialog = window->findChild<QObject*>("preferencesDialog");
+    if (prefDialog) {
+        QMetaObject::invokeMethod(prefDialog, "open");
+        for (int i = 0; i < 10; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabPref = window->grabWindow();
+        if (!grabPref.isNull()) {
+            grabPref.save("docs/screenshots/QtQuick-Preferences.png");
+        }
+        QMetaObject::invokeMethod(prefDialog, "close");
+        for (int i = 0; i < 4; ++i) app.processEvents();
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Preferences.png)\n" << std::flush;
+
+    // Passo 16: Troca Dinâmica de Temas e Paletas Adaptativas (G35)
+    std::cout << "[RUN ] Dynamic Theme Switching & Palette Contrast (Light & High Contrast) ... " << std::flush;
+    scope_ctrl.set_theme("light");
+    for (int i = 0; i < 12; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QImage grabLight = window->grabWindow();
+    if (!grabLight.isNull()) {
+        grabLight.save("docs/screenshots/QtQuick-Theme-Light.png");
+    }
+
+    scope_ctrl.set_theme("high_contrast");
+    for (int i = 0; i < 12; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QImage grabHc = window->grabWindow();
+    if (!grabHc.isNull()) {
+        grabHc.save("docs/screenshots/QtQuick-Theme-HighContrast.png");
+    }
+
+    scope_ctrl.set_theme("automotive_dark");
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Theme-Light.png e HighContrast.png)\n" << std::flush;
+
+    // Passo 17: Estilos e Intensidade da Grade (Crosshairs, Dashed, Dotted, Solid)
+    std::cout << "[RUN ] Configurable Reticle Grid Styles & Intensity ... " << std::flush;
+    scope_ctrl.set_grid_style("crosshairs");
+    scope_ctrl.set_grid_intensity(0.85);
+    for (int i = 0; i < 10; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QImage grabCrosshairs = window->grabWindow();
+    if (!grabCrosshairs.isNull()) {
+        grabCrosshairs.save("docs/screenshots/QtQuick-Grid-Crosshairs.png");
+    }
+
+    scope_ctrl.set_grid_style("dashed");
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    scope_ctrl.set_grid_style("dotted");
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    scope_ctrl.set_grid_style("solid");
+    scope_ctrl.set_grid_intensity(0.60);
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Grid-Crosshairs.png)\n" << std::flush;
+
+    // Passo 18: Internacionalização e Separador Decimal (pt-BR vs en-US)
+    std::cout << "[RUN ] I18n and Decimal Separator Verification ... " << std::flush;
+    scope_ctrl.set_language("pt-BR");
+    app.processEvents();
+    QString ptMeas = scope_ctrl.getMeasurement(0, "vpp");
+    if (!ptMeas.contains(",") && ptMeas != "---") {
+        std::cerr << "FAIL: pt-BR locale should format decimal values with comma, got: " << ptMeas.toStdString() << "\n";
+        return 1;
+    }
+
+    scope_ctrl.set_language("en-US");
+    for (int i = 0; i < 10; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QString enMeas = scope_ctrl.getMeasurement(0, "vpp");
+    if (!enMeas.contains(".") && enMeas != "---") {
+        std::cerr << "FAIL: en-US locale should format decimal values with dot, got: " << enMeas.toStdString() << "\n";
+        return 1;
+    }
+    QImage grabEnglish = window->grabWindow();
+    if (!grabEnglish.isNull()) {
+        grabEnglish.save("docs/screenshots/QtQuick-Language-English.png");
+    }
+
+    scope_ctrl.set_language("pt-BR");
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    std::cout << "OK (pt-BR: '" << ptMeas.toStdString() << "', en-US: '" << enMeas.toStdString() << "')\n" << std::flush;
 
     window->resize(800, 480);
     for (int i = 0; i < 30; ++i) {

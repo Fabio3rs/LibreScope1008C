@@ -88,6 +88,8 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
                     this, &QQuickItem::update);
             connect(controller_, &presentation::OscilloscopeController::xyDataUpdated,
                     this, &QQuickItem::update);
+            connect(controller_, &presentation::OscilloscopeController::preferencesChanged,
+                    this, &QQuickItem::update);
         }
         emit controllerChanged();
         update();
@@ -239,8 +241,23 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
     auto* mathNode = static_cast<QSGGeometryNode*>(root->childAtIndex(12));
     auto* xyNode = static_cast<QSGGeometryNode*>(root->childAtIndex(13));
 
-    // Atualiza geometria do Grid
+    // Atualiza geometria e estilo do Grid
     if (show_grid_) {
+        if (controller_) {
+            auto* gridMat = static_cast<QSGFlatColorMaterial*>(gridNode->material());
+            QString thm = controller_->theme();
+            double intensity = controller_->grid_intensity();
+            int alpha = static_cast<int>(std::clamp(intensity, 0.05, 1.0) * 255.0);
+            QColor gridColor;
+            if (thm == "light") {
+                gridColor = QColor(0x64, 0x74, 0x8B, alpha);
+            } else if (thm == "high_contrast") {
+                gridColor = QColor(0x00, 0xFF, 0x00, alpha);
+            } else {
+                gridColor = QColor(0x38, 0x48, 0x60, alpha);
+            }
+            gridMat->setColor(gridColor);
+        }
         build_grid_geometry(gridNode, w, h);
     } else {
         ensure_geometry(gridNode, 0, QSGGeometry::DrawLines, 1.0f);
@@ -328,26 +345,100 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
 }
 
 void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float width, float height) {
-    // 10 divisões horizontais (11 linhas) e 8 divisões verticais (9 linhas)
+    const QString style = controller_ ? controller_->grid_style() : "solid";
     const int num_v_lines = 11;
     const int num_h_lines = 9;
+    const float dx = width / 10.0f;
+    const float dy = height / 8.0f;
+
+    if (style == "crosshairs") {
+        const int total_vertices = 4 + (num_v_lines * num_h_lines * 4);
+        auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
+        auto* v = geom->vertexDataAsPoint2D();
+        int idx = 0;
+
+        // Eixos centrais contínuos
+        v[idx++].set(width * 0.5f, 0.0f);
+        v[idx++].set(width * 0.5f, height);
+        v[idx++].set(0.0f, height * 0.5f);
+        v[idx++].set(width, height * 0.5f);
+
+        // Ticks de mira nas interseções
+        const float tick = 4.0f;
+        for (int i = 0; i < num_v_lines; ++i) {
+            float x = i * dx;
+            for (int j = 0; j < num_h_lines; ++j) {
+                float y = j * dy;
+                v[idx++].set(x - tick, y);
+                v[idx++].set(x + tick, y);
+                v[idx++].set(x, y - tick);
+                v[idx++].set(x, y + tick);
+            }
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+        return;
+    }
+
+    if (style == "dashed") {
+        const int segs = 16;
+        const int total_vertices = (num_v_lines + num_h_lines) * segs * 2;
+        auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
+        auto* v = geom->vertexDataAsPoint2D();
+        int idx = 0;
+
+        for (int i = 0; i < num_v_lines; ++i) {
+            float x = i * dx;
+            float seg_len = height / static_cast<float>(segs);
+            for (int s = 0; s < segs; ++s) {
+                v[idx++].set(x, s * seg_len);
+                v[idx++].set(x, (s + 0.5f) * seg_len);
+            }
+        }
+        for (int j = 0; j < num_h_lines; ++j) {
+            float y = j * dy;
+            float seg_len = width / static_cast<float>(segs);
+            for (int s = 0; s < segs; ++s) {
+                v[idx++].set(s * seg_len, y);
+                v[idx++].set((s + 0.5f) * seg_len, y);
+            }
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+        return;
+    }
+
+    if (style == "dotted") {
+        const int total_vertices = num_v_lines * num_h_lines * 4;
+        auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
+        auto* v = geom->vertexDataAsPoint2D();
+        int idx = 0;
+        const float dot = 1.5f;
+
+        for (int i = 0; i < num_v_lines; ++i) {
+            float x = i * dx;
+            for (int j = 0; j < num_h_lines; ++j) {
+                float y = j * dy;
+                v[idx++].set(x - dot, y);
+                v[idx++].set(x + dot, y);
+                v[idx++].set(x, y - dot);
+                v[idx++].set(x, y + dot);
+            }
+        }
+        node->markDirty(QSGNode::DirtyGeometry);
+        return;
+    }
+
+    // Padrão: solid
     const int line_vertex_count = (num_v_lines + num_h_lines) * 2;
-
     auto* geom = ensure_geometry(node, line_vertex_count, QSGGeometry::DrawLines, 1.0f);
-
     auto* v = geom->vertexDataAsPoint2D();
     int idx = 0;
 
-    // Linhas verticais
-    float dx = width / 10.0f;
     for (int i = 0; i < num_v_lines; ++i) {
         float x = i * dx;
         v[idx++].set(x, 0.0f);
         v[idx++].set(x, height);
     }
 
-    // Linhas horizontais
-    float dy = height / 8.0f;
     for (int i = 0; i < num_h_lines; ++i) {
         float y = i * dy;
         v[idx++].set(0.0f, y);

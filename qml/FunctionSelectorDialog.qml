@@ -60,6 +60,7 @@ Dialog {
     signal selectAcquisition()
     signal selectToggleKiosk()
     signal selectToggleCursors()
+    signal selectPreferences()
 
     contentItem: Flickable {
         clip: true
@@ -472,6 +473,46 @@ Dialog {
                     id: cardKiosk
                     anchors.fill: parent
                     onClicked: { root.selectToggleKiosk(); root.close(); }
+                }
+            }
+
+            // Cartão 11: Preferências e Aparência (G35)
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardPref.pressed ? "#FFE600" : "#4A6572"
+                border.width: cardPref.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#37474F"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "⚙"
+                            font.pixelSize: 24
+                        }
+                    }
+                    Text {
+                        text: "Preferências"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardPref
+                    anchors.fill: parent
+                    onClicked: { root.selectPreferences(); root.close(); }
                 }
             }
         }

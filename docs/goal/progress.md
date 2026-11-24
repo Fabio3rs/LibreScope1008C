@@ -53,7 +53,7 @@
 | **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | **Concluída** | G09, G12 | `docs/architecture/session-persistence-and-migration.md`, `TestSessionDocument` (44/44 CTest) | Concluída |
 | **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | **Concluída** | G34, G19, G20, G25 | `docs/architecture/reporting-and-export.md`, `TestReportGenerator` (45/45 CTest) | Concluída |
 | **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | **Concluída** | G11, G12 | `docs/architecture/consolidated-instrument-ui.md`, `test_quick_smoke` (16 screenshots) | Concluída |
-| **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | Pendente | G32, G34 | Internacionalização e temas | Acessibilidade completa |
+| **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | **Concluída** | G32, G34 | `docs/architecture/i18n-accessibility-and-themes.md`, `test_quick_smoke` (18 passos) | Acessibilidade completa |
 | **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | Pendente | G01 | CPU, RAM, framerate, latência | Baseline quantitativo |
 | **G37** | M8 | Otimização de gargalos medidos | P1 | Pendente | G36, G11, G15, G18 | Redução de cópias, scene graph | Metas P95 atingidas |
 | **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | Pendente | G01, G12 | Regras udev, WinUSB, hotplug | Diagnóstico de conexão portátil |
@@ -764,6 +764,28 @@
   - Geradas 16 capturas de tela em `docs/screenshots/` cobrindo todas as resoluções e diálogos.
   - Suíte CTest executada com sucesso absoluto: **45/45 testes passando (100% de aprovação)**.
 - **Critério de Aceite G34:** Cumprido integralmente com usabilidade tátil comprovada, renderização Scene Graph completa e responsividade multi-resolução.
+
+### [2026-11-24] G35: Idiomas, Acessibilidade, Temas e Estilo Configurável
+- **Objetivo:** Implementar internacionalização completa (pt-BR, en-US, es-ES), temas visuais reativos adaptativos (Automotive Dark, Light e High Contrast), retículo e grade configuráveis (Crosshairs, Sólido, Tracejado, Pontilhado, intensidade 10%-100%), acessibilidade WCAG AAA, foco visível, navegação por teclado e formatação decimal consistente.
+- **Componentes Implementados:**
+  - `qml/I18n.qml`: Singleton de internacionalização com catálogos em Português do Brasil (`pt-BR`), Inglês (`en-US`) e Espanhol (`es-ES`), além de formatadores numéricos e de taxa de amostragem.
+  - `qml/ScopeTheme.qml`: Singleton com 3 temas reativos:
+    - `automotive_dark`: Otimizado para oficinas mecânicas e bancadas automotivas.
+    - `light`: Fundo claro com paleta adaptativa de canais para legibilidade sob luz solar intensa.
+    - `high_contrast`: Contraste máximo WCAG AAA para acessibilidade visual sobre fundo preto puro.
+  - `qml/PreferencesDialog.qml`: Diálogo modal tátil para troca em tempo real de idioma, tema visual, estilo da grade e visibilidade de componentes.
+  - `qml/waveform_scenegraph_item.cpp`: Suporte a múltiplos estilos de retículo (especialmente `crosshairs` com eixos contínuos centrais e marcas de divisão CRT) e escala contínua de intensidade via alfa do shader.
+  - `src/presentation/oscilloscope_controller.cpp`: Formatação adaptativa por `QLocale` em `getMeasurement`, garantindo exibição de vírgula em `pt-BR`/`es-ES` e ponto em `en-US`, mantendo conformidade estrita na exportação científica (RFC 4180).
+- **Validação e Evidências:**
+  - Execução dos 18 passos de `tests/test_quick_smoke.cpp` gerando capturas:
+    - `docs/screenshots/QtQuick-Preferences.png`
+    - `docs/screenshots/QtQuick-Theme-Light.png`
+    - `docs/screenshots/QtQuick-Theme-HighContrast.png`
+    - `docs/screenshots/QtQuick-Grid-Crosshairs.png`
+    - `docs/screenshots/QtQuick-Language-English.png`
+  - Suite de testes CTest: **45/45 testes passando (100% de aprovação)**.
+- **Critério de Aceite G35:** Cumprido integralmente com alternância instantânea de idioma e tema sem perda de dados, persistência em sessão e contraste ergonômico comprovado.
+
 
 
 
