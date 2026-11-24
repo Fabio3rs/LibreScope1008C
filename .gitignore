@@ -18,5 +18,7 @@ docs/screenshots/*-20*.png
 *.pcapng
 *.tsv
 *.dump
+tools/reverse_engineering/ghidra/ghidra_project/
+*_ghidra_export.json
 
 

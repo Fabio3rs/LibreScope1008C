@@ -21,9 +21,9 @@
 |---|---|---|---|---|---|---|---|
 | **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Concluída |
 | **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | **Concluída** | G01 | `docs/parity/feature-matrix.md` gerado; manifesto SHA-256 em `binary-inventory.md` | Concluída |
-| **G03** | M0 | Revalidar referências e procedência | P1 | **Concluída** | G01 | `compatibility-matrix.md` revalidado com SHAs fixos e comparativo detalhado | Avançar para G04 |
-| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | Em execução | G02 | Ghidra Headless, `tools/reverse_engineering/ghidra/` | Criar scripts headless |
-| **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | Pendente | G02, G04 | Sinais de teste analíticos e capturas | Definir casos de teste analíticos |
+| **G03** | M0 | Revalidar referências e procedência | P1 | **Concluída** | G01 | `compatibility-matrix.md` revalidado com SHAs fixos e comparativo detalhado | Concluída |
+| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | **Concluída** | G02 | Scripts em `tools/reverse_engineering/ghidra/`, exportação verificada | Avançar para G05 |
+| **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | Em execução | G02, G04 | Sinais de teste analíticos e capturas | Definir casos de teste analíticos |
 | **G06** | M1 | Especificar formatos legados e configurações | P1 | Pendente | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | Pendente | G02, G04, G05 | EEPROM, A6, C6, comandos A0..E9 | Mapear tabelas de calibração |
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | Pendente | G02, G04, G05 | B7, B8, B9, BB, BF, EA, SQU | Documentar protocolo do gerador |
@@ -97,5 +97,15 @@
 - **Avaliação PulseView:** Mapeadas lições de mipmapping e sessões desacopladas para aplicação em G11/G18, contrastando a GUI em Qt Quick sensível ao toque contra a GUI legada em Qt Widgets.
 - **Retificação de Alegações:** Ajustadas declarações de calibração fina, gerador físico e modo Single para refletir fielmente o status real de integração.
 - **Critério de Aceite G03:** Cumprido integralmente.
+
+### [2026-11-23] G04: Fluxo Reproduzível no Ghidra
+- **Ambiente Ghidra:** Ghidra 12.2_PUBLIC (`C:\ghidra_12.2_PUBLIC`) e OpenJDK 25.0.3 64-bit.
+- **Scripts Desenvolvidos:**
+  - `tools/reverse_engineering/ghidra/ExportFunctionsAndXrefs.java`: Script Java headless que enumera funções, pontos de entrada, chamadores, chamados, e hash SHA-256 em JSON estruturado com monitoramento de cancelamento.
+  - `tools/reverse_engineering/ghidra/run_headless_analysis.ps1`: Automação PowerShell com criação de projeto temporário, opções `-import`, `-postScript`, `-readOnly`.
+  - `tools/reverse_engineering/ghidra/README.md`: Instruções completas de execução e mapeamento de RVAs investigadas.
+- **Execução e Validação:** Analisado `MeasDll.dll` com sucesso (222 funções exportadas, JSON gerado e conferido via script de integridade).
+- **Critério de Aceite G04:** Cumprido integralmente.
+
 
 
