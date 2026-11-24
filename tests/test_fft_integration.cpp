@@ -1,4 +1,5 @@
 #include <iostream>
+#include <QFutureWatcher>
 #include <vector>
 #include <cmath>
 #include <numbers>
@@ -260,13 +261,14 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(controller.fft_scale() == 1);
     TEST_ASSERT(controller.fft_size() == 1024);
 
-    // Injeta lote de 1000 Hz
+    // Use a coherent tone so the RMS assertion does not include scalloping loss.
+    constexpr double frequency = 20.0 * 50'000.0 / 1024.0;
     SampleBatch batch;
     batch.sample_rate_hz = 50'000.0;
     batch.time_quality = TimeQuality::HardwareClock;
     batch.channels[0].resize(2000);
     for (size_t i = 0; i < 2000; ++i) {
-        batch.channels[0][i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 1000.0 * (i / 50'000.0)));
+        batch.channels[0][i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * frequency * (i / 50'000.0)));
     }
 
     bool fft_notified = false;
@@ -275,6 +277,11 @@ void test_oscilloscope_controller_async_fft_integration() {
     });
 
     controller.update_channel_measurements(batch);
+    for (int i = 0; i < 64; ++i) {
+        controller.set_fft_scale(i % 2);
+    }
+    controller.set_fft_scale(2);
+    TEST_ASSERT(controller.findChildren<QFutureWatcherBase*>().size() == 1);
 
     // Processa eventos Qt aguardando a conclusão do cálculo assíncrono em segundo plano
     QTimer timer;
@@ -287,7 +294,8 @@ void test_oscilloscope_controller_async_fft_integration() {
 
     TEST_ASSERT(fft_notified);
     TEST_ASSERT(controller.fft_valid());
-    TEST_ASSERT_NEAR(controller.fft_peak_frequency(), 1000.0, 50.0);
+    TEST_ASSERT_NEAR(controller.fft_peak_frequency(), frequency, 1e-6);
+    TEST_ASSERT_NEAR(controller.fft_peak_magnitude(), -3.0103, 0.01);
     TEST_ASSERT_NEAR(controller.fft_nyquist_frequency(), 25'000.0, 1.0);
 
     auto mags = controller.getFftMagnitudes();

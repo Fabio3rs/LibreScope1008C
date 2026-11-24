@@ -585,6 +585,7 @@ private:
     mutable std::mutex fft_mutex_;
     dsp::FftResult latest_fft_{};
     uint64_t fft_request_{};
+    bool fft_pending_{false};
 
     // Estado do canal matemático (G22)
     bool math_enabled_{false};

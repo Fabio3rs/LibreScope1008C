@@ -1856,13 +1856,16 @@ void OscilloscopeController::refresh_replay_analysis() {
 void OscilloscopeController::trigger_fft_calculation() {
     const auto request = ++fft_request_;
     if (!fft_enabled_) return;
+    if (fft_pending_) return;
 
+    const size_t sz = static_cast<size_t>(fft_size_ > 0 ? fft_size_ : 1024);
     std::vector<float> samples;
     double rate = 0.0;
     {
         std::lock_guard lock(data_mutex_);
         if (fft_channel_ >= 0 && fft_channel_ < 8 && latest_batch_.has_voltage_samples(fft_channel_)) {
-            samples = latest_batch_.channels[fft_channel_];
+            const auto& channel = latest_batch_.channels[fft_channel_];
+            samples.assign(channel.begin(), channel.begin() + std::min(channel.size(), sz));
             rate = latest_batch_.sample_rate_hz;
         }
     }
@@ -1878,12 +1881,15 @@ void OscilloscopeController::trigger_fft_calculation() {
 
     const auto win = static_cast<dsp::FftWindowType>(std::clamp(fft_window_, 0, 5));
     const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 2));
-    const size_t sz = static_cast<size_t>(fft_size_ > 0 ? fft_size_ : 1024);
-
+    fft_pending_ = true;
     auto* watcher = new QFutureWatcher<dsp::FftResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request] {
         watcher->deleteLater();
-        if (request != fft_request_) return;
+        fft_pending_ = false;
+        if (request != fft_request_) {
+            if (fft_enabled_) trigger_fft_calculation();
+            return;
+        }
         {
             std::lock_guard lock(fft_mutex_);
             latest_fft_ = watcher->result();
