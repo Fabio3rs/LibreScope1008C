@@ -71,10 +71,12 @@ public:
      * 
      * @param batch Lote de amostras recebido da aquisição
      * @param extra_flags Flags adicionais de hardware/disparo
+     * @param written_timestamp_ns Recebe o timestamp do cabeçalho após uma escrita bem-sucedida
      */
     [[nodiscard]] std::expected<void, core::DeviceError> write_batch(
         const core::SampleBatch& batch,
-        uint8_t extra_flags = Flag_Normal
+        uint8_t extra_flags = Flag_Normal,
+        uint64_t* written_timestamp_ns = nullptr
     );
 
     /// Força descarga no sistema operacional

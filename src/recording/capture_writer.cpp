@@ -221,7 +221,8 @@ uint64_t CaptureWriter::flushed_blocks() const {
 
 std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     const core::SampleBatch& batch,
-    uint8_t extra_flags
+    uint8_t extra_flags,
+    uint64_t* written_timestamp_ns
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (!is_open_) {
@@ -312,6 +313,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
         static_cast<uint32_t>(sizeof(BlockHeader) + payload_bytes),
         flags, b_hdr.trailing_adc_words
     );
+    if (written_timestamp_ns) *written_timestamp_ns = b_hdr.timestamp_ns;
 
     return {};
 }

@@ -166,7 +166,12 @@ void test_manifest_generation_and_validation() {
     TEST_ASSERT(res.has_value());
 
     for (uint64_t i = 100; i < 112; ++i) {
-        TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0x03)));
+        auto batch = make_batch(i, 200, 0x03);
+        if (i == 111) {
+            batch.host_timestamp_ns.reset();
+            batch.timestamp_seconds = std::numeric_limits<double>::quiet_NaN();
+        }
+        TEST_ASSERT(writer.write_batch(batch));
     }
 
     writer.close(ClosureReason::Normal);
@@ -194,6 +199,22 @@ void test_manifest_generation_and_validation() {
         TEST_ASSERT(seg_json["index"].int_value() == static_cast<int>(i + 1));
         std::filesystem::path seg_path = seg_json["file_path"].string_value();
         TEST_ASSERT(std::filesystem::exists(seg_path));
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(seg_path));
+        const auto first = reader.read_next_block();
+        TEST_ASSERT(first && first->host_timestamp_ns);
+        auto last_stamp = *first->host_timestamp_ns;
+        for (;;) {
+            const auto next = reader.read_next_block();
+            if (!next) {
+                TEST_ASSERT(next.error() == ReadError::EndOfFile);
+                break;
+            }
+            TEST_ASSERT(next->host_timestamp_ns);
+            last_stamp = *next->host_timestamp_ns;
+        }
+        TEST_ASSERT(seg_json["start_timestamp_ns"].string_value() == std::to_string(*first->host_timestamp_ns));
+        TEST_ASSERT(seg_json["end_timestamp_ns"].string_value() == std::to_string(last_stamp));
 
         // Valida que o tamanho do arquivo coincide
         const auto on_disk_size = std::filesystem::file_size(seg_path);

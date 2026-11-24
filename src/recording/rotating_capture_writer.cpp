@@ -292,20 +292,16 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
 
     // 3. Gravação do lote
-    if (current_segment_blocks_ == 0) {
-        current_segment_start_ns_ = batch.host_timestamp_ns.value_or(
-            static_cast<uint64_t>(batch.timestamp_seconds * 1e9));
-    }
-
     if (batch.sequence_id != expected_sequence_) extra_flags |= Flag_GapDetected;
     const auto before = current_writer_.telemetry().total_bytes();
-    auto write_res = current_writer_.write_batch(batch, extra_flags);
+    uint64_t timestamp_ns = 0;
+    auto write_res = current_writer_.write_batch(batch, extra_flags, &timestamp_ns);
     if (!write_res) return write_res;
 
     expected_sequence_ = batch.sequence_id + 1;
     current_segment_last_seq_ = batch.sequence_id;
-    current_segment_end_ns_ = batch.host_timestamp_ns.value_or(
-        static_cast<uint64_t>(batch.timestamp_seconds * 1e9));
+    if (current_segment_blocks_ == 0) current_segment_start_ns_ = timestamp_ns;
+    current_segment_end_ns_ = timestamp_ns;
     ++current_segment_blocks_;
     ++global_total_blocks_;
 
