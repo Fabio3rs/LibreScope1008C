@@ -1,3 +1,4 @@
+#include <future>
 #include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
@@ -464,9 +465,59 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
     safe_remove(output_path);
 }
 
+void test_recovery_refuses_aliases_and_existing_destinations() {
+    const auto directory = test::temp_directory();
+    const auto source = directory / "protected_source.lsrec";
+    const auto destination = directory / "protected_destination.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 100'000, 0x04));
+    auto batch = make_test_batch(0, 2'000'000'000ULL);
+    for (const auto ch : {0, 1, 3}) batch.channels[ch].clear();
+    TEST_ASSERT(writer.write_batch(batch));
+    TEST_ASSERT(writer.close(true));
+    const auto original = read_entire_file(source);
+    TEST_ASSERT(!recover_capture(source, directory / "." / source.filename()));
+    TEST_ASSERT(read_entire_file(source) == original);
+
+    const auto hardlink = directory / "source_hardlink.lsrec";
+    std::error_code link_error;
+    std::filesystem::create_hard_link(source, hardlink, link_error);
+    if (!link_error) {
+        TEST_ASSERT(!recover_capture(source, hardlink));
+        TEST_ASSERT(read_entire_file(hardlink) == original);
+    }
+    const auto symlink = directory / "source_symlink.lsrec";
+    std::filesystem::create_symlink(source, symlink, link_error);
+    if (!link_error) {
+        TEST_ASSERT(!recover_capture(source, symlink));
+        TEST_ASSERT(read_entire_file(symlink) == original);
+    }
+
+    auto recover = [&] { return recover_capture(source, destination); };
+    auto competing = std::async(std::launch::async, recover);
+    const auto first = recover();
+    const auto second = competing.get();
+    TEST_ASSERT(first.has_value() != second.has_value());
+    const auto& successful = first ? *first : *second;
+    TEST_ASSERT(successful.success && successful.total_samples_per_channel == batch.channels[2].size());
+    TEST_ASSERT(successful.gaps_detected == 1);
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(destination));
+    const auto decoded = reader.read_next_block();
+    TEST_ASSERT(decoded && decoded->channels[2] == batch.channels[2]);
+    const auto final = reader.read_next_block();
+    TEST_ASSERT(!final && final.error() == ReadError::SequenceGap);
+    reader.close();
+    const auto recovered = read_entire_file(destination);
+    TEST_ASSERT(!recover_capture(source, destination));
+    TEST_ASSERT(read_entire_file(destination) == recovered);
+    TEST_ASSERT(read_entire_file(source) == original);
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
+    run_test("test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations);
     run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
     run_test("test_trailer_structure_and_crc", test_trailer_structure_and_crc);
     run_test("test_complete_recording_with_trailer", test_complete_recording_with_trailer);

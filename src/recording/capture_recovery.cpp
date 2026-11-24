@@ -8,7 +8,8 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     const std::filesystem::path& input_path,
     const std::filesystem::path& output_path
 ) {
-    if (input_path == output_path) {
+    std::error_code identity_error;
+    if (input_path == output_path || std::filesystem::equivalent(input_path, output_path, identity_error)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
@@ -54,7 +55,7 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         storage,
         ch_rate,
         first_seq,
-        CaptureCreation::Replace,
+        CaptureCreation::Exclusive,
         ranges
     );
     if (!wr_res) {
@@ -63,14 +64,15 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     writer.enable_completion_trailer(true);
 
     uint64_t recovered = 0;
-    uint64_t discarded = 0;
     uint64_t gaps = 0;
     uint64_t total_samples = 0;
     uint64_t start_ns = 0;
     uint64_t end_ns = 0;
 
-    auto on_gap = [&](const CaptureGap&) {
+    bool terminal_gap = false;
+    auto on_gap = [&](const CaptureGap& gap) {
         ++gaps;
+        terminal_gap = !gap.resumed_sequence;
     };
 
     while (true) {
@@ -89,36 +91,29 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
             end_ns = block_ns;
 
             ++recovered;
-            if (!next->channels[0].empty()) {
-                total_samples += next->channels[0].size();
-            } else if (!next->raw_channels[0].empty()) {
-                total_samples += next->raw_channels[0].size();
-            }
+            total_samples += next->sample_count(std::countr_zero(h.active_channels_mask));
         } else {
-            if (next.error() == ReadError::EndOfFile) {
-                break;
-            }
-            ++discarded;
-            if (reader.is_truncated()) {
-                break;
-            }
+            if (next.error() == ReadError::EndOfFile) break;
+            writer.close(false, ClosureReason::IoError, false);
+            return std::unexpected(core::DeviceError::IoError);
         }
     }
 
-    auto close_res = writer.close(false, ClosureReason::Recovered, true);
+    auto close_res = writer.close(terminal_gap, ClosureReason::Recovered, recovered > 0);
     if (!close_res) {
         return std::unexpected(close_res.error());
     }
 
     report.success = (recovered > 0);
     report.valid_blocks_recovered = recovered;
-    report.corrupted_blocks_discarded = discarded + reader.corrupted_blocks_count();
+    report.corrupted_blocks_discarded = reader.corrupted_blocks_count();
     report.gaps_detected = gaps;
     report.total_samples_per_channel = total_samples;
     report.start_timestamp_ns = start_ns;
     report.end_timestamp_ns = end_ns;
     report.time_span_seconds = (end_ns >= start_ns && start_ns > 0) ? static_cast<double>(end_ns - start_ns) / 1e9 : 0.0;
-    report.message = "Recuperacao concluida: " + std::to_string(recovered) + " blocos recuperados com trailer de conclusao gerado";
+    report.message = "Blocos recuperados: " + std::to_string(recovered);
+    if (terminal_gap) report.message += " (lacuna terminal preservada)";
 
     return report;
 }
