@@ -1,0 +1,345 @@
+#include <iostream>
+#include <vector>
+#include <filesystem>
+#include <chrono>
+#include <thread>
+#include <cassert>
+#include <cmath>
+
+#include "hantek/core/errors.hpp"
+#include "hantek/core/samples.hpp"
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/rotating_capture_writer.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
+
+using namespace hantek;
+using namespace hantek::recording;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+void safe_remove(const std::filesystem::path& path) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+}
+
+core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_mask = 0xFF) {
+    core::SampleBatch b;
+    b.sequence_id = seq;
+    b.timestamp_seconds = static_cast<double>(seq) * 0.01;
+    b.host_timestamp_ns = 1'000'000'000ULL + seq * 10'000'000ULL;
+    b.sample_rate_hz = 50'000.0;
+    b.source = core::SignalSource::UsbHardware;
+    b.time_quality = core::TimeQuality::HardwareClock;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (channel_mask & (1u << ch)) {
+            b.channels[ch].resize(points);
+            for (size_t i = 0; i < points; ++i) {
+                // Onda senoidal com amplitude diferente por canal
+                b.channels[ch][i] = static_cast<float>((ch + 1) * std::sin((i + seq * points) * 0.05));
+            }
+        }
+    }
+    return b;
+}
+
+// 1. Indexacao de arquivo unico
+void test_indexing_single_file() {
+    const std::filesystem::path file_path = "build_qt6_official/test_idx_single.lsrec";
+    safe_remove(file_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(file_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        writer.enable_completion_trailer(true);
+        for (uint64_t i = 0; i < 50; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 400)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    auto open_res = reader.open_file(file_path);
+    TEST_ASSERT(open_res.has_value());
+    TEST_ASSERT(reader.is_open());
+    TEST_ASSERT(reader.total_blocks() == 50);
+    TEST_ASSERT(reader.total_samples_per_channel() == 50 * 400);
+    TEST_ASSERT(reader.sample_rate_hz() == 50'000.0);
+    TEST_ASSERT(reader.channel_mask() == 0xFF);
+    TEST_ASSERT(reader.start_timestamp_ns() == 1'000'000'000ULL);
+    TEST_ASSERT(reader.end_timestamp_ns() == 1'000'000'000ULL + 49 * 10'000'000ULL);
+
+    reader.close();
+    safe_remove(file_path);
+}
+
+// 2. Latencia de busca aleatoria (seek < 5 ms)
+void test_random_seek_latency() {
+    const std::filesystem::path file_path = "build_qt6_official/test_seek_latency.lsrec";
+    safe_remove(file_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(file_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 100; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 200)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(file_path).has_value());
+
+    // Executa 1000 seeks aleatórios medindo latência
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t iter = 0; iter < 1000; ++iter) {
+        uint64_t target_sample = (iter * 17) % (100 * 200);
+        auto block_idx = reader.seek_by_sample_index(target_sample);
+        TEST_ASSERT(block_idx.has_value());
+        const auto& entry = reader.index_entry(*block_idx);
+        TEST_ASSERT(target_sample >= entry.global_sample_offset);
+        TEST_ASSERT(target_sample < entry.global_sample_offset + entry.points_per_channel);
+    }
+    const auto total_elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+
+    const double avg_us_per_seek = static_cast<double>(total_elapsed_us) / 1000.0;
+    std::cout << "[LATENCIA MEDIA SEEK: " << avg_us_per_seek << " us] ";
+    // Critério: latência de seek < 5 ms (5000 us)
+    TEST_ASSERT(avg_us_per_seek < 5000.0);
+
+    reader.close();
+    safe_remove(file_path);
+}
+
+// 3. Cache LRU: Acertos (hits), erros (misses) e teto de memoria
+void test_lru_cache_hit_and_eviction() {
+    const std::filesystem::path file_path = "build_qt6_official/test_lru_cache.lsrec";
+    safe_remove(file_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 20; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 1000, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(file_path).has_value());
+
+    // Limita o cache para ~16 KB (cabem aproximadamente 3-4 blocos de 1000 amostras)
+    reader.set_cache_memory_limit(16 * 1024);
+
+    // 1º acesso ao bloco 0: Cache Miss
+    TEST_ASSERT(reader.cache_misses() == 0);
+    auto b0 = reader.read_block(0);
+    TEST_ASSERT(b0.has_value());
+    TEST_ASSERT(reader.cache_misses() == 1);
+    TEST_ASSERT(reader.cache_hits() == 0);
+
+    // 2º acesso ao bloco 0: Cache Hit
+    auto b0_again = reader.read_block(0);
+    TEST_ASSERT(b0_again.has_value());
+    TEST_ASSERT(reader.cache_hits() == 1);
+    TEST_ASSERT(reader.cache_misses() == 1);
+
+    // Lê blocos 1, 2, 3, 4, 5, 6 forçando evicção LRU
+    for (size_t i = 1; i <= 6; ++i) {
+        TEST_ASSERT(reader.read_block(i).has_value());
+    }
+    // O teto de memória configurado deve ser estritamente respeitado
+    TEST_ASSERT(reader.cache_memory_bytes() <= 16 * 1024);
+
+    // O bloco 0 foi descartado pelo algoritmo LRU; novo acesso deve gerar Miss
+    TEST_ASSERT(reader.read_block(0).has_value());
+    TEST_ASSERT(reader.cache_misses() == 8);
+
+    reader.close();
+    safe_remove(file_path);
+}
+
+// 4. Visao geral do envelope da sessao (overview/mipmap) com zero carregamento de blocos na RAM
+void test_session_envelope_overview_zero_load() {
+    const std::filesystem::path file_path = "build_qt6_official/test_envelope_zero_load.lsrec";
+    safe_remove(file_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 30; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 500, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(file_path).has_value());
+
+    std::vector<float> min_v, max_v;
+    reader.get_session_envelope(0, min_v, max_v);
+
+    TEST_ASSERT(min_v.size() == 30);
+    TEST_ASSERT(max_v.size() == 30);
+    // Critério: nenhum bloco foi carregado no cache LRU/RAM para renderizar o overview
+    TEST_ASSERT(reader.cache_misses() == 0);
+    TEST_ASSERT(reader.cache_hits() == 0);
+
+    for (size_t i = 0; i < 30; ++i) {
+        TEST_ASSERT(min_v[i] <= max_v[i]);
+    }
+
+    reader.close();
+    safe_remove(file_path);
+}
+
+// 5. Leitura de janela arbitraria com decimacao por envelope min/max
+void test_windowed_read_and_decimation() {
+    const std::filesystem::path file_path = "build_qt6_official/test_window_decimate.lsrec";
+    safe_remove(file_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 20; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 500, 0x01)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(file_path).has_value());
+
+    // Solicita uma fatia de 2500 amostras a partir do índice 1200 com decimação para 512 pontos de tela
+    auto win_res = reader.read_window(1200, 2500, 512);
+    TEST_ASSERT(win_res.has_value());
+    const auto& win = *win_res;
+
+    // A contagem de amostras da janela decimada respeita o orçamento de tela
+    TEST_ASSERT(win.channels[0].size() <= 512);
+    TEST_ASSERT(win.channels[0].size() > 0);
+
+    reader.close();
+    safe_remove(file_path);
+}
+
+// 6. Navegacao multi-segmento transparente via session_manifest.json (G16)
+void test_multi_segment_session_navigation() {
+    const std::filesystem::path base = "build_qt6_official/test_multi_seg_nav.lsrec";
+
+    RotationPolicy policy;
+    policy.max_segment_bytes = 4 * 1024; // 4 KB para forçar 3+ segmentos
+    policy.min_disk_free_bytes = 1024;
+
+    RotatingCaptureWriter writer;
+    TEST_ASSERT(writer.open(base, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
+
+    constexpr uint64_t total_blocks = 24;
+    for (uint64_t i = 0; i < total_blocks; ++i) {
+        TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0x01)).has_value());
+    }
+    TEST_ASSERT(writer.close().has_value());
+
+    const auto manifest = writer.manifest_path();
+    TEST_ASSERT(std::filesystem::exists(manifest));
+    auto segs = writer.segments();
+    TEST_ASSERT(segs.size() >= 3);
+
+    // Abre a sessão particionada inteira usando o leitor indexado
+    IndexedCaptureReader reader;
+    auto open_res = reader.open_session(manifest);
+    TEST_ASSERT(open_res.has_value());
+
+    TEST_ASSERT(reader.total_blocks() == total_blocks);
+    TEST_ASSERT(reader.total_samples_per_channel() == total_blocks * 200);
+
+    // Busca e lê amostras no segmento 1, 2 e 3 de forma unificada
+    auto b_first = reader.read_block(0);
+    TEST_ASSERT(b_first.has_value());
+    TEST_ASSERT(b_first->sequence_id == 0);
+
+    auto b_last = reader.read_block(total_blocks - 1);
+    TEST_ASSERT(b_last.has_value());
+    TEST_ASSERT(b_last->sequence_id == total_blocks - 1);
+
+    reader.close();
+
+    for (const auto& s : segs) {
+        safe_remove(s.file_path);
+    }
+    safe_remove(manifest);
+}
+
+// 7. Teto estrito de consumo de RAM (< 64 MB) sob leitura intensa de dataset
+void test_ram_ceiling_under_large_replay() {
+    const std::filesystem::path file_path = "build_qt6_official/test_ram_ceiling.lsrec";
+    safe_remove(file_path);
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(file_path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+        for (uint64_t i = 0; i < 40; ++i) {
+            TEST_ASSERT(writer.write_batch(make_batch(i, 500, 0xFF)).has_value());
+        }
+        TEST_ASSERT(writer.close().has_value());
+    }
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(file_path).has_value());
+    // Teto de 32 MB para o cache de blocos
+    reader.set_cache_memory_limit(32 * 1024 * 1024);
+
+    // Faz 200 leituras aleatórias pelo dataset
+    for (size_t iter = 0; iter < 200; ++iter) {
+        size_t blk = (iter * 13) % 40;
+        auto b = reader.read_block(blk);
+        TEST_ASSERT(b.has_value());
+    }
+
+    // Garante que o consumo de memória do cache respeita estritamente o teto < 64 MB (<= 32 MB)
+    TEST_ASSERT(reader.cache_memory_bytes() <= 32 * 1024 * 1024);
+
+    reader.close();
+    safe_remove(file_path);
+}
+
+} // namespace
+
+int main() {
+    std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
+    run_test("test_indexing_single_file", test_indexing_single_file);
+    run_test("test_random_seek_latency", test_random_seek_latency);
+    run_test("test_lru_cache_hit_and_eviction", test_lru_cache_hit_and_eviction);
+    run_test("test_session_envelope_overview_zero_load", test_session_envelope_overview_zero_load);
+    run_test("test_windowed_read_and_decimation", test_windowed_read_and_decimation);
+    run_test("test_multi_segment_session_navigation", test_multi_segment_session_navigation);
+    run_test("test_ram_ceiling_under_large_replay", test_ram_ceiling_under_large_replay);
+
+    std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
+    return (passed_tests == total_tests) ? 0 : 1;
+}

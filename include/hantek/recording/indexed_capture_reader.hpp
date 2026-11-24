@@ -1,0 +1,176 @@
+#pragma once
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <expected>
+
+#include "hantek/core/errors.hpp"
+#include "hantek/core/samples.hpp"
+#include "hantek/recording/capture_format.hpp"
+
+namespace hantek::recording {
+
+/// Entrada leve de índice para cada bloco gravado em disco
+struct BlockIndexEntry {
+    size_t segment_index{0};          ///< Índice do segmento na sessão (0-based)
+    uint64_t file_offset{0};          ///< Deslocamento do bloco no arquivo em bytes
+    uint64_t seq_id{0};               ///< Número de sequência do bloco
+    uint64_t timestamp_ns{0};         ///< Timestamp do bloco em nanossegundos
+    uint64_t global_sample_offset{0}; ///< Índice global acumulado da 1ª amostra do bloco no canal
+    uint32_t points_per_channel{0};   ///< Amostras por canal neste bloco
+    uint32_t payload_bytes{0};        ///< Tamanho do payload de dados
+    uint8_t channel_mask{0};          ///< Máscara de canais ativos
+    uint8_t flags{0};                 ///< Flags de bloco (BlockFlags)
+    std::array<float, 8> min_volts{}; ///< Mipmap preliminar: mínimo por canal para zoom rápido
+    std::array<float, 8> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
+};
+
+/// Informações consolidadas de um segmento da sessão indexada
+struct IndexedSegment {
+    size_t index{0};
+    std::filesystem::path path;
+    CaptureFileHeader header{};
+    uint64_t start_global_sample{0};
+    uint64_t total_samples_per_channel{0};
+    size_t first_entry_idx{0};
+    size_t entry_count{0};
+};
+
+/// Leitor indexado de alto desempenho com seek O(log N), cache LRU e suporte a datasets > RAM
+class IndexedCaptureReader {
+public:
+    static constexpr size_t default_cache_blocks = 32;          ///< ~32 blocos em cache
+    static constexpr size_t default_cache_memory_bytes = 32 * 1024 * 1024; ///< Teto de 32 MB
+
+    IndexedCaptureReader();
+    ~IndexedCaptureReader();
+
+    // Proíbe cópia
+    IndexedCaptureReader(const IndexedCaptureReader&) = delete;
+    IndexedCaptureReader& operator=(const IndexedCaptureReader&) = delete;
+
+    // Permite movimento
+    IndexedCaptureReader(IndexedCaptureReader&&) noexcept;
+    IndexedCaptureReader& operator=(IndexedCaptureReader&&) noexcept;
+
+    /**
+     * @brief Abre um único arquivo .lsrec e constrói o índice de blocos
+     */
+    [[nodiscard]] std::expected<void, core::DeviceError> open_file(const std::filesystem::path& file_path);
+
+    /**
+     * @brief Abre uma sessão multi-segmento a partir de um session_manifest.json (G16)
+     */
+    [[nodiscard]] std::expected<void, core::DeviceError> open_session(const std::filesystem::path& manifest_path);
+
+    /// Fecha o arquivo e limpa índices e cache
+    void close();
+
+    /// Verifica se o leitor está aberto
+    [[nodiscard]] bool is_open() const noexcept;
+
+    /// Quantidade total de blocos indexados em todos os segmentos
+    [[nodiscard]] size_t total_blocks() const noexcept;
+
+    /// Quantidade total de amostras por canal em todos os segmentos
+    [[nodiscard]] uint64_t total_samples_per_channel() const noexcept;
+
+    /// Taxa agregada de amostragem em Hz
+    [[nodiscard]] double sample_rate_hz() const noexcept;
+
+    /// Máscara de canais ativos
+    [[nodiscard]] uint8_t channel_mask() const noexcept;
+
+    /// Timestamp inicial da sessão (ns)
+    [[nodiscard]] uint64_t start_timestamp_ns() const noexcept;
+
+    /// Timestamp final da sessão (ns)
+    [[nodiscard]] uint64_t end_timestamp_ns() const noexcept;
+
+    /// Duração total da gravação em segundos
+    [[nodiscard]] double total_duration_seconds() const noexcept;
+
+    /**
+     * @brief Busca de bloco por timestamp em O(log N)
+     * Retorna o índice do bloco que contém o timestamp solicitado.
+     */
+    [[nodiscard]] std::optional<size_t> seek_by_timestamp(uint64_t timestamp_ns) const;
+
+    /**
+     * @brief Busca de bloco por índice global de amostra em O(log N)
+     * Retorna o índice do bloco que contém a amostra global solicitada.
+     */
+    [[nodiscard]] std::optional<size_t> seek_by_sample_index(uint64_t sample_index) const;
+
+    /**
+     * @brief Lê o bloco decodificado por índice de bloco (usando cache LRU)
+     */
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block(size_t block_index);
+
+    /**
+     * @brief Lê uma janela contínua de amostras por fatia de amostras [start_sample, start_sample + count)
+     * Monta o lote concatenando blocos necessários a partir do disco/cache com decimação opcional.
+     */
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_window(
+        uint64_t start_sample,
+        uint64_t count,
+        size_t max_display_points = 0
+    );
+
+    /// Obtém os metadados do índice de um bloco sem carregar amostras da memória
+    [[nodiscard]] const BlockIndexEntry& index_entry(size_t block_index) const;
+
+    /// Obtém visão geral mipmap min/max de toda a sessão para renderização rápida sem carregar amostras completas
+    void get_session_envelope(size_t channel, std::vector<float>& out_min, std::vector<float>& out_max) const;
+
+    /// Define o teto de memória máxima do cache LRU (bytes)
+    void set_cache_memory_limit(size_t max_bytes) noexcept;
+
+    /// Retorna a quantidade de bytes atualmente ocupada pelo cache LRU
+    [[nodiscard]] size_t cache_memory_bytes() const noexcept;
+
+    /// Quantidade de acessos atendidos pelo cache (hits)
+    [[nodiscard]] uint64_t cache_hits() const noexcept { return cache_hits_; }
+
+    /// Quantidade de acessos que necessitaram leitura em disco (misses)
+    [[nodiscard]] uint64_t cache_misses() const noexcept { return cache_misses_; }
+
+private:
+    [[nodiscard]] std::expected<void, core::DeviceError> index_segment_file(
+        const std::filesystem::path& path,
+        size_t segment_idx,
+        uint64_t& running_sample_offset
+    );
+
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexEntry& entry);
+
+    mutable std::recursive_mutex mutex_;
+    bool is_open_{false};
+    std::vector<IndexedSegment> segments_;
+    std::vector<BlockIndexEntry> entries_;
+
+    // Estruturas do Cache LRU
+    struct CacheNode {
+        size_t block_index{0};
+        core::SampleBatch batch;
+        size_t approximate_bytes{0};
+    };
+    std::list<CacheNode> lru_list_;
+    std::unordered_map<size_t, std::list<CacheNode>::iterator> lru_map_;
+    size_t cache_limit_bytes_{default_cache_memory_bytes};
+    size_t current_cache_bytes_{0};
+    mutable uint64_t cache_hits_{0};
+    mutable uint64_t cache_misses_{0};
+};
+
+} // namespace hantek::recording
