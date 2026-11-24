@@ -219,13 +219,14 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const auto& header = reader.header();
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
-    core::SampleBatch batch;
+    const bool raw = header.version == CAPTURE_FORMAT_VERSION_2 &&
+                     header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     bool terminal_gap = false;
     for (;;) {
         const auto offset = reader.file_.tellg();
         if (offset < 0) return std::unexpected(core::DeviceError::IoError);
         BlockHeader b_hdr{};
-        const auto decoded = reader.decode_next_block(&batch, nullptr, true, &b_hdr);
+        const auto decoded = reader.decode_next_block(nullptr, nullptr, true, &b_hdr);
         if (!decoded) {
             if (decoded.error() == ReadError::SequenceGap) {
                 terminal_gap = true;
@@ -249,17 +250,29 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.block_crc32 = b_hdr.block_crc32;
         entry.trailing_adc_words = b_hdr.trailing_adc_words;
         entry.physical_scan_width = b_hdr.physical_scan_width;
-        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-            const auto& raw = batch.raw_channels[ch];
-            const auto& volts = batch.channels[ch];
-            if (!raw.empty()) {
-                const auto [min, max] = std::minmax_element(raw.begin(), raw.end());
-                entry.min_volts[ch] = batch.transforms[ch].raw_to_physical(*min);
-                entry.max_volts[ch] = batch.transforms[ch].raw_to_physical(*max);
-            } else if (!volts.empty()) {
+        const auto* cursor = reader.payload_buffer_.data();
+        for (size_t ch = 0; ch < entry.min_volts.size(); ++ch) {
+            if (!(entry.channel_mask & (1u << ch))) continue;
+            if (raw) {
+                auto min = std::numeric_limits<core::RawSample>::max();
+                core::RawSample max = 0;
+                for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
+                    core::RawSample value{};
+                    std::memcpy(&value, cursor, sizeof(value));
+                    cursor += sizeof(value);
+                    min = std::min(min, value);
+                    max = std::max(max, value);
+                }
+                const auto transform = capture_raw_transform(header, ch);
+                entry.min_volts[ch] = transform.raw_to_physical(min);
+                entry.max_volts[ch] = transform.raw_to_physical(max);
+            } else {
                 float min = std::numeric_limits<float>::infinity();
                 float max = -min;
-                for (const auto value : volts) {
+                for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
+                    float value{};
+                    std::memcpy(&value, cursor, sizeof(value));
+                    cursor += sizeof(value);
                     min = std::min(min, value);
                     max = std::max(max, value);
                 }
