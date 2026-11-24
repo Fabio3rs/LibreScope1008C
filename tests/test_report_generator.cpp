@@ -468,6 +468,15 @@ void test_io_write_errors() {
 
     auto data = make_sample_data();
     storage::ReportOptions opt;
+    const QTemporaryDir temporary;
+    assert(temporary.isValid());
+    const auto invalid_image = QFileInfo(temporary.filePath("existing.unsupported")).filesystemFilePath();
+    { std::ofstream output(invalid_image); output << "existing image contents"; }
+    assert(!storage::ReportGenerator::export_waveform_image_file(invalid_image, data, opt));
+    std::ifstream existing(invalid_image);
+    std::string original;
+    std::getline(existing, original);
+    assert(original == "existing image contents");
 
     // Caminho inválido em diretório inexistente que não pode ser criado
     std::string bad_path = "Z:/caminho_impossivel_nao_existente_987654321/relatorio.pdf";

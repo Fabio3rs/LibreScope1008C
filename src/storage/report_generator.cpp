@@ -1,5 +1,6 @@
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/dsp/measurements.hpp"
+#include "hantek/core/staged_output.hpp"
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -391,7 +392,9 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
         return std::unexpected("Não foi possível criar o diretório de destino: " + dir_path.toStdString());
     }
 
-    if (!img.save(q_path)) {
+    QSaveFile out(q_path);
+    const auto format = fi.suffix().toLatin1();
+    if (!out.open(QIODevice::WriteOnly) || !img.save(&out, format.constData()) || !out.commit()) {
         return std::unexpected("Falha de I/O ao gravar imagem no disco: " + path_text(filepath).toStdString());
     }
 
@@ -676,7 +679,10 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         s_end = static_cast<size_t>(std::clamp(end_time_s / dt, 0.0, static_cast<double>(max_points)));
     }
 
-    std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
+    core::StagedOutput staging;
+    if (!staging.prepare(filepath, true))
+        return std::unexpected("Falha ao preparar arquivo temporário para a tabela exportada");
+    std::ofstream out(staging.file(), std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
         return std::unexpected("Não foi possível abrir o arquivo para escrita: " + path_text(filepath).toStdString());
     }
@@ -722,6 +728,8 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
 
     out.close();
     if (!out) return std::unexpected("Falha de I/O ao gravar dados exportados");
+    if (!staging.publish(filepath, true))
+        return std::unexpected("Falha ao substituir a tabela exportada");
     return {};
 }
 
