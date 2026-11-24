@@ -20,6 +20,15 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 | R10 | não iniciado | Integração de análise, sessões e formatos | C11/C13, round-trip pelo produto e revisão de metadados |
 | R11 | reproduzido | Windows reconhece `0783:5725` como HANTEK1008 e informa serviço `DSO6CDE` via `DEVPKEY_Device_Service` | C15/C16, comparar diagnóstico do aplicativo com PnP e testar associação WinUSB autorizada |
 
+### Revalidação dos achados de análise e sessões
+
+| Achado | Evidência atual | Aceite pendente |
+| --- | --- | --- |
+| R06/R07 | `TestLocalService` exercita aquisição Roll simulada e mantém o preview em 512 pontos enquanto a análise recebe 4.000 amostras. A janela de quatro blocos coincide byte a byte com o histórico em ordem. FFT de 1 kHz fica dentro de um bin tanto no cliente do daemon quanto no replay LSREC. | Medir o isolamento dos consumidores sob carga e validar as fronteiras da análise segmentada nos cenários restantes do plano. |
+| R09 | Windows Qt em `12917ea`. `TestTwentyMeasurements`, `TestFftIntegration`, `TestMathChannels`, `TestXyPlot` e `TestReferenceTrace` passaram. O teste QML alimenta amostras sintéticas e verifica as duas linhas exatas do CSV recortado. Um recorte vazio mantém o diálogo aberto e preserva o destino byte a byte. | Exercitar as ações de análise restantes pela interface, comparar sinais de bancada com referência metrológica e verificar a UX de indisponibilidade. |
+| R10 | Windows Qt em `12917ea`. `TestSessionDocument` restaura em processo novo a configuração e a referência a 2 kHz, com lacuna, metadados de calibração e gerador desligado. O smoke QML salva, restaura a escala original e rejeita JSON corrompido preservando o estado. Os caminhos usam Unicode e caracteres reservados. | Validar o seletor nativo e Linux Qt, além da interoperabilidade legada que ainda carece de amostras verificadas. |
+| R11 | Windows x64 em `12917ea`. O Hantek com driver `DSO6CDE` foi enumerado e a tentativa ativa retornou `LIBUSB_ERROR_NOT_SUPPORTED`, com diagnóstico específico. | Confirmar troca real para WinUSB, acesso ativo e retorno ao driver original. |
+
 ## Tarefas anteriores
 
 | ID | Critério | Estado inicial | Referência histórica | Revalidação |
