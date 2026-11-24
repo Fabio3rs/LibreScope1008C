@@ -166,6 +166,8 @@ A CLI e o daemon passaram a gerar trailer por padrão quando a captura fecha com
 
 - Em `d8363ea`, Windows Qt 6.7 Release passou nos 49 testes. A comparação bit a bit do CRC cobre 520 combinações de alinhamento e comprimento, com semente explícita e cálculo em partes. Log `.work/c07-crc-full-ctest.log`. A inspeção PnP confirmou o Hantek presente com `DSO6CDE` 3.4.7.0 e código de problema zero. Esta rodada usou aquisição simulada e replay.
 
+- Alpine Linux x86-64 em QEMU, revisão `3cc68e6` conferida por SHA-256, build headless Release. Passaram 26 de 28 testes, incluindo TestAcqdArguments (rotação com `--sync-on-close`), TestCaptureRotation e TestCaptureDurabilityAndFaults. TestRecordingStall foi pulado e TestPortableDiagnostics falhou pela ausência do arquivo `udev/99-hantek1008c.rules` na cópia de teste. Log `.work/linux-sync-resume-0f0bed10cd654568817525bdd9d13553/serial.log`. O ensaio valida o fechamento normal no convidado Linux. A perda de energia e os metadados do diretório continuam fora desta evidência.
+
 - No Windows, o TestCaptureRotation bloqueia a substituição do checkpoint pelo sistema de arquivos e confirma o retorno `IoError`, a preservação byte a byte do manifesto anterior, a integridade dos dois segmentos e a remoção do temporário. Esse cenário cobre falha de publicação. Ainda falta injetar uma interrupção do processo entre a preparação e a substituição do manifesto.
 
 - A CLI e o daemon aceitam rotação por duração, combinável com o limite por tamanho. Uma captura simulada de dois segundos com limite de um segundo verificou pelo menos dois segmentos e o manifesto final. No Windows passaram TestAcqdArguments, TestLocalService e TestCaptureRotation. Log `.work/c07-timed-ctest.log`.
