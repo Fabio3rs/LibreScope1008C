@@ -89,7 +89,7 @@ XyResult XyProcessor::compute(
         for (size_t i = 0; i < len; ++i) {
             const float x = samples_x[i];
             const float y = samples_y[i];
-            const bool valid = !std::isnan(x) && !std::isnan(y) && !std::isinf(x) && !std::isinf(y);
+            const bool valid = std::isfinite(x) && std::isfinite(y);
 
             result.points[i] = XyPoint{ x, y, valid };
 
@@ -106,14 +106,14 @@ XyResult XyProcessor::compute(
 
         const double dt_x = 1.0 / rate_x;
         const double max_idx_y = static_cast<double>(samples_y.size() - 1);
+        const double step_y = rate_y * dt_x;
+        const double offset_y = -deskew_seconds * rate_y;
 
         for (size_t i = 0; i < len; ++i) {
             const float x = samples_x[i];
-            const double t_x = static_cast<double>(i) * dt_x;
-            const double t_y = t_x - deskew_seconds;
-            const double pos_y = t_y * rate_y;
+            const double pos_y = static_cast<double>(i) * step_y + offset_y;
 
-            if (pos_y < 0.0 || pos_y > max_idx_y || std::isnan(x) || std::isinf(x)) {
+            if (pos_y < 0.0 || pos_y > max_idx_y || !std::isfinite(x)) {
                 result.points[i] = XyPoint{ x, 0.0f, false };
                 continue;
             }
@@ -125,12 +125,12 @@ XyResult XyProcessor::compute(
             const float y0 = samples_y[idx0];
             const float y1 = samples_y[idx1];
 
-            if (std::isnan(y0) || std::isnan(y1) || std::isinf(y0) || std::isinf(y1)) {
+            if (!std::isfinite(y0) || !std::isfinite(y1)) {
                 result.points[i] = XyPoint{ x, 0.0f, false };
                 continue;
             }
 
-            const float y = (1.0f - frac) * y0 + frac * y1;
+            const float y = y0 + frac * (y1 - y0);
             result.points[i] = XyPoint{ x, y, true };
 
             if (x < min_x) min_x = x;

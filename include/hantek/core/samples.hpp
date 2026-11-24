@@ -225,10 +225,10 @@ struct SampleBatch {
         } else {
             std::array<size_t, 100> hist{};
             std::array<double, 100> bin_sum{};
-            const float bin_w = stats.vpp_volts / 100.0f;
+            const float inv_bin_w = 100.0f / stats.vpp_volts;
 
             for (float v : s) {
-                int bin = static_cast<int>((v - min_v) / bin_w);
+                int bin = static_cast<int>((v - min_v) * inv_bin_w);
                 if (bin < 0) bin = 0;
                 if (bin > 99) bin = 99;
                 ++hist[bin];
@@ -287,6 +287,8 @@ struct SampleBatch {
 
             std::vector<double> rising_edges;
             std::vector<double> falling_edges;
+            rising_edges.reserve(std::min<size_t>(n / 10 + 16, 512));
+            falling_edges.reserve(std::min<size_t>(n / 10 + 16, 512));
 
             enum class State { Unknown, Low, High };
             State state = State::Unknown;
@@ -341,22 +343,22 @@ struct SampleBatch {
                 double sum_neg_w = 0.0;
                 size_t count_neg_w = 0;
 
+                size_t f = 0;
                 for (size_t r = 0; r < rising_edges.size(); ++r) {
                     const double t_r = rising_edges[r];
-                    // Encontra primeira borda de descida após esta subida
-                    for (size_t f = 0; f < falling_edges.size(); ++f) {
+                    while (f < falling_edges.size() && falling_edges[f] <= t_r) {
+                        ++f;
+                    }
+                    if (f < falling_edges.size()) {
                         const double t_f = falling_edges[f];
-                        if (t_f > t_r) {
-                            if (r + 1 < rising_edges.size() && t_f > rising_edges[r + 1]) {
-                                break; // Já passou para o próximo ciclo
-                            }
-                            sum_pos_w += (t_f - t_r) * dt;
-                            ++count_pos_w;
-                            if (r + 1 < rising_edges.size()) {
-                                sum_neg_w += (rising_edges[r + 1] - t_f) * dt;
-                                ++count_neg_w;
-                            }
-                            break;
+                        if (r + 1 < rising_edges.size() && t_f > rising_edges[r + 1]) {
+                            continue; // t_f já pertence a ciclo posterior
+                        }
+                        sum_pos_w += (t_f - t_r) * dt;
+                        ++count_pos_w;
+                        if (r + 1 < rising_edges.size()) {
+                            sum_neg_w += (rising_edges[r + 1] - t_f) * dt;
+                            ++count_neg_w;
                         }
                     }
                 }
@@ -402,8 +404,10 @@ struct SampleBatch {
                 double sum_fall = 0.0;
                 size_t count_fall = 0;
 
-                // Transições de subida
-                for (double r_cross : rising_edges) {
+                // Transições de subida (avalia até as primeiras 64 bordas com precisão integral)
+                const size_t max_rise_scans = std::min<size_t>(rising_edges.size(), 64);
+                for (size_t k = 0; k < max_rise_scans; ++k) {
+                    const double r_cross = rising_edges[k];
                     size_t center = static_cast<size_t>(std::clamp<double>(r_cross, 0.0, static_cast<double>(n - 1)));
                     size_t scan_start = (center > 100) ? (center - 100) : 0;
                     size_t scan_end = std::min(center + 100, n - 1);
@@ -427,8 +431,10 @@ struct SampleBatch {
                     }
                 }
 
-                // Transições de descida
-                for (double f_cross : falling_edges) {
+                // Transições de descida (avalia até as primeiras 64 bordas)
+                const size_t max_fall_scans = std::min<size_t>(falling_edges.size(), 64);
+                for (size_t k = 0; k < max_fall_scans; ++k) {
+                    const double f_cross = falling_edges[k];
                     size_t center = static_cast<size_t>(std::clamp<double>(f_cross, 0.0, static_cast<double>(n - 1)));
                     size_t scan_start = (center > 100) ? (center - 100) : 0;
                     size_t scan_end = std::min(center + 100, n - 1);

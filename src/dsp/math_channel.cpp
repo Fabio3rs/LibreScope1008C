@@ -169,34 +169,59 @@ MathResult MathProcessor::compute(
     if (fast_aligned) {
         const size_t len = std::min(samples_a.size(), samples_b.size());
         result.samples.resize(len);
+        float* r = result.samples.data();
+        const float* a = samples_a.data();
+        const float* b = samples_b.data();
 
-        for (size_t i = 0; i < len; ++i) {
-            const float va = samples_a[i] * scale_a;
-            const float vb = samples_b[i] * scale_b;
-            float vr = 0.0f;
-
+        if (scale_a == 1.0f && scale_b == 1.0f) {
             switch (op) {
                 case MathOperator::Add:
-                    vr = va + vb;
+                    for (size_t i = 0; i < len; ++i) r[i] = a[i] + b[i];
                     break;
                 case MathOperator::Subtract:
-                    vr = va - vb;
+                    for (size_t i = 0; i < len; ++i) r[i] = a[i] - b[i];
                     break;
                 case MathOperator::Multiply:
-                    vr = va * vb;
+                    for (size_t i = 0; i < len; ++i) r[i] = a[i] * b[i];
                     break;
                 case MathOperator::Divide:
-                    if (std::abs(vb) < 1e-7f) {
-                        vr = std::numeric_limits<float>::quiet_NaN();
-                        div_zero = true;
-                    } else {
-                        vr = va / vb;
+                    for (size_t i = 0; i < len; ++i) {
+                        if (std::abs(b[i]) < 1e-7f) {
+                            r[i] = std::numeric_limits<float>::quiet_NaN();
+                            div_zero = true;
+                        } else {
+                            r[i] = a[i] / b[i];
+                        }
                     }
                     break;
                 default:
                     break;
             }
-            result.samples[i] = vr;
+        } else {
+            switch (op) {
+                case MathOperator::Add:
+                    for (size_t i = 0; i < len; ++i) r[i] = a[i] * scale_a + b[i] * scale_b;
+                    break;
+                case MathOperator::Subtract:
+                    for (size_t i = 0; i < len; ++i) r[i] = a[i] * scale_a - b[i] * scale_b;
+                    break;
+                case MathOperator::Multiply:
+                    for (size_t i = 0; i < len; ++i) r[i] = (a[i] * scale_a) * (b[i] * scale_b);
+                    break;
+                case MathOperator::Divide:
+                    for (size_t i = 0; i < len; ++i) {
+                        const float vb = b[i] * scale_b;
+                        if (std::abs(vb) < 1e-7f) {
+                            r[i] = std::numeric_limits<float>::quiet_NaN();
+                            div_zero = true;
+                        } else {
+                            r[i] = (a[i] * scale_a) / vb;
+                        }
+                    }
+                    break;
+                default:
+                    break;
+            }
         }
     } else {
         // Alinhamento temporal com interpolação linear de B no grid temporal de A
@@ -285,26 +310,34 @@ MathResult MathProcessor::compute_scalar(
     result.samples.resize(samples_a.size());
     bool div_zero = false;
 
-    for (size_t i = 0; i < samples_a.size(); ++i) {
-        const float va = samples_a[i];
-        float vr = 0.0f;
-        switch (op) {
-            case MathOperator::Add:      vr = va + scalar_b; break;
-            case MathOperator::Subtract: vr = va - scalar_b; break;
-            case MathOperator::Multiply: vr = va * scalar_b; break;
-            case MathOperator::Divide:
-                if (std::abs(scalar_b) < 1e-7f) {
-                    vr = std::numeric_limits<float>::quiet_NaN();
-                    div_zero = true;
-                } else {
-                    vr = va / scalar_b;
-                }
-                break;
-            case MathOperator::Invert:
-                vr = -va;
-                break;
-        }
-        result.samples[i] = vr;
+    const size_t len = samples_a.size();
+    float* r = result.samples.data();
+    const float* a = samples_a.data();
+
+    switch (op) {
+        case MathOperator::Add:
+            for (size_t i = 0; i < len; ++i) r[i] = a[i] + scalar_b;
+            break;
+        case MathOperator::Subtract:
+            for (size_t i = 0; i < len; ++i) r[i] = a[i] - scalar_b;
+            break;
+        case MathOperator::Multiply:
+            for (size_t i = 0; i < len; ++i) r[i] = a[i] * scalar_b;
+            break;
+        case MathOperator::Divide:
+            if (std::abs(scalar_b) < 1e-7f) {
+                div_zero = true;
+                for (size_t i = 0; i < len; ++i) r[i] = std::numeric_limits<float>::quiet_NaN();
+            } else {
+                const float inv_b = 1.0f / scalar_b;
+                for (size_t i = 0; i < len; ++i) r[i] = a[i] * inv_b;
+            }
+            break;
+        case MathOperator::Invert:
+            for (size_t i = 0; i < len; ++i) r[i] = -a[i];
+            break;
+        default:
+            break;
     }
 
     if (div_zero) {
