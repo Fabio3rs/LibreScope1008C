@@ -15,6 +15,9 @@ struct CaptureRecoveryReport {
     uint64_t corrupted_blocks_discarded{0};
     uint64_t gaps_detected{0};
     uint64_t total_samples_per_channel{0};
+    uint64_t start_timestamp_ns{0};
+    uint64_t end_timestamp_ns{0};
+    double time_span_seconds{0.0};
     CaptureIntegrityStatus original_status{CaptureIntegrityStatus::Corrupted};
     std::filesystem::path input_path;
     std::filesystem::path output_path;

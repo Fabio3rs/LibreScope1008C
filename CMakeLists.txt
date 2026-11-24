@@ -132,6 +132,10 @@ target_link_libraries(hantek_cli PRIVATE hantek_core hantek_usb)
 add_executable(librescope_acqd tools/librescope_acqd.cpp)
 target_link_libraries(librescope_acqd PRIVATE hantek_core hantek_recording hantek_usb)
 
+# Standalone Capture Recovery Tool
+add_executable(librescope_recovery tools/librescope_recovery.cpp)
+target_link_libraries(librescope_recovery PRIVATE hantek_core hantek_recording)
+
 target_sources(librescope_acqd PRIVATE src/service/local_server.cpp vendor/json11/json11.cpp)
 if(WIN32)
     target_sources(librescope_acqd PRIVATE src/service/local_windows.cpp)
@@ -424,6 +428,11 @@ add_executable(test_capture_rotation tests/test_capture_rotation.cpp)
 target_link_libraries(test_capture_rotation PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRotation COMMAND test_capture_rotation WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestCaptureRotation PROPERTIES TIMEOUT 15)
+
+add_executable(test_capture_durability_and_faults tests/test_capture_durability_and_faults.cpp)
+target_link_libraries(test_capture_durability_and_faults PRIVATE hantek_core hantek_recording)
+add_test(NAME TestCaptureDurabilityAndFaults COMMAND test_capture_durability_and_faults WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestCaptureDurabilityAndFaults PROPERTIES TIMEOUT 15)
 
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp

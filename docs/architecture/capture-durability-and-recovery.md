@@ -1,0 +1,80 @@
+# Durabilidade, Recuperação e Resiliência a Falhas de I/O (G17)
+
+## 1. Visão Geral
+
+O ecossistema do LibreScope 1008C foi projetado para operar em ambientes hostis de bancada eletrônica e diagnóstico veicular embarcado, onde interrupções não planejadas são frequentes:
+- Desconexão física do cabo USB durante a aquisição.
+- Queda de tensão da bateria veicular ou reinicialização abrupta do computador de bordo/Raspberry Pi.
+- Encerramento forçado de processo pelo sistema operacional (`SIGKILL`, OOM killer ou fechamento repentino do terminal).
+- Corrupção física de setores ou interrupção de escrita em pendrives e cartões SD.
+
+A tarefa **G17** estabelece garantias estritas de durabilidade para os dados já descarregados, fornece o utilitário dedicado de diagnóstico e reparo `librescope_recovery`, e valida a resiliência do leitor e do pipeline através de um harness sistemático com 11 cenários de injeção de falhas.
+
+---
+
+## 2. Garantias Demonstráveis de Durabilidade
+
+1. **Persistência Pós-Flush:**
+   - Todo bloco que recebe confirmação de `CaptureWriter::flush()` é fisicamente sincronizado com o sistema operacional e sobrevive integralmente mesmo se o processo for imediatamente abortado sem executar a rotina de encerramento (`close()`).
+   - O arquivo resultante termina na borda exata do último bloco sincronizado e é classificado pelo auditor como `CaptureIntegrityStatus::InterruptedRecoverable`, permitindo leitura direta de 100% dos dados prévios sem perda de uma única amostra.
+2. **Isolamento de Corrupção por Bloco:**
+   - Como cada bloco append-only possui seu próprio sincronizador `0xAA55BEEF` e checksum CRC32 independente cobrindo o cabeçalho e o payload, a corrupção pontual de um bloco (bit flip ou dados corrompidos no disco) não inviabiliza a leitura dos blocos anteriores nem dos blocos posteriores.
+   - O leitor resiliente descarta apenas o bloco defeituoso, registra a descontinuidade (`CaptureGap`) e continua decodificando o restante do arquivo.
+
+---
+
+## 3. Utilitário de Recuperação Não-Destrutiva (`librescope_recovery`)
+
+O utilitário `librescope_recovery` (instalado em `build/librescope_recovery`) oferece comandos de auditoria e de reconstrução não-destrutiva:
+
+### 3.1 Auditoria Formal de Integridade
+```bash
+librescope_recovery --audit captura_interrompida.lsrec
+```
+Saída detalhada no console:
+```text
+=== Relatorio de Auditoria LSREC ===
+Arquivo: captura_interrompida.lsrec
+Status de Integridade: InterruptedRecoverable
+Versao do Formato: 2
+Possui Trailer Formal: Nao
+Motivo de Encerramento: Nenhum (Interrompido)
+Blocos Validados: 450
+Blocos Corrompidos/Truncados: 0
+Amostras por Canal: 450000
+Diagnostico: Arquivo sem trailer de encerramento formal, mas com blocos integros recuperaveis
+Garantias: Versao 2: CRC32 por bloco e integridade estrutural verificada
+```
+
+### 3.2 Reconstrução Não-Destrutiva com Trailer Certificado
+```bash
+librescope_recovery captura_interrompida.lsrec captura_reparada.lsrec
+```
+- **Preservação da Origem:** O arquivo original é aberto estritamente em modo somente leitura; nenhum byte do arquivo fonte é alterado.
+- **Reconstrução com Trailer:** Gera um arquivo de saída independente contendo exclusivamente os blocos com CRC32 validado e finaliza com o registro formal `CaptureCompletionTrailer` (`LSEND01\0`) assinalado com `ClosureReason::Recovered`.
+- **Relatório Diagnóstico Quantitativo:**
+  - Quantidade de blocos válidos recuperados.
+  - Amostras totais recuperadas por canal ativo.
+  - Quantidade de blocos descartados por corrupção.
+  - Descontinuidades / lacunas de sequência detectadas.
+  - Intervalo de tempo recuperado: timestamp inicial (ns), timestamp final (ns) e duração total em segundos.
+
+---
+
+## 4. Harness de Injeção de Falhas e Validação (`TestCaptureDurabilityAndFaults`)
+
+A suíte de testes `tests/test_capture_durability_and_faults.cpp` submete o pipeline de armazenamento a 11 cenários de estresse e corrupção:
+
+| Cenário de Falha Injetada | Mecanismo de Teste | Comportamento e Garantia Verificada |
+|---|---|---|
+| **1. Truncamento no meio de BlockHeader** | Arquivo truncado a 18 bytes do início do último cabeçalho de 36B. | O leitor detecta truncamento limpo sem crash; recupera 100% dos blocos anteriores e emite trailer reparado. |
+| **2. Truncamento no meio de Payload** | Arquivo cortado no meio do payload de amostras. | Leitor detecta truncamento de payload sem memory leak; preserva blocos anteriores intactos. |
+| **3. Truncamento na borda de bloco** | Arquivo sem trailer terminando na borda exata de um bloco completo. | Identificado como `InterruptedRecoverable`; recupera todos os blocos e gera trailer `ClosureReason::Recovered`. |
+| **4. Inversão de 1 bit no payload (Bit Flip)** | 1 bit invertido via XOR no payload de um bloco intermediário. | Falha de CRC32 detectada com precisão; descarta apenas o bloco afetado, contabiliza gap e recupera os demais. |
+| **5. Corrupção de Sync Marker** | Marcador `0xAA55BEEF` alterado para `0x00000000`. | Marcador inválido detectado sem travamento; o leitor resincroniza ou isola o erro. |
+| **6. Trailer de encerramento corrompido** | Últimos 20 bytes do completion trailer corrompidos. | Rejeita trailer defeituoso, recupera todos os blocos íntegros de dados e emite novo trailer íntegro. |
+| **7. Múltiplos blocos corrompidos alternados** | Blocos 1 e 4 corrompidos em uma sequência de 10 blocos. | Descarta exatamente os 2 blocos defeituosos e recupera os 8 blocos válidos restantes. |
+| **8. Inversão temporal / Jitter de relógio** | Timestamp do bloco no passado. | Tratamento resiliente de timestamps sem overflow nem corrupção de estrutura. |
+| **9. Durabilidade pós-flush (crash)** | Destruição do escritor sem `close()` após `flush()`. | 100% dos blocos que receberam flush são lidos pelo `CaptureReader` com amostras idênticas. |
+| **10. Cabeçalho truncado (< 64B)** | Arquivo corrompido contendo apenas 8 bytes. | Rejeição imediata com erro descritivo limpo, sem buffer overflow. |
+| **11. Relatório quantitativo e intervalo de tempo** | Auditoria e recuperação de arquivo completo. | Valida cálculo exato de `time_span_seconds`, `start_timestamp_ns` e `end_timestamp_ns`. |

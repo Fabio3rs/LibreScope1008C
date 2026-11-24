@@ -65,6 +65,8 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     uint64_t discarded = 0;
     uint64_t gaps = 0;
     uint64_t total_samples = 0;
+    uint64_t start_ns = 0;
+    uint64_t end_ns = 0;
 
     auto on_gap = [&](const CaptureGap&) {
         ++gaps;
@@ -78,6 +80,13 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
                 writer.close(false, ClosureReason::IoError, false);
                 return std::unexpected(write_res.error());
             }
+            const uint64_t block_ns = next->host_timestamp_ns.value_or(
+                static_cast<uint64_t>(next->timestamp_seconds * 1e9));
+            if (recovered == 0) {
+                start_ns = block_ns;
+            }
+            end_ns = block_ns;
+
             ++recovered;
             if (!next->channels[0].empty()) {
                 total_samples += next->channels[0].size();
@@ -105,6 +114,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     report.corrupted_blocks_discarded = discarded + reader.corrupted_blocks_count();
     report.gaps_detected = gaps;
     report.total_samples_per_channel = total_samples;
+    report.start_timestamp_ns = start_ns;
+    report.end_timestamp_ns = end_ns;
+    report.time_span_seconds = (end_ns >= start_ns && start_ns > 0) ? static_cast<double>(end_ns - start_ns) / 1e9 : 0.0;
     report.message = "Recuperacao concluida: " + std::to_string(recovered) + " blocos recuperados com trailer de conclusao gerado";
 
     return report;

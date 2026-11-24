@@ -35,7 +35,7 @@
 | **G14** | M3 | Evoluir LSREC com integridade | P0 | **Concluída** | G09 | Trailer de 64B (`LSEND01`), 4 estados de integridade, `audit_integrity`, `recover_capture`, `TestLsrecIntegrity` (27/27 CTest) | Concluída |
 | **G15** | M3 | Controle de filas, perdas e custo | P0 | **Concluída** | G12, G14 | Buffer bounded, 3 políticas de overflow, abort determinístico (< 100 ms), desacoplamento Preview/UI, `TestRecordingQueueControl` (28/28 CTest) | Concluída |
 | **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | **Concluída** | G14, G15 | `RotatingCaptureWriter`, rotação por tamanho/tempo, `session_manifest.json`, parada limpa < 100 MB (`ClosureReason::DiskSpaceLow`), `TestCaptureRotation` (29/29 CTest) | Concluída |
-| **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | Pendente | G14, G15, G16 | Injeção de falhas e recovery tool | Testes de interrupção abrupta |
+| **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | **Concluída** | G14, G15, G16 | `librescope_recovery`, persistência pós-flush (crash), harness de 11 falhas, relatório quantitativo, `TestCaptureDurabilityAndFaults` (30/30 CTest) | Concluída |
 | **G18** | M3 | Replay por janela, índice e cache | P1 | Pendente | G14, G15, G16 | Indexador temporal/bloco | Navegação em datasets > RAM |
 | **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | Pendente | G18, G09, G06 | Exportador assíncrono com progresso | Exportação parcial e integral |
 | **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | Pendente | G05, G09, G10 | Vpp, Vmax, Vmin, Vmean, Vrms, Freq, etc. | Catálogo completo com tolerância |
@@ -328,6 +328,31 @@
   - Criado `tests/test_capture_rotation.cpp` com 5 baterias de testes: rotação por tamanho, rotação por tempo, validação completa do schema e checksums do manifesto, parada limpa por espaço em disco e continuidade de dados entre segmentos adjacentes.
   - CTest em `build_qt6_official`: **29/29 testes passando (100% de sucesso)**.
 - **Critério de Aceite G16:** Cumprido integralmente.
+
+### [2026-11-24] G17: Durabilidade, Recuperação e Resiliência a Falhas de I/O
+- **Utilitário Dedicado de Recuperação (`librescope_recovery`):**
+  - Implementado executável `tools/librescope_recovery.cpp` com suporte a `--audit <arquivo>` e `<origem> <destino>`.
+  - Reconstrução estritamente não-destrutiva: arquivo fonte é aberto somente-leitura; arquivo de saída recebe os blocos íntegros e é finalizado com trailer verificado assinalado com `ClosureReason::Recovered`.
+  - Relatório quantitativo emitido com blocos recuperados, amostras totais por canal, blocos descartados por corrupção, lacunas de sequência e intervalo temporal exato (`time_span_seconds`, `start_timestamp_ns`, `end_timestamp_ns`).
+- **Garantias de Durabilidade Pós-Flush:**
+  - Validação de que blocos confirmados por `CaptureWriter::flush()` sobrevivem 100% íntegros a encerramentos abruptos de processo (simulação de crash/SIGKILL sem chamada a `close()`), sendo imediatamente legíveis pelo leitor como `CaptureIntegrityStatus::InterruptedRecoverable`.
+- **Harness de Injeção de Falhas (`TestCaptureDurabilityAndFaults`):**
+  - Implementada suíte `tests/test_capture_durability_and_faults.cpp` cobrindo 11 cenários de falha e estresse:
+    1. Truncamento abrupto no meio de `BlockHeader` (36B cortados pela metade).
+    2. Truncamento abrupto no meio de payload de amostras.
+    3. Truncamento exatamente na borda de bloco.
+    4. Corrupção de 1 bit no payload de dados (detecção precisa de CRC32).
+    5. Corrupção de sync marker (`0xAA55BEEF`).
+    6. Corrupção do completion trailer.
+    7. Múltiplos blocos corrompidos alternados (isolamento dos blocos íntegros).
+    8. Inversão temporal / jitter de relógio no cabeçalho de bloco.
+    9. Durabilidade pós-flush e consistência de amostras recuperadas.
+    10. Cabeçalho de arquivo truncado (< 64B) com falha limpa sem crash.
+    11. Diagnóstico completo e métricas de tempo recuperado no relatório.
+- **Documentação e Testes:**
+  - Criado `docs/architecture/capture-durability-and-recovery.md`.
+  - CTest em `build_qt6_official`: **30/30 testes passando (100% de sucesso)**.
+- **Critério de Aceite G17:** Cumprido integralmente.
 
 
 
