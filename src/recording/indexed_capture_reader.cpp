@@ -226,7 +226,23 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
         }
         const bool gap = segment["missing_segments_before"].number_value() > 0 ||
                          segment["sequence_discontinuity_before"].bool_value();
-        auto res = index_segment_file(seg_path, i, running_sample_offset, gap);
+        std::optional<uint32_t> expected_crc;
+        if (segment.object_items().contains("file_crc32")) {
+            const auto& crc = segment["file_crc32"].string_value();
+            uint32_t value = 0;
+            if (!crc.starts_with("0x") || crc.size() != 10) {
+                close();
+                return std::unexpected(core::DeviceError::InvalidParameter);
+            }
+            const auto end = crc.data() + crc.size();
+            const auto parsed = std::from_chars(crc.data() + 2, end, value, 16);
+            if (parsed.ec != std::errc{} || parsed.ptr != end) {
+                close();
+                return std::unexpected(core::DeviceError::InvalidParameter);
+            }
+            expected_crc = value;
+        }
+        auto res = index_segment_file(seg_path, i, running_sample_offset, gap, expected_crc);
         if (!res) {
             close();
             return res;
@@ -242,13 +258,19 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const std::filesystem::path& path,
     size_t segment_idx,
     uint64_t& running_sample_offset,
-    bool gap_before_segment
+    bool gap_before_segment,
+    std::optional<uint32_t> expected_crc
 ) {
     CaptureReader reader;
     if (const auto opened = reader.open(path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
 
     const auto& header = reader.header();
+    uint32_t file_crc = 0;
+    const auto accumulate_crc = [&](const auto& record) {
+        file_crc = Crc32::calculate({reinterpret_cast<const uint8_t*>(&record), sizeof(record)}, ~file_crc);
+    };
+    if (expected_crc) accumulate_crc(header);
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
     const bool raw = has_extended_capture_header(header.version) &&
@@ -272,11 +294,19 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         const auto decoded = reader.decode_next_block(nullptr, nullptr, true, &b_hdr);
         if (!decoded) {
             if (decoded.error() == ReadError::SequenceGap) {
+                if (expected_crc) accumulate_crc(USB_GAP_TRAILER);
                 terminal_gap = true;
                 break;
             }
-            if (decoded.error() == ReadError::EndOfFile) break;
+            if (decoded.error() == ReadError::EndOfFile) {
+                if (expected_crc && reader.completion_trailer()) accumulate_crc(*reader.completion_trailer());
+                break;
+            }
             return std::unexpected(indexed_read_error(decoded.error()));
+        }
+        if (expected_crc) {
+            accumulate_crc(b_hdr);
+            file_crc = Crc32::calculate(reader.payload_buffer_, ~file_crc);
         }
 
         BlockIndexEntry entry{};
@@ -337,6 +367,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         running_sample_offset += entry.points_per_channel;
         entries_.push_back(entry);
     }
+
+    if (expected_crc && file_crc != *expected_crc)
+        return std::unexpected(core::DeviceError::IoError);
 
     IndexedSegment seg;
     seg.index = segment_idx;

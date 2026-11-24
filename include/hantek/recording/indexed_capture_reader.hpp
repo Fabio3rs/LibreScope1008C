@@ -175,7 +175,8 @@ private:
         const std::filesystem::path& path,
         size_t segment_idx,
         uint64_t& running_sample_offset,
-        bool gap_before_segment = false
+        bool gap_before_segment = false,
+        std::optional<uint32_t> expected_crc = std::nullopt
     );
 
     [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexEntry& entry);

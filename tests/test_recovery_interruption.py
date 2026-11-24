@@ -138,8 +138,17 @@ with tempfile.TemporaryDirectory() as root:
     assert [row["SampleIndex"] for row in rows] == ["3999", "4000", "4001"]
     assert all(row["Gap"] == "0" and row["CH8_V"] for row in rows)
     changed = relocated / third.name
-    changed.write_bytes(changed.read_bytes()[:-64])
+    original_third = changed.read_bytes()
+    changed.write_bytes(original_third[:-64])
     rejected = relocated / "rejeitado.csv"
+    result = subprocess.run([exporter, relocated / manifest.name, "-o", rejected],
+                            capture_output=True, timeout=8)
+    assert result.returncode == 2 and not rejected.exists()
+    changed.write_bytes(original_third)
+    # Even a different, structurally valid segment of the same size must be rejected.
+    restored = relocated / second.name
+    assert (relocated / first.name).stat().st_size == restored.stat().st_size
+    shutil.copyfile(relocated / first.name, restored)
     result = subprocess.run([exporter, relocated / manifest.name, "-o", rejected],
                             capture_output=True, timeout=8)
     assert result.returncode == 2 and not rejected.exists()
