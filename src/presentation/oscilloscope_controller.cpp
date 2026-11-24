@@ -1,4 +1,5 @@
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "hantek/dsp/measurements.hpp"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QSignalBlocker>
@@ -3388,6 +3389,7 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
         doc.reference.offset_volts = latest_ref_.display_offset_volts;
         doc.reference.unit = (latest_ref_.unit == core::PhysicalUnit::Amperes) ? "A" : "V";
         doc.reference.samples = latest_ref_.samples;
+        doc.reference.sample_rate_hz = latest_ref_.sample_rate_hz;
     }
 
     // 9. Generator
@@ -3486,17 +3488,20 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     // 4. Curva de Referência (REF)
     {
         std::lock_guard lock(ref_mutex_);
-        if (doc.reference.enabled && !doc.reference.samples.empty()) {
+        latest_ref_ = {};
+        if (!doc.reference.samples.empty()) {
             latest_ref_.name = doc.reference.name;
             latest_ref_.source_description = doc.reference.source_description;
             latest_ref_.display_volt_div = doc.reference.volt_div;
             latest_ref_.display_offset_volts = doc.reference.offset_volts;
             latest_ref_.unit = (doc.reference.unit == "A") ? core::PhysicalUnit::Amperes : core::PhysicalUnit::Volts;
             latest_ref_.samples = doc.reference.samples;
+            latest_ref_.sample_rate_hz = doc.reference.sample_rate_hz;
+            latest_ref_.statistics = dsp::SignalProcessor::calculate_all_measurements(
+                latest_ref_.samples, latest_ref_.sample_rate_hz);
             latest_ref_.visible = true;
-            ref_enabled_ = true;
+            ref_enabled_ = doc.reference.enabled;
         } else {
-            latest_ref_ = {};
             ref_enabled_ = false;
         }
     }

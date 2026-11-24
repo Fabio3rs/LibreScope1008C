@@ -5,6 +5,8 @@
 #include <chrono>
 #include <iomanip>
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace hantek::storage {
 
@@ -477,7 +479,8 @@ json11::Json ReferenceSessionConfig::to_json() const {
     size_t count = std::min(samples.size(), static_cast<size_t>(32768));
     smp_array.reserve(count);
     for (size_t i = 0; i < count; ++i) {
-        smp_array.push_back(static_cast<double>(samples[i]));
+        if (std::isfinite(samples[i])) smp_array.emplace_back(static_cast<double>(samples[i]));
+        else smp_array.emplace_back(nullptr);
     }
 
     return json11::Json::object{
@@ -487,12 +490,13 @@ json11::Json ReferenceSessionConfig::to_json() const {
         {"volt_div", volt_div},
         {"offset_volts", offset_volts},
         {"unit", unit},
+        {"sample_rate_hz", sample_rate_hz},
         {"samples", smp_array}
     };
 }
 
 ReferenceSessionConfig ReferenceSessionConfig::from_json(
-    const json11::Json& json, [[maybe_unused]] std::vector<std::string>& warnings)
+    const json11::Json& json, std::vector<std::string>& warnings)
 {
     ReferenceSessionConfig r;
     if (!json.is_object()) return r;
@@ -506,16 +510,23 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
     }
     if (json["offset_volts"].is_number()) r.offset_volts = json["offset_volts"].number_value();
     if (json["unit"].is_string()) r.unit = json["unit"].string_value();
+    const double rate = json["sample_rate_hz"].number_value();
+    if (std::isfinite(rate) && rate > 0.0) r.sample_rate_hz = rate;
 
     if (json["samples"].is_array()) {
         const auto& arr = json["samples"].array_items();
         r.samples.reserve(arr.size());
         for (const auto& item : arr) {
-            if (item.is_number()) {
-                r.samples.push_back(static_cast<float>(item.number_value()));
-            }
+            const double sample = item.number_value();
+            if (item.is_number() && std::isfinite(sample) &&
+                std::abs(sample) <= std::numeric_limits<float>::max())
+                r.samples.push_back(static_cast<float>(sample));
+            else
+                r.samples.push_back(std::numeric_limits<float>::quiet_NaN());
         }
     }
+    if (!r.samples.empty() && r.sample_rate_hz == 0.0)
+        warnings.push_back("REF sem taxa de amostragem conhecida");
 
     return r;
 }

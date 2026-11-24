@@ -112,6 +112,7 @@ struct ReferenceSessionConfig {
     double volt_div{1.0};
     double offset_volts{0.0};
     std::string unit{"V"};
+    double sample_rate_hz{0.0};
     std::vector<float> samples;
 
     [[nodiscard]] json11::Json to_json() const;
@@ -158,7 +159,7 @@ struct SessionRestoreResult {
 
 /// Documento de Sessão Versionado e Auditável (G32)
 struct SessionDocument {
-    static constexpr int kCurrentSchemaVersion = 1;
+    static constexpr int kCurrentSchemaVersion = 2;
     static constexpr std::string_view kCurrentAppVersion = "1.0.0";
 
     int schema_version{kCurrentSchemaVersion};

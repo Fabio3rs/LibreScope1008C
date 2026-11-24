@@ -132,6 +132,8 @@ void test_roundtrip_serialization() {
     doc.reference.volt_div = 2.0;
     doc.reference.offset_volts = 0.0;
     doc.reference.samples = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f};
+    doc.reference.samples[2] = std::numeric_limits<float>::quiet_NaN();
+    doc.reference.sample_rate_hz = 123456.0;
 
     // Personalizar Gerador
     doc.generator.configured = true;
@@ -207,6 +209,9 @@ void test_roundtrip_serialization() {
     assert(restored.reference.name == "CURVA_PADRAO_CKP");
     assert(restored.reference.samples.size() == 7);
     assert(restored.reference.samples[3] == 3.0f);
+    if (restored.reference.sample_rate_hz != 123456.0 || restored.reference.samples.size() != 7 ||
+        !std::isnan(restored.reference.samples[2]) || restored.reference.samples[3] != 3.0f)
+        throw std::runtime_error("Reference session lost its sample grid or gap");
 
     assert(restored.generator.configured);
     assert(!restored.generator.running); // Garantido desligado
