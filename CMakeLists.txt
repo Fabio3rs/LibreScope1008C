@@ -618,6 +618,13 @@ endif()
 # ==============================================================================
 include(GNUInstallDirs)
 
+if (WIN32 AND usb_runtime_files)
+    add_test(NAME TestWindowsInstalledHeadless
+        COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG>
+            -DBINDIR=${CMAKE_INSTALL_BINDIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_windows_installed_headless.cmake)
+    set_tests_properties(TestWindowsInstalledHeadless PROPERTIES TIMEOUT 60)
+endif()
 set(librescope_license_dir "${CMAKE_INSTALL_DATADIR}/librescope/licenses")
 install(FILES LICENSE DESTINATION "${librescope_license_dir}")
 install(FILES vendor/json11/LICENSE.txt DESTINATION "${librescope_license_dir}" RENAME json11-LICENSE.txt)
