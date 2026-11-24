@@ -1,0 +1,528 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+import HantekQml 1.0
+
+Dialog {
+    id: root
+    title: "Ferramentas de Análise (FFT, Matemática, X-Y, REF)"
+    modal: true
+    width: Math.min(760, parent.width - 16)
+    height: Math.min(520, parent.height - 16)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.round((parent.height - height) / 2)
+
+    background: Rectangle {
+        color: "#181E29"
+        border.color: "#37475A"
+        border.width: 1
+        radius: 6
+    }
+
+    header: Rectangle {
+        height: 44
+        color: "#1F2837"
+        border.color: "#37475A"
+        border.width: 1
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            spacing: 8
+            Text {
+                text: "🔬 Ferramentas de Análise Espectral e Matemática"
+                color: "#E0E6ED"
+                font.bold: true
+                font.pixelSize: 13
+            }
+        }
+
+        Button {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            width: 38
+            height: 34
+            text: "✕"
+            font.pixelSize: 14
+            font.bold: true
+            onClicked: root.close()
+        }
+    }
+
+    property int activeTab: 0
+
+    contentItem: ColumnLayout {
+        spacing: 8
+
+        // Barra de Abas Touch (mínimo 44px de altura por alvo)
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 4
+
+            Repeater {
+                model: [
+                    { name: "FFT Espectro", icon: "📊" },
+                    { name: "Canal Matemático", icon: "∑" },
+                    { name: "Modo X-Y", icon: "∿" },
+                    { name: "Curva REF", icon: "📌" }
+                ]
+
+                TouchButton {
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    text: modelData.icon + " " + modelData.name
+                    highlighted: root.activeTab === index
+                    onClicked: root.activeTab = index
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: 1
+            color: "#37475A"
+        }
+
+        // Conteúdo da Aba Ativa
+        Flickable {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            contentWidth: width
+            contentHeight: contentCol.implicitHeight + 16
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+            ColumnLayout {
+                id: contentCol
+                width: parent.width - 12
+                spacing: 10
+
+                // ABA 0: FFT Espectro
+                ColumnLayout {
+                    visible: root.activeTab === 0
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        CheckBox {
+                            id: fftToggle
+                            text: "Ativar Análise Espectral FFT"
+                            checked: scopeController ? scopeController.fftEnabled : false
+                            Layout.minimumHeight: 44
+                            onToggled: {
+                                if (scopeController) scopeController.fftEnabled = checked
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        columns: root.width > 560 ? 4 : 2
+                        columnSpacing: 8
+                        rowSpacing: 6
+                        Layout.fillWidth: true
+
+                        Label { text: "Canal:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            currentIndex: scopeController ? scopeController.fftChannel : 0
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.fftChannel = idx }
+                        }
+
+                        Label { text: "Janela:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["Retangular", "Hanning", "Hamming", "Blackman", "Flat-Top"]
+                            currentIndex: scopeController ? scopeController.fftWindow : 1
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.fftWindow = idx }
+                        }
+
+                        Label { text: "Escala:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["Linear RMS (V)", "Decibéis (dBV)"]
+                            currentIndex: scopeController ? scopeController.fftScale : 1
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.fftScale = idx }
+                        }
+
+                        Label { text: "Tamanho:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            readonly property var sizes: [256, 512, 1024, 2048, 4096]
+                            model: ["256 pts", "512 pts", "1024 pts", "2048 pts", "4096 pts"]
+                            currentIndex: scopeController ? sizes.indexOf(scopeController.fftSize) : 2
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.fftSize = sizes[idx] }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 90
+                        color: "#121720"
+                        border.color: "#2C384B"
+                        radius: 4
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+
+                            Text {
+                                text: "Métricas Espectrais em Tempo Real:"
+                                color: "#58A6FF"
+                                font.bold: true
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.fftValid
+                                      ? ("Pico: " + scopeController.fftPeakFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz @ " +
+                                         scopeController.fftPeakMagnitude.toLocaleString(Qt.locale(), 'f', 3) +
+                                         (scopeController.fftScale === 1 ? " dBV" : " V"))
+                                      : "Aguardando sinal para cálculo de FFT..."
+                                color: "#ECEFF1"
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.fftValid
+                                      ? ("Resolução Δf: " + scopeController.fftFrequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
+                                         " Hz | Nyquist: " + scopeController.fftNyquistFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz")
+                                      : ""
+                                color: ScopeTheme.textSecondary
+                                font.pixelSize: 10
+                            }
+                        }
+                    }
+                }
+
+                // ABA 1: Canal Matemático
+                ColumnLayout {
+                    visible: root.activeTab === 1
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        CheckBox {
+                            id: mathToggle
+                            text: "Ativar Canal Matemático (Trace Magenta)"
+                            checked: scopeController ? scopeController.mathEnabled : false
+                            Layout.minimumHeight: 44
+                            onToggled: {
+                                if (scopeController) scopeController.mathEnabled = checked
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        columns: root.width > 560 ? 4 : 2
+                        columnSpacing: 8
+                        rowSpacing: 6
+                        Layout.fillWidth: true
+
+                        Label { text: "Operação:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["A + B (Soma)", "A - B (Diferença)", "A × B (Multiplicação)", "A / B (Divisão)"]
+                            currentIndex: scopeController ? scopeController.mathOperator : 0
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.mathOperator = idx }
+                        }
+
+                        Label { text: "Canal A:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            currentIndex: scopeController ? scopeController.mathChannelA : 0
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.mathChannelA = idx }
+                        }
+
+                        Label { text: "Fonte B:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["Canal Analógico", "Constante Escalar"]
+                            currentIndex: scopeController && scopeController.mathUseScalarB ? 1 : 0
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.mathUseScalarB = (idx === 1) }
+                        }
+
+                        Label {
+                            text: scopeController && scopeController.mathUseScalarB ? "Escalar B:" : "Canal B:"
+                            color: ScopeTheme.textSecondary
+                        }
+                        TouchComboBox {
+                            visible: !scopeController || !scopeController.mathUseScalarB
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            currentIndex: scopeController ? scopeController.mathChannelB : 1
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.mathChannelB = idx }
+                        }
+                        TextField {
+                            visible: scopeController && scopeController.mathUseScalarB
+                            text: scopeController ? String(scopeController.mathScalarB) : "1.0"
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onEditingFinished: {
+                                if (scopeController) scopeController.mathScalarB = Number(text)
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 90
+                        color: "#121720"
+                        border.color: "#2C384B"
+                        radius: 4
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+
+                            Text {
+                                text: "Status e Medições da Matemática:"
+                                color: "#E040FB"
+                                font.bold: true
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.mathValid
+                                      ? ("Status: " + scopeController.mathStatus + " | Unidade: " + scopeController.mathUnit)
+                                      : "Canal matemático desativado ou aguardando dados."
+                                color: "#ECEFF1"
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.mathValid
+                                      ? ("Vpp: " + scopeController.getMathMeasurement("vpp") +
+                                         " | Vrms: " + scopeController.getMathMeasurement("vrms") +
+                                         " | Vmean: " + scopeController.getMathMeasurement("vmean"))
+                                      : ""
+                                color: ScopeTheme.textSecondary
+                                font.pixelSize: 10
+                            }
+                        }
+                    }
+                }
+
+                // ABA 2: Modo X-Y (Lissajous)
+                ColumnLayout {
+                    visible: root.activeTab === 2
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        CheckBox {
+                            id: xyToggle
+                            text: "Ativar Modo X-Y (Figura de Lissajous)"
+                            checked: scopeController ? scopeController.xyModeEnabled : false
+                            Layout.minimumHeight: 44
+                            onToggled: {
+                                if (scopeController) scopeController.xyModeEnabled = checked
+                            }
+                        }
+                    }
+
+                    GridLayout {
+                        columns: root.width > 560 ? 4 : 2
+                        columnSpacing: 8
+                        rowSpacing: 6
+                        Layout.fillWidth: true
+
+                        Label { text: "Eixo X (Horizontal):"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            currentIndex: scopeController ? scopeController.xyChannelX : 0
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.xyChannelX = idx }
+                        }
+
+                        Label { text: "Eixo Y (Vertical):"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            currentIndex: scopeController ? scopeController.xyChannelY : 1
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.xyChannelY = idx }
+                        }
+
+                        Label { text: "Ajuste Deskew:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            model: ["0 ns", "+50 ns", "+100 ns", "+200 ns", "-50 ns", "-100 ns", "-200 ns"]
+                            readonly property var deskews: [0.0, 50e-9, 100e-9, 200e-9, -50e-9, -100e-9, -200e-9]
+                            Layout.fillWidth: true
+                            Layout.minimumHeight: 44
+                            onActivated: (idx) => { if (scopeController) scopeController.xyDeskewSeconds = deskews[idx] }
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 90
+                        color: "#121720"
+                        border.color: "#2C384B"
+                        radius: 4
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+
+                            Text {
+                                text: "Análise de Fase e Resposta X-Y:"
+                                color: "#00E5FF"
+                                font.bold: true
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.xyPhaseValid
+                                      ? ("Diferença de Fase (Δϕ): " + scopeController.xyEstimatedPhaseDeg.toLocaleString(Qt.locale(), 'f', 1) + "°")
+                                      : (scopeController && scopeController.xyValid ? "Figura de Lissajous em exibição" : "Modo X-Y desativado.")
+                                color: "#ECEFF1"
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.xyValid
+                                      ? ("Unidades: X=" + scopeController.xyUnitX + " | Y=" + scopeController.xyUnitY)
+                                      : ""
+                                color: ScopeTheme.textSecondary
+                                font.pixelSize: 10
+                            }
+                        }
+                    }
+                }
+
+                // ABA 3: Curva de Referência (REF)
+                ColumnLayout {
+                    visible: root.activeTab === 3
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    RowLayout {
+                        spacing: 8
+                        CheckBox {
+                            id: refToggle
+                            text: "Exibir Curva de Referência no Gráfico"
+                            checked: scopeController ? scopeController.refEnabled : false
+                            Layout.minimumHeight: 44
+                            onToggled: {
+                                if (scopeController) scopeController.refEnabled = checked
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Label { text: "Canal:"; color: ScopeTheme.textSecondary }
+                        TouchComboBox {
+                            id: refCaptureCh
+                            model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+                            Layout.minimumHeight: 44
+                        }
+
+                        TouchButton {
+                            text: "Capturar como REF"
+                            Layout.minimumHeight: 44
+                            primary: true
+                            onClicked: {
+                                if (scopeController) {
+                                    scopeController.captureReference(refCaptureCh.currentIndex)
+                                    scopeController.refEnabled = true
+                                }
+                            }
+                        }
+
+                        TouchButton {
+                            text: "Salvar (.rfc)..."
+                            Layout.minimumHeight: 44
+                            onClicked: saveRfcDialog.open()
+                        }
+
+                        TouchButton {
+                            text: "Carregar (.rfc)..."
+                            Layout.minimumHeight: 44
+                            onClicked: openRfcDialog.open()
+                        }
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 90
+                        color: "#121720"
+                        border.color: "#2C384B"
+                        radius: 4
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 4
+
+                            Text {
+                                text: "Curva de Referência Ativa:"
+                                color: "#D8D8D8"
+                                font.bold: true
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.refValid
+                                      ? ("Nome: " + scopeController.refName + " (" + scopeController.refSourceDescription + ")")
+                                      : "Nenhuma curva de referência armazenada."
+                                color: "#ECEFF1"
+                                font.pixelSize: 11
+                            }
+                            Text {
+                                text: scopeController && scopeController.refValid
+                                      ? ("Escala: " + scopeController.refVoltDiv + " V/div | Offset: " +
+                                         scopeController.refOffsetVolts + " V | " + scopeController.refSampleCount + " amostras")
+                                      : ""
+                                color: ScopeTheme.textSecondary
+                                font.pixelSize: 10
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: openRfcDialog
+        title: "Carregar Curva de Referência"
+        nameFilters: ["Arquivos de Referência (*.rfc)", "Todos os Arquivos (*.*)"]
+        onAccepted: {
+            if (scopeController) {
+                var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
+                scopeController.loadReference(p)
+                scopeController.refEnabled = true
+            }
+        }
+    }
+
+    FileDialog {
+        id: saveRfcDialog
+        title: "Salvar Curva de Referência"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Arquivos de Referência (*.rfc)"]
+        onAccepted: {
+            if (scopeController) {
+                var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
+                scopeController.saveReference(p)
+            }
+        }
+    }
+}

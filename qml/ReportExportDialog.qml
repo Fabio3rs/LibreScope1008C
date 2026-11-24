@@ -1,0 +1,239 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Dialogs
+import HantekQml 1.0
+
+Dialog {
+    id: root
+    title: "Exportar Imagens e Relatórios Técnicos"
+    modal: true
+    width: Math.min(720, parent.width - 16)
+    height: Math.min(540, parent.height - 16)
+    x: Math.round((parent.width - width) / 2)
+    y: Math.round((parent.height - height) / 2)
+
+    background: Rectangle {
+        color: "#181E29"
+        border.color: "#37475A"
+        border.width: 1
+        radius: 6
+    }
+
+    header: Rectangle {
+        height: 44
+        color: "#1F2837"
+        border.color: "#37475A"
+        border.width: 1
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 16
+            spacing: 8
+            Text {
+                text: "📄 Exportação e Geração de Relatórios Técnicos"
+                color: "#E0E6ED"
+                font.bold: true
+                font.pixelSize: 13
+            }
+        }
+
+        Button {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            width: 38
+            height: 34
+            text: "✕"
+            font.pixelSize: 14
+            font.bold: true
+            onClicked: root.close()
+        }
+    }
+
+    contentItem: Flickable {
+        clip: true
+        contentWidth: width
+        contentHeight: exportCol.implicitHeight + 16
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        ColumnLayout {
+            id: exportCol
+            width: parent.width - 12
+            spacing: 12
+
+            // Seletor de Formato de Exportação
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    text: "Formato:"
+                    color: ScopeTheme.textSecondary
+                    font.bold: true
+                }
+
+                TouchComboBox {
+                    id: formatCombo
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    model: [
+                        "Relatório Técnico A4 (PDF)",
+                        "Página Web Autocontida (HTML5)",
+                        "Imagem da Forma de Onda (PNG)",
+                        "Imagem da Forma de Onda (JPEG)",
+                        "Dados Tabulares Científicos (CSV)",
+                        "Dados Compatíveis Scope.exe (TXT)"
+                    ]
+                    currentIndex: 0
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
+                color: "#37475A"
+            }
+
+            // Metadados do Relatório (PDF / HTML)
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                visible: formatCombo.currentIndex <= 1
+
+                Label {
+                    text: "Título do Relatório:"
+                    color: ScopeTheme.textSecondary
+                }
+                TextField {
+                    id: reportTitle
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    text: "Relatório de Ensaio — LibreScope 1008C"
+                    color: "#FFFFFF"
+                }
+
+                Label {
+                    text: "Técnico / Responsável:"
+                    color: ScopeTheme.textSecondary
+                }
+                TextField {
+                    id: reportAuthor
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    text: "Oficina Mecânica / Laboratório de Testes"
+                    color: "#FFFFFF"
+                }
+
+                Label {
+                    text: "Laudo / Observações Técnicas:"
+                    color: ScopeTheme.textSecondary
+                }
+                TextArea {
+                    id: reportNotes
+                    Layout.fillWidth: true
+                    implicitHeight: 70
+                    text: "Ensaio e verificação das formas de onda com 20 parâmetros físicos e análise de calibração."
+                    color: "#FFFFFF"
+                    wrapMode: Text.Wrap
+                    background: Rectangle {
+                        color: "#121720"
+                        border.color: "#37475A"
+                        radius: 4
+                    }
+                }
+            }
+
+            // Opção de Fundo Amigável para Impressão
+            RowLayout {
+                Layout.fillWidth: true
+                visible: formatCombo.currentIndex <= 3
+
+                CheckBox {
+                    id: printFriendlyCheck
+                    text: "Modo Econômico para Impressão (Fundo Branco e Alto Contraste)"
+                    checked: true
+                    Layout.minimumHeight: 44
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                height: 1
+                color: "#37475A"
+            }
+
+            // Botão de Exportação
+            TouchButton {
+                Layout.fillWidth: true
+                Layout.minimumHeight: 44
+                primary: true
+                iconText: "🚀"
+                text: "Exportar Documento..."
+                onClicked: {
+                    const idx = formatCombo.currentIndex
+                    if (idx === 0) {
+                        saveDocDialog.title = "Exportar Relatório PDF"
+                        saveDocDialog.nameFilters = ["Documentos PDF (*.pdf)"]
+                        saveDocDialog.open()
+                    } else if (idx === 1) {
+                        saveDocDialog.title = "Exportar Relatório HTML"
+                        saveDocDialog.nameFilters = ["Documentos HTML (*.html)"]
+                        saveDocDialog.open()
+                    } else if (idx === 2) {
+                        saveDocDialog.title = "Exportar Imagem PNG"
+                        saveDocDialog.nameFilters = ["Imagens PNG (*.png)"]
+                        saveDocDialog.open()
+                    } else if (idx === 3) {
+                        saveDocDialog.title = "Exportar Imagem JPEG"
+                        saveDocDialog.nameFilters = ["Imagens JPEG (*.jpg *.jpeg)"]
+                        saveDocDialog.open()
+                    } else if (idx === 4) {
+                        saveDocDialog.title = "Exportar Dados CSV"
+                        saveDocDialog.nameFilters = ["Arquivos CSV (*.csv)"]
+                        saveDocDialog.open()
+                    } else {
+                        saveDocDialog.title = "Exportar Dados TXT (Scope.exe)"
+                        saveDocDialog.nameFilters = ["Arquivos de Texto (*.txt)"]
+                        saveDocDialog.open()
+                    }
+                }
+            }
+        }
+    }
+
+    FileDialog {
+        id: saveDocDialog
+        fileMode: FileDialog.SaveFile
+        onAccepted: {
+            if (!scopeController) return
+            var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
+            const idx = formatCombo.currentIndex
+
+            if (idx === 0) {
+                scopeController.exportPdfReport(p, {
+                    title: reportTitle.text,
+                    author: reportAuthor.text,
+                    notes: reportNotes.text,
+                    print_friendly: printFriendlyCheck.checked
+                })
+            } else if (idx === 1) {
+                scopeController.exportHtmlReport(p, {
+                    title: reportTitle.text,
+                    author: reportAuthor.text,
+                    notes: reportNotes.text,
+                    print_friendly: printFriendlyCheck.checked
+                })
+            } else if (idx === 2 || idx === 3) {
+                scopeController.exportImage(p, 1280, 720, printFriendlyCheck.checked)
+            } else if (idx === 4) {
+                scopeController.exportData(p, "csv")
+            } else {
+                scopeController.exportData(p, "txt")
+            }
+            root.close()
+        }
+    }
+}

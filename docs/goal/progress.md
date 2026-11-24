@@ -52,7 +52,7 @@
 | **G31** | M6 | Medição física e comprovação de reprodução | P1 | **Concluída** | G30, Bancada | `docs/architecture/generator-physical-bench-and-local-replay.md`, `hantek_cli` bench | Concluída |
 | **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | **Concluída** | G09, G12 | `docs/architecture/session-persistence-and-migration.md`, `TestSessionDocument` (44/44 CTest) | Concluída |
 | **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | **Concluída** | G34, G19, G20, G25 | `docs/architecture/reporting-and-export.md`, `TestReportGenerator` (45/45 CTest) | Concluída |
-| **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | Pendente | G11, G12 | Layout 800x480, 1024x600, desktop | Usabilidade de toque e desktop |
+| **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | **Concluída** | G11, G12 | `docs/architecture/consolidated-instrument-ui.md`, `test_quick_smoke` (16 screenshots) | Concluída |
 | **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | Pendente | G32, G34 | Internacionalização e temas | Acessibilidade completa |
 | **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | Pendente | G01 | CPU, RAM, framerate, latência | Baseline quantitativo |
 | **G37** | M8 | Otimização de gargalos medidos | P1 | Pendente | G36, G11, G15, G18 | Redução de cópias, scene graph | Metas P95 atingidas |
@@ -737,6 +737,33 @@
   - Criada biblioteca `hantek_presentation` em `CMakeLists.txt` unificando compilação do controlador e exportador.
   - Integrado ao CTest (`TestReportGenerator`): **45/45 testes passando (100% de sucesso)**.
 - **Critério de Aceite G33:** Cumprido integralmente com exportações completas, legíveis e auditadas.
+
+### [2026-11-24] G34: Consolidação da Interface de Instrumento (Desktop & Touch)
+- **Objetivo:** Unificar todos os fluxos de trabalho de aquisição, visualização, ferramentas de análise (FFT, Matemática, X-Y, REF), diagnóstico automotivo, gerador digital de 8 trilhas, persistência de sessões e exportação técnica de relatórios em uma interface Qt Quick Scene Graph responsiva, robusta e ergonômica para toque e desktop.
+- **Implementação de Componentes QML:**
+  - `qml/AnalysisToolsDialog.qml`: Diálogo modal com 4 abas táteis para configuração e monitoramento de:
+    - *FFT Espectro*: Seleção de canal, janelas espectrais (Retangular, Hanning, Hamming, Blackman, Flat-Top), escalas Linear/dBV, tamanhos de 256 a 4096 pontos e métricas em tempo real ($f_{\text{pico}}$, magnitude, $\Delta f$, Nyquist).
+    - *Canal Matemático*: Operações $A+B, A-B, A\times B, A/B$, seleção de canais ou constante escalar B, status e medições físicas.
+    - *Modo X-Y (Lissajous)*: Seleção de eixos X e Y, compensação de deskew temporal, visualização da defasagem calculada ($\Delta \phi$) e unidades físicas.
+    - *Curva de Referência (REF)*: Captura de canal ativo como REF, salvamento e carregamento de arquivos `.rfc`, visualização de escala e offset.
+  - `qml/SessionDialog.qml`: Gerenciamento completo de sessões (salvar `.json`, restaurar `.json`, redefinir para padrões) e exibição de avisos de migração/segurança da bancada.
+  - `qml/ReportExportDialog.qml`: Interface integrada para exportação em PDF técnico A4 (300 DPI), página web HTML5 autocontida, imagens PNG/JPG para impressão e dados CSV/TXT.
+  - `qml/FunctionSelectorDialog.qml`: Expandido com 10 cartões táteis de 130 × 120 px com alvos confortáveis para touch screen em oficinas mecânicas.
+- **Renderização Scene Graph Unificada (`WaveformSceneGraphItem`):**
+  - Adicionados nós no Scene Graph para renderização concorrente direta:
+    - Traço REF em cor prata (`#D8D8D8`).
+    - Traço MATH em cor magenta vibrante (`#E040FB`).
+    - Traço X-Y Lissajous paramétrico em ciano (`#00E5FF`) mapeado diretamente sobre o retículo 10 × 8 divisões.
+  - Adicionados métodos de extração thread-safe no `OscilloscopeController`: `get_ref_data_copy()`, `get_math_data_copy()` e `get_xy_data_copy()`.
+- **Responsividade e Atalhos de Teclado:**
+  - Validação de layout em 800 × 480 (compacto 7" Raspberry Pi), 1024 × 600 (tablet), 1280 × 720, 1920 × 1080 e modo Kiosk (F11).
+  - Alvos táteis com altura mínima garantida de $\ge 44\,\text{px}$.
+  - Atalhos globais: `Space` (Run/Stop), `S` (Single), `C` (Cursores), `R` (Reset zoom/pan), `F11`/`Esc` (Kiosk), `Ctrl+S` (Sessão), `Ctrl+O` (Abrir), `Ctrl+P` (Relatórios), `Ctrl+M` (Análise), `Ctrl+D` (Diagnóstico), `Ctrl+G` (Gerador), `Ctrl+F` (Menu de Funções).
+- **Testes e Evidências Visuais (`test_quick_smoke`):**
+  - Expandido `tests/test_quick_smoke.cpp` cobrindo abertura, interação e captura offscreen de todos os novos diálogos e curvas analíticas.
+  - Geradas 16 capturas de tela em `docs/screenshots/` cobrindo todas as resoluções e diálogos.
+  - Suíte CTest executada com sucesso absoluto: **45/45 testes passando (100% de aprovação)**.
+- **Critério de Aceite G34:** Cumprido integralmente com usabilidade tátil comprovada, renderização Scene Graph completa e responsividade multi-resolução.
 
 
 

@@ -3,8 +3,10 @@ TouchButton 1.0 TouchButton.qml
 TouchIconButton 1.0 TouchIconButton.qml
 TouchSpinBox 1.0 TouchSpinBox.qml
 TouchComboBox 1.0 TouchComboBox.qml
-TouchCard 1.0 TouchCard.qml
 StatusBadge 1.0 StatusBadge.qml
 TouchDrawer 1.0 TouchDrawer.qml
 TouchKeypad 1.0 TouchKeypad.qml
 WaveformCursors 1.0 WaveformCursors.qml
+AnalysisToolsDialog 1.0 AnalysisToolsDialog.qml
+SessionDialog 1.0 SessionDialog.qml
+ReportExportDialog 1.0 ReportExportDialog.qml

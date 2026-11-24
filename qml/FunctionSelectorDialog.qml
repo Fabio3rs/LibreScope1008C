@@ -5,8 +5,8 @@ Dialog {
     id: root
     title: "Menu de Funções"
     modal: true
-    width: Math.min(720, parent.width - 20)
-    height: Math.min(480, parent.height - 20)
+    width: Math.min(740, parent.width - 20)
+    height: Math.min(500, parent.height - 20)
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
 
@@ -29,7 +29,7 @@ Dialog {
             anchors.leftMargin: 16
             spacing: 8
             Text {
-                text: "☰ Funções e Ferramentas"
+                text: "☰ Funções e Ferramentas do Instrumento"
                 color: "#E0E6ED"
                 font.bold: true
                 font.pixelSize: 14
@@ -50,10 +50,13 @@ Dialog {
     }
 
     signal selectOscilloscope()
+    signal selectAnalysisTools()
     signal selectVehicleDiagnosis()
     signal selectGenerator()
     signal selectOpenFile()
     signal selectExportCsv()
+    signal selectExportReport()
+    signal selectSession()
     signal selectAcquisition()
     signal selectToggleKiosk()
     signal selectToggleCursors()
@@ -68,11 +71,11 @@ Dialog {
         Grid {
             id: cardsGrid
             anchors.horizontalCenter: parent.horizontalCenter
-            columns: root.width > 540 ? 3 : 2
+            columns: root.width > 680 ? 4 : (root.width > 500 ? 3 : 2)
             spacing: 12
             topPadding: 10
 
-            // Cartão 1: Oscilloscope
+            // Cartão 1: Osciloscópio
             Rectangle {
                 width: 130
                 height: 120
@@ -112,7 +115,87 @@ Dialog {
                 }
             }
 
-            // Cartão 2: Vehicle Diagnosis
+            // Cartão 2: Ferramentas de Análise (FFT, Math, X-Y, REF)
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardAnalysis.pressed ? "#E040FB" : "#4A6572"
+                border.width: cardAnalysis.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#6A1B9A"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "🔬"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Análises / FFT"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardAnalysis
+                    anchors.fill: parent
+                    onClicked: { root.selectAnalysisTools(); root.close(); }
+                }
+            }
+
+            // Cartão 3: Cursores T / V
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardCursors.pressed ? "#FFE600" : "#4A6572"
+                border.width: cardCursors.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#E65100"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "📐"
+                            font.pixelSize: 24
+                        }
+                    }
+                    Text {
+                        text: "Cursores T / V"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardCursors
+                    anchors.fill: parent
+                    onClicked: { root.selectToggleCursors(); root.close(); }
+                }
+            }
+
+            // Cartão 4: Vehicle Diagnosis
             Rectangle {
                 width: 130
                 height: 120
@@ -152,7 +235,7 @@ Dialog {
                 }
             }
 
-            // Cartão 3: Generator
+            // Cartão 5: Gerador 8-Ch
             Rectangle {
                 width: 130
                 height: 120
@@ -189,86 +272,6 @@ Dialog {
                     id: cardGen
                     anchors.fill: parent
                     onClicked: { root.selectGenerator(); root.close(); }
-                }
-            }
-
-            // Cartão 4: Abrir Arquivo AMR / LSREC
-            Rectangle {
-                width: 130
-                height: 120
-                color: "#1E2736"
-                border.color: cardFile.pressed ? "#FF9100" : "#4A6572"
-                border.width: cardFile.pressed ? 2 : 1
-                radius: 6
-
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 8
-                    Rectangle {
-                        width: 44
-                        height: 44
-                        radius: 8
-                        color: "#E65100"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        Text {
-                            anchors.centerIn: parent
-                            text: "📁"
-                            font.pixelSize: 22
-                        }
-                    }
-                    Text {
-                        text: "Abrir Captura..."
-                        color: "#ECEFF1"
-                        font.pixelSize: 11
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-
-                MouseArea {
-                    id: cardFile
-                    anchors.fill: parent
-                    onClicked: { root.selectOpenFile(); root.close(); }
-                }
-            }
-
-            // Cartão 5: Exportar CSV
-            Rectangle {
-                width: 130
-                height: 120
-                color: "#1E2736"
-                border.color: cardExport.pressed ? "#00E676" : "#4A6572"
-                border.width: cardExport.pressed ? 2 : 1
-                radius: 6
-
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 8
-                    Rectangle {
-                        width: 44
-                        height: 44
-                        radius: 8
-                        color: "#1B5E20"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        Text {
-                            anchors.centerIn: parent
-                            text: "💾"
-                            font.pixelSize: 22
-                        }
-                    }
-                    Text {
-                        text: "Exportar CSV"
-                        color: "#ECEFF1"
-                        font.pixelSize: 11
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-
-                MouseArea {
-                    id: cardExport
-                    anchors.fill: parent
-                    onClicked: { root.selectExportCsv(); root.close(); }
                 }
             }
 
@@ -312,7 +315,127 @@ Dialog {
                 }
             }
 
-            // Cartão 7: Modo Kiosk (Tela Cheia)
+            // Cartão 7: Gerenciar Sessão (Salvar / Restaurar)
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardSession.pressed ? "#58A6FF" : "#4A6572"
+                border.width: cardSession.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#1565C0"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "💾"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Sessões / Ajustes"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardSession
+                    anchors.fill: parent
+                    onClicked: { root.selectSession(); root.close(); }
+                }
+            }
+
+            // Cartão 8: Exportar Relatórios e Imagens
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardReport.pressed ? "#00E676" : "#4A6572"
+                border.width: cardReport.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#1B5E20"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "📄"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Relatórios / PDF"
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardReport
+                    anchors.fill: parent
+                    onClicked: { root.selectExportReport(); root.close(); }
+                }
+            }
+
+            // Cartão 9: Abrir Arquivo AMR / LSREC
+            Rectangle {
+                width: 130
+                height: 120
+                color: "#1E2736"
+                border.color: cardFile.pressed ? "#FF9100" : "#4A6572"
+                border.width: cardFile.pressed ? 2 : 1
+                radius: 6
+
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Rectangle {
+                        width: 44
+                        height: 44
+                        radius: 8
+                        color: "#E65100"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Text {
+                            anchors.centerIn: parent
+                            text: "📁"
+                            font.pixelSize: 22
+                        }
+                    }
+                    Text {
+                        text: "Abrir Captura..."
+                        color: "#ECEFF1"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                }
+
+                MouseArea {
+                    id: cardFile
+                    anchors.fill: parent
+                    onClicked: { root.selectOpenFile(); root.close(); }
+                }
+            }
+
+            // Cartão 10: Modo Kiosk (Tela Cheia)
             Rectangle {
                 width: 130
                 height: 120
@@ -349,46 +472,6 @@ Dialog {
                     id: cardKiosk
                     anchors.fill: parent
                     onClicked: { root.selectToggleKiosk(); root.close(); }
-                }
-            }
-
-            // Cartão 8: Cursores de Medição (T1/T2, V1/V2)
-            Rectangle {
-                width: 130
-                height: 120
-                color: "#1E2736"
-                border.color: cardCursors.pressed ? "#FFE600" : "#4A6572"
-                border.width: cardCursors.pressed ? 2 : 1
-                radius: 6
-
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 8
-                    Rectangle {
-                        width: 44
-                        height: 44
-                        radius: 8
-                        color: "#E65100"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        Text {
-                            anchors.centerIn: parent
-                            text: "📐"
-                            font.pixelSize: 24
-                        }
-                    }
-                    Text {
-                        text: "Cursores T / V"
-                        color: "#ECEFF1"
-                        font.pixelSize: 11
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                    }
-                }
-
-                MouseArea {
-                    id: cardCursors
-                    anchors.fill: parent
-                    onClicked: { root.selectToggleCursors(); root.close(); }
                 }
             }
         }

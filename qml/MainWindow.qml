@@ -38,6 +38,71 @@ ApplicationWindow {
         onActivated: appWindow.showNormal()
     }
 
+    Shortcut {
+        sequence: "Space"
+        onActivated: {
+            if (!scopeController) return
+            if (scopeController.running) scopeController.stop()
+            else scopeController.start()
+        }
+    }
+
+    Shortcut {
+        sequence: "S"
+        enabled: scopeController && scopeController.mode !== 2
+        onActivated: {
+            if (scopeController) scopeController.single()
+        }
+    }
+
+    Shortcut {
+        sequence: "C"
+        onActivated: appWindow.showCursorsToggle = !appWindow.showCursorsToggle
+    }
+
+    Shortcut {
+        sequence: "R"
+        onActivated: {
+            waveformItem.zoom = 1.0
+            waveformItem.pan = 0.0
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+S"
+        onActivated: sessionDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+O"
+        onActivated: fileDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+P"
+        onActivated: reportExportDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+M"
+        onActivated: analysisToolsDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+D"
+        onActivated: vehicleDiagDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+G"
+        onActivated: generatorDialog.open()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        onActivated: functionDialog.open()
+    }
+
     function channelRateText(hz) {
         if (!(hz > 0)) return "—"
         const scale = hz >= 1000000 ? 1000000 : hz >= 1000 ? 1000 : 1
@@ -141,33 +206,59 @@ ApplicationWindow {
             TouchButton {
                 id: cursoresBtn
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 1000
+                visible: appWindow.width >= 980
                 text: "Cursores 📐"
                 highlighted: appWindow.showCursorsToggle
                 Accessible.name: "Alternar cursores de medição"
                 onClicked: appWindow.showCursorsToggle = !appWindow.showCursorsToggle
             }
 
-            Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: appWindow.width >= 1200 }
+            TouchButton {
+                Layout.minimumHeight: 44
+                visible: appWindow.width >= 1080
+                text: "Análises 🔬"
+                Accessible.name: "Abrir ferramentas de análise FFT e Matemática"
+                onClicked: analysisToolsDialog.open()
+            }
+
+            Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: appWindow.width >= 1180 }
 
             TouchButton {
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 1200
+                visible: appWindow.width >= 1180
                 text: "Diagnóstico 🚗"
                 onClicked: vehicleDiagDialog.open()
             }
 
             TouchButton {
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 1200
+                visible: appWindow.width >= 1240
                 text: "Gerador ⚡"
                 onClicked: generatorDialog.open()
             }
 
+            Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: appWindow.width >= 1340 }
+
             TouchButton {
                 Layout.minimumHeight: 44
-                visible: appWindow.width >= 1200
-                text: "Abrir AMR..."
+                visible: appWindow.width >= 1340
+                text: "Sessão 💾"
+                Accessible.name: "Gerenciar sessões e preferências"
+                onClicked: sessionDialog.open()
+            }
+
+            TouchButton {
+                Layout.minimumHeight: 44
+                visible: appWindow.width >= 1340
+                text: "Relatório 📄"
+                Accessible.name: "Exportar relatórios técnicos e imagens"
+                onClicked: reportExportDialog.open()
+            }
+
+            TouchButton {
+                Layout.minimumHeight: 44
+                visible: appWindow.width >= 1440
+                text: "Abrir..."
                 onClicked: fileDialog.open()
             }
 
@@ -919,13 +1010,31 @@ ApplicationWindow {
         id: functionDialog
         objectName: "functionDialog"
         onSelectOscilloscope: {}
+        onSelectAnalysisTools: analysisToolsDialog.open()
         onSelectVehicleDiagnosis: vehicleDiagDialog.open()
         onSelectGenerator: generatorDialog.open()
         onSelectOpenFile: fileDialog.open()
         onSelectExportCsv: exportFileDialog.open()
+        onSelectExportReport: reportExportDialog.open()
+        onSelectSession: sessionDialog.open()
         onSelectAcquisition: serviceConfig.open()
         onSelectToggleKiosk: appWindow.toggleKiosk()
         onSelectToggleCursors: appWindow.showCursorsToggle = !appWindow.showCursorsToggle
+    }
+
+    AnalysisToolsDialog {
+        id: analysisToolsDialog
+        objectName: "analysisToolsDialog"
+    }
+
+    SessionDialog {
+        id: sessionDialog
+        objectName: "sessionDialog"
+    }
+
+    ReportExportDialog {
+        id: reportExportDialog
+        objectName: "reportExportDialog"
     }
 
     VehicleDiagnosisDialog {

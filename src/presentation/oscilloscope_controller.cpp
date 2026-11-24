@@ -1152,6 +1152,26 @@ std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) cons
     return {};
 }
 
+std::vector<float> OscilloscopeController::get_ref_data_copy() const {
+    std::lock_guard lock(ref_mutex_);
+    return latest_ref_.samples;
+}
+
+std::vector<float> OscilloscopeController::get_math_data_copy() const {
+    std::lock_guard lock(math_mutex_);
+    return latest_math_.samples;
+}
+
+std::vector<std::pair<float, float>> OscilloscopeController::get_xy_data_copy() const {
+    std::lock_guard lock(xy_mutex_);
+    std::vector<std::pair<float, float>> pts;
+    pts.reserve(latest_xy_.points.size());
+    for (const auto& pt : latest_xy_.points) {
+        pts.emplace_back(pt.x, pt.y);
+    }
+    return pts;
+}
+
 double OscilloscopeController::get_sample_rate() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     return latest_batch_.sample_rate_hz;

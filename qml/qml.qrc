@@ -4,6 +4,9 @@
         <file>FunctionSelectorDialog.qml</file>
         <file>VehicleDiagnosisDialog.qml</file>
         <file>GeneratorDialog.qml</file>
+        <file>AnalysisToolsDialog.qml</file>
+        <file>SessionDialog.qml</file>
+        <file>ReportExportDialog.qml</file>
         <file>ScopeTheme.qml</file>
         <file>TouchButton.qml</file>
         <file>TouchIconButton.qml</file>

@@ -56,6 +56,8 @@ private:
                                 double volt_div, double offset_volts, float width, float height);
     void build_ground_markers_geometry(QSGGeometryNode* node, float width, float height);
     void build_trigger_line_geometry(QSGGeometryNode* node, float width, float height);
+    void build_xy_geometry(QSGGeometryNode* node, const std::vector<std::pair<float, float>>& points,
+                           double vd_x, double vd_y, double off_x, double off_y, float width, float height);
 
     presentation::OscilloscopeController* controller_{nullptr};
     double zoom_{1.0};

@@ -82,6 +82,12 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
                     this, &QQuickItem::update);
             connect(controller_, &presentation::OscilloscopeController::triggerConfigChanged,
                     this, &QQuickItem::update);
+            connect(controller_, &presentation::OscilloscopeController::referenceChanged,
+                    this, &QQuickItem::update);
+            connect(controller_, &presentation::OscilloscopeController::mathResultUpdated,
+                    this, &QQuickItem::update);
+            connect(controller_, &presentation::OscilloscopeController::xyDataUpdated,
+                    this, &QQuickItem::update);
         }
         emit controllerChanged();
         update();
@@ -196,12 +202,42 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
             chNode->setMaterial(mat);
             root->appendChildNode(chNode);
         }
+
+        // 5. Reference Trace Node (Node 11)
+        auto* refNode = new QSGGeometryNode();
+        refNode->setFlag(QSGNode::OwnsGeometry);
+        refNode->setFlag(QSGNode::OwnsMaterial);
+        auto* refMat = new QSGFlatColorMaterial();
+        refMat->setColor(QColor(0xD8, 0xD8, 0xD8));
+        refNode->setMaterial(refMat);
+        root->appendChildNode(refNode);
+
+        // 6. Math Trace Node (Node 12)
+        auto* mathNode = new QSGGeometryNode();
+        mathNode->setFlag(QSGNode::OwnsGeometry);
+        mathNode->setFlag(QSGNode::OwnsMaterial);
+        auto* mathMat = new QSGFlatColorMaterial();
+        mathMat->setColor(QColor(0xE0, 0x40, 0xFB));
+        mathNode->setMaterial(mathMat);
+        root->appendChildNode(mathNode);
+
+        // 7. X-Y Plot Node (Node 13)
+        auto* xyNode = new QSGGeometryNode();
+        xyNode->setFlag(QSGNode::OwnsGeometry);
+        xyNode->setFlag(QSGNode::OwnsMaterial);
+        auto* xyMat = new QSGFlatColorMaterial();
+        xyMat->setColor(QColor(0x00, 0xE5, 0xFF));
+        xyNode->setMaterial(xyMat);
+        root->appendChildNode(xyNode);
     }
 
     // Identifica nós filhos
     auto* gridNode = static_cast<QSGGeometryNode*>(root->childAtIndex(0));
     auto* trigNode = static_cast<QSGGeometryNode*>(root->childAtIndex(1));
     auto* gndNode = static_cast<QSGGeometryNode*>(root->childAtIndex(2));
+    auto* refNode = static_cast<QSGGeometryNode*>(root->childAtIndex(11));
+    auto* mathNode = static_cast<QSGGeometryNode*>(root->childAtIndex(12));
+    auto* xyNode = static_cast<QSGGeometryNode*>(root->childAtIndex(13));
 
     // Atualiza geometria do Grid
     if (show_grid_) {
@@ -222,20 +258,69 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         gndNode->markDirty(QSGNode::DirtyGeometry);
     }
 
-    // Atualiza curvas dos 8 canais analógicos
-    for (int i = 0; i < 8; ++i) {
-        auto* chNode = static_cast<QSGGeometryNode*>(root->childAtIndex(3 + i));
-        if (controller_ && controller_->isChannelActive(i)) {
-            auto* mat = static_cast<QSGFlatColorMaterial*>(chNode->material());
-            mat->setColor(controller_->getChannelColor(i));
-
-            auto samples = controller_->get_channel_data_copy(i);
-            double v_div = controller_->getChannelVoltDiv(i);
-            double offset = controller_->getChannelOffset(i);
-            build_channel_geometry(chNode, samples, v_div, offset, w, h);
-        } else {
+    if (controller_ && controller_->xy_mode_enabled() && controller_->xy_valid()) {
+        // Modo X-Y: oculta canais temporais e plota Lissajous
+        for (int i = 0; i < 8; ++i) {
+            auto* chNode = static_cast<QSGGeometryNode*>(root->childAtIndex(3 + i));
             ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
             chNode->markDirty(QSGNode::DirtyGeometry);
+        }
+        ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        refNode->markDirty(QSGNode::DirtyGeometry);
+        ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        mathNode->markDirty(QSGNode::DirtyGeometry);
+
+        auto xy_pts = controller_->get_xy_data_copy();
+        int ch_x = controller_->xy_channel_x();
+        int ch_y = controller_->xy_channel_y();
+        double vd_x = controller_->getChannelVoltDiv(ch_x);
+        double vd_y = controller_->getChannelVoltDiv(ch_y);
+        double off_x = controller_->getChannelOffset(ch_x);
+        double off_y = controller_->getChannelOffset(ch_y);
+        build_xy_geometry(xyNode, xy_pts, vd_x, vd_y, off_x, off_y, w, h);
+    } else {
+        // Modo convencional no domínio do tempo
+        ensure_geometry(xyNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        xyNode->markDirty(QSGNode::DirtyGeometry);
+
+        // Atualiza curvas dos 8 canais analógicos
+        for (int i = 0; i < 8; ++i) {
+            auto* chNode = static_cast<QSGGeometryNode*>(root->childAtIndex(3 + i));
+            if (controller_ && controller_->isChannelActive(i)) {
+                auto* mat = static_cast<QSGFlatColorMaterial*>(chNode->material());
+                mat->setColor(controller_->getChannelColor(i));
+
+                auto samples = controller_->get_channel_data_copy(i);
+                double v_div = controller_->getChannelVoltDiv(i);
+                double offset = controller_->getChannelOffset(i);
+                build_channel_geometry(chNode, samples, v_div, offset, w, h);
+            } else {
+                ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+                chNode->markDirty(QSGNode::DirtyGeometry);
+            }
+        }
+
+        // Atualiza curva de referência (REF)
+        if (controller_ && controller_->ref_enabled() && controller_->ref_valid()) {
+            auto ref_samples = controller_->get_ref_data_copy();
+            double v_div = controller_->ref_volt_div();
+            double offset = controller_->ref_offset_volts();
+            build_channel_geometry(refNode, ref_samples, v_div, offset, w, h);
+        } else {
+            ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+            refNode->markDirty(QSGNode::DirtyGeometry);
+        }
+
+        // Atualiza curva do canal matemático (MATH)
+        if (controller_ && controller_->math_enabled() && controller_->math_valid()) {
+            auto math_samples = controller_->get_math_data_copy();
+            int ch_a = controller_->math_channel_a();
+            double v_div = controller_->getChannelVoltDiv(ch_a);
+            double offset = 0.0;
+            build_channel_geometry(mathNode, math_samples, v_div, offset, w, h);
+        } else {
+            ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+            mathNode->markDirty(QSGNode::DirtyGeometry);
         }
     }
 
@@ -419,6 +504,35 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
         }
     }
 
+    node->markDirty(QSGNode::DirtyGeometry);
+}
+
+void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
+                                               const std::vector<std::pair<float, float>>& points,
+                                               double vd_x, double vd_y,
+                                               double off_x, double off_y,
+                                               float width, float height) {
+    if (points.empty()) {
+        ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        node->markDirty(QSGNode::DirtyGeometry);
+        return;
+    }
+
+    auto* geom = ensure_geometry(node, static_cast<int>(points.size()), QSGGeometry::DrawLineStrip, 1.5f);
+    auto* v = geom->vertexDataAsPoint2D();
+
+    float x_mid = width * 0.5f;
+    float y_mid = height * 0.5f;
+    float px_per_v_x = (width / 10.0f) / static_cast<float>(vd_x > 0 ? vd_x : 1.0);
+    float px_per_v_y = (height / 8.0f) / static_cast<float>(vd_y > 0 ? vd_y : 1.0);
+
+    for (size_t i = 0; i < points.size(); ++i) {
+        float x = x_mid + (points[i].first - static_cast<float>(off_x)) * px_per_v_x;
+        float y = y_mid - (points[i].second - static_cast<float>(off_y)) * px_per_v_y;
+        x = std::clamp(x, 0.0f, width);
+        y = std::clamp(y, 0.0f, height);
+        v[i].set(x, y);
+    }
     node->markDirty(QSGNode::DirtyGeometry);
 }
 

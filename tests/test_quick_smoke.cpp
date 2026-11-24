@@ -263,6 +263,113 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Generator-Latest.png)\n" << std::flush;
 
+    // Passo 10: Modal Menu de Funções (10 Cartões de Acesso Rápido)
+    std::cout << "[RUN ] Function Selector Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* funcDialog = window->findChild<QObject*>("functionDialog");
+    if (funcDialog) {
+        QMetaObject::invokeMethod(funcDialog, "open");
+        for (int i = 0; i < 10; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabFunc = window->grabWindow();
+        if (!grabFunc.isNull()) {
+            grabFunc.save("docs/screenshots/QtQuick-FunctionSelector-Latest.png");
+        }
+        QMetaObject::invokeMethod(funcDialog, "close");
+        for (int i = 0; i < 4; ++i) app.processEvents();
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-FunctionSelector-Latest.png)\n" << std::flush;
+
+    // Passo 11: Modal Ferramentas de Análise (FFT, Matemática, X-Y, REF)
+    std::cout << "[RUN ] Analysis Tools Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* analysisDialog = window->findChild<QObject*>("analysisToolsDialog");
+    if (analysisDialog) {
+        QMetaObject::invokeMethod(analysisDialog, "open");
+        for (int i = 0; i < 10; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabAnalysis = window->grabWindow();
+        if (!grabAnalysis.isNull()) {
+            grabAnalysis.save("docs/screenshots/QtQuick-AnalysisTools-Latest.png");
+        }
+        QMetaObject::invokeMethod(analysisDialog, "close");
+        for (int i = 0; i < 4; ++i) app.processEvents();
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-AnalysisTools-Latest.png)\n" << std::flush;
+
+    // Passo 12: Visualização de Curvas Analíticas (MATH, REF e Lissajous X-Y no Scene Graph)
+    std::cout << "[RUN ] Analytical Traces (MATH, REF, Lissajous X-Y) Verification ... " << std::flush;
+    scope_ctrl.set_ref_enabled(true);
+    scope_ctrl.captureReference(0);
+    scope_ctrl.set_math_enabled(true);
+    scope_ctrl.set_math_operator(0); // A + B
+    scope_ctrl.set_math_channel_a(0);
+    scope_ctrl.set_math_channel_b(1);
+    for (int i = 0; i < 10; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QImage grabMathRef = window->grabWindow();
+    if (!grabMathRef.isNull()) {
+        grabMathRef.save("docs/screenshots/QtQuick-Math-Ref-Traces.png");
+    }
+
+    // Ativa Modo X-Y (Lissajous)
+    scope_ctrl.set_xy_mode_enabled(true);
+    scope_ctrl.set_xy_channel_x(0);
+    scope_ctrl.set_xy_channel_y(1);
+    for (int i = 0; i < 10; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        app.processEvents();
+    }
+    QImage grabXy = window->grabWindow();
+    if (!grabXy.isNull()) {
+        grabXy.save("docs/screenshots/QtQuick-Lissajous-Latest.png");
+    }
+    scope_ctrl.set_xy_mode_enabled(false);
+    scope_ctrl.set_math_enabled(false);
+    scope_ctrl.set_ref_enabled(false);
+    for (int i = 0; i < 4; ++i) app.processEvents();
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Lissajous-Latest.png)\n" << std::flush;
+
+    // Passo 13: Modal de Sessão & Preferências
+    std::cout << "[RUN ] Session Management Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* sessionDialog = window->findChild<QObject*>("sessionDialog");
+    if (sessionDialog) {
+        QMetaObject::invokeMethod(sessionDialog, "open");
+        for (int i = 0; i < 10; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabSession = window->grabWindow();
+        if (!grabSession.isNull()) {
+            grabSession.save("docs/screenshots/QtQuick-Session-Latest.png");
+        }
+        QMetaObject::invokeMethod(sessionDialog, "close");
+        for (int i = 0; i < 4; ++i) app.processEvents();
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-Session-Latest.png)\n" << std::flush;
+
+    // Passo 14: Modal de Relatório e Exportação Técnica
+    std::cout << "[RUN ] Report Export Dialog Presentation & Offscreen Grab ... " << std::flush;
+    auto* reportDialog = window->findChild<QObject*>("reportExportDialog");
+    if (reportDialog) {
+        QMetaObject::invokeMethod(reportDialog, "open");
+        for (int i = 0; i < 10; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            app.processEvents();
+        }
+        QImage grabReport = window->grabWindow();
+        if (!grabReport.isNull()) {
+            grabReport.save("docs/screenshots/QtQuick-ReportExport-Latest.png");
+        }
+        QMetaObject::invokeMethod(reportDialog, "close");
+        for (int i = 0; i < 4; ++i) app.processEvents();
+    }
+    std::cout << "OK (Salvo: docs/screenshots/QtQuick-ReportExport-Latest.png)\n" << std::flush;
+
     window->resize(800, 480);
     for (int i = 0; i < 30; ++i) {
         app.processEvents();
