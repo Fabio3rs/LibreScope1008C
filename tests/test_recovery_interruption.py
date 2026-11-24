@@ -120,6 +120,9 @@ with tempfile.TemporaryDirectory() as root:
         for field in ("channel_mask", "sample_rate_hz", "channel_rate_hz", "sample_format"):
             assert segment[field] == original_manifest[field]
         assert int(segment["file_start_timestamp_ns"]) > 0
+        original_segment = original_manifest["segments"][segment["index"] - 1]
+        assert segment["start_timestamp_ns"] == original_segment["start_timestamp_ns"]
+        assert segment["end_timestamp_ns"] == original_segment["end_timestamp_ns"]
     assert [s["first_sequence"] for s in rebuilt["segments"]] == ["0", "2"]
     assert [s["first_verified_sequence"] for s in rebuilt["segments"]] == ["0", "2"]
     assert [s["last_verified_sequence"] for s in rebuilt["segments"]] == ["0", "2"]

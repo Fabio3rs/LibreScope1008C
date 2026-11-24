@@ -270,6 +270,8 @@ struct CaptureIntegrityReport {
     std::optional<uint64_t> trailer_total_blocks;
     std::optional<uint64_t> first_verified_sequence;
     std::optional<uint64_t> last_verified_sequence;
+    std::optional<uint64_t> first_verified_timestamp_ns;
+    std::optional<uint64_t> last_verified_timestamp_ns;
     std::string diagnostic_message;
     std::string demonstrated_guarantees;
 };

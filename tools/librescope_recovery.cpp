@@ -81,6 +81,10 @@ static int rebuild_manifest(const std::filesystem::path& base) {
             }
             if (report.last_verified_sequence)
                 segment["last_verified_sequence"] = std::to_string(*report.last_verified_sequence);
+            if (report.first_verified_timestamp_ns)
+                segment["start_timestamp_ns"] = std::to_string(*report.first_verified_timestamp_ns);
+            if (report.last_verified_timestamp_ns)
+                segment["end_timestamp_ns"] = std::to_string(*report.last_verified_timestamp_ns);
             preceding_sequence = report.last_verified_sequence;
             const auto& header = reader.header();
             segment["capture_version"] = static_cast<double>(header.version);
