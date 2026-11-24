@@ -71,9 +71,10 @@ with tempfile.TemporaryDirectory() as root:
     assert list(directory.glob(".librescope-output-*/payload")) == [staged]
 
     base = directory / "rota\u00e7\u00e3o-\u6ce2\u5f62.lsrec"
-    subprocess.run([acqd, "--device", "sim", "--channels", "1", "--samples", "8001",
+    subprocess.run([acqd, "--device", "sim", "--channels", "8", "--samples", "8001",
                     "--rotate-bytes", "1", "--output", base], check=True, timeout=8)
     manifest = base.with_suffix(".lsrec.manifest.json")
+    original_manifest = json.loads(manifest.read_bytes())
     manifest.write_bytes(b"{corrupt")
     first, second, third = [directory / f"{base.stem}_part{index:04}.lsrec" for index in (1, 2, 3)]
     first_original = digest(first)
@@ -87,6 +88,9 @@ with tempfile.TemporaryDirectory() as root:
     assert rebuilt["total_blocks"] == "2" and rebuilt["total_samples_per_channel"] == "4001"
     assert [s["index"] for s in rebuilt["segments"]] == [1, 3]
     assert [s["file_name"] for s in rebuilt["segments"]] == [first.name, third.name]
+    assert first.stat().st_size > 64 * 1024, "checksum fixture must cross a read boundary"
+    assert rebuilt["segments"][0]["file_crc32"] == original_manifest["segments"][0]["file_crc32"]
+    assert rebuilt["segments"][0]["file_size_bytes"] == original_manifest["segments"][0]["file_size_bytes"]
     for segment, path in zip(rebuilt["segments"], (first, third)):
         payload = path.read_bytes()
         assert int(segment["file_size_bytes"]) == len(payload)
