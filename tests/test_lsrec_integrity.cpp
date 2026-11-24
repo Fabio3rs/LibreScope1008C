@@ -582,11 +582,34 @@ void test_audit_counts_each_gap_once_on_repeat() {
     TEST_ASSERT(report.trailer_total_blocks == 2);
 }
 
+void test_audit_detects_evicted_first_block() {
+    const auto path = test::temp_directory() / "missing_initial_block.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000, 0x0F, SampleStorageFormat::Float32_Volts, 0, 10));
+    constexpr size_t points = 100;
+    TEST_ASSERT(writer.write_batch(make_test_batch(10, 1'000'000'000ULL, points)));
+    TEST_ASSERT(writer.write_batch(make_test_batch(11, 1'010'000'000ULL, points)));
+    TEST_ASSERT(writer.close(false, ClosureReason::Normal, false));
+
+    auto bytes = read_entire_file(path);
+    const auto first = bytes.begin() + sizeof(CaptureFileHeader);
+    bytes.erase(first, first + sizeof(BlockHeader) + 4 * points * sizeof(float));
+    write_entire_file(path, bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    const auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted);
+    TEST_ASSERT(report.gaps_detected == 1 && report.total_blocks_found == 1);
+    TEST_ASSERT(report.first_verified_sequence == 11 && report.last_verified_sequence == 11);
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
     run_test("test_crc32_unaligned_and_incremental", test_crc32_unaligned_and_incremental);
     run_test("test_audit_counts_each_gap_once_on_repeat", test_audit_counts_each_gap_once_on_repeat);
+    run_test("test_audit_detects_evicted_first_block", test_audit_detects_evicted_first_block);
     run_test("test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output);
     run_test("test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations);
     run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
