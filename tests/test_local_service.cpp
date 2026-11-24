@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
         require(op("status")["state"] == "idle", "expected idle");
         QJsonObject sparse{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "triggered"},
                            {"rate", 3}, {"channel_mask", 138}, {"storage", "volts"}};
+        sparse["history_bytes"] = 256 * 1024;
         const auto selected = request(sparse);
         require(selected["ok"].toBool() && selected["channels"].toInt() == 3 &&
                 selected["channel_mask"].toInt() == 138, "sparse channel mask lost");
@@ -232,6 +233,19 @@ int main(int argc, char** argv) {
             "recording diagnostics were unavailable during acquisition");
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
             r["blocks"].toString().toULongLong() > written && r["blocks"].toString().toULongLong() >= 4; }), "GUI destruction interrupted recording");
+        require(poll([&] { return op("history")["evicted"].toString().toULongLong() > 0; }),
+                "full-rate history did not roll over its budget");
+        const auto history = op("history");
+        require(history["budget_bytes"] == "262144" && history["peak_bytes"].toString().toULongLong() <= 262144 &&
+                history["blocks"].toString().toULongLong() >= 2, "history was not bounded or lost its block boundaries");
+        QJsonObject oldBlock{{"v", 1}, {"op", "history_block"}, {"generation", history["generation"]},
+                             {"sequence", history["last_sequence"]}, {"channel", 2}};
+        const auto page = request(oldBlock);
+        require(page["ok"].toBool() && page["total_points"] == "4000" &&
+                QByteArray::fromBase64(page["analysis_f32le"].toString().toLatin1()).size() == 16000,
+                "full-rate historical window unavailable");
+        oldBlock["generation"] = "0";
+        require(!request(oldBlock)["ok"].toBool(), "stale history generation matched a new session");
         require(op("stop")["ok"].toBool(), "stop failed");
         const auto repeatedStop = op("stop");
         require(repeatedStop["ok"].toBool() && (repeatedStop["state"] == "stopping" ||

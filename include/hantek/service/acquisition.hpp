@@ -8,6 +8,9 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <deque>
+#include <new>
+#include <type_traits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,9 +45,110 @@ struct RecordingDiagnostics {
     std::string overflow_policy{};
 };
 
+// Copies are bounded to one acquired block per read. Consumers never pin slots.
+class AcquisitionHistory {
+public:
+    static constexpr size_t default_budget = 16 * 1024 * 1024;
+    struct Status {
+        size_t budget{}, bytes{}, peak_bytes{}, blocks{};
+        uint64_t evicted{}, missed{}, generation{};
+        std::optional<uint64_t> first, last;
+    };
+
+    void reset(size_t budget) {
+        std::lock_guard lock(mutex_);
+        blocks_.clear();
+        bytes_ = peak_bytes_ = evicted_ = 0;
+        missed_.store(0, std::memory_order_relaxed);
+        budget_ = budget;
+        ++generation_;
+    }
+
+    void publish(const core::SampleBatch& batch) {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock) {
+            missed_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        if (!budget_) return;
+        const auto incoming = block_bytes(batch, false);
+        if (incoming > budget_) {
+            missed_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        core::SampleBatch slot;
+        if (!blocks_.empty() && incoming > budget_ - bytes_) {
+            bytes_ -= block_bytes(blocks_.front(), true);
+            slot = std::move(blocks_.front());
+            blocks_.pop_front();
+            ++evicted_;
+        }
+        try {
+            slot = batch;
+        } catch (const std::bad_alloc&) {
+            missed_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        const auto used = block_bytes(slot, true);
+        if (used > budget_) {
+            missed_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        while (used > budget_ - bytes_) {
+            bytes_ -= block_bytes(blocks_.front(), true);
+            blocks_.pop_front();
+            ++evicted_;
+        }
+        try {
+            blocks_.push_back(std::move(slot));
+        } catch (const std::bad_alloc&) {
+            missed_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        bytes_ += used;
+        peak_bytes_ = std::max(peak_bytes_, bytes_);
+    }
+
+    [[nodiscard]] Status status() const {
+        std::lock_guard lock(mutex_);
+        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), evicted_,
+                      missed_.load(std::memory_order_relaxed), generation_, {}, {}};
+        if (!blocks_.empty()) {
+            result.first = blocks_.front().sequence_id;
+            result.last = blocks_.back().sequence_id;
+        }
+        return result;
+    }
+
+    [[nodiscard]] std::optional<core::SampleBatch> read(uint64_t generation, uint64_t sequence) const {
+        std::lock_guard lock(mutex_);
+        if (generation != generation_) return std::nullopt;
+        const auto it = std::ranges::lower_bound(blocks_, sequence, {}, &core::SampleBatch::sequence_id);
+        if (it == blocks_.end() || it->sequence_id != sequence) return std::nullopt;
+        return *it;
+    }
+
+private:
+    static size_t block_bytes(const core::SampleBatch& batch, bool capacity) {
+        size_t total = sizeof(batch) + batch.session_id.capacity() + 1;
+        auto size = [capacity](const auto& data) {
+            return (capacity ? data.capacity() : data.size()) * sizeof(typename std::decay_t<decltype(data)>::value_type);
+        };
+        for (const auto& channel : batch.channels) total += size(channel);
+        for (const auto& channel : batch.raw_channels) total += size(channel);
+        return total + size(batch.trailing_adc_words);
+    }
+    mutable std::mutex mutex_;
+    std::deque<core::SampleBatch> blocks_;
+    size_t budget_{0}, bytes_{0}, peak_bytes_{0};
+    uint64_t evicted_{0}, generation_{0};
+    std::atomic_uint64_t missed_{0};
+};
+
 // A display consumer may miss a frame. Recording always receives the full batch.
 class Preview {
 public:
+    AcquisitionHistory history;
     static constexpr size_t display_points = 512;
     static constexpr size_t measurement_points = 4000;
     void publish(const core::SampleBatch& batch, const std::array<core::ChannelConfig, 8>& config) {

@@ -7,6 +7,7 @@
 #include "local_transport.hpp"
 #include "vendor/json11/json11.hpp"
 #include <cmath>
+#include <charconv>
 #include <bit>
 #include <filesystem>
 #include <iostream>
@@ -63,6 +64,7 @@ struct Session {
     bool cancel_pending{false};
     bool record_enabled{true};
     Preview preview;
+    size_t history_budget{AcquisitionHistory::default_budget};
     std::atomic_bool done{false};
     // Written by the worker, read only after it has joined.
     std::string worker_error;
@@ -188,6 +190,61 @@ struct Session {
         refresh();
         if (request["v"].number_value() != 1) return error("unsupported version");
         const auto op = request["op"].string_value();
+        if (op == "history") {
+            const auto h = preview.history.status();
+            return Json::object{{"ok", true}, {"budget_bytes", std::to_string(h.budget)},
+                {"configured_budget_bytes", std::to_string(history_budget)}, {"bytes", std::to_string(h.bytes)},
+                {"peak_bytes", std::to_string(h.peak_bytes)}, {"blocks", std::to_string(h.blocks)},
+                {"evicted", std::to_string(h.evicted)}, {"missed", std::to_string(h.missed)},
+                {"generation", std::to_string(h.generation)},
+                {"first_sequence", h.first ? Json(std::to_string(*h.first)) : Json()},
+                {"last_sequence", h.last ? Json(std::to_string(*h.last)) : Json()}};
+        }
+        if (op == "history_block") {
+            const auto& sequence = request["sequence"].string_value();
+            const auto& generation = request["generation"].string_value();
+            auto parse_index = [](std::string_view value, uint64_t& result) {
+                const auto end = value.data() + value.size();
+                const auto parsed = std::from_chars(value.data(), end, result);
+                return parsed.ec == std::errc{} && parsed.ptr == end;
+            };
+            uint64_t id = 0, capture = 0;
+            const double channel = request["channel"].number_value();
+            const double offset = request["offset"].number_value();
+            if (!parse_index(sequence, id) || !parse_index(generation, capture) ||
+                !(channel >= 1 && channel <= 8) || std::floor(channel) != channel ||
+                !(offset >= 0 && offset <= std::numeric_limits<uint32_t>::max()) || std::floor(offset) != offset)
+                return error("history_block requires decimal generation and sequence, channel 1..8 and optional nonnegative offset");
+            const auto batch = preview.history.read(capture, id);
+            if (!batch) return error("history block no longer available");
+            const auto ch = static_cast<size_t>(channel - 1);
+            const auto start = static_cast<size_t>(offset);
+            const auto count = batch->sample_count(ch);
+            if (start >= count) return error("history channel or offset outside block");
+            constexpr size_t page_points = 4000;
+            Json::object reply{{"ok", true}, {"generation", generation}, {"sequence", sequence}, {"offset", offset}, {"total_points", std::to_string(count)},
+                {"sample_rate_hz", batch->sample_rate_hz}, {"time", batch->timestamp_seconds},
+                {"time_quality", static_cast<int>(batch->time_quality)}, {"unit", static_cast<int>(batch->transforms[ch].unit)},
+                {"gap_before", batch->has_discontinuity}};
+            if (batch->trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch->trigger_sample_index);
+            if (batch->gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch->gap_duration_ns);
+            if (batch->host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch->host_timestamp_ns);
+            const auto& volts = batch->channels[ch];
+            if (start < volts.size())
+                reply["analysis_f32le"] = encode_analysis_samples(std::span(volts).subspan(start, std::min(page_points, volts.size() - start)));
+            const auto& raw = batch->raw_channels[ch];
+            if (start < raw.size()) {
+                Json::array values;
+                for (auto value : std::span(raw).subspan(start, std::min(page_points, raw.size() - start)))
+                    values.emplace_back(static_cast<int>(value));
+                reply["raw16"] = std::move(values);
+            }
+            Json::array tail;
+            for (auto value : batch->trailing_adc_words) tail.emplace_back(static_cast<int>(value));
+            reply["trailing_adc_words"] = std::move(tail);
+            reply["physical_scan_width"] = static_cast<int>(batch->physical_scan_width);
+            return reply;
+        }
         if (op == "recording") {
             auto reply = status();
             const auto diagnostics = preview.recording_diagnostics();
@@ -521,6 +578,13 @@ struct Session {
                     !protocol::trigger_level_code(trigger_input, check_level))
                     return error("trigger_level_volts requires USB triggered and a numeric level within the trigger input range");
             }
+            const auto& budget_field = request["history_bytes"];
+            if (request.object_items().contains("history_bytes")) {
+                const double budget = budget_field.number_value();
+                if (!budget_field.is_number() || !(budget >= 0 && budget <= 512 * 1024 * 1024) ||
+                    std::floor(budget) != budget) return error("history_bytes requires integer bytes from 0 to 512 MiB");
+                history_budget = static_cast<size_t>(budget);
+            }
             trigger_level_volts = level.number_value();
             device = d; storage = s; mode = m; rate = r;
             channel_ranges = std::move(ranges);
@@ -599,6 +663,7 @@ struct Session {
             if (inv.bool_value()) args.insert(args.end(), {"--invert", channel});
 
         preview.reset();
+        preview.history.reset(history_budget);
         preview.blocks = 0;
         preview.recording = record_enabled;
         preview.is_single = single_mode;

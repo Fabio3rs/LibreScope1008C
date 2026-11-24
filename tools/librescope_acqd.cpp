@@ -692,31 +692,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     device->set_data_callback([&](const hantek::core::SampleBatch& batch) {
         if (single_mode && preview && preview->single_acquisitions_completed.load() >= 1) return;
         if (max_samples && samples_submitted >= max_samples) return;
-        if (batch.sequence_id != next_sequence) {
+        const bool sequence_gap = batch.sequence_id != next_sequence;
+        if (sequence_gap) {
             std::cout << "\n[LACUNA] Sequencia esperada " << next_sequence << ", retomada " << batch.sequence_id << "\n";
             if (preview) preview->mark_gap(next_sequence, batch.sequence_id);
         }
         next_sequence = batch.sequence_id + 1;
-        auto processed_batch = batch;
-        if (inverted_channels_mask) {
-            for (size_t ch = 0; ch < 8; ++ch) {
-                if (inverted_channels_mask & (1u << ch)) {
-                    processed_batch.transforms[ch].inverted = true;
-                    if (ch < processed_batch.channels.size()) {
-                        for (auto& v : processed_batch.channels[ch]) v = -v;
-                    }
-                }
-            }
-        }
-        for (size_t ch = 0; ch < 8; ++ch) {
-            if (channel_settings[ch].probe_attenuation != 1.0f) {
-                processed_batch.transforms[ch].probe_attenuation = channel_settings[ch].probe_attenuation;
-            }
-        }
-        if (preview) {
-            preview->set_state(Preview::State::Acquiring);
-            preview->publish(processed_batch, channel_settings);
-        }
+        // Reserve recording first. Preview/history may drop work without losing file blocks.
         const size_t points = batch.sample_count(first_channel);
         if (record) {
             if (max_samples && points > max_samples - samples_submitted) {
@@ -729,6 +711,28 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             } else if (queue.error() != hantek::core::DeviceError::None) {
                 request_stop();
             }
+        }
+        if (preview) {
+            auto processed_batch = batch;
+            processed_batch.has_discontinuity |= sequence_gap;
+            if (inverted_channels_mask) {
+                for (size_t ch = 0; ch < 8; ++ch) {
+                    if (inverted_channels_mask & (1u << ch)) {
+                        processed_batch.transforms[ch].inverted = true;
+                        if (ch < processed_batch.channels.size()) {
+                            for (auto& v : processed_batch.channels[ch]) v = -v;
+                        }
+                    }
+                }
+            }
+            for (size_t ch = 0; ch < 8; ++ch) {
+                if (channel_settings[ch].probe_attenuation != 1.0f) {
+                    processed_batch.transforms[ch].probe_attenuation = channel_settings[ch].probe_attenuation;
+                }
+            }
+            preview->history.publish(processed_batch);
+            preview->set_state(Preview::State::Acquiring);
+            preview->publish(processed_batch, channel_settings);
         }
         if (single_mode) {
             if (preview) {
