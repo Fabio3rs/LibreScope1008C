@@ -187,12 +187,22 @@ struct SampleBatch {
     }
 
     [[nodiscard]] ChannelStatistics calculate_statistics(size_t ch) const noexcept {
-        ChannelStatistics stats{};
         if (!has_voltage_samples(ch)) {
-            return stats;
+            return {};
         }
+        auto stats = calculate_voltage_statistics(channels[ch], sample_rate_hz, time_quality);
+        // Saturação nos limites do ADC de 12 bits, quando a origem inclui os códigos brutos.
+        if (stats.valid) {
+            stats.saturated = std::ranges::any_of(raw_channels[ch], [](RawSample raw) {
+                return raw <= 10 || raw >= 4085;
+            });
+        }
+        return stats;
+    }
 
-        const auto& s = channels[ch];
+    [[nodiscard]] static ChannelStatistics calculate_voltage_statistics(
+        std::span<const float> s, double sample_rate_hz, TimeQuality time_quality) noexcept {
+        ChannelStatistics stats{};
         const size_t n = s.size();
         if (n == 0) return stats;
 
@@ -313,7 +323,8 @@ struct SampleBatch {
             timing_top = *extremes.second;
         }
         const double timing_amplitude = timing_top - timing_base;
-        if (is_sample_rate_valid() && timing_amplitude > 0.02 && timing_samples.size() >= 4) {
+        if (std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 && time_quality != TimeQuality::Unknown &&
+            timing_amplitude > 0.02 && timing_samples.size() >= 4) {
             const auto s = timing_samples;
             const auto n = s.size();
             const double dt = 1.0 / sample_rate_hz;
@@ -461,16 +472,6 @@ struct SampleBatch {
                     stats.fall_time_sec = static_cast<float>(sum_fall / count_fall);
                     stats.fall_valid = true;
                     stats.transitions_valid = true;
-                }
-            }
-        }
-
-        // 8. Saturação / Clipping (verifica amostras nos limites do ADC de 12 bits se houver raw_channels)
-        if (ch < raw_channels.size() && !raw_channels[ch].empty()) {
-            for (auto raw : raw_channels[ch]) {
-                if (raw <= 10 || raw >= 4085) {
-                    stats.saturated = true;
-                    break;
                 }
             }
         }
