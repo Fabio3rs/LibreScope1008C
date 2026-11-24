@@ -5,6 +5,7 @@ import struct
 import json
 import sys
 import tempfile
+import time
 import zlib
 
 binary = Path(sys.argv[1]).resolve()
@@ -113,6 +114,30 @@ with tempfile.TemporaryDirectory() as temp:
         assert segment["first_sequence"] == segment["last_sequence"] == str(index)
         verified = run(directory, "--verify-file", str(segment_path), "--expect-blocks", "1")
         assert verified.returncode == 0 and segment_path.read_bytes()[-64:-56] == b"LSEND01\0"
+    interrupted = directory / "interrupted.lsrec"
+    checkpoint = interrupted.with_suffix(".lsrec.manifest.json")
+    second = directory / "interrupted_part0002.lsrec"
+    with subprocess.Popen(
+        [binary, "--device", "sim", "--channels", "1", "--duration", "0",
+         "--rotate-bytes", "1", "--output", interrupted],
+        cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as child:
+        try:
+            deadline = time.monotonic() + 5
+            while not (checkpoint.exists() and second.exists()):
+                assert child.poll() is None and time.monotonic() < deadline, "No rotation checkpoint"
+                time.sleep(0.001)
+        finally:
+            child.kill()
+            child.wait(timeout=5)
+    assert child.returncode != 0
+    partial = json.loads(checkpoint.read_text(encoding="utf-8"))
+    assert not partial["final"] and partial["closure_reason"] == "Interrupted"
+    listed = {segment["file_name"] for segment in partial["segments"]}
+    assert "interrupted_part0001.lsrec" in listed
+    for name in listed:
+        audit = run(directory, "--audit", str(directory / name))
+        assert audit.returncode == 0 and json.loads(audit.stdout)["status"] == "Complete"
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")

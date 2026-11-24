@@ -884,7 +884,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                                           : (max_samples > 0 ? hantek::recording::ClosureReason::MaxSamplesReached
                                                              : hantek::recording::ClosureReason::Normal);
         const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
-        const bool record_complete = !device_failed && queue.error() == hantek::core::DeviceError::None &&
+        const auto queue_error = queue.error();
+        if (queue_error == hantek::core::DeviceError::IoError)
+            closure_reason = hantek::recording::ClosureReason::IoError;
+        else if (device_failed)
+            closure_reason = hantek::recording::ClosureReason::DeviceDisconnected;
+        else if (queue_error != hantek::core::DeviceError::None || terminal_gap || telemetry.total_blocks() == 0)
+            closure_reason = hantek::recording::ClosureReason::Interrupted;
+        const bool record_complete = !device_failed && queue_error == hantek::core::DeviceError::None &&
                                      telemetry.total_blocks() > 0;
         auto closed = rotate_bytes ? rotated.close(closure_reason, terminal_gap, record_complete)
                                    : writer.close(terminal_gap, closure_reason, write_trailer && record_complete);
