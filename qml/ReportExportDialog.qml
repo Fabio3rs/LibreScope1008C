@@ -89,6 +89,7 @@ Dialog {
 
                 TouchComboBox {
                     id: formatCombo
+                    objectName: "reportFormat"
                     Layout.fillWidth: true
                     Layout.minimumHeight: 44
                     model: [
@@ -179,6 +180,7 @@ Dialog {
 
             CheckBox {
                 id: selectionCheck
+                objectName: "reportUseTimeSelection"
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
                 enabled: root.temporalSelection
@@ -237,6 +239,7 @@ Dialog {
 
     FileDialog {
         id: saveDocDialog
+        objectName: "reportDestinationDialog"
         fileMode: FileDialog.SaveFile
         onAccepted: {
             const p = selectedFile.toString()

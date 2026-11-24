@@ -11,6 +11,7 @@
 #include <QTest>
 #endif
 #include <QDateTime>
+#include <QFile>
 #include <QFontDatabase>
 #include <QTemporaryDir>
 #include <iostream>
@@ -417,8 +418,41 @@ int main(int argc, char* argv[]) {
         if (!grabReport.isNull()) {
             grabReport.save("docs/screenshots/QtQuick-ReportExport-Latest.png");
         }
+        const QTemporaryDir exportDir;
+        auto* destination = reportDialog->findChild<QObject*>("reportDestinationDialog");
+        auto* format = reportDialog->findChild<QObject*>("reportFormat");
+        auto* selection = reportDialog->findChild<QObject*>("reportUseTimeSelection");
+        if (!exportDir.isValid() || !destination || !format || !selection) return 1;
+
+        const auto oldCursorMode = scope_ctrl.cursor_mode();
+        const auto oldCursor1 = scope_ctrl.cursor1_time();
+        const auto oldCursor2 = scope_ctrl.cursor2_time();
+        core::SampleBatch exportBatch;
+        exportBatch.sample_rate_hz = 1000.0;
+        exportBatch.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+        scope_ctrl.update_channel_measurements(exportBatch);
+        scope_ctrl.set_cursor_mode(1);
+        scope_ctrl.set_cursor1_time(0.0015);
+        scope_ctrl.set_cursor2_time(0.0035);
+
+        const auto targetPath = exportDir.filePath(QStringLiteral("recorte 測試 #%.csv"));
+        if (!format->setProperty("currentIndex", 4) ||
+            !selection->property("enabled").toBool() || !selection->setProperty("checked", true) ||
+            !destination->setProperty("selectedFile", QUrl::fromLocalFile(targetPath)) ||
+            !QMetaObject::invokeMethod(destination, "accepted")) return 1;
+        QFile exported(targetPath);
+        if (!exported.open(QIODevice::ReadOnly) || exported.readAll() !=
+            "Time_s,CH1_V\n0.002000000,3.000000\n0.003000000,4.000000\n") {
+            std::cerr << "Report dialog did not export exactly the cursor interval\n";
+            return 1;
+        }
+        scope_ctrl.set_cursor1_time(oldCursor1);
+        scope_ctrl.set_cursor2_time(oldCursor2);
+        scope_ctrl.set_cursor_mode(oldCursorMode);
         QMetaObject::invokeMethod(reportDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
+    } else {
+        return 1;
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-ReportExport-Latest.png)\n" << std::flush;
 
