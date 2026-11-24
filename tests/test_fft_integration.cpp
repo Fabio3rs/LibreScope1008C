@@ -67,7 +67,7 @@ void test_fft_sine_peak_frequency_accuracy() {
 
     auto res = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Linear, 2048);
     TEST_ASSERT(res.valid);
-    TEST_ASSERT(res.magnitudes.size() == 1024);
+    TEST_ASSERT(res.magnitudes.size() == 1025);
     TEST_ASSERT_NEAR(res.nyquist_frequency, 25'000.0, 1e-4);
 
     // Resolução por bin: 50000 / 2048 = 24.414 Hz
@@ -301,6 +301,23 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(mags.size() == freqs.size());
 }
 
+void test_fft_padding_nyquist_and_gaps() {
+    std::vector<float> samples(256);
+    for (size_t i = 0; i < samples.size(); ++i)
+        samples[i] = (i % 2 == 0) ? 1.0f : -1.0f;
+    const auto nyquist = FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
+        FftScaleType::DecibelsRms, 512);
+    TEST_ASSERT(nyquist.valid && nyquist.magnitudes.size() == 257);
+    TEST_ASSERT_NEAR(nyquist.peak_frequency, 1000.0, 1e-9);
+    TEST_ASSERT_NEAR(nyquist.magnitudes.back(), 0.0, 1e-9);
+
+    samples[128] = std::numeric_limits<float>::quiet_NaN();
+    TEST_ASSERT(!FftProcessor::compute(samples, 2000.0).valid);
+    TEST_ASSERT(FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
+        FftScaleType::Linear, 128, 0, 128).valid);
+    TEST_ASSERT(!FftProcessor::compute(samples, std::numeric_limits<double>::infinity()).valid);
+}
+
 int main() {
     std::cout << "=== TestFftIntegration (G21) ===\n";
     run_test("test_fft_sine_peak_frequency_accuracy", test_fft_sine_peak_frequency_accuracy);
@@ -309,6 +326,7 @@ int main() {
     run_test("test_fft_harmonics_detection_square_wave", test_fft_harmonics_detection_square_wave);
     run_test("test_fft_phase_sine_vs_cosine", test_fft_phase_sine_vs_cosine);
     run_test("test_fft_region_selection", test_fft_region_selection);
+    run_test("test_fft_padding_nyquist_and_gaps", test_fft_padding_nyquist_and_gaps);
     run_test("test_fft_insufficient_samples_and_unknown_rate", test_fft_insufficient_samples_and_unknown_rate);
     run_test("test_oscilloscope_controller_async_fft_integration", test_oscilloscope_controller_async_fft_integration);
 

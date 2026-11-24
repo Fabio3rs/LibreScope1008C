@@ -107,12 +107,12 @@ FftResult FftProcessor::compute(
         return result;
     }
 
-    if (slice.size() < 16 || sample_rate <= 0.0) {
+    if (slice.size() < 16 || !std::isfinite(sample_rate) || sample_rate <= 0.0) {
         return result;
     }
 
     size_t n = target_size;
-    if (n == 0 || (n & (n - 1)) != 0) {
+    if (n < 16 || (n & (n - 1)) != 0) {
         n = next_power_of_two(slice.size());
         if (n < 256) n = 256;
         if (n > 4096) n = 4096;
@@ -125,7 +125,8 @@ FftResult FftProcessor::compute(
     }
 
     // Gerar janela e calcular a soma da janela para normalização
-    auto w = generate_window(n, window);
+    const auto copy_len = std::min(slice.size(), n);
+    auto w = generate_window(copy_len, window);
     double window_sum = 0.0;
     for (double val : w) {
         window_sum += val;
@@ -134,8 +135,8 @@ FftResult FftProcessor::compute(
 
     // Preencher buffer complexo com janela aplicada
     std::vector<std::complex<double>> buffer(n, std::complex<double>(0.0, 0.0));
-    size_t copy_len = std::min(slice.size(), n);
     for (size_t i = 0; i < copy_len; ++i) {
+        if (!std::isfinite(slice[i])) return result;
         buffer[i] = std::complex<double>(static_cast<double>(slice[i]) * w[i], 0.0);
     }
 
@@ -164,7 +165,7 @@ FftResult FftProcessor::compute(
     }
 
     // Extrair magnitudes e fases dos bins positivos (0 até N/2)
-    const size_t num_bins = n / 2;
+    const size_t num_bins = n / 2 + 1;
     result.magnitudes.resize(num_bins, 0.0);
     result.phases.resize(num_bins, 0.0);
     result.frequency_step = sample_rate / static_cast<double>(n);
@@ -178,8 +179,8 @@ FftResult FftProcessor::compute(
 
     for (size_t k = 0; k < num_bins; ++k) {
         double mag = std::abs(buffer[k]) * norm;
-        if (k == 0) {
-            // DC component normalizado
+        const bool edge_bin = k == 0 || k == n / 2;
+        if (edge_bin) {
             mag = std::abs(buffer[k]) / window_sum;
         }
 
@@ -192,7 +193,7 @@ FftResult FftProcessor::compute(
             }
         } else if (scale == FftScaleType::DecibelsRms) {
             // Padrão dBV referenciado a 1 V RMS (senoide V_rms = V_peak / sqrt(2) para AC)
-            double mag_rms = (k == 0) ? mag : (mag / std::numbers::sqrt2);
+            double mag_rms = edge_bin ? mag : (mag / std::numbers::sqrt2);
             if (mag_rms <= 1e-12) {
                 mag = -120.0;
             } else {
