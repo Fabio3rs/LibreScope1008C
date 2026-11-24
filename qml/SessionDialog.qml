@@ -197,6 +197,7 @@ Dialog {
 
     FileDialog {
         id: saveSessionDialog
+        objectName: "saveSessionFileDialog"
         title: "Salvar Arquivo de Sessão"
         fileMode: FileDialog.SaveFile
         nameFilters: ["Arquivos de Sessão (*.json)"]
@@ -212,6 +213,7 @@ Dialog {
 
     FileDialog {
         id: restoreSessionDialog
+        objectName: "restoreSessionFileDialog"
         title: "Restaurar Arquivo de Sessão"
         nameFilters: ["Arquivos de Sessão (*.json)"]
         onAccepted: {

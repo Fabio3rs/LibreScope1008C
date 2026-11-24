@@ -400,8 +400,47 @@ int main(int argc, char* argv[]) {
         if (!grabSession.isNull()) {
             grabSession.save("docs/screenshots/QtQuick-Session-Latest.png");
         }
+        const QTemporaryDir sessionDir;
+        auto* saveDialog = sessionDialog->findChild<QObject*>("saveSessionFileDialog");
+        auto* restoreDialog = sessionDialog->findChild<QObject*>("restoreSessionFileDialog");
+        if (!sessionDir.isValid() || !saveDialog || !restoreDialog) return 1;
+
+        const auto acceptFile = [](QObject* dialog, const QString& path) {
+            return dialog->setProperty("selectedFile", QUrl::fromLocalFile(path)) &&
+                QMetaObject::invokeMethod(dialog, "accepted");
+        };
+        const auto sessionPath = sessionDir.filePath(QStringLiteral("sessão 測試 #%.json"));
+        const auto originalScale = scope_ctrl.getChannelVoltDiv(0);
+        if (!acceptFile(saveDialog, sessionPath) ||
+            sessionDialog->property("fileError").toBool() ||
+            !QFile::exists(sessionPath)) {
+            std::cerr << "Session dialog did not save the configuration\n";
+            return 1;
+        }
+
+        scope_ctrl.setChannelVoltDiv(0, originalScale == 5.0 ? 2.0 : 5.0);
+        if (!acceptFile(restoreDialog, sessionPath) ||
+            sessionDialog->property("fileError").toBool() ||
+            scope_ctrl.getChannelVoltDiv(0) != originalScale) {
+            std::cerr << "Session dialog did not restore the saved scale\n";
+            return 1;
+        }
+
+        const auto corruptPath = sessionDir.filePath("corrupt.json");
+        QFile corrupt(corruptPath);
+        if (!corrupt.open(QIODevice::WriteOnly) || corrupt.write("{") != 1) return 1;
+        corrupt.close();
+        if (!acceptFile(restoreDialog, corruptPath) ||
+            !sessionDialog->property("fileError").toBool() ||
+            sessionDialog->property("fileStatus").toString().isEmpty() ||
+            scope_ctrl.getChannelVoltDiv(0) != originalScale) {
+            std::cerr << "Session dialog did not report the corrupt file without changing the configuration\n";
+            return 1;
+        }
         QMetaObject::invokeMethod(sessionDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
+    } else {
+        return 1;
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Session-Latest.png)\n" << std::flush;
 
