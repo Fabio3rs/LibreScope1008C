@@ -865,7 +865,7 @@ ApplicationWindow {
                 TouchButton {
                     objectName: "replayTimeButton"
                     Layout.minimumHeight: 48
-                    text: "Ir ao tempo"
+                    text: I18n.tr("ir_ao_tempo")
                     onClicked: replayTimeDialog.open()
                 }
                 Label {
@@ -1212,13 +1212,14 @@ ApplicationWindow {
     Dialog {
         id: replayTimeDialog
         objectName: "replayTimeDialog"
-        title: "Ir ao tempo da gravação"
+        title: I18n.tr("tempo_da_gravacao")
         modal: true
         anchors.centerIn: Overlay.overlay
         width: Math.min(400, appWindow.width - 24)
-        property string errorText: ""
+        property bool invalidTime: false
+        readonly property string errorText: invalidTime ? I18n.tr("tempo_fora_da_gravacao") : ""
         onOpened: {
-            errorText = ""
+            invalidTime = false
             replayTimeInput.text = ""
             replayTimeInput.forceActiveFocus()
         }
@@ -1229,20 +1230,20 @@ ApplicationWindow {
             if (Number.isFinite(seconds) && scopeController && scopeController.seekReplayTime(seconds))
                 close()
             else
-                errorText = "Informe um tempo dentro da gravação e aguarde a leitura atual."
+                invalidTime = true
         }
 
         contentItem: ColumnLayout {
             Label {
                 Layout.fillWidth: true
-                text: "Tempo em segundos desde o início, excluindo as lacunas."
+                text: I18n.tr("tempo_sem_lacunas")
                 wrapMode: Text.WordWrap
             }
             Label {
                 objectName: "replayTimeDuration"
                 Layout.fillWidth: true
-                text: scopeController ? "Duração gravada de %1 s"
-                    .arg(scopeController.replayDurationSeconds.toLocaleString(Qt.locale(), "g", 8)) : ""
+                text: scopeController ? I18n.tr("duracao_gravada")
+                    .arg(scopeController.replayDurationSeconds.toLocaleString(Qt.locale(I18n.language), "g", 8)) : ""
                 wrapMode: Text.WordWrap
             }
             TextField {
@@ -1251,7 +1252,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.minimumHeight: 48
                 inputMethodHints: Qt.ImhFormattedNumbersOnly
-                Accessible.name: "Tempo em segundos"
+                Accessible.name: I18n.tr("tempo_em_segundos")
                 onAccepted: replayTimeDialog.seek()
             }
             Label {
@@ -1261,7 +1262,7 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
             }
             TouchButton {
-                text: "Localizar bloco"
+                text: I18n.tr("localizar_bloco")
                 Layout.fillWidth: true
                 Layout.minimumHeight: 48
                 onClicked: replayTimeDialog.seek()

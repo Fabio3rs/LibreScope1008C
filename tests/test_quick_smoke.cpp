@@ -1183,7 +1183,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     if (!replayTimeDuration || !replayTimeDuration->isVisible() ||
-        !replayTimeDuration->property("text").toString().contains(QLocale().toString(0.512, 'g', 8))) {
+        !replayTimeDuration->property("text").toString().contains(QStringLiteral("0,512"))) {
         std::cerr << "Replay time dialog did not display the recorded duration\n";
         return 1;
     }
@@ -1195,6 +1195,14 @@ int main(int argc, char* argv[]) {
         std::cerr << "Replay time dialog did not reject an out-of-range time\n";
         return 1;
     }
+    scope_ctrl.set_language("en-US");
+    if (replayTimeDialog->property("title").toString() != "Go to recording time" ||
+        !replayTimeDuration->property("text").toString().contains("0.512") ||
+        !replayTimeDialog->property("errorText").toString().startsWith("Enter a time")) return 1;
+    scope_ctrl.set_language("es-ES");
+    if (replayTimeDialog->property("title").toString() != "Ir al tiempo de la grabación" ||
+        !replayTimeDuration->property("text").toString().contains("0,512")) return 1;
+    scope_ctrl.set_language("pt-BR");
     replayTimeInput->setProperty("text", QStringLiteral("0,125"));
     QTest::keyClick(window, Qt::Key_Return);
     if (!QTest::qWaitFor([&] {

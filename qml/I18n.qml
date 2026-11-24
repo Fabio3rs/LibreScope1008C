@@ -38,7 +38,14 @@ QtObject {
             "descida": "Descida ↘",
             "diagnostico_banner": "Diagnóstico:",
             "aguardando_sinal": "Aguardando sinal...",
-            "preferencias": "Preferências ⚙"
+            "preferencias": "Preferências ⚙",
+            "ir_ao_tempo": "Ir ao tempo",
+            "tempo_da_gravacao": "Ir ao tempo da gravação",
+            "tempo_sem_lacunas": "Tempo em segundos desde o início, excluindo as lacunas.",
+            "duracao_gravada": "Duração gravada de %1 s",
+            "tempo_em_segundos": "Tempo em segundos",
+            "localizar_bloco": "Localizar bloco",
+            "tempo_fora_da_gravacao": "Informe um tempo dentro da gravação e aguarde a leitura atual."
         },
         "en-US": {
             "funcoes": "Functions",
@@ -71,7 +78,14 @@ QtObject {
             "descida": "Falling ↘",
             "diagnostico_banner": "Diagnosis:",
             "aguardando_sinal": "Waiting for signal...",
-            "preferencias": "Preferences ⚙"
+            "preferencias": "Preferences ⚙",
+            "ir_ao_tempo": "Go to time",
+            "tempo_da_gravacao": "Go to recording time",
+            "tempo_sem_lacunas": "Time in seconds from the start, excluding gaps.",
+            "duracao_gravada": "Recorded duration of %1 s",
+            "tempo_em_segundos": "Time in seconds",
+            "localizar_bloco": "Find block",
+            "tempo_fora_da_gravacao": "Enter a time within the recording and wait for the current read to finish."
         },
         "es-ES": {
             "funcoes": "Funciones",
@@ -104,7 +118,14 @@ QtObject {
             "descida": "Bajada ↘",
             "diagnostico_banner": "Diagnóstico:",
             "aguardando_sinal": "Esperando señal...",
-            "preferencias": "Preferencias ⚙"
+            "preferencias": "Preferencias ⚙",
+            "ir_ao_tempo": "Ir al tiempo",
+            "tempo_da_gravacao": "Ir al tiempo de la grabación",
+            "tempo_sem_lacunas": "Tiempo en segundos desde el inicio, sin contar las interrupciones.",
+            "duracao_gravada": "Duración grabada de %1 s",
+            "tempo_em_segundos": "Tiempo en segundos",
+            "localizar_bloco": "Localizar bloque",
+            "tempo_fora_da_gravacao": "Introduzca un tiempo dentro de la grabación y espere a que termine la lectura actual."
         }
     })
 
