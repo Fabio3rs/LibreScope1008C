@@ -441,6 +441,7 @@ int main(int argc, char** argv) {
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready(); }), "reserve viewer could not attach");
             require(viewer.setProperty("recordingDiskReserveMiB", 0), "reserve property was unavailable");
+            require(viewer.setProperty("recordingSyncOnClose", true), "sync property was unavailable");
             viewer.start();
             require(poll([&] { return viewer.is_running() && !viewer.recording_manifest().isEmpty() &&
                     viewer.recording_manifest() != reserved["manifest"].toString() &&
@@ -449,6 +450,7 @@ int main(int argc, char** argv) {
             viewer.stop();
             require(poll([&] { return op("status")["state"] == "finished"; }),
                     "viewer did not finish the recording with a reserve override");
+            require(op("status")["sync_on_close"].toBool(), "viewer sync policy was not applied");
             require(QFileInfo::exists(viewer.recording_manifest()), "reserve manifest was not published");
         }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");

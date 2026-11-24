@@ -359,6 +359,7 @@ ApplicationWindow {
             recordingSegment.value = scopeController.recordingSegmentMiB
             recordingSegmentTime.value = scopeController.recordingSegmentSeconds
             recordingDiskReserve.value = scopeController.recordingDiskReserveMiB
+            recordingSync.checked = scopeController.recordingSyncOnClose
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
             ranges = settings.channel_ranges || {}
@@ -600,6 +601,12 @@ ApplicationWindow {
                 text: "−1 usa o padrão do serviço. 0 desativa a reserva."
                 color: ScopeTheme.textMuted
             }
+            CheckBox {
+                id: recordingSync
+                Layout.columnSpan: 2
+                Layout.minimumHeight: 44
+                text: "Sincronizar arquivo ao fechar"
+            }
         }
         }
 
@@ -626,6 +633,7 @@ ApplicationWindow {
             scopeController.recordingSegmentMiB = recordingSegment.value
             scopeController.recordingSegmentSeconds = recordingSegmentTime.value
             scopeController.recordingDiskReserveMiB = recordingDiskReserve.value
+            scopeController.recordingSyncOnClose = recordingSync.checked
             let settings = {}
             if (showRanges) settings.channel_ranges = ranges
             if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"

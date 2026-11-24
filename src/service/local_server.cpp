@@ -87,6 +87,7 @@ struct Session {
     Json::object channel_inverts;
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
     std::string state{"idle"}, file, manifest, last_error;
+    bool recording_sync_on_close = false;
     bool single_mode{false};
     bool cancel_pending{false};
     bool record_enabled{true};
@@ -179,6 +180,7 @@ struct Session {
             {"channel_mask", static_cast<int>(channel_mask)},
             {"file", (record_enabled ? file : "")},
             {"manifest", (record_enabled ? manifest : "")},
+            {"sync_on_close", recording_sync_on_close},
             {"recording", preview.recording.load()},
             {"single", single_mode},
             {"blocks", std::to_string(preview.blocks.load())},
@@ -655,6 +657,12 @@ struct Session {
             return error("rotation limits require recording and positive integer values");
         if (!read_recording_limit("disk_reserve_bytes", disk_reserve_bytes, 0))
             return error("disk_reserve_bytes requires recording and nonnegative integer bytes");
+        const auto& sync = request["sync_on_close"];
+        const bool recording = request.object_items().contains("record")
+            ? request["record"].bool_value() : record_enabled;
+        if (request.object_items().contains("sync_on_close") &&
+            (!sync.is_bool() || (sync.bool_value() && !recording)))
+            return error("sync_on_close requires a boolean and an enabled recording");
         if (request["single"].bool_value() && mode != "triggered")
             return error("Single requires Triggered acquisition");
         if (request.object_items().contains("single")) {
@@ -668,16 +676,17 @@ struct Session {
             record_enabled = request["record"].bool_value();
         }
         return start_worker(rotate_bytes, rotate_seconds,
-                            has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt);
+                            has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt, sync.bool_value());
     }
 
     Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
-                              std::optional<uint64_t> disk_reserve_bytes = std::nullopt) {
+                              std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false) {
         if (idle_device_) {
             idle_device_->close();
             idle_device_.reset();
         }
         std::string output;
+        recording_sync_on_close = sync_on_close;
         manifest.clear();
         if (record_enabled) {
             std::random_device random;
@@ -703,6 +712,7 @@ struct Session {
             if (rotate_seconds) args.insert(args.end(), {"--rotate-seconds", std::to_string(rotate_seconds)});
             if (disk_reserve_bytes)
                 args.insert(args.end(), {"--disk-reserve-bytes", std::to_string(*disk_reserve_bytes)});
+            if (sync_on_close) args.push_back("--sync-on-close");
         } else {
             args.push_back("--no-record");
         }
