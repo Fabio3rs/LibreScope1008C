@@ -646,6 +646,7 @@ install(TARGETS
 if (TARGET hantek_quick)
     install(TARGETS hantek_quick RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     if (WIN32)
+        install(DIRECTORY vendor/qt/ DESTINATION "${librescope_license_dir}/qt")
         get_target_property(qt_qmake Qt${QT_VERSION_MAJOR}::qmake IMPORTED_LOCATION)
         get_filename_component(qt_bin "${qt_qmake}" DIRECTORY)
         find_program(LIBRESCOPE_WINDEPLOYQT windeployqt HINTS "${qt_bin}" NO_DEFAULT_PATH REQUIRED)
