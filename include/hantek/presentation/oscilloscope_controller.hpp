@@ -239,6 +239,12 @@ public:
     Q_INVOKABLE QList<double> getReferenceSamples() const;
     Q_INVOKABLE QString getRefMeasurement(const QString& param) const;
 
+    // Métodos Q_INVOKABLE para o Catálogo e Guia Automotivo (G27)
+    Q_INVOKABLE QVariantList getDiagnosticCatalog(const QString& categoryFilter = "", const QString& searchQuery = "") const;
+    Q_INVOKABLE QVariantMap getProcedureDetails(const QString& procedureId) const;
+    Q_INVOKABLE bool applyProcedure(const QString& procedureId);
+    Q_INVOKABLE QVariantMap getCatalogSummary() const;
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }

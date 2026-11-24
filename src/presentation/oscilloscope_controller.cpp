@@ -16,6 +16,7 @@
 #include <tuple>
 #include "hantek/core/amr_parser.hpp"
 #include "hantek/automotive/preset_database.hpp"
+#include "hantek/automotive/catalog.hpp"
 #include "hantek/automotive/ignition_analyzer.hpp"
 
 namespace hantek::presentation {
@@ -2069,6 +2070,123 @@ QString OscilloscopeController::getRefMeasurement(const QString& param) const {
     }
 
     return "---";
+}
+
+// Implementações do Catálogo e Guia Automotivo (G27)
+QVariantList OscilloscopeController::getDiagnosticCatalog(const QString& categoryFilter, const QString& searchQuery) const {
+    std::vector<automotive::DiagnosticProcedure> list;
+
+    if (!searchQuery.trimmed().isEmpty()) {
+        list = automotive::AutomotiveCatalog::search(searchQuery.toStdString());
+    } else {
+        list = automotive::AutomotiveCatalog::get_all_procedures();
+    }
+
+    const QString cat_filter = categoryFilter.trimmed();
+    QVariantList result;
+    for (const auto& proc : list) {
+        if (!cat_filter.isEmpty() && cat_filter != "Todas as Categorias" && cat_filter != "All") {
+            const QString cat_name = QString::fromStdString(std::string(automotive::to_string(proc.category)));
+            if (!cat_name.contains(cat_filter, Qt::CaseInsensitive)) {
+                continue;
+            }
+        }
+
+        QVariantMap item;
+        item["id"] = QString::fromStdString(proc.id);
+        item["category"] = QString::fromStdString(std::string(automotive::to_string(proc.category)));
+        item["subcategory"] = QString::fromStdString(proc.subcategory);
+        item["name_pt"] = QString::fromStdString(proc.name_pt);
+        item["name_en"] = QString::fromStdString(proc.name_en);
+        item["objective"] = QString::fromStdString(proc.objective);
+        item["channels_required"] = proc.channels_required;
+        item["recommended_probe"] = QString::fromStdString(proc.recommended_probe);
+        item["has_automated_analysis"] = proc.has_automated_analysis;
+        item["has_preset"] = !proc.associated_preset_id.empty();
+        item["has_reference"] = proc.has_reference();
+        result.append(item);
+    }
+    return result;
+}
+
+QVariantMap OscilloscopeController::getProcedureDetails(const QString& procedureId) const {
+    auto proc = automotive::AutomotiveCatalog::find_by_id(procedureId.toStdString());
+    if (!proc.has_value()) {
+        return {};
+    }
+
+    const auto& p = *proc;
+    QVariantMap details;
+    details["id"] = QString::fromStdString(p.id);
+    details["category"] = QString::fromStdString(std::string(automotive::to_string(p.category)));
+    details["subcategory"] = QString::fromStdString(p.subcategory);
+    details["name_pt"] = QString::fromStdString(p.name_pt);
+    details["name_en"] = QString::fromStdString(p.name_en);
+    details["objective"] = QString::fromStdString(p.objective);
+    details["channels_required"] = p.channels_required;
+    details["recommended_probe"] = QString::fromStdString(p.recommended_probe);
+    details["test_conditions"] = QString::fromStdString(p.test_conditions);
+    details["physical_quantities"] = QString::fromStdString(p.physical_quantities);
+    details["reference_amr_file"] = QString::fromStdString(p.reference_amr_file);
+    details["help_guide_text"] = QString::fromStdString(p.help_guide_text);
+    details["has_automated_analysis"] = p.has_automated_analysis;
+    details["associated_preset_id"] = QString::fromStdString(p.associated_preset_id);
+
+    // Verificar se o arquivo de referência está presente no disco
+    bool ref_found = false;
+    if (!p.reference_amr_file.empty()) {
+        auto resolved = automotive::PresetDatabase::resolve_reference_path(p.reference_amr_file);
+        ref_found = resolved.has_value();
+        if (resolved.has_value()) {
+            details["resolved_reference_path"] = QString::fromStdString(*resolved);
+        }
+    }
+    details["reference_available"] = ref_found;
+
+    return details;
+}
+
+bool OscilloscopeController::applyProcedure(const QString& procedureId) {
+    auto proc = automotive::AutomotiveCatalog::find_by_id(procedureId.toStdString());
+    if (!proc.has_value()) {
+        return false;
+    }
+
+    // Se o procedimento possui preset associado, aplica a configuração completa de hardware
+    if (!proc->associated_preset_id.empty()) {
+        return applyPreset(QString::fromStdString(proc->associated_preset_id));
+    }
+
+    // Caso contrário, carrega a referência sobreposta se disponível e exibe o guia
+    if (!proc->reference_amr_file.empty()) {
+        auto resolved = automotive::PresetDatabase::resolve_reference_path(proc->reference_amr_file);
+        if (resolved.has_value()) {
+            loadReferenceAmr(QString::fromStdString(*resolved), 0);
+        } else {
+            clearReference();
+        }
+    }
+
+    current_preset_name_ = QString::fromStdString(proc->name_pt);
+    diagnostic_text_ = QString::fromStdString(proc->objective + "\n\nGuia de Ensaio: " + proc->help_guide_text);
+    emit currentPresetNameChanged(current_preset_name_);
+    emit diagnosticTextChanged(diagnostic_text_);
+    return true;
+}
+
+QVariantMap OscilloscopeController::getCatalogSummary() const {
+    auto s = automotive::AutomotiveCatalog::get_summary();
+    QVariantMap map;
+    map["total_procedures"] = static_cast<qulonglong>(s.total_procedures);
+    map["ignition_count"] = static_cast<qulonglong>(s.ignition_count);
+    map["actuators_count"] = static_cast<qulonglong>(s.actuators_count);
+    map["sensors_count"] = static_cast<qulonglong>(s.sensors_count);
+    map["bus_count"] = static_cast<qulonglong>(s.bus_count);
+    map["charging_starting_count"] = static_cast<qulonglong>(s.charging_starting_count);
+    map["with_preset_count"] = static_cast<qulonglong>(s.with_preset_count);
+    map["with_automated_analysis_count"] = static_cast<qulonglong>(s.with_automated_analysis_count);
+    map["with_reference_count"] = static_cast<qulonglong>(s.with_reference_count);
+    return map;
 }
 
 } // namespace hantek::presentation

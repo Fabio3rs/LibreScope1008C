@@ -45,8 +45,8 @@
 | **G24** | M4 | Cursores (Cruzado, Rastreio, H, V) | P1 | **Concluída** | G09, G11 | `docs/architecture/cursor-system.md`, `TestCursorSystem` (37/37 CTest) | Concluída |
 | **G25** | M4 | Referências independentes e RFC | P1 | **Concluída** | G09, G11, G06 | `docs/architecture/reference-trace-rfc.md`, `TestReferenceTrace` (38/38 CTest) | Concluída |
 | **G26** | M5 | Presets automotivos aplicam configuração real | P1 | **Concluída** | G12, G13, G25 | `docs/architecture/automotive-presets.md`, `TestPresetApplication` (39/39 CTest) | Concluída |
-| **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | Em Progresso | G02, G26 | Guias, diagramas e procedimentos | Navegador de diagnósticos |
-| **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | Pendente | G10, G13, G20, G26 | Detecção de queima, dwell, CKP/CMP | Diagnóstico automatizado |
+| **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | **Concluída** | G02, G26 | `docs/architecture/automotive-catalog-guide.md`, `TestAutomotiveCatalog` (40/40 CTest) | Concluída |
+| **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | Em Progresso | G10, G13, G20, G26 | Detecção de queima, dwell, CKP/CMP | Diagnóstico automatizado |
 | **G29** | M6 | Modelo de padrão e editor digital | P1 | Pendente | G08, G06 | Editor de 8 trilhas D0..D7, SQU | Suporte 720° e dentes |
 | **G30** | M6 | Gerador no backend USB e serviço | P1 | Pendente | G08, G12, G29 | Comandos B7, B8, B9, BB, BF | Upload e acionamento no serviço |
 | **G31** | M6 | Medição física e comprovação de reprodução | P1 | Pendente | G30, Bancada | Sincronismo, repetição e limites | Medição elétrica |
@@ -562,6 +562,32 @@
   - Criado `tests/test_preset_application.cpp` (6 baterias completas cobrindo exatidão dos 15 presets, canais, pontas, rollback, resolução de caminhos e categorias).
   - Adicionado ao CTest (`TestPresetApplication`): **39/39 testes passando (100% de sucesso)**.
 - **Critério de Aceite G26:** Cumprido integralmente.
+
+### [2026-11-24] G27: Completar o Catálogo Automotivo e a Ajuda por Procedimento
+- **Mapeamento Exaustivo do Inventário Original (`DiagnosticProcedure` & `AutomotiveCatalog`):**
+  - Implementado em `include/hantek/automotive/catalog.hpp` e `src/automotive/catalog.cpp`.
+  - Reconciliação completa com os menus de `Lan_English.lug` e as 86 capturas de bancada da pasta `Hantek1008C/Auto/wfm/`.
+  - Catálogo de 47 procedimentos técnicos estruturados cobrindo todas as 5 categorias oficiais:
+    - **Ignição (10 procedimentos):** Primário Tensão/Corrente, Secundário Cabo de Vela, DIS (+/-), Cabo da Bobina, Saída Direta da Bobina, Sincronismo Primário/CKP, Primário/Secundário Simultâneos.
+    - **Atuadores & Injeção (12 procedimentos):** Injetores Gasolina/Etanol (V/I), Common Rail Diesel (4 canais), Cânister, EGR, Bomba Elétrica de Combustível, Marcha-Lenta Rotativa e Eletromagnética, Motor de Passo, VVT, Ventoinha.
+    - **Sensores (15 procedimentos):** CKP Indutivo/Hall, CMP Indutivo/Hall, Sondas Lambda Zircônio/Titânio/Pré-Pós Cat, TPS, Detonação, MAP Analógico/Digital, MAF/VAF, Sensores de Roda ABS Indutivos/Digitais.
+    - **Redes Automotivas (4 procedimentos):** CAN-High + CAN-Low, CAN Diferencial, Integridade de Sinal CAN, Barramento LIN Bus.
+    - **Carga e Partida (6 procedimentos):** Partida V/I, Ripple e Diodos do Alternador, Compressão Relativa Gasolina/Diesel, Queda de Tensão no Arranque, Sistemas 24V em Veículos Pesados.
+- **Diferenciação Estrita entre Configuração, Exemplo, Guia e Análise:**
+  - Separação inequívoca: cada ficha técnica define objetivos, canais, ponta/transdutor recomendado, condições de ensaio, grandezas esperadas e procedimento passo a passo.
+  - Vínculo direto ao preset elétrico de hardware (`associated_preset_id`) quando aplicável, permitindo configurar a aquisição com um clique.
+  - Identificação de referências de exemplo (`reference_amr_file`) e sinalização de algoritmos de diagnóstico analítico (`has_automated_analysis`).
+- **Mecanismos de Busca e Filtro em Tempo Real:**
+  - `AutomotiveCatalog::search()` com busca insensível a maiúsculas/minúsculas por identificadores, nomes em português, nomes originais em inglês, objetivos, condições e grandezas.
+  - Filtro por categorias com sumário consolidado de inventário (`CatalogSummary`).
+- **Integração com Apresentação e QML (`OscilloscopeController`):**
+  - Expostos métodos invocáveis `getDiagnosticCatalog()`, `getProcedureDetails()`, `applyProcedure()` e `getCatalogSummary()`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/automotive-catalog-guide.md`.
+  - Criado `tests/test_automotive_catalog.cpp` (5 baterias cobrindo completude das 47 fichas técnicas, filtros por categoria, busca textual, detalhes e integração no controller).
+  - Adicionado ao CTest (`TestAutomotiveCatalog`): **40/40 testes passando (100% de sucesso)**.
+- **Critério de Aceite G27:** Cumprido integralmente.
+
 
 
 
