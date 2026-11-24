@@ -106,3 +106,8 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 ## C08 — Destino exclusivo de recuperação
 
 `fcc2864` usa identidade física e criação exclusiva do destino. O teste confronta caminhos equivalentes, hardlink e symlink quando suportados, destino existente e dois recuperadores concorrentes. Verifica bytes da origem, contagem no CH3 e marcador terminal no destino. Os casos de bloco final truncado e trailer corrompido passam a exigir diagnóstico terminal e confirmar a contagem do prefixo válido. Windows headless 27/27, log `.work/c08-recovery-ctest.log`. Em caso de falha de escrita, a saída exclusiva pode ficar como arquivo parcial. Publicação via arquivo temporário e verificação integrada das políticas de fila permanecem abertas.
+
+## C05 e C09 — Validação do encerramento e publicação da exportação
+
+- `7e7f1e1` moveu para o decodificador compartilhado a conferência das contagens e do fim físico do arquivo após o trailer. O teste verifica que um trailer com CRC válido e contagem errada falha nos leitores sequencial e indexado. Bytes após um trailer válido também falham, inclusive na auditoria sequencial. Windows headless 27/27, log `.work/c05-trailer-ctest.log`.
+- `a311871` grava CSV, TSV e AMR em área temporária ao lado do destino e publica sem substituir arquivos. O teste reproduziu uma sobrescrita antes da correção e depois confirmou a preservação de destino existente, alias da origem e arquivo criado durante a exportação. Windows headless 27/27 e Qt 6.7 Release 47/47, logs `.work/c09-export-ctest.log` e `.work/c09-export-gui-ctest.log`. A publicação POSIX com link físico ainda precisa de teste nativo. A recuperação LSREC ainda grava diretamente em um destino exclusivo.
