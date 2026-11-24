@@ -93,8 +93,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
-    header_.magic = CAPTURE_FILE_MAGIC_V2;
-    header_.version = CAPTURE_FORMAT_VERSION_2;
+    header_.magic = CAPTURE_FILE_MAGIC_V3;
+    header_.version = CAPTURE_FORMAT_VERSION_3;
     if (channel_rate_hz > 0) {
         header_.reserved_flags = HAS_CHANNEL_RATE;
         header_.channel_rate_hz = channel_rate_hz;
@@ -259,9 +259,6 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
 
     if (!tail.empty()) std::memcpy(dst, tail.data(), tail_bytes);
 
-    // Calcula CRC32 do payload
-    uint32_t block_crc = Crc32::calculate(std::span<const uint8_t>(payload_buffer_.data(), payload_bytes));
-
     // Preenche cabeçalho do bloco
     BlockHeader b_hdr{};
     b_hdr.sync_marker = BLOCK_SYNC_MARKER;
@@ -277,7 +274,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     b_hdr.flags = flags;
     b_hdr.trailing_adc_words = static_cast<uint8_t>(tail.size());
     b_hdr.physical_scan_width = batch.physical_scan_width;
-    b_hdr.block_crc32 = block_crc;
+    b_hdr.block_crc32 = Crc32::calculate(payload_buffer_, block_crc_seed(header_.version, b_hdr));
 
     // Grava cabeçalho e payload
     if (std::fwrite(&b_hdr, sizeof(b_hdr), 1, file_) != 1 ||

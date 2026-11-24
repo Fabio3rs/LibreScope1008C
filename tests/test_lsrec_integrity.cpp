@@ -224,8 +224,14 @@ void test_timestamp_inversion_detection() {
     // Cada bloco tem 36B header + 4*100*4B = 1600B payload = 1636B
     // Bloco 1 começa no offset 64 + 1636 = 1700
     // Campo timestamp_ns fica no offset 12..19 do cabeçalho do bloco (offset 1700 + 12 = 1712)
-    uint64_t bad_ts = 1000000000ULL; // timestamp muito anterior ao bloco 0!
-    std::memcpy(&bytes[1712], &bad_ts, sizeof(bad_ts));
+    BlockHeader block{};
+    constexpr size_t block_offset = 1700;
+    std::memcpy(&block, bytes.data() + block_offset, sizeof(block));
+    block.timestamp_ns = 1000000000ULL;
+    // Exercise timestamp ordering independently of block checksum validation.
+    const auto payload = std::span(bytes).subspan(block_offset + sizeof(block), block.payload_bytes);
+    block.block_crc32 = Crc32::calculate(payload, block_crc_seed(CAPTURE_FORMAT_VERSION_3, block));
+    std::memcpy(bytes.data() + block_offset, &block, sizeof(block));
     write_entire_file(path, bytes);
 
     CaptureReader reader;
@@ -293,6 +299,47 @@ void test_removed_blocks_detection() {
 
     reader.close();
     safe_remove(path);
+}
+
+void test_v3_metadata_crc_and_v2_compatibility() {
+    const auto path = test::temp_directory() / "metadata_versions.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000, 0x0F));
+    TEST_ASSERT(writer.write_batch(make_test_batch(0, 2'000'000'000ULL)));
+    TEST_ASSERT(writer.close());
+
+    const auto original = read_entire_file(path);
+    for (const size_t field : {offsetof(BlockHeader, timestamp_ns), offsetof(BlockHeader, seq_id),
+                               offsetof(BlockHeader, flags)}) {
+        auto changed = original;
+        changed[sizeof(CaptureFileHeader) + field] ^= 1;
+        write_entire_file(path, changed);
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(path));
+        const auto batch = reader.read_next_block();
+        TEST_ASSERT(!batch && batch.error() == ReadError::ChecksumMismatch);
+    }
+
+    auto legacy = original;
+    CaptureFileHeader header{};
+    std::memcpy(&header, legacy.data(), sizeof(header));
+    header.version = CAPTURE_FORMAT_VERSION_2;
+    header.magic = CAPTURE_FILE_MAGIC_V2;
+    header.header_crc32 = Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
+                                           offsetof(CaptureFileHeader, header_crc32)});
+    std::memcpy(legacy.data(), &header, sizeof(header));
+
+    BlockHeader block{};
+    std::memcpy(&block, legacy.data() + sizeof(header), sizeof(block));
+    const auto payload = std::span(legacy).subspan(sizeof(header) + sizeof(block), block.payload_bytes);
+    block.block_crc32 = Crc32::calculate(payload);
+    std::memcpy(legacy.data() + sizeof(header), &block, sizeof(block));
+    write_entire_file(path, legacy);
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    const auto batch = reader.read_next_block();
+    TEST_ASSERT(batch && batch->sequence_id == 0 && batch->host_timestamp_ns == 2'000'000'000ULL);
+    TEST_ASSERT(reader.verify_remaining());
 }
 
 // 8. Arquivo legado V1 (LSREC01) e preservação de garantias
@@ -420,6 +467,7 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
+    run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
     run_test("test_trailer_structure_and_crc", test_trailer_structure_and_crc);
     run_test("test_complete_recording_with_trailer", test_complete_recording_with_trailer);
     run_test("test_interrupted_recoverable_at_block_boundary", test_interrupted_recoverable_at_block_boundary);

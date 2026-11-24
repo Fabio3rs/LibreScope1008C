@@ -219,7 +219,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const auto& header = reader.header();
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
-    const bool raw = header.version == CAPTURE_FORMAT_VERSION_2 &&
+    const bool raw = has_extended_capture_header(header.version) &&
                      header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     bool terminal_gap = false;
     for (;;) {

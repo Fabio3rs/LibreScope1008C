@@ -5,7 +5,7 @@ namespace hantek::recording {
 
 core::ChannelTransform capture_raw_transform(const CaptureFileHeader& header, size_t channel) noexcept {
     core::ChannelTransform transform;
-    if (header.version == CAPTURE_FORMAT_VERSION_2 && (header.reserved_flags & HAS_CHANNEL_RANGES)) {
+    if (has_extended_capture_header(header.version) && (header.reserved_flags & HAS_CHANNEL_RANGES)) {
         transform.v_per_lsb = static_cast<float>(
             core::volts_per_lsb(static_cast<core::VoltageRange>(header.channel_ranges[channel])));
     }
@@ -21,7 +21,7 @@ std::string_view to_string(ReadError error) noexcept {
     case ReadError::InvalidMagic: return "Invalid file signature";
     case ReadError::CorruptedHeader: return "Invalid file header";
     case ReadError::PayloadTruncated: return "Incomplete final block";
-    case ReadError::ChecksumMismatch: return "Payload CRC mismatch";
+    case ReadError::ChecksumMismatch: return "CRC mismatch";
     case ReadError::InvalidBlock: return "Inconsistent block layout or sample";
     case ReadError::ExtraData: return "Unexpected bytes between blocks or after final block";
     case ReadError::SequenceGap: return "Sequence discontinuity";
@@ -96,7 +96,8 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     }
 
     // 1. Valida Magic
-    if (header_.magic != CAPTURE_FILE_MAGIC && header_.magic != CAPTURE_FILE_MAGIC_V2) {
+    if (header_.magic != CAPTURE_FILE_MAGIC && header_.magic != CAPTURE_FILE_MAGIC_V2 &&
+        header_.magic != CAPTURE_FILE_MAGIC_V3) {
         close();
         return std::unexpected(ReadError::InvalidMagic);
     }
@@ -108,11 +109,12 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     );
     uint32_t expected_crc = Crc32::calculate(header_span);
     const bool supported_version = (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
-                                   (header_.version == CAPTURE_FORMAT_VERSION_2 && header_.magic == CAPTURE_FILE_MAGIC_V2);
-    const bool invalid_channel_rate = header_.version == CAPTURE_FORMAT_VERSION_2 &&
+                                   (header_.version == CAPTURE_FORMAT_VERSION_2 && header_.magic == CAPTURE_FILE_MAGIC_V2) ||
+                                   (header_.version == CAPTURE_FORMAT_VERSION_3 && header_.magic == CAPTURE_FILE_MAGIC_V3);
+    const bool invalid_channel_rate = has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RATE) &&
         (!std::isfinite(header_.channel_rate_hz) || header_.channel_rate_hz <= 0);
-    const bool invalid_ranges = header_.version == CAPTURE_FORMAT_VERSION_2 &&
+    const bool invalid_ranges = has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES) && !valid_channel_ranges(header_.active_channels_mask, header_.channel_ranges);
     if (invalid_ranges || invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
         header_.header_size != sizeof(header_) || header_.active_channels_mask == 0 ||
@@ -195,7 +197,7 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
     if (file_.eof()) return std::unexpected(ReadError::EndOfFile);
     const auto begin = file_.tellg();
     if (begin < 0) return std::unexpected(ReadError::IoError);
-    const bool known = valid_blocks_read_ || (header_.version == CAPTURE_FORMAT_VERSION_2 &&
+    const bool known = valid_blocks_read_ || (has_extended_capture_header(header_.version) &&
                                                (header_.reserved_flags & HAS_FIRST_SEQUENCE));
     const auto expected = known ? std::optional(expected_seq_) : std::nullopt;
     std::optional<ReadError> reason;
@@ -247,7 +249,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (file_.bad()) return std::unexpected(ReadError::IoError);
     const auto count = file_.gcount();
     if (count == 0 && file_.eof()) return std::unexpected(ReadError::EndOfFile);
-    if (header_.version == CAPTURE_FORMAT_VERSION_2 && count == USB_GAP_TRAILER.size() &&
+    if (has_extended_capture_header(header_.version) && count == USB_GAP_TRAILER.size() &&
         file_.eof() && std::memcmp(&b_hdr, USB_GAP_TRAILER.data(), USB_GAP_TRAILER.size()) == 0) {
         ++gaps_detected_;
         return std::unexpected(ReadError::SequenceGap);
@@ -284,10 +286,10 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         return std::unexpected(ReadError::PayloadTruncated);
     }
 
-    const bool raw = header_.version == CAPTURE_FORMAT_VERSION_2 &&
+    const bool raw = has_extended_capture_header(header_.version) &&
                      header_.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
-    const bool extended = header_.version == CAPTURE_FORMAT_VERSION_2;
+    const bool extended = has_extended_capture_header(header_.version);
     const size_t tail_words = extended ? b_hdr.trailing_adc_words : 0;
     const uint8_t width = extended ? b_hdr.physical_scan_width : 0;
     const size_t tail_bytes = tail_words * sizeof(core::RawSample);
@@ -324,7 +326,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     payload_buffer_.resize(buffer_size);
     const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
     bool invalid_adc = false;
-    uint32_t actual_crc = 0;
+    uint32_t actual_crc = ~block_crc_seed(header_.version, b_hdr);
     for (size_t offset = 0; offset < payload_size;) {
         const size_t length = std::min(payload_buffer_.size(), payload_size - offset);
         auto chunk = std::span(payload_buffer_).first(length);
@@ -379,7 +381,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             output->physical_scan_width = width;
         }
     }
-    const bool known_start = header_.version == CAPTURE_FORMAT_VERSION_2 && (header_.reserved_flags & HAS_FIRST_SEQUENCE);
+    const bool known_start = has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_FIRST_SEQUENCE);
     if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
     }
@@ -439,6 +441,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     if (header_.version == CAPTURE_FORMAT_VERSION) {
         report.demonstrated_guarantees = "Versao 1 (legada): CRC32 por bloco e cabecalho; sem trailer de conclusao";
+    } else if (header_.version == CAPTURE_FORMAT_VERSION_3) {
+        report.demonstrated_guarantees = "Versao 3: CRC32 do cabecalho e payload de cada bloco, suporte a trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_2) {
         report.demonstrated_guarantees = "Versao 2: CRC32 por bloco, cabecalho estendido com taxas e ranges, suporte a trailer LSEND01";
     } else {

@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as temp:
     result = run(directory, "--output", str(output), "--samples", "3")
     assert result.returncode == 1 and b"--overwrite" in result.stderr and output.read_bytes() == original
     result = run(directory, "--output", str(sentinel), "--samples", "3", "--overwrite", "--verify")
-    assert result.returncode == 0 and sentinel.read_bytes().startswith(b"LSREC02"), result.stderr
+    assert result.returncode == 0 and sentinel.read_bytes().startswith(b"LSREC03"), result.stderr
     contested = directory / "concurrent.lsrec"
     commands = ([binary, "--output", contested, "--channels", str(channels), "--samples", "3", "--verify"]
                 for channels in (1, 2))
@@ -178,6 +178,11 @@ with tempfile.TemporaryDirectory() as temp:
         offsets.append(pos)
         pos += 36 + int.from_bytes(multi[pos + 24:pos + 28], "little")
     assert pos == len(multi)
+    def refresh_block_crc(data, offset):
+        size = int.from_bytes(data[offset + 24:offset + 28], "little")
+        crc = zlib.crc32(data[offset:offset + 32])
+        crc = zlib.crc32(data[offset + 36:offset + 36 + size], crc)
+        struct.pack_into("<I", data, offset + 32, crc)
     def scan(data):
         damaged.write_bytes(data)
         scanned = run(directory, "--scan-gaps", str(damaged))
@@ -189,6 +194,7 @@ with tempfile.TemporaryDirectory() as temp:
     base_ns = 1_760_000_000_000_000_001
     for index, offset in enumerate(offsets):
         stamps[offset+12:offset+20] = (base_ns + index).to_bytes(8, "little")
+        refresh_block_crc(stamps, offset)
     for lost in (0, 1, len(offsets)-1):
         bad = stamps.copy()
         bad[offsets[lost]+36] ^= 1
@@ -204,7 +210,7 @@ with tempfile.TemporaryDirectory() as temp:
     for lost in (0, 1, len(offsets) - 1):
         bad[offsets[lost] + 36] ^= 1
     first_gap, terminal_gap, summary = scan(bad)
-    assert first_gap["reason"] == terminal_gap["reason"] == "Payload CRC mismatch"
+    assert first_gap["reason"] == terminal_gap["reason"] == "CRC mismatch"
     assert (first_gap["begin_offset"], first_gap["end_offset"]) == ("64", str(offsets[2]))
     assert (first_gap["expected_sequence"], first_gap["resumed_sequence"]) == ("0", "2")
     assert first_gap["resumed_block_time_ns"] == str(base_ns + 2)
@@ -218,7 +224,9 @@ with tempfile.TemporaryDirectory() as temp:
         if damage == "crc": bad[start+36] ^= 1
         if damage == "layout": bad[start:start+4] = b"oops"
         if damage == "missing": del bad[start:end]
-        if damage == "flag": bad[start+29] |= 8
+        if damage == "flag":
+            bad[start+29] |= 8
+            refresh_block_crc(bad, start)
         if damage == "junk": bad[start:start] = bytes(65536)
         if damage == "tail": del bad[start+37:]
         gap, summary = scan(bad)
@@ -237,6 +245,8 @@ with tempfile.TemporaryDirectory() as temp:
     flagged = bytearray(multi)
     flagged[offsets[0] + 29] |= 0x0a  # overrun and hardware error
     flagged[offsets[1] + 29] |= 0x06  # overrun and truncated-block flag
+    refresh_block_crc(flagged, offsets[0])
+    refresh_block_crc(flagged, offsets[1])
     gap, summary = scan(flagged)
     assert gap["expected_sequence"] == "0" and gap["resumed_sequence"] == "2"
     assert int(gap["begin_offset"]) == offsets[0] and int(gap["end_offset"]) == offsets[2]
@@ -247,6 +257,7 @@ with tempfile.TemporaryDirectory() as temp:
     summary = b"primeira sequencia 0, overruns: 2, blocos marcados como truncados: 1, erros de hardware: 1"
     assert summary in result.stderr and damaged.read_bytes() == flagged
     flagged[offsets[1] + 29] |= 0x01  # a gap also takes precedence over acquisition errors
+    refresh_block_crc(flagged, offsets[1])
     damaged.write_bytes(flagged)
     result = run(directory, "--verify-file", str(damaged))
     assert result.returncode == 1 and b"Gaps de sequencia: 1" in result.stderr and summary in result.stderr
@@ -266,7 +277,7 @@ with tempfile.TemporaryDirectory() as temp:
     result = run(directory, "--verify-file", str(damaged))
     if result.returncode != 1 or b"sequence" not in result.stderr.lower():
         raise AssertionError(f"missing first block passed verification: {result.stderr!r}")
-    # Older V2 writers allowed recording to start at an arbitrary sequence.
+    # Without the optional first-sequence field, an arbitrary start is valid.
     legacy = bytearray(damaged.read_bytes())
     legacy[35] &= ~2
     legacy[60:64] = zlib.crc32(legacy[:60]).to_bytes(4, "little")

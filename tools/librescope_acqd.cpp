@@ -112,15 +112,15 @@ int inspect_capture(const std::filesystem::path& path) {
         return 1;
     }
     const auto& h = reader.header();
-    const bool v2 = h.version == CAPTURE_FORMAT_VERSION_2;
-    const bool raw = v2 && h.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    const bool extended = has_extended_capture_header(h.version);
+    const bool raw = extended && h.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     Json::object result{{"version", static_cast<int>(h.version)}, {"storage", raw ? "raw" : "volts"},
         {"channel_mask", h.active_channels_mask}, {"channels", h.channel_count},
         {"start_timestamp_ns", std::to_string(h.start_timestamp_ns)}, {"sample_rate_hz", h.sample_rate_hz},
         {"channel_rate_hz", nullptr}, {"channel_ranges", nullptr}, {"first_sequence", nullptr}};
-    if (v2 && (h.reserved_flags & HAS_CHANNEL_RATE)) result["channel_rate_hz"] = double(h.channel_rate_hz);
-    if (v2 && (h.reserved_flags & HAS_FIRST_SEQUENCE)) result["first_sequence"] = std::to_string(h.first_sequence);
-    if (v2 && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
+    if (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) result["channel_rate_hz"] = double(h.channel_rate_hz);
+    if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) result["first_sequence"] = std::to_string(h.first_sequence);
+    if (extended && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
         Json::object ranges;
         for (size_t ch = 0; ch < h.channel_ranges.size(); ++ch) {
             const auto code = h.channel_ranges[ch];

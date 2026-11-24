@@ -13,6 +13,7 @@
 
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/backends/simulated_device.hpp"
 
@@ -307,7 +308,7 @@ void test_checked_writer_and_raw_roundtrip() {
     TEST_ASSERT(reader.open(path));
     auto decoded = reader.read_next_block();
     TEST_ASSERT(decoded && decoded->raw_channels == b.raw_channels);
-    TEST_ASSERT(reader.header().magic == CAPTURE_FILE_MAGIC_V2);
+    TEST_ASSERT(reader.header().magic == CAPTURE_FILE_MAGIC_V3);
     TEST_ASSERT(reader.header().sample_rate_hz == 1000);
     TEST_ASSERT(decoded->sample_rate_hz == 500);
     TEST_ASSERT(decoded->channels[0].empty());
@@ -376,6 +377,10 @@ void test_strict_streaming_verification() {
         }
         reader.close();
     };
+    const std::span payload{reinterpret_cast<const uint8_t*>(b.channels[0].data()), sizeof(float)};
+    auto refresh_crc = [&](BlockHeader& block) {
+        block.block_crc32 = Crc32::calculate(payload, block_crc_seed(CAPTURE_FORMAT_VERSION_3, block));
+    };
     auto bad = original;
     bad.points_per_channel = UINT32_MAX;
     check(bad, ReadError::InvalidBlock);
@@ -384,12 +389,14 @@ void test_strict_streaming_verification() {
     check(bad, ReadError::InvalidBlock);
     bad = original;
     bad.seq_id = 0;
+    refresh_crc(bad);
     check(bad, ReadError::SequenceGap);
     bad = original;
     bad.block_crc32 ^= 1;
     check(bad, ReadError::ChecksumMismatch);
     bad = original;
     bad.flags = Flag_BufferOverrun;
+    refresh_crc(bad);
     check(bad, ReadError::AcquisitionError);
     bad = original;
     bad.sync_marker = 0;
@@ -486,10 +493,26 @@ void test_legacy_raw_label_and_invalid_file_headers() {
     header.version = CAPTURE_FORMAT_VERSION;
     header.sample_format = static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     install_header(header);
+    {
+        const auto payload = std::span(reinterpret_cast<const uint8_t*>(batch.channels[0].data()),
+                                       batch.channels[0].size() * sizeof(float));
+        const auto legacy_crc = Crc32::calculate(payload);
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(sizeof(CaptureFileHeader) + offsetof(BlockHeader, block_crc32));
+        TEST_ASSERT(file.write(reinterpret_cast<const char*>(&legacy_crc), sizeof(legacy_crc)));
+    }
     TEST_ASSERT(reader.open(path));
     auto decoded = reader.read_next_block();
     TEST_ASSERT(decoded && decoded->channels[0] == batch.channels[0]);
     TEST_ASSERT(decoded->raw_channels[0].empty());
+    TEST_ASSERT(reader.verify_remaining());
+    reader.close();
+    const auto migrated = test::temp_directory() / "migrated_v1.lsrec";
+    const auto recovery = recover_capture(path, migrated);
+    TEST_ASSERT(recovery && recovery->success);
+    TEST_ASSERT(reader.open(migrated) && reader.header().version == CAPTURE_FORMAT_VERSION_3);
+    const auto migrated_batch = reader.read_next_block();
+    TEST_ASSERT(migrated_batch && migrated_batch->channels[0] == batch.channels[0]);
     TEST_ASSERT(reader.verify_remaining());
     reader.close();
     std::filesystem::remove(path);
@@ -532,7 +555,7 @@ void test_partial_physical_scans() {
             // Exercise the ADC domain check independently of CRC, in each layout.
             const size_t high = format == SampleStorageFormat::Float32_Volts ? payload.size() - 1 : 65537;
             payload[high] = 0x10;
-            header.block_crc32 = Crc32::calculate(payload);
+            header.block_crc32 = Crc32::calculate(payload, block_crc_seed(CAPTURE_FORMAT_VERSION_3, header));
             file.seekp(sizeof(CaptureFileHeader));
             TEST_ASSERT(file.write(reinterpret_cast<const char*>(&header), sizeof(header)));
             TEST_ASSERT(file.write(reinterpret_cast<const char*>(payload.data()), payload.size()));

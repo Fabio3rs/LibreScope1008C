@@ -867,7 +867,7 @@ void OscilloscopeController::advance_replay() {
         if (frame->batch) {
             auto& batch = *frame->batch;
             replay_position_ = tr("Bloco %1").arg(batch.sequence_id);
-            if (reader->header().version == recording::CAPTURE_FORMAT_VERSION_2 &&
+            if (recording::has_extended_capture_header(reader->header().version) &&
                 reader->header().sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16) &&
                 !(reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES))
                 replay_position_ += tr(" (escala nominal presumida ±20 V)");

@@ -30,8 +30,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     report.original_status = initial_audit.status;
 
     const auto& h = reader.header();
-    const bool v2 = h.version == CAPTURE_FORMAT_VERSION_2;
-    const auto storage = static_cast<SampleStorageFormat>(h.sample_format);
+    const bool extended = has_extended_capture_header(h.version);
+    const auto storage = extended ? static_cast<SampleStorageFormat>(h.sample_format)
+                                  : SampleStorageFormat::Float32_Volts;
 
     // Reabre para leitura dos blocos
     if (auto reopen = reader.open(input_path); !reopen) {
@@ -40,11 +41,11 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
 
     CaptureWriter writer;
     std::optional<ChannelRanges> ranges;
-    if (v2 && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
+    if (extended && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
         ranges = h.channel_ranges;
     }
-    double ch_rate = (v2 && (h.reserved_flags & HAS_CHANNEL_RATE)) ? h.channel_rate_hz : 0.0;
-    std::optional<uint64_t> first_seq = (v2 && (h.reserved_flags & HAS_FIRST_SEQUENCE)) ? std::optional(h.first_sequence) : std::nullopt;
+    double ch_rate = (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) ? h.channel_rate_hz : 0.0;
+    std::optional<uint64_t> first_seq = (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) ? std::optional(h.first_sequence) : std::nullopt;
 
     auto wr_res = writer.open(
         output_path,

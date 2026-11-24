@@ -31,7 +31,7 @@ if os.name == "nt":
         reader.start()
         result = run(address)
         reader.join(timeout=2)
-    if headers != [b"LSREC02\0"]:
+    if headers != [b"LSREC03\0"]:
         raise RuntimeError("The named pipe did not receive the LSREC header")
     if b"Blocos confirmados por flush: 0," not in result.stderr:
         raise RuntimeError(f"Unexpected block count after the pipe closed: {result.stderr!r}")
@@ -49,7 +49,7 @@ elif sys.platform.startswith("linux"):
         output = Path(root) / "limited.lsrec"
         result = run(output, preexec_fn=allow_only_header)
         data = output.read_bytes()
-    if len(data) != 64 or not data.startswith(b"LSREC02\0"):
+    if len(data) != 64 or not data.startswith(b"LSREC03\0"):
         raise RuntimeError("The capture did not persist exactly its header")
     if b"Blocos confirmados por flush: 0," not in result.stderr:
         raise RuntimeError(f"Unexpected block count at the file size limit: {result.stderr!r}")

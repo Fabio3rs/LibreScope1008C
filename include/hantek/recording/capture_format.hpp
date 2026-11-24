@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
 #include <array>
 #include <string_view>
 #include <string>
@@ -28,6 +29,15 @@ inline constexpr uint32_t CAPTURE_FORMAT_VERSION_2 = 2;
 inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V2 = {
     'L', 'S', 'R', 'E', 'C', '0', '2', 0
 };
+inline constexpr uint32_t CAPTURE_FORMAT_VERSION_3 = 3;
+inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V3 = {
+    'L', 'S', 'R', 'E', 'C', '0', '3', '\0'
+};
+
+constexpr bool has_extended_capture_header(uint32_t version) noexcept {
+    return version == CAPTURE_FORMAT_VERSION_2 || version == CAPTURE_FORMAT_VERSION_3;
+}
+
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
 inline constexpr uint8_t HAS_FIRST_SEQUENCE = 2;
 inline constexpr uint8_t HAS_CHANNEL_RANGES = 4;
@@ -143,7 +153,7 @@ struct BlockHeader {
     uint8_t flags{0};                       ///< BlockFlags (Gap, Overrun, etc.)
     uint8_t trailing_adc_words{0};          ///< V2, contagem de palavras da varredura parcial
     uint8_t physical_scan_width{0};         ///< V2, largura da varredura parcial
-    uint32_t block_crc32{0};                ///< CRC32 sobre o payload de amostras
+    uint32_t block_crc32{0};                ///< CRC32 do payload (v1/v2), ou cabeçalho e payload (v3)
 };
 static_assert(sizeof(BlockHeader) == 36, "BlockHeader deve possuir exatamente 36 bytes");
 
@@ -199,6 +209,15 @@ public:
 private:
     static inline constexpr std::array<uint32_t, 256> TABLE = make_crc32_table();
 };
+
+// Seed for the existing incremental IEEE CRC. V3 includes the first 32
+// bytes of the packed little-endian block header, excluding its CRC field.
+inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noexcept {
+    static_assert(offsetof(BlockHeader, block_crc32) == 32);
+    if (version != CAPTURE_FORMAT_VERSION_3) return 0xffffffffu;
+    return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
+                              offsetof(BlockHeader, block_crc32)});
+}
 
 inline uint32_t calculate_trailer_crc32(const CaptureCompletionTrailer& trailer) noexcept {
     auto span = std::span<const uint8_t>(
