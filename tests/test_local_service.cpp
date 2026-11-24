@@ -191,6 +191,9 @@ int main(int argc, char** argv) {
             gui.set_math_use_scalar_b(true);
             gui.set_math_scalar_b(1);
             gui.set_math_enabled(true);
+            gui.set_xy_channel_x(1);
+            gui.set_xy_channel_y(7);
+            gui.set_xy_mode_enabled(true);
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
@@ -241,7 +244,8 @@ int main(int argc, char** argv) {
             }
             require(poll([&] { return gui.fft_valid() &&
                 std::abs(gui.fft_peak_frequency() - 100.0) <= gui.fft_frequency_step() &&
-                gui.math_valid() && gui.get_math_data_copy().size() > 512; }),
+                gui.math_valid() && gui.get_math_data_copy().size() > 512 &&
+                gui.xy_valid() && gui.get_xy_data_copy().size() == 4000; }),
                 "Qt analyzed the display envelope instead of the full service window");
             require(poll([&] { const auto f = gui.getMeasurement(1, "freq"); return f == "100.0 Hz" || f == "100,0 Hz"; }),
                     "Qt failed to use the complete CH2 measurement window");

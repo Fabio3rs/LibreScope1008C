@@ -277,6 +277,19 @@ void test_oscilloscope_controller_xy_integration() {
     TEST_ASSERT(controller.getXyPoints().isEmpty());
 }
 
+void test_xy_rejects_unusable_alignment() {
+    const std::vector<float> samples{1.0f, 2.0f, 3.0f};
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    const auto unit = core::PhysicalUnit::Volts;
+    TEST_ASSERT(!dsp::XyProcessor::compute(samples, nan, unit, samples, 1000, unit, 0).valid);
+    TEST_ASSERT(!dsp::XyProcessor::compute(samples, 1000, unit, samples, 1000, unit, nan).valid);
+    TEST_ASSERT(!dsp::XyProcessor::compute(samples, 1000, unit, samples, 1000, unit, 1).valid);
+    const float limit = std::numeric_limits<float>::max();
+    const std::vector<float> extremes{-limit, limit};
+    const auto aligned = dsp::XyProcessor::compute(samples, 2000, unit, extremes, 1000, unit, 0);
+    TEST_ASSERT(aligned.valid && aligned.points[1].valid && aligned.points[1].y == 0.0f);
+}
+
 int main() {
     std::cout << "=== TestXyPlot (G23) ===\n";
     run_test("test_xy_in_phase_line", test_xy_in_phase_line);
@@ -286,6 +299,7 @@ int main() {
     run_test("test_xy_intermediate_phase_lissajous", test_xy_intermediate_phase_lissajous);
     run_test("test_xy_gap_and_discontinuity_handling", test_xy_gap_and_discontinuity_handling);
     run_test("test_xy_multiplexing_deskew_compensation", test_xy_multiplexing_deskew_compensation);
+    run_test("test_xy_rejects_unusable_alignment", test_xy_rejects_unusable_alignment);
     run_test("test_xy_heterogeneous_physical_units", test_xy_heterogeneous_physical_units);
     run_test("test_oscilloscope_controller_xy_integration", test_oscilloscope_controller_xy_integration);
 

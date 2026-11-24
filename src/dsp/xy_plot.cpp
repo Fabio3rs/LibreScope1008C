@@ -71,7 +71,8 @@ XyResult XyProcessor::compute(
     result.unit_x = unit_x;
     result.unit_y = unit_y;
 
-    if (samples_x.empty() || samples_y.empty() || rate_x <= 0.0 || rate_y <= 0.0) {
+    if (samples_x.empty() || samples_y.empty() || !std::isfinite(rate_x) || !std::isfinite(rate_y) ||
+        rate_x <= 0.0 || rate_y <= 0.0 || !std::isfinite(deskew_seconds)) {
         return result;
     }
 
@@ -104,16 +105,15 @@ XyResult XyProcessor::compute(
         const size_t len = samples_x.size();
         result.points.resize(len);
 
-        const double dt_x = 1.0 / rate_x;
         const double max_idx_y = static_cast<double>(samples_y.size() - 1);
-        const double step_y = rate_y * dt_x;
+        const double step_y = rate_y / rate_x;
         const double offset_y = -deskew_seconds * rate_y;
 
         for (size_t i = 0; i < len; ++i) {
             const float x = samples_x[i];
             const double pos_y = static_cast<double>(i) * step_y + offset_y;
 
-            if (pos_y < 0.0 || pos_y > max_idx_y || !std::isfinite(x)) {
+            if (!std::isfinite(pos_y) || pos_y < 0.0 || pos_y > max_idx_y || !std::isfinite(x)) {
                 result.points[i] = XyPoint{ x, 0.0f, false };
                 continue;
             }
@@ -130,7 +130,7 @@ XyResult XyProcessor::compute(
                 continue;
             }
 
-            const float y = y0 + frac * (y1 - y0);
+            const float y = std::lerp(y0, y1, frac);
             result.points[i] = XyPoint{ x, y, true };
 
             if (x < min_x) min_x = x;
@@ -144,7 +144,7 @@ XyResult XyProcessor::compute(
     result.max_x = (min_x <= max_x) ? max_x : 0.0f;
     result.min_y = (min_y <= max_y) ? min_y : 0.0f;
     result.max_y = (min_y <= max_y) ? max_y : 0.0f;
-    result.valid = !result.points.empty();
+    result.valid = min_x <= max_x && min_y <= max_y;
 
     auto [phase, p_valid] = estimate_phase_difference(result.points);
     result.estimated_phase_deg = phase;
