@@ -27,11 +27,13 @@ Com `keep_partial_on_error`, um conteúdo parcial pode ser publicado sob as mesm
 
 ## Tempo e canais em sessões com múltiplos blocos
 
-O CSV usa spans alinhados aos blocos gravados. Cada span identifica posição na janela e no bloco, segmento, taxa efetiva, máscara e início de lacuna. A coluna `Gap` marca a primeira amostra após uma descontinuidade registrada, mesmo quando ela está no meio de um lote de exportação. Os canais presentes na região definem as colunas e os trechos sem amostras deixam os respectivos campos vazios.
+O CSV usa spans alinhados aos blocos gravados. Cada span identifica posição na janela e no bloco, segmento, taxa efetiva, máscara e início de lacuna. A coluna `Gap` marca a primeira amostra após uma descontinuidade registrada, mesmo quando ela está no meio de um lote de exportação. Os canais presentes na região definem as colunas. Uma célula vazia indica canal ausente naquele trecho ou amostra sem valor finito.
 
-`RelativeSeconds` soma as durações das amostras efetivamente registradas com a taxa do span e exclui o tempo perdido nas lacunas. `AbsoluteTimestamp` combina o timestamp de host gravado com um deslocamento estimado pela taxa do bloco e escreve segundos com nove dígitos fracionários. A origem do relógio pode ser desconhecida em versões legadas. Os valores podem se sobrepor ou regredir, inclusive por atraso de transporte. `SampleIndex` identifica a posição lógica nas amostras armazenadas.
+`RelativeSeconds` soma as durações das amostras efetivamente registradas com a taxa do span e exclui o tempo perdido nas lacunas. `AbsoluteTimestamp` combina o carimbo de host gravado com um deslocamento estimado pela taxa do bloco e escreve segundos com nove dígitos fracionários. O LSREC atual não codifica o domínio de relógio de cada carimbo. Os valores podem se sobrepor ou regredir, inclusive por atraso de transporte. `SampleIndex` identifica a posição lógica nas amostras armazenadas.
 
-TSV e AMR exigem taxa uniforme e amostras presentes nos canais selecionados. Uma lacuna interna invalida a exportação nesses formatos e se aplica a política de arquivo parcial.
+TSV e AMR exigem taxa uniforme e valores finitos nos canais selecionados. Uma lacuna interna, um canal ausente ou uma amostra sem valor finito invalida a exportação nesses formatos. A política de arquivo parcial continua sendo aplicada.
+
+O exportador headless aceita `--replay-cache-mib N` para definir o orçamento de cache de blocos. O padrão é 32 MiB e zero desativa o cache. O tamanho da janela por lote é controlado por `--chunk`.
 
 ## 2. Diagrama de Fluxo de Exportação
 
