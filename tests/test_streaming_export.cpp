@@ -100,6 +100,41 @@ void test_terminal_gap_export() {
     }
 }
 
+void test_export_starting_at_gap_boundary() {
+    const auto source = test::temp_directory() / "export_gap_boundary.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 50'000, 1));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+    TEST_ASSERT(writer.write_batch(make_batch(2, 12, 1)));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    StreamingExporter exporter;
+    ExportOptions options;
+    options.start_sample = 12;
+    const auto csv = test::temp_directory() / "export_gap_boundary.csv";
+    const auto result = exporter.export_to_file(reader, csv, options);
+    TEST_ASSERT(result && result->gaps_recorded == 1);
+    std::ifstream exported(csv);
+    std::string row;
+    while (std::getline(exported, row) && row.starts_with('#')) {}
+    TEST_ASSERT(row == "Time_s,CH1_V,Gap");
+    TEST_ASSERT(std::getline(exported, row) && row.ends_with(",1"));
+
+    for (auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
+        options.format = format;
+        const auto output = test::temp_directory() /
+            (format == ExportFileFormat::Amr ? "export_gap_boundary.amr" : "export_gap_boundary.tsv");
+        const auto rejected = exporter.export_to_file(reader, output, options);
+        TEST_ASSERT(!rejected && rejected.error() == core::DeviceError::NotSupported);
+        TEST_ASSERT(!std::filesystem::exists(output));
+        options.start_sample = 13;
+        TEST_ASSERT(exporter.export_to_file(reader, output, options));
+        options.start_sample = 12;
+    }
+}
+
 // 1. Comparação independente de contagens e valores no formato CSV
 void test_csv_host_time_and_internal_gaps() {
     const auto source = test::temp_directory() / "time_and_gaps.lsrec";
@@ -701,6 +736,7 @@ int main() {
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
     run_test("test_terminal_gap_export", test_terminal_gap_export);
+    run_test("test_export_starting_at_gap_boundary", test_export_starting_at_gap_boundary);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);
     run_test("test_single_channel_legacy_tsv", test_single_channel_legacy_tsv);
     run_test("test_multichannel_legacy_tsv", test_multichannel_legacy_tsv);

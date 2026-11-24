@@ -12,10 +12,10 @@ namespace hantek::recording {
 namespace {
 
 bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t mask,
-                            double rate_hz, bool first_chunk) {
+                            double rate_hz) {
     for (const auto& span : spans) {
         if ((span.channel_mask & mask) != mask || span.sample_rate_hz != rate_hz ||
-            (span.gap_before && !(first_chunk && span.window_offset == 0))) return false;
+            span.gap_before) return false;
     }
     return true;
 }
@@ -339,7 +339,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
             return std::unexpected(batch_res.error());
         }
 
-        if (!legacy_chunk_supported(spans, effective_mask, rate_hz, samples_written == 0)) {
+        if (!legacy_chunk_supported(spans, effective_mask, rate_hz)) {
             cleanup_on_abort();
             return std::unexpected(core::DeviceError::NotSupported);
         }
@@ -499,7 +499,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
                 return std::unexpected(batch_res.error());
             }
 
-            if (!legacy_chunk_supported(spans, effective_mask, rate_hz, samples_written_this_ch == 0)) {
+            if (!legacy_chunk_supported(spans, effective_mask, rate_hz)) {
                 cleanup_on_abort();
                 return std::unexpected(core::DeviceError::NotSupported);
             }
