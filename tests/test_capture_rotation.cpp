@@ -396,6 +396,38 @@ void test_manifest_replacement_failure_keeps_checkpoint() {
 }
 #endif
 
+void test_disk_reserve_during_segment_switch() {
+    const auto directory = test::temp_directory();
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    policy.min_disk_free_bytes = 100;
+    RotatingCaptureWriter writer;
+    unsigned checks = 0;
+    writer.set_disk_space_provider([&](const auto&) { return ++checks < 4 ? 200u : 50u; });
+    const auto open = [&](const char* name) {
+        return writer.open(directory / name, 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
+                           0, CaptureCreation::Exclusive, std::nullopt, policy);
+    };
+    TEST_ASSERT(open("reserve.lsrec"));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1)));
+    const auto stopped = writer.write_batch(make_batch(1, 4, 1));
+    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::BufferOverflow && checks == 4);
+    TEST_ASSERT(!std::filesystem::exists(directory / "reserve_part0002.lsrec"));
+    std::ifstream stream(writer.manifest_path(), std::ios::binary);
+    const std::string data(std::istreambuf_iterator<char>(stream), {});
+    std::string error;
+    const auto manifest = json11::Json::parse(data, error);
+    TEST_ASSERT(error.empty() && manifest["final"].bool_value());
+    TEST_ASSERT(manifest["closure_reason"].string_value() == "DiskSpaceLow");
+    TEST_ASSERT(manifest["total_segments"].int_value() == 1);
+
+    policy.min_disk_free_bytes = 0;
+    TEST_ASSERT(open("disabled.lsrec"));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1)));
+    TEST_ASSERT(writer.write_batch(make_batch(1, 4, 1)));
+    TEST_ASSERT(writer.close() && checks == 4);
+}
+
 int main() {
     std::cout << "=== TestCaptureRotation (G16) ===\n";
     run_test("test_session_manifest_checkpoints_do_not_collide", test_session_manifest_checkpoints_do_not_collide);
@@ -406,6 +438,7 @@ int main() {
     run_test("test_rotation_by_duration", test_rotation_by_duration);
     run_test("test_manifest_generation_and_validation", test_manifest_generation_and_validation);
     run_test("test_low_disk_space_clean_stop", test_low_disk_space_clean_stop);
+    run_test("test_disk_reserve_during_segment_switch", test_disk_reserve_during_segment_switch);
     run_test("test_adjacent_segments_data_continuity", test_adjacent_segments_data_continuity);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";

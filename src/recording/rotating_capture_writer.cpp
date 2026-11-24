@@ -128,8 +128,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
     ++current_segment_index_;
     current_segment_path_ = make_segment_path(current_segment_index_);
 
-    const uint64_t free_space = check_disk_space(current_segment_path_);
-    if (free_space < policy_.min_disk_free_bytes) {
+    if (policy_.min_disk_free_bytes &&
+        check_disk_space(current_segment_path_) < policy_.min_disk_free_bytes) {
         return std::unexpected(core::DeviceError::BufferOverflow);
     }
 
@@ -263,8 +263,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
 
     // 1. Verificação contínua de espaço em disco
-    const uint64_t free_space = check_disk_space(current_segment_path_);
-    if (free_space < policy_.min_disk_free_bytes) {
+    if (policy_.min_disk_free_bytes &&
+        check_disk_space(current_segment_path_) < policy_.min_disk_free_bytes) {
         const auto closed = close_current_segment(ClosureReason::DiskSpaceLow);
         is_open_ = false;
         if (!closed) return closed;
@@ -301,7 +301,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
         auto start_res = start_new_segment(batch.sequence_id);
         if (!start_res) {
             is_open_ = false;
-            if (auto checkpoint = write_manifest(ClosureReason::IoError, true); !checkpoint) return checkpoint;
+            const auto reason = start_res.error() == core::DeviceError::BufferOverflow
+                ? ClosureReason::DiskSpaceLow : ClosureReason::IoError;
+            if (auto checkpoint = write_manifest(reason, reason == ClosureReason::DiskSpaceLow); !checkpoint)
+                return checkpoint;
             return start_res;
         }
     }
