@@ -3,6 +3,7 @@
 #include <chrono>
 #include <ctime>
 #include <numeric>
+#include <optional>
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -135,6 +136,7 @@ std::vector<float> generate_synthetic_signal(size_t count, float freq = 1000.0f,
 int main(int argc, char** argv) {
     const char* json_path = nullptr;
     bool sync_on_close = false;
+    unsigned channel_count = 8;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--sync-on-close" && !sync_on_close) {
@@ -142,8 +144,11 @@ int main(int argc, char** argv) {
         } else if (arg == "--json" && !json_path && i + 1 < argc &&
                    !std::string_view(argv[i + 1]).starts_with("--")) {
             json_path = argv[++i];
+        } else if (arg == "--channels" && i + 1 < argc &&
+                   (std::string_view(argv[i + 1]) == "1" || std::string_view(argv[i + 1]) == "8")) {
+            channel_count = argv[++i][0] == '1' ? 1 : 8;
         } else {
-            std::cerr << "Uso: benchmark_pipeline [--sync-on-close] [--json arquivo.json]\n";
+            std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--sync-on-close] [--json arquivo.json]\n";
             return 2;
         }
     }
@@ -157,6 +162,7 @@ int main(int argc, char** argv) {
               << "========================================================================================\n\n";
 
     std::vector<BenchmarkStats> results;
+    const auto profile = std::to_string(channel_count) + "ch";
 
     // -------------------------------------------------------------------------
     // 1. Ingestão e Conversão de Pacotes (SimulatedDevice)
@@ -171,42 +177,40 @@ int main(int argc, char** argv) {
 
         for (uint8_t ch = 0; ch < 8; ++ch) {
             hantek::core::ChannelConfig cfg{};
-            cfg.enabled = true;
+            cfg.enabled = ch < channel_count;
             cfg.range = hantek::core::VoltageRange::Range_20V;
             cfg.probe_attenuation = 1.0f;
-            (void)sim.configure_channel(ch, cfg);
+            if (!sim.configure_channel(ch, cfg)) return 1;
         }
-        (void)sim.configure_sample_rate(hantek::core::SampleRateCode::Rate_200kSa);
+        if (!sim.configure_sample_rate(hantek::core::SampleRateCode::Rate_200kSa)) return 1;
 
         std::mutex cb_mutex;
         std::vector<double> times_us;
         size_t total_samples = 0;
-        auto last_time = std::chrono::steady_clock::now();
+        std::optional<std::chrono::steady_clock::time_point> last_time;
 
         sim.set_data_callback([&](const hantek::core::SampleBatch& batch) {
             auto now = std::chrono::steady_clock::now();
             std::lock_guard<std::mutex> lock(cb_mutex);
-            double dt_us = std::chrono::duration<double, std::micro>(now - last_time).count();
-            last_time = now;
-            times_us.push_back(dt_us);
-            for (size_t ch = 0; ch < 8; ++ch) {
-                total_samples += batch.channels[ch].size();
+            if (last_time) {
+                times_us.push_back(std::chrono::duration<double, std::micro>(now - *last_time).count());
+                for (const auto& channel : batch.channels) total_samples += channel.size();
             }
+            last_time = now;
         });
 
-        last_time = std::chrono::steady_clock::now();
-        (void)sim.start_acquisition(hantek::core::AcquisitionMode::Triggered);
+        if (!sim.start_acquisition(hantek::core::AcquisitionMode::Triggered)) return 1;
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        (void)sim.stop_acquisition();
+        if (!sim.stop_acquisition()) return 1;
         sim.close();
 
-        // Remove primeiro intervalo transitório de inicialização
-        if (times_us.size() > 1) {
-            times_us.erase(times_us.begin());
+        if (times_us.empty() || total_samples == 0) {
+            std::cerr << "A aquisição simulada não entregou intervalos suficientes.\n";
+            return 1;
         }
 
         size_t total_bytes = total_samples * sizeof(float);
-        auto stats = BenchmarkStats::compute("USB Ingestion & Channel Conversion (8ch)", times_us, total_bytes, total_samples);
+        auto stats = BenchmarkStats::compute("Simulator Triggered Callback Intervals (" + profile + ")", times_us, total_bytes, total_samples);
         results.push_back(stats);
         std::cout << "OK (Mediana intervalo: " << stats.median_us << " us, P95: " << stats.p95_us << " us, "
                   << stats.rate_ksas << " kSa/s)\n";
@@ -219,16 +223,17 @@ int main(int argc, char** argv) {
     const auto bench_lsrec = test::temp_directory() / "capture.lsrec";
     {
         hantek::recording::CaptureWriter writer;
-        if (!writer.open(bench_lsrec, 200000.0, 0xFF, hantek::recording::SampleStorageFormat::Float32_Volts).has_value()) {
+        const auto channel_mask = static_cast<uint8_t>((1u << channel_count) - 1);
+        if (!writer.open(bench_lsrec, 200000.0, channel_mask, hantek::recording::SampleStorageFormat::Float32_Volts)) {
             std::cerr << "FAIL: nao foi possivel criar arquivo temporario LSREC\n";
             return 1;
         }
 
         const size_t num_blocks = 1000;
-        const size_t samples_per_channel = 500; // 4000 amostras por bloco em 8 canais
+        const size_t samples_per_channel = 500;
         hantek::core::SampleBatch batch{};
         batch.sample_rate_hz = 200000.0;
-        for (size_t ch = 0; ch < 8; ++ch) {
+        for (size_t ch = 0; ch < channel_count; ++ch) {
             batch.channels[ch] = generate_synthetic_signal(samples_per_channel, 1000.0f + ch * 100.0f);
         }
 
@@ -247,7 +252,7 @@ int main(int argc, char** argv) {
             }
             double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
             times_us.push_back(elapsed);
-            total_bytes_written += sizeof(hantek::recording::BlockHeader) + 8 * samples_per_channel * sizeof(float);
+            total_bytes_written += sizeof(hantek::recording::BlockHeader) + channel_count * samples_per_channel * sizeof(float);
         }
         const auto close_start = std::chrono::steady_clock::now();
         const auto closed = writer.close(false, hantek::recording::ClosureReason::Normal,
@@ -258,7 +263,8 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        auto stats = BenchmarkStats::compute("LSREC v3 Block Write (8ch x 500 Sa)", times_us, total_bytes_written, num_blocks * samples_per_channel * 8);
+        auto stats = BenchmarkStats::compute("LSREC v3 Block Write (" + profile + " x 500 Sa)",
+                                             times_us, total_bytes_written, num_blocks * samples_per_channel * channel_count);
         results.push_back(stats);
         std::vector<double> close_us{std::chrono::duration<double, std::micro>(close_end - close_start).count()};
         results.push_back(BenchmarkStats::compute(
@@ -522,6 +528,7 @@ int main(int argc, char** argv) {
                  << "  \"timestamp\": \"" << std::put_time(std::gmtime(&now), "%Y-%m-%dT%H:%M:%SZ") << "\",\n"
                  << "  \"task\": \"G36\",\n"
                  << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
+                 << "  \"capture_channels\": " << channel_count << ",\n"
                  << "  \"environment\": {\n"
                  << "    \"compiler\": \"" LIBRESCOPE_BENCH_COMPILER "\",\n"
                  << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
