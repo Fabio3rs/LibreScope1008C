@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [switch]$Force,
-    [switch]$Inspect
+    [switch]$Inspect,
+    [switch]$ListCompatible
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,12 +13,39 @@ function Get-HantekDriverBinding {
     Get-PnpDevice -PresentOnly | Where-Object {
         $_.InstanceId -match '^USB\\VID_0783&PID_(5725|1008)\\'
     } | ForEach-Object {
+        $device = $_
+        $properties = @{}
+        $keys = @(
+            'DEVPKEY_Device_Service', 'DEVPKEY_Device_DriverInfPath',
+            'DEVPKEY_Device_DriverProvider', 'DEVPKEY_Device_DriverVersion',
+            'DEVPKEY_Device_HardwareIds'
+        )
+        Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName $keys | ForEach-Object {
+            $properties[$_.KeyName] = $_.Data
+        }
         [pscustomobject]@{
-            InstanceId = $_.InstanceId
-            Status = $_.Status
-            Service = (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName DEVPKEY_Device_Service).Data
+            InstanceId = $device.InstanceId
+            Status = $device.Status
+            Service = $properties['DEVPKEY_Device_Service']
+            Inf = $properties['DEVPKEY_Device_DriverInfPath']
+            Provider = $properties['DEVPKEY_Device_DriverProvider']
+            Version = $properties['DEVPKEY_Device_DriverVersion']
+            HardwareIds = $properties['DEVPKEY_Device_HardwareIds']
         }
     }
+}
+
+if ($ListCompatible) {
+    $bindings = @(Get-HantekDriverBinding)
+    if (!$bindings.Count) {
+        Write-Warning 'Nenhum dispositivo Hantek conectado.'
+        exit 1
+    }
+    foreach ($binding in $bindings) {
+        & pnputil.exe /enum-devices /instanceid $binding.InstanceId /drivers
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    exit 0
 }
 
 if ($Inspect) {
