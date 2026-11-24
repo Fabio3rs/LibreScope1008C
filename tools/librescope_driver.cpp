@@ -56,6 +56,17 @@ bool acquisition_idle() {
     return idle;
 }
 
+bool is_elevated() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    TOKEN_ELEVATION elevation{};
+    DWORD bytes = 0;
+    const bool elevated = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &bytes) &&
+        elevation.TokenIsElevated;
+    CloseHandle(token);
+    return elevated;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -65,6 +76,10 @@ int main(int argc, char** argv) {
         !published_inf(argv[3])) {
         std::cerr << "Usage: librescope_driver <--dry-run|--apply> <Hantek USB instance ID> <oemN.inf>\n";
         return 2;
+    }
+    if (apply && !is_elevated()) {
+        std::cerr << "Run --apply from an elevated Windows terminal\n";
+        return 1;
     }
 
     DeviceSet devices;
