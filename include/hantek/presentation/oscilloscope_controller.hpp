@@ -23,6 +23,7 @@
 #include "hantek/dsp/math_channel.hpp"
 #include "hantek/dsp/xy_plot.hpp"
 #include "hantek/dsp/cursor_system.hpp"
+#include "hantek/dsp/reference_trace.hpp"
 
 namespace hantek::presentation {
 
@@ -114,6 +115,16 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString cursorVolt2Readout READ cursor_volt2_readout NOTIFY cursorReadoutsChanged)
     Q_PROPERTY(QString cursorDeltaVoltage READ cursor_delta_voltage NOTIFY cursorReadoutsChanged)
     Q_PROPERTY(bool cursorValid READ cursor_valid NOTIFY cursorReadoutsChanged)
+
+    // Curvas de Referência Independentes (G25)
+    Q_PROPERTY(bool refEnabled READ ref_enabled WRITE set_ref_enabled NOTIFY referenceChanged)
+    Q_PROPERTY(QString refName READ ref_name NOTIFY referenceChanged)
+    Q_PROPERTY(QString refSourceDescription READ ref_source_description NOTIFY referenceChanged)
+    Q_PROPERTY(int refSampleCount READ ref_sample_count NOTIFY referenceChanged)
+    Q_PROPERTY(double refVoltDiv READ ref_volt_div WRITE set_ref_volt_div NOTIFY referenceChanged)
+    Q_PROPERTY(double refOffsetVolts READ ref_offset_volts WRITE set_ref_offset_volts NOTIFY referenceChanged)
+    Q_PROPERTY(QString refUnit READ ref_unit NOTIFY referenceChanged)
+    Q_PROPERTY(bool refValid READ ref_valid NOTIFY referenceChanged)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -219,6 +230,15 @@ public:
     Q_INVOKABLE void setCursor2Position(double time_s, double volt);
     Q_INVOKABLE void moveCursorDelta(int cursor_index, double dt_s, double dv);
 
+    // Métodos Q_INVOKABLE para Curvas de Referência (G25)
+    Q_INVOKABLE void captureReference(int source_channel);
+    Q_INVOKABLE bool loadReferenceRfc(const QString& path);
+    Q_INVOKABLE bool saveReferenceRfc(const QString& path);
+    Q_INVOKABLE bool loadReferenceAmr(const QString& path, int channel);
+    Q_INVOKABLE void clearReference();
+    Q_INVOKABLE QList<double> getReferenceSamples() const;
+    Q_INVOKABLE QString getRefMeasurement(const QString& param) const;
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
@@ -293,6 +313,19 @@ public:
     [[nodiscard]] bool cursor_valid() const;
     void trigger_cursor_calculation();
 
+    // Métodos e controle de Curva de Referência (G25)
+    [[nodiscard]] bool ref_enabled() const noexcept { return ref_enabled_; }
+    void set_ref_enabled(bool enabled);
+    [[nodiscard]] QString ref_name() const;
+    [[nodiscard]] QString ref_source_description() const;
+    [[nodiscard]] int ref_sample_count() const;
+    [[nodiscard]] double ref_volt_div() const;
+    void set_ref_volt_div(double vd);
+    [[nodiscard]] double ref_offset_volts() const;
+    void set_ref_offset_volts(double offset);
+    [[nodiscard]] QString ref_unit() const;
+    [[nodiscard]] bool ref_valid() const;
+
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
     [[nodiscard]] double get_sample_rate() const;
@@ -328,6 +361,7 @@ signals:
     void xyDataUpdated();
     void cursorConfigChanged();
     void cursorReadoutsChanged();
+    void referenceChanged();
 
 private slots:
     void on_timer_tick();
@@ -406,13 +440,18 @@ private:
 
     // Estado do Sistema de Cursores (G24)
     int cursor_mode_{0}; // 0 = Off, 1 = Vertical, 2 = Horizontal, 3 = Crosshair, 4 = Tracking
-    int cursor_source_{0}; // 0..7 canais, 8 = Math
+    int cursor_source_{0}; // 0..7 canais, 8 = Math, 9 = REF
     double cursor1_time_{0.0};
     double cursor2_time_{0.001};
     double cursor1_voltage_{0.0};
     double cursor2_voltage_{1.0};
     mutable std::mutex cursor_mutex_;
     dsp::CursorReadout latest_cursors_{};
+
+    // Estado de Curva de Referência (G25)
+    bool ref_enabled_{false};
+    mutable std::mutex ref_mutex_;
+    dsp::ReferenceTrace latest_ref_{};
 
     QTimer* timer_{nullptr};
 };

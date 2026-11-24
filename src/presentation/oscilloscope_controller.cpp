@@ -1559,7 +1559,7 @@ void OscilloscopeController::set_cursor_mode(int mode) {
 }
 
 void OscilloscopeController::set_cursor_source(int source) {
-    if (cursor_source_ != source && source >= 0 && source <= 8) {
+    if (cursor_source_ != source && source >= 0 && source <= 9) {
         cursor_source_ = source;
         emit cursorConfigChanged();
         trigger_cursor_calculation();
@@ -1703,6 +1703,13 @@ void OscilloscopeController::trigger_cursor_calculation() {
             rate = latest_math_.sample_rate_hz;
             unit_v = latest_math_.unit;
         }
+    } else if (cursor_source_ == 9) {
+        std::lock_guard lock(ref_mutex_);
+        if (!latest_ref_.empty()) {
+            samples = latest_ref_.samples;
+            rate = latest_ref_.sample_rate_hz;
+            unit_v = latest_ref_.unit;
+        }
     }
 
     const auto mode = static_cast<dsp::CursorMode>(std::clamp(cursor_mode_, 0, 4));
@@ -1722,6 +1729,246 @@ void OscilloscopeController::trigger_cursor_calculation() {
         latest_cursors_ = std::move(res);
     }
     emit cursorReadoutsChanged();
+}
+
+// Implementações do controle de Curva de Referência (G25)
+void OscilloscopeController::set_ref_enabled(bool enabled) {
+    if (ref_enabled_ != enabled) {
+        ref_enabled_ = enabled;
+        emit referenceChanged();
+        if (cursor_mode_ > 0 && cursor_source_ == 9) {
+            trigger_cursor_calculation();
+        }
+    }
+}
+
+QString OscilloscopeController::ref_name() const {
+    std::lock_guard lock(ref_mutex_);
+    return QString::fromStdString(latest_ref_.name);
+}
+
+QString OscilloscopeController::ref_source_description() const {
+    std::lock_guard lock(ref_mutex_);
+    return QString::fromStdString(latest_ref_.source_description);
+}
+
+int OscilloscopeController::ref_sample_count() const {
+    std::lock_guard lock(ref_mutex_);
+    return static_cast<int>(latest_ref_.samples.size());
+}
+
+double OscilloscopeController::ref_volt_div() const {
+    std::lock_guard lock(ref_mutex_);
+    return latest_ref_.display_volt_div;
+}
+
+void OscilloscopeController::set_ref_volt_div(double vd) {
+    if (vd <= 0.0) return;
+    {
+        std::lock_guard lock(ref_mutex_);
+        latest_ref_.display_volt_div = vd;
+    }
+    emit referenceChanged();
+}
+
+double OscilloscopeController::ref_offset_volts() const {
+    std::lock_guard lock(ref_mutex_);
+    return latest_ref_.display_offset_volts;
+}
+
+void OscilloscopeController::set_ref_offset_volts(double offset) {
+    {
+        std::lock_guard lock(ref_mutex_);
+        latest_ref_.display_offset_volts = offset;
+    }
+    emit referenceChanged();
+}
+
+QString OscilloscopeController::ref_unit() const {
+    std::lock_guard lock(ref_mutex_);
+    return QString::fromStdString(std::string(core::to_string(latest_ref_.unit)));
+}
+
+bool OscilloscopeController::ref_valid() const {
+    std::lock_guard lock(ref_mutex_);
+    return !latest_ref_.empty();
+}
+
+void OscilloscopeController::captureReference(int source_channel) {
+    if (source_channel < 0 || source_channel >= 8) return;
+
+    core::SampleBatch batch_copy;
+    core::ChannelTransform transform{};
+    {
+        std::lock_guard lock(data_mutex_);
+        batch_copy = latest_batch_;
+        if (static_cast<size_t>(source_channel) < latest_batch_.transforms.size()) {
+            transform = latest_batch_.transforms[source_channel];
+        } else {
+            transform.unit = channels_[source_channel].profile.probe.unit;
+            transform.probe_attenuation = channels_[source_channel].profile.probe.scale_factor;
+        }
+    }
+
+    auto ref = dsp::ReferenceManager::capture_from_channel(source_channel, batch_copy, transform, "REF");
+    ref.display_volt_div = channels_[source_channel].volt_div;
+    ref.display_offset_volts = channels_[source_channel].offset_volts;
+
+    {
+        std::lock_guard lock(ref_mutex_);
+        latest_ref_ = std::move(ref);
+        ref_enabled_ = true;
+    }
+
+    emit referenceChanged();
+    if (cursor_mode_ > 0 && cursor_source_ == 9) {
+        trigger_cursor_calculation();
+    }
+}
+
+bool OscilloscopeController::loadReferenceRfc(const QString& path) {
+    auto res = dsp::ReferenceManager::load_rfc_file(path.toStdString());
+    if (!res) {
+        return false;
+    }
+
+    {
+        std::lock_guard lock(ref_mutex_);
+        latest_ref_ = std::move(*res);
+        ref_enabled_ = true;
+    }
+
+    emit referenceChanged();
+    if (cursor_mode_ > 0 && cursor_source_ == 9) {
+        trigger_cursor_calculation();
+    }
+    return true;
+}
+
+bool OscilloscopeController::saveReferenceRfc(const QString& path) {
+    dsp::ReferenceTrace ref_copy;
+    {
+        std::lock_guard lock(ref_mutex_);
+        if (latest_ref_.empty()) {
+            return false;
+        }
+        ref_copy = latest_ref_;
+    }
+
+    auto res = dsp::ReferenceManager::save_rfc_file(ref_copy, path.toStdString());
+    return res.has_value();
+}
+
+bool OscilloscopeController::loadReferenceAmr(const QString& path, int channel) {
+    auto res = dsp::ReferenceManager::load_from_amr_file(path.toStdString(), channel);
+    if (!res) {
+        return false;
+    }
+
+    {
+        std::lock_guard lock(ref_mutex_);
+        latest_ref_ = std::move(*res);
+        ref_enabled_ = true;
+    }
+
+    emit referenceChanged();
+    if (cursor_mode_ > 0 && cursor_source_ == 9) {
+        trigger_cursor_calculation();
+    }
+    return true;
+}
+
+void OscilloscopeController::clearReference() {
+    {
+        std::lock_guard lock(ref_mutex_);
+        latest_ref_ = {};
+        ref_enabled_ = false;
+    }
+
+    emit referenceChanged();
+    if (cursor_mode_ > 0 && cursor_source_ == 9) {
+        trigger_cursor_calculation();
+    }
+}
+
+QList<double> OscilloscopeController::getReferenceSamples() const {
+    std::lock_guard lock(ref_mutex_);
+    QList<double> list;
+    list.reserve(static_cast<qsizetype>(latest_ref_.samples.size()));
+    for (float v : latest_ref_.samples) {
+        list.append(static_cast<double>(v));
+    }
+    return list;
+}
+
+QString OscilloscopeController::getRefMeasurement(const QString& param) const {
+    std::lock_guard lock(ref_mutex_);
+    if (latest_ref_.empty()) return "---";
+
+    const auto& s = latest_ref_.statistics;
+    const QString unit = QString::fromStdString(std::string(core::to_string(latest_ref_.unit)));
+    const QString p = param.trimmed().toLower();
+
+    auto format_time = [](float t_sec) -> QString {
+        if (t_sec >= 1.0f) return QString::number(t_sec, 'f', 3) + " s";
+        if (t_sec >= 1e-3f) return QString::number(t_sec * 1e3f, 'f', 2) + " ms";
+        if (t_sec >= 1e-6f) return QString::number(t_sec * 1e6f, 'f', 1) + " µs";
+        return QString::number(t_sec * 1e9f, 'f', 0) + " ns";
+    };
+
+    auto format_freq = [](float f_hz) -> QString {
+        if (f_hz >= 1e6f) return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
+        if (f_hz >= 1e3f) return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
+        return QString::number(f_hz, 'f', 1) + " Hz";
+    };
+
+    // 12 Medidas de Nível
+    if (p == "vpp" || p == "pp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
+    if (p == "vmax" || p == "max") return QString::number(s.max_volts, 'f', 2) + " " + unit;
+    if (p == "vmin" || p == "min") return QString::number(s.min_volts, 'f', 2) + " " + unit;
+    if (p == "vmean" || p == "mean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
+    if (p == "vamp" || p == "amp") return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
+    if (p == "vtop" || p == "top") return QString::number(s.top_volts, 'f', 2) + " " + unit;
+    if (p == "vbase" || p == "base") return QString::number(s.base_volts, 'f', 2) + " " + unit;
+    if (p == "vmid" || p == "mid") return QString::number(s.mid_volts, 'f', 2) + " " + unit;
+    if (p == "vrms" || p == "rms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
+        return s.cycle_rms_valid ? QString::number(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
+    }
+    if (p == "overshoot" || p == "+overshoot") {
+        return s.overshoot_valid ? QString::number(s.overshoot_percent, 'f', 1) + " %" : "---";
+    }
+    if (p == "preshoot" || p == "-overshoot") {
+        return s.overshoot_valid ? QString::number(s.preshoot_percent, 'f', 1) + " %" : "---";
+    }
+
+    // 8 Medidas Temporais
+    if (p == "freq" || p == "frequency") {
+        return s.freq_valid ? format_freq(s.estimated_freq_hz) : "---";
+    }
+    if (p == "period") {
+        return s.freq_valid ? format_time(s.period_sec) : "---";
+    }
+    if (p == "rise" || p == "rise_time" || p == "risetime") {
+        return s.transitions_valid ? format_time(s.rise_time_sec) : "---";
+    }
+    if (p == "fall" || p == "fall_time" || p == "falltime") {
+        return s.transitions_valid ? format_time(s.fall_time_sec) : "---";
+    }
+    if (p == "pos_width" || p == "+width" || p == "pwidth") {
+        return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
+    }
+    if (p == "neg_width" || p == "-width" || p == "nwidth") {
+        return s.pulse_valid ? format_time(s.neg_width_sec) : "---";
+    }
+    if (p == "pos_duty" || p == "+duty" || p == "duty") {
+        return s.pulse_valid ? QString::number(s.pos_duty_cycle, 'f', 1) + " %" : "---";
+    }
+    if (p == "neg_duty" || p == "-duty") {
+        return s.pulse_valid ? QString::number(s.neg_duty_cycle, 'f', 1) + " %" : "---";
+    }
+
+    return "---";
 }
 
 } // namespace hantek::presentation

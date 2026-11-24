@@ -39,12 +39,12 @@
 | **G18** | M3 | Replay por janela, índice e cache | P1 | **Concluída** | G14, G15, G16 | `IndexedCaptureReader`, LRU cache < 32MB, seek $O(\log N)$ (0.022 µs), overview zero-load, multi-segment nav, `TestIndexedCaptureReplay` (31/31 CTest) | Concluída |
 | **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | **Concluída** | G18, G09, G06 | `StreamingExporter`, `librescope_export`, CSV RFC 4180, TSV Scope.exe, AMR round-trip, `TestStreamingExport` (32/32 CTest) | Concluída |
 | **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | **Concluída** | G05, G09, G10 | 20 medidas IEEE 181 (12 nível, 8 temporais), histograma modal, Vcrms síncrono, `TestTwentyMeasurements` (33/33 CTest) | Avançar para G21 |
-| **G21** | M4 | Integração de FFT na aplicação | P1 | Pendente | G09, G10 | FFT assíncrona, janelas, escalas | Fluxo completo na UI |
-| **G22** | M4 | Canais matemáticos (+, -, *, /, inv) | P1 | Pendente | G09, G10, G20 | Alinhamento temporal e propagação de unidades | Canal matemático ativo na UI |
-| **G23** | M4 | Modo X-Y com preservação de fase | P1 | Pendente | G09, G11, G07 | Plot de Lissajous e defasagem | Modo X-Y na UI |
-| **G24** | M4 | Cursores (Cruzado, Rastreio, H, V) | P1 | Pendente | G09, G11 | Cursores no domínio dos dados e toque | Acompanhamento de amostras |
-| **G25** | M4 | Referências independentes e RFC | P1 | Pendente | G09, G11, G06 | Captura REF e importação RFC/AMR | Multi-referências |
-| **G26** | M5 | Presets automotivos aplicam configuração real | P1 | Pendente | G12, G13, G25 | Presets configuram hardware/simulador | Validação dos 15 presets |
+| **G21** | M4 | Integração de FFT na aplicação | P1 | **Concluída** | G09, G10 | `docs/architecture/fft-integration.md`, `TestFftIntegration` (34/34 CTest) | Concluída |
+| **G22** | M4 | Canais matemáticos (+, -, *, /, inv) | P1 | **Concluída** | G09, G10, G20 | `docs/architecture/math-channels.md`, `TestMathChannels` (35/35 CTest) | Concluída |
+| **G23** | M4 | Modo X-Y com preservação de fase | P1 | **Concluída** | G09, G11, G07 | `docs/architecture/xy-mode.md`, `TestXyPlot` (36/36 CTest) | Concluída |
+| **G24** | M4 | Cursores (Cruzado, Rastreio, H, V) | P1 | **Concluída** | G09, G11 | `docs/architecture/cursor-system.md`, `TestCursorSystem` (37/37 CTest) | Concluída |
+| **G25** | M4 | Referências independentes e RFC | P1 | **Concluída** | G09, G11, G06 | `docs/architecture/reference-trace-rfc.md`, `TestReferenceTrace` (38/38 CTest) | Concluída |
+| **G26** | M5 | Presets automotivos aplicam configuração real | P1 | Em Progresso | G12, G13, G25 | Presets configuram hardware/simulador | Avançar para G26 |
 | **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | Pendente | G02, G26 | Guias, diagramas e procedimentos | Navegador de diagnósticos |
 | **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | Pendente | G10, G13, G20, G26 | Detecção de queima, dwell, CKP/CMP | Diagnóstico automatizado |
 | **G29** | M6 | Modelo de padrão e editor digital | P1 | Pendente | G08, G06 | Editor de 8 trilhas D0..D7, SQU | Suporte 720° e dentes |
@@ -502,6 +502,36 @@
   - Criado `tests/test_cursor_system.cpp` (7 baterias cobrindo modo vertical, horizontal, cruzado, tracking subamostral, proteção em $\Delta t = 0$, gaps e limites, e integração completa com controller).
   - Adicionado ao CTest (`TestCursorSystem`): **37/37 testes passando (100% de sucesso)**.
 - **Critério de Aceite G24:** Cumprido integralmente.
+
+### [2026-11-24] G25: Criar Referências Independentes e Intercâmbio RFC
+- **Camada de Curvas de Referência Desacoplada (`ReferenceTrace` & `ReferenceManager`):**
+  - Implementada em `include/hantek/dsp/reference_trace.hpp` e `src/dsp/reference_trace.cpp`.
+  - Permite congelar dados de qualquer canal ativo em execução através do método `ReferenceManager::capture_from_channel()`.
+  - Dados físicos, metadados (`sample_rate_hz`, `unit`), parâmetros de escala e estatísticas permanecem imunes a alterações na taxa de amostragem ou na base de tempo da aquisição ao vivo.
+- **Intercâmbio de Arquivos Binários `.rfc` (Compatibilidade Hantek Scope.exe):**
+  - Estrutura exata do formato oficial: cabeçalho de 8 bytes (`num_points` de 32 bits, `volt_div` de 16 bits, `zero_pos = 2048` de 16 bits) seguido pelo vetor contíguo de amostras de 16 bits (ADC raw counts: $2048 + V / V_{\text{LSB}}$).
+  - Round-trip de gravação e leitura (`save_rfc_file` e `load_rfc_file`) com validação de limites (tamanho exato de arquivo $8 + 2N$ bytes).
+  - Tratamento resiliente de arquivos corrompidos ou inexistentes retornando `std::unexpected` sem falhas ou exceções descontroladas.
+- **Carregamento de AMR como Curva de Referência:**
+  - `load_from_amr_file()` permite extrair qualquer canal de uma captura `.amr` gravada e utilizá-lo como curva de referência estática de sobreposição (overlay).
+- **Apresentação e Escala Vertical Independentes:**
+  - O ganho vertical (`refVoltDiv`) e o offset (`refOffsetVolts`) da curva de referência podem ser ajustados pelo operador de forma totalmente independente dos canais de entrada físicos.
+- **Medições Automáticas e Rastreamento por Cursores:**
+  - Todas as 20 medições automáticas (G20) são calculadas sobre a curva REF via `getRefMeasurement()`.
+  - Sistema de cursores (G24) suporta fonte `9` (REF), permitindo que os cursores de acompanhamento (Tracking) e cruzados rastreiem a curva estática de referência.
+- **Integração com Apresentação e QML (`OscilloscopeController`):**
+  - Expostas propriedades reativas `refEnabled`, `refName`, `refSourceDescription`, `refSampleCount`, `refVoltDiv`, `refOffsetVolts`, `refUnit`, `refValid`.
+  - Métodos invocáveis `captureReference()`, `loadReferenceRfc()`, `saveReferenceRfc()`, `loadReferenceAmr()`, `clearReference()`, `getReferenceSamples()`, `getRefMeasurement()`.
+  - Notificação reativa via sinal `referenceChanged()`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/reference-trace-rfc.md`.
+  - Criado `tests/test_reference_trace.cpp` (testes de captura independente, round-trip RFC, integridade de formato, carregamento AMR, rastreamento por cursores e ciclo de vida completo no controller).
+  - Adicionado ao CTest (`TestReferenceTrace`): **38/38 testes passando (100% de sucesso)**.
+- **Critério de Aceite G25:** Cumprido integralmente.
+
+> **Marco M4 (Ferramentas completas do osciloscópio) Concluído com Sucesso!**  
+> Todas as tarefas de M4 (G20, G21, G22, G23, G24, G25) estão 100% implementadas, integradas ao controlador Qt Quick e validadas por suítes completas de testes automatizados.
+
 
 
 

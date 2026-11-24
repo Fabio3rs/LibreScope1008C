@@ -1,0 +1,131 @@
+#include "hantek/dsp/reference_trace.hpp"
+#include "hantek/dsp/measurements.hpp"
+#include "hantek/storage/rfc_format.hpp"
+#include "hantek/core/amr_parser.hpp"
+#include <fstream>
+#include <filesystem>
+#include <cmath>
+#include <algorithm>
+
+namespace hantek::dsp {
+
+ReferenceTrace ReferenceManager::capture_from_channel(
+    int channel_index,
+    const core::SampleBatch& batch,
+    const core::ChannelTransform& transform,
+    std::string_view name)
+{
+    ReferenceTrace ref;
+    ref.name = std::string(name);
+    ref.source_description = "Captura de CH" + std::to_string(channel_index + 1);
+    ref.unit = transform.unit;
+    ref.probe_attenuation = transform.probe_attenuation;
+    ref.sample_rate_hz = batch.sample_rate_hz;
+
+    if (channel_index >= 0 && channel_index < 8 && batch.has_voltage_samples(channel_index)) {
+        ref.samples = batch.channels[channel_index];
+    }
+
+    ref.statistics = SignalProcessor::calculate_all_measurements(ref.samples, ref.sample_rate_hz);
+    return ref;
+}
+
+std::expected<ReferenceTrace, std::string> ReferenceManager::load_rfc_file(
+    const std::string& filepath,
+    core::VoltageRange fallback_range,
+    double fallback_sample_rate)
+{
+    std::ifstream ifs(filepath, std::ios::binary);
+    if (!ifs.is_open()) {
+        return std::unexpected("Arquivo RFC não encontrado: " + filepath);
+    }
+
+    auto rfc_res = storage::RfcFormat::read(ifs);
+    if (!rfc_res) {
+        return std::unexpected("Erro de formato ao analisar arquivo RFC");
+    }
+
+    const auto& rfc = *rfc_res;
+    ReferenceTrace ref;
+    ref.name = std::filesystem::path(filepath).stem().string();
+    ref.source_description = "RFC: " + std::filesystem::path(filepath).filename().string();
+    ref.nominal_range = (rfc.volt_div >= 1 && rfc.volt_div <= 3) ? static_cast<core::VoltageRange>(rfc.volt_div) : fallback_range;
+    ref.probe_attenuation = 1.0f;
+    ref.unit = core::PhysicalUnit::Volts;
+    ref.sample_rate_hz = fallback_sample_rate;
+
+    const float v_per_lsb = static_cast<float>(core::volts_per_lsb(ref.nominal_range));
+    ref.samples.resize(rfc.num_points);
+
+    for (size_t i = 0; i < rfc.num_points; ++i) {
+        ref.samples[i] = (static_cast<float>(rfc.samples[i]) - static_cast<float>(rfc.zero_pos)) * v_per_lsb;
+    }
+
+    ref.statistics = SignalProcessor::calculate_all_measurements(ref.samples, ref.sample_rate_hz);
+    return ref;
+}
+
+std::expected<void, std::string> ReferenceManager::save_rfc_file(
+    const ReferenceTrace& ref,
+    const std::string& filepath)
+{
+    if (ref.samples.empty()) {
+        return std::unexpected("Curva de referência vazia");
+    }
+
+    storage::RfcWaveform rfc;
+    rfc.num_points = static_cast<uint32_t>(std::min(ref.samples.size(), storage::RfcWaveform::kMaxPoints));
+    rfc.zero_pos = 2048;
+    rfc.volt_div = static_cast<uint16_t>(ref.nominal_range);
+    rfc.samples.resize(rfc.num_points);
+
+    const float v_per_lsb = static_cast<float>(core::volts_per_lsb(ref.nominal_range)) * ref.probe_attenuation;
+    const float safe_scale = (v_per_lsb > 1e-6f) ? v_per_lsb : 0.010f;
+
+    for (size_t i = 0; i < rfc.num_points; ++i) {
+        float raw = 2048.0f + (ref.samples[i] / safe_scale);
+        raw = std::clamp(raw, 0.0f, 4095.0f);
+        rfc.samples[i] = static_cast<int16_t>(std::round(raw));
+    }
+
+    std::ofstream ofs(filepath, std::ios::binary);
+    if (!ofs.is_open()) {
+        return std::unexpected("Falha ao abrir arquivo para escrita: " + filepath);
+    }
+
+    auto written = storage::RfcFormat::write(ofs, rfc);
+    if (!written) {
+        return std::unexpected("Erro de formato ao escrever RFC");
+    }
+
+    return {};
+}
+
+std::expected<ReferenceTrace, std::string> ReferenceManager::load_from_amr_file(
+    const std::string& filepath,
+    int channel_index,
+    double fallback_sample_rate)
+{
+    auto doc_res = core::AmrParser::parse_file(filepath);
+    if (!doc_res) {
+        return std::unexpected("Falha ao analisar arquivo AMR: " + filepath);
+    }
+
+    const auto& doc = *doc_res;
+    if (channel_index < 0 || static_cast<size_t>(channel_index) >= doc.channels.size()) {
+        return std::unexpected("Canal inválido no arquivo AMR");
+    }
+
+    ReferenceTrace ref;
+    ref.name = "REF_" + std::filesystem::path(filepath).stem().string() + "_CH" + std::to_string(channel_index + 1);
+    ref.source_description = "AMR: " + std::filesystem::path(filepath).filename().string() + " (CH" + std::to_string(channel_index + 1) + ")";
+    ref.samples = doc.channels[channel_index].samples;
+    ref.sample_rate_hz = fallback_sample_rate;
+    ref.unit = core::PhysicalUnit::Volts;
+    ref.nominal_range = core::VoltageRange::Range_20V;
+
+    ref.statistics = SignalProcessor::calculate_all_measurements(ref.samples, ref.sample_rate_hz);
+    return ref;
+}
+
+} // namespace hantek::dsp

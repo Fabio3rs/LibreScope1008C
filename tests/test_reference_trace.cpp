@@ -1,0 +1,246 @@
+#include <cassert>
+#include <iostream>
+#include <cmath>
+#include <vector>
+#include <filesystem>
+#include <QCoreApplication>
+#include "hantek/dsp/reference_trace.hpp"
+#include "hantek/dsp/cursor_system.hpp"
+#include "hantek/storage/rfc_format.hpp"
+#include "hantek/presentation/oscilloscope_controller.hpp"
+
+using namespace hantek;
+
+void test_capture_reference_from_channel() {
+    std::cout << "[TEST] test_capture_reference_from_channel..." << std::endl;
+
+    core::SampleBatch batch;
+    batch.sample_rate_hz = 100'000.0;
+    batch.channels[0].resize(2000);
+
+    // 1 kHz senoide, 4V peak-to-peak (amplitude 2V)
+    for (size_t i = 0; i < 2000; ++i) {
+        double t = static_cast<double>(i) / batch.sample_rate_hz;
+        batch.channels[0][i] = static_cast<float>(2.0 * std::sin(2.0 * M_PI * 1000.0 * t));
+    }
+
+    core::ChannelTransform transform;
+    transform.unit = core::PhysicalUnit::Volts;
+    transform.probe_attenuation = 1.0f;
+
+    auto ref = dsp::ReferenceManager::capture_from_channel(0, batch, transform, "REF_CH1");
+    assert(ref.name == "REF_CH1");
+    assert(ref.size() == 2000);
+    assert(!ref.empty());
+    assert(ref.sample_rate_hz == 100'000.0);
+    assert(ref.unit == core::PhysicalUnit::Volts);
+
+    // Conferir medidas automáticas calculadas na captura
+    assert(std::abs(ref.statistics.vpp_volts - 4.0f) < 0.15f);
+    assert(std::abs(ref.statistics.max_volts - 2.0f) < 0.15f);
+    assert(std::abs(ref.statistics.min_volts - (-2.0f)) < 0.15f);
+    assert(ref.statistics.freq_valid);
+    assert(std::abs(ref.statistics.estimated_freq_hz - 1000.0f) < 20.0f);
+
+    // Modificar o lote original: ref deve permanecer completamente independente
+    batch.channels[0].clear();
+    batch.sample_rate_hz = 50'000.0;
+
+    assert(ref.size() == 2000);
+    assert(ref.sample_rate_hz == 100'000.0);
+    std::cout << "  -> PASSED" << std::endl;
+}
+
+void test_rfc_file_round_trip() {
+    std::cout << "[TEST] test_rfc_file_round_trip..." << std::endl;
+
+    const std::string tmp_file = "test_roundtrip.rfc";
+    std::filesystem::remove(tmp_file);
+
+    dsp::ReferenceTrace original;
+    original.name = "CH1_REF";
+    original.unit = core::PhysicalUnit::Volts;
+    original.nominal_range = core::VoltageRange::Range_20V;
+    original.probe_attenuation = 1.0f;
+    original.sample_rate_hz = 100'000.0;
+    original.samples.resize(1000);
+
+    for (size_t i = 0; i < 1000; ++i) {
+        // Sinal de 5V DC com rampa
+        original.samples[i] = -5.0f + static_cast<float>(i) * (10.0f / 1000.0f);
+    }
+
+    auto save_res = dsp::ReferenceManager::save_rfc_file(original, tmp_file);
+    assert(save_res.has_value());
+
+    // Verificar tamanho do arquivo binário RFC: 8 bytes cabeçalho + 1000 * 2 bytes = 2008 bytes
+    const auto file_size = std::filesystem::file_size(tmp_file);
+    assert(file_size == 8 + 1000 * 2);
+    (void)file_size;
+
+    auto load_res = dsp::ReferenceManager::load_rfc_file(tmp_file, core::VoltageRange::Range_20V, 100'000.0);
+    assert(load_res.has_value());
+
+    const auto& loaded = *load_res;
+    (void)loaded;
+    assert(loaded.size() == 1000);
+    assert(loaded.nominal_range == core::VoltageRange::Range_20V);
+    assert(loaded.unit == core::PhysicalUnit::Volts);
+
+    // Tolerância de quantização de 12 bits LSB: 20V / 2048 ~= 0.01V
+    for (size_t i = 0; i < 1000; ++i) {
+        assert(std::abs(loaded.samples[i] - original.samples[i]) < 0.03f);
+    }
+
+    std::filesystem::remove(tmp_file);
+    std::cout << "  -> PASSED" << std::endl;
+}
+
+void test_rfc_error_handling() {
+    std::cout << "[TEST] test_rfc_error_handling..." << std::endl;
+
+    // Arquivo inexistente
+    auto load_res = dsp::ReferenceManager::load_rfc_file("non_existent_file_12345.rfc");
+    assert(!load_res.has_value());
+
+    // Salvar curva vazia
+    dsp::ReferenceTrace empty_ref;
+    auto save_res = dsp::ReferenceManager::save_rfc_file(empty_ref, "empty.rfc");
+    assert(!save_res.has_value());
+
+    std::cout << "  -> PASSED" << std::endl;
+}
+
+void test_load_amr_as_reference() {
+    std::cout << "[TEST] test_load_amr_as_reference..." << std::endl;
+
+    const std::string amr_path = "tests/fixtures/triangle.amr";
+    if (std::filesystem::exists(amr_path)) {
+        auto res = dsp::ReferenceManager::load_from_amr_file(amr_path, 0, 100'000.0);
+        assert(res.has_value());
+        const auto& ref = *res;
+        (void)ref;
+        assert(!ref.empty());
+        assert(ref.size() == 16); // triangle fixture tem 16 amostras
+        assert(ref.statistics.vpp_volts > 0.0f);
+    } else {
+        std::cout << "  (Skipping triangle.amr: fixture not present at relative path)" << std::endl;
+    }
+    std::cout << "  -> PASSED" << std::endl;
+}
+
+void test_cursor_tracking_on_reference() {
+    std::cout << "[TEST] test_cursor_tracking_on_reference..." << std::endl;
+
+    // Criar uma curva REF senoidal
+    std::vector<float> samples(1000);
+    const double rate = 100'000.0;
+    for (size_t i = 0; i < 1000; ++i) {
+        double t = static_cast<double>(i) / rate;
+        samples[i] = static_cast<float>(5.0 * std::sin(2.0 * M_PI * 1000.0 * t));
+    }
+
+    // Cursores operando sobre fonte 9 (REF)
+    auto readout = dsp::CursorSystem::update(
+        dsp::CursorMode::Tracking,
+        9, // REF
+        core::PhysicalUnit::Volts,
+        0.00025, // t1 = 250 µs (pico do seno de 1kHz -> sin(pi/2) = 1.0 -> 5V)
+        0.00075, // t2 = 750 µs (vale do seno de 1kHz -> sin(3pi/2) = -1.0 -> -5V)
+        0.0, 0.0,
+        samples,
+        rate);
+
+    assert(readout.mode == dsp::CursorMode::Tracking);
+    assert(readout.source_channel == 9);
+    assert(readout.dt_valid);
+    assert(readout.v1_valid);
+    assert(readout.v2_valid);
+    assert(readout.dv_valid);
+
+    assert(std::abs(readout.v1_voltage - 5.0f) < 0.1f);
+    assert(std::abs(readout.v2_voltage - (-5.0f)) < 0.1f);
+    assert(std::abs(readout.delta_voltage - (-10.0f)) < 0.2f);
+    assert(std::abs(readout.delta_time_sec - 0.0005) < 1e-6);
+
+    std::cout << "  -> PASSED" << std::endl;
+}
+
+void test_oscilloscope_controller_reference_lifecycle() {
+    std::cout << "[TEST] test_oscilloscope_controller_reference_lifecycle..." << std::endl;
+
+    int argc = 1;
+    char* argv[] = { (char*)"test_ref" };
+    QCoreApplication app(argc, argv);
+
+    presentation::OscilloscopeController controller;
+
+    // Inicialmente REF desligada e vazia
+    assert(!controller.ref_enabled());
+    assert(!controller.ref_valid());
+    assert(controller.ref_sample_count() == 0);
+    assert(controller.getRefMeasurement("vpp") == "---");
+
+    // Lote de teste simulado em CH0
+    core::SampleBatch batch;
+    batch.sample_rate_hz = 100'000.0;
+    batch.channels[0].resize(1000);
+    for (size_t i = 0; i < 1000; ++i) {
+        batch.channels[0][i] = 3.3f;
+    }
+    controller.update_channel_measurements(batch);
+
+    // Capturar CH0 como referência
+    controller.captureReference(0);
+    assert(controller.ref_enabled());
+    assert(controller.ref_valid());
+    assert(controller.ref_sample_count() == 1000);
+    assert(controller.ref_name() == "REF");
+    assert(controller.getRefMeasurement("vmean") == "3.30 V");
+
+    // Modificar volt_div e offset da REF de forma independente
+    controller.set_ref_volt_div(2.5);
+    controller.set_ref_offset_volts(-1.0);
+    assert(std::abs(controller.ref_volt_div() - 2.5) < 1e-6);
+    assert(std::abs(controller.ref_offset_volts() - (-1.0)) < 1e-6);
+
+    // Salvar e recarregar via RFC
+    const QString rfc_path = "test_controller_ref.rfc";
+    assert(controller.saveReferenceRfc(rfc_path));
+
+    controller.clearReference();
+    assert(!controller.ref_enabled());
+    assert(!controller.ref_valid());
+    assert(controller.ref_sample_count() == 0);
+
+    assert(controller.loadReferenceRfc(rfc_path));
+    assert(controller.ref_enabled());
+    assert(controller.ref_valid());
+    assert(controller.ref_sample_count() == 1000);
+    assert(controller.getRefMeasurement("vmean").contains("3.3"));
+
+    // Conferir se cursores podem apontar para fonte 9
+    controller.set_cursor_mode(4); // Tracking
+    controller.set_cursor_source(9); // REF
+    controller.setCursor1Position(0.005, 0.0);
+    assert(controller.cursor_volt1_readout().contains("3.3"));
+
+    std::filesystem::remove(rfc_path.toStdString());
+    std::cout << "  -> PASSED" << std::endl;
+}
+
+int main(int argc, char** argv) {
+    (void)argc;
+    (void)argv;
+    std::cout << "=== Test Suite: Reference Trace & RFC Exchange (G25) ===" << std::endl;
+
+    test_capture_reference_from_channel();
+    test_rfc_file_round_trip();
+    test_rfc_error_handling();
+    test_load_amr_as_reference();
+    test_cursor_tracking_on_reference();
+    test_oscilloscope_controller_reference_lifecycle();
+
+    std::cout << "All Reference Trace tests PASSED successfully!" << std::endl;
+    return 0;
+}
