@@ -74,4 +74,4 @@ A suite `test_session_document` cobre exaustivamente os 8 cenários exigidos:
 - `test_file_io_atomic_persistence`: Gravação atômica em disco e recuperação bit-a-bit.
 - `test_controller_session_integration`: Integração completa com `OscilloscopeController`, `resetToDefaults()` e `getSessionSummary()`.
 
-Todos os 44 testes automatizados do CTest executaram com 100% de sucesso.
+No Windows, `TestSessionDocument` também passou com um processo filho que restaura arquivos por URLs locais com Unicode e caracteres reservados. O teste verifica configurações de aquisição e interface, recuperação dos parâmetros do gerador com a saída desligada, taxa da referência de 2 kHz e a leitura do cursor antes e dentro da lacuna.

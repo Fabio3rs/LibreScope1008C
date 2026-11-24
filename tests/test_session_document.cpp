@@ -5,9 +5,11 @@
 #include <iostream>
 #include <cmath>
 #include <vector>
+#include <string_view>
 #include <filesystem>
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QUrl>
 #include "hantek/storage/session_document.hpp"
@@ -557,20 +559,54 @@ void test_controller_session_integration(int argc, char* argv[]) {
     reference_session.cursors.mode = 4;
     reference_session.cursors.source = 9;
     reference_session.cursors.cursor1_time = 0.001;
-    const auto reference_path = test_dir.filePath("reference-session.json");
+    const auto reference_path = test_dir.filePath(QStringLiteral("referência 測試 #%.json"));
     assert(reference_session.save_to_file(QFileInfo(reference_path).filesystemFilePath()));
-    presentation::OscilloscopeController fresh;
-    fresh.stop();
-    assert(fresh.restoreSession(reference_path).value("success").toBool());
-    assert(fresh.ref_sample_rate() == 2000.0);
-    assert(fresh.cursor_volt1_readout().contains("2.000 V"));
-    fresh.setCursor1Position(0.0015, 0.0);
-    assert(fresh.cursor_volt1_readout() == "---");
+
+    QProcess reader;
+    reader.setProcessChannelMode(QProcess::ForwardedChannels);
+    reader.start(QCoreApplication::applicationFilePath(), {
+        "--verify-restored-session", session_url,
+        QUrl::fromLocalFile(reference_path).toString(QUrl::FullyEncoded)
+    });
+    assert(reader.waitForStarted(3000));
+    assert(reader.waitForFinished(8000));
+    assert(reader.exitStatus() == QProcess::NormalExit);
+    assert(reader.exitCode() == 0);
 
     std::cout << " -> OK" << std::endl;
 }
 
+void verify_restored_session(const QString& session_url, const QString& reference_url) {
+    presentation::OscilloscopeController fresh;
+    fresh.stop();
+    assert(fresh.restoreSession(session_url).value("success").toBool());
+    assert(fresh.current_session_file() == QUrl(session_url).toLocalFile());
+    assert(fresh.getChannelVoltDiv(0) == 5.0);
+    assert(fresh.isChannelInverted(0));
+    assert(fresh.timebase_index() == 5);
+    assert(fresh.fft_enabled());
+    assert(fresh.grid_style() == "cross");
+    assert(fresh.language() == "en-US");
+    assert(fresh.generator_configured());
+    assert(fresh.generator_step_us() == 60.0);
+    assert(!fresh.generator_running());
+
+    assert(fresh.restoreSession(reference_url).value("success").toBool());
+    assert(fresh.current_session_file() == QUrl(reference_url).toLocalFile());
+    assert(fresh.ref_sample_rate() == 2000.0);
+    assert(fresh.cursor_volt1_readout().contains("2.000 V"));
+    fresh.setCursor1Position(0.0015, 0.0);
+    assert(fresh.cursor_volt1_readout() == "---");
+}
+
 int main(int argc, char* argv[]) {
+    if (argc == 4 && std::string_view(argv[1]) == "--verify-restored-session") {
+        QCoreApplication app(argc, argv);
+        const auto args = app.arguments();
+        verify_restored_session(args.at(2), args.at(3));
+        return 0;
+    }
+
     std::cout << "==================================================" << std::endl;
     std::cout << "  TEST SUITE: Session Persistence & Migration (G32) " << std::endl;
     std::cout << "==================================================" << std::endl;
