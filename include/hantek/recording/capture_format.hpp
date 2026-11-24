@@ -195,19 +195,42 @@ constexpr std::array<uint32_t, 256> make_crc32_table() noexcept {
 }
 
 /// Cálculo portátil e rápido de CRC32 (IEEE 802.3 padrão com lookup table)
+inline constexpr auto make_crc32_slices() noexcept {
+    std::array<std::array<uint32_t, 256>, 8> slices{};
+    slices[0] = make_crc32_table();
+    for (size_t slice = 1; slice < slices.size(); ++slice) {
+        for (size_t byte = 0; byte < slices[slice].size(); ++byte) {
+            const auto previous = slices[slice - 1][byte];
+            slices[slice][byte] = (previous >> 8) ^ slices[0][previous & 0xff];
+        }
+    }
+    return slices;
+}
+
 class Crc32 {
 public:
     static uint32_t calculate(std::span<const uint8_t> data, uint32_t init_crc = 0xFFFFFFFF) noexcept {
         uint32_t crc = init_crc;
+        if constexpr (std::endian::native == std::endian::little) {
+            while (data.size() >= 8) {
+                uint32_t head;
+                std::memcpy(&head, data.data(), sizeof(head));
+                head ^= crc;
+                crc = TABLE[7][head & 0xff] ^ TABLE[6][(head >> 8) & 0xff] ^
+                      TABLE[5][(head >> 16) & 0xff] ^ TABLE[4][head >> 24] ^
+                      TABLE[3][data[4]] ^ TABLE[2][data[5]] ^ TABLE[1][data[6]] ^ TABLE[0][data[7]];
+                data = data.subspan(8);
+            }
+        }
         for (uint8_t byte : data) {
             uint8_t table_idx = static_cast<uint8_t>((crc ^ byte) & 0xFF);
-            crc = (crc >> 8) ^ TABLE[table_idx];
+            crc = (crc >> 8) ^ TABLE[0][table_idx];
         }
         return ~crc;
     }
 
 private:
-    static inline constexpr std::array<uint32_t, 256> TABLE = make_crc32_table();
+    static inline constexpr auto TABLE = make_crc32_slices();
 };
 
 // Seed for the existing incremental IEEE CRC. V3 includes the first 32
