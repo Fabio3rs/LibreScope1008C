@@ -18,6 +18,7 @@ void test_capture_reference_from_channel() {
 
     core::SampleBatch batch;
     batch.sample_rate_hz = 100'000.0;
+    batch.source = core::SignalSource::RecordingReplay;
     batch.channels[0].resize(2000);
 
     // 1 kHz senoide, 4V peak-to-peak (amplitude 2V)
@@ -36,6 +37,13 @@ void test_capture_reference_from_channel() {
     assert(!ref.empty());
     assert(ref.sample_rate_hz == 100'000.0);
     assert(ref.unit == core::PhysicalUnit::Volts);
+    if (ref.source_description != "Captura de CH1 (RecordingReplay)")
+        throw std::runtime_error("Reference lost replay provenance");
+
+    batch.time_quality = core::TimeQuality::Unknown;
+    const auto untimed = dsp::ReferenceManager::capture_from_channel(0, batch, transform);
+    if (untimed.sample_rate_hz != 0.0 || untimed.statistics.freq_valid || untimed.size() != ref.size())
+        throw std::runtime_error("Reference used an unverified sample clock");
 
     // Conferir medidas automáticas calculadas na captura
     assert(std::abs(ref.statistics.vpp_volts - 4.0f) < 0.15f);
@@ -215,6 +223,12 @@ void test_oscilloscope_controller_reference_lifecycle() {
     assert(controller.ref_sample_count() == 1000);
     assert(controller.ref_name() == "REF");
     assert(controller.getRefMeasurement("vmean") == "3.30 V");
+    controller.captureReference(1);
+    if (controller.ref_sample_count() != 1000 || controller.ref_file_error().isEmpty())
+        throw std::runtime_error("An empty capture replaced the existing reference or hid the error");
+    controller.captureReference(0);
+    if (!controller.ref_file_error().isEmpty())
+        throw std::runtime_error("A successful capture kept an old error");
 
     // Modificar volt_div e offset da REF de forma independente
     controller.set_ref_volt_div(2.5);

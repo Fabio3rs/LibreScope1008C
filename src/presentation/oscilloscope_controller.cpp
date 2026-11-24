@@ -2466,22 +2466,27 @@ bool OscilloscopeController::ref_valid() const {
 }
 
 void OscilloscopeController::captureReference(int source_channel) {
-    if (source_channel < 0 || source_channel >= 8) return;
+    if (source_channel < 0 || source_channel >= 8) {
+        set_ref_file_error("Canal de referência inválido.");
+        return;
+    }
 
     core::SampleBatch batch_copy;
-    core::ChannelTransform transform{};
+    core::ChannelTransform transform;
     {
         std::lock_guard lock(data_mutex_);
-        batch_copy = latest_batch_;
-        if (static_cast<size_t>(source_channel) < latest_batch_.transforms.size()) {
-            transform = latest_batch_.transforms[source_channel];
-        } else {
-            transform.unit = channels_[source_channel].profile.probe.unit;
-            transform.probe_attenuation = channels_[source_channel].profile.probe.scale_factor;
-        }
+        batch_copy.source = latest_batch_.source;
+        batch_copy.sample_rate_hz = latest_batch_.sample_rate_hz;
+        batch_copy.time_quality = latest_batch_.time_quality;
+        batch_copy.channels[source_channel] = latest_batch_.channels[source_channel];
+        transform = latest_batch_.transforms[source_channel];
     }
 
     auto ref = dsp::ReferenceManager::capture_from_channel(source_channel, batch_copy, transform, "REF");
+    if (ref.empty()) {
+        set_ref_file_error("O canal selecionado ainda não tem amostras para capturar.");
+        return;
+    }
     ref.display_volt_div = channels_[source_channel].volt_div;
     ref.display_offset_volts = channels_[source_channel].offset_volts;
 
@@ -2491,6 +2496,7 @@ void OscilloscopeController::captureReference(int source_channel) {
         ref_enabled_ = true;
     }
 
+    set_ref_file_error({});
     emit referenceChanged();
     if (cursor_mode_ > 0 && cursor_source_ == 9) {
         trigger_cursor_calculation();

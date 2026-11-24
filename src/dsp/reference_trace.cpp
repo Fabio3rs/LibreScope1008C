@@ -23,7 +23,8 @@ ReferenceTrace ReferenceManager::capture_from_channel(
 {
     ReferenceTrace ref;
     ref.name = std::string(name);
-    ref.source_description = "Captura de CH" + std::to_string(channel_index + 1);
+    ref.source_description = "Captura de CH" + std::to_string(channel_index + 1) +
+        " (" + std::string(core::to_string(batch.source)) + ")";
     ref.unit = transform.unit;
     ref.probe_attenuation = transform.probe_attenuation;
     for (const auto range : {core::VoltageRange::Range_400mV, core::VoltageRange::Range_2V5,
@@ -33,7 +34,7 @@ ReferenceTrace ReferenceManager::capture_from_channel(
             break;
         }
     }
-    ref.sample_rate_hz = batch.sample_rate_hz;
+    ref.sample_rate_hz = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
 
     if (channel_index >= 0 && channel_index < 8 && batch.has_voltage_samples(channel_index)) {
         ref.samples = batch.channels[channel_index];
