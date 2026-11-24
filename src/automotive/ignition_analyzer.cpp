@@ -8,30 +8,29 @@
 namespace hantek::automotive {
 
 SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
-    std::span<const int16_t> samples,
-    double dt,
-    double volt_div
+    std::span<const float> voltage_samples,
+    double dt
 ) {
     SecondaryIgnitionResult result;
-    const size_t count = samples.size();
-    if (count < 100 || dt <= 0.0) {
+    const size_t count = voltage_samples.size();
+    if (count < 100 || !std::isfinite(dt) || dt <= 0.0) {
         return result;
     }
 
-    // Passo 1: Localizar o pico positivo máximo e o vale negativo mínimo
-    // Suporte a bobinas de centelha perdida (waste-spark) onde cilindros pares/ímpares têm polaridades opostas
+    // Passo 1: Localizar o pico máximo e o vale mínimo no domínio físico de Volts
+    // Suporte a bobinas waste-spark (centelha perdida com polaridades alternadas)
     size_t idx_max = 0;
     size_t idx_min = 0;
-    int16_t val_max = -4095;
-    int16_t val_min = 4095;
+    float val_max = voltage_samples[0];
+    float val_min = voltage_samples[0];
 
-    for (size_t i = 0; i < count; ++i) {
-        int16_t s = samples[i];
-        if (s > val_max) {
-            val_max = s;
+    for (size_t i = 1; i < count; ++i) {
+        float v = voltage_samples[i];
+        if (v > val_max) {
+            val_max = v;
             idx_max = i;
-        } else if (s < val_min) {
-            val_min = s;
+        } else if (v < val_min) {
+            val_min = v;
             idx_min = i;
         }
     }
@@ -39,8 +38,8 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
     // Se a amplitude negativa for maior que a positiva (pulso invertido), inverte os índices
     size_t idx_peak = idx_max;
     size_t idx_base = idx_min;
-    int16_t p_val = val_max;
-    int16_t b_val = val_min;
+    float p_val = val_max;
+    float b_val = val_min;
 
     if (std::abs(val_min) > std::abs(val_max)) {
         idx_peak = idx_min;
@@ -49,8 +48,8 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
         b_val = val_max;
     }
 
-    int16_t peak_diff = static_cast<int16_t>(std::abs(p_val - b_val));
-    result.peak_adc_counts = peak_diff;
+    const double peak_diff = static_cast<double>(std::abs(p_val - b_val));
+    result.fire_peak_voltage = peak_diff;
 
     // Tempo de subida da centelha (spark duration / rise phase)
     if (idx_base < idx_peak) {
@@ -60,16 +59,16 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
         idx_base = idx_peak;
     }
 
-    // Passo 2: Avançar 50 amostras (0x32) após o pico de disparo para entrar na linha de queima
+    // Passo 2: Avançar 50 amostras após o pico de disparo para entrar na linha de queima
     size_t scan_start = idx_base + 50;
     size_t idx_end_burn = idx_base;
 
     if (scan_start < count) {
-        int16_t max_osc = 0;
+        float max_osc = 0.0f;
         for (size_t i = scan_start; i < count; ++i) {
-            int16_t abs_s = static_cast<int16_t>(std::abs(samples[i]));
-            if (abs_s > max_osc) {
-                max_osc = abs_s;
+            float abs_v = std::abs(voltage_samples[i]);
+            if (abs_v > max_osc) {
+                max_osc = abs_v;
                 idx_end_burn = i;
             }
         }
@@ -80,45 +79,48 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
 
     // Passo 3: Média da linha de queima entre idx_base + 1 e idx_end_burn
     if (idx_base < idx_end_burn) {
-        int64_t sum = 0;
+        double sum = 0.0;
         size_t n_burn = idx_end_burn - idx_base;
         for (size_t i = idx_base + 1; i <= idx_end_burn; ++i) {
-            sum += samples[i];
+            sum += static_cast<double>(std::abs(voltage_samples[i]));
         }
-        result.burn_adc_counts = static_cast<int16_t>(sum / static_cast<int64_t>(n_burn));
+        result.burn_voltage = sum / static_cast<double>(n_burn);
     } else {
-        result.burn_adc_counts = 0;
+        result.burn_voltage = 0.0;
     }
 
-    // Passo 4: Conversão para unidades de engenharia usando a fórmula do Scope.exe (0x00401360):
-    // V = (adc_counts * volt_div * 8.0) / 4095.0
-    result.fire_peak_voltage = (static_cast<double>(result.peak_adc_counts) * volt_div * 8.0) / 4095.0;
-    result.burn_voltage = (static_cast<double>(std::abs(result.burn_adc_counts)) * volt_div * 8.0) / 4095.0;
-
-    result.valid = (result.peak_adc_counts > 50 && result.burn_time_seconds > 0.0);
+    // Validação física: pico significativo (> 0.1 V) e tempo de queima detectado
+    result.valid = (result.fire_peak_voltage > 0.1 && result.burn_time_seconds > 0.0);
     return result;
 }
 
 SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
     std::span<const float> voltage_samples,
     double dt,
+    double /*volt_div*/
+) {
+    return analyze_secondary(voltage_samples, dt);
+}
+
+SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
+    std::span<const int16_t> samples,
+    double dt,
     double volt_div
 ) {
-    if (voltage_samples.empty() || volt_div <= 0.0) {
+    if (samples.empty() || volt_div <= 0.0) {
         return SecondaryIgnitionResult{};
     }
 
-    std::vector<int16_t> adc_samples;
-    adc_samples.reserve(voltage_samples.size());
-    const double scale = 4095.0 / (volt_div * 8.0);
-
-    for (float v : voltage_samples) {
-        double counts = std::round(static_cast<double>(v) * scale);
-        counts = std::clamp(counts, -4095.0, 4095.0);
-        adc_samples.push_back(static_cast<int16_t>(counts));
+    std::vector<float> volts;
+    volts.reserve(samples.size());
+    const double scale = (volt_div * 8.0) / 4095.0;
+    for (int16_t s : samples) {
+        volts.push_back(static_cast<float>(static_cast<double>(s) * scale));
     }
-
-    return analyze_secondary(adc_samples, dt, volt_div);
+    auto res = analyze_secondary(volts, dt);
+    res.peak_adc_counts = static_cast<int16_t>(std::clamp(res.fire_peak_voltage / scale, 0.0, 4095.0));
+    res.burn_adc_counts = static_cast<int16_t>(std::clamp(res.burn_voltage / scale, 0.0, 4095.0));
+    return res;
 }
 
 std::string SecondaryIgnitionResult::format_diagnosis(int channel_number) const {

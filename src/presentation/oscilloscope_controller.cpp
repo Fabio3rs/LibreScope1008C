@@ -840,12 +840,25 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
-    if (ch1_samples.empty()) return;
-    double dt = (sample_rate > 0.0) ? (1.0 / sample_rate) : (1.0 / 200'000.0);
-    double volt_div = getChannelVoltDiv(0);
-    auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(ch1_samples, dt, volt_div);
+    if (ch1_samples.empty() || !std::isfinite(sample_rate) || sample_rate <= 0.0) {
+        if (!diagnostic_text_.isEmpty()) {
+            diagnostic_text_.clear();
+            emit diagnosticTextChanged(diagnostic_text_);
+        }
+        return;
+    }
+
+    const double dt = 1.0 / sample_rate;
+    // G10: A análise de ignição consome grandezas físicas e tempo conhecido,
+    // completamente desacoplada do V/div da apresentação visual.
+    auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(ch1_samples, dt);
+    QString new_text;
     if (ign_res.valid) {
-        diagnostic_text_ = QString::fromStdString(ign_res.format_diagnosis(1));
+        new_text = QString::fromStdString(ign_res.format_diagnosis(1));
+    }
+    // G10: Atualiza e invalida se o sinal deixar de permitir análise (não retém diagnóstico antigo obsoleto)
+    if (new_text != diagnostic_text_) {
+        diagnostic_text_ = new_text;
         emit diagnosticTextChanged(diagnostic_text_);
     }
 }

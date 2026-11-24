@@ -31,12 +31,23 @@ struct PeakTroughArray {
 class SignalProcessor {
 public:
     /**
-     * @brief Algoritmo PreMeas reconstruído de MeasDll.dll: 0x10001240
-     * Rastreia os 5 maiores picos e os 5 menores vales em uma única passada.
+     * @brief Algoritmo PreMeas auditado em MeasDll.dll: 0x10001240 com correção do defeito de mínimo
+     * Rastreia os 5 maiores picos e os 5 menores vales de forma independente.
+     * Na DLL original, amostras que entravam no ramo de pico saltavam a avaliação de vales, corrompendo
+     * a detecção de mínimos em séries crescentes, constantes e pequenas. Esta implementação corrige o fluxo.
      */
     static PeakTroughArray pre_meas(std::span<const int16_t> samples) {
         PeakTroughArray pt;
+        if (samples.empty()) {
+            pt.top_peaks.fill(0);
+            pt.top_troughs.fill(0);
+            return pt;
+        }
+
+        size_t count = 0;
         for (int16_t s : samples) {
+            ++count;
+            // 1. Rastreio de picos (ordem decrescente)
             if (s > pt.top_peaks[0]) {
                 pt.top_peaks[4] = pt.top_peaks[3];
                 pt.top_peaks[3] = pt.top_peaks[2];
@@ -57,7 +68,10 @@ public:
                 pt.top_peaks[3] = s;
             } else if (s > pt.top_peaks[4]) {
                 pt.top_peaks[4] = s;
-            } else if (s < pt.top_troughs[0]) {
+            }
+
+            // 2. Rastreio de vales/mínimos (ordem crescente) - AVALIADO INDEPENDENTEMENTE (G10)
+            if (s < pt.top_troughs[0]) {
                 pt.top_troughs[4] = pt.top_troughs[3];
                 pt.top_troughs[3] = pt.top_troughs[2];
                 pt.top_troughs[2] = pt.top_troughs[1];
@@ -79,6 +93,15 @@ public:
                 pt.top_troughs[4] = s;
             }
         }
+
+        // Para séries pequenas (< 5 amostras), preenche posições restantes com os extremos válidos observados
+        if (count < 5) {
+            for (size_t i = count; i < 5; ++i) {
+                pt.top_peaks[i] = pt.top_peaks[count - 1];
+                pt.top_troughs[i] = pt.top_troughs[count - 1];
+            }
+        }
+
         return pt;
     }
 

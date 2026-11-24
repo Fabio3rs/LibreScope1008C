@@ -387,6 +387,15 @@ if(TARGET test_quick_smoke AND TARGET Qt6::Network)
     set_tests_properties(TestLocalService PROPERTIES TIMEOUT 30)
 endif()
 
+if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
+    add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_measurement_corrections PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestMeasurementCorrections COMMAND test_measurement_corrections WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestMeasurementCorrections PROPERTIES TIMEOUT 15)
+endif()
+
 if(Python3_Interpreter_FOUND)
     add_test(NAME TestServiceShutdown COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service_shutdown.py" $<TARGET_FILE:librescope_acqd>)

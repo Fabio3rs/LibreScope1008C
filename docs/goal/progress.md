@@ -28,7 +28,7 @@
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | **Concluída** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), comandos E4..E9, fórmulas em `calibration.hpp` | Avançar para G08 |
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | **Concluída** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Avançar para G09 |
 | **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | **Concluída** | G01, G02 | `SampleBatch`, `ChannelTransform`, `TimeQuality`, `PhysicalUnit`, `unified-sample-contract.md` | Avançar para G10 |
-| **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | Pendente | G09, G05 | PreMeas em rampa, ignição sem V/div | Implementar 20 medidas exatas |
+| **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | **Concluída** | G09, G05 | PreMeas corrigido, ignição desacoplada de V/div, `measurements-precision.md` | Avançar para G11 |
 | **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | Pendente | G09 | Envelope Min/Max em `Preview` | Substituir corte de 512 pontos iniciais |
 | **G12** | M2 | Estados de aquisição, Single e gravação | P0 | Pendente | G09, G07 | Máquina de estados no backend/serviço | Suporte completo a Single |
 | **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | Pendente | G09, G07 | Perfis de ponta (1X, 10X, 20:1, CC-65) | Aplicação rastreável |
@@ -205,6 +205,22 @@
   - Integrado ao `CMakeLists.txt` como `TestSampleContract`.
   - CTest em `build_qt6_official`: **22/22 testes passando (100% de sucesso)**.
 - **Critério de Aceite G09:** Cumprido integralmente.
+
+### [2026-11-23] G10: Corrigir Cálculos que Comprometem Análises
+- **Investigação de Engenharia Reversa e Reprodução de Defeitos:**
+  - Desmontagem da rotina `PreMeas` em `MeasDll.dll: 0x10001240` revelou bug estrutural: após atualizar qualquer elemento de `top_peaks`, a instrução `jmp 0x100012ed` saltava incondicionalmente a avaliação de vales/mínimos (`top_troughs`). Em sinais monotonicamente crescentes, `top_troughs` ficava congelado no valor sentinela inicial (`32767`), produzindo cálculos corrompidos de $V_{\text{min}}$ e $V_{\text{pp}}$.
+  - Auditoria em `IgnitionAnalyzer::analyze_secondary`: as amostras físicas em Volts eram convertidas artificialmente de volta para contagens ADC utilizando a sensibilidade visual da interface (`volt_div`), distorcendo limiares e saturações sempre que o operador dava zoom ou pan na grade.
+  - Auditoria em `OscilloscopeController::analyze_ignition`: falta de invalidação mantinha o último diagnóstico estático na tela mesmo após a desconexão da ponta de prova ou cessação do sinal de ignição.
+- **Implementações Corretivas em C++23:**
+  - **Correção de `SignalProcessor::pre_meas`:** Avaliação de picos e vales totalmente desacoplada e independente para cada amostra. Tratamento de borda e saturação clamping para séries curtas ($N < 5$), séries constantes, crescentes, decrescentes e saturadas ($\pm 4095$).
+  - **Desacoplamento de `IgnitionAnalyzer::analyze_secondary`:** Opera diretamente no domínio de grandezas físicas (Volts/kV) e base de tempo $dt$, eliminando qualquer dependência do $V/\text{div}$ de apresentação visual. Sobrecarga de compatibilidade mantida.
+  - **Invalidação imediata de diagnósticos:** Atualizado `OscilloscopeController::analyze_ignition` para limpar `diagnostic_text_` assim que o sinal se torna inválido, ruidoso ou com taxa de amostragem desconhecida.
+  - Criada documentação comparativa detalhada em `docs/reverse-engineering/measurements-precision.md`.
+- **Suíte de Testes e Validação:**
+  - Criado `tests/test_measurement_corrections.cpp` cobrindo 6 baterias de testes: reprodução e correção da rampa crescente; rampa decrescente; séries constantes e séries pequenas ($N=2$); saturação; invariância total da análise de ignição sob 7 escalas visuais diferentes ($0.5$ a $5000\,\text{V/div}$); e invalidação imediata de diagnóstico após perda de sinal analógico.
+  - Integrado ao `CMakeLists.txt` como `TestMeasurementCorrections`.
+  - CTest em `build_qt6_official`: **23/23 testes passando (100% de sucesso)**.
+- **Critério de Aceite G10:** Cumprido integralmente.
 
 
 

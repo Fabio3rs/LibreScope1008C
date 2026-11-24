@@ -129,6 +129,7 @@ public:
     [[nodiscard]] double get_sample_rate() const;
     [[nodiscard]] int sample_count() const;
     [[nodiscard]] double time_span_seconds() const;
+    void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);
 
 signals:
     void replayPositionChanged();
@@ -171,7 +172,6 @@ private:
     QJsonObject service_config_;
     int service_hidden_mask_{};
     void update_channel_measurements(const core::SampleBatch& batch);
-    void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);
 
     std::unique_ptr<backends::SimulatedDevice> sim_device_;
     mutable std::mutex data_mutex_;

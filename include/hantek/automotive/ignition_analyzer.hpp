@@ -38,20 +38,35 @@ public:
      * @param volt_div Sensibilidade vertical configurada (Volts por divisão, ex: 1000.0 V/div p/ ponta 10000:1)
      * @return SecondaryIgnitionResult Contendo pico kV, tempo e tensão de queima
      */
-    [[nodiscard]] static SecondaryIgnitionResult analyze_secondary(
-        std::span<const int16_t> samples,
-        double dt,
-        double volt_div = 1.0
-    );
-
     /**
-     * @brief Analisa buffer de tensões em ponto flutuante (Volts calibrados)
+     * @brief Analisa buffer de tensões em ponto flutuante (Volts físicos calibrados)
      * 
-     * Converte as tensões para contagens equivalentes de ADC via relação de escala exata:
-     * adc_counts = (voltage * 4095.0) / (volt_div * 8.0)
+     * Consome diretamente grandezas físicas em Volts e intervalo temporal dt conhecido,
+     * totalmente desacoplado do V/div da interface gráfica e de deslocamentos visuais (G10).
+     * 
+     * @param voltage_samples Amostras de tensão física em Volts
+     * @param dt Intervalo de amostragem em segundos (1.0 / sample_rate)
+     * @return SecondaryIgnitionResult Contendo pico kV/V, tempo de queima e tensão de queima
      */
     [[nodiscard]] static SecondaryIgnitionResult analyze_secondary(
         std::span<const float> voltage_samples,
+        double dt
+    );
+
+    /**
+     * @brief Sobrecarga de compatibilidade para buffers com volt_div legado
+     */
+    [[nodiscard]] static SecondaryIgnitionResult analyze_secondary(
+        std::span<const float> voltage_samples,
+        double dt,
+        double volt_div
+    );
+
+    /**
+     * @brief Analisa buffer de amostras brutas de ADC
+     */
+    [[nodiscard]] static SecondaryIgnitionResult analyze_secondary(
+        std::span<const int16_t> samples,
         double dt,
         double volt_div = 1.0
     );
