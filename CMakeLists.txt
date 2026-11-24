@@ -22,7 +22,7 @@ endif()
 # can also place local chrono objects on four-byte boundaries despite their
 # eight-byte requirement. Realign our frames while accepting Win32 callers.
 if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND
-   CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+   CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16 AND CMAKE_CXX_SIZEOF_DATA_PTR EQUAL 4)
     include(CheckCXXSourceCompiles)
     check_cxx_source_compiles("#ifndef __i386__
 #error wrong target
@@ -40,7 +40,12 @@ if(WIN32 AND NOT LIBUSB_ROOT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/libusb-1.0.
 endif()
 
 if(WIN32 AND (MINGW OR MSVC) AND LIBUSB_ROOT)
-    math(EXPR usb_bits "${CMAKE_SIZEOF_VOID_P} * 8")
+    # The USB consumers are C++ targets. CMake's generic pointer size can
+    # reflect the C compiler when a different MinGW installation is selected.
+    if (NOT CMAKE_CXX_SIZEOF_DATA_PTR MATCHES "^[48]$")
+        message(FATAL_ERROR "Cannot determine the C++ target architecture for the Windows libusb SDK")
+    endif()
+    math(EXPR usb_bits "${CMAKE_CXX_SIZEOF_DATA_PTR} * 8")
     if(MSVC)
         set(usb_sdk "${LIBUSB_ROOT}/VS2022/MS${usb_bits}")
         set(usb_import_lib "${usb_sdk}/dll/libusb-1.0.lib")
