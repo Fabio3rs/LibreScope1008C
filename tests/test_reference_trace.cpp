@@ -225,8 +225,12 @@ void test_oscilloscope_controller_reference_lifecycle() {
     // Salvar e recarregar via RFC
     const QTemporaryDir temporary;
     const auto rfc_url = QUrl::fromLocalFile(temporary.filePath(QStringLiteral("referência 測試 #%.rfc")));
+    assert(!controller.loadReferenceRfc(temporary.filePath("missing.rfc")));
+    assert(!controller.ref_file_error().isEmpty());
+    assert(controller.ref_valid());
     if (!temporary.isValid() || !controller.saveReferenceRfc(rfc_url.toString(QUrl::FullyEncoded)))
         throw std::runtime_error("Could not save RFC through an encoded Unicode URL");
+    assert(controller.ref_file_error().isEmpty());
 
     controller.clearReference();
     assert(!controller.ref_enabled());

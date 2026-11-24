@@ -534,6 +534,13 @@ Dialog {
                             validator: IntValidator { bottom: 1; top: 100000000 }
                         }
                     }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text.length > 0
+                        text: scopeController ? scopeController.refFileError : ""
+                        color: ScopeTheme.stateWarning
+                        wrapMode: Text.Wrap
+                    }
 
                     Rectangle {
                         Layout.fillWidth: true

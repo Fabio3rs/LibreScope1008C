@@ -140,6 +140,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString refSourceDescription READ ref_source_description NOTIFY referenceChanged)
     Q_PROPERTY(int refSampleCount READ ref_sample_count NOTIFY referenceChanged)
     Q_PROPERTY(double refSampleRate READ ref_sample_rate NOTIFY referenceChanged)
+    Q_PROPERTY(QString refFileError READ ref_file_error NOTIFY referenceFileErrorChanged)
     Q_PROPERTY(double refVoltDiv READ ref_volt_div WRITE set_ref_volt_div NOTIFY referenceChanged)
     Q_PROPERTY(double refOffsetVolts READ ref_offset_volts WRITE set_ref_offset_volts NOTIFY referenceChanged)
     Q_PROPERTY(QString refUnit READ ref_unit NOTIFY referenceChanged)
@@ -454,6 +455,7 @@ public:
     [[nodiscard]] QString ref_source_description() const;
     [[nodiscard]] int ref_sample_count() const;
     [[nodiscard]] double ref_sample_rate() const;
+    [[nodiscard]] QString ref_file_error() const { return ref_file_error_; }
     [[nodiscard]] double ref_volt_div() const;
     void set_ref_volt_div(double vd);
     [[nodiscard]] double ref_offset_volts() const;
@@ -503,6 +505,7 @@ signals:
     void cursorConfigChanged();
     void cursorReadoutsChanged();
     void referenceChanged();
+    void referenceFileErrorChanged();
     void generatorStateChanged();
     void generatorPatternChanged();
     void preferencesChanged();
@@ -622,6 +625,8 @@ private:
     bool ref_enabled_{false};
     mutable std::mutex ref_mutex_;
     dsp::ReferenceTrace latest_ref_{};
+    QString ref_file_error_;
+    void set_ref_file_error(QString error);
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
     bool generator_running_{false};

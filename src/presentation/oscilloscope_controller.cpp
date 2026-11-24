@@ -2496,12 +2496,19 @@ double OscilloscopeController::ref_sample_rate() const {
     return latest_ref_.sample_rate_hz;
 }
 
+void OscilloscopeController::set_ref_file_error(QString error) {
+    if (ref_file_error_ == error) return;
+    ref_file_error_ = std::move(error);
+    emit referenceFileErrorChanged();
+}
+
 bool OscilloscopeController::loadReferenceRfc(const QString& path, double sample_rate) {
     const QUrl url(path);
     auto res = dsp::ReferenceManager::load_rfc_file(
         QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(),
         core::VoltageRange::Range_20V, sample_rate);
     if (!res) {
+        set_ref_file_error(QString::fromStdString(res.error()));
         return false;
     }
 
@@ -2511,6 +2518,7 @@ bool OscilloscopeController::loadReferenceRfc(const QString& path, double sample
         ref_enabled_ = true;
     }
 
+    set_ref_file_error({});
     emit referenceChanged();
     if (cursor_mode_ > 0 && cursor_source_ == 9) {
         trigger_cursor_calculation();
@@ -2522,14 +2530,12 @@ bool OscilloscopeController::saveReferenceRfc(const QString& path) {
     dsp::ReferenceTrace ref_copy;
     {
         std::lock_guard lock(ref_mutex_);
-        if (latest_ref_.empty()) {
-            return false;
-        }
         ref_copy = latest_ref_;
     }
 
     const QUrl url(path);
     auto res = dsp::ReferenceManager::save_rfc_file(ref_copy, QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath());
+    set_ref_file_error(res ? QString{} : QString::fromStdString(res.error()));
     return res.has_value();
 }
 
