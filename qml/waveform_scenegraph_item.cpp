@@ -309,9 +309,17 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
 
             float min_val = samples[start_idx];
             float max_val = samples[start_idx];
+            size_t min_idx = start_idx;
+            size_t max_idx = start_idx;
             for (size_t i = start_idx + 1; i < end_idx; ++i) {
-                if (samples[i] < min_val) min_val = samples[i];
-                if (samples[i] > max_val) max_val = samples[i];
+                if (samples[i] < min_val) {
+                    min_val = samples[i];
+                    min_idx = i;
+                }
+                if (samples[i] > max_val) {
+                    max_val = samples[i];
+                    max_idx = i;
+                }
             }
 
             float x = x_at(start_idx);
@@ -321,8 +329,13 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
             y1 = std::clamp(y1, 0.0f, height);
             y2 = std::clamp(y2, 0.0f, height);
 
-            v[px * 2].set(x, y1);
-            v[px * 2 + 1].set(x, y2);
+            if (min_idx <= max_idx) {
+                v[px * 2].set(x, y1);
+                v[px * 2 + 1].set(x, y2);
+            } else {
+                v[px * 2].set(x, y2);
+                v[px * 2 + 1].set(x, y1);
+            }
         }
 
         node->markDirty(QSGNode::DirtyGeometry);

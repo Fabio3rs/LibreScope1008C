@@ -3,6 +3,7 @@
 
 #include "hantek/core/samples.hpp"
 #include "hantek/protocol/packets.hpp"
+#include "hantek/dsp/decimation.hpp"
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -50,6 +51,9 @@ public:
         latest_.sequence_id = batch.sequence_id;
         latest_.timestamp_seconds = batch.timestamp_seconds;
         latest_.sample_rate_hz = batch.sample_rate_hz;
+        latest_.source = batch.source;
+        latest_.time_quality = batch.time_quality;
+        latest_.trigger_sample_index = batch.trigger_sample_index;
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             const auto& source = batch.channels[ch];
             if (source.empty() && !batch.raw_channels[ch].empty()) {
@@ -68,15 +72,10 @@ public:
         std::lock_guard lock(mutex_);
         auto revision = std::to_string(revision_);
         if (revision == known) return {std::move(revision), std::nullopt};
-        core::SampleBatch out{};
-        out.sequence_id = latest_.sequence_id;
-        out.timestamp_seconds = latest_.timestamp_seconds;
-        out.sample_rate_hz = latest_.sample_rate_hz;
-        for (size_t ch = 0; ch < out.channels.size(); ++ch) {
-            const auto& source = latest_.channels[ch];
-            out.channels[ch].assign(source.begin(), source.begin() + std::min(source.size(), limit));
+        if (limit == 0) {
+            return {std::move(revision), latest_};
         }
-        return {std::move(revision), std::move(out)};
+        return {std::move(revision), dsp::decimate_sample_batch(latest_, limit)};
     }
 
     void reset() {

@@ -98,7 +98,7 @@ struct Session {
         if (op == "latest" || op == "measurements") {
             const bool latest = op == "latest";
             const bool measure = !latest || request["include_measurements"].bool_value();
-            const auto [revision, snapshot] = preview.read(measure ? Preview::measurement_points : Preview::display_points,
+            const auto [revision, snapshot] = preview.read(measure ? 0 : Preview::display_points,
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
             auto reply = status();
             reply["preview_revision"] = revision;
@@ -112,9 +112,15 @@ struct Session {
                 if (latest) {
                     Json::array samples;
                     const auto& channel = batch.channels[ch];
-                    const auto count = std::min(channel.size(), Preview::display_points);
-                    samples.reserve(count);
-                    for (size_t i = 0; i < count; ++i) samples.emplace_back(channel[i]);
+                    if (channel.size() <= Preview::display_points) {
+                        samples.reserve(channel.size());
+                        for (float v : channel) samples.emplace_back(v);
+                    } else {
+                        std::vector<float> decimated;
+                        dsp::decimate_min_max_envelope(channel, Preview::display_points, decimated);
+                        samples.reserve(decimated.size());
+                        for (float v : decimated) samples.emplace_back(v);
+                    }
                     traces.emplace_back(std::move(samples));
                 }
                 if (!measure) continue;
@@ -126,7 +132,18 @@ struct Session {
                         {"frequency", st.estimated_freq_hz}});
                 } else measurements.push_back(nullptr);
             }
-            if (latest) reply["latest"] = std::move(traces);
+            if (latest) {
+                size_t max_orig = 0;
+                size_t max_disp = 0;
+                for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+                    max_orig = std::max(max_orig, batch.channels[ch].size());
+                    if (ch < traces.size()) max_disp = std::max(max_disp, traces[ch].array_items().size());
+                }
+                if (max_orig > 1 && max_disp > 1 && max_disp < max_orig && batch.sample_rate_hz > 0.0) {
+                    reply["display_sample_rate_hz"] = dsp::decimated_sample_rate(max_orig, batch.sample_rate_hz, max_disp);
+                }
+                reply["latest"] = std::move(traces);
+            }
             if (measure) reply["measurements"] = std::move(measurements);
             return reply;
         }

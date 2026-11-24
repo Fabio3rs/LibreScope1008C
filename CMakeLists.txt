@@ -387,6 +387,11 @@ if(TARGET test_quick_smoke AND TARGET Qt6::Network)
     set_tests_properties(TestLocalService PROPERTIES TIMEOUT 30)
 endif()
 
+add_executable(test_preview_envelope tests/test_preview_envelope.cpp)
+target_link_libraries(test_preview_envelope PRIVATE hantek_core hantek_recording)
+add_test(NAME TestPreviewEnvelope COMMAND test_preview_envelope WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestPreviewEnvelope PROPERTIES TIMEOUT 15)
+
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp
         include/hantek/presentation/oscilloscope_controller.hpp

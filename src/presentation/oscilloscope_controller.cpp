@@ -295,6 +295,8 @@ void OscilloscopeController::service_reply() {
             batch.sequence_id = reply.value("sequence").toString().toULongLong();
             batch.timestamp_seconds = reply.value("time").toDouble();
             batch.sample_rate_hz = reply.value("sample_rate_hz").toDouble();
+            display_sample_rate_hz_ = reply.contains("display_sample_rate_hz") ?
+                                      reply.value("display_sample_rate_hz").toDouble() : 0.0;
             for (int ch = 0; ch < 8; ++ch) {
                 const auto values = data[ch].toArray();
                 if (values.size() > 512) { service_.abort(); return; }
@@ -776,7 +778,7 @@ int OscilloscopeController::sample_count() const {
 
 double OscilloscopeController::time_span_seconds() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
-    const double rate = latest_batch_.sample_rate_hz;
+    const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
     if (rate <= 0.0) return 0.0;
     for (size_t ch = 0; ch < 8; ++ch) {
         if (latest_batch_.is_channel_active(ch)) {
@@ -801,7 +803,7 @@ int OscilloscopeController::getChannelSampleCount(int ch) const {
 
 double OscilloscopeController::getChannelTimeSpan(int ch) const {
     std::lock_guard<std::mutex> lock(data_mutex_);
-    const double rate = latest_batch_.sample_rate_hz;
+    const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
     if (rate <= 0.0 || ch < 0 || ch >= 8) return 0.0;
     const size_t count = latest_batch_.sample_count(static_cast<size_t>(ch));
     if (count > 1) {

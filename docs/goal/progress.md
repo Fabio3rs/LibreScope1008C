@@ -29,7 +29,7 @@
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | **Concluída** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Avançar para G09 |
 | **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | **Concluída** | G01, G02 | `SampleBatch`, `ChannelTransform`, `TimeQuality`, `PhysicalUnit`, `unified-sample-contract.md` | Avançar para G10 |
 | **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | **Concluída** | G09, G05 | PreMeas corrigido, ignição desacoplada de V/div, `measurements-precision.md` | Avançar para G11 |
-| **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | Pendente | G09 | Envelope Min/Max em `Preview` | Substituir corte de 512 pontos iniciais |
+| **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | **Concluída** | G09 | Decimação min/max cronológica em `include/hantek/dsp/decimation.hpp`, `Preview` e SceneGraph; `TestPreviewEnvelope` | Concluída |
 | **G12** | M2 | Estados de aquisição, Single e gravação | P0 | Pendente | G09, G07 | Máquina de estados no backend/serviço | Suporte completo a Single |
 | **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | Pendente | G09, G07 | Perfis de ponta (1X, 10X, 20:1, CC-65) | Aplicação rastreável |
 | **G14** | M3 | Evoluir LSREC com integridade | P0 | Pendente | G09 | Formato LSREC v2, CRC32, trailer | Garantia de integridade |
@@ -206,21 +206,36 @@
   - CTest em `build_qt6_official`: **22/22 testes passando (100% de sucesso)**.
 - **Critério de Aceite G09:** Cumprido integralmente.
 
-### [2026-11-23] G10: Corrigir Cálculos que Comprometem Análises
-- **Investigação de Engenharia Reversa e Reprodução de Defeitos:**
-  - Desmontagem da rotina `PreMeas` em `MeasDll.dll: 0x10001240` revelou bug estrutural: após atualizar qualquer elemento de `top_peaks`, a instrução `jmp 0x100012ed` saltava incondicionalmente a avaliação de vales/mínimos (`top_troughs`). Em sinais monotonicamente crescentes, `top_troughs` ficava congelado no valor sentinela inicial (`32767`), produzindo cálculos corrompidos de $V_{\text{min}}$ e $V_{\text{pp}}$.
-  - Auditoria em `IgnitionAnalyzer::analyze_secondary`: as amostras físicas em Volts eram convertidas artificialmente de volta para contagens ADC utilizando a sensibilidade visual da interface (`volt_div`), distorcendo limiares e saturações sempre que o operador dava zoom ou pan na grade.
-  - Auditoria em `OscilloscopeController::analyze_ignition`: falta de invalidação mantinha o último diagnóstico estático na tela mesmo após a desconexão da ponta de prova ou cessação do sinal de ignição.
+### [2026-11-23] G11: Janela Inteira e Preservação de Eventos Curtos no Preview
+- **Diagnóstico da Limitação Original:**
+  - O daemon e a classe `Preview` (`include/hantek/service/acquisition.hpp` e `src/service/local_server.cpp`) truncavam o buffer exibido para os primeiros 512 pontos (`std::min(channel.size(), 512)`), descartando 87,2% da janela física de 4.000 pontos do Hantek 1008C.
+  - Qualquer transiente, falha, pulso ou disparo ocorrido além da amostra 512 era completamente invisível na tela.
+  - A renderização em `WaveformSceneGraphItem` emitia vértices na ordem fixa `(min, max)` em todos os pixels, causando reversões de fase e artefatos de serrilhado/zig-zag reverso em bordas de descida.
 - **Implementações Corretivas em C++23:**
-  - **Correção de `SignalProcessor::pre_meas`:** Avaliação de picos e vales totalmente desacoplada e independente para cada amostra. Tratamento de borda e saturação clamping para séries curtas ($N < 5$), séries constantes, crescentes, decrescentes e saturadas ($\pm 4095$).
-  - **Desacoplamento de `IgnitionAnalyzer::analyze_secondary`:** Opera diretamente no domínio de grandezas físicas (Volts/kV) e base de tempo $dt$, eliminando qualquer dependência do $V/\text{div}$ de apresentação visual. Sobrecarga de compatibilidade mantida.
-  - **Invalidação imediata de diagnósticos:** Atualizado `OscilloscopeController::analyze_ignition` para limpar `diagnostic_text_` assim que o sinal se torna inválido, ruidoso ou com taxa de amostragem desconhecida.
-  - Criada documentação comparativa detalhada em `docs/reverse-engineering/measurements-precision.md`.
+  - **Módulo de Decimação por Envelope Min/Max (`include/hantek/dsp/decimation.hpp`):**
+    - `decimate_min_max_envelope`: divide qualquer janela de $N$ amostras em $B = \text{target\_points} / 2$ baldes cronológicos contíguos sem sobreposição e sem lacunas (cobertura temporal de 100%).
+    - Detecção de picos preserva ordem cronológica estrita: se $idx_{\min} \le idx_{\max}$, emite `(min, max)`; se $idx_{\max} < idx_{\min}$, emite `(max, min)`. Elimina pulos de fase e mantém transientes e degraus fiéis à direção original do sinal.
+    - Preserva transição suave 1:1: quando $N \le \text{target\_points}$, emite amostras originais ponto a ponto sem perda de fidelidade.
+    - `decimated_sample_rate`: calcula a taxa efetiva de exibição preservando identicamente o span temporal $T = (N - 1) / f_s$.
+    - `decimate_sample_batch`: decima lotes completos `SampleBatch`, recalculando posições proporcionais de `trigger_sample_index`.
+  - **Atualização da Classe `Preview` e Serviço Local (`include/hantek/service/acquisition.hpp` e `src/service/local_server.cpp`):**
+    - `Preview::publish` armazena a totalidade dos pontos até `measurement_points` (4.000 pontos).
+    - `local_server.cpp`: preserva `sample_rate_hz` de hardware (ex: 200 kHz) para medições precisas de frequência e protocolo, ao mesmo tempo em que calcula o envelope de 512 pontos cobrindo integralmente o buffer de 4.000 pontos e fornece `display_sample_rate_hz` para mapeamento exato da base de tempo.
+    - `OscilloscopeController`: calcula `time_span_seconds()` e `getChannelTimeSpan(ch)` considerando a taxa efetiva de exibição, exibindo a totalidade da janela física configurada (ex: 20 ms a 200 kSa/s).
+  - **Atualização do Scene Graph (`qml/waveform_scenegraph_item.cpp`):**
+    - Ordenação cronológica de extremos em `build_channel_geometry`, prevenindo pulos de fase no traçado de polilinhas da GPU.
 - **Suíte de Testes e Validação:**
-  - Criado `tests/test_measurement_corrections.cpp` cobrindo 6 baterias de testes: reprodução e correção da rampa crescente; rampa decrescente; séries constantes e séries pequenas ($N=2$); saturação; invariância total da análise de ignição sob 7 escalas visuais diferentes ($0.5$ a $5000\,\text{V/div}$); e invalidação imediata de diagnóstico após perda de sinal analógico.
-  - Integrado ao `CMakeLists.txt` como `TestMeasurementCorrections`.
-  - CTest em `build_qt6_official`: **23/23 testes passando (100% de sucesso)**.
-- **Critério de Aceite G10:** Cumprido integralmente.
+  - Criado `tests/test_preview_envelope.cpp` com 6 baterias de testes:
+    1. Preservação de pulso unitário (+8,5 V e -4,2 V) em 14 posições distribuídas pelo buffer de 4.000 pontos (índices 0, 1, 15, 255, 511, 512, 1000, 1999, 2000, 2999, 3000, 3984, 3998, 3999). Comprovação de que pulsos após o antigo corte de 512 pontos permanecem 100% visíveis.
+    2. Preservação integral do span temporal sob diferentes taxas e tamanhos de janela.
+    3. Garantia de ordenação cronológica de extremos em rampas crescentes e decrescentes.
+    4. Transição suave 1:1 para janelas curtas.
+    5. Integração com `decimate_sample_batch` e escalonamento de trigger.
+    6. Integração fim a fim com a classe `Preview`.
+  - Integrado ao `CMakeLists.txt` como `TestPreviewEnvelope`.
+  - CTest em `build_qt6_official`: **24/24 testes passando (100% de sucesso)**.
+- **Critério de Aceite G11:** Cumprido integralmente.
+
 
 
 

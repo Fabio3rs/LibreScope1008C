@@ -176,6 +176,7 @@ private:
     std::unique_ptr<backends::SimulatedDevice> sim_device_;
     mutable std::mutex data_mutex_;
     core::SampleBatch latest_batch_;
+    double display_sample_rate_hz_{0.0};
 
     bool is_running_{false};
     int mode_{0}; // 0 = Synthetic, 1 = Replay AMR, 2 = Hardware USB
