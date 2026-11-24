@@ -1,6 +1,7 @@
 #include <iostream>
 #include <vector>
 #include <chrono>
+#include <ctime>
 #include <numeric>
 #include <algorithm>
 #include <cmath>
@@ -8,6 +9,7 @@
 #include <fstream>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <span>
 
 #ifdef _WIN32
@@ -115,14 +117,18 @@ std::vector<float> generate_synthetic_signal(size_t count, float freq = 1000.0f,
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 1 && (argc != 3 || std::string_view(argv[1]) != "--json")) {
+        std::cerr << "Uso: benchmark_pipeline [--json arquivo.json]\n";
+        return 2;
+    }
     std::cout << "========================================================================================\n"
               << " Hantek 1008C Native - End-to-End Pipeline Performance Benchmark (G36)\n"
               << "========================================================================================\n";
 
     const size_t initial_rss = get_current_rss_bytes();
     std::cout << " Baseline Process RSS Memory: " << (initial_rss / (1024.0 * 1024.0)) << " MB\n"
-              << " Target: Full Pipeline Ingestion -> Recording -> Indexing -> DSP -> Scene Graph\n"
+              << " Synthetic and isolated stages: acquisition, recording, index, DSP and geometry\n"
               << "========================================================================================\n\n";
 
     std::vector<BenchmarkStats> results;
@@ -130,7 +136,7 @@ int main() {
     // -------------------------------------------------------------------------
     // 1. Ingestão e Conversão de Pacotes (SimulatedDevice)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 1/7] Ingestao de Lotes USB e Decodificacao de Canais ... " << std::flush;
+    std::cout << "[BENCH 1/7] Ingestao de Lotes Simulados ... " << std::flush;
     {
         hantek::backends::SimulatedDevice sim;
         if (!sim.open().has_value()) {
@@ -427,7 +433,7 @@ int main() {
 
     const size_t final_rss = get_current_rss_bytes();
     std::cout << "\n Final Process RSS Memory: " << (final_rss / (1024.0 * 1024.0)) << " MB "
-              << "(Delta: " << ((final_rss - initial_rss) / (1024.0 * 1024.0)) << " MB)\n\n";
+              << "(Delta: " << ((static_cast<double>(final_rss) - initial_rss) / (1024.0 * 1024.0)) << " MB)\n\n";
 
     // -------------------------------------------------------------------------
     // Tabela Sumária de Resultados
@@ -463,19 +469,29 @@ int main() {
     std::cout << "========================================================================================================\n\n";
 
     // -------------------------------------------------------------------------
-    // Exportação do Relatório Estruturado em JSON (docs/benchmarks/baseline_report.json)
+    // Exportação opcional do relatório estruturado em JSON.
     // -------------------------------------------------------------------------
-    std::filesystem::create_directories("docs/benchmarks");
-    std::ofstream json_out("docs/benchmarks/baseline_report.json");
-    if (json_out.is_open()) {
+    if (argc == 3) {
+        std::ofstream json_out(argv[2]);
+        if (!json_out) {
+            std::cerr << "Falha ao abrir relatório: " << argv[2] << '\n';
+            return 1;
+        }
+        const auto now = std::time(nullptr);
         json_out << "{\n"
-                 << "  \"timestamp\": \"2026-11-24T05:50:00Z\",\n"
+                 << "  \"timestamp\": \"" << std::put_time(std::gmtime(&now), "%Y-%m-%dT%H:%M:%SZ") << "\",\n"
                  << "  \"task\": \"G36\",\n"
                  << "  \"environment\": {\n"
-                 << "    \"compiler\": \"GCC MinGW-w64 13.1.0\",\n"
-                 << "    \"build_type\": \"RelWithDebInfo\",\n"
+                 << "    \"compiler\": \"" LIBRESCOPE_BENCH_COMPILER "\",\n"
+                 << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
                  << "    \"cxx_standard\": \"C++23\",\n"
-                 << "    \"os\": \"Windows (x86_64)\",\n"
+                 << "    \"os\": \"" LIBRESCOPE_BENCH_OS "\",\n"
+                 << "    \"architecture\": \"" LIBRESCOPE_BENCH_ARCH "\",\n"
+#ifdef _WIN32
+                 << "    \"rss_measurement\": \"current_working_set\",\n"
+#else
+                 << "    \"rss_measurement\": \"peak_rss\",\n"
+#endif
                  << "    \"initial_rss_mb\": " << (initial_rss / (1024.0 * 1024.0)) << ",\n"
                  << "    \"final_rss_mb\": " << (final_rss / (1024.0 * 1024.0)) << "\n"
                  << "  },\n"
@@ -506,7 +522,10 @@ int main() {
         }
         json_out << "  ]\n}\n";
         json_out.close();
-        std::cout << "[INFO] Baseline metrics successfully written to docs/benchmarks/baseline_report.json\n";
+        if (!json_out) {
+            std::cerr << "Falha ao gravar relatório: " << argv[2] << '\n';
+            return 1;
+        }
     }
 
     std::cout << "\nAll G36 performance benchmark pipelines executed successfully!\n";

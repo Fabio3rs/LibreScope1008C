@@ -1,5 +1,13 @@
 # Linha de Base de Desempenho e Profiling Ponta-a-Ponta (G36)
 
+O alvo `benchmark_pipeline` mede etapas isoladas com dados sintéticos. Execute
+`benchmark_pipeline --json caminho.json` para gravar um relatório com data UTC,
+compilador, configuração, sistema e arquitetura do build. A execução sem
+argumentos imprime os resultados no terminal. O JSON identifica se a memória
+reportada corresponde ao conjunto residente atual ou ao pico. A validação de USB
+físico, renderização apresentada e concorrência de ponta a ponta exige ensaios
+próprios.
+
 ## 1. Visão Geral e Metodologia
 A etapa **G36** estabelece a linha de base quantitativa e reproduzível de desempenho do pipeline completo do **LibreScope1008C**, medindo latências, taxas de transferência, alocações de memória e uso de recursos antes da aplicação de otimizações na etapa **G37**.
 

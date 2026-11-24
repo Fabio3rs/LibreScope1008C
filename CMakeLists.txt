@@ -275,6 +275,11 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
 
         # Benchmark: Full End-to-End Pipeline (G36)
         add_executable(benchmark_pipeline tests/benchmark_pipeline.cpp)
+        target_compile_definitions(benchmark_pipeline PRIVATE
+            LIBRESCOPE_BENCH_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+            LIBRESCOPE_BENCH_CONFIG="$<CONFIG>"
+            LIBRESCOPE_BENCH_OS="${CMAKE_SYSTEM_NAME}"
+            LIBRESCOPE_BENCH_ARCH="${CMAKE_SYSTEM_PROCESSOR}")
         target_link_libraries(benchmark_pipeline PRIVATE hantek_core hantek_recording hantek_usb)
         if (WIN32)
             target_link_libraries(benchmark_pipeline PRIVATE psapi)
