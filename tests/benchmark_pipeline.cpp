@@ -31,6 +31,7 @@
 #include "hantek/dsp/fft_processor.hpp"
 #include "hantek/dsp/math_channel.hpp"
 #include "hantek/dsp/xy_plot.hpp"
+#include "tests/temp_directory.hpp"
 
 namespace {
 
@@ -191,8 +192,7 @@ int main(int argc, char** argv) {
     // 2. Gravação de Sessão LSREC v2 com Checksum CRC32
     // -------------------------------------------------------------------------
     std::cout << "[BENCH 2/7] Gravacao de Captura LSREC v2 (CaptureWriter) ... " << std::flush;
-    const std::filesystem::path bench_lsrec = "bench_session_temp.lsrec";
-    std::filesystem::remove(bench_lsrec);
+    const auto bench_lsrec = test::temp_directory() / "capture.lsrec";
     {
         hantek::recording::CaptureWriter writer;
         if (!writer.open(bench_lsrec, 200000.0, 0xFF, hantek::recording::SampleStorageFormat::Float32_Volts).has_value()) {
@@ -217,13 +217,18 @@ int main(int argc, char** argv) {
             auto t0 = std::chrono::high_resolution_clock::now();
             auto w_res = writer.write_batch(batch);
             auto t1 = std::chrono::high_resolution_clock::now();
-            if (w_res.has_value()) {
-                double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
-                times_us.push_back(elapsed);
-                total_bytes_written += sizeof(hantek::recording::BlockHeader) + 8 * samples_per_channel * sizeof(float);
+            if (!w_res) {
+                std::cerr << "Falha ao gravar o bloco " << i << '\n';
+                return 1;
             }
+            double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
+            times_us.push_back(elapsed);
+            total_bytes_written += sizeof(hantek::recording::BlockHeader) + 8 * samples_per_channel * sizeof(float);
         }
-        (void)writer.close();
+        if (!writer.close()) {
+            std::cerr << "Falha ao fechar a captura de benchmark\n";
+            return 1;
+        }
 
         auto stats = BenchmarkStats::compute("LSREC v2 Capture Write (8ch x 500 Sa)", times_us, total_bytes_written, num_blocks * samples_per_channel * 8);
         results.push_back(stats);
@@ -252,17 +257,18 @@ int main(int argc, char** argv) {
             auto t0 = std::chrono::high_resolution_clock::now();
             auto win = reader.read_window(sample_offset, 1000, 512);
             auto t1 = std::chrono::high_resolution_clock::now();
-            if (win.has_value()) {
-                double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
-                seek_times_us.push_back(elapsed);
+            if (!win) {
+                std::cerr << "Falha ao ler a janela na amostra " << sample_offset << '\n';
+                return 1;
             }
+            double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
+            seek_times_us.push_back(elapsed);
         }
 
         auto stats = BenchmarkStats::compute("Indexed Capture Random Seek & Window Read (512 px)", seek_times_us);
         results.push_back(stats);
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us)\n";
     }
-    std::filesystem::remove(bench_lsrec);
 
     // -------------------------------------------------------------------------
     // 4. Medições Automáticas Completas (20 Medidas Simultâneas nos 8 Canais)
