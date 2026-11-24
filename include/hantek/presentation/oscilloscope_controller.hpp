@@ -25,6 +25,7 @@
 #include "hantek/dsp/cursor_system.hpp"
 #include "hantek/dsp/reference_trace.hpp"
 #include "hantek/automotive/automotive_analyzer.hpp"
+#include "hantek/generator/digital_pattern_model.hpp"
 
 namespace hantek::presentation {
 
@@ -126,6 +127,15 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(double refOffsetVolts READ ref_offset_volts WRITE set_ref_offset_volts NOTIFY referenceChanged)
     Q_PROPERTY(QString refUnit READ ref_unit NOTIFY referenceChanged)
     Q_PROPERTY(bool refValid READ ref_valid NOTIFY referenceChanged)
+
+    // Gerador de Funções e Editor Digital D0..D7 (G29)
+    Q_PROPERTY(bool generatorRunning READ generator_running WRITE set_generator_running NOTIFY generatorStateChanged)
+    Q_PROPERTY(int generatorPointCount READ generator_point_count NOTIFY generatorPatternChanged)
+    Q_PROPERTY(int generatorTrackCount READ generator_track_count NOTIFY generatorPatternChanged)
+    Q_PROPERTY(double generatorStepUs READ generator_step_us NOTIFY generatorPatternChanged)
+    Q_PROPERTY(double generatorFrequencyHz READ generator_frequency_hz NOTIFY generatorPatternChanged)
+    Q_PROPERTY(double generatorRpm READ generator_rpm NOTIFY generatorPatternChanged)
+    Q_PROPERTY(QString generatorPresetName READ generator_preset_name NOTIFY generatorPatternChanged)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -253,6 +263,30 @@ public:
     Q_INVOKABLE QVariantMap runInjectorAnalysis(int channel = 0, int current_channel = -1);
     [[nodiscard]] QString active_procedure_id() const { return active_procedure_id_; }
 
+    // Métodos Q_INVOKABLE para o Gerador e Editor Digital (G29)
+    Q_INVOKABLE bool loadGeneratorSqu(const QString& path);
+    Q_INVOKABLE bool saveGeneratorSqu(const QString& path) const;
+    Q_INVOKABLE bool applyGeneratorPreset(const QString& presetName);
+    Q_INVOKABLE bool setGeneratorPointCount(int points);
+    Q_INVOKABLE bool setGeneratorStepUs(double stepUs);
+    Q_INVOKABLE bool setGeneratorFrequency(double freqHz);
+    Q_INVOKABLE bool setGeneratorRpm(double rpm, bool degrees720 = true);
+    Q_INVOKABLE bool setGeneratorBit(int point, int track, bool high);
+    Q_INVOKABLE bool toggleGeneratorBit(int point, int track);
+    Q_INVOKABLE void invertGeneratorTrack(int track);
+    Q_INVOKABLE void clearGeneratorPattern();
+    Q_INVOKABLE int getGeneratorPointMask(int point) const;
+    Q_INVOKABLE QList<int> getGeneratorTrackSamples(int track) const;
+    Q_INVOKABLE QVariantMap getGeneratorSummary() const;
+    [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
+    void set_generator_running(bool running);
+    [[nodiscard]] int generator_point_count() const noexcept;
+    [[nodiscard]] int generator_track_count() const noexcept;
+    [[nodiscard]] double generator_step_us() const noexcept;
+    [[nodiscard]] double generator_frequency_hz() const noexcept;
+    [[nodiscard]] double generator_rpm() const noexcept;
+    [[nodiscard]] QString generator_preset_name() const;
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
@@ -376,6 +410,8 @@ signals:
     void cursorConfigChanged();
     void cursorReadoutsChanged();
     void referenceChanged();
+    void generatorStateChanged();
+    void generatorPatternChanged();
 
 private slots:
     void on_timer_tick();
@@ -467,6 +503,11 @@ private:
     bool ref_enabled_{false};
     mutable std::mutex ref_mutex_;
     dsp::ReferenceTrace latest_ref_{};
+
+    // Estado do Gerador Digital D0..D7 (G29/G30)
+    bool generator_running_{false};
+    mutable std::mutex generator_mutex_;
+    generator::DigitalPatternModel generator_pattern_{};
 
     QTimer* timer_{nullptr};
 };

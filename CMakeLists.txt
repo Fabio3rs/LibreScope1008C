@@ -101,6 +101,7 @@ add_library(hantek_core STATIC
     src/dsp/xy_plot.cpp
     src/dsp/cursor_system.cpp
     src/dsp/reference_trace.cpp
+    src/generator/digital_pattern_model.cpp
     vendor/json11/json11.cpp
 )
 target_include_directories(hantek_core PUBLIC
@@ -526,6 +527,13 @@ if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     target_link_libraries(test_automotive_analyzer PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_test(NAME TestAutomotiveAnalyzer COMMAND test_automotive_analyzer WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestAutomotiveAnalyzer PROPERTIES TIMEOUT 15)
+
+    add_executable(test_digital_pattern tests/test_digital_pattern.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_digital_pattern PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestDigitalPattern COMMAND test_digital_pattern WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestDigitalPattern PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND)

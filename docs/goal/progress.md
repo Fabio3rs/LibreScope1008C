@@ -47,7 +47,7 @@
 | **G26** | M5 | Presets automotivos aplicam configuração real | P1 | **Concluída** | G12, G13, G25 | `docs/architecture/automotive-presets.md`, `TestPresetApplication` (39/39 CTest) | Concluída |
 | **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | **Concluída** | G02, G26 | `docs/architecture/automotive-catalog-guide.md`, `TestAutomotiveCatalog` (40/40 CTest) | Concluída |
 | **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | **Concluída** | G10, G13, G20, G26 | `docs/architecture/automotive-analysis-pipeline.md`, `TestAutomotiveAnalyzer` (41/41 CTest) | Concluída |
-| **G29** | M6 | Modelo de padrão e editor digital | P1 | Pendente | G08, G06 | Editor de 8 trilhas D0..D7, SQU | Suporte 720° e dentes |
+| **G29** | M6 | Modelo de padrão e editor digital | P1 | **Concluída** | G08, G06 | `docs/architecture/digital-pattern-generator.md`, `TestDigitalPattern` (42/42 CTest) | Concluída |
 | **G30** | M6 | Gerador no backend USB e serviço | P1 | Pendente | G08, G12, G29 | Comandos B7, B8, B9, BB, BF | Upload e acionamento no serviço |
 | **G31** | M6 | Medição física e comprovação de reprodução | P1 | Pendente | G30, Bancada | Sincronismo, repetição e limites | Medição elétrica |
 | **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | Pendente | G09, G12 | Configurações persistentes JSON | Restauração fiel de estado |
@@ -623,6 +623,32 @@
 
 > **Marco M5 (Fluxo automotivo) Concluído com Sucesso!**  
 > Todas as tarefas de M5 (G26, G27, G28) estão 100% implementadas, integradas ao controlador Qt Quick e validadas por suítes completas de testes automatizados.
+
+### [2026-11-24] G29: Integrar o Modelo de Padrão e o Editor Digital
+- **Modelo Comum de Padrão Digital (`DigitalPatternModel`):**
+  - Implementado em `include/hantek/generator/digital_pattern_model.hpp` e `src/generator/digital_pattern_model.cpp`.
+  - Suporte completo a 8 saídas lógicas LVTTL (D0..D7), 1 a 1.440 posições e passo de tempo de $1.0\,\mu\text{s}$ a $30\,\text{s}$.
+  - Conversões matemáticas dinâmicas entre microssegundos de passo ($t_{pos}$), frequência do padrão ($f_{pat}$ em Hz) e rotação automotiva ($\text{RPM}$) para ciclos de 720° (4 tempos, 2 voltas) e 360° (1 volta).
+  - Operações de edição granular: ajuste de bit individual, alternância (toggle), máscaras de ponto (0x00..0xFF), pulsos configuráveis, inversão de trilha, limpeza e redimensionamento seguro.
+- **Intercâmbio de Arquivos Binários SQU (2.926 bytes):**
+  - Integração com `hantek::storage::SquFormat` garantindo validação de assinatura mágica UTF-16LE `L"HTK-DSO\0"`, velocidade do passo, contagem de trilhas (3, 5, 8) e 1.440 palavras de 16 bits.
+  - Round-trip binário perfeito: gravação e releitura produzem dados idênticos bit a bit aos arquivos originais do Scope.exe (`teste3.squ`, `hantek_save_generator_screen.squ`, `scope-default-40-positions.squ`).
+- **Biblioteca de Presets Automotivos e Didáticos:**
+  - `make_square_wave`: Onda quadrada com duty cycle ajustável e contrafase complementar em D1.
+  - `make_ckp_60_2`: Padrão de virabrequim com 58 dentes ativos e 2 dentes ausentes em nível baixo (sincronismo PMS) em ciclo completo de 720°, com pulso de comando CMP correlacionado na trilha D1 a 90°.
+  - `make_ckp_36_1`: Padrão de 35 dentes ativos e 1 dente de falha.
+  - `make_stepper_motor`: Acionamento de motor de passo em 4 fases D0..D3 para Full-Step (4 passos bipolares), Wave-Drive (4 passos onda) e Half-Step (8 passos meio-passo).
+- **Preparação e Validação de Pacotes do Protocolo USB (G08 / G30):**
+  - Métodos `encode_packets()` e `encode_time_packet()` encapsulam os opcodes `0xBF` (comprimento), `0xB8` (fragmentação em blocos de 62 bytes, gerando exatamente 24 blocos para 1.440 pontos) e `0xB9` (temporização e ticks calculados).
+  - Rejeição estrita de padrões com zero pontos, contagem superior a 1.440, tempo inválido ou contagem incorreta de trilhas antes de qualquer tentativa de transferência.
+- **Integração com Apresentação e QML (`OscilloscopeController`):**
+  - Adicionadas propriedades reativas `generatorRunning`, `generatorPointCount`, `generatorTrackCount`, `generatorStepUs`, `generatorFrequencyHz`, `generatorRpm` e `generatorPresetName`.
+  - Métodos invocáveis: `loadGeneratorSqu()`, `saveGeneratorSqu()`, `applyGeneratorPreset()`, `setGeneratorPointCount()`, `setGeneratorStepUs()`, `setGeneratorFrequency()`, `setGeneratorRpm()`, `setGeneratorBit()`, `toggleGeneratorBit()`, `invertGeneratorTrack()`, `getGeneratorTrackSamples()`, `getGeneratorSummary()`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/digital-pattern-generator.md`.
+  - Criado `tests/test_digital_pattern.cpp` (10 baterias de testes cobrindo edição, temporizações, round-trip SQU, arquivos do fornecedor, CKP 60-2/36-1, motor de passo, protocolo, rejeição de entradas ilegais e integração com o controller).
+  - Adicionado ao CTest (`TestDigitalPattern`): **42/42 testes passando (100% de sucesso)**.
+- **Critério de Aceite G29:** Cumprido integralmente.
 
 
 

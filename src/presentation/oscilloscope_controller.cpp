@@ -2393,4 +2393,193 @@ QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current
     return res;
 }
 
+void OscilloscopeController::set_generator_running(bool running) {
+    if (generator_running_ != running) {
+        generator_running_ = running;
+        emit generatorStateChanged();
+    }
+}
+
+int OscilloscopeController::generator_point_count() const noexcept {
+    std::lock_guard lock(generator_mutex_);
+    return static_cast<int>(generator_pattern_.point_count());
+}
+
+int OscilloscopeController::generator_track_count() const noexcept {
+    std::lock_guard lock(generator_mutex_);
+    return static_cast<int>(generator_pattern_.track_count());
+}
+
+double OscilloscopeController::generator_step_us() const noexcept {
+    std::lock_guard lock(generator_mutex_);
+    return generator_pattern_.step_us();
+}
+
+double OscilloscopeController::generator_frequency_hz() const noexcept {
+    std::lock_guard lock(generator_mutex_);
+    return generator_pattern_.frequency_hz();
+}
+
+double OscilloscopeController::generator_rpm() const noexcept {
+    std::lock_guard lock(generator_mutex_);
+    return generator_pattern_.rpm(true);
+}
+
+QString OscilloscopeController::generator_preset_name() const {
+    std::lock_guard lock(generator_mutex_);
+    return QString::fromStdString(generator_pattern_.name());
+}
+
+bool OscilloscopeController::loadGeneratorSqu(const QString& path) {
+    const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
+    auto res = generator::DigitalPatternModel::load_squ_file(local.toStdString());
+    if (!res.has_value()) {
+        return false;
+    }
+    {
+        std::lock_guard lock(generator_mutex_);
+        generator_pattern_ = std::move(*res);
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
+bool OscilloscopeController::saveGeneratorSqu(const QString& path) const {
+    const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
+    std::lock_guard lock(generator_mutex_);
+    auto res = generator_pattern_.save_squ_file(local.toStdString());
+    return res.has_value();
+}
+
+bool OscilloscopeController::applyGeneratorPreset(const QString& presetName) {
+    std::lock_guard lock(generator_mutex_);
+    if (presetName == "Default" || presetName == "Padrao") {
+        generator_pattern_ = generator::DigitalPatternModel::make_default();
+    } else if (presetName == "SquareWave" || presetName == "OndaQuadrada") {
+        generator_pattern_ = generator::DigitalPatternModel::make_square_wave(1000.0, 40, 0.5);
+    } else if (presetName == "CKP_60_2" || presetName == "CKP60_2") {
+        generator_pattern_ = generator::DigitalPatternModel::make_ckp_60_2(1000.0, 720, true, 1, 90.0);
+    } else if (presetName == "CKP_36_1" || presetName == "CKP36_1") {
+        generator_pattern_ = generator::DigitalPatternModel::make_ckp_36_1(1000.0, 720, true, 1, 90.0);
+    } else if (presetName == "StepperFull" || presetName == "PassoFull") {
+        generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(200.0, generator::StepperMode::FullStep, 10);
+    } else if (presetName == "StepperWave" || presetName == "PassoWave") {
+        generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(200.0, generator::StepperMode::WaveDrive, 10);
+    } else if (presetName == "StepperHalf" || presetName == "PassoHalf") {
+        generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(400.0, generator::StepperMode::HalfStep, 10);
+    } else {
+        return false;
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
+bool OscilloscopeController::setGeneratorPointCount(int points) {
+    if (points <= 0 || points > 1440) return false;
+    {
+        std::lock_guard lock(generator_mutex_);
+        if (!generator_pattern_.set_point_count(static_cast<size_t>(points))) return false;
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
+bool OscilloscopeController::setGeneratorStepUs(double stepUs) {
+    {
+        std::lock_guard lock(generator_mutex_);
+        if (!generator_pattern_.set_step_us(stepUs)) return false;
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
+bool OscilloscopeController::setGeneratorFrequency(double freqHz) {
+    {
+        std::lock_guard lock(generator_mutex_);
+        if (!generator_pattern_.set_frequency_hz(freqHz)) return false;
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
+bool OscilloscopeController::setGeneratorRpm(double rpm, bool degrees720) {
+    {
+        std::lock_guard lock(generator_mutex_);
+        if (!generator_pattern_.set_rpm(rpm, degrees720)) return false;
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
+bool OscilloscopeController::setGeneratorBit(int point, int track, bool high) {
+    bool ok = false;
+    {
+        std::lock_guard lock(generator_mutex_);
+        ok = generator_pattern_.set_bit(static_cast<size_t>(point), static_cast<size_t>(track), high);
+    }
+    if (ok) emit generatorPatternChanged();
+    return ok;
+}
+
+bool OscilloscopeController::toggleGeneratorBit(int point, int track) {
+    bool ok = false;
+    {
+        std::lock_guard lock(generator_mutex_);
+        ok = generator_pattern_.toggle_bit(static_cast<size_t>(point), static_cast<size_t>(track));
+    }
+    if (ok) emit generatorPatternChanged();
+    return ok;
+}
+
+void OscilloscopeController::invertGeneratorTrack(int track) {
+    {
+        std::lock_guard lock(generator_mutex_);
+        generator_pattern_.invert_track(static_cast<size_t>(track));
+    }
+    emit generatorPatternChanged();
+}
+
+void OscilloscopeController::clearGeneratorPattern() {
+    {
+        std::lock_guard lock(generator_mutex_);
+        generator_pattern_.clear_all();
+    }
+    emit generatorPatternChanged();
+}
+
+int OscilloscopeController::getGeneratorPointMask(int point) const {
+    std::lock_guard lock(generator_mutex_);
+    return generator_pattern_.get_point_mask(static_cast<size_t>(point));
+}
+
+QList<int> OscilloscopeController::getGeneratorTrackSamples(int track) const {
+    std::vector<uint8_t> raw;
+    {
+        std::lock_guard lock(generator_mutex_);
+        raw = generator_pattern_.get_track_samples(static_cast<size_t>(track));
+    }
+    QList<int> result;
+    result.reserve(static_cast<qsizetype>(raw.size()));
+    for (uint8_t v : raw) {
+        result.append(v ? 1 : 0);
+    }
+    return result;
+}
+
+QVariantMap OscilloscopeController::getGeneratorSummary() const {
+    std::lock_guard lock(generator_mutex_);
+    QVariantMap map;
+    map["name"] = QString::fromStdString(generator_pattern_.name());
+    map["running"] = generator_running_;
+    map["points"] = static_cast<qulonglong>(generator_pattern_.point_count());
+    map["tracks"] = static_cast<int>(generator_pattern_.track_count());
+    map["step_us"] = generator_pattern_.step_us();
+    map["period_us"] = generator_pattern_.total_period_us();
+    map["frequency_hz"] = generator_pattern_.frequency_hz();
+    map["rpm"] = generator_pattern_.rpm(true);
+    map["valid"] = generator_pattern_.is_valid();
+    map["error"] = QString::fromStdString(generator_pattern_.validation_error());
+    return map;
+}
+
 } // namespace hantek::presentation
