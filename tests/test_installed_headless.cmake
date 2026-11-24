@@ -62,6 +62,22 @@ file(SHA256 "${csv_uncached}" csv_uncached_hash)
 if(NOT csv_hash STREQUAL csv_uncached_hash)
     message(FATAL_ERROR "Cache limit changed the installed export output")
 endif()
+
+set(recovered "${work}/recuperação 測試.lsrec")
+set(recovered_csv "${work}/recuperação 測試.csv")
+file(SHA256 "${capture}" capture_hash)
+run_checked("${bin}/librescope_recovery${EXE_SUFFIX}" "${capture}" "${recovered}")
+file(SHA256 "${capture}" capture_after_recovery)
+if(NOT capture_after_recovery STREQUAL capture_hash)
+    message(FATAL_ERROR "Installed recovery modified the original capture")
+endif()
+run_checked("${bin}/librescope_acqd${EXE_SUFFIX}" --verify-file "${recovered}" --expect-blocks 1)
+run_checked("${bin}/librescope_export${EXE_SUFFIX}" "${recovered}" -o "${recovered_csv}")
+file(SHA256 "${recovered_csv}" recovered_csv_hash)
+if(NOT recovered_csv_hash STREQUAL csv_hash)
+    message(FATAL_ERROR "Installed recovery changed the exported samples or metadata")
+endif()
+
 set(invalid_output "${work}/invalid.csv")
 execute_process(COMMAND "${bin}/librescope_export${EXE_SUFFIX}" "${capture}" -o "${invalid_output}" --chunk -1
     WORKING_DIRECTORY "${work}"
