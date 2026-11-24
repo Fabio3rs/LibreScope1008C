@@ -154,7 +154,7 @@ target_link_libraries(librescope_export PRIVATE hantek_core hantek_recording)
 add_executable(librescope_doctor tools/librescope_doctor.cpp)
 target_link_libraries(librescope_doctor PRIVATE hantek_core hantek_usb)
 if(WIN32)
-    target_link_libraries(librescope_doctor PRIVATE setupapi)
+    target_link_libraries(librescope_doctor PRIVATE setupapi cfgmgr32)
 endif()
 
 add_library(librescope_local_server STATIC src/service/local_server.cpp vendor/json11/json11.cpp)

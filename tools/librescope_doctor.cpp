@@ -23,6 +23,8 @@
 #include <windows.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
+#include <initguid.h>
+#include <devpkey.h>
 #endif
 
 namespace {
@@ -35,6 +37,20 @@ struct DiagnosticResult {
 };
 
 #ifdef _WIN32
+std::string driver_property(HDEVINFO devices, SP_DEVINFO_DATA& device, const DEVPROPKEY& key) {
+    std::array<wchar_t, 512> buffer{};
+    DEVPROPTYPE type{};
+    if (!SetupDiGetDevicePropertyW(devices, &device, &key, &type,
+            reinterpret_cast<PBYTE>(buffer.data()), sizeof(buffer), nullptr, 0) ||
+        type != DEVPROP_TYPE_STRING) return "indisponivel";
+    const int size = WideCharToMultiByte(CP_UTF8, 0, buffer.data(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return "indisponivel";
+    std::string result(size, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, buffer.data(), -1, result.data(), size, nullptr, nullptr);
+    result.pop_back();
+    return result;
+}
+
 void append_windows_driver_checks(std::vector<DiagnosticResult>& results) {
     const auto devices = SetupDiGetClassDevsA(nullptr, "USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
     if (devices == INVALID_HANDLE_VALUE) {
@@ -54,8 +70,15 @@ void append_windows_driver_checks(std::vector<DiagnosticResult>& results) {
         std::array<char, 256> service{};
         const bool found = SetupDiGetDeviceRegistryPropertyA(devices, &device, SPDRP_SERVICE, nullptr,
             reinterpret_cast<PBYTE>(service.data()), service.size(), nullptr);
+        ULONG flags{}, problem{};
+        const auto status = CM_Get_DevNode_Status(&flags, &problem, device.DevInst, 0);
         results.push_back({"Windows PnP", "INFO", std::string(id) + ", servico " +
-            (found ? service.data() : "indisponivel"), ""});
+            (found ? service.data() : "indisponivel") + ", problema "
+            + (status == CR_SUCCESS ? std::to_string(problem) : "indisponivel"), ""});
+        results.push_back({"Windows Driver Package", "INFO",
+            "INF " + driver_property(devices, device, DEVPKEY_Device_DriverInfPath)
+                + ", fornecedor " + driver_property(devices, device, DEVPKEY_Device_DriverProvider)
+                + ", versao " + driver_property(devices, device, DEVPKEY_Device_DriverVersion), ""});
     }
     SetupDiDestroyDeviceInfoList(devices);
 }
