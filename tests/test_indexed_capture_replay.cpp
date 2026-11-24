@@ -470,6 +470,26 @@ void test_windowed_read_and_decimation() {
     safe_remove(file_path);
 }
 
+void test_manifest_relative_segment_path() {
+    const auto directory = test::temp_directory() / "relative session";
+    const auto segments = directory / "nested";
+    std::filesystem::create_directories(segments);
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(segments / "segment.lsrec", 50'000, 1));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+    TEST_ASSERT(writer.close());
+    const auto manifest = directory / "session.json";
+    {
+        std::ofstream output(manifest);
+        output << R"({"segments":[{"file_path":"nested/segment.lsrec"}]})";
+        TEST_ASSERT(output.good());
+    }
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_session(manifest));
+    TEST_ASSERT(reader.total_samples_per_channel() == 12);
+    TEST_ASSERT(reader.read_block(0));
+}
+
 // 6. Navegacao multi-segmento transparente via session_manifest.json (G16)
 void test_multi_segment_session_navigation() {
     const std::filesystem::path base = test::temp_directory() / "test_multi_seg_nav.lsrec";
@@ -576,6 +596,7 @@ int main() {
     run_test("test_session_envelope_overview_zero_load", test_session_envelope_overview_zero_load);
     run_test("test_windowed_read_and_decimation", test_windowed_read_and_decimation);
     run_test("test_multi_segment_session_navigation", test_multi_segment_session_navigation);
+    run_test("test_manifest_relative_segment_path", test_manifest_relative_segment_path);
     run_test("test_ram_ceiling_under_large_replay", test_ram_ceiling_under_large_replay);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";

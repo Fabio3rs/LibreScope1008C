@@ -27,6 +27,8 @@ Com `keep_partial_on_error`, um conteúdo parcial pode ser publicado sob as mesm
 
 ## Tempo e canais em sessões com múltiplos blocos
 
+Um `file_path` relativo no manifesto é resolvido a partir da pasta do JSON. Quando `file_name` identifica um segmento nessa mesma pasta, esse arquivo tem prioridade e permite mover a sessão inteira.
+
 O CSV usa spans alinhados aos blocos gravados. Cada span identifica posição na janela e no bloco, segmento, taxa efetiva, máscara e início de lacuna. A coluna `Gap` marca a primeira amostra após uma descontinuidade registrada, mesmo quando ela está no meio de um lote de exportação. Os canais presentes na região definem as colunas. Uma célula vazia indica canal ausente naquele trecho ou amostra sem valor finito.
 
 `RelativeSeconds` começa em zero na primeira amostra da seleção e soma as durações das amostras registradas com a taxa de cada span, excluindo o tempo perdido nas lacunas. `AbsoluteTimestamp` combina o carimbo de host gravado com um deslocamento estimado pela taxa do bloco e escreve segundos com nove dígitos fracionários. O LSREC atual não codifica o domínio de relógio de cada carimbo. Os valores podem se sobrepor ou regredir, inclusive por atraso de transporte. `SampleIndex` identifica a posição lógica nas amostras armazenadas. Os comentários `StartSampleIndex` e `SelectedSamplesPerChannel` identificam o início e a extensão da seleção em qualquer modo temporal.

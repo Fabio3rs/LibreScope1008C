@@ -217,6 +217,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     uint64_t running_sample_offset = 0;
     for (size_t i = 0; i < segs_array.size(); ++i) {
         auto seg_path = std::filesystem::u8path(segs_array[i]["file_path"].string_value());
+        if (!seg_path.empty() && seg_path.is_relative())
+            seg_path = manifest_path.parent_path() / seg_path;
         const auto& name = segs_array[i]["file_name"].string_value();
         if (!name.empty()) {
             auto sibling = manifest_path.parent_path() / std::filesystem::u8path(name);
