@@ -453,12 +453,38 @@ int main(int argc, char** argv) {
             expectedAnalysis += QByteArray::fromBase64(span.toObject()["analysis_f32le"].toString().toLatin1());
         require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
+        const auto rollFile = op("status")["file"].toString();
+        {
+            hantek::recording::CaptureReader recorded;
+            require(recorded.open(QFileInfo(rollFile).filesystemFilePath()).has_value(),
+                    "could not open the recording used for the analysis comparison");
+            qsizetype comparedBytes = 0;
+            for (;;) {
+                auto batch = recorded.read_next_block();
+                if (!batch) {
+                    require(batch.error() == hantek::recording::ReadError::EndOfFile &&
+                            recorded.has_completion_trailer(), "Roll recording did not end cleanly");
+                    break;
+                }
+                if (batch->sequence_id < lastAnalysisSequence - 3 || batch->sequence_id > lastAnalysisSequence)
+                    continue;
+                require(batch->channels[0].size() == 1000, "recorded analysis block has an unexpected size");
+                for (const float sample : batch->channels[0]) {
+                    require(comparedBytes + 4 <= rollSamples.size() &&
+                            qFromLittleEndian<quint32>(rollSamples.constData() + comparedBytes) ==
+                                std::bit_cast<quint32>(sample),
+                            "daemon analysis samples differ from the persisted recording");
+                    comparedBytes += 4;
+                }
+            }
+            require(comparedBytes == rollSamples.size(), "recording lacks part of the daemon analysis interval");
+        }
         {
             hantek::presentation::OscilloscopeController replay;
             replay.set_fft_channel(0);
             replay.set_fft_size(1024);
             replay.set_fft_enabled(true);
-            require(replay.loadLsrecFile(op("status")["file"].toString()), "1 kHz LSREC replay did not open");
+            require(replay.loadLsrecFile(rollFile), "1 kHz LSREC replay did not open");
             require(poll([&] { return replay.fft_valid() && replay.get_channel_data_copy(0).size() == 1000 &&
                     std::abs(replay.fft_peak_frequency() - 1000.0) <= replay.fft_frequency_step(); }),
                     "1 kHz LSREC replay FFT did not match the reference within one bin");
