@@ -1,4 +1,5 @@
 #include "hantek/storage/report_generator.hpp"
+#include "hantek/dsp/measurements.hpp"
 #include <fstream>
 #include <sstream>
 #include <iomanip>
@@ -494,6 +495,23 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
 
     // Tabela de 20 Medições Físicas
     if (options.include_measurements_table) {
+        std::array<core::ChannelStatistics, 8> selection_stats{};
+        const double dt = data.sample_rate_hz > 0.0 ? 1.0 / data.sample_rate_hz : 1e-6;
+        for (size_t i = 0; i < data.channels.size(); ++i) {
+            const auto& channel = data.channels[i];
+            if (!channel.active || channel.samples.empty()) continue;
+            const auto count = channel.samples.size();
+            const auto index = [&](double time) {
+                return static_cast<size_t>(std::clamp(time / dt, 0.0, static_cast<double>(count)));
+            };
+            const auto begin = options.start_time_s > 0.0 ? index(options.start_time_s) : 0;
+            const auto end = options.end_time_s > options.start_time_s ? index(options.end_time_s) : count;
+            if (end > begin) {
+                selection_stats[i] = begin == 0 && end == count ? channel.stats
+                    : dsp::SignalProcessor::calculate_all_measurements(
+                        std::span(channel.samples).subspan(begin, end - begin), data.sample_rate_hz);
+            }
+        }
         html << "  <div class=\"section-title\">Medições Físicas Automáticas</div>\n";
         html << "  <table>\n";
         html << "    <thead>\n      <tr><th>Parâmetro de Medição</th>";
@@ -533,12 +551,13 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
 
         for (const auto& r : rows) {
             html << "      <tr><td><strong>" << r.name << "</strong></td>";
-            for (const auto& ch : data.channels) {
+            for (size_t i = 0; i < data.channels.size(); ++i) {
+                const auto& ch = data.channels[i];
                 if (!ch.active) continue;
-                if (!ch.stats.valid || ch.samples.empty()) {
+                if (!selection_stats[i].valid) {
                     html << "<td><span style=\"color:#94A3B8;\">---</span></td>";
                 } else {
-                    html << "<td>" << r.formatter(ch.stats, ch.unit).toStdString() << "</td>";
+                    html << "<td>" << r.formatter(selection_stats[i], ch.unit).toStdString() << "</td>";
                 }
             }
             html << "</tr>\n";

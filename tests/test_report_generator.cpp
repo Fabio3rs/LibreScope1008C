@@ -10,6 +10,7 @@
 #include <sstream>
 
 #include <QGuiApplication>
+#include <QTemporaryDir>
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
 
@@ -91,6 +92,28 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
 }
 
 } // namespace
+
+void test_report_measurements_follow_selection() {
+    auto data = make_sample_data(100, 1000.0);
+    for (size_t i = 1; i < data.channels.size(); ++i) data.channels[i].active = false;
+    auto& channel = data.channels[0];
+    channel.samples.assign(100, 20.0f);
+    std::fill_n(channel.samples.begin(), 25, 2.0f);
+    channel.stats.valid = true;
+    channel.stats.max_volts = 20.0f;
+    storage::ReportOptions options;
+    options.start_time_s = 0.005;
+    options.end_time_s = 0.020;
+    options.include_waveform_image = false;
+    const QTemporaryDir directory;
+    assert(directory.isValid());
+    const auto path = directory.filePath("selection.html").toStdString();
+    assert(storage::ReportGenerator::generate_html_report(path, data, options));
+    std::ifstream report(path, std::ios::binary);
+    std::ostringstream content;
+    content << report.rdbuf();
+    assert(content.str().find("Vmax (Tensão Máxima)</strong></td><td>2.000 V</td>") != std::string::npos);
+}
 
 void test_report_plot_breaks_at_gap() {
     storage::WaveformExportData data;
@@ -465,6 +488,7 @@ int main(int argc, char* argv[]) {
 
     test_render_waveform_image();
     test_report_plot_breaks_at_gap();
+    test_report_measurements_follow_selection();
     test_empty_report();
     test_long_signals_min_max_decimation();
     test_multiple_channels_and_reference();
