@@ -11,6 +11,8 @@
 
 #include <QGuiApplication>
 #include <QTemporaryDir>
+#include <QFileInfo>
+#include <QUrl>
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
 
@@ -482,18 +484,18 @@ void test_controller_integration() {
     assert(caps.value("supportsRegionSelection").toBool());
     assert(caps.value("supportsPrintFriendly").toBool());
 
-    std::string test_dir = "test_controller_export_temp";
-    std::filesystem::create_directories(test_dir);
-
-    QString img_path = QString::fromStdString(test_dir + "/ctrl_waveform.png");
-    QString pdf_path = QString::fromStdString(test_dir + "/ctrl_report.pdf");
-    QString html_path = QString::fromStdString(test_dir + "/ctrl_report.html");
-    QString csv_path = QString::fromStdString(test_dir + "/ctrl_data.csv");
+    const QTemporaryDir test_dir;
+    assert(test_dir.isValid());
+    const auto url = [](const QString& path) { return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded); };
+    const auto image_path = test_dir.filePath(QStringLiteral("sinal 測試 #%.png"));
+    const auto pdf_path = test_dir.filePath(QStringLiteral("relatório 測試 #%.pdf"));
+    const auto html_path = test_dir.filePath(QStringLiteral("relatório 測試 #%.html"));
+    const auto csv_path = test_dir.filePath(QStringLiteral("dados 測試 #%.csv"));
 
     // Testar exportação de imagem
-    bool img_ok = ctrl.exportImage(img_path, 800, 450, true);
+    bool img_ok = ctrl.exportImage(url(image_path), 800, 450, true);
     assert(img_ok);
-    assert(std::filesystem::exists(img_path.toStdString()));
+    assert(QFileInfo::exists(image_path));
 
     // Testar exportação de relatório PDF
     QVariantMap rep_opt;
@@ -501,22 +503,19 @@ void test_controller_integration() {
     rep_opt["technician_name"] = "Operador Bancada";
     rep_opt["notes"] = "Ensaio realizado através dos métodos Q_INVOKABLE do OscilloscopeController";
 
-    bool pdf_ok = ctrl.exportPdfReport(pdf_path, rep_opt);
+    bool pdf_ok = ctrl.exportPdfReport(url(pdf_path), rep_opt);
     assert(pdf_ok);
-    assert(std::filesystem::exists(pdf_path.toStdString()));
+    assert(QFileInfo::exists(pdf_path));
 
     // Testar exportação de relatório HTML
-    bool html_ok = ctrl.exportHtmlReport(html_path, rep_opt);
+    bool html_ok = ctrl.exportHtmlReport(url(html_path), rep_opt);
     assert(html_ok);
-    assert(std::filesystem::exists(html_path.toStdString()));
+    assert(QFileInfo::exists(html_path));
 
     // Testar exportação de dados CSV
-    bool csv_ok = ctrl.exportData(csv_path, "csv");
+    bool csv_ok = ctrl.exportData(url(csv_path), "csv");
     assert(csv_ok);
-    assert(std::filesystem::exists(csv_path.toStdString()));
-
-    // Limpeza
-    std::filesystem::remove_all(test_dir);
+    assert(QFileInfo::exists(csv_path));
     std::cout << " -> OK" << std::endl;
 }
 

@@ -28,6 +28,14 @@ namespace hantek::storage {
 
 namespace {
 
+QString path_text(const std::filesystem::path& path) {
+#ifdef _WIN32
+    return QString::fromStdWString(path.native());
+#else
+    return QFile::decodeName(path.native().c_str());
+#endif
+}
+
 std::string get_current_timestamp_iso() {
     auto now = std::chrono::system_clock::now();
     auto in_time_t = std::chrono::system_clock::to_time_t(now);
@@ -365,7 +373,7 @@ QImage ReportGenerator::render_waveform_image(
 }
 
 std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
-    const std::string& filepath,
+    const std::filesystem::path& filepath,
     const WaveformExportData& data,
     const ReportOptions& options)
 {
@@ -374,7 +382,7 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
     QImage img = render_waveform_image(data, options);
     if (img.isNull()) return std::unexpected("Falha ao alocar buffer gráfico de imagem.");
 
-    QString q_path = QString::fromStdString(filepath);
+    QString q_path = path_text(filepath);
     QFileInfo fi(q_path);
     QString dir_path = fi.absolutePath();
 
@@ -383,7 +391,7 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
     }
 
     if (!img.save(q_path)) {
-        return std::unexpected("Falha de I/O ao gravar imagem no disco: " + filepath);
+        return std::unexpected("Falha de I/O ao gravar imagem no disco: " + path_text(filepath).toStdString());
     }
 
     return {};
@@ -394,7 +402,7 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
 // ============================================================================
 
 std::expected<void, std::string> ReportGenerator::generate_html_report(
-    const std::string& filepath,
+    const std::filesystem::path& filepath,
     const WaveformExportData& data,
     const ReportOptions& options)
 {
@@ -581,12 +589,12 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
     // Gravação segura em disco
     std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
-        return std::unexpected("Falha ao abrir arquivo para gravação do relatório HTML: " + filepath);
+        return std::unexpected("Falha ao abrir arquivo para gravação do relatório HTML: " + path_text(filepath).toStdString());
     }
     std::string content = html.str();
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
     if (!out.good()) {
-        return std::unexpected("Falha de I/O ao gravar relatório HTML: " + filepath);
+        return std::unexpected("Falha de I/O ao gravar relatório HTML: " + path_text(filepath).toStdString());
     }
     out.close();
 
@@ -598,7 +606,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
 // ============================================================================
 
 std::expected<void, std::string> ReportGenerator::generate_pdf_report(
-    const std::string& filepath,
+    const std::filesystem::path& filepath,
     const WaveformExportData& data,
     const ReportOptions& options)
 {
@@ -606,7 +614,8 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
 
     // Gerar string HTML completa com gráfico embutido em Base64
     // Utilizaremos um arquivo temporário para gerar o HTML ou construiremos diretamente
-    std::string tmp_html = filepath + ".tmp.html";
+    auto tmp_html = filepath;
+    tmp_html += ".tmp.html";
     auto html_res = generate_html_report(tmp_html, data, options);
     if (!html_res.has_value()) {
         return std::unexpected("Falha ao preparar estrutura do relatório: " + html_res.error());
@@ -626,7 +635,7 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
     QTextDocument doc;
     doc.setHtml(html_content);
 
-    QPdfWriter writer(QString::fromStdString(filepath));
+    QPdfWriter writer(path_text(filepath));
     writer.setPageSize(QPageSize(QPageSize::A4));
     writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
     writer.setResolution(300); // 300 DPI de alta resolução
@@ -634,7 +643,7 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
     doc.print(&writer);
 
     if (!std::filesystem::exists(filepath) || std::filesystem::file_size(filepath) == 0) {
-        return std::unexpected("Falha na renderização do arquivo PDF: " + filepath);
+        return std::unexpected("Falha na renderização do arquivo PDF: " + path_text(filepath).toStdString());
     }
 
     return {};
@@ -645,7 +654,7 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
 // ============================================================================
 
 std::expected<void, std::string> ReportGenerator::export_data_table(
-    const std::string& filepath,
+    const std::filesystem::path& filepath,
     const WaveformExportData& data,
     const std::string& format,
     double start_time_s,
@@ -684,7 +693,7 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
 
     std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
-        return std::unexpected("Não foi possível abrir o arquivo para escrita: " + filepath);
+        return std::unexpected("Não foi possível abrir o arquivo para escrita: " + path_text(filepath).toStdString());
     }
 
     const std::string fmt = format;

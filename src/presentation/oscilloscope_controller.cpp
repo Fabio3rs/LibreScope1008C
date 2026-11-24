@@ -3709,6 +3709,11 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
 
 namespace {
 
+std::filesystem::path report_output_path(const QString& path) {
+    const QUrl url(path);
+    return QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath();
+}
+
 storage::WaveformExportData prepare_export_data(
     double sample_rate_hz,
     int timebase_index,
@@ -3803,7 +3808,7 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
     opt.chart_height = height;
     opt.print_friendly = printFriendly;
 
-    auto res = storage::ReportGenerator::export_waveform_image_file(filePath.toStdString(), data, opt);
+    auto res = storage::ReportGenerator::export_waveform_image_file(report_output_path(filePath), data, opt);
     return res.has_value();
 }
 
@@ -3824,7 +3829,7 @@ bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVar
 
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
-    auto res = storage::ReportGenerator::generate_pdf_report(filePath.toStdString(), data, opt);
+    auto res = storage::ReportGenerator::generate_pdf_report(report_output_path(filePath), data, opt);
     return res.has_value();
 }
 
@@ -3845,7 +3850,7 @@ bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVa
 
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
-    auto res = storage::ReportGenerator::generate_html_report(filePath.toStdString(), data, opt);
+    auto res = storage::ReportGenerator::generate_html_report(report_output_path(filePath), data, opt);
     return res.has_value();
 }
 
@@ -3865,7 +3870,7 @@ bool OscilloscopeController::exportData(const QString& filePath, const QString& 
         channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_pattern_);
 
     auto res = storage::ReportGenerator::export_data_table(
-        filePath.toStdString(), data, format.toLower().toStdString(), startTime, endTime);
+        report_output_path(filePath), data, format.toLower().toStdString(), startTime, endTime);
     return res.has_value();
 }
 

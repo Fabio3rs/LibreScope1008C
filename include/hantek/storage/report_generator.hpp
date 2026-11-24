@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 
 #include <string>
 #include <vector>
@@ -89,7 +90,7 @@ public:
      * @brief Exporta a imagem do gráfico para arquivo (.png, .jpg, .bmp)
      */
     [[nodiscard]] static std::expected<void, std::string> export_waveform_image_file(
-        const std::string& filepath,
+        const std::filesystem::path& filepath,
         const WaveformExportData& data,
         const ReportOptions& options);
 
@@ -97,7 +98,7 @@ public:
      * @brief Gera relatório técnico de diagnóstico em PDF formatado para impressão A4
      */
     [[nodiscard]] static std::expected<void, std::string> generate_pdf_report(
-        const std::string& filepath,
+        const std::filesystem::path& filepath,
         const WaveformExportData& data,
         const ReportOptions& options);
 
@@ -105,7 +106,7 @@ public:
      * @brief Gera relatório técnico em HTML5 auto-contido com gráfico em Base64
      */
     [[nodiscard]] static std::expected<void, std::string> generate_html_report(
-        const std::string& filepath,
+        const std::filesystem::path& filepath,
         const WaveformExportData& data,
         const ReportOptions& options);
 
@@ -114,7 +115,7 @@ public:
      * Formatos suportados: "csv", "txt", "tsv", "xls", "doc"
      */
     [[nodiscard]] static std::expected<void, std::string> export_data_table(
-        const std::string& filepath,
+        const std::filesystem::path& filepath,
         const WaveformExportData& data,
         const std::string& format = "csv",
         double start_time_s = 0.0,

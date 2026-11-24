@@ -209,7 +209,7 @@ Dialog {
         fileMode: FileDialog.SaveFile
         onAccepted: {
             if (!scopeController) return
-            var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
+            const p = selectedFile.toString()
             const idx = formatCombo.currentIndex
 
             if (idx === 0) {
