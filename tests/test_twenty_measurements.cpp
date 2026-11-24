@@ -215,6 +215,14 @@ void test_rise_and_fall_time_linear_edges() {
 }
 
 // 6. Detecção de Saturação / Clipping do ADC
+void test_cycle_rms_integrates_linear_segments() {
+    std::vector<float> signal;
+    for (int i = 0; i < 10; ++i) signal.insert(signal.end(), {-0.5f, 0.5f, 1.5f, 0.5f});
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, 4000.0);
+    TEST_ASSERT(stats.cycle_rms_valid);
+    TEST_ASSERT_NEAR(stats.cycle_rms_volts, std::sqrt(0.25f + 1.0f / 3.0f), 1e-6f);
+}
+
 void test_pulse_width_uses_interpolated_midpoint() {
     std::vector<float> signal(5000);
     for (size_t i = 0; i < signal.size(); ++i) {
@@ -343,6 +351,7 @@ int main() {
     run_test("test_measurement_gaps_keep_voltage_statistics", test_measurement_gaps_keep_voltage_statistics);
     run_test("test_triangle_long_transition_times", test_triangle_long_transition_times);
     run_test("test_pulse_width_uses_interpolated_midpoint", test_pulse_width_uses_interpolated_midpoint);
+    run_test("test_cycle_rms_integrates_linear_segments", test_cycle_rms_integrates_linear_segments);
     run_test("test_oscilloscope_controller_get_measurement_all_twenty", test_oscilloscope_controller_get_measurement_all_twenty);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";

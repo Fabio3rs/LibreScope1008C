@@ -412,15 +412,21 @@ struct SampleBatch {
             }
 
             // 7. Vcrms (RMS de ciclo sobre número inteiro de períodos)
-            if (rising_edges.size() >= 2) {
-                const size_t first_idx = static_cast<size_t>(std::clamp<double>(std::round(rising_edges.front()), 0.0, static_cast<double>(n - 1)));
-                const size_t last_idx = static_cast<size_t>(std::clamp<double>(std::round(rising_edges.back()), 0.0, static_cast<double>(n)));
-                if (last_idx > first_idx) {
+            const auto& cycle_edges = rising_edges.size() >= 2 ? rising_edges : falling_edges;
+            if (cycle_edges.size() >= 2) {
+                const double start = cycle_edges.front();
+                const double end = cycle_edges.back();
+                if (end > start) {
                     double cycle_sum_sq = 0.0;
-                    for (size_t i = first_idx; i < last_idx; ++i) {
-                        cycle_sum_sq += static_cast<double>(s[i]) * s[i];
+                    for (size_t i = static_cast<size_t>(start); static_cast<double>(i) < end; ++i) {
+                        const double left = std::max(start, static_cast<double>(i));
+                        const double right = std::min(end, static_cast<double>(i + 1));
+                        const double a = std::lerp(double(s[i]), double(s[i + 1]), left - i);
+                        const double b = std::lerp(double(s[i]), double(s[i + 1]), right - i);
+                        // Integral of the square of the linear segment.
+                        cycle_sum_sq += (right - left) * (a * a + a * b + b * b) / 3.0;
                     }
-                    stats.cycle_rms_volts = static_cast<float>(std::sqrt(cycle_sum_sq / static_cast<double>(last_idx - first_idx)));
+                    stats.cycle_rms_volts = static_cast<float>(std::sqrt(cycle_sum_sq / (end - start)));
                     stats.cycle_rms_valid = true;
                 }
             } else {
