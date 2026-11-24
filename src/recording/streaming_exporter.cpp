@@ -111,7 +111,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     os << "# TimeReference: ";
     switch (options.time_reference) {
         case TimeReference::RelativeSeconds: os << "RelativeSeconds (recorded sample duration, excluding gaps)\n"; break;
-        case TimeReference::AbsoluteTimestamp: os << "AbsoluteTimestamp (host block stamp + estimated sample offset, may overlap or regress)\n"; break;
+        case TimeReference::AbsoluteTimestamp:
+            os << "AbsoluteTimestamp (host block stamp + estimated sample offset; clock domain unspecified; may overlap or regress)\n";
+            break;
         case TimeReference::SampleIndex: os << "SampleIndex\n"; break;
     }
     os << "# Units: Volts\n";

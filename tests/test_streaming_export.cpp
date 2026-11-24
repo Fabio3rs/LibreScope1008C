@@ -94,13 +94,17 @@ void test_csv_host_time_and_internal_gaps() {
     std::ifstream input(csv);
     std::vector<std::string> gaps;
     std::string first_time;
+    bool clock_domain_disclosed = false;
     for (std::string line; std::getline(input, line);) {
+        if (line.starts_with("# TimeReference: AbsoluteTimestamp"))
+            clock_domain_disclosed = line.find("clock domain unspecified") != std::string::npos;
         if (line.empty() || line[0] < '0' || line[0] > '9') continue;
         const auto time = line.substr(0, line.find(','));
         if (first_time.empty()) first_time = time;
         if (line.ends_with(",1")) gaps.push_back(time);
     }
     TEST_ASSERT(first_time == "1700000000.133456789");
+    TEST_ASSERT(clock_domain_disclosed);
     TEST_ASSERT((gaps == std::vector<std::string>{"1700000000.323456789", "1700000000.523456789"}));
 }
 

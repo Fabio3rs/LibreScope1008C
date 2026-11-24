@@ -146,7 +146,7 @@ static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir e
 struct BlockHeader {
     uint32_t sync_marker{BLOCK_SYNC_MARKER}; ///< 0xAA55BEEF
     uint64_t seq_id{0};                      ///< Número sequencial monotônico do bloco (0, 1, 2...)
-    uint64_t timestamp_ns{0};               ///< Timestamp Unix do host na emissão do bloco (ns)
+    uint64_t timestamp_ns{0};               ///< Carimbo de host armazenado (ns), com domínio de relógio não codificado
     uint32_t points_per_channel{0};         ///< Quantidade de amostras por canal neste bloco
     uint32_t payload_bytes{0};              ///< Tamanho do payload de amostras em bytes
     uint8_t channel_mask{0};                ///< Máscara dos canais presentes neste payload

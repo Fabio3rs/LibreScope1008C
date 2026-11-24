@@ -35,6 +35,7 @@ void print_usage(const char* prog) {
               << "  -f, --format <formato>     Formato: csv (padrao), tsv (legado Scope.exe), amr\n"
               << "  --channels <lista>         Canais separados por virgula (ex: 1,2,3) ou 'all' (padrao: all)\n"
               << "  --time-ref <ref>           Referencia temporal: relative (padrao), absolute, sample\n"
+              << "                             absolute: carimbo do host no arquivo, sem garantia de UTC\n"
               << "  --start <amostra>          Indice da amostra inicial (padrao: 0)\n"
               << "  --count <qtd>              Quantidade de amostras a exportar (padrao: ate o final)\n"
               << "  --chunk <tamanho>          Tamanho do lote de streaming (padrao: 4096)\n"
