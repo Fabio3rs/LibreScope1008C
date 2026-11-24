@@ -166,3 +166,5 @@ O índice e a leitura aleatória usam o mesmo decodificador da leitura sequencia
 
 
 A recuperação grava em uma área temporária irmã do destino. Ela publica o resultado após fechar a gravação e quando há blocos recuperados. A publicação exige um caminho novo, inclusive se outro processo criar o destino durante a recuperação. Falhas de leitura e escrita e recuperações sem blocos deixam o destino final ausente. O Windows usa movimentação sem substituição e as plataformas POSIX usam link físico no sistema de arquivos do destino.
+
+Se o processo for encerrado à força durante a gravação, a área temporária pode permanecer ao lado do destino. Arquivos nessa área pertencem à tentativa interrompida. Uma nova recuperação usa outra área temporária e pode publicar no destino original se o caminho ainda estiver livre.
