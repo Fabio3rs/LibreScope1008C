@@ -1,6 +1,8 @@
 # Progresso da Missão de Paridade Funcional e Desempenho (G01–G40)
 ## LibreScope1008C — C++23 & Qt Quick
 
+> **Auditoria reaberta.** A tabela e os resultados abaixo registram a rodada anterior. Os critérios pendentes e o estado da nova validação estão na [matriz de consolidação](consolidation-evidence.md).
+
 **Base de Planejamento:** Commit `0f7873b18dc0b770506a3668f5ee0d643fa5a7b2`  
 **Data de Início:** 23 de novembro de 2026  
 **Ambiente de Desenvolvimento:**

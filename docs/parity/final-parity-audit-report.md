@@ -1,5 +1,7 @@
 # Relatório de Auditoria de Paridade Funcional e Revisão Final (G40)
 ## LibreScope1008C — C++23 & Qt Quick Reconstruction
+
+> **G40 reaberta.** Este relatório histórico registra os resultados declarados na rodada anterior. A [matriz de consolidação](../goal/consolidation-evidence.md) acompanha sua revalidação no HEAD.
 **Data da Auditoria:** 24 de novembro de 2026  
 **Versão Auditada:** LibreScope1008C v1.0.0-rc1  
 **Software de Referência:** Hantek Scope.exe v1.0.14 (Build 2016/2018)  
