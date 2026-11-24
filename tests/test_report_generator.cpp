@@ -92,6 +92,33 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
 
 } // namespace
 
+void test_report_plot_breaks_at_gap() {
+    storage::WaveformExportData data;
+    for (auto& channel : data.channels) channel.active = false;
+    auto& channel = data.channels[0];
+    channel.active = true;
+    channel.color = "#FF0000";
+    channel.samples.assign(300, 1.0f);
+    std::fill(channel.samples.begin() + 100, channel.samples.begin() + 200,
+              std::numeric_limits<float>::quiet_NaN());
+    storage::ReportOptions options;
+    options.chart_width = 600;
+    options.chart_height = 400;
+    const auto image = storage::ReportGenerator::render_waveform_image(data, options);
+    const auto has_red = [&](int left, int right) {
+        for (int y = 60; y < 340; ++y) {
+            for (int x = left; x < right; ++x) {
+                const auto color = image.pixelColor(x, y);
+                if (color.red() > 180 && color.green() < 70 && color.blue() < 70) return true;
+            }
+        }
+        return false;
+    };
+    assert(has_red(115, 170));
+    assert(!has_red(270, 340));
+    assert(has_red(450, 510));
+}
+
 void test_render_waveform_image() {
     std::cout << "[TEST] test_render_waveform_image..." << std::endl;
 
@@ -430,6 +457,7 @@ int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
 
     test_render_waveform_image();
+    test_report_plot_breaks_at_gap();
     test_empty_report();
     test_long_signals_min_max_decimation();
     test_multiple_channels_and_reference();

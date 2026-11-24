@@ -189,8 +189,6 @@ QImage ReportGenerator::render_waveform_image(
     for (const auto& ch : data.channels) {
         if (!ch.active || ch.samples.empty()) continue;
 
-        any_channel_rendered = true;
-
         QColor trace_color(QString::fromStdString(ch.color));
         if (options.print_friendly) {
             // Em fundo branco, clarear cores muito brilhantes como amarelo puro para melhorar legibilidade
@@ -215,7 +213,8 @@ QImage ReportGenerator::render_waveform_image(
             end_idx = static_cast<size_t>(std::clamp(options.end_time_s / dt, 0.0, static_cast<double>(n_samples)));
         }
 
-        const size_t window_samples = (end_idx > start_idx) ? (end_idx - start_idx) : 1;
+        if (end_idx <= start_idx) continue;
+        const size_t window_samples = end_idx - start_idx;
 
         const double v_per_div = (ch.volt_div > 0.0) ? ch.volt_div : 1.0;
         const double total_v_span = v_per_div * num_div_y;
@@ -225,6 +224,14 @@ QImage ReportGenerator::render_waveform_image(
         const int px_count = plot_rect.width();
         QVector<QPointF> points;
         points.reserve(px_count * 2);
+        p.setPen(QPen(trace_color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const auto draw_segment = [&] {
+            if (points.empty()) return;
+            if (points.size() == 1) p.drawPoint(points.front());
+            else p.drawPolyline(points.data(), points.size());
+            any_channel_rendered = true;
+            points.clear();
+        };
 
         for (int px = 0; px < px_count; ++px) {
             double frac_start = static_cast<double>(px) / px_count;
@@ -240,8 +247,16 @@ QImage ReportGenerator::render_waveform_image(
 
             for (size_t s = s_from + 1; s < s_to; ++s) {
                 float val = ch.samples[s];
+                if (!std::isfinite(val)) {
+                    min_val = val;
+                    break;
+                }
                 if (val < min_val) min_val = val;
                 if (val > max_val) max_val = val;
+            }
+            if (!std::isfinite(min_val) || !std::isfinite(max_val)) {
+                draw_segment();
+                continue;
             }
 
             double px_x = plot_rect.left() + px;
@@ -254,14 +269,12 @@ QImage ReportGenerator::render_waveform_image(
             }
         }
 
-        p.setPen(QPen(trace_color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawPolyline(points.data(), points.size());
+        draw_segment();
     }
 
     // Renderizar traço de referência (se ativo)
     if (data.reference_trace.has_value() && !data.reference_trace->samples.empty()) {
         const auto& ref = *data.reference_trace;
-        any_channel_rendered = true;
         QColor ref_color = options.print_friendly ? QColor(0x7F, 0x56, 0xD9) : QColor(0xEE, 0xEE, 0xEE);
 
         const size_t n_ref = ref.samples.size();
@@ -272,17 +285,28 @@ QImage ReportGenerator::render_waveform_image(
         QVector<QPointF> ref_points;
         const int px_count = plot_rect.width();
         ref_points.reserve(px_count);
+        p.setPen(QPen(ref_color, 2.0, Qt::DashLine));
+        const auto draw_reference_segment = [&] {
+            if (ref_points.empty()) return;
+            if (ref_points.size() == 1) p.drawPoint(ref_points.front());
+            else p.drawPolyline(ref_points.data(), ref_points.size());
+            any_channel_rendered = true;
+            ref_points.clear();
+        };
 
         for (int px = 0; px < px_count; ++px) {
             double frac = static_cast<double>(px) / px_count;
             size_t idx = std::min(static_cast<size_t>(frac * n_ref), n_ref - 1);
+            if (!std::isfinite(ref.samples[idx])) {
+                draw_reference_segment();
+                continue;
+            }
             double px_x = plot_rect.left() + px;
             double y = mid_y - ((static_cast<double>(ref.samples[idx]) - ref.offset_volts) / total_v_span) * plot_rect.height();
             ref_points.append(QPointF(px_x, y));
         }
 
-        p.setPen(QPen(ref_color, 2.0, Qt::DashLine));
-        p.drawPolyline(ref_points.data(), ref_points.size());
+        draw_reference_segment();
     }
 
     p.setClipping(false);
