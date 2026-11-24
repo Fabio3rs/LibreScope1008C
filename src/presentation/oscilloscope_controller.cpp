@@ -2402,9 +2402,12 @@ void OscilloscopeController::trigger_cursor_calculation() {
 
     const auto mode = static_cast<dsp::CursorMode>(std::clamp(cursor_mode_, 0, 4));
     const auto readout = [&](core::PhysicalUnit unit, std::span<const float> samples = {},
-                             double rate = 0.0) {
-        return dsp::CursorSystem::update(mode, cursor_source_, unit, cursor1_time_,
-                                         cursor2_time_, cursor1_voltage_, cursor2_voltage_,
+                             double rate = 0.0, bool time_available = true) {
+        const auto unavailable = std::numeric_limits<double>::quiet_NaN();
+        return dsp::CursorSystem::update(mode, cursor_source_, unit,
+                                         time_available ? cursor1_time_ : unavailable,
+                                         time_available ? cursor2_time_ : unavailable,
+                                         cursor1_voltage_, cursor2_voltage_,
                                          samples, rate);
     };
     auto res = [&] {
@@ -2414,7 +2417,9 @@ void OscilloscopeController::trigger_cursor_calculation() {
                 const auto unit = static_cast<size_t>(cursor_source_) < latest_batch_.transforms.size()
                     ? latest_batch_.transforms[cursor_source_].unit
                     : channels_[cursor_source_].profile.probe.unit;
-                return readout(unit, latest_batch_.channels[cursor_source_], latest_batch_.sample_rate_hz);
+                const bool time_available = latest_batch_.is_sample_rate_valid();
+                return readout(unit, latest_batch_.channels[cursor_source_],
+                               time_available ? latest_batch_.sample_rate_hz : 0.0, time_available);
             }
         } else if (cursor_source_ == 8) {
             std::lock_guard lock(math_mutex_);
