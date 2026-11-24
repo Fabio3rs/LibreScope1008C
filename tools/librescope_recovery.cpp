@@ -8,6 +8,7 @@
 
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
 #include "vendor/json11/json11.hpp"
 #include "src/recording/segment_checksum.hpp"
 
@@ -78,15 +79,24 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
         } else {
             const auto report = reader.audit_integrity();
             segment["integrity"] = std::string(to_string(report.status));
-            if (skip_damaged && (report.total_blocks_found == 0 ||
-                (report.status != CaptureIntegrityStatus::Complete &&
-                 report.status != CaptureIntegrityStatus::InterruptedRecoverable))) {
-                omitted.push_back(std::move(segment));
-                continue;
-            }
             segment["total_blocks"] = std::to_string(report.total_blocks_found);
             segment["total_samples_per_channel"] = std::to_string(report.total_samples_per_channel);
             segment["gaps"] = std::to_string(report.gaps_detected);
+            if (skip_damaged) {
+                bool playable = report.total_blocks_found != 0;
+                if (playable && report.status != CaptureIntegrityStatus::Complete &&
+                    report.status != CaptureIntegrityStatus::InterruptedRecoverable) {
+                    // The integrity audit also flags known gaps. Replay accepts those
+                    // when every stored block and the file ending still validate.
+                    IndexedCaptureReader probe;
+                    playable = probe.open_file(path).has_value();
+                }
+                if (!playable) {
+                    segment["diagnostic"] = report.diagnostic_message;
+                    omitted.push_back(std::move(segment));
+                    continue;
+                }
+            }
             if (report.first_verified_sequence) {
                 const auto first = *report.first_verified_sequence;
                 segment["first_verified_sequence"] = std::to_string(first);

@@ -192,6 +192,16 @@ with tempfile.TemporaryDirectory() as root:
     assert [row.rsplit(",", 1)[1] for row in rows[1:]] == ["0", "1"]
     assert digest(restored) == damaged_digest
 
+    changed.write_bytes(original_third[:-64] + b"LSGAP01\0")
+    playable.write_bytes(rebuild_playable())
+    report = json.loads(playable.read_bytes())
+    assert [s["index"] for s in report["segments"]] == [1, 3]
+    assert report["segments"][1]["gaps"] == "1"
+    marked_csv = relocated / "marked-terminal.csv"
+    subprocess.run([exporter, playable, "--start", "4000", "-o", marked_csv],
+                   check=True, timeout=recovery_timeout)
+    assert "# TerminalGapAtSampleIndex: 4001" in marked_csv.read_text()
+
     changed.write_bytes(b"unreadable terminal segment")
     playable.write_bytes(rebuild_playable())
     report = json.loads(playable.read_bytes())
