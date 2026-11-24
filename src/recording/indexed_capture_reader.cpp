@@ -31,6 +31,11 @@ size_t cached_batch_bytes(const core::SampleBatch& batch) {
     return bytes;
 }
 
+double segment_sample_rate(const CaptureFileHeader& header) {
+    return has_extended_capture_header(header.version) && (header.reserved_flags & HAS_CHANNEL_RATE)
+        ? header.channel_rate_hz : header.sample_rate_hz;
+}
+
 } // namespace
 
 std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
@@ -398,6 +403,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.total_samples_per_channel = running_sample_offset - start_sample;
     seg.first_entry_idx = first_entry_idx;
     seg.entry_count = entries_.size() - first_entry_idx;
+    seg.elapsed_start_seconds = segments_.empty() ? 0.0 : segments_.back().elapsed_end_seconds;
+    seg.elapsed_end_seconds = seg.elapsed_start_seconds +
+        static_cast<double>(seg.total_samples_per_channel) / segment_sample_rate(header);
     seg.terminal_gap = terminal_gap || gap_before_segment;
 
     segments_.push_back(std::move(seg));
@@ -444,6 +452,23 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
 
     if (it == entries_.end()) return entries_.size() - 1;
     return std::distance(entries_.begin(), it);
+}
+
+std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double seconds) const {
+    std::lock_guard lock(mutex_);
+    if (!std::isfinite(seconds) || seconds < 0) return std::nullopt;
+
+    const auto segment = std::ranges::upper_bound(segments_, seconds, {}, &IndexedSegment::elapsed_end_seconds);
+    if (segment == segments_.end()) return std::nullopt;
+    const auto first = entries_.begin() + segment->first_entry_idx;
+    const auto end = first + segment->entry_count;
+    const auto rate = segment_sample_rate(segment->header);
+    const auto block = std::ranges::upper_bound(first, end, seconds, {}, [&](const BlockIndexEntry& entry) {
+        return segment->elapsed_start_seconds +
+            static_cast<double>(entry.global_sample_offset - segment->start_global_sample) / rate;
+    });
+    if (block == first) return std::nullopt;
+    return static_cast<size_t>(std::distance(entries_.begin(), block - 1));
 }
 
 const BlockIndexEntry& IndexedCaptureReader::index_entry(size_t block_index) const {

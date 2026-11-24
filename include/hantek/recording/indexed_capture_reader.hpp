@@ -64,6 +64,8 @@ struct IndexedSegment {
     uint64_t total_samples_per_channel{0};
     size_t first_entry_idx{0};
     size_t entry_count{0};
+    double elapsed_start_seconds{0.0};
+    double elapsed_end_seconds{0.0};
     bool terminal_gap{false};
 };
 
@@ -130,6 +132,8 @@ public:
      * Retorna o índice do bloco que contém o timestamp solicitado.
      */
     [[nodiscard]] std::optional<size_t> seek_by_timestamp(uint64_t timestamp_ns) const;
+    /// Busca pelo tempo acumulado das amostras gravadas, excluindo lacunas.
+    [[nodiscard]] std::optional<size_t> seek_by_elapsed_seconds(double seconds) const;
 
     /**
      * @brief Busca de bloco por índice global de amostra em O(log N)

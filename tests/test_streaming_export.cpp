@@ -137,6 +137,12 @@ void test_export_mixed_segment_layout() {
     TEST_ASSERT(reader.seek_by_timestamp(2'000'000'000) == 0);
     TEST_ASSERT(reader.seek_by_sample_index(0) == 0);
     TEST_ASSERT(reader.seek_by_sample_index(2) == 1);
+    TEST_ASSERT(reader.seek_by_elapsed_seconds(0.0) == 0);
+    TEST_ASSERT(reader.seek_by_elapsed_seconds(0.0019) == 0);
+    TEST_ASSERT(reader.seek_by_elapsed_seconds(0.002) == 1);
+    TEST_ASSERT(reader.seek_by_elapsed_seconds(0.0029) == 1);
+    TEST_ASSERT(!reader.seek_by_elapsed_seconds(0.003));
+    TEST_ASSERT(!reader.seek_by_elapsed_seconds(-1));
     for (size_t ch = 0; ch < 2; ++ch) {
         std::vector<float> lows, highs;
         std::vector<bool> gaps;
