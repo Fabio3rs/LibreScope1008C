@@ -5,11 +5,21 @@
 #include <string_view>
 #include <vector>
 #include <expected>
+#include <optional>
 #include <cstdint>
 #include "hantek/core/types.hpp"
 #include "hantek/core/samples.hpp"
 
 namespace hantek::dsp {
+
+struct ReferenceAcquisition {
+    float cal_gain;
+    float cal_zero;
+    float v_per_lsb;
+    float cal_offset;
+    bool inverted;
+    double channel_skew_ns;
+};
 
 struct ReferenceTrace {
     std::string name{"REF"};
@@ -21,6 +31,8 @@ struct ReferenceTrace {
 
     core::VoltageRange nominal_range{core::VoltageRange::Range_20V};
     float probe_attenuation{1.0f};
+    // Descreve a conversão aplicada às amostras físicas durante a aquisição.
+    std::optional<ReferenceAcquisition> acquisition;
 
     // Parâmetros de apresentação visual (desacoplados dos dados físicos)
     bool visible{true};

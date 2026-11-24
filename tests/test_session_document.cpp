@@ -555,6 +555,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     auto reference_session = storage::SessionDocument::create_default();
     reference_session.reference.enabled = true;
     reference_session.reference.sample_rate_hz = 2000.0;
+    reference_session.reference.acquisition = dsp::ReferenceAcquisition{
+        1.25f, 2044.0f, 0.01f, -0.5f, true, 800.0
+    };
     reference_session.reference.samples = {0.0f, 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f};
     reference_session.cursors.mode = 4;
     reference_session.cursors.source = 9;
@@ -597,6 +600,21 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.cursor_volt1_readout().contains("2.000 V"));
     fresh.setCursor1Position(0.0015, 0.0);
     assert(fresh.cursor_volt1_readout() == "---");
+
+    const QTemporaryDir saved_dir;
+    assert(saved_dir.isValid());
+    const auto saved_path = saved_dir.filePath("restored-reference.json");
+    assert(fresh.saveSession(saved_path));
+    const auto [saved, result] = storage::SessionDocument::load_from_file(
+        QFileInfo(saved_path).filesystemFilePath());
+    assert(result.success && saved && saved->reference.acquisition);
+    const auto& metadata = *saved->reference.acquisition;
+    assert(metadata.cal_gain == 1.25f);
+    assert(metadata.cal_zero == 2044.0f);
+    assert(metadata.v_per_lsb == 0.01f);
+    assert(metadata.cal_offset == -0.5f);
+    assert(metadata.inverted);
+    assert(metadata.channel_skew_ns == 800.0);
 }
 
 int main(int argc, char* argv[]) {

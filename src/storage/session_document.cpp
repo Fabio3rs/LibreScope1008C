@@ -482,7 +482,7 @@ json11::Json ReferenceSessionConfig::to_json() const {
         else smp_array.emplace_back(nullptr);
     }
 
-    return json11::Json::object{
+    json11::Json::object reference{
         {"enabled", enabled},
         {"name", name},
         {"source_description", source_description},
@@ -494,6 +494,17 @@ json11::Json ReferenceSessionConfig::to_json() const {
         {"probe_attenuation", probe_attenuation},
         {"samples", std::move(smp_array)}
     };
+    if (acquisition) {
+        reference["acquisition"] = json11::Json::object{
+            {"cal_gain", acquisition->cal_gain},
+            {"cal_zero", acquisition->cal_zero},
+            {"v_per_lsb", acquisition->v_per_lsb},
+            {"cal_offset", acquisition->cal_offset},
+            {"inverted", acquisition->inverted},
+            {"channel_skew_ns", acquisition->channel_skew_ns}
+        };
+    }
+    return reference;
 }
 
 ReferenceSessionConfig ReferenceSessionConfig::from_json(
@@ -518,6 +529,31 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
     const double attenuation = json["probe_attenuation"].number_value();
     if (std::isfinite(attenuation) && attenuation > 0.0 && attenuation <= std::numeric_limits<float>::max())
         r.probe_attenuation = attenuation;
+
+    const auto& acquisition = json["acquisition"];
+    if (!acquisition.is_null()) {
+        const auto finite_float = [&acquisition](const char* key) {
+            const auto& value = acquisition[key];
+            return value.is_number() && std::isfinite(value.number_value()) &&
+                std::abs(value.number_value()) <= std::numeric_limits<float>::max();
+        };
+        const auto& skew = acquisition["channel_skew_ns"];
+        if (finite_float("cal_gain") && finite_float("cal_zero") &&
+            finite_float("v_per_lsb") && finite_float("cal_offset") &&
+            acquisition["inverted"].is_bool() && skew.is_number() &&
+            std::isfinite(skew.number_value())) {
+            r.acquisition = dsp::ReferenceAcquisition{
+                static_cast<float>(acquisition["cal_gain"].number_value()),
+                static_cast<float>(acquisition["cal_zero"].number_value()),
+                static_cast<float>(acquisition["v_per_lsb"].number_value()),
+                static_cast<float>(acquisition["cal_offset"].number_value()),
+                acquisition["inverted"].bool_value(),
+                skew.number_value()
+            };
+        } else {
+            warnings.emplace_back("Metadados de aquisição da referência inválidos.");
+        }
+    }
 
     if (json["samples"].is_array()) {
         const auto& arr = json["samples"].array_items();

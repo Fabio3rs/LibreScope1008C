@@ -11,6 +11,7 @@
 #include <utility>
 #include "hantek/core/types.hpp"
 #include "hantek/calibration/probe_profile.hpp"
+#include "hantek/dsp/reference_trace.hpp"
 #include "vendor/json11/json11.hpp"
 
 namespace hantek::storage {
@@ -116,6 +117,7 @@ struct ReferenceSessionConfig {
     double sample_rate_hz{0.0};
     int nominal_range{3};
     double probe_attenuation{1.0};
+    std::optional<dsp::ReferenceAcquisition> acquisition;
     std::vector<float> samples;
 
     [[nodiscard]] json11::Json to_json() const;

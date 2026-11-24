@@ -38,6 +38,10 @@ ReferenceTrace ReferenceManager::capture_from_channel(
 
     if (channel_index >= 0 && channel_index < 8 && batch.has_voltage_samples(channel_index)) {
         ref.samples = batch.channels[channel_index];
+        ref.acquisition = ReferenceAcquisition{
+            transform.cal_gain, transform.cal_zero, transform.v_per_lsb,
+            transform.cal_offset, transform.inverted, batch.channel_skew_ns[channel_index]
+        };
     }
 
     ref.statistics = SignalProcessor::calculate_all_measurements(ref.samples, ref.sample_rate_hz);

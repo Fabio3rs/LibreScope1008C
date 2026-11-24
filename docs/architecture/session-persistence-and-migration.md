@@ -75,3 +75,5 @@ A suite `test_session_document` cobre exaustivamente os 8 cenários exigidos:
 - `test_controller_session_integration`: Integração completa com `OscilloscopeController`, `resetToDefaults()` e `getSessionSummary()`.
 
 No Windows, `TestSessionDocument` também passou com um processo filho que restaura arquivos por URLs locais com Unicode e caracteres reservados. O teste verifica configurações de aquisição e interface, recuperação dos parâmetros do gerador com a saída desligada, taxa da referência de 2 kHz e a leitura do cursor antes e dentro da lacuna.
+
+A seção de referência pode conter `acquisition` com ganho, zero, resolução nominal, offset de calibração, inversão e desvio temporal do canal em nanossegundos. Esses campos descrevem a aquisição original. A curva restaurada usa as amostras físicas gravadas, com tempo relativo ao início da referência. Sessões anteriores e referências importadas sem esses metadados continuam legíveis.
