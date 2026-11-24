@@ -435,6 +435,19 @@ void test_data_table_exports() {
     assert(line.starts_with("0.000000833,"));
     fast.close();
 
+    data.sample_rate_hz = 0.0;
+    const auto untimed_path = test_dir + "/untimed.csv";
+    assert(!storage::ReportGenerator::export_data_table(untimed_path, data, "csv", 0.001, 0.002));
+    assert(!std::filesystem::exists(untimed_path));
+    assert(storage::ReportGenerator::export_data_table(untimed_path, data, "csv"));
+    std::ifstream untimed(untimed_path);
+    std::getline(untimed, line);
+    assert(line.starts_with("SampleIndex,"));
+    std::getline(untimed, line);
+    std::getline(untimed, line);
+    assert(line == "1,,");
+    untimed.close();
+
     std::filesystem::remove_all(test_dir);
     std::cout << " -> OK" << std::endl;
 }

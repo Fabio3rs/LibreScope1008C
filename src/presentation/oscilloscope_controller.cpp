@@ -3725,7 +3725,7 @@ storage::WaveformExportData prepare_export_data(
 {
     storage::WaveformExportData d;
     if (batch.max_voltage_sample_count() > 0) d.source = batch.source;
-    d.sample_rate_hz = (sample_rate_hz > 0.0) ? sample_rate_hz : 100'000.0;
+    d.sample_rate_hz = std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 ? sample_rate_hz : 0.0;
     d.timebase_index = timebase_index;
 
     static const double TIMEBASE_SECONDS[] = {

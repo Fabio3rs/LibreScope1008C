@@ -399,6 +399,9 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
     const ReportOptions& options)
 {
     if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório HTML vazio.");
+    if ((!std::isfinite(data.sample_rate_hz) || data.sample_rate_hz <= 0.0) &&
+        (options.start_time_s > 0.0 || options.end_time_s > options.start_time_s))
+        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
 
     // 1. Converter gráfico para imagem Base64 PNG
     std::string base64_image;
@@ -661,7 +664,10 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         return std::unexpected("Nenhum dado analógico disponível para exportação na sessão.");
     }
 
-    const double dt = (data.sample_rate_hz > 0.0) ? (1.0 / data.sample_rate_hz) : 1e-6;
+    const bool known_rate = std::isfinite(data.sample_rate_hz) && data.sample_rate_hz > 0.0;
+    if (!known_rate && (start_time_s > 0.0 || end_time_s > start_time_s))
+        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
+    const double dt = known_rate ? 1.0 / data.sample_rate_hz : 0.0;
 
     size_t s_start = 0;
     size_t s_end = max_points;
@@ -697,7 +703,7 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     }
 
     // Linha de Cabeçalho das Colunas
-    out << "Time_s";
+    out << (known_rate ? "Time_s" : "SampleIndex");
     for (const auto* ch : active_chs) {
         out << sep << ch->name << "_" << ch->unit;
     }
@@ -706,8 +712,8 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     // Linhas de Dados
     out << std::fixed << std::setprecision(6);
     for (size_t i = s_start; i < s_end; ++i) {
-        double t = static_cast<double>(i) * dt;
-        out << std::setprecision(9) << t << std::setprecision(6);
+        if (known_rate) out << std::setprecision(9) << static_cast<double>(i) * dt << std::setprecision(6);
+        else out << i;
         for (const auto* ch : active_chs) {
             out << sep;
             if (i < ch->samples.size() && std::isfinite(ch->samples[i])) {
