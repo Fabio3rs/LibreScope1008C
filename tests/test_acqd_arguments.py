@@ -138,6 +138,12 @@ with tempfile.TemporaryDirectory() as temp:
     for name in listed:
         audit = run(directory, "--audit", str(directory / name))
         assert audit.returncode == 0 and json.loads(audit.stdout)["status"] == "Complete"
+    timed = directory / "timed.lsrec"
+    result = run(directory, "--device", "sim", "--channels", "1", "--duration", "2",
+                 "--rotate-seconds", "1", "--output", str(timed), "--verify")
+    assert result.returncode == 0 and result.stdout.count(b"[VALIDACAO OK]") >= 2, result.stderr
+    timed_manifest = json.loads(timed.with_suffix(".lsrec.manifest.json").read_text(encoding="utf-8"))
+    assert timed_manifest["final"] and timed_manifest["total_segments"] >= 2
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")

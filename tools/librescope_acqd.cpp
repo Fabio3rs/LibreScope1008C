@@ -294,6 +294,7 @@ void print_help(const char* prog) {
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
               << "  --rotate-bytes N          Rotaciona entre blocos apos atingir N bytes de dados\n"
+              << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
               << "  --audit <arquivo>         Audita integridade e encerramento do arquivo LSREC (JSON)\n"
               << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
@@ -339,12 +340,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool record = true;
     bool write_trailer = true;
     uint64_t rotate_bytes = 0;
+    uint64_t rotate_seconds = 0;
     auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
-    constexpr std::array<std::string_view, 19> options{
+    constexpr std::array<std::string_view, 20> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert", "--queue-policy", "--rotate-bytes"
+        "--probe", "--invert", "--queue-policy", "--rotate-bytes", "--rotate-seconds"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -465,6 +467,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             valid = parse_nonnegative(value, duration_sec) && std::isfinite(duration_sec);
         } else if (arg == "--rotate-bytes") {
             valid = parse_nonnegative(value, rotate_bytes) && rotate_bytes > 0;
+        } else if (arg == "--rotate-seconds") {
+            valid = parse_nonnegative(value, rotate_seconds) && rotate_seconds > 0 &&
+                    rotate_seconds <= static_cast<uint64_t>(std::chrono::seconds::max().count());
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
@@ -485,8 +490,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         print_help(argv[0]);
         return 0;
     }
-    if (rotate_bytes && !record) {
-        errors << "--rotate-bytes exige gravacao de captura\n";
+    const bool rotating = rotate_bytes || rotate_seconds;
+    if (rotating && !record) {
+        errors << "Rotacao exige gravacao de captura\n";
         return 1;
     }
 
@@ -650,12 +656,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     hantek::recording::RotatingCaptureWriter rotated;
     hantek::recording::RotationPolicy rotation;
     if (rotate_bytes) rotation.max_segment_bytes = rotate_bytes;
+    if (rotate_seconds) rotation.max_segment_duration = std::chrono::seconds(rotate_seconds);
     rotation.enable_completion_trailer = write_trailer;
-    const auto& telemetry = rotate_bytes ? rotated.telemetry() : writer.telemetry();
-    const auto flushed_blocks = [&] { return rotate_bytes ? rotated.flushed_blocks() : writer.flushed_blocks(); };
+    const auto& telemetry = rotating ? rotated.telemetry() : writer.telemetry();
+    const auto flushed_blocks = [&] { return rotating ? rotated.flushed_blocks() : writer.flushed_blocks(); };
     const auto capture_path = argument_path(output_path);
     if (record) {
-        auto wr_open = rotate_bytes ?
+        auto wr_open = rotating ?
             rotated.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges, rotation) :
             writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
         if (!wr_open) {
@@ -670,12 +677,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     // 4. Configura callback de aquisição
-    hantek::recording::RecordingQueue queue([&writer, &rotated, rotate_bytes, record](const auto& batch) -> std::expected<void, hantek::core::DeviceError> {
+    hantek::recording::RecordingQueue queue([&writer, &rotated, rotating, record](const auto& batch) -> std::expected<void, hantek::core::DeviceError> {
         if (!record) return {};
-        return rotate_bytes ? rotated.write_batch(batch) : writer.write_batch(batch);
-    }, [&writer, &rotated, rotate_bytes, &flushed_blocks, preview, record]() -> std::expected<void, hantek::core::DeviceError> {
+        return rotating ? rotated.write_batch(batch) : writer.write_batch(batch);
+    }, [&writer, &rotated, rotating, &flushed_blocks, preview, record]() -> std::expected<void, hantek::core::DeviceError> {
         if (!record) return {};
-        auto result = rotate_bytes ? rotated.flush() : writer.flush();
+        auto result = rotating ? rotated.flush() : writer.flush();
         if (result && preview) preview->blocks = flushed_blocks();
         return result;
     }, queue_policy);
@@ -775,7 +782,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (record) {
             queue.finish();
             update_diagnostics(0);
-            if (auto closed = rotate_bytes ? rotated.close(hantek::recording::ClosureReason::IoError, false, false) : writer.close(); !closed)
+            if (auto closed = rotating ? rotated.close(hantek::recording::ClosureReason::IoError, false, false) : writer.close(); !closed)
                 errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
         }
         if (preview) preview->set_state(Preview::State::Error);
@@ -893,7 +900,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             closure_reason = hantek::recording::ClosureReason::Interrupted;
         const bool record_complete = !device_failed && queue_error == hantek::core::DeviceError::None &&
                                      telemetry.total_blocks() > 0;
-        auto closed = rotate_bytes ? rotated.close(closure_reason, terminal_gap, record_complete)
+        auto closed = rotating ? rotated.close(closure_reason, terminal_gap, record_complete)
                                    : writer.close(terminal_gap, closure_reason, write_trailer && record_complete);
         update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
         if (preview) {
@@ -937,12 +944,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             std::cout << "Palavras ADC finais fora de uma varredura completa: " << trailing << "\n";
         }
 
-        if (rotate_bytes)
+        if (rotating)
             std::cout << "Manifesto: " << rotated.manifest_path().string() << "\n";
         // 6. Validacao pos-gravacao (se solicitada)
         if (verify_after_run) {
             std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
-            if (rotate_bytes) {
+            if (rotating) {
                 for (const auto& segment : rotated.segments()) {
                     if (auto result = verify_capture(segment.file_path, errors, segment.total_blocks, segment.gaps); result)
                         return result;

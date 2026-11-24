@@ -635,16 +635,22 @@ struct Session {
         }
 
         uint64_t rotate_bytes = 0;
-        if (request.object_items().contains("rotate_bytes")) {
-            const auto& field = request["rotate_bytes"];
+        uint64_t rotate_seconds = 0;
+        const auto read_rotation_limit = [&](const char* name, uint64_t& limit) {
+            if (!request.object_items().contains(name)) return true;
+            const auto& field = request[name];
             const auto bytes = field.number_value();
             const bool recording = request.object_items().contains("record")
                 ? request["record"].bool_value() : record_enabled;
             if (!recording || !field.is_number() || !(bytes >= 1 && bytes <= 9007199254740991.0) ||
                 std::floor(bytes) != bytes)
-                return error("rotate_bytes requires recording and a positive integer byte count");
-            rotate_bytes = static_cast<uint64_t>(bytes);
-        }
+                return false;
+            limit = static_cast<uint64_t>(bytes);
+            return true;
+        };
+        if (!read_rotation_limit("rotate_bytes", rotate_bytes) ||
+            !read_rotation_limit("rotate_seconds", rotate_seconds))
+            return error("rotation limits require recording and positive integer values");
         if (request["single"].bool_value() && mode != "triggered")
             return error("Single requires Triggered acquisition");
         if (request.object_items().contains("single")) {
@@ -657,10 +663,10 @@ struct Session {
         if (request.object_items().contains("record")) {
             record_enabled = request["record"].bool_value();
         }
-        return start_worker(rotate_bytes);
+        return start_worker(rotate_bytes, rotate_seconds);
     }
 
-    Json::object start_worker(uint64_t rotate_bytes = 0) {
+    Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0) {
         if (idle_device_) {
             idle_device_->close();
             idle_device_.reset();
@@ -674,7 +680,7 @@ struct Session {
             const auto path = (directory / name.str()).u8string();
             output.assign(path.begin(), path.end());
             file = output;
-            if (rotate_bytes) {
+            if (rotate_bytes || rotate_seconds) {
                 manifest = output + ".manifest.json";
                 file.insert(file.size() - std::string_view(".lsrec").size(), "_part0001");
             }
@@ -688,6 +694,7 @@ struct Session {
         if (record_enabled) {
             args.insert(args.end(), {"--verify", "--output", output});
             if (rotate_bytes) args.insert(args.end(), {"--rotate-bytes", std::to_string(rotate_bytes)});
+            if (rotate_seconds) args.insert(args.end(), {"--rotate-seconds", std::to_string(rotate_seconds)});
         } else {
             args.push_back("--no-record");
         }
