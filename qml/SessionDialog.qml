@@ -6,6 +6,9 @@ import HantekQml 1.0
 
 Dialog {
     id: root
+    property string fileStatus: ""
+    property bool fileError: false
+    onOpened: fileStatus = ""
     title: "Gerenciamento de Sessão e Configurações"
     modal: true
     width: Math.min(680, parent.width - 16)
@@ -91,6 +94,15 @@ Dialog {
             Layout.fillWidth: true
             height: 1
             color: "#37475A"
+        }
+
+        Label {
+            Layout.fillWidth: true
+            visible: root.fileStatus.length > 0
+            text: root.fileStatus
+            textFormat: Text.PlainText
+            color: root.fileError ? "#FFB4AB" : "#3FB950"
+            wrapMode: Text.Wrap
         }
 
         // Resumo da Sessão e Metadados
@@ -188,9 +200,12 @@ Dialog {
         title: "Salvar Arquivo de Sessão"
         fileMode: FileDialog.SaveFile
         nameFilters: ["Arquivos de Sessão (*.json)"]
+        defaultSuffix: "json"
         onAccepted: {
             if (scopeController) {
-                scopeController.saveSession(selectedFile.toString())
+                root.fileError = !scopeController.saveSession(selectedFile.toString())
+                root.fileStatus = root.fileError ? "Falha ao salvar a sessão. Verifique o destino."
+                                                : "Sessão salva."
             }
         }
     }
@@ -198,10 +213,12 @@ Dialog {
     FileDialog {
         id: restoreSessionDialog
         title: "Restaurar Arquivo de Sessão"
-        nameFilters: ["Arquivos de Sessão (*.json)", "Todos os Arquivos (*.*)"]
+        nameFilters: ["Arquivos de Sessão (*.json)"]
         onAccepted: {
             if (scopeController) {
-                scopeController.restoreSession(selectedFile.toString())
+                const result = scopeController.restoreSession(selectedFile.toString())
+                root.fileError = !result.success
+                root.fileStatus = result.success ? "Sessão restaurada." : result.error
             }
         }
     }

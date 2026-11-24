@@ -1,6 +1,7 @@
 # Especificação dos Formatos de Arquivos Legados e Configurações
 
-**Status:** Concluído e Reconciliado (Tarefa G06)  
+**Status:** Evidência parcial de interoperabilidade (G06 e C13)
+
 **Alvos Engenheirados:** `Hantek1008C/Scope.exe` v1.0.14, `Hantek1008C/MeasDll.dll`, arquivos de dados originais (`Default.set`, `Auto/wfm/*.amr`, `*.squ`)  
 **Módulos de Paridade:** `hantek::storage::SquFormat`, `hantek::storage::RfcFormat`, `hantek::core::AmrParser`, `hantek::core::AmrWriter`, `hantek::storage::LegacyTsvExporter`.
 
@@ -15,8 +16,8 @@ O ecossistema original do Hantek 1008C utiliza cinco extensões binárias propri
 | `.amr` | Formas de onda de referência automotiva (87 presets em `Auto/wfm/`) | Variável ($26 + 16C + 4CP$) | `HTK-DSO-AM` / `HTK-NEW-AM` | `hantek::core::AmrParser` |
 | `.squ` | Padrões do gerador programável de sinais lógicos (8 trilhas D0..D7) | Exatos 2.926 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::SquFormat` |
 | `.rfc` | Formas de onda de referência para sobreposição no osciloscópio | $8 + 2P$ bytes | Sem string mágica (cabeçalho 8B) | `hantek::storage::RfcFormat` |
-| `.set` | Dump de configurações de hardware e estado da aplicação (`Default.set`) | Exatos 3.074 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::LegacySettings` |
-| `.dfr`/`.drc`| Arquivos segmentados do gravador de dados contínuo (Data Recorder) | Variável por segmento (`.%ld`) | Cabeçalho de bloco de stream | `hantek::storage::DfrParser` / `LSREC` |
+| `.set` | Configurações da aplicação original (`Default.set`) | 3.074 bytes na amostra descrita | `HTK-DSO\0` (16B UTF-16LE) | Sessão JSON nativa |
+| `.dfr`/`.drc` | Gravação contínua do Data Recorder | Variável por segmento | Layout pendente de validação | Captura e replay em LSREC |
 | `.csv`/`.txt`| Exportação de dados tabulares e metadados de amostragem | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 | `.xls`/`.doc`| Exportação direta para Excel/Word (texto tabulado puro TSV) | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 
@@ -127,6 +128,8 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 ---
 
 ## 7. Implementação e Testes no LibreScope1008C
+
+A importação de configurações SET e de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão de arquivos existentes depende de amostras e da validação dos campos no aplicativo original.
 
 Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)
