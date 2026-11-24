@@ -861,6 +861,12 @@ ApplicationWindow {
                     Accessible.name: "Ir ao bloco da sessão"
                 }
                 Label { text: scopeController ? "/ " + scopeController.replayBlockCount : "" }
+                TouchButton {
+                    objectName: "replayTimeButton"
+                    Layout.minimumHeight: 48
+                    text: "Ir ao tempo"
+                    onClicked: replayTimeDialog.open()
+                }
                 Label {
                     objectName: "replayCacheUsage"
                     readonly property double bytes: scopeController ? scopeController.replayCacheBytes : 0
@@ -1200,6 +1206,59 @@ ApplicationWindow {
     SessionDialog {
         id: sessionDialog
         objectName: "sessionDialog"
+    }
+
+    Dialog {
+        id: replayTimeDialog
+        objectName: "replayTimeDialog"
+        title: "Ir ao tempo da gravação"
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(400, appWindow.width - 24)
+        property string errorText: ""
+        onOpened: {
+            errorText = ""
+            replayTimeInput.text = ""
+            replayTimeInput.forceActiveFocus()
+        }
+
+        function seek() {
+            const input = replayTimeInput.text.trim().replace(",", ".")
+            const seconds = /^(\d+([.]\d*)?|[.]\d+)$/.test(input) ? Number(input) : NaN
+            if (Number.isFinite(seconds) && scopeController && scopeController.seekReplayTime(seconds))
+                close()
+            else
+                errorText = "Informe um tempo dentro da gravação e aguarde a leitura atual."
+        }
+
+        contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                text: "Tempo em segundos desde o início, excluindo as lacunas."
+                wrapMode: Text.WordWrap
+            }
+            TextField {
+                id: replayTimeInput
+                objectName: "replayTimeInput"
+                Layout.fillWidth: true
+                Layout.minimumHeight: 48
+                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                Accessible.name: "Tempo em segundos"
+                onAccepted: replayTimeDialog.seek()
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: replayTimeDialog.errorText.length > 0
+                text: replayTimeDialog.errorText
+                wrapMode: Text.WordWrap
+            }
+            TouchButton {
+                text: "Localizar bloco"
+                Layout.fillWidth: true
+                Layout.minimumHeight: 48
+                onClicked: replayTimeDialog.seek()
+            }
+        }
     }
 
     ReportExportDialog {

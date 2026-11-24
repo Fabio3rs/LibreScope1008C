@@ -1110,6 +1110,13 @@ bool OscilloscopeController::seekReplayBlock(int number) {
     return true;
 }
 
+bool OscilloscopeController::seekReplayTime(double seconds) {
+    if (!replay_index_ || replay_index_cancel_ || replay_pending_) return false;
+    const auto block = replay_index_->seek_by_elapsed_seconds(seconds);
+    if (!block || *block >= static_cast<size_t>(replay_block_count())) return false;
+    return seekReplayBlock(static_cast<int>(*block + 1));
+}
+
 bool OscilloscopeController::seekReplayOverviewBin(int bin) {
     if (!replay_index_ || bin < 0 || bin >= replay_overview_.size()) return false;
     const auto blocks = replay_index_->total_blocks();

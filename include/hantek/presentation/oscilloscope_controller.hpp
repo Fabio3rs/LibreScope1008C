@@ -203,6 +203,7 @@ public:
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     Q_INVOKABLE bool loadReplayManifest(const QString& path);
     Q_INVOKABLE bool seekReplayBlock(int number);
+    Q_INVOKABLE bool seekReplayTime(double seconds);
     Q_INVOKABLE bool seekReplayOverviewBin(int bin);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);

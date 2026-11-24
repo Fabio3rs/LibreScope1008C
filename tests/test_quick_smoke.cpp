@@ -1155,6 +1155,36 @@ int main(int argc, char* argv[]) {
     QTest::touchEvent(window, touchscreen).press(0, laterBin, window);
     QTest::touchEvent(window, touchscreen).release(0, laterBin, window);
     if (!QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == 2; })) return 1;
+    auto* replayTimeButton = window->findChild<QQuickItem*>("replayTimeButton");
+    if (!replayTimeButton || !replayTimeButton->isVisible()) return 1;
+    const auto timeButtonCenter = replayTimeButton->mapToScene(
+        QPointF(replayTimeButton->width() / 2, replayTimeButton->height() / 2)).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, timeButtonCenter, window);
+    QTest::touchEvent(window, touchscreen).release(0, timeButtonCenter, window);
+    auto* replayTimeDialog = window->findChild<QObject*>("replayTimeDialog");
+    auto* replayTimeInput = window->findChild<QObject*>("replayTimeInput");
+    if (!replayTimeDialog || !replayTimeInput ||
+        !QTest::qWaitFor([&] { return replayTimeDialog->property("opened").toBool(); })) {
+        std::cerr << "Replay time dialog did not open\n";
+        return 1;
+    }
+    replayTimeInput->setProperty("text", QStringLiteral("999"));
+    QTest::keyClick(window, Qt::Key_Return);
+    if (replayTimeDialog->property("errorText").toString().isEmpty() ||
+        scope_ctrl.replay_block_number() != 2 ||
+        !replayTimeDialog->property("opened").toBool()) {
+        std::cerr << "Replay time dialog did not reject an out-of-range time\n";
+        return 1;
+    }
+    replayTimeInput->setProperty("text", QStringLiteral("0,125"));
+    QTest::keyClick(window, Qt::Key_Return);
+    if (!QTest::qWaitFor([&] {
+            return scope_ctrl.replay_block_number() == 1 &&
+                   !replayTimeDialog->property("visible").toBool();
+        })) {
+        std::cerr << "Replay time dialog did not seek using the decimal comma\n";
+        return 1;
+    }
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
         scope_ctrl.replay_export_status() != "Indexando para exportação" ||
