@@ -15,6 +15,13 @@
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 using namespace hantek;
 using namespace hantek::recording;
 
@@ -350,9 +357,51 @@ void test_session_manifest_checkpoints_do_not_collide() {
     TEST_ASSERT(manifest(a)["total_blocks"].string_value() == "2");
 }
 
+#ifdef _WIN32
+void test_manifest_replacement_failure_keeps_checkpoint() {
+    const auto directory = test::temp_directory();
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    policy.min_disk_free_bytes = 0;
+    RotatingCaptureWriter writer;
+    TEST_ASSERT(writer.open(directory / "locked.lsrec", 50'000, 1,
+                           SampleStorageFormat::Float32_Volts, 50'000,
+                           0, CaptureCreation::Exclusive, std::nullopt, policy));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1)));
+    TEST_ASSERT(writer.write_batch(make_batch(1, 4, 1)));
+    const auto path = writer.manifest_path();
+    const auto read_checkpoint = [&] {
+        std::ifstream stream(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(stream), {});
+    };
+    const auto checkpoint = read_checkpoint();
+    TEST_ASSERT(!checkpoint.empty());
+
+    // Omitting FILE_SHARE_DELETE makes the atomic replacement fail.
+    const auto handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    TEST_ASSERT(handle != INVALID_HANDLE_VALUE);
+    const auto closed = writer.close();
+    CloseHandle(handle);
+    TEST_ASSERT(!closed && closed.error() == core::DeviceError::IoError);
+    TEST_ASSERT(!writer.is_open() && read_checkpoint() == checkpoint);
+
+    for (const auto* name : {"locked_part0001.lsrec", "locked_part0002.lsrec"}) {
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(directory / name));
+        TEST_ASSERT(reader.audit_integrity().status == CaptureIntegrityStatus::Complete);
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(directory))
+        TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-output-"));
+}
+#endif
+
 int main() {
     std::cout << "=== TestCaptureRotation (G16) ===\n";
     run_test("test_session_manifest_checkpoints_do_not_collide", test_session_manifest_checkpoints_do_not_collide);
+#ifdef _WIN32
+    run_test("test_manifest_replacement_failure_keeps_checkpoint", test_manifest_replacement_failure_keeps_checkpoint);
+#endif
     run_test("test_rotation_by_size", test_rotation_by_size);
     run_test("test_rotation_by_duration", test_rotation_by_duration);
     run_test("test_manifest_generation_and_validation", test_manifest_generation_and_validation);
