@@ -24,6 +24,30 @@ Json::object error(std::string detail) {
     return {{"ok", false}, {"error", detail}};
 }
 
+// Explicit IEEE float32 little-endian bytes, encoded without a Qt dependency.
+std::string encode_analysis_samples(std::span<const float> samples) {
+    constexpr std::string_view alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string result;
+    result.reserve((samples.size_bytes() + 2) / 3 * 4);
+    uint32_t bits = 0;
+    int available = 0;
+    for (float sample : samples) {
+        const auto word = std::bit_cast<uint32_t>(sample);
+        for (int shift = 0; shift < 32; shift += 8) {
+            bits = (bits << 8) | ((word >> shift) & 0xff);
+            available += 8;
+            while (available >= 6) {
+                available -= 6;
+                result.push_back(alphabet[(bits >> available) & 63]);
+            }
+        }
+    }
+    if (available) result.push_back(alphabet[(bits << (6 - available)) & 63]);
+    while (result.size() % 4) result.push_back('=');
+    return result;
+}
+
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
@@ -188,7 +212,8 @@ struct Session {
         if (op == "latest" || op == "measurements") {
             const bool latest = op == "latest";
             const bool measure = !latest || request["include_measurements"].bool_value();
-            const auto [revision, snapshot] = preview.read(measure ? 0 : Preview::display_points,
+            const bool analysis = latest && request["include_analysis_samples"].bool_value();
+            const auto [revision, snapshot] = preview.read(measure || analysis ? 0 : Preview::display_points,
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
             auto reply = status();
             reply["preview_revision"] = revision;
@@ -233,6 +258,16 @@ struct Session {
                     reply["display_sample_rate_hz"] = dsp::decimated_sample_rate(max_orig, batch.sample_rate_hz, max_disp);
                 }
                 reply["latest"] = std::move(traces);
+            }
+            if (analysis) {
+                Json::array windows;
+                Json::array units;
+                for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+                    windows.emplace_back(encode_analysis_samples(batch.channels[ch]));
+                    units.emplace_back(static_cast<int>(batch.transforms[ch].unit));
+                }
+                reply["analysis_f32le"] = std::move(windows);
+                reply["analysis_units"] = std::move(units);
             }
             if (measure) reply["measurements"] = std::move(measurements);
             return reply;

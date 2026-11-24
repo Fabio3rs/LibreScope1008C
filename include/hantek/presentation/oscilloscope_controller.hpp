@@ -504,6 +504,7 @@ private:
 
     std::unique_ptr<backends::SimulatedDevice> sim_device_;
     mutable std::mutex data_mutex_;
+    std::array<std::vector<float>, 8> service_display_;
     core::SampleBatch latest_batch_;
     double display_sample_rate_hz_{0.0};
 

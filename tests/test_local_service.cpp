@@ -169,6 +169,13 @@ int main(int argc, char** argv) {
             gui.configureServiceMask("sim", 137, 3);
             gui.configureServiceMask("sim", 129, 3);
             gui.configureServiceMask("sim", 130, 3);
+            gui.set_fft_channel(1);
+            gui.set_fft_size(4096);
+            gui.set_fft_enabled(true);
+            gui.set_math_channel_a(1);
+            gui.set_math_use_scalar_b(true);
+            gui.set_math_scalar_b(1);
+            gui.set_math_enabled(true);
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
@@ -178,6 +185,11 @@ int main(int argc, char** argv) {
             require(data["latest"].toArray()[2].toArray().isEmpty(), "inactive CH3 has data");
             require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
             require(!data.contains("measurements"), "plain preview computed unsolicited measurements");
+            require(!data.contains("analysis_f32le"), "plain preview sent unsolicited analysis samples");
+            require(poll([&] { return gui.fft_valid() &&
+                std::abs(gui.fft_peak_frequency() - 100.0) <= gui.fft_frequency_step() &&
+                gui.math_valid() && gui.get_math_data_copy().size() > 512; }),
+                "Qt analyzed the display envelope instead of the full service window");
             require(poll([&] { const auto f = gui.getMeasurement(1, "freq"); return f == "100.0 Hz" || f == "100,0 Hz"; }),
                     "Qt failed to use the complete CH2 measurement window");
             require(gui.getMeasurement(0, "freq") == "---", "inactive CH1 has a measurement");
@@ -186,6 +198,7 @@ int main(int argc, char** argv) {
             require(!op("start")["ok"].toBool(), "duplicate start accepted");
             file = data["file"].toString();
             gui.set_mode(1);
+            require(!gui.fft_valid() && !gui.math_valid(), "service analysis leaked into another mode");
             require(gui.trigger_channel() == 5 && gui.trigger_level() == 1.5,
                     "remote trigger changes leaked into replay");
             gui.set_mode(2);

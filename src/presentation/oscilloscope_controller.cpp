@@ -71,7 +71,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     timer_ = new QTimer(this);
     connect(timer_, &QTimer::timeout, this, &OscilloscopeController::on_timer_tick);
 
-    service_.setReadBufferSize(192 * 1024);
+    service_.setReadBufferSize(320 * 1024);
     connect(&service_, &QLocalSocket::connected, this, [this] {
         preview_revision_.clear();
         service_request({{"op", "latest"}});
@@ -249,6 +249,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     auto message = request;
     if (op == "latest") {
         message["include_measurements"] = true;
+        message["include_analysis_samples"] = true;
         if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
     }
     message["v"] = 1;
@@ -258,7 +259,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
 
 void OscilloscopeController::service_reply() {
     if (!service_.canReadLine()) {
-        if (service_.bytesAvailable() >= 192 * 1024) service_.abort();
+        if (service_.bytesAvailable() >= 320 * 1024) service_.abort();
         return;
     }
     const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
@@ -356,6 +357,7 @@ void OscilloscopeController::service_reply() {
         if (data.size() == 8) {
             preview_revision_ = reply.value("preview_revision").toString();
             core::SampleBatch batch;
+            std::array<std::vector<float>, 8> display;
             batch.sequence_id = reply.value("sequence").toString().toULongLong();
             batch.timestamp_seconds = reply.value("time").toDouble();
             batch.sample_rate_hz = reply.value("sample_rate_hz").toDouble();
@@ -365,10 +367,42 @@ void OscilloscopeController::service_reply() {
                 const auto values = data[ch].toArray();
                 if (values.size() > 512) { service_.abort(); return; }
                 for (const auto value : values)
-                    batch.channels[ch].push_back(static_cast<float>(value.toDouble()));
+                    display[ch].push_back(static_cast<float>(value.toDouble()));
             }
+            const auto analysis = reply.value("analysis_f32le").toArray();
+            const auto units = reply.value("analysis_units").toArray();
+            const bool has_analysis = reply.contains("analysis_f32le");
+            if (has_analysis && (analysis.size() != 8 || units.size() != 8)) {
+                service_.abort();
+                return;
+            }
+            if (has_analysis) {
+                for (int ch = 0; ch < 8; ++ch) {
+                    if (!analysis[ch].isString() || !units[ch].isDouble()) { service_.abort(); return; }
+                    const auto encoded = analysis[ch].toString().toLatin1();
+                    const auto bytes = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
+                    if (!bytes || bytes.decoded.size() % 4 || bytes.decoded.size() > service::Preview::measurement_points * 4) {
+                        service_.abort();
+                        return;
+                    }
+                    auto& channel = batch.channels[ch];
+                    channel.reserve(bytes.decoded.size() / 4);
+                    for (qsizetype offset = 0; offset < bytes.decoded.size(); offset += 4) {
+                        const auto* p = reinterpret_cast<const unsigned char*>(bytes.decoded.constData() + offset);
+                        const uint32_t word = uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+                                              (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+                        channel.push_back(std::bit_cast<float>(word));
+                    }
+                    const int unit = units[ch].toInt(-1);
+                    if (unit >= 0 && unit <= static_cast<int>(core::PhysicalUnit::VoltsSquared))
+                        batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
+                }
+            }
+            { std::lock_guard lock(data_mutex_); service_display_ = std::move(display); }
             const auto measurements = reply.value("measurements").toArray();
-            if (measurements.size() == 8) {
+            if (has_analysis) {
+                update_channel_measurements(batch);
+            } else if (measurements.size() == 8) {
                 for (int ch = 0; ch < 8; ++ch) {
                     const auto m = measurements[ch].toObject();
                     auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble()); };
@@ -387,9 +421,12 @@ void OscilloscopeController::service_reply() {
                     stats_[ch] = s;
                 }
             } else {
-                update_channel_measurements(batch); // Older daemons return only display samples.
+                stats_ = {};
             }
-            { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
+            if (!has_analysis) {
+                { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
+                refresh_replay_analysis();
+            }
             emit dataUpdated();
             emit measurementsUpdated();
         }
@@ -435,8 +472,10 @@ void OscilloscopeController::set_mode(int mode) {
     if (mode_ == mode || mode < 0 || mode > 2) return;
     if (mode_ == 2) detach_service();
     else stop();
-    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
+    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; service_display_ = {}; }
     mode_ = mode;
+    display_sample_rate_hz_ = 0.0;
+    refresh_replay_analysis();
     replay_stop_.request_stop();
     replay_reader_.reset();
     gap_neighbor_.reset();
@@ -1172,7 +1211,7 @@ QVariantList OscilloscopeController::getPresetsForCategory(int categoryIndex) co
 std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     if (ch < 8 && ch < latest_batch_.channels.size()) {
-        return latest_batch_.channels[ch];
+        return mode_ == 2 ? service_display_[ch] : latest_batch_.channels[ch];
     }
     return {};
 }
@@ -1205,8 +1244,8 @@ double OscilloscopeController::get_sample_rate() const {
 int OscilloscopeController::sample_count() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (latest_batch_.is_channel_active(ch)) {
-            return static_cast<int>(latest_batch_.sample_count(ch));
+        if ((mode_ == 2 ? !service_display_[ch].empty() : latest_batch_.is_channel_active(ch))) {
+            return static_cast<int>((mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(ch)));
         }
     }
     return 0;
@@ -1217,8 +1256,8 @@ double OscilloscopeController::time_span_seconds() const {
     const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
     if (rate <= 0.0) return 0.0;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (latest_batch_.is_channel_active(ch)) {
-            const size_t count = latest_batch_.sample_count(ch);
+        if ((mode_ == 2 ? !service_display_[ch].empty() : latest_batch_.is_channel_active(ch))) {
+            const size_t count = (mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(ch));
             if (count > 1) {
                 return static_cast<double>(count - 1) / rate;
             } else if (count == 1) {
@@ -1232,7 +1271,7 @@ double OscilloscopeController::time_span_seconds() const {
 int OscilloscopeController::getChannelSampleCount(int ch) const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     if (ch >= 0 && ch < 8) {
-        return static_cast<int>(latest_batch_.sample_count(static_cast<size_t>(ch)));
+        return static_cast<int>((mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(static_cast<size_t>(ch))));
     }
     return 0;
 }
@@ -1241,7 +1280,7 @@ double OscilloscopeController::getChannelTimeSpan(int ch) const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
     if (rate <= 0.0 || ch < 0 || ch >= 8) return 0.0;
-    const size_t count = latest_batch_.sample_count(static_cast<size_t>(ch));
+    const size_t count = (mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(static_cast<size_t>(ch)));
     if (count > 1) {
         return static_cast<double>(count - 1) / rate;
     } else if (count == 1) {
@@ -3302,7 +3341,7 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = display_sample_rate_hz_;
+        rate = batch.sample_rate_hz;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3326,7 +3365,7 @@ bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVar
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = display_sample_rate_hz_;
+        rate = batch.sample_rate_hz;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3347,7 +3386,7 @@ bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVa
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = display_sample_rate_hz_;
+        rate = batch.sample_rate_hz;
     }
 
     storage::WaveformExportData data = prepare_export_data(
@@ -3368,7 +3407,7 @@ bool OscilloscopeController::exportData(const QString& filePath, const QString& 
     {
         std::lock_guard lock(data_mutex_);
         batch = latest_batch_;
-        rate = display_sample_rate_hz_;
+        rate = batch.sample_rate_hz;
     }
 
     storage::WaveformExportData data = prepare_export_data(
