@@ -25,22 +25,31 @@ using namespace hantek;
 
 namespace {
 
-int run_doctor(const char* cli_path) {
+int run_doctor(const char* cli_path, std::span<char*> options) {
     const auto directory = std::filesystem::path(cli_path).parent_path();
 #ifdef _WIN32
     const auto sibling = (directory / L"librescope_doctor.exe").wstring();
-    const wchar_t* args[] = {L"librescope_doctor.exe", nullptr};
-    auto result = directory.empty() ? _wspawnvp(_P_WAIT, args[0], args)
-                                    : _wspawnv(_P_WAIT, sibling.c_str(), args);
+    std::vector<const wchar_t*> args{L"librescope_doctor.exe"};
+    for (const std::string_view option : options) {
+        if (option == "--json") args.push_back(L"--json");
+        else if (option == "--claim") args.push_back(L"--claim");
+        else if (option == "--protocol") args.push_back(L"--protocol");
+        else args.push_back(L"--unknown");
+    }
+    args.push_back(nullptr);
+    auto result = directory.empty() ? _wspawnvp(_P_WAIT, args[0], args.data())
+                                    : _wspawnv(_P_WAIT, sibling.c_str(), args.data());
     if (result == -1 && errno == ENOENT && !directory.empty())
-        result = _wspawnvp(_P_WAIT, args[0], args);
+        result = _wspawnvp(_P_WAIT, args[0], args.data());
     if (result != -1) return static_cast<int>(result);
 #else
     const auto sibling = directory / "librescope_doctor";
     char executable[] = "librescope_doctor";
-    char* args[] = {executable, nullptr};
-    if (!directory.empty()) execv(sibling.c_str(), args);
-    if (directory.empty() || errno == ENOENT) execvp(executable, args);
+    std::vector<char*> args{executable};
+    args.insert(args.end(), options.begin(), options.end());
+    args.push_back(nullptr);
+    if (!directory.empty()) execv(sibling.c_str(), args.data());
+    if (directory.empty() || errno == ENOENT) execvp(executable, args.data());
 #endif
     std::cerr << "Falha ao executar librescope_doctor (errno " << errno << ")\n";
     return 1;
@@ -64,7 +73,7 @@ void print_help(const char* prog_name) {
               << "  --gen-suspend <segundos> Pausa o trafego USB no host para comprovar reproducao autonoma (padrao: 2.0)\n"
               << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n\n"
               << "Opcoes de Diagnostico e Portabilidade (G38):\n"
-              << "  --doctor                 Executa diagnostico passivo do ambiente e enumera o Hantek\n"
+              << "  --doctor [--json] [--claim|--protocol]  Diagnostico USB, passivo por padrao\n"
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
@@ -132,7 +141,7 @@ int main(int argc, char* argv[]) {
             print_help(argv[0]);
             return 0;
         } else if (arg == "--doctor") {
-            return run_doctor(argv[0]);
+            return run_doctor(argv[0], std::span(argv + i + 1, static_cast<size_t>(argc - i - 1)));
         } else if (arg == "--mode" && i + 1 < argc) {
             mode = argv[++i];
         } else if (arg == "--file" && i + 1 < argc) {

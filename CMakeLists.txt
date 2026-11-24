@@ -282,6 +282,7 @@ endif()
 enable_testing()
 add_test(NAME TestDoctorPassive
     COMMAND ${CMAKE_COMMAND} -DDOCTOR=$<TARGET_FILE:librescope_doctor>
+        -DCLI=$<TARGET_FILE:hantek_cli>
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doctor_passive.cmake)
 set_tests_properties(TestDoctorPassive PROPERTIES TIMEOUT 10)
 

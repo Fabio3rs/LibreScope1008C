@@ -36,3 +36,14 @@ execute_process(COMMAND "${DOCTOR}" --unknown RESULT_VARIABLE status ERROR_QUIET
 if(NOT status STREQUAL "2")
     message(FATAL_ERROR "Unknown flag returned ${status}, expected 2")
 endif()
+
+execute_process(COMMAND "${CLI}" --doctor --json RESULT_VARIABLE status OUTPUT_VARIABLE cli_report)
+string(JSON cli_mode GET "${cli_report}" usb_mode)
+if(NOT cli_mode STREQUAL "enumerate" OR
+    (errors EQUAL 0 AND NOT status STREQUAL "0") OR (errors GREATER 0 AND NOT status STREQUAL "1"))
+    message(FATAL_ERROR "CLI delegation failed: ${status} ${cli_report}")
+endif()
+execute_process(COMMAND "${CLI}" --doctor --unknown RESULT_VARIABLE status ERROR_QUIET)
+if(NOT status STREQUAL "2")
+    message(FATAL_ERROR "CLI did not forward the usage error: ${status}")
+endif()
