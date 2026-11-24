@@ -441,9 +441,26 @@ int main(int argc, char* argv[]) {
             !destination->setProperty("selectedFile", QUrl::fromLocalFile(targetPath)) ||
             !QMetaObject::invokeMethod(destination, "accepted")) return 1;
         QFile exported(targetPath);
-        if (!exported.open(QIODevice::ReadOnly) || exported.readAll() !=
-            "Time_s,CH1_V\n0.002000000,3.000000\n0.003000000,4.000000\n") {
+        if (!exported.open(QIODevice::ReadOnly)) return 1;
+        const auto expectedCsv = exported.readAll();
+        exported.close();
+        if (expectedCsv != "Time_s,CH1_V\n0.002000000,3.000000\n0.003000000,4.000000\n") {
             std::cerr << "Report dialog did not export exactly the cursor interval\n";
+            return 1;
+        }
+
+        if (!QMetaObject::invokeMethod(reportDialog, "open")) return 1;
+        scope_ctrl.set_cursor1_time(0.020);
+        scope_ctrl.set_cursor2_time(0.030);
+        if (!selection->setProperty("checked", true) ||
+            !QMetaObject::invokeMethod(destination, "accepted") ||
+            !reportDialog->property("visible").toBool() ||
+            !reportDialog->property("exportError").toString().contains("não contém amostras")) {
+            std::cerr << "Report dialog did not display the empty interval error\n";
+            return 1;
+        }
+        if (!exported.open(QIODevice::ReadOnly) || exported.readAll() != expectedCsv) {
+            std::cerr << "Failed export changed the existing CSV\n";
             return 1;
         }
         scope_ctrl.set_cursor1_time(oldCursor1);
