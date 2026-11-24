@@ -264,11 +264,18 @@ int main(int argc, char* argv[]) {
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Generator-Latest.png)\n" << std::flush;
 
     window->resize(800, 480);
-    for (int i = 0; i < 20 && window->size() != QSize(800, 480); ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    for (int i = 0; i < 30; ++i) {
         app.processEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        auto* p = window->findChild<QQuickItem*>("channelPanel");
+        if (window->size() == QSize(800, 480) && p && p->height() <= 420) {
+            break;
+        }
     }
+    // Forçar ciclo de polish/layout e sincronização completa do Scene Graph
+    window->grabWindow();
     for (int i = 0; i < 5; ++i) app.processEvents();
+
     auto* zoomIn = window->findChild<QQuickItem*>("zoomInButton");
     auto* wave = window->findChild<QQuickItem*>("waveformItem");
     auto* panel = window->findChild<QQuickItem*>("channelPanel");
