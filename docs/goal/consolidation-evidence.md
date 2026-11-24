@@ -73,7 +73,30 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 | **G37** | Otimização de gargalos medidos | implementado | `docs/architecture/measured-performance-optimizations.md`, `TestBenchmarkPipeline` (46/46 CTest) | C19 |
 | **G38** | Portabilidade USB (Linux, Windows, Raspberry Pi) | implementado | `docs/setup/portable-installation-and-usb-guide.md`, `librescope_doctor`, `TestPortableDiagnostics` (47/47 CTest) | C15/C16/C20 |
 | **G39** | Empacotamento, CI e documentação | implementado | Pacotes instaladores e docs finais | C01/C16/C20 |
-| **G40** | Auditoria de paridade e revisão end-to-end | não iniciado | Testes de aceitação integrados 1..16 | C21 |
+| **G40** | Auditoria de paridade e revisão end-to-end | reaberto, revalidação em curso | Matriz dos 16 roteiros abaixo | C21 |
+
+## C21 — Revalidação dos 16 roteiros de G40
+
+Este quadro usa os critérios do [relatório histórico de G40](../parity/final-parity-audit-report.md). Os ensaios de software cobrem Windows x64 com Qt 6.7, simulador e replay, salvo quando indicado. As revisões e os logs das suítes estão nas seções correspondentes deste documento.
+
+| Roteiro | Evidência da rodada atual | Aceite ainda pendente |
+| --- | --- | --- |
+| 01 · Conectar e configurar | `TestLocalService` confirma a configuração simulada pelo daemon. O doctor no Windows enumerou o Hantek `0783:5725`, leu os descritores e retornou `NOT_SUPPORTED` na abertura com DSO6CDE. | Claim, protocolo e configuração aplicada com WinUSB de fato ativo. |
+| 02 · Captura Single | `TestLocalService` verifica armamentos distintos por IPC e controlador, cada um com um bloco e trailer, e transição para Roll. | Gatilho, cancelamento e rearme com sinal de bancada e dispositivo físico. |
+| 03 · Pulso estreito no fim da janela | `TestPreviewEnvelope` separa índices do envelope e amostras. `TestIndexedCaptureReplay` exige o último pico de uma sessão multissegmento no overview e verifica uma janela com as amostras reais. | Comparar o mesmo pulso físico entre amostras, arquivo e preview. |
+| 04 · Medidas e apresentação | `TestMeasurementCorrections` e `TestTwentyMeasurements` cobrem sinais analíticos. Os testes do serviço e de replay conservam as amostras integrais atrás do preview reduzido. | Reproduzir a sequência de alterações de V/div, zoom e pan sobre a mesma região em bancada. |
+| 05 · Alternar fontes | `TestLocalService` verifica a limpeza de resultados ao sair do serviço e ao reiniciar a geração. Replay LSREC e USB gravado exercitam as rotas offline. | Transição integrada com USB ao vivo, incluindo recuperação após perda. |
+| 06 · FFT e MATH | `TestLocalService` verifica a FFT de 1 kHz dentro de um bin e compara 4.000 amostras de análise com RAM e LSREC. Smokes verificam invalidação da janela com relógio desconhecido. | Repetir com sinais físicos e mudanças de configuração durante aquisição. |
+| 07 · Cursores e X–Y | `TestCursorSystem` e `TestXyPlot` cobrem o cálculo. Os smokes verificam a ausência de medidas temporais sem relógio, inclusive cursores sobre REF. | Confirmar alinhamento e deskew em bancada e com janelas largas cruzando lacunas. |
+| 08 · Presets | `TestLocalService` confirma aplicação simulada, rejeição durante aquisição e preservação do preset confirmado após timeout. | Comparar configurações aplicadas e referências automotivas com sinais e aparelho reais. |
+| 09 · Oito horas de gravação | Ensaios curtos verificaram rotação, fila limitada, rejeição explícita e retomada. Os benchmarks registram vazão e memória para os respectivos dados sintéticos. | Executar as oito horas no perfil de produto e registrar RSS, descartes, disco e encerramento. |
+| 10 · Fechar e reabrir a GUI | `TestLocalService` verifica progresso da gravação após destruição do controlador, reconexão e zero descartes no ensaio de preview lento. | Repetir com a interface em uso físico e a aquisição USB sustentada. |
+| 11 · Falhar e recuperar | FIFO e pipe induzem perdas terminais ou com retomada. A interrupção de processo, CRC inválido e recuperação de manifesto preservam a origem e sinalizam as perdas no CSV e no Qt Quick. | Reproduzir falhas de disco e de transporte durante aquisição física. |
+| 12 · Sessão maior que a RAM | O ensaio com 256 MiB mediu indexação, navegação, RSS da GUI, cache limitado e vazão de exportação. | Executar um conjunto maior que a RAM disponível e verificar latências quente/fria e resultado da exportação. |
+| 13 · Compatibilidade de arquivos | Testes locais cobrem leitura e escrita dos formatos implementados e verificam quando a exportação legada precisa rejeitar uma lacuna. | Abrir no programa original cada direção prometida com fixtures verificadas e registrar diferenças. |
+| 14 · Gerador físico | `TestDigitalPattern` e `TestGeneratorBackend` cobrem codificação e comandos no backend de teste. | Medir D0–D7, período, repetição e parada no hardware com referência externa. |
+| 15 · Sessão e relatório | `TestSessionDocument` verifica round-trip. O smoke Qt testa recorte exato, erro de recorte vazio e exportação integral por índice quando a taxa é desconhecida. | Comparar relatório, configuração e referência de uma sessão real em ambas as plataformas de interface. |
+| 16 · Tela pequena | Smokes Qt offscreen exercitam 800×480, 1024×600 e tamanhos desktop, com toque sintetizado no replay. | Fluxo completo em tela tátil e validação de desempenho no Raspberry Pi. |
 
 ## C01 — Baseline Windows
 
@@ -95,6 +118,8 @@ Rechecagem em `b443b5a`, Windows x64. O dispositivo segue presente com status Pn
 Execução única do binário preexistente `build_qt6_official/benchmark_pipeline.exe`, em diretório isolado, com logs em `.work/c19-legacy-benchmark`. A origem exata do binário ainda não foi comprovada e o programa antigo grava metadados de ambiente e data fixos. Resultados servem para preparação do ensaio: P95 de 475,6 µs para busca e janela do índice, 3,805 ms para 20 medidas em oito canais de 100 mil amostras e 633,5 µs para decimação de geometria. A execução não mede USB físico, FPS, durabilidade nem oito horas de gravação. C19 continua aberto.
 
 ## C01, C02 e C03 — Seguimento
+
+- Windows x64, checkout separado de `98db6fb`, build limpo Qt 6.7.0 Release com C e C++ MinGW 13.1 x64. A configuração confirmou o frontend Qt Quick e o CTest offscreen executado de `TEMP` passou em 52/52 testes em 29,20 s. A comparação com o build habitual mostrou uma única diferença na lista, o replay opcional de arquivos do fornecedor. Logs `.work/goal-clean-headless-516f1db/{config,build,ctest}-qt67-matched.log`. Com C x86 e C++ x64, o detector de arquitetura do Qt não habilitou o frontend nesta VM.
 
 - Checkout separado de `98db6fb`, Windows MinGW 16.2 Release headless e SDK libusb fornecido explicitamente. Antes da correção, o CMake escolheu MinGW32 a partir do compilador C x86 mesmo com C++ x64 e falhou ao vincular libusb. Depois, o build limpo C++ x64/C x86 selecionou MinGW64 e passou em 33/33 testes em 11,63 s. A configuração inversa C++ x86/C x64 selecionou MinGW32 e também passou em 33/33 testes, em 12,91 s, incluindo o pacote instalado. Ambas as suítes foram executadas a partir de `TEMP`. Logs em `.work/goal-clean-headless-516f1db/`.
 
