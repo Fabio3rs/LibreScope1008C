@@ -29,9 +29,11 @@ Com `keep_partial_on_error`, um conteúdo parcial pode ser publicado sob as mesm
 
 O CSV usa spans alinhados aos blocos gravados. Cada span identifica posição na janela e no bloco, segmento, taxa efetiva, máscara e início de lacuna. A coluna `Gap` marca a primeira amostra após uma descontinuidade registrada, mesmo quando ela está no meio de um lote de exportação. Os canais presentes na região definem as colunas. Uma célula vazia indica canal ausente naquele trecho ou amostra sem valor finito.
 
-`RelativeSeconds` soma as durações das amostras efetivamente registradas com a taxa do span e exclui o tempo perdido nas lacunas. `AbsoluteTimestamp` combina o carimbo de host gravado com um deslocamento estimado pela taxa do bloco e escreve segundos com nove dígitos fracionários. O LSREC atual não codifica o domínio de relógio de cada carimbo. Os valores podem se sobrepor ou regredir, inclusive por atraso de transporte. `SampleIndex` identifica a posição lógica nas amostras armazenadas.
+`RelativeSeconds` começa em zero na primeira amostra da seleção e soma as durações das amostras registradas com a taxa de cada span, excluindo o tempo perdido nas lacunas. `AbsoluteTimestamp` combina o carimbo de host gravado com um deslocamento estimado pela taxa do bloco e escreve segundos com nove dígitos fracionários. O LSREC atual não codifica o domínio de relógio de cada carimbo. Os valores podem se sobrepor ou regredir, inclusive por atraso de transporte. `SampleIndex` identifica a posição lógica nas amostras armazenadas. Os comentários `StartSampleIndex` e `SelectedSamplesPerChannel` identificam o início e a extensão da seleção em qualquer modo temporal.
 
-TSV e AMR exigem taxa uniforme e valores finitos nos canais selecionados. Uma lacuna interna, um canal ausente ou uma amostra sem valor finito invalida a exportação nesses formatos. A política de arquivo parcial continua sendo aplicada.
+Quando a API desativa a coluna `Gap`, cada descontinuidade gera um comentário `GapBeforeSampleIndex` imediatamente antes da primeira linha após a lacuna. O comentário `TerminalGapAtSampleIndex` marca uma fronteira de segmento sem retomada no próprio segmento. Os índices nos comentários são relativos ao início da sessão.
+
+TSV e AMR exigem taxa uniforme e valores finitos nos canais selecionados. Uma lacuna no início, no interior ou no fim da seleção invalida a exportação nesses formatos, assim como um canal ausente ou uma amostra sem valor finito. A política de arquivo parcial continua sendo aplicada.
 
 O exportador headless aceita `--replay-cache-mib N` para definir o orçamento de cache de blocos. O padrão é 32 MiB e zero desativa o cache. O tamanho da janela por lote é controlado por `--chunk`.
 

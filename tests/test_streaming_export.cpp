@@ -127,7 +127,13 @@ void test_export_starting_at_gap_boundary() {
     const auto commented = exporter.export_to_file(reader, comment_csv, options);
     TEST_ASSERT(commented && commented->gaps_recorded == 1);
     std::ifstream with_comment(comment_csv);
-    while (std::getline(with_comment, row) && row.starts_with('#')) {}
+    bool saw_start = false;
+    bool saw_size = false;
+    while (std::getline(with_comment, row) && row.starts_with('#')) {
+        saw_start |= row == "# StartSampleIndex: 12";
+        saw_size |= row == "# SelectedSamplesPerChannel: 12";
+    }
+    TEST_ASSERT(saw_start && saw_size);
     TEST_ASSERT(row == "Time_s,CH1_V");
     TEST_ASSERT(std::getline(with_comment, row) && row == "# GapBeforeSampleIndex: 12");
     TEST_ASSERT(std::getline(with_comment, row) && row.starts_with("0.000000000,"));

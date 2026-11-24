@@ -115,9 +115,11 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     os << "# LibreScope1008C Export\n";
     os << "# Format: CSV RFC 4180\n";
     os << "# InitialSampleRateHz: " << std::fixed << std::setprecision(3) << reader.sample_rate_hz() << "\n";
+    os << "# StartSampleIndex: " << start_sample << '\n';
+    os << "# SelectedSamplesPerChannel: " << total_samples << '\n';
     os << "# TimeReference: ";
     switch (options.time_reference) {
-        case TimeReference::RelativeSeconds: os << "RelativeSeconds (recorded sample duration, excluding gaps)\n"; break;
+        case TimeReference::RelativeSeconds: os << "RelativeSeconds (from selection start, excluding gaps)\n"; break;
         case TimeReference::AbsoluteTimestamp:
             os << "AbsoluteTimestamp (host block stamp + estimated sample offset; clock domain unspecified; may overlap or regress)\n";
             break;
