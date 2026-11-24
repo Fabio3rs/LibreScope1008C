@@ -1,9 +1,39 @@
 #include "hantek/automotive/catalog.hpp"
 #include <algorithm>
+#include <cctype>
 
 namespace hantek::automotive {
 
 namespace {
+
+// Search the Portuguese and English catalogue without requiring a system locale.
+std::string search_key(std::string_view text) {
+    constexpr std::string_view accented[] = {
+        "ÀÁÂÃÄàáâãä", "Çç", "ÉÊÈËéêèë", "ÍÎÌÏíîìï", "ÓÔÕÒÖóôõòö", "ÚÛÙÜúûùü"
+    };
+    constexpr std::string_view plain = "aceiou";
+    std::string key;
+    key.reserve(text.size());
+    for (size_t i = 0; i < text.size();) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (c == 0xc3 && i + 1 < text.size()) {
+            const auto pair = text.substr(i, 2);
+            bool folded = false;
+            for (size_t j = 0; j < plain.size(); ++j) {
+                if (accented[j].find(pair) != std::string_view::npos) {
+                    key.push_back(plain[j]);
+                    i += 2;
+                    folded = true;
+                    break;
+                }
+            }
+            if (folded) continue;
+        }
+        key.push_back(c < 0x80 ? static_cast<char>(std::tolower(c)) : text[i]);
+        ++i;
+    }
+    return key;
+}
 
 void append_ignition_procedures(std::vector<DiagnosticProcedure>& v) {
     const DiagnosticProcedure items[] = {
@@ -692,7 +722,7 @@ void append_charging_procedures(std::vector<DiagnosticProcedure>& v) {
             .category = DiagnosticCategory::ChargingStarting,
             .subcategory = "Partida",
             .name_pt = "Partida (Queda de Tensão & Corrente)",
-            .name_en = "Starting Circuits Current/Voltage",
+            .name_en = "Starting Circuits Current/Voltage (Cranking)",
             .objective = "Avaliar saúde da bateria, motor de arranque e resistência dos cabos principais.",
             .channels_required = 2,
             .recommended_probe = "CH1: Ponta 1X, CH2: Garra de Alta Amperagem CC-650 (1 A/mV)",
@@ -820,30 +850,21 @@ std::vector<DiagnosticProcedure> AutomotiveCatalog::search(std::string_view quer
         return all;
     }
 
-    std::string lower_query;
-    lower_query.reserve(query.size());
-    for (char c : query) {
-        lower_query.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
-
-    auto contains_ci = [&](const std::string& field) -> bool {
-        std::string lower_field;
-        lower_field.reserve(field.size());
-        for (char c : field) {
-            lower_field.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-        }
-        return lower_field.find(lower_query) != std::string::npos;
+    const auto key = search_key(query);
+    auto contains = [&](std::string_view field) {
+        return search_key(field).find(key) != std::string::npos;
     };
 
     std::vector<DiagnosticProcedure> result;
     for (const auto& proc : all) {
-        if (contains_ci(proc.id) ||
-            contains_ci(proc.name_pt) ||
-            contains_ci(proc.name_en) ||
-            contains_ci(proc.subcategory) ||
-            contains_ci(proc.objective) ||
-            contains_ci(proc.physical_quantities) ||
-            contains_ci(proc.recommended_probe)) {
+        if (contains(to_string(proc.category)) ||
+            contains(proc.id) ||
+            contains(proc.name_pt) ||
+            contains(proc.name_en) ||
+            contains(proc.subcategory) ||
+            contains(proc.objective) ||
+            contains(proc.physical_quantities) ||
+            contains(proc.recommended_probe)) {
             result.push_back(proc);
         }
     }
