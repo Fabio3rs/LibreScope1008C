@@ -120,6 +120,11 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 - O Qt Quick testou a navegação tátil entre dois blocos separados por lacuna. Cada lado usa sua própria janela para matemática e FFT, com frequências de 62,5 e 125 Hz na fixture. O controlador invalida o resultado espectral anterior ao trocar de bloco e descarta resultados assíncronos superados. Windows Qt 6.7 Release 48/48, incluindo os smokes normal e software, log `.work/c04-analysis-ctest.log`. Seleção visual contínua de múltiplos spans e integração das lacunas no DSP do serviço continuam abertas.
 
+## C09 — Exportação de sessões movidas e recuperadas
+
+- Na CLI, um manifesto em UTF-8 abre segmentos ao lado do JSON e aceita um destino CSV Unicode. O TestRecoveryInterruption exporta uma janela com CH1 e CH8 atravessando a lacuna de um segmento removido, compara a coluna de lacuna com os índices esperados e verifica que uma cópia em outra pasta usa os arquivos locais.
+- Ao indexar um manifesto com tamanho e CRC32, o leitor rejeita segmentos truncados e substituições pelo conteúdo de outro segmento do mesmo tamanho. O CRC integral é calculado durante a leitura usada para indexar. Os 49 testes do Windows Qt 6.7 Release passaram em `82059d9`, incluindo TestRecoveryInterruption, TestStreamingExport e TestIndexedCaptureReplay. Log `.work/c09-full-ctest.log`. O ensaio de janela é curto. Latência em sessão grande, uso de memória e navegação multissegmento pela GUI continuam pendentes.
+
 ## C10 — Janela de análise via IPC
 
 O protocolo IPC passou a entregar uma janela uniforme em float32 little-endian Base64 mediante solicitação. O cliente Qt mantém o envelope de até 512 pontos separado dos dados de análise. O teste com o daemon simulado verifica FFT de CH2 a 100 Hz dentro de um bin, matemática com mais de 512 amostras, preview limitado e invalidação ao trocar de modo. Windows headless 28/28 e Qt 6.7 Release 48/48, logs `.work/c10-headless-ctest.log` e `.work/c10-service-ctest.log`. C10 segue aberto para histórico multibloco e análise segmentada, coordenadas do envelope, diagnóstico automotivo automático no serviço e validação de desempenho de ponta a ponta.
