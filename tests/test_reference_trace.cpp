@@ -63,7 +63,7 @@ void test_rfc_file_round_trip() {
     original.name = "CH1_REF";
     original.unit = core::PhysicalUnit::Volts;
     original.nominal_range = core::VoltageRange::Range_20V;
-    original.probe_attenuation = 1.0f;
+    original.probe_attenuation = 10.0f;
     original.sample_rate_hz = 100'000.0;
     original.samples.resize(1000);
 
@@ -99,6 +99,12 @@ void test_rfc_file_round_trip() {
     for (size_t i = 0; i < 1000; ++i) {
         assert(std::abs(loaded.samples[i] - original.samples[i]) < 0.03f);
     }
+    if (std::abs(loaded.samples.front() - original.samples.front()) > 0.005f)
+        throw std::runtime_error("RFC round trip changed physical voltage with an attenuated probe");
+    auto clipped = original;
+    clipped.samples[0] = 100.0f;
+    if (dsp::ReferenceManager::save_rfc_file(clipped, tmp_file))
+        throw std::runtime_error("RFC silently clipped a reference");
 
     std::filesystem::remove(tmp_file);
     std::cout << "  -> PASSED" << std::endl;

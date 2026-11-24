@@ -87,20 +87,28 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
     if (!std::ranges::all_of(ref.samples, [](float sample) { return std::isfinite(sample); })) {
         return std::unexpected("O formato RFC não preserva lacunas na curva de referência");
     }
+    if (ref.samples.size() > storage::RfcWaveform::kMaxPoints)
+        return std::unexpected("A referência excede o limite de amostras do formato RFC");
+    double volts_per_unit = 1.0;
+    if (ref.unit == core::PhysicalUnit::Millivolts) volts_per_unit = 0.001;
+    else if (ref.unit == core::PhysicalUnit::Kilovolts) volts_per_unit = 1000.0;
+    else if (ref.unit != core::PhysicalUnit::Volts)
+        return std::unexpected("O formato RFC só aceita referências de tensão");
 
     storage::RfcWaveform rfc;
-    rfc.num_points = static_cast<uint32_t>(std::min(ref.samples.size(), storage::RfcWaveform::kMaxPoints));
+    rfc.num_points = static_cast<uint32_t>(ref.samples.size());
     rfc.zero_pos = 2048;
     rfc.volt_div = static_cast<uint16_t>(ref.nominal_range);
     rfc.samples.resize(rfc.num_points);
 
-    const float v_per_lsb = static_cast<float>(core::volts_per_lsb(ref.nominal_range)) * ref.probe_attenuation;
-    const float safe_scale = (v_per_lsb > 1e-6f) ? v_per_lsb : 0.010f;
+    // RFC imports apply the encoded ADC range and have no probe factor.
+    const double volts_per_lsb = core::volts_per_lsb(ref.nominal_range);
 
     for (size_t i = 0; i < rfc.num_points; ++i) {
-        float raw = 2048.0f + (ref.samples[i] / safe_scale);
-        raw = std::clamp(raw, 0.0f, 4095.0f);
-        rfc.samples[i] = static_cast<int16_t>(std::round(raw));
+        const double raw = std::round(2048.0 + ref.samples[i] * volts_per_unit / volts_per_lsb);
+        if (raw < 0.0 || raw > 4095.0)
+            return std::unexpected("A tensão da referência excede a faixa selecionada para RFC");
+        rfc.samples[i] = static_cast<int16_t>(raw);
     }
 
     std::ofstream ofs(filepath, std::ios::binary);
