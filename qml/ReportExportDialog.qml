@@ -7,7 +7,17 @@ import HantekQml 1.0
 Dialog {
     id: root
     property string exportError: ""
-    onOpened: exportError = ""
+    readonly property double selectionStart: scopeController
+        ? Math.max(0, Math.min(scopeController.cursor1Time, scopeController.cursor2Time)) : 0
+    readonly property double selectionEnd: scopeController
+        ? Math.max(scopeController.cursor1Time, scopeController.cursor2Time) : 0
+    readonly property bool temporalSelection: scopeController
+        && (scopeController.cursorMode === 1 || scopeController.cursorMode === 3
+            || scopeController.cursorMode === 4) && selectionEnd > selectionStart
+    onOpened: {
+        exportError = ""
+        selectionCheck.checked = false
+    }
     title: "Exportar Imagens e Relatórios Técnicos"
     modal: true
     width: Math.min(720, parent.width - 16)
@@ -167,6 +177,15 @@ Dialog {
                 color: "#37475A"
             }
 
+            CheckBox {
+                id: selectionCheck
+                Layout.fillWidth: true
+                Layout.minimumHeight: 44
+                visible: formatCombo.currentIndex < 2 || formatCombo.currentIndex > 3
+                enabled: root.temporalSelection
+                text: "Exportar somente entre os cursores de tempo"
+            }
+
             Label {
                 Layout.fillWidth: true
                 visible: root.exportError.length > 0
@@ -222,6 +241,13 @@ Dialog {
         onAccepted: {
             const p = selectedFile.toString()
             const idx = formatCombo.currentIndex
+            if (selectionCheck.visible && selectionCheck.checked && !root.temporalSelection) {
+                root.exportError = "Posicione os dois cursores de tempo para definir o intervalo."
+                return
+            }
+            const selected = selectionCheck.visible && selectionCheck.checked
+            const start = selected ? root.selectionStart : 0
+            const end = selected ? root.selectionEnd : -1
             let saved = false
 
             if (scopeController && (idx === 0 || idx === 1)) {
@@ -229,14 +255,16 @@ Dialog {
                     title: reportTitle.text,
                     technician_name: reportAuthor.text,
                     notes: reportNotes.text,
-                    print_friendly: printFriendlyCheck.checked
+                    print_friendly: printFriendlyCheck.checked,
+                    start_time_s: start,
+                    end_time_s: end
                 }
                 saved = idx === 0 ? scopeController.exportPdfReport(p, options)
                                   : scopeController.exportHtmlReport(p, options)
             } else if (scopeController && (idx === 2 || idx === 3)) {
                 saved = scopeController.exportImage(p, 1280, 720, printFriendlyCheck.checked)
             } else if (scopeController) {
-                saved = scopeController.exportData(p, idx === 4 ? "csv" : "txt")
+                saved = scopeController.exportData(p, idx === 4 ? "csv" : "txt", start, end)
             }
             if (saved)
                 root.close()
