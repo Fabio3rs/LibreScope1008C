@@ -24,6 +24,7 @@
 #include "hantek/dsp/xy_plot.hpp"
 #include "hantek/dsp/cursor_system.hpp"
 #include "hantek/dsp/reference_trace.hpp"
+#include "hantek/automotive/automotive_analyzer.hpp"
 
 namespace hantek::presentation {
 
@@ -245,6 +246,13 @@ public:
     Q_INVOKABLE bool applyProcedure(const QString& procedureId);
     Q_INVOKABLE QVariantMap getCatalogSummary() const;
 
+    // Métodos Q_INVOKABLE para Análises Automotivas Especializadas (G28)
+    Q_INVOKABLE QVariantMap runIgnitionAnalysis(int channel = 0, int polarity = 0);
+    Q_INVOKABLE QVariantMap runCrankshaftAnalysis(int channel = 0);
+    Q_INVOKABLE QVariantMap runCkpCmpCorrelation(int ckp_channel = 0, int cmp_channel = 1);
+    Q_INVOKABLE QVariantMap runInjectorAnalysis(int channel = 0, int current_channel = -1);
+    [[nodiscard]] QString active_procedure_id() const { return active_procedure_id_; }
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
@@ -413,6 +421,7 @@ private:
     QString diagnostic_text_{"Diagnóstico: Aguardando sinal..."};
     QString current_amr_file_{""};
     QString current_preset_name_{"Padrão (Senoides Sintéticas)"};
+    QString active_procedure_id_{""};
 
     std::array<ChannelPresentationConfig, 8> channels_{};
     std::array<core::ChannelStatistics, 8> stats_{};

@@ -95,6 +95,7 @@ add_library(hantek_core STATIC
     src/automotive/preset_database.cpp
     src/automotive/ignition_analyzer.cpp
     src/automotive/catalog.cpp
+    src/automotive/automotive_analyzer.cpp
     src/dsp/fft_processor.cpp
     src/dsp/math_channel.cpp
     src/dsp/xy_plot.cpp
@@ -518,6 +519,13 @@ if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     target_link_libraries(test_automotive_catalog PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_test(NAME TestAutomotiveCatalog COMMAND test_automotive_catalog WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestAutomotiveCatalog PROPERTIES TIMEOUT 15)
+
+    add_executable(test_automotive_analyzer tests/test_automotive_analyzer.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_automotive_analyzer PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestAutomotiveAnalyzer COMMAND test_automotive_analyzer WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestAutomotiveAnalyzer PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND)

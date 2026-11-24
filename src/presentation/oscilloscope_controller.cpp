@@ -804,6 +804,19 @@ void OscilloscopeController::advance_replay() {
                 replay_position_ += tr(" (escala nominal presumida ±20 V)");
             stats_ = frame->stats;
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
+            if (!active_procedure_id_.isEmpty()) {
+                if (active_procedure_id_.startsWith("ign_")) {
+                    runIgnitionAnalysis(0, 0);
+                } else if (active_procedure_id_.contains("ckp_cmp")) {
+                    runCkpCmpCorrelation(0, 1);
+                } else if (active_procedure_id_.startsWith("sen_ckp")) {
+                    runCrankshaftAnalysis(0);
+                } else if (active_procedure_id_.startsWith("act_inj")) {
+                    runInjectorAnalysis(0, -1);
+                }
+            } else if (latest_batch_.has_voltage_samples(0)) {
+                analyze_ignition(latest_batch_.channels[0], latest_batch_.sample_rate_hz);
+            }
         } else {
             replay_eof_ = true;
             stop();
@@ -1157,7 +1170,17 @@ void OscilloscopeController::on_timer_tick() {
 
     update_channel_measurements(batch);
 
-    if (batch.has_voltage_samples(0)) {
+    if (!active_procedure_id_.isEmpty()) {
+        if (active_procedure_id_.startsWith("ign_")) {
+            runIgnitionAnalysis(0, 0);
+        } else if (active_procedure_id_.contains("ckp_cmp")) {
+            runCkpCmpCorrelation(0, 1);
+        } else if (active_procedure_id_.startsWith("sen_ckp")) {
+            runCrankshaftAnalysis(0);
+        } else if (active_procedure_id_.startsWith("act_inj")) {
+            runInjectorAnalysis(0, -1);
+        }
+    } else if (batch.has_voltage_samples(0)) {
         analyze_ignition(batch.channels[0], batch.sample_rate_hz);
     }
 
@@ -2152,6 +2175,8 @@ bool OscilloscopeController::applyProcedure(const QString& procedureId) {
         return false;
     }
 
+    active_procedure_id_ = procedureId;
+
     // Se o procedimento possui preset associado, aplica a configuração completa de hardware
     if (!proc->associated_preset_id.empty()) {
         return applyPreset(QString::fromStdString(proc->associated_preset_id));
@@ -2187,6 +2212,185 @@ QVariantMap OscilloscopeController::getCatalogSummary() const {
     map["with_automated_analysis_count"] = static_cast<qulonglong>(s.with_automated_analysis_count);
     map["with_reference_count"] = static_cast<qulonglong>(s.with_reference_count);
     return map;
+}
+
+QVariantMap OscilloscopeController::runIgnitionAnalysis(int channel, int polarity) {
+    QVariantMap res;
+    if (channel < 0 || channel >= 8) {
+        res["valid"] = false;
+        res["quality_assessment"] = "Canal inválido";
+        return res;
+    }
+
+    std::vector<float> samples;
+    double sample_rate = 0.0;
+    core::PhysicalUnit unit = core::PhysicalUnit::Kilovolts;
+    {
+        std::lock_guard lock(data_mutex_);
+        if (channel < static_cast<int>(latest_batch_.channels.size())) {
+            samples = latest_batch_.channels[channel];
+        }
+        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+        if (channel < static_cast<int>(latest_batch_.transforms.size())) {
+            unit = latest_batch_.transforms[channel].unit;
+        } else {
+            unit = channels_[channel].profile.probe.unit;
+        }
+    }
+
+    if (samples.empty() || sample_rate <= 0.0) {
+        res["valid"] = false;
+        res["quality_assessment"] = "Sem dados no canal selecionado";
+        return res;
+    }
+
+    auto pol = static_cast<automotive::IgnitionPolarity>(polarity);
+    auto diag = automotive::AutomotiveAnalyzer::analyze_ignition(samples, sample_rate, unit, pol);
+
+    res["valid"] = diag.valid;
+    res["polarity"] = static_cast<int>(diag.polarity);
+    res["polarity_string"] = (diag.polarity == automotive::IgnitionPolarity::Negative) ? "Negativa" : "Positiva";
+    res["fire_peak_voltage"] = diag.fire_peak_voltage;
+    res["burn_voltage"] = diag.burn_voltage;
+    res["burn_time_ms"] = diag.burn_time_ms;
+    res["dwell_time_ms"] = diag.dwell_time_ms;
+    res["coil_oscillations"] = diag.coil_oscillations;
+    res["estimated_rpm"] = diag.estimated_rpm;
+    res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
+    res["unit"] = QString::fromStdString(diag.unit);
+    res["report"] = QString::fromStdString(diag.format_report(channel));
+
+    diagnostic_text_ = res["report"].toString();
+    emit diagnosticTextChanged(diagnostic_text_);
+    return res;
+}
+
+QVariantMap OscilloscopeController::runCrankshaftAnalysis(int channel) {
+    QVariantMap res;
+    if (channel < 0 || channel >= 8) {
+        res["valid"] = false;
+        res["quality_assessment"] = "Canal inválido";
+        return res;
+    }
+
+    std::vector<float> samples;
+    double sample_rate = 0.0;
+    {
+        std::lock_guard lock(data_mutex_);
+        if (channel < static_cast<int>(latest_batch_.channels.size())) {
+            samples = latest_batch_.channels[channel];
+        }
+        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+    }
+
+    if (samples.empty() || sample_rate <= 0.0) {
+        res["valid"] = false;
+        res["quality_assessment"] = "Sem dados no canal selecionado";
+        return res;
+    }
+
+    auto diag = automotive::AutomotiveAnalyzer::analyze_crankshaft(samples, sample_rate);
+
+    res["valid"] = diag.valid;
+    res["detected_pattern"] = QString::fromStdString(diag.detected_pattern);
+    res["missing_tooth_detected"] = diag.missing_tooth_detected;
+    res["missing_tooth_index"] = static_cast<qulonglong>(diag.missing_tooth_index);
+    res["engine_rpm"] = diag.engine_rpm;
+    res["vpp_volts"] = diag.vpp_volts;
+    res["sensor_type"] = QString::fromStdString(diag.sensor_type);
+    res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
+    res["report"] = QString::fromStdString(diag.format_report(channel));
+
+    diagnostic_text_ = res["report"].toString();
+    emit diagnosticTextChanged(diagnostic_text_);
+    return res;
+}
+
+QVariantMap OscilloscopeController::runCkpCmpCorrelation(int ckp_channel, int cmp_channel) {
+    QVariantMap res;
+    if (ckp_channel < 0 || ckp_channel >= 8 || cmp_channel < 0 || cmp_channel >= 8) {
+        res["valid"] = false;
+        res["diagnostic_summary"] = "Canais inválidos";
+        return res;
+    }
+
+    std::vector<float> ckp_samples, cmp_samples;
+    double sample_rate = 0.0;
+    {
+        std::lock_guard lock(data_mutex_);
+        if (ckp_channel < static_cast<int>(latest_batch_.channels.size())) {
+            ckp_samples = latest_batch_.channels[ckp_channel];
+        }
+        if (cmp_channel < static_cast<int>(latest_batch_.channels.size())) {
+            cmp_samples = latest_batch_.channels[cmp_channel];
+        }
+        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+    }
+
+    if (ckp_samples.empty() || cmp_samples.empty() || sample_rate <= 0.0) {
+        res["valid"] = false;
+        res["diagnostic_summary"] = "Amostras insuficientes nos canais de correlação";
+        return res;
+    }
+
+    auto corr = automotive::AutomotiveAnalyzer::correlate_ckp_cmp(ckp_samples, cmp_samples, sample_rate, ckp_channel, cmp_channel);
+
+    res["valid"] = corr.valid;
+    res["ckp_channel"] = corr.ckp_channel;
+    res["cmp_channel"] = corr.cmp_channel;
+    res["phase_offset_deg"] = corr.phase_offset_deg;
+    res["tooth_offset"] = corr.tooth_offset;
+    res["engine_rpm"] = corr.engine_rpm;
+    res["in_tolerance"] = corr.in_tolerance;
+    res["diagnostic_summary"] = QString::fromStdString(corr.diagnostic_summary);
+    res["report"] = QString::fromStdString(corr.format_report());
+
+    diagnostic_text_ = res["report"].toString();
+    emit diagnosticTextChanged(diagnostic_text_);
+    return res;
+}
+
+QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current_channel) {
+    QVariantMap res;
+    if (channel < 0 || channel >= 8) {
+        res["valid"] = false;
+        res["quality_assessment"] = "Canal inválido";
+        return res;
+    }
+
+    std::vector<float> v_samples, i_samples;
+    double sample_rate = 0.0;
+    {
+        std::lock_guard lock(data_mutex_);
+        if (channel < static_cast<int>(latest_batch_.channels.size())) {
+            v_samples = latest_batch_.channels[channel];
+        }
+        if (current_channel >= 0 && current_channel < 8 && current_channel < static_cast<int>(latest_batch_.channels.size())) {
+            i_samples = latest_batch_.channels[current_channel];
+        }
+        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+    }
+
+    if (v_samples.empty() || sample_rate <= 0.0) {
+        res["valid"] = false;
+        res["quality_assessment"] = "Sem dados no canal de injeção";
+        return res;
+    }
+
+    auto diag = automotive::AutomotiveAnalyzer::analyze_injector(v_samples, sample_rate, i_samples);
+
+    res["valid"] = diag.valid;
+    res["injection_time_ms"] = diag.injection_time_ms;
+    res["flyback_voltage_v"] = diag.flyback_voltage_v;
+    res["supply_voltage_v"] = diag.supply_voltage_v;
+    res["peak_current_a"] = diag.peak_current_a;
+    res["duty_cycle_percent"] = diag.duty_cycle_percent;
+    res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
+    res["report"] = QString::fromStdString(diag.format_report(channel));
+
+    diagnostic_text_ = res["report"].toString();
+    emit diagnosticTextChanged(diagnostic_text_);
+    return res;
 }
 
 } // namespace hantek::presentation

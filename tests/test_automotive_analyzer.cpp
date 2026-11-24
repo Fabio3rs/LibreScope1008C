@@ -1,0 +1,344 @@
+#include <cassert>
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <filesystem>
+#include <numbers>
+#include <QCoreApplication>
+#include "hantek/automotive/automotive_analyzer.hpp"
+#include "hantek/automotive/catalog.hpp"
+#include "hantek/core/amr_parser.hpp"
+#include "hantek/presentation/oscilloscope_controller.hpp"
+
+using namespace hantek;
+using namespace hantek::automotive;
+
+static constexpr double PI = 3.14159265358979323846;
+
+void test_ignition_secondary_synthetic() {
+    std::cout << "[TEST] test_ignition_secondary_synthetic..." << std::endl;
+
+    const double sample_rate = 100000.0; // 100 kSa/s (dt = 10 us)
+    const size_t n = 2000; // 20 ms
+    std::vector<float> samples(n, 0.0f);
+
+    // Gerar disparo sintético em t = 5 ms (índice 500)
+    // 1. Dwell de carga: 2 ms a 5 ms (índices 200 a 500)
+    for (size_t i = 200; i < 500; ++i) {
+        samples[i] = -0.5f - 0.5f * static_cast<float>(i - 200) / 300.0f;
+    }
+
+    // 2. Pico de disparo (15.0 kV) em idx 500
+    samples[500] = 15.0f;
+
+    // 3. Patamar de queima (burn line): 1.5 ms (150 amostras, 1.8 kV)
+    for (size_t i = 501; i < 650; ++i) {
+        samples[i] = 1.8f + 0.1f * std::sin(static_cast<float>(i) * 0.2f);
+    }
+
+    // 4. Oscilações amortecidas da bobina: 4 períodos
+    for (size_t i = 650; i < 750; ++i) {
+        float t_osc = static_cast<float>(i - 650) * 0.1f;
+        samples[i] = 2.0f * std::exp(-0.05f * static_cast<float>(i - 650)) * std::sin(t_osc);
+    }
+
+    // Caso A: Polaridade Positiva
+    auto diag_pos = AutomotiveAnalyzer::analyze_ignition(
+        samples, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Positive);
+    assert(diag_pos.valid);
+    assert(diag_pos.polarity == IgnitionPolarity::Positive);
+    assert(diag_pos.fire_peak_voltage >= 14.0 && diag_pos.fire_peak_voltage <= 16.5);
+    assert(diag_pos.burn_time_ms >= 1.2 && diag_pos.burn_time_ms <= 1.8);
+    assert(diag_pos.burn_voltage >= 1.5 && diag_pos.burn_voltage <= 2.2);
+    assert(diag_pos.coil_oscillations >= 2);
+    assert(diag_pos.unit == "kV");
+
+    // Caso B: Polaridade Negativa (DIS canal invertido)
+    std::vector<float> samples_neg = samples;
+    for (auto& s : samples_neg) s = -s;
+
+    auto diag_neg_auto = AutomotiveAnalyzer::analyze_ignition(
+        samples_neg, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);
+    assert(diag_neg_auto.valid);
+    assert(diag_neg_auto.polarity == IgnitionPolarity::Negative);
+    assert(diag_neg_auto.fire_peak_voltage >= 14.0 && diag_neg_auto.fire_peak_voltage <= 16.5);
+    assert(diag_neg_auto.burn_time_ms >= 1.2 && diag_neg_auto.burn_time_ms <= 1.8);
+
+    std::cout << "  -> PASSED: Synthetic secondary ignition detected (Pos & Neg polarity)" << std::endl;
+}
+
+void test_ignition_secondary_real_amr() {
+    std::cout << "[TEST] test_ignition_secondary_real_amr..." << std::endl;
+
+    std::string path = "Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr";
+    if (!std::filesystem::exists(path)) {
+        path = "../" + path;
+    }
+    if (!std::filesystem::exists(path)) {
+        path = "C:/Users/Hantek1008c/Hantek1008C/Auto/wfm/AM_IGNITION_S_SDPL.amr";
+    }
+
+    if (std::filesystem::exists(path)) {
+        auto doc = core::AmrParser::parse_file(path);
+        assert(doc.has_value());
+        assert(doc->channel_count >= 1);
+        assert(!doc->channels[0].samples.empty());
+
+        // Amostras do arquivo real
+        const auto& ch0 = doc->channels[0].samples;
+        double sample_rate = 100000.0;
+
+        auto diag = AutomotiveAnalyzer::analyze_ignition(
+            ch0, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);
+
+        assert(diag.valid);
+        assert(diag.fire_peak_voltage > 1.0);
+        assert(diag.burn_time_ms > 0.3);
+        assert(!diag.quality_assessment.empty());
+
+        std::cout << "  -> PASSED: Real AMR secondary ignition analyzed: "
+                  << diag.format_report(0) << std::endl;
+    } else {
+        std::cout << "  -> SKIPPED (Real file not found in current path)" << std::endl;
+    }
+}
+
+void test_crankshaft_pattern_detection() {
+    std::cout << "[TEST] test_crankshaft_pattern_detection..." << std::endl;
+
+    const double sample_rate = 50000.0; // 50 kSa/s
+    const double target_rpm = 1200.0;
+    const double rps = target_rpm / 60.0; // 20 rev/sec -> 50 ms por volta
+    const double rev_samples = sample_rate / rps; // 2500 amostras por volta
+
+    // Caso 1: Roda 60-2 Indutiva (58 dentes reais, 2 dentes ausentes)
+    const size_t total_samples = static_cast<size_t>(rev_samples * 2.0); // 2 voltas
+    std::vector<float> ckp_60_2(total_samples, 0.0f);
+    const double tooth_period_samples = rev_samples / 60.0;
+
+    for (size_t i = 0; i < total_samples; ++i) {
+        double pos_in_rev = std::fmod(static_cast<double>(i), rev_samples);
+        double tooth_index = pos_in_rev / tooth_period_samples;
+        if (tooth_index >= 58.0) {
+            // Falha de 2 dentes
+            ckp_60_2[i] = 0.0f;
+        } else {
+            // Onda senoidal de dente indutivo (~ ±10V)
+            double phase = 2.0 * PI * (tooth_index - std::floor(tooth_index));
+            ckp_60_2[i] = 10.0f * std::sin(phase);
+        }
+    }
+
+    auto diag_60_2 = AutomotiveAnalyzer::analyze_crankshaft(ckp_60_2, sample_rate);
+    assert(diag_60_2.valid);
+    assert(diag_60_2.missing_tooth_detected);
+    assert(diag_60_2.detected_pattern == "60-2");
+    assert(diag_60_2.sensor_type == "Indutivo (CA)");
+    assert(std::abs(diag_60_2.engine_rpm - target_rpm) < 100.0);
+    assert(diag_60_2.vpp_volts >= 15.0);
+
+    // Caso 2: Roda 36-1 Hall (35 dentes reais, 1 dente ausente, nível 0 a 5V)
+    const double target_rpm_hall = 1800.0;
+    const double rps_hall = target_rpm_hall / 60.0;
+    const double rev_samples_hall = sample_rate / rps_hall;
+    const size_t total_samples_hall = static_cast<size_t>(rev_samples_hall * 2.0);
+    std::vector<float> ckp_36_1(total_samples_hall, 0.0f);
+    const double tooth_samples_36 = rev_samples_hall / 36.0;
+
+    for (size_t i = 0; i < total_samples_hall; ++i) {
+        double pos_in_rev = std::fmod(static_cast<double>(i), rev_samples_hall);
+        double tooth_index = pos_in_rev / tooth_samples_36;
+        if (tooth_index >= 35.0) {
+            ckp_36_1[i] = 0.0f; // Falha
+        } else {
+            double frac = tooth_index - std::floor(tooth_index);
+            ckp_36_1[i] = (frac < 0.5) ? 5.0f : 0.0f; // Sinal digital Hall
+        }
+    }
+
+    auto diag_36_1 = AutomotiveAnalyzer::analyze_crankshaft(ckp_36_1, sample_rate);
+    assert(diag_36_1.valid);
+    assert(diag_36_1.missing_tooth_detected);
+    assert(diag_36_1.detected_pattern == "36-1");
+    assert(diag_36_1.sensor_type == "Hall (Digital)");
+    assert(std::abs(diag_36_1.engine_rpm - target_rpm_hall) < 150.0);
+
+    std::cout << "  -> PASSED: 60-2 Inductive and 36-1 Hall pattern & RPM detection" << std::endl;
+}
+
+void test_ckp_cmp_correlation() {
+    std::cout << "[TEST] test_ckp_cmp_correlation..." << std::endl;
+
+    const double sample_rate = 50000.0;
+    const double target_rpm = 1200.0;
+    const double rps = target_rpm / 60.0;
+    const double rev_samples = sample_rate / rps; // 2500 amostras por volta
+    const size_t total_samples = static_cast<size_t>(rev_samples * 2.0);
+
+    std::vector<float> ckp(total_samples, 0.0f);
+    std::vector<float> cmp(total_samples, 0.0f);
+    const double tooth_period_samples = rev_samples / 60.0;
+
+    // Gerar CKP 60-2
+    for (size_t i = 0; i < total_samples; ++i) {
+        double pos = std::fmod(static_cast<double>(i), rev_samples);
+        double tooth = pos / tooth_period_samples;
+        if (tooth < 58.0) {
+            double phase = 2.0 * PI * (tooth - std::floor(tooth));
+            ckp[i] = 10.0f * std::sin(phase);
+        }
+    }
+
+    // Gerar sinal CMP: borda positiva na metade da volta (180 graus de virabrequim)
+    const size_t cmp_switch_idx = static_cast<size_t>(rev_samples * 0.5);
+    for (size_t i = cmp_switch_idx; i < total_samples; ++i) {
+        cmp[i] = 5.0f;
+    }
+
+    auto corr = AutomotiveAnalyzer::correlate_ckp_cmp(ckp, cmp, sample_rate, 0, 1);
+    assert(corr.valid);
+    assert(corr.ckp_channel == 0);
+    assert(corr.cmp_channel == 1);
+    assert(corr.phase_offset_deg >= 0.0 && corr.phase_offset_deg <= 720.0);
+    assert(corr.tooth_offset >= 0 && corr.tooth_offset <= 60);
+    assert(corr.in_tolerance);
+
+    std::cout << "  -> PASSED: CKP x CMP phase correlation (" << corr.phase_offset_deg
+              << "°, " << corr.tooth_offset << " teeth)" << std::endl;
+}
+
+void test_injector_synthetic_and_real() {
+    std::cout << "[TEST] test_injector_synthetic_and_real..." << std::endl;
+
+    const double sample_rate = 50000.0; // 50 kSa/s (dt = 20 us)
+    const size_t n = 2000;
+    std::vector<float> v_inj(n, 13.8f); // 13.8V bateria
+    std::vector<float> i_inj(n, 0.0f);
+
+    // Injeção de 3.0 ms começando em t = 5 ms (idx 250)
+    // 3.0 ms = 150 amostras (idx 250 a 400)
+    for (size_t i = 250; i < 400; ++i) {
+        v_inj[i] = 0.8f; // Transistor saturação terra
+        i_inj[i] = 1.2f * static_cast<float>(i - 250) / 150.0f; // Rampa de corrente
+    }
+
+    // Pico indutivo de corte (flyback spike): 70.0V
+    v_inj[400] = 70.0f;
+    v_inj[401] = 45.0f;
+    v_inj[402] = 20.0f;
+
+    auto diag = AutomotiveAnalyzer::analyze_injector(v_inj, sample_rate, i_inj);
+    assert(diag.valid);
+    assert(std::abs(diag.injection_time_ms - 3.0) < 0.2);
+    assert(diag.flyback_voltage_v >= 65.0);
+    assert(std::abs(diag.supply_voltage_v - 13.8) < 1.0);
+    assert(std::abs(diag.peak_current_a - 1.2) < 0.1);
+
+    // Testar com arquivo AMR real se disponível
+    std::string path = "Hantek1008C/Auto/wfm/AM_ACTUATORS_IP_IVC.amr";
+    if (!std::filesystem::exists(path)) path = "../" + path;
+    if (!std::filesystem::exists(path)) path = "C:/Users/Hantek1008c/Hantek1008C/Auto/wfm/AM_ACTUATORS_IP_IVC.amr";
+
+    if (std::filesystem::exists(path)) {
+        auto doc = core::AmrParser::parse_file(path);
+        assert(doc.has_value());
+        assert(doc->channel_count >= 1);
+        auto diag_real = AutomotiveAnalyzer::analyze_injector(
+            doc->channels[0].samples, 100000.0);
+        assert(diag_real.valid);
+        assert(diag_real.injection_time_ms > 0.5 && diag_real.injection_time_ms < 15.0);
+        assert(diag_real.flyback_voltage_v > 20.0);
+        std::cout << "  -> PASSED: Real AMR injector analyzed: " << diag_real.format_report(0) << std::endl;
+    } else {
+        std::cout << "  -> PASSED: Synthetic injector analyzed (Ti=" << diag.injection_time_ms << " ms)" << std::endl;
+    }
+}
+
+void test_quality_and_edge_cases() {
+    std::cout << "[TEST] test_quality_and_edge_cases..." << std::endl;
+
+    // 1. Buffer insuficiente
+    std::vector<float> small(10, 1.0f);
+    auto diag_small = AutomotiveAnalyzer::analyze_ignition(small, 10000.0);
+    assert(!diag_small.valid);
+    assert(diag_small.quality_assessment.find("insuficiente") != std::string::npos);
+
+    // 2. Sinal com clipping / saturação
+    std::vector<float> clipped(500, 20.0f);
+    clipped[100] = 20.0f; // Saturação
+    auto diag_clip = AutomotiveAnalyzer::analyze_crankshaft(clipped, 10000.0);
+    assert(!diag_clip.valid);
+    assert(diag_clip.quality_assessment.find("saturação") != std::string::npos ||
+           diag_clip.quality_assessment.find("insuficiente") != std::string::npos);
+
+    // 3. Roda fônica sem falha (senoide regular pura)
+    std::vector<float> reg_wheel(1000);
+    for (size_t i = 0; i < 1000; ++i) {
+        reg_wheel[i] = 5.0f * std::sin(static_cast<float>(i) * 0.3f);
+    }
+    auto diag_no_missing = AutomotiveAnalyzer::analyze_crankshaft(reg_wheel, 20000.0);
+    assert(!diag_no_missing.valid);
+    assert(!diag_no_missing.missing_tooth_detected);
+
+    std::cout << "  -> PASSED: Explicit rejection on insufficient data, clipping & regular wheel" << std::endl;
+}
+
+void test_oscilloscope_controller_automotive_integration() {
+    std::cout << "[TEST] test_oscilloscope_controller_automotive_integration..." << std::endl;
+
+    int argc = 1;
+    char arg0[] = "test_automotive_analyzer";
+    char* argv[] = { arg0, nullptr };
+    QCoreApplication app(argc, argv);
+
+    presentation::OscilloscopeController controller;
+
+    // Aplicar procedimento de catálogo
+    bool applied = controller.applyProcedure("PROC_IGN_PRI_VI");
+    (void)applied;
+    assert(applied);
+    assert(controller.active_procedure_id() == "PROC_IGN_PRI_VI");
+
+    // Executar análise de ignição via Q_INVOKABLE
+    auto ign_map = controller.runIgnitionAnalysis(0, 0);
+    assert(ign_map.contains("valid"));
+    assert(ign_map.contains("report"));
+    assert(!controller.diagnostic_text().isEmpty());
+
+    // Executar análise de sensor de rotação via Q_INVOKABLE
+    auto ckp_map = controller.runCrankshaftAnalysis(0);
+    assert(ckp_map.contains("valid"));
+    assert(ckp_map.contains("detected_pattern"));
+
+    // Executar correlação CKP x CMP via Q_INVOKABLE
+    auto corr_map = controller.runCkpCmpCorrelation(0, 1);
+    assert(corr_map.contains("valid"));
+    assert(corr_map.contains("phase_offset_deg"));
+
+    // Executar análise de injetor via Q_INVOKABLE
+    auto inj_map = controller.runInjectorAnalysis(0, -1);
+    assert(inj_map.contains("valid"));
+    assert(inj_map.contains("injection_time_ms"));
+
+    std::cout << "  -> PASSED: OscilloscopeController automotive invokables integrated cleanly" << std::endl;
+}
+
+int main(int argc, char* argv[]) {
+    std::cout << "=== Test Suite: Automotive Specialized Analysis Engine (G28) ===" << std::endl;
+
+    try {
+        test_ignition_secondary_synthetic();
+        test_ignition_secondary_real_amr();
+        test_crankshaft_pattern_detection();
+        test_ckp_cmp_correlation();
+        test_injector_synthetic_and_real();
+        test_quality_and_edge_cases();
+        test_oscilloscope_controller_automotive_integration();
+
+        std::cout << "\n>>> ALL 7 AUTOMOTIVE ANALYSIS TESTS PASSED SUCCESSFULLY! <<<" << std::endl;
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "EXCEPTION: " << e.what() << std::endl;
+        return 1;
+    }
+}

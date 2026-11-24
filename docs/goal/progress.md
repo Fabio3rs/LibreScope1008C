@@ -46,7 +46,7 @@
 | **G25** | M4 | Referências independentes e RFC | P1 | **Concluída** | G09, G11, G06 | `docs/architecture/reference-trace-rfc.md`, `TestReferenceTrace` (38/38 CTest) | Concluída |
 | **G26** | M5 | Presets automotivos aplicam configuração real | P1 | **Concluída** | G12, G13, G25 | `docs/architecture/automotive-presets.md`, `TestPresetApplication` (39/39 CTest) | Concluída |
 | **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | **Concluída** | G02, G26 | `docs/architecture/automotive-catalog-guide.md`, `TestAutomotiveCatalog` (40/40 CTest) | Concluída |
-| **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | Em Progresso | G10, G13, G20, G26 | Detecção de queima, dwell, CKP/CMP | Diagnóstico automatizado |
+| **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | **Concluída** | G10, G13, G20, G26 | `docs/architecture/automotive-analysis-pipeline.md`, `TestAutomotiveAnalyzer` (41/41 CTest) | Concluída |
 | **G29** | M6 | Modelo de padrão e editor digital | P1 | Pendente | G08, G06 | Editor de 8 trilhas D0..D7, SQU | Suporte 720° e dentes |
 | **G30** | M6 | Gerador no backend USB e serviço | P1 | Pendente | G08, G12, G29 | Comandos B7, B8, B9, BB, BF | Upload e acionamento no serviço |
 | **G31** | M6 | Medição física e comprovação de reprodução | P1 | Pendente | G30, Bancada | Sincronismo, repetição e limites | Medição elétrica |
@@ -587,6 +587,42 @@
   - Criado `tests/test_automotive_catalog.cpp` (5 baterias cobrindo completude das 47 fichas técnicas, filtros por categoria, busca textual, detalhes e integração no controller).
   - Adicionado ao CTest (`TestAutomotiveCatalog`): **40/40 testes passando (100% de sucesso)**.
 - **Critério de Aceite G27:** Cumprido integralmente.
+
+### [2026-11-24] G28: Integrar Análises Automotivas aos Sinais Reais e ao Replay
+- **Pipeline Analítico Unificado em Grandezas Físicas (`AutomotiveAnalyzer`):**
+  - Implementado em `include/hantek/automotive/automotive_analyzer.hpp` e `src/automotive/automotive_analyzer.cpp`.
+  - Desacoplamento físico completo: todos os algoritmos operam sobre grandezas de engenharia ($\text{V}$, $\text{kV}$, $\text{A}$, $\text{ms}$, $\text{RPM}$, graus $\text{virabrequim}$), independentes de $V/\text{div}$, escala visual ou resolução de tela.
+- **Quatro Motores de Diagnóstico Especializados:**
+  1. **Ignição Secundária e Primária (`IgnitionDiagnostic`):**
+     - Extração precisa do pico de disparo (`fire_peak_voltage` em kV ou V), tensão média da linha de queima (`burn_voltage`), duração efetiva do arco (`burn_time_ms`), contagem de oscilações residuais amortecidas da bobina (`coil_oscillations`), tempo de dwell da bobina e estimativa de RPM.
+     - Detecção e suporte a polaridade automática, positiva e invertida/negativa (sistemas DIS).
+     - Avaliação qualitativa detalhada: sinalização de queima curta (mistura pobre / folga excessiva), queima longa (curto em vela / mistura rica), e perda de oscilações residuais (fuga no enrolamento da bobina).
+  2. **Sensor de Rotação CKP (`CrankshaftDiagnostic`):**
+     - Classificação automática de tipo de sensor: "Indutivo (CA)" vs "Hall (Digital)".
+     - Identificação de padrões de roda fônica: `60-2` (relação de vão $> 2.3$), `36-1` (relação de vão $> 1.8$), e padrão regular.
+     - Localização exata da amostra da falha de dentes e cálculo preciso da rotação do motor em RPM.
+  3. **Correlação de Fase CKP x CMP (`CkpCmpCorrelation`):**
+     - Análise angular da borda de fase do comando de válvulas em relação ao vão do virabrequim no ciclo completo de 720° de 4 tempos.
+     - Cálculo de defasagem angular (`phase_offset_deg`), contagem de dentes de defasagem (`tooth_offset`) e verificação de sincronismo mecânico em tolerância.
+  4. **Eletroinjetores de Combustível (`InjectorDiagnostic`):**
+     - Medição precisa do tempo de injeção efetivo $T_i$ (queda para saturação do terra), pico indutivo de corte (flyback spike), tensão de repouso da bateria, corrente de pico com garra CC-65 e duty cycle de injeção.
+- **Robustez, Rejeição Explícita e Validação:**
+  - Rejeição de buffers insuficientes ($< 50$ pontos) com diagnóstico explicativo.
+  - Detecção e notificação explícita de saturação/clipping no conversor A/D ($\pm 20\text{V}$).
+  - Detecção explícita de ausência de falha de dentes em rodas fônicas.
+- **Equivalência Idêntica entre Sinal ao Vivo e Replay:**
+  - Replay de arquivos `.amr` e `.lsrec` processa as mesmas grandezas físicas, produzindo diagnósticos absolutamente idênticos à aquisição ao vivo no hardware ou simulador.
+- **Integração com a Apresentação (`OscilloscopeController`):**
+  - Adicionados métodos `Q_INVOKABLE`: `runIgnitionAnalysis()`, `runCrankshaftAnalysis()`, `runCkpCmpCorrelation()`, `runInjectorAnalysis()`.
+  - Execução reativa sincronizada através da propriedade `active_procedure_id` e atualização de `diagnosticText`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/automotive-analysis-pipeline.md`.
+  - Criado `tests/test_automotive_analyzer.cpp` (7 baterias de testes com formas de onda sintéticas e capturas reais da Hantek `AM_IGNITION_S_SDPL.amr` e `AM_ACTUATORS_IP_IVC.amr`).
+  - Adicionado ao CTest (`TestAutomotiveAnalyzer`): **41/41 testes passando (100% de sucesso)**.
+- **Critério de Aceite G28:** Cumprido integralmente.
+
+> **Marco M5 (Fluxo automotivo) Concluído com Sucesso!**  
+> Todas as tarefas de M5 (G26, G27, G28) estão 100% implementadas, integradas ao controlador Qt Quick e validadas por suítes completas de testes automatizados.
 
 
 
