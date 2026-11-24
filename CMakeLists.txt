@@ -409,6 +409,10 @@ endif()
 
 add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
 set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
+if (ENABLE_SANITIZERS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Full Debug ASan/UBSan pipeline took 346 s under QEMU TCG.
+    set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 600)
+endif()
 
 add_executable(test_portable_diagnostics tests/test_portable_diagnostics.cpp)
 target_link_libraries(test_portable_diagnostics PRIVATE hantek_core hantek_usb)
