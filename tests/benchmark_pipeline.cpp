@@ -358,7 +358,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // 4. Medições Automáticas Completas (20 Medidas Simultâneas nos 8 Canais)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 4/7] 20 Medidas Fisicas nos 8 Canais (SignalProcessor) ... " << std::flush;
+    std::cout << "[BENCH 4/7] 20 Medidas Fisicas nos 8 Canais (SignalProcessor)\n" << std::flush;
     {
         const size_t window_sizes[] = {4000, 20000, 100000};
         for (size_t ws : window_sizes) {
@@ -385,9 +385,8 @@ int main(int argc, char** argv) {
             std::string name = "20 Automatic Measurements (8 channels x " + std::to_string(ws) + " Sa)";
             auto stats = BenchmarkStats::compute(name, times_us, 0, ws * 8 * iterations);
             results.push_back(stats);
-            if (ws == 4000) {
-                std::cout << "OK (4k Sa: " << stats.median_us << " us | P95: " << stats.p95_us << " us)\n";
-            }
+            std::cout << "  OK (" << ws << " Sa: " << stats.median_us
+                      << " us | P95: " << stats.p95_us << " us)" << std::endl;
         }
     }
 
