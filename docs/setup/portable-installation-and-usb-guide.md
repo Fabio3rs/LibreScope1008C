@@ -61,6 +61,24 @@ Use este fluxo para associar o WinUSB a partir da distribuição atual do projet
 4. Selecione `Hantek1008C` (VID: `0783`, PID: `5725`).
 5. Escolha o driver alvo `WinUSB` e clique em `Replace Driver`.
 
+### 4.4. Troca entre pacotes já registrados
+
+Use `-Inspect` para anotar a instância USB e o INF do driver original.
+Use `-ListCompatible` para localizar o nome publicado do pacote WinUSB
+no Windows. Os nomes `oemN.inf` variam entre máquinas.
+
+```powershell
+librescope_driver --dry-run '<ID da instância USB>' '<INF publicado do WinUSB>'
+librescope_driver --apply '<ID da instância USB>' '<INF publicado do WinUSB>'
+librescope_doctor --protocol --json
+```
+
+Execute `--apply` em um terminal elevado após fechar o software original,
+o LibreScope e o serviço de aquisição. Para restaurar o driver original,
+repita o comando com o INF original. O código de saída 3 indica que o
+Windows pediu reinício antes da verificação. Na distribuição instalada,
+o script PowerShell e o INF modelo ficam em `share/librescope/windows`.
+
 ## 5. Ferramenta de Diagnóstico Multi-Camada (`librescope_doctor`)
 A ferramenta `librescope_doctor` enumera o Hantek sem abrir a interface por padrão.
 Para verificar a abertura e o acesso exclusivo à interface USB, encerre outras

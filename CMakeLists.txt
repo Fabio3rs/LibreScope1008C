@@ -157,7 +157,6 @@ if(WIN32)
     target_link_libraries(librescope_doctor PRIVATE setupapi cfgmgr32)
     add_executable(librescope_driver tools/librescope_driver.cpp)
     target_link_libraries(librescope_driver PRIVATE setupapi cfgmgr32)
-    install(TARGETS librescope_driver RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 add_library(librescope_local_server STATIC src/service/local_server.cpp vendor/json11/json11.cpp)
@@ -622,6 +621,12 @@ install(TARGETS
 
 if (TARGET hantek_quick)
     install(TARGETS hantek_quick RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+
+if (TARGET librescope_driver)
+    install(TARGETS librescope_driver RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES installer/windows/install_driver_win.ps1 installer/windows/hantek1008c_winusb.inf
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/windows)
 endif()
 
 # Instalação de presets e recursos
