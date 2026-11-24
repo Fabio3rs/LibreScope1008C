@@ -113,6 +113,8 @@ void test_report_measurements_follow_selection() {
     std::ostringstream content;
     content << report.rdbuf();
     assert(content.str().find("Vmax (Tensão Máxima)</strong></td><td>2.000 V</td>") != std::string::npos);
+    assert(content.str().find("Frequência</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
+    assert(content.str().find("+Duty Cycle</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
 }
 
 void test_report_plot_breaks_at_gap() {

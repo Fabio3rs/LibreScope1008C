@@ -524,6 +524,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
         struct MeasRow {
             std::string name;
             FormatterFunc formatter;
+            bool core::ChannelStatistics::*validity = &core::ChannelStatistics::valid;
         };
 
         const std::vector<MeasRow> rows = {
@@ -535,18 +536,18 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
             {"Vbase (Nível Baixo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.base_volts, u); }},
             {"Vamp (Amplitude)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.vamp_volts, u); }},
             {"Vmean (Tensão Média)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mean_volts, u); }},
-            {"Vcrms (RMS de Ciclo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.cycle_rms_volts, u); }},
+            {"Vcrms (RMS de Ciclo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.cycle_rms_volts, u); }, &core::ChannelStatistics::cycle_rms_valid},
             {"Vmid (Ponto Médio)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mid_volts, u); }},
-            {"Frequência", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_frequency(s.estimated_freq_hz); }},
-            {"Período", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.period_sec); }},
-            {"Tempo de Subida (Rise)", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.rise_time_sec); }},
-            {"Tempo de Descida (Fall)", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.fall_time_sec); }},
-            {"+Duty Cycle", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.pos_duty_cycle, 'f', 1) + " %"; }},
-            {"-Duty Cycle", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.neg_duty_cycle, 'f', 1) + " %"; }},
-            {"+Largura de Pulso", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.pos_width_sec); }},
-            {"-Largura de Pulso", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.neg_width_sec); }},
-            {"Overshoot", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.overshoot_percent, 'f', 1) + " %"; }},
-            {"Preshoot", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.preshoot_percent, 'f', 1) + " %"; }}
+            {"Frequência", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_frequency(s.estimated_freq_hz); }, &core::ChannelStatistics::freq_valid},
+            {"Período", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.period_sec); }, &core::ChannelStatistics::freq_valid},
+            {"Tempo de Subida (Rise)", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.rise_time_sec); }, &core::ChannelStatistics::rise_valid},
+            {"Tempo de Descida (Fall)", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.fall_time_sec); }, &core::ChannelStatistics::fall_valid},
+            {"+Duty Cycle", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.pos_duty_cycle, 'f', 1) + " %"; }, &core::ChannelStatistics::pulse_valid},
+            {"-Duty Cycle", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.neg_duty_cycle, 'f', 1) + " %"; }, &core::ChannelStatistics::pulse_valid},
+            {"+Largura de Pulso", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.pos_width_sec); }, &core::ChannelStatistics::pulse_valid},
+            {"-Largura de Pulso", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.neg_width_sec); }, &core::ChannelStatistics::pulse_valid},
+            {"Overshoot", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.overshoot_percent, 'f', 1) + " %"; }, &core::ChannelStatistics::overshoot_valid},
+            {"Preshoot", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.preshoot_percent, 'f', 1) + " %"; }, &core::ChannelStatistics::overshoot_valid}
         };
 
         for (const auto& r : rows) {
@@ -554,7 +555,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
             for (size_t i = 0; i < data.channels.size(); ++i) {
                 const auto& ch = data.channels[i];
                 if (!ch.active) continue;
-                if (!selection_stats[i].valid) {
+                if (!selection_stats[i].valid || !(selection_stats[i].*r.validity)) {
                     html << "<td><span style=\"color:#94A3B8;\">---</span></td>";
                 } else {
                     html << "<td>" << r.formatter(selection_stats[i], ch.unit).toStdString() << "</td>";
