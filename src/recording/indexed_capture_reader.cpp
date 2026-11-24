@@ -441,17 +441,30 @@ const BlockIndexEntry& IndexedCaptureReader::index_entry(size_t block_index) con
     return entries_.at(block_index);
 }
 
-void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min, std::vector<float>& out_max) const {
+void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
+                                                std::vector<float>& out_max, size_t max_bins) const {
     std::lock_guard lock(mutex_);
     out_min.clear();
     out_max.clear();
-    out_min.reserve(entries_.size());
-    out_max.reserve(entries_.size());
-
     const size_t ch = std::min(channel, size_t{7});
-    for (const auto& e : entries_) {
-        out_min.push_back(e.min_volts[ch]);
-        out_max.push_back(e.max_volts[ch]);
+    const auto bins = max_bins ? std::min(max_bins, entries_.size()) : entries_.size();
+    if (!bins) return;
+    out_min.reserve(bins);
+    out_max.reserve(bins);
+    const size_t blocks_per_bin = entries_.size() / bins;
+    const size_t remainder = entries_.size() % bins;
+    size_t begin = 0;
+    for (size_t bin = 0; bin < bins; ++bin) {
+        const size_t end = begin + blocks_per_bin + (bin < remainder);
+        float minimum = std::numeric_limits<float>::infinity();
+        float maximum = -minimum;
+        for (size_t i = begin; i < end; ++i) {
+            minimum = std::min(minimum, entries_[i].min_volts[ch]);
+            maximum = std::max(maximum, entries_[i].max_volts[ch]);
+        }
+        out_min.push_back(minimum <= maximum ? minimum : std::numeric_limits<float>::quiet_NaN());
+        out_max.push_back(minimum <= maximum ? maximum : std::numeric_limits<float>::quiet_NaN());
+        begin = end;
     }
 }
 

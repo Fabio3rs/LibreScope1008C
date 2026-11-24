@@ -416,7 +416,12 @@ void test_multi_segment_session_navigation() {
 
     constexpr uint64_t total_blocks = 24;
     for (uint64_t i = 0; i < total_blocks; ++i) {
-        TEST_ASSERT(writer.write_batch(make_batch(i, 200, 0x01)).has_value());
+        auto batch = make_batch(i, 200, 0x01);
+        batch.channels[0].assign(200, 0.0f);
+        if (i == 0) batch.channels[0][0] = 8.0f;
+        if (i == 11) batch.channels[0][199] = -9.0f;
+        if (i == 23) batch.channels[0][199] = 10.0f;
+        TEST_ASSERT(writer.write_batch(batch).has_value());
     }
     TEST_ASSERT(writer.close().has_value());
 
@@ -432,6 +437,13 @@ void test_multi_segment_session_navigation() {
 
     TEST_ASSERT(reader.total_blocks() == total_blocks);
     TEST_ASSERT(reader.total_samples_per_channel() == total_blocks * 200);
+    std::vector<float> lows, highs;
+    reader.get_session_envelope(0, lows, highs, 3);
+    TEST_ASSERT((lows == std::vector<float>{0.0f, -9.0f, 0.0f}));
+    TEST_ASSERT((highs == std::vector<float>{8.0f, 0.0f, 10.0f}));
+    TEST_ASSERT(reader.cache_misses() == 0);
+    const auto zoom = reader.read_window(2398, 2);
+    TEST_ASSERT(zoom && (zoom->channels[0] == std::vector<float>{0.0f, -9.0f}));
 
     // Busca e lê amostras no segmento 1, 2 e 3 de forma unificada
     auto b_first = reader.read_block(0);
