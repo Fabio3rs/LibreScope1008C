@@ -193,7 +193,7 @@ int main(int argc, char* argv[]) {
             "USB Subsystem",
             "FAIL",
             "Falha ao inicializar libusb: " + std::string(libusb_error_name(rc)),
-            "Reinstale as bibliotecas de desenvolvimento libusb-1.0 no host."
+            "Verifique se o sistema tem uma controladora USB ativa. Em uma VM, confira a configuracao USB do convidado."
         });
         error_count++;
     } else {
