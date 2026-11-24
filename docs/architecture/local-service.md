@@ -57,6 +57,8 @@ Add `"include_preview_positions":true` to receive `preview_sample_indices` and `
 
 With analysis enabled, `analysis_blocks` can request up to four blocks ending at the preview sequence. The daemon combines only a verified contiguous suffix in synthetic Roll and caps the window at 4,000 points per channel. The response reports the actual `analysis_blocks` and the first block's `analysis_time`. The preview and its `time` still describe the most recent block. Triggered windows and hardware captures use single-block analysis.
 
+For a synthetic reference tone, set `sim_ch1_hz` on `configure` or pass `--sim-ch1-hz HZ` to the acquisition CLI. Enable CH1 on the simulator and choose a positive frequency below half the channel sample rate. Omitting the setting on a new configuration restores the default 50 Hz tone.
+
 The Qt client uses the bounded `latest` envelope for display and the uniform window for measurements, FFT, math, X–Y and tracking cursors. A service that omits the analysis fields can still supply its legacy measurements. Analysis requiring uniform samples stays unavailable in that mode. This interface carries one acquisition block at a time.
 
 In service mode, selecting an automotive preset queues a `configure` request. The viewer updates the preset name, channel controls and associated procedure after the reply confirms the requested settings. If the daemon rejects the request during acquisition, the prior preset and its controls remain selected. The reply acknowledges the daemon configuration. USB acquisition applies that configuration when it starts.

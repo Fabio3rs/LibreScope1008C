@@ -364,7 +364,9 @@ int main(int argc, char** argv) {
             inspect.showGapNeighbor();
             require(inspect.get_channel_data_copy(1).empty(), "terminal gap displayed invented samples");
         }
-        require(configure("sim", "roll", 3), "could not select simulator Roll");
+        QJsonObject tone{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "roll"},
+                         {"rate", 3}, {"channels", 1}, {"storage", "volts"}, {"sim_ch1_hz", 1000}};
+        require(request(tone)["ok"].toBool(), "could not select a 1 kHz simulator Roll signal");
         require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
                 "Single silently changed the continuous configuration");
         require(op("start")["ok"].toBool(), "could not start simulator Roll");
@@ -383,7 +385,7 @@ int main(int argc, char** argv) {
             require(poll([&] { return viewer.service_ready() && viewer.math_valid() &&
                     viewer.get_math_data_copy().size() == 4000 &&
                     viewer.get_channel_data_copy(0).size() == 512 &&
-                    viewer.fft_valid() && std::abs(viewer.fft_peak_frequency() - 50.0) <= viewer.fft_frequency_step(); }),
+                    viewer.fft_valid() && std::abs(viewer.fft_peak_frequency() - 1000.0) <= viewer.fft_frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");
         }
         require(op("stop")["ok"].toBool() &&

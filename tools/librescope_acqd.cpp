@@ -301,6 +301,7 @@ void print_help(const char* prog) {
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
+              << "  --sim-ch1-hz HZ           Frequencia da senoide CH1 no simulador\n"
               << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
               << "  --audit <arquivo>         Audita integridade e encerramento do arquivo LSREC (JSON)\n"
               << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
@@ -349,12 +350,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     uint64_t rotate_bytes = 0;
     uint64_t rotate_seconds = 0;
     std::optional<uint64_t> disk_reserve_bytes;
+    std::optional<float> sim_ch1_hz;
     auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
-    constexpr std::array<std::string_view, 21> options{
+    constexpr std::array<std::string_view, 22> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert", "--queue-policy", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes"
+        "--probe", "--invert", "--queue-policy", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -486,6 +488,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             uint64_t bytes = 0;
             valid = parse_nonnegative(value, bytes);
             if (valid) disk_reserve_bytes = bytes;
+        } else if (arg == "--sim-ch1-hz") {
+            float hz = 0;
+            valid = parse_number(value, hz) && std::isfinite(hz) && hz > 0;
+            if (valid) sim_ch1_hz = hz;
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
@@ -567,6 +573,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     const double channel_rate = configured_channel_rate_hz(device_type, acq_mode, rate_code, channel_count);
+    if (sim_ch1_hz && (device_type != "sim" || !(channel_mask & 1) || *sim_ch1_hz >= channel_rate / 2)) {
+        errors << "--sim-ch1-hz exige CH1 simulado e frequencia abaixo de Nyquist\n";
+        return 1;
+    }
     if (describe_rate) {
         const auto& rates = hantek::core::selectable_sample_rates;
         const int index = static_cast<int>(std::ranges::find(rates, rate_code) - rates.begin());
@@ -663,6 +673,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     auto* sim_dev = dynamic_cast<hantek::backends::SimulatedDevice*>(device.get());
+    if (sim_dev && sim_ch1_hz) {
+        hantek::backends::SyntheticChannelParams params;
+        params.frequency_hz = *sim_ch1_hz;
+        params.amplitude_volts = 2.5f;
+        sim_dev->set_synthetic_channel(0, params);
+    }
     if (sim_dev && single_mode) {
         sim_dev->set_single_shot(true);
     }

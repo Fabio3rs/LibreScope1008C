@@ -92,6 +92,7 @@ struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
     int rate{3}, pre_trigger_percent{50}, trigger_channel{};
+    std::optional<float> sim_ch1_hz;
     double trigger_level_volts{};
     uint8_t channel_mask{15};
     Json::object channel_ranges;
@@ -704,6 +705,12 @@ struct Session {
                     return error("trigger_level_volts requires USB triggered and a numeric level within the trigger input range");
             }
             const auto& budget_field = request["history_bytes"];
+            const auto configured_rate = configured_channel_rate_hz(d, acquisition_mode, code, std::popcount(selected_mask));
+            const auto& frequency = request["sim_ch1_hz"];
+            const auto hz = static_cast<float>(frequency.number_value());
+            if (!frequency.is_null() && (d != "sim" || !(selected_mask & 1) || !frequency.is_number() ||
+                                         !(hz > 0 && hz < configured_rate / 2)))
+                return error("sim_ch1_hz requires simulated CH1 and a positive frequency below Nyquist");
             if (request.object_items().contains("history_bytes")) {
                 const double budget = budget_field.number_value();
                 if (!budget_field.is_number() || !(budget >= 0 && budget <= 512 * 1024 * 1024) ||
@@ -716,7 +723,8 @@ struct Session {
             channel_probes = std::move(probes);
             channel_inverts = std::move(inverts);
             channel_mask = selected_mask;
-            channel_rate_hz = configured_channel_rate_hz(device, acquisition_mode, code, std::popcount(channel_mask));
+            channel_rate_hz = configured_rate;
+            sim_ch1_hz = frequency.is_null() ? std::nullopt : std::optional{hz};
             trigger_channel = static_cast<int>(source);
             trigger = triggered_usb ? t : "";
             trigger_edge = triggered_usb ? edge : "";
@@ -802,6 +810,7 @@ struct Session {
         std::vector<std::string> args = {"librescope_acqd", "--device", device, "--storage", storage,
             "--mode", mode, "--rate", std::to_string(rate), "--channel-mask", std::to_string(channel_mask),
             "--duration", "0"};
+        if (sim_ch1_hz) args.insert(args.end(), {"--sim-ch1-hz", Json(*sim_ch1_hz).dump()});
         if (record_enabled) {
             args.insert(args.end(), {"--verify", "--output", output});
             if (rotate_bytes) args.insert(args.end(), {"--rotate-bytes", std::to_string(rotate_bytes)});
