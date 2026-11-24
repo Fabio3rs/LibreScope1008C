@@ -515,6 +515,27 @@ void test_controller_integration() {
     assert(img_ok);
     assert(QFileInfo::exists(image_path));
 
+    core::SampleBatch batch;
+    batch.sample_rate_hz = 1000.0;
+    batch.channels[0] = {0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+    ctrl.update_channel_measurements(batch);
+    const auto full_image_path = test_dir.filePath("full.png");
+    const auto cropped_image_path = test_dir.filePath("cropped.png");
+    const auto jpeg_path = test_dir.filePath("cropped.jpg");
+    assert(ctrl.exportImage(url(full_image_path), 800, 450, true));
+    assert(ctrl.exportImage(url(cropped_image_path), 800, 450, true, 0.004, 0.008));
+    assert(ctrl.exportImage(url(jpeg_path), 800, 450, true, 0.004, 0.008));
+    const QImage full_image(full_image_path);
+    const QImage cropped_image(cropped_image_path);
+    assert(!full_image.isNull() && !cropped_image.isNull());
+    assert(full_image != cropped_image);
+    assert(!QImage(jpeg_path).isNull());
+
+    batch.sample_rate_hz = 0.0;
+    ctrl.update_channel_measurements(batch);
+    assert(!ctrl.exportImage(url(cropped_image_path), 800, 450, true, 0.004, 0.008));
+    assert(QImage(cropped_image_path) == cropped_image);
+
     // Testar exportação de relatório PDF
     QVariantMap rep_opt;
     rep_opt["title"] = "Relatório de Teste Controller";

@@ -3797,7 +3797,8 @@ storage::WaveformExportData prepare_export_data(
 
 } // namespace
 
-bool OscilloscopeController::exportImage(const QString& filePath, int width, int height, bool printFriendly) {
+bool OscilloscopeController::exportImage(const QString& filePath, int width, int height,
+                                         bool printFriendly, double startTime, double endTime) {
     if (filePath.trimmed().isEmpty()) return false;
 
     core::SampleBatch batch;
@@ -3816,6 +3817,8 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
     opt.chart_width = width;
     opt.chart_height = height;
     opt.print_friendly = printFriendly;
+    opt.start_time_s = startTime;
+    opt.end_time_s = endTime;
 
     auto res = storage::ReportGenerator::export_waveform_image_file(report_output_path(filePath), data, opt);
     return res.has_value();

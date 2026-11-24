@@ -181,7 +181,6 @@ Dialog {
                 id: selectionCheck
                 Layout.fillWidth: true
                 Layout.minimumHeight: 44
-                visible: formatCombo.currentIndex < 2 || formatCombo.currentIndex > 3
                 enabled: root.temporalSelection
                 text: "Exportar somente entre os cursores de tempo"
             }
@@ -241,11 +240,11 @@ Dialog {
         onAccepted: {
             const p = selectedFile.toString()
             const idx = formatCombo.currentIndex
-            if (selectionCheck.visible && selectionCheck.checked && !root.temporalSelection) {
+            if (selectionCheck.checked && !root.temporalSelection) {
                 root.exportError = "Posicione os dois cursores de tempo para definir o intervalo."
                 return
             }
-            const selected = selectionCheck.visible && selectionCheck.checked
+            const selected = selectionCheck.checked
             const start = selected ? root.selectionStart : 0
             const end = selected ? root.selectionEnd : -1
             let saved = false
@@ -262,7 +261,7 @@ Dialog {
                 saved = idx === 0 ? scopeController.exportPdfReport(p, options)
                                   : scopeController.exportHtmlReport(p, options)
             } else if (scopeController && (idx === 2 || idx === 3)) {
-                saved = scopeController.exportImage(p, 1280, 720, printFriendlyCheck.checked)
+                saved = scopeController.exportImage(p, 1280, 720, printFriendlyCheck.checked, start, end)
             } else if (scopeController) {
                 saved = scopeController.exportData(p, idx === 4 ? "csv" : "txt", start, end)
             }

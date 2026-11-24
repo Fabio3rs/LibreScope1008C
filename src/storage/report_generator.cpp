@@ -30,6 +30,14 @@ namespace hantek::storage {
 
 namespace {
 
+bool has_time_selection(double start, double end) {
+    return start > 0.0 || end > start;
+}
+
+bool has_known_sample_rate(const WaveformExportData& data) {
+    return std::isfinite(data.sample_rate_hz) && data.sample_rate_hz > 0.0;
+}
+
 QString path_text(const std::filesystem::path& path) {
 #ifdef _WIN32
     return QString::fromStdWString(path.native());
@@ -283,8 +291,9 @@ QImage ReportGenerator::render_waveform_image(
         draw_segment();
     }
 
-    // Renderizar traço de referência (se ativo)
-    if (data.reference_trace.has_value() && !data.reference_trace->samples.empty()) {
+    // A referência independente não compartilha o intervalo dos cursores da aquisição.
+    if (!has_time_selection(options.start_time_s, options.end_time_s) &&
+        data.reference_trace.has_value() && !data.reference_trace->samples.empty()) {
         const auto& ref = *data.reference_trace;
         QColor ref_color = options.print_friendly ? QColor(0x7F, 0x56, 0xD9) : QColor(0xEE, 0xEE, 0xEE);
 
@@ -380,6 +389,8 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
     const ReportOptions& options)
 {
     if (filepath.empty()) return std::unexpected("Caminho de arquivo para exportação de imagem vazio.");
+    if (!has_known_sample_rate(data) && has_time_selection(options.start_time_s, options.end_time_s))
+        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
 
     QImage img = render_waveform_image(data, options);
     if (img.isNull()) return std::unexpected("Falha ao alocar buffer gráfico de imagem.");
@@ -409,8 +420,7 @@ static std::expected<std::string, std::string> build_report_html(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if ((!std::isfinite(data.sample_rate_hz) || data.sample_rate_hz <= 0.0) &&
-        (options.start_time_s > 0.0 || options.end_time_s > options.start_time_s))
+    if (!has_known_sample_rate(data) && has_time_selection(options.start_time_s, options.end_time_s))
         return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
 
     // 1. Converter gráfico para imagem Base64 PNG
@@ -664,8 +674,8 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         return std::unexpected("Nenhum dado analógico disponível para exportação na sessão.");
     }
 
-    const bool known_rate = std::isfinite(data.sample_rate_hz) && data.sample_rate_hz > 0.0;
-    if (!known_rate && (start_time_s > 0.0 || end_time_s > start_time_s))
+    const bool known_rate = has_known_sample_rate(data);
+    if (!known_rate && has_time_selection(start_time_s, end_time_s))
         return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
     const double dt = known_rate ? 1.0 / data.sample_rate_hz : 0.0;
 
