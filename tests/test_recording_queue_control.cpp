@@ -153,7 +153,10 @@ void test_policy_drop_and_record_gap_with_capture_file() {
 
     // 3. Libera o sink para drenar os blocos iniciais
     hold_sink.store(false);
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto drain_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!queue.empty() && std::chrono::steady_clock::now() < drain_deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    TEST_ASSERT(queue.empty());
 
     // 4. Submete novos blocos (16..19) que serao aceitos apos o gap
     for (uint64_t i = 16; i < 20; ++i) {
