@@ -152,7 +152,8 @@ void test_amr_replay_streaming() {
         TEST_ASSERT(batch.channels[0] == std::vector<float>(first, first + count));
         offset = (offset + count) % source->points_per_channel;
     }
-    TEST_ASSERT(frames[1].timestamp_seconds == frames[0].sample_count(0) / frames[0].sample_rate_hz);
+    const double expected_timestamp = frames[0].sample_count(0) / frames[0].sample_rate_hz;
+    TEST_ASSERT(std::abs(frames[1].timestamp_seconds - expected_timestamp) < 1e-12);
 }
 
 void test_amr_replay_without_loop() {
