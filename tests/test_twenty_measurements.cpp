@@ -215,6 +215,20 @@ void test_rise_and_fall_time_linear_edges() {
 }
 
 // 6. Detecção de Saturação / Clipping do ADC
+void test_triangle_long_transition_times() {
+    constexpr double rate = 100'000.0;
+    std::vector<float> signal(5000);
+    for (size_t i = 0; i < signal.size(); ++i) {
+        const size_t phase = i % 1000;
+        signal[i] = static_cast<float>(std::min(phase, 1000 - phase)) / 125.0f;
+    }
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, rate);
+    TEST_ASSERT(stats.transitions_valid && stats.freq_valid);
+    TEST_ASSERT_NEAR(stats.estimated_freq_hz, 100.0f, 0.01f);
+    TEST_ASSERT_NEAR(stats.rise_time_sec, 0.004f, 0.000001f);
+    TEST_ASSERT_NEAR(stats.fall_time_sec, 0.004f, 0.000001f);
+}
+
 void test_measurement_gaps_keep_voltage_statistics() {
     std::vector<float> signal(80, 2.0f);
     signal[0] = std::numeric_limits<float>::quiet_NaN();
@@ -292,6 +306,7 @@ int main() {
     run_test("test_rise_and_fall_time_linear_edges", test_rise_and_fall_time_linear_edges);
     run_test("test_saturation_clipping_detection", test_saturation_clipping_detection);
     run_test("test_measurement_gaps_keep_voltage_statistics", test_measurement_gaps_keep_voltage_statistics);
+    run_test("test_triangle_long_transition_times", test_triangle_long_transition_times);
     run_test("test_oscilloscope_controller_get_measurement_all_twenty", test_oscilloscope_controller_get_measurement_all_twenty);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";

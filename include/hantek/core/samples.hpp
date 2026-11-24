@@ -265,7 +265,9 @@ struct SampleBatch {
             float vbase = (max_base_count > 0) ? static_cast<float>(bin_sum[base_bin] / hist[base_bin]) : min_v;
 
             // Se distribuição não tiver modos separados (ex: senoide pura, triângulo), usa extremos
-            if (vtop <= vbase || max_top_count < 2 || max_base_count < 2) {
+            const double flat_bin_count = static_cast<double>(finite_count) / hist.size();
+            if (vtop <= vbase || max_top_count < 2 || max_base_count < 2 ||
+                max_top_count <= 2 * flat_bin_count || max_base_count <= 2 * flat_bin_count) {
                 vtop = max_v;
                 vbase = min_v;
             }
@@ -412,57 +414,30 @@ struct SampleBatch {
                 double sum_fall = 0.0;
                 size_t count_fall = 0;
 
-                // Transições de subida (avalia até as primeiras 64 bordas com precisão integral)
-                const size_t max_rise_scans = std::min<size_t>(rising_edges.size(), 64);
-                for (size_t k = 0; k < max_rise_scans; ++k) {
-                    const double r_cross = rising_edges[k];
-                    size_t center = static_cast<size_t>(std::clamp<double>(r_cross, 0.0, static_cast<double>(n - 1)));
-                    size_t scan_start = (center > 100) ? (center - 100) : 0;
-                    size_t scan_end = std::min(center + 100, n - 1);
-
-                    double t10 = -1.0;
-                    double t90 = -1.0;
-
-                    for (size_t i = scan_start + 1; i <= scan_end; ++i) {
-                        if (t10 < 0.0 && s[i - 1] <= v10 && s[i] > v10) {
-                            t10 = static_cast<double>(i - 1) + (v10 - s[i - 1]) / (s[i] - s[i - 1]);
+                double rise_start = -1.0;
+                double fall_start = -1.0;
+                for (size_t i = 1; i < n; ++i) {
+                    const double previous = s[i - 1];
+                    const double current = s[i];
+                    const auto crossing = [&](double level) {
+                        return static_cast<double>(i - 1) + (level - previous) / (current - previous);
+                    };
+                    if (current > previous) {
+                        if (current >= v90) fall_start = -1.0;
+                        if (previous <= v10 && current > v10) rise_start = crossing(v10);
+                        if (rise_start >= 0.0 && previous < v90 && current >= v90) {
+                            sum_rise += (crossing(v90) - rise_start) * dt;
+                            ++count_rise;
+                            rise_start = -1.0;
                         }
-                        if (t10 >= 0.0 && t90 < 0.0 && s[i - 1] <= v90 && s[i] >= v90) {
-                            t90 = static_cast<double>(i - 1) + (v90 - s[i - 1]) / (s[i] - s[i - 1]);
-                            break;
+                    } else if (current < previous) {
+                        if (current <= v10) rise_start = -1.0;
+                        if (previous >= v90 && current < v90) fall_start = crossing(v90);
+                        if (fall_start >= 0.0 && previous > v10 && current <= v10) {
+                            sum_fall += (crossing(v10) - fall_start) * dt;
+                            ++count_fall;
+                            fall_start = -1.0;
                         }
-                    }
-
-                    if (t10 >= 0.0 && t90 > t10) {
-                        sum_rise += (t90 - t10) * dt;
-                        ++count_rise;
-                    }
-                }
-
-                // Transições de descida (avalia até as primeiras 64 bordas)
-                const size_t max_fall_scans = std::min<size_t>(falling_edges.size(), 64);
-                for (size_t k = 0; k < max_fall_scans; ++k) {
-                    const double f_cross = falling_edges[k];
-                    size_t center = static_cast<size_t>(std::clamp<double>(f_cross, 0.0, static_cast<double>(n - 1)));
-                    size_t scan_start = (center > 100) ? (center - 100) : 0;
-                    size_t scan_end = std::min(center + 100, n - 1);
-
-                    double t90 = -1.0;
-                    double t10 = -1.0;
-
-                    for (size_t i = scan_start + 1; i <= scan_end; ++i) {
-                        if (t90 < 0.0 && s[i - 1] >= v90 && s[i] < v90) {
-                            t90 = static_cast<double>(i - 1) + (v90 - s[i - 1]) / (s[i] - s[i - 1]);
-                        }
-                        if (t90 >= 0.0 && t10 < 0.0 && s[i - 1] >= v10 && s[i] <= v10) {
-                            t10 = static_cast<double>(i - 1) + (v10 - s[i - 1]) / (s[i] - s[i - 1]);
-                            break;
-                        }
-                    }
-
-                    if (t90 >= 0.0 && t10 > t90) {
-                        sum_fall += (t10 - t90) * dt;
-                        ++count_fall;
                     }
                 }
 
