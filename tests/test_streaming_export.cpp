@@ -133,6 +133,20 @@ void test_export_mixed_segment_layout() {
     TEST_ASSERT(reader.seek_by_timestamp(2'000'000'000) == 0);
     TEST_ASSERT(reader.seek_by_sample_index(0) == 0);
     TEST_ASSERT(reader.seek_by_sample_index(2) == 1);
+    for (size_t ch = 0; ch < 2; ++ch) {
+        std::vector<float> lows, highs;
+        std::vector<bool> gaps;
+        const auto volts = static_cast<float>(ch + 1);
+        reader.get_session_envelope(ch, lows, highs, 2, &gaps);
+        TEST_ASSERT(lows.size() == 2 && highs.size() == 2);
+        TEST_ASSERT(lows[ch] == volts && highs[ch] == volts);
+        TEST_ASSERT(std::isnan(lows[1 - ch]) && std::isnan(highs[1 - ch]));
+        TEST_ASSERT((gaps == std::vector<bool>{false, true}));
+        reader.get_session_envelope(ch, lows, highs, 1, &gaps);
+        TEST_ASSERT((lows == std::vector<float>{volts}));
+        TEST_ASSERT((highs == std::vector<float>{volts}));
+        TEST_ASSERT((gaps == std::vector<bool>{true}));
+    }
     StreamingExporter exporter;
     ExportOptions options;
     const auto csv = directory / "mixed_layout.csv";
