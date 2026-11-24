@@ -17,6 +17,13 @@
 #include "hantek/backends/usb_transport.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/core/types.hpp"
+#include "vendor/json11/json11.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <setupapi.h>
+#include <cfgmgr32.h>
+#endif
 
 namespace {
 
@@ -26,6 +33,33 @@ struct DiagnosticResult {
     std::string detail;
     std::string recommendation;
 };
+
+#ifdef _WIN32
+void append_windows_driver_checks(std::vector<DiagnosticResult>& results) {
+    const auto devices = SetupDiGetClassDevsA(nullptr, "USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
+    if (devices == INVALID_HANDLE_VALUE) {
+        results.push_back({"Windows PnP", "INFO", "Consulta indisponivel: " + std::to_string(GetLastError()), ""});
+        return;
+    }
+    SP_DEVINFO_DATA device{};
+    device.cbSize = sizeof(device);
+    for (DWORD i = 0; SetupDiEnumDeviceInfo(devices, i, &device); ++i) {
+        std::array<char, MAX_DEVICE_ID_LEN> instance{};
+        if (!SetupDiGetDeviceInstanceIdA(devices, &device, instance.data(), instance.size(), nullptr))
+            continue;
+        const std::string_view id(instance.data());
+        if (!id.starts_with(R"(USB\VID_0783&PID_5725\)") &&
+            !id.starts_with(R"(USB\VID_0783&PID_1008\)")) continue;
+
+        std::array<char, 256> service{};
+        const bool found = SetupDiGetDeviceRegistryPropertyA(devices, &device, SPDRP_SERVICE, nullptr,
+            reinterpret_cast<PBYTE>(service.data()), service.size(), nullptr);
+        results.push_back({"Windows PnP", "INFO", std::string(id) + ", servico " +
+            (found ? service.data() : "indisponivel"), ""});
+    }
+    SetupDiDestroyDeviceInfoList(devices);
+}
+#endif
 
 DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
     using hantek::backends::UsbTransport;
@@ -326,21 +360,24 @@ int main(int argc, char* argv[]) {
     // -------------------------------------------------------------------------
     // Apresentação dos Resultados (JSON ou Tabela CLI)
     // -------------------------------------------------------------------------
+#ifdef _WIN32
+    append_windows_driver_checks(results);
+#endif
     if (json_mode) {
         std::cout << "{\n"
                   << "  \"tool\": \"librescope_doctor\",\n"
                   << "  \"usb_mode\": \"" << (protocol_mode ? "protocol" : claim_mode ? "claim" : "enumerate") << "\",\n"
-                  << "  \"platform\": \"" << detect_platform() << "\",\n"
+                  << "  \"platform\": " << json11::Json(detect_platform()).dump() << ",\n"
                   << "  \"errors\": " << error_count << ",\n"
                   << "  \"warnings\": " << warn_count << ",\n"
                   << "  \"checks\": [\n";
         for (size_t i = 0; i < results.size(); ++i) {
             const auto& r = results[i];
             std::cout << "    {\n"
-                      << "      \"layer\": \"" << r.layer << "\",\n"
-                      << "      \"status\": \"" << r.status << "\",\n"
-                      << "      \"detail\": \"" << r.detail << "\",\n"
-                      << "      \"recommendation\": \"" << r.recommendation << "\"\n"
+                      << "      \"layer\": " << json11::Json(r.layer).dump() << ",\n"
+                      << "      \"status\": " << json11::Json(r.status).dump() << ",\n"
+                      << "      \"detail\": " << json11::Json(r.detail).dump() << ",\n"
+                      << "      \"recommendation\": " << json11::Json(r.recommendation).dump() << "\n"
                       << "    }" << (i + 1 < results.size() ? "," : "") << "\n";
         }
         std::cout << "  ]\n}\n";
