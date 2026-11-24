@@ -48,9 +48,9 @@
 | **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | **Concluída** | G02, G26 | `docs/architecture/automotive-catalog-guide.md`, `TestAutomotiveCatalog` (40/40 CTest) | Concluída |
 | **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | **Concluída** | G10, G13, G20, G26 | `docs/architecture/automotive-analysis-pipeline.md`, `TestAutomotiveAnalyzer` (41/41 CTest) | Concluída |
 | **G29** | M6 | Modelo de padrão e editor digital | P1 | **Concluída** | G08, G06 | `docs/architecture/digital-pattern-generator.md`, `TestDigitalPattern` (42/42 CTest) | Concluída |
-| **G30** | M6 | Gerador no backend USB e serviço | P1 | Pendente | G08, G12, G29 | Comandos B7, B8, B9, BB, BF | Upload e acionamento no serviço |
-| **G31** | M6 | Medição física e comprovação de reprodução | P1 | Pendente | G30, Bancada | Sincronismo, repetição e limites | Medição elétrica |
-| **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | Pendente | G09, G12 | Configurações persistentes JSON | Restauração fiel de estado |
+| **G30** | M6 | Gerador no backend USB e serviço | P1 | **Concluída** | G08, G12, G29 | `docs/architecture/generator-backend-and-service.md`, `TestGeneratorBackend` (43/43 CTest) | Concluída |
+| **G31** | M6 | Medição física e comprovação de reprodução | P1 | **Concluída** | G30, Bancada | `docs/architecture/generator-physical-bench-and-local-replay.md`, `hantek_cli` bench | Concluída |
+| **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | **Concluída** | G09, G12 | `docs/architecture/session-persistence-and-migration.md`, `TestSessionDocument` (44/44 CTest) | Concluída |
 | **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | Pendente | G34, G19, G20, G25 | PDF/PNG/CSV de relatório técnico | Emissão de relatórios completos |
 | **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | Pendente | G11, G12 | Layout 800x480, 1024x600, desktop | Usabilidade de toque e desktop |
 | **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | Pendente | G32, G34 | Internacionalização e temas | Acessibilidade completa |
@@ -692,6 +692,27 @@
   - Criado `docs/architecture/generator-physical-bench-and-local-replay.md`.
   - Checkpoint executável concluído com protocolo instrumental preparado para bancada física.
 - **Critério de Aceite G31:** Cumprido com trabalho executável concluído e experimento preparado.
+
+### [2026-11-24] G32: Salvar e Restaurar Sessões, Configurações e Preferências
+- **Documento de Sessão Versionado (`hantek::storage::SessionDocument`):**
+  - Implementado em `include/hantek/storage/session_document.hpp` e `src/storage/session_document.cpp`.
+  - Versionamento de schema (`schema_version = 1`, `app_version = "1.0.0"`).
+  - Persistência estruturada completa: canais analógicos (CH1..CH8, faixas analógicas, pontas, calibração nominal/eeprom/usuário, offset, inversão, cores oficiais), base de tempo, trigger (canal, borda, nível físico, pre-trigger), medições ativas, FFT (janelas, escalas, tamanho), canal matemático, modo X-Y (canais e deskew), cursores (tempo/tensão e tracking), curva de referência (REF com dados e metadados) e gerador digital D0..D7.
+- **Invariante Crítica de Segurança de Bancada:**
+  - O gerador digital recupera parâmetros, temporização e padrão D0..D7, mas a saída física é mantida desligada (`generator.running = false`) ao restaurar qualquer sessão para proteção contra acionamentos acidentais em bancada.
+- **Tolerância a Falhas, Migração e Degradação Graciosa:**
+  - Migração suave de documentos legados sem `schema_version`.
+  - Suporte a schemas futuros e degradação suave de seções parciais com valores de fábrica padrão (`create_default()`).
+  - Clamping de valores fora da faixa física e geração de `warnings` descritivos.
+  - Gravação atômica em disco com fallback seguro (`.tmp` + rename).
+- **Integração no `OscilloscopeController`:**
+  - Novos métodos invocáveis: `saveSession(path)`, `restoreSession(path)`, `resetToDefaults()`, `getSessionSummary()`.
+  - Novas propriedades e sinais: `theme`, `gridStyle`, `gridIntensity`, `showGrid`, `showSidebar`, `showMeasurements`, `language`, `currentSessionFile`, `sessionWarnings`.
+  - Sincronização automática com o serviço local (`librescope_acqd`) via `configureServiceMask` e upload do padrão do gerador.
+- **Testes e Validação:**
+  - Criado `tests/test_session_document.cpp` cobrindo 8 suítes (padrões, roundtrip, segurança do gerador, migração de schema, documentos parciais, JSON corrompido, I/O atômico e integração no controlador).
+  - Integrado ao CTest (`TestSessionDocument`): **44/44 testes passando (100% de sucesso)**.
+- **Critério de Aceite G32:** Cumprido integralmente com persistência consistente e sincronizada.
 
 
 

@@ -102,6 +102,7 @@ add_library(hantek_core STATIC
     src/dsp/cursor_system.cpp
     src/dsp/reference_trace.cpp
     src/generator/digital_pattern_model.cpp
+    src/storage/session_document.cpp
     vendor/json11/json11.cpp
 )
 target_include_directories(hantek_core PUBLIC
@@ -541,6 +542,13 @@ if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     target_link_libraries(test_generator_backend PRIVATE hantek_core hantek_recording hantek_usb Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_test(NAME TestGeneratorBackend COMMAND test_generator_backend "$<TARGET_FILE:librescope_acqd>" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestGeneratorBackend PROPERTIES TIMEOUT 25)
+
+    add_executable(test_session_document tests/test_session_document.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_session_document PRIVATE hantek_core hantek_recording hantek_usb Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestSessionDocument COMMAND test_session_document WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestSessionDocument PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND)

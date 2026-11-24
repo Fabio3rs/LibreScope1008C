@@ -1,0 +1,555 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+#include <iostream>
+#include <cmath>
+#include <vector>
+#include <filesystem>
+#include <QCoreApplication>
+#include "hantek/storage/session_document.hpp"
+#include "hantek/presentation/oscilloscope_controller.hpp"
+
+using namespace hantek;
+
+void test_default_session() {
+    std::cout << "[TEST] test_default_session..." << std::endl;
+
+    auto doc = storage::SessionDocument::create_default();
+    assert(doc.schema_version == storage::SessionDocument::kCurrentSchemaVersion);
+    assert(!doc.app_version.empty());
+    assert(!doc.timestamp.empty());
+
+    // Aquisição padrão
+    assert(doc.acquisition.device == "sim");
+    assert(doc.acquisition.mode == "triggered");
+    assert(doc.acquisition.timebase_index == 3); // 200 kSa/s
+    assert(doc.acquisition.channel_mask == 0x0F); // CH1..CH4
+
+    // Trigger padrão
+    assert(doc.trigger.channel == 0);
+    assert(doc.trigger.slope == 0); // Rising
+    assert(doc.trigger.level_volts == 0.0);
+    assert(doc.trigger.pre_trigger_percent == 50);
+
+    // Canais padrão
+    for (size_t i = 0; i < 8; ++i) {
+        assert(doc.channels[i].active == (i < 4));
+        assert(doc.channels[i].volt_div == 1.0);
+        assert(doc.channels[i].offset_volts == 0.0);
+        assert(!doc.channels[i].inverted);
+        assert(doc.channels[i].range == core::VoltageRange::Range_20V);
+        assert(doc.channels[i].probe.scale_factor == 1.0f);
+        assert(!doc.channel_measurements[i].empty());
+    }
+
+    // Ferramentas analíticas e REF desativadas
+    assert(!doc.fft.enabled);
+    assert(!doc.math.enabled);
+    assert(!doc.xy.enabled);
+    assert(doc.cursors.mode == 0);
+    assert(!doc.reference.enabled);
+
+    // Gerador padrão (parado e seguro)
+    assert(!doc.generator.configured);
+    assert(!doc.generator.running); // Invariante de segurança
+    assert(doc.generator.point_count == 40);
+    assert(doc.generator.step_us == 50.0);
+
+    // Preferências padrão
+    assert(doc.preferences.theme == "dark");
+    assert(doc.preferences.grid_style == "full");
+    assert(doc.preferences.grid_intensity == 0.3);
+    assert(doc.preferences.show_grid);
+    assert(doc.preferences.show_sidebar);
+    assert(doc.preferences.language == "pt-BR");
+
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_roundtrip_serialization() {
+    std::cout << "[TEST] test_roundtrip_serialization..." << std::endl;
+
+    auto doc = storage::SessionDocument::create_default();
+    doc.session_name = "Diagnóstico Injeção e Ignição 4 Cil";
+    doc.notes = "Gravação com sensor de rotação CKP e primário de bobina";
+
+    // Personalizar aquisição
+    doc.acquisition.device = "usb";
+    doc.acquisition.mode = "triggered";
+    doc.acquisition.sample_rate_code = 0x11; // 800 kSa/s
+    doc.acquisition.timebase_index = 5;
+    doc.acquisition.channel_mask = 0x03; // CH1 e CH2
+
+    // Personalizar trigger
+    doc.trigger.channel = 1; // CH2
+    doc.trigger.slope = 1; // Falling
+    doc.trigger.level_volts = 2.5;
+    doc.trigger.pre_trigger_percent = 25;
+    doc.trigger.auto_trigger = false;
+
+    // Personalizar canais
+    doc.channels[0].volt_div = 5.0;
+    doc.channels[0].offset_volts = -2.0;
+    doc.channels[0].inverted = true;
+    doc.channels[0].probe = calibration::get_standard_probe(calibration::ProbeType::Voltage20X);
+
+    doc.channels[1].volt_div = 0.5;
+    doc.channels[1].offset_volts = 1.0;
+    doc.channels[1].probe = calibration::get_standard_probe(calibration::ProbeType::CurrentClamp_CC65_10mA);
+
+    // Personalizar FFT
+    doc.fft.enabled = true;
+    doc.fft.channel = 0;
+    doc.fft.window = 2; // Hamming
+    doc.fft.scale = 0;  // Linear
+    doc.fft.size = 2048;
+
+    // Personalizar Math
+    doc.math.enabled = true;
+    doc.math.op = 1; // Subtract (A - B)
+    doc.math.channel_a = 0;
+    doc.math.channel_b = 1;
+
+    // Personalizar XY
+    doc.xy.enabled = true;
+    doc.xy.channel_x = 0;
+    doc.xy.channel_y = 1;
+    doc.xy.deskew_seconds = 1.5e-6;
+
+    // Personalizar Cursores
+    doc.cursors.mode = 3; // Crosshair
+    doc.cursors.source = 1;
+    doc.cursors.cursor1_time = 0.002;
+    doc.cursors.cursor2_time = 0.008;
+    doc.cursors.cursor1_voltage = -1.5;
+    doc.cursors.cursor2_voltage = 3.5;
+
+    // Personalizar REF
+    doc.reference.enabled = true;
+    doc.reference.name = "CURVA_PADRAO_CKP";
+    doc.reference.source_description = "CKP Sensor Hall 60-2 Dente Falhado";
+    doc.reference.volt_div = 2.0;
+    doc.reference.offset_volts = 0.0;
+    doc.reference.samples = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f};
+
+    // Personalizar Gerador
+    doc.generator.configured = true;
+    doc.generator.running = false;
+    doc.generator.preset_name = "CKP 60-2 1500 RPM";
+    doc.generator.point_count = 720;
+    doc.generator.step_us = 55.55;
+    doc.generator.track_count = 8;
+    doc.generator.pattern_bytes.resize(720, 0x01);
+
+    // Personalizar Preferências
+    doc.preferences.theme = "light";
+    doc.preferences.grid_style = "cross";
+    doc.preferences.grid_intensity = 0.65;
+    doc.preferences.show_grid = true;
+    doc.preferences.show_sidebar = false;
+    doc.preferences.show_measurements = true;
+    doc.preferences.language = "en-US";
+    doc.preferences.window_width = 1600;
+    doc.preferences.window_height = 900;
+
+    // Serializar para JSON
+    std::string json_str = doc.to_json_string(true);
+    assert(!json_str.empty());
+
+    // Desserializar
+    auto [opt_restored, res] = storage::SessionDocument::from_json_string(json_str);
+    assert(opt_restored.has_value());
+    assert(res.success);
+    assert(res.error.empty());
+
+    const auto& restored = *opt_restored;
+    assert(restored.session_name == doc.session_name);
+    assert(restored.notes == doc.notes);
+    assert(restored.acquisition.device == "usb");
+    assert(restored.acquisition.mode == "triggered");
+    assert(restored.acquisition.timebase_index == 5);
+    assert(restored.acquisition.channel_mask == 0x03);
+
+    assert(restored.trigger.channel == 1);
+    assert(restored.trigger.slope == 1);
+    assert(std::abs(restored.trigger.level_volts - 2.5) < 1e-4);
+    assert(restored.trigger.pre_trigger_percent == 25);
+    assert(!restored.trigger.auto_trigger);
+
+    assert(restored.channels[0].volt_div == 5.0);
+    assert(restored.channels[0].offset_volts == -2.0);
+    assert(restored.channels[0].inverted);
+    assert(restored.channels[0].probe.type == calibration::ProbeType::Voltage20X);
+
+    assert(restored.channels[1].volt_div == 0.5);
+    assert(restored.channels[1].offset_volts == 1.0);
+    assert(restored.channels[1].probe.type == calibration::ProbeType::CurrentClamp_CC65_10mA);
+
+    assert(restored.fft.enabled);
+    assert(restored.fft.window == 2);
+    assert(restored.fft.scale == 0);
+    assert(restored.fft.size == 2048);
+
+    assert(restored.math.enabled);
+    assert(restored.math.op == 1);
+    assert(restored.math.channel_a == 0);
+    assert(restored.math.channel_b == 1);
+
+    assert(restored.xy.enabled);
+    assert(std::abs(restored.xy.deskew_seconds - 1.5e-6) < 1e-9);
+
+    assert(restored.cursors.mode == 3);
+    assert(restored.cursors.cursor1_time == 0.002);
+    assert(restored.cursors.cursor2_voltage == 3.5);
+
+    assert(restored.reference.enabled);
+    assert(restored.reference.name == "CURVA_PADRAO_CKP");
+    assert(restored.reference.samples.size() == 7);
+    assert(restored.reference.samples[3] == 3.0f);
+
+    assert(restored.generator.configured);
+    assert(!restored.generator.running); // Garantido desligado
+    assert(restored.generator.preset_name == "CKP 60-2 1500 RPM");
+    assert(restored.generator.point_count == 720);
+
+    assert(restored.preferences.theme == "light");
+    assert(restored.preferences.grid_style == "cross");
+    assert(std::abs(restored.preferences.grid_intensity - 0.65) < 1e-4);
+    assert(restored.preferences.language == "en-US");
+    assert(restored.preferences.window_width == 1600);
+
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_generator_safety_never_auto_starts() {
+    std::cout << "[TEST] test_generator_safety_never_auto_starts..." << std::endl;
+
+    // Criar um documento JSON malicioso ou simulando que o gerador estava ligado
+    std::string malicious_json = R"({
+        "schema_version": 1,
+        "session_name": "Sessao com Gerador Ligado",
+        "generator": {
+            "configured": true,
+            "running": true,
+            "preset_name": "Sinal Perigoso Alta Frequencia",
+            "step_us": 10.0,
+            "point_count": 100,
+            "track_count": 8,
+            "pattern_bytes": [1, 2, 3, 4]
+        }
+    })";
+
+    auto [opt_doc, res] = storage::SessionDocument::from_json_string(malicious_json);
+    assert(opt_doc.has_value());
+    assert(res.success);
+
+    const auto& doc = *opt_doc;
+    assert(doc.generator.configured);
+    // REGRA DE SEGURANÇA G32: O gerador DEVE estar desligado!
+    assert(!doc.generator.running);
+
+    // Verificar se foi gerado o aviso de segurança no resultado
+    bool found_safety_warning = false;
+    for (const auto& w : res.warnings) {
+        if (w.find("Segurança") != std::string::npos || w.find("gerador") != std::string::npos) {
+            found_safety_warning = true;
+            break;
+        }
+    }
+    assert(found_safety_warning);
+    std::cout << " -> OK (Aviso registrado e saída conservada desligada)" << std::endl;
+}
+
+void test_schema_migration_and_compatibility() {
+    std::cout << "[TEST] test_schema_migration_and_compatibility..." << std::endl;
+
+    // Caso 1: Documento antigo sem schema_version (legado)
+    std::string legacy_json = R"({
+        "session_name": "Configuração Legada",
+        "acquisition": {
+            "device": "sim",
+            "timebase_index": 4
+        },
+        "trigger": {
+            "channel": 2,
+            "slope": 1,
+            "level_volts": 1.25
+        }
+    })";
+
+    auto [opt_leg, res_leg] = storage::SessionDocument::from_json_string(legacy_json);
+    assert(opt_leg.has_value());
+    assert(res_leg.success);
+    assert(opt_leg->schema_version == 1); // Migrado para versão 1
+    assert(opt_leg->acquisition.timebase_index == 4);
+    assert(opt_leg->trigger.channel == 2);
+    assert(opt_leg->trigger.level_volts == 1.25);
+    // Campos ausentes devem ter recebido padrões
+    assert(opt_leg->channels[0].volt_div == 1.0);
+    assert(!opt_leg->fft.enabled);
+
+    // Caso 2: Documento com schema_version futuro
+    std::string future_json = R"({
+        "schema_version": 99,
+        "app_version": "9.9.0",
+        "session_name": "Configuração do Futuro",
+        "trigger": {
+            "channel": 3,
+            "level_volts": 3.3
+        },
+        "future_field_xyz": 12345
+    })";
+
+    auto [opt_fut, res_fut] = storage::SessionDocument::from_json_string(future_json);
+    assert(opt_fut.has_value());
+    assert(res_fut.success);
+    assert(opt_fut->schema_version == 99);
+    assert(opt_fut->trigger.channel == 3);
+    assert(opt_fut->trigger.level_volts == 3.3);
+    assert(!res_fut.warnings.empty()); // Aviso de versão futura emitido
+
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_missing_and_partial_sections() {
+    std::cout << "[TEST] test_missing_and_partial_sections..." << std::endl;
+
+    // Documento com apenas preferências e dados inválidos para clamping
+    std::string partial_json = R"({
+        "schema_version": 1,
+        "channels": [
+            { "volt_div": -5.0, "range": 99 },
+            { "active": false }
+        ],
+        "trigger": {
+            "channel": 15,
+            "pre_trigger_percent": 150
+        },
+        "preferences": {
+            "theme": "light",
+            "grid_intensity": -0.8
+        }
+    })";
+
+    auto [opt_part, res_part] = storage::SessionDocument::from_json_string(partial_json);
+    assert(opt_part.has_value());
+    assert(res_part.success);
+
+    const auto& doc = *opt_part;
+    // volt_div negativo corrigido para 1.0
+    assert(doc.channels[0].volt_div == 1.0);
+    // range 99 corrigido para Range_20V
+    assert(doc.channels[0].range == core::VoltageRange::Range_20V);
+    // CH2 inativo preservado
+    assert(!doc.channels[1].active);
+    // Canais 3..8 ausentes preenchidos com padrões
+    assert(doc.channels[2].volt_div == 1.0);
+
+    // Trigger channel 15 corrigido para 0 (CH1)
+    assert(doc.trigger.channel == 0);
+    // pre_trigger_percent 150 clampado para 100
+    assert(doc.trigger.pre_trigger_percent == 100);
+
+    // Preferences grid_intensity clampado para 0.05
+    assert(doc.preferences.grid_intensity == 0.05);
+    assert(doc.preferences.theme == "light");
+
+    // Warnings devem listar as correções realizadas
+    assert(!res_part.warnings.empty());
+
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_corrupted_json_handling() {
+    std::cout << "[TEST] test_corrupted_json_handling..." << std::endl;
+
+    // Sintaxe quebrada
+    std::string bad_syntax = R"({ "schema_version": 1, "session_name": )";
+    auto [opt1, res1] = storage::SessionDocument::from_json_string(bad_syntax);
+    assert(!opt1.has_value());
+    assert(!res1.success);
+    assert(!res1.error.empty());
+
+    // Raiz não é objeto
+    std::string not_object = R"([1, 2, 3, 4, 5])";
+    auto [opt2, res2] = storage::SessionDocument::from_json_string(not_object);
+    assert(!opt2.has_value());
+    assert(!res2.success);
+    assert(!res2.error.empty());
+
+    // Arquivo inexistente
+    auto [opt3, res3] = storage::SessionDocument::load_from_file("caminho_inexistente_12345.json");
+    assert(!opt3.has_value());
+    assert(!res3.success);
+    assert(!res3.error.empty());
+
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_file_io_atomic_persistence() {
+    std::cout << "[TEST] test_file_io_atomic_persistence..." << std::endl;
+
+    std::string test_dir = "test_session_io_temp";
+    std::filesystem::create_directories(test_dir);
+    std::string file_path = test_dir + "/sample_session.json";
+
+    auto doc = storage::SessionDocument::create_default();
+    doc.session_name = "Arquivo em Disco Teste";
+    doc.channels[0].volt_div = 2.0;
+    doc.channels[1].volt_div = 0.2;
+    doc.preferences.theme = "dark";
+
+    auto save_res = doc.save_to_file(file_path);
+    assert(save_res.has_value());
+    assert(std::filesystem::exists(file_path));
+
+    auto [opt_loaded, res] = storage::SessionDocument::load_from_file(file_path);
+    assert(opt_loaded.has_value());
+    assert(res.success);
+    assert(opt_loaded->session_name == "Arquivo em Disco Teste");
+    assert(opt_loaded->channels[0].volt_div == 2.0);
+    assert(opt_loaded->channels[1].volt_div == 0.2);
+
+    // Limpeza
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_controller_session_integration(int argc, char* argv[]) {
+    std::cout << "[TEST] test_controller_session_integration..." << std::endl;
+
+    QCoreApplication app(argc, argv);
+    presentation::OscilloscopeController ctrl;
+
+    // 1. Modificar configurações do controlador
+    ctrl.setChannelVoltDiv(0, 5.0);
+    ctrl.setChannelOffset(0, -1.5);
+    ctrl.setChannelInverted(0, true);
+    ctrl.setChannelVoltDiv(1, 0.2);
+    ctrl.setChannelOffset(1, 0.5);
+
+    ctrl.set_timebase_index(5);
+    ctrl.set_trigger_channel(1);
+    ctrl.set_trigger_level(2.2);
+    ctrl.set_trigger_slope(1); // Falling
+
+    ctrl.set_fft_enabled(true);
+    ctrl.set_fft_channel(1);
+    ctrl.set_fft_window(2);
+    ctrl.set_math_enabled(true);
+    ctrl.set_math_operator(1); // Subtract
+    ctrl.set_xy_mode_enabled(true);
+    ctrl.set_cursor_mode(3); // Crosshair
+
+    ctrl.set_theme("light");
+    ctrl.set_grid_style("cross");
+    ctrl.set_grid_intensity(0.5);
+    ctrl.set_language("en-US");
+
+    // Configurar gerador e iniciar temporariamente
+    ctrl.applyGeneratorPreset("ckp60_2");
+    ctrl.setGeneratorStepUs(60.0);
+    ctrl.set_generator_running(true);
+    assert(ctrl.generator_running());
+
+    // 2. Salvar sessão em arquivo
+    std::string test_dir = "test_controller_session_temp";
+    std::filesystem::create_directories(test_dir);
+    QString session_path = QString::fromStdString(test_dir + "/ctrl_session.json");
+
+    bool saved = ctrl.saveSession(session_path);
+    assert(saved);
+    assert(ctrl.current_session_file() == session_path);
+
+    // 3. Alterar ou resetar o controlador para padrões
+    ctrl.resetToDefaults();
+    assert(ctrl.current_session_file().isEmpty());
+    assert(ctrl.getChannelVoltDiv(0) == 1.0);
+    assert(!ctrl.isChannelInverted(0));
+    assert(ctrl.timebase_index() == 3);
+    assert(ctrl.trigger_channel() == 0);
+    assert(ctrl.trigger_slope() == 0);
+    assert(!ctrl.fft_enabled());
+    assert(!ctrl.math_enabled());
+    assert(!ctrl.xy_mode_enabled());
+    assert(ctrl.cursor_mode() == 0);
+    assert(ctrl.theme() == "dark");
+    assert(ctrl.grid_style() == "full");
+    assert(ctrl.language() == "pt-BR");
+    assert(!ctrl.generator_running());
+
+    // 4. Restaurar a sessão salva
+    QVariantMap restore_res = ctrl.restoreSession(session_path);
+    assert(restore_res.value("success").toBool());
+
+    // Verificar restauração fiel de todos os componentes
+    assert(ctrl.current_session_file() == session_path);
+    assert(ctrl.getChannelVoltDiv(0) == 5.0);
+    assert(ctrl.getChannelOffset(0) == -1.5);
+    assert(ctrl.isChannelInverted(0));
+    assert(ctrl.getChannelVoltDiv(1) == 0.2);
+    assert(ctrl.getChannelOffset(1) == 0.5);
+
+    assert(ctrl.timebase_index() == 5);
+    assert(ctrl.trigger_channel() == 1);
+    assert(ctrl.trigger_slope() == 1);
+    assert(std::abs(ctrl.trigger_level() - 2.2) < 1e-4);
+
+    assert(ctrl.fft_enabled());
+    assert(ctrl.fft_channel() == 1);
+    assert(ctrl.fft_window() == 2);
+    assert(ctrl.math_enabled());
+    assert(ctrl.math_operator() == 1);
+    assert(ctrl.xy_mode_enabled());
+    assert(ctrl.cursor_mode() == 3);
+
+    assert(ctrl.theme() == "light");
+    assert(ctrl.grid_style() == "cross");
+    assert(std::abs(ctrl.grid_intensity() - 0.5) < 1e-4);
+    assert(ctrl.language() == "en-US");
+
+    // REGRA DE SEGURANÇA G32: O gerador recupera parâmetros mas FICA DESLIGADO!
+    assert(ctrl.generator_configured());
+    assert(ctrl.generator_step_us() == 60.0);
+    assert(!ctrl.generator_running());
+
+    // 5. Testar restauração de arquivo inexistente (deve preservar estado utilizável)
+    QVariantMap fail_res = ctrl.restoreSession("arquivo_inexistente_9999.json");
+    assert(!fail_res.value("success").toBool());
+    // O estado do controlador não pode ser destruído por falha de carregamento
+    assert(ctrl.getChannelVoltDiv(0) == 5.0);
+    assert(ctrl.theme() == "light");
+
+    // 6. Testar resumo da sessão (getSessionSummary)
+    QVariantMap summary = ctrl.getSessionSummary();
+    assert(summary.value("sessionFile").toString() == session_path);
+    assert(summary.value("theme").toString() == "light");
+    assert(summary.value("language").toString() == "en-US");
+    assert(summary.value("fftEnabled").toBool());
+    assert(summary.value("channels").toList().size() == 8);
+
+    // Limpeza
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK" << std::endl;
+}
+
+int main(int argc, char* argv[]) {
+    std::cout << "==================================================" << std::endl;
+    std::cout << "  TEST SUITE: Session Persistence & Migration (G32) " << std::endl;
+    std::cout << "==================================================" << std::endl;
+
+    test_default_session();
+    test_roundtrip_serialization();
+    test_generator_safety_never_auto_starts();
+    test_schema_migration_and_compatibility();
+    test_missing_and_partial_sections();
+    test_corrupted_json_handling();
+    test_file_io_atomic_persistence();
+    test_controller_session_integration(argc, argv);
+
+    std::cout << "==================================================" << std::endl;
+    std::cout << "  ALL G32 TESTS PASSED SUCCESSFULLY!             " << std::endl;
+    std::cout << "==================================================" << std::endl;
+    return 0;
+}

@@ -26,6 +26,7 @@
 #include "hantek/dsp/reference_trace.hpp"
 #include "hantek/automotive/automotive_analyzer.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
+#include "hantek/storage/session_document.hpp"
 
 namespace hantek::presentation {
 
@@ -140,6 +141,17 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(double generatorFrequencyHz READ generator_frequency_hz NOTIFY generatorPatternChanged)
     Q_PROPERTY(double generatorRpm READ generator_rpm NOTIFY generatorPatternChanged)
     Q_PROPERTY(QString generatorPresetName READ generator_preset_name NOTIFY generatorPatternChanged)
+
+    // Persistência de Sessões, Configurações e Preferências (G32)
+    Q_PROPERTY(QString theme READ theme WRITE set_theme NOTIFY preferencesChanged)
+    Q_PROPERTY(QString gridStyle READ grid_style WRITE set_grid_style NOTIFY preferencesChanged)
+    Q_PROPERTY(double gridIntensity READ grid_intensity WRITE set_grid_intensity NOTIFY preferencesChanged)
+    Q_PROPERTY(bool showGrid READ show_grid WRITE set_show_grid NOTIFY preferencesChanged)
+    Q_PROPERTY(bool showSidebar READ show_sidebar WRITE set_show_sidebar NOTIFY preferencesChanged)
+    Q_PROPERTY(bool showMeasurements READ show_measurements WRITE set_show_measurements NOTIFY preferencesChanged)
+    Q_PROPERTY(QString language READ language WRITE set_language NOTIFY preferencesChanged)
+    Q_PROPERTY(QString currentSessionFile READ current_session_file NOTIFY sessionFileChanged)
+    Q_PROPERTY(QStringList sessionWarnings READ session_warnings NOTIFY sessionWarningsChanged)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -286,6 +298,29 @@ public:
     Q_INVOKABLE bool stopGenerator();
     Q_INVOKABLE bool uploadGeneratorPattern();
     Q_INVOKABLE bool readbackGeneratorPattern();
+
+    // Persistência de Sessões, Configurações e Preferências (G32)
+    Q_INVOKABLE bool saveSession(const QString& filePath);
+    Q_INVOKABLE QVariantMap restoreSession(const QString& filePath);
+    Q_INVOKABLE void resetToDefaults();
+    Q_INVOKABLE QVariantMap getSessionSummary() const;
+
+    [[nodiscard]] QString theme() const { return theme_; }
+    void set_theme(const QString& t);
+    [[nodiscard]] QString grid_style() const { return grid_style_; }
+    void set_grid_style(const QString& s);
+    [[nodiscard]] double grid_intensity() const noexcept { return grid_intensity_; }
+    void set_grid_intensity(double i);
+    [[nodiscard]] bool show_grid() const noexcept { return show_grid_; }
+    void set_show_grid(bool show);
+    [[nodiscard]] bool show_sidebar() const noexcept { return show_sidebar_; }
+    void set_show_sidebar(bool show);
+    [[nodiscard]] bool show_measurements() const noexcept { return show_measurements_; }
+    void set_show_measurements(bool show);
+    [[nodiscard]] QString language() const { return language_; }
+    void set_language(const QString& lang);
+    [[nodiscard]] QString current_session_file() const { return current_session_file_; }
+    [[nodiscard]] QStringList session_warnings() const { return session_warnings_; }
     [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
     void set_generator_running(bool running);
     [[nodiscard]] bool generator_configured() const noexcept { return generator_configured_; }
@@ -424,6 +459,9 @@ signals:
     void referenceChanged();
     void generatorStateChanged();
     void generatorPatternChanged();
+    void preferencesChanged();
+    void sessionFileChanged(const QString& filePath);
+    void sessionWarningsChanged();
 
 private slots:
     void on_timer_tick();
@@ -526,6 +564,17 @@ private:
     generator::DigitalPatternModel generator_pattern_{};
 
     QTimer* timer_{nullptr};
+
+    // Preferências e Gerenciamento de Sessão (G32)
+    QString theme_{"dark"};
+    QString grid_style_{"full"};
+    double grid_intensity_{0.3};
+    bool show_grid_{true};
+    bool show_sidebar_{true};
+    bool show_measurements_{true};
+    QString language_{"pt-BR"};
+    QString current_session_file_{};
+    QStringList session_warnings_{};
 };
 
 } // namespace hantek::presentation
