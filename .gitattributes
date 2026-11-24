@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.pdf binary
+*.pcap binary
+*.pcapng binary
+*.7z binary
+*.squ binary
+*.amr binary
+*.exe binary
+*.dll binary

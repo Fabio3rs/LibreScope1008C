@@ -1,0 +1,77 @@
+# Progresso da Missão de Paridade Funcional e Desempenho (G01–G40)
+## LibreScope1008C — C++23 & Qt Quick
+
+**Base de Planejamento:** Commit `0f7873b18dc0b770506a3668f5ee0d643fa5a7b2`  
+**Data de Início:** 23 de novembro de 2026  
+**Ambiente de Desenvolvimento:**
+- **Sistema Operacional:** Windows x64 (10.0.26100)
+- **Compiladores:**
+  - MinGW-W64 GCC 13.1.0 (`C:/Qt6/Tools/mingw1310_64/bin/g++.exe`)
+  - MinGW-W64 GCC 16.2.0 C++23 (`C:\mingw64_msvcrt_posix\bin\g++.exe`)
+- **Framework GUI:** Qt 6.7.0 MinGW 64-bit (`C:\Qt6\6.7.0\mingw_64`) / Qt 6.11.0
+- **Build System:** CMake 3.22.0-rc1, Ninja 1.13.2
+- **USB:** libusb 1.0.30 (WinUSB / Windows HID / USBPcap)
+- **Engenharia Reversa:** Ghidra Headless Analyzer, REA MCP, captures PCAPNG (`captura1.pcapng`, `captura2.pcapng`, `captura_tela_gerador.pcapng`, `nova_Captura.pcapng`, `nova_saida.pcapng`), binários originais em `Hantek1008C/` (`Scope.exe`, `HTHardDll.dll`, `HTNTLVDll.dll`, `MeasDll.dll`, `HTFFTDll.dll`).
+
+---
+
+## Tabela Mestra de Tarefas (G01 a G40)
+
+| ID | Marco | Título | Prioridade | Estado | Dependências | Commit / Evidência | Próximo Passo |
+|---|---|---|---|---|---|---|---|
+| **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Avançar para G02 |
+| **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | Em execução | G01 | `Hantek1008C/`, `Hantek1008_Manual.pdf` | Construir `docs/parity/feature-matrix.md` e inventário completo |
+| **G03** | M0 | Revalidar referências e procedência | P1 | Pendente | G01 | `hantek-1008c`, `hantek1008py`, libsigrok, PulseView | Comparar tabelas e SHAs |
+| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | Pendente | G02 | Ghidra Headless, `tools/reverse_engineering/ghidra/` | Criar scripts headless |
+| **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | Pendente | G02, G04 | Sinais de teste analíticos e capturas | Definir casos de teste analíticos |
+| **G06** | M1 | Especificar formatos legados e configurações | P1 | Pendente | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
+| **G07** | M1 | Dúvidas de protocolo e calibração | P0 | Pendente | G02, G04, G05 | EEPROM, A6, C6, comandos A0..E9 | Mapear tabelas de calibração |
+| **G08** | M1 | Protocolo, memória e clock do gerador | P1 | Pendente | G02, G04, G05 | B7, B8, B9, BB, BF, EA, SQU | Documentar protocolo do gerador |
+| **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | Pendente | G01, G02 | Tipos `core::SampleBatch`, `PhysicalQuantity` | Contrato unificado de dados |
+| **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | Pendente | G09, G05 | PreMeas em rampa, ignição sem V/div | Implementar 20 medidas exatas |
+| **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | Pendente | G09 | Envelope Min/Max em `Preview` | Substituir corte de 512 pontos iniciais |
+| **G12** | M2 | Estados de aquisição, Single e gravação | P0 | Pendente | G09, G07 | Máquina de estados no backend/serviço | Suporte completo a Single |
+| **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | Pendente | G09, G07 | Perfis de ponta (1X, 10X, 20:1, CC-65) | Aplicação rastreável |
+| **G14** | M3 | Evoluir LSREC com integridade | P0 | Pendente | G09 | Formato LSREC v2, CRC32, trailer | Garantia de integridade |
+| **G15** | M3 | Controle de filas, perdas e custo | P0 | Pendente | G12, G14 | Buffer bounded, detecção de gaps | Orçamento de memória estrito |
+| **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | Pendente | G14, G15 | Sessões multi-segmento | Gravação contínua 8h+ |
+| **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | Pendente | G14, G15, G16 | Injeção de falhas e recovery tool | Testes de interrupção abrupta |
+| **G18** | M3 | Replay por janela, índice e cache | P1 | Pendente | G14, G15, G16 | Indexador temporal/bloco | Navegação em datasets > RAM |
+| **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | Pendente | G18, G09, G06 | Exportador assíncrono com progresso | Exportação parcial e integral |
+| **G20** | M4 | 20 medidas automáticas do osciloscópio | P1 | Pendente | G05, G09, G10 | Vpp, Vmax, Vmin, Vmean, Vrms, Freq, etc. | Catálogo completo com tolerância |
+| **G21** | M4 | Integração de FFT na aplicação | P1 | Pendente | G09, G10 | FFT assíncrona, janelas, escalas | Fluxo completo na UI |
+| **G22** | M4 | Canais matemáticos (+, -, *, /, inv) | P1 | Pendente | G09, G10, G20 | Alinhamento temporal e propagação de unidades | Canal matemático ativo na UI |
+| **G23** | M4 | Modo X-Y com preservação de fase | P1 | Pendente | G09, G11, G07 | Plot de Lissajous e defasagem | Modo X-Y na UI |
+| **G24** | M4 | Cursores (Cruzado, Rastreio, H, V) | P1 | Pendente | G09, G11 | Cursores no domínio dos dados e toque | Acompanhamento de amostras |
+| **G25** | M4 | Referências independentes e RFC | P1 | Pendente | G09, G11, G06 | Captura REF e importação RFC/AMR | Multi-referências |
+| **G26** | M5 | Presets automotivos aplicam configuração real | P1 | Pendente | G12, G13, G25 | Presets configuram hardware/simulador | Validação dos 15 presets |
+| **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | Pendente | G02, G26 | Guias, diagramas e procedimentos | Navegador de diagnósticos |
+| **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | Pendente | G10, G13, G20, G26 | Detecção de queima, dwell, CKP/CMP | Diagnóstico automatizado |
+| **G29** | M6 | Modelo de padrão e editor digital | P1 | Pendente | G08, G06 | Editor de 8 trilhas D0..D7, SQU | Suporte 720° e dentes |
+| **G30** | M6 | Gerador no backend USB e serviço | P1 | Pendente | G08, G12, G29 | Comandos B7, B8, B9, BB, BF | Upload e acionamento no serviço |
+| **G31** | M6 | Medição física e comprovação de reprodução | P1 | Pendente | G30, Bancada | Sincronismo, repetição e limites | Medição elétrica |
+| **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | Pendente | G09, G12 | Configurações persistentes JSON | Restauração fiel de estado |
+| **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | Pendente | G34, G19, G20, G25 | PDF/PNG/CSV de relatório técnico | Emissão de relatórios completos |
+| **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | Pendente | G11, G12 | Layout 800x480, 1024x600, desktop | Usabilidade de toque e desktop |
+| **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | Pendente | G32, G34 | Internacionalização e temas | Acessibilidade completa |
+| **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | Pendente | G01 | CPU, RAM, framerate, latência | Baseline quantitativo |
+| **G37** | M8 | Otimização de gargalos medidos | P1 | Pendente | G36, G11, G15, G18 | Redução de cópias, scene graph | Metas P95 atingidas |
+| **G38** | M8 | Portabilidade USB (Linux, Windows, Raspberry Pi) | P1 | Pendente | G01, G12 | Regras udev, WinUSB, hotplug | Diagnóstico de conexão portátil |
+| **G39** | M8 | Empacotamento, CI e documentação | P1 | Pendente | G32, G34, G35, G38 | Pacotes instaladores e docs finais | Release candidate |
+| **G40** | M9 | Auditoria de paridade e revisão end-to-end | P1 | Pendente | Todas | Testes de aceitação integrados 1..16 | Conclusão e entrega |
+
+---
+
+## Log de Execução e Evidências
+
+### [2026-11-23] G01: Reconciliação do Checkout e Validação
+- **Checkout:** Branch `main` em `0f7873b18dc0b770506a3668f5ee0d643fa5a7b2`.
+- **Estado Inicial:** Submódulo `vendor/googletest` restaurado para estado limpo. Arquivos untracked inventariados (`Hantek1008_Manual.pdf`, capturas PCAPNG, arquivos SQU).
+- **Compilação:** Recompilação incremental completa (73 alvos) com Ninja e GCC MinGW64.
+- **Testes CTest:** 18/18 testes passaram (100% de sucesso em 34.88s).
+- **Achados Confirmados:**
+  1. `include/hantek/dsp/measurements.hpp`: `pre_meas` em rampa monotônica crescente/decrescente requer revisão para isolar o menor vale verdadeiro.
+  2. `include/hantek/service/acquisition.hpp`: `Preview::publish` e `read` truncam amostras no início do lote (`std::min(source.size(), measurement_points)`), cortando pulsos curtos no meio ou fim da janela de 4000 pontos.
+  3. Disparo Single ainda não integrado no daemon de serviço USB.
+  4. Formato de gravação LSREC pronto para receber marcadores de integridade e trailer de fechamento.
+- **Critério de Aceite G01:** Cumprido integralmente.
