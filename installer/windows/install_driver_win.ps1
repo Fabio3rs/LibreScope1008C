@@ -6,6 +6,7 @@ param(
     [switch]$Inspect,
     [switch]$ListCompatible,
     [string]$BackupDirectory,
+    [string]$VerifyBackup,
     [string]$InstanceId
 )
 
@@ -13,6 +14,34 @@ $ErrorActionPreference = 'Stop'
 if ($InstanceId -and !($Inspect -or $ListCompatible -or $BackupDirectory)) {
     Write-Error '-InstanceId so pode ser usado em consultas e exportacao.' -ErrorAction Continue
     exit 2
+}
+
+if ($VerifyBackup) {
+    $directory = (Get-Item -LiteralPath $VerifyBackup).FullName
+    $manifest = Get-Content -LiteralPath (Join-Path $directory 'driver-backup.json') -Raw | ConvertFrom-Json
+    $files = @(Get-ChildItem -LiteralPath $directory -Recurse -File |
+        Where-Object FullName -ne (Join-Path $directory 'driver-backup.json'))
+    if ($files.Count -ne @($manifest.Files).Count -or
+        !($files | Where-Object Extension -eq '.inf') -or
+        !($files | Where-Object Extension -eq '.cat')) {
+        Write-Error 'Os arquivos do backup nao correspondem ao manifesto.' -ErrorAction Continue
+        exit 1
+    }
+    foreach ($file in $files) {
+        $relative = $file.FullName.Substring($directory.Length + 1)
+        $entry = @($manifest.Files | Where-Object Path -eq $relative)
+        if ($entry.Count -ne 1 -or $entry[0].SHA256 -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {
+            Write-Error "SHA-256 divergente: $relative" -ErrorAction Continue
+            exit 1
+        }
+        if ($file.Extension -eq '.cat' -and
+            (Get-AuthenticodeSignature -LiteralPath $file.FullName).Status -ne 'Valid') {
+            Write-Error "Assinatura invalida ou nao verificada: $relative" -ErrorAction Continue
+            exit 1
+        }
+    }
+    Write-Host 'Backup verificado.'
+    exit 0
 }
 
 function Get-HantekDriverBinding {
