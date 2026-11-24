@@ -11,7 +11,7 @@
 #include <windows.h>
 #endif
 
-namespace hantek::recording {
+namespace hantek::core {
 
 class StagedOutput {
 public:
@@ -65,4 +65,4 @@ private:
     std::filesystem::path file_;
 };
 
-} // namespace hantek::recording
+} // namespace hantek::core

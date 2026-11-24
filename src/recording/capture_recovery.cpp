@@ -1,7 +1,7 @@
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_writer.hpp"
-#include "staged_output.hpp"
+#include "hantek/core/staged_output.hpp"
 
 namespace hantek::recording {
 
@@ -41,7 +41,7 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         return std::unexpected(core::DeviceError::IoError);
     }
 
-    StagedOutput staging;
+    core::StagedOutput staging;
     if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
 
     CaptureWriter writer;

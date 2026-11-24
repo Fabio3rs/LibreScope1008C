@@ -1,5 +1,5 @@
 #include "hantek/recording/streaming_exporter.hpp"
-#include "staged_output.hpp"
+#include "hantek/core/staged_output.hpp"
 
 #include <fstream>
 #include <iomanip>
@@ -57,7 +57,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
-    StagedOutput staging;
+    core::StagedOutput staging;
     if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
 
     auto write = [&]() -> std::expected<ExportSummary, core::DeviceError> {

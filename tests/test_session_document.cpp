@@ -7,6 +7,8 @@
 #include <vector>
 #include <filesystem>
 #include <QCoreApplication>
+#include <QTemporaryDir>
+#include <QUrl>
 #include "hantek/storage/session_document.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
 
@@ -464,12 +466,15 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.generator_running());
 
     // 2. Salvar sessão em arquivo
-    std::string test_dir = "test_controller_session_temp";
-    std::filesystem::create_directories(test_dir);
-    QString session_path = QString::fromStdString(test_dir + "/ctrl_session.json");
+    QTemporaryDir test_dir;
+    assert(test_dir.isValid());
+    const auto session_path = test_dir.filePath(QStringLiteral("sessão 測試 #%25.json"));
+    const auto session_url = QUrl::fromLocalFile(session_path).toString(QUrl::FullyEncoded);
 
-    bool saved = ctrl.saveSession(session_path);
+    bool saved = ctrl.saveSession(session_url);
     assert(saved);
+    assert(ctrl.saveSession(session_url)); // Replace an existing session atomically.
+    assert(!ctrl.saveSession(test_dir.path())); // A directory cannot be replaced by a session.
     assert(ctrl.current_session_file() == session_path);
 
     // 3. Alterar ou resetar o controlador para padrões
@@ -490,7 +495,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(!ctrl.generator_running());
 
     // 4. Restaurar a sessão salva
-    QVariantMap restore_res = ctrl.restoreSession(session_path);
+    QVariantMap restore_res = ctrl.restoreSession(session_url);
     assert(restore_res.value("success").toBool());
 
     // Verificar restauração fiel de todos os componentes
@@ -539,8 +544,6 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(summary.value("fftEnabled").toBool());
     assert(summary.value("channels").toList().size() == 8);
 
-    // Limpeza
-    std::filesystem::remove_all(test_dir);
     std::cout << " -> OK" << std::endl;
 }
 

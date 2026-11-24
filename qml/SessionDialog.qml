@@ -190,8 +190,7 @@ Dialog {
         nameFilters: ["Arquivos de Sessão (*.json)"]
         onAccepted: {
             if (scopeController) {
-                var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
-                scopeController.saveSession(p)
+                scopeController.saveSession(selectedFile.toString())
             }
         }
     }
@@ -202,8 +201,7 @@ Dialog {
         nameFilters: ["Arquivos de Sessão (*.json)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
-                var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
-                scopeController.restoreSession(p)
+                scopeController.restoreSession(selectedFile.toString())
             }
         }
     }

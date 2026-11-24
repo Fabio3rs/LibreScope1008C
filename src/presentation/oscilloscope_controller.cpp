@@ -3414,12 +3414,14 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.preferences.show_measurements = show_measurements_;
     doc.preferences.language = language_.toStdString();
 
-    auto save_res = doc.save_to_file(filePath.toStdString());
+    const QUrl url(filePath);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
+    auto save_res = doc.save_to_file(QFileInfo(local).filesystemFilePath());
     if (!save_res.has_value()) {
         return false;
     }
 
-    current_session_file_ = filePath;
+    current_session_file_ = local;
     emit sessionFileChanged(current_session_file_);
     return true;
 }
@@ -3432,7 +3434,9 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         return result;
     }
 
-    auto [opt_doc, res] = storage::SessionDocument::load_from_file(filePath.toStdString());
+    const QUrl url(filePath);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
+    auto [opt_doc, res] = storage::SessionDocument::load_from_file(QFileInfo(local).filesystemFilePath());
     if (!opt_doc.has_value()) {
         result["success"] = false;
         result["error"] = QString::fromStdString(res.error);
@@ -3554,7 +3558,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         }
     }
 
-    current_session_file_ = filePath;
+    current_session_file_ = local;
     emit sessionFileChanged(current_session_file_);
 
     session_warnings_.clear();

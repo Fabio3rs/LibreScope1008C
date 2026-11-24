@@ -1,4 +1,5 @@
 #include "hantek/storage/session_document.hpp"
+#include "hantek/core/staged_output.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -780,29 +781,17 @@ std::string SessionDocument::to_json_string(bool pretty) const {
     return pretty ? pretty_print_json(compact) : compact;
 }
 
-std::expected<void, std::string> SessionDocument::save_to_file(const std::string& path) const {
+std::expected<void, std::string> SessionDocument::save_to_file(const std::filesystem::path& path) const {
     const std::string content = to_json_string(true);
-    const std::string tmp_path = path + ".tmp";
-
-    std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        return std::unexpected("Falha ao abrir arquivo temporário para escrita: " + tmp_path);
-    }
-
+    core::StagedOutput staging;
+    if (!staging.prepare(path, true))
+        return std::unexpected("Falha ao preparar arquivo temporário para a sessão");
+    std::ofstream out(staging.file(), std::ios::binary | std::ios::trunc);
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    if (!out.good()) {
-        return std::unexpected("Falha de I/O ao gravar conteúdo da sessão em: " + tmp_path);
-    }
     out.close();
-
-    std::error_code ec;
-    std::filesystem::rename(tmp_path, path, ec);
-    if (ec) {
-        // Fallback para sobrescrita se rename falhar entre volumes
-        std::filesystem::copy_file(tmp_path, path, std::filesystem::copy_options::overwrite_existing, ec);
-        std::filesystem::remove(tmp_path, ec);
-    }
-
+    if (!out) return std::unexpected("Falha de I/O ao gravar conteúdo da sessão");
+    if (!staging.publish(path, true))
+        return std::unexpected("Falha ao substituir o arquivo de sessão");
     return {};
 }
 
@@ -927,13 +916,13 @@ SessionDocument::from_json_string(const std::string& json_str)
 }
 
 std::pair<std::optional<SessionDocument>, SessionRestoreResult>
-SessionDocument::load_from_file(const std::string& path)
+SessionDocument::load_from_file(const std::filesystem::path& path)
 {
     SessionRestoreResult res;
     std::ifstream in(path, std::ios::binary);
     if (!in.is_open()) {
         res.success = false;
-        res.error = "Não foi possível abrir o arquivo de sessão para leitura: " + path;
+        res.error = "Não foi possível abrir o arquivo de sessão para leitura";
         return {std::nullopt, res};
     }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 
 #include <cstdint>
 #include <string>
@@ -190,7 +191,7 @@ struct SessionDocument {
     [[nodiscard]] std::string to_json_string(bool pretty = true) const;
 
     /// Salva o documento de forma atômica e consistente em arquivo
-    [[nodiscard]] std::expected<void, std::string> save_to_file(const std::string& path) const;
+    [[nodiscard]] std::expected<void, std::string> save_to_file(const std::filesystem::path& path) const;
 
     /// Desserializa e migra a partir de string JSON com tolerância a falhas
     [[nodiscard]] static std::pair<std::optional<SessionDocument>, SessionRestoreResult>
@@ -198,7 +199,7 @@ struct SessionDocument {
 
     /// Carrega e migra a partir de arquivo em disco
     [[nodiscard]] static std::pair<std::optional<SessionDocument>, SessionRestoreResult>
-        load_from_file(const std::string& path);
+        load_from_file(const std::filesystem::path& path);
 };
 
 } // namespace hantek::storage

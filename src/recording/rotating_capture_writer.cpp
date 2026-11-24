@@ -1,4 +1,4 @@
-#include "staged_output.hpp"
+#include "hantek/core/staged_output.hpp"
 #include "file_sync.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
@@ -416,7 +416,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     root["segments"] = segments_arr;
 
     const std::string json_text = Json(root).dump();
-    StagedOutput staging;
+    core::StagedOutput staging;
     const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
     if (!staging.prepare(manifest_path_, replace)) return std::unexpected(core::DeviceError::IoError);
 #ifdef _WIN32
