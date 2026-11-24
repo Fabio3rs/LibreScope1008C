@@ -211,6 +211,24 @@ void test_preview_class_whole_window() {
     TEST_ASSERT_NEAR(snap_full->sample_rate_hz, 50000.0, 1e-9);
 }
 
+void test_missing_samples_break_reduced_trace() {
+    std::vector<float> input(24, 1.0f);
+    input[10] = std::numeric_limits<float>::quiet_NaN();
+    input[17] = std::numeric_limits<float>::infinity();
+    input[22] = 5.0f;
+    std::vector<float> output;
+    std::vector<size_t> positions;
+    hantek::dsp::decimate_min_max_envelope(input, 8, output, &positions);
+
+    TEST_ASSERT(output.size() == 8);
+    TEST_ASSERT(positions.size() == output.size());
+    TEST_ASSERT(output[0] == 1.0f && output[1] == 1.0f);
+    for (size_t i = 2; i < 6; ++i)
+        TEST_ASSERT(std::isnan(output[i]));
+    TEST_ASSERT(positions[2] == 6 && positions[5] == 17);
+    TEST_ASSERT(output[7] == 5.0f && positions[7] == 22);
+}
+
 int main() {
     std::cout << "=== TestPreviewEnvelope (G11) ===\n";
     run_test("test_impulse_preservation_across_all_positions", test_impulse_preservation_across_all_positions);
@@ -219,6 +237,7 @@ int main() {
     run_test("test_one_to_one_smooth_transition", test_one_to_one_smooth_transition);
     run_test("test_decimate_sample_batch", test_decimate_sample_batch);
     run_test("test_preview_class_whole_window", test_preview_class_whole_window);
+    run_test("test_missing_samples_break_reduced_trace", test_missing_samples_break_reduced_trace);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
     return (passed_tests == total_tests) ? 0 : 1;

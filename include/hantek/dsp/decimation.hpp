@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include "hantek/core/samples.hpp"
 
 namespace hantek::dsp {
@@ -19,10 +20,12 @@ namespace hantek::dsp {
  * In each bucket, evaluates minimum and maximum values and their first occurrence index.
  * If min_idx <= max_idx, emits [min, max].
  * If max_idx < min_idx, emits [max, min].
+ * A bucket containing a nonfinite sample is emitted as a gap. With only
+ * two output points, a mixed bucket cannot preserve extrema and all breaks.
  *
  * This guarantees:
- * 1. 100% time coverage of the buffer without gaps.
- * 2. Any narrow impulse / glitch of even 1 sample is preserved.
+ * 1. Missing samples remain visible after reduction.
+ * 2. Any narrow impulse / glitch of even 1 sample is preserved in finite buckets.
  * 3. Direction of signal (rising vs falling edge) is preserved without phase jumps or backwards zig-zags.
  * 4. Seamless 1:1 transition when buffer fits target_points.
  */
@@ -57,9 +60,14 @@ inline void decimate_min_max_envelope(
         float max_val = input[start];
         size_t min_idx = start;
         size_t max_idx = start;
+        bool has_gap = !std::isfinite(input[start]);
 
-        for (size_t i = start + 1; i < end; ++i) {
+        for (size_t i = start + 1; i < end && !has_gap; ++i) {
             const float val = input[i];
+            if (!std::isfinite(val)) {
+                has_gap = true;
+                break;
+            }
             if (val < min_val) {
                 min_val = val;
                 min_idx = i;
@@ -70,7 +78,13 @@ inline void decimate_min_max_envelope(
             }
         }
 
-        if (min_idx <= max_idx) {
+        if (has_gap) {
+            output.insert(output.end(), 2, std::numeric_limits<float>::quiet_NaN());
+            if (positions) {
+                positions->push_back(start);
+                positions->push_back(end - 1);
+            }
+        } else if (min_idx <= max_idx) {
             output.push_back(min_val);
             output.push_back(max_val);
             if (positions) {
