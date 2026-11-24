@@ -2491,7 +2491,8 @@ void OscilloscopeController::captureReference(int source_channel) {
 }
 
 bool OscilloscopeController::loadReferenceRfc(const QString& path) {
-    auto res = dsp::ReferenceManager::load_rfc_file(path.toStdString());
+    const QUrl url(path);
+    auto res = dsp::ReferenceManager::load_rfc_file(QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath());
     if (!res) {
         return false;
     }
@@ -2519,12 +2520,14 @@ bool OscilloscopeController::saveReferenceRfc(const QString& path) {
         ref_copy = latest_ref_;
     }
 
-    auto res = dsp::ReferenceManager::save_rfc_file(ref_copy, path.toStdString());
+    const QUrl url(path);
+    auto res = dsp::ReferenceManager::save_rfc_file(ref_copy, QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath());
     return res.has_value();
 }
 
 bool OscilloscopeController::loadReferenceAmr(const QString& path, int channel) {
-    auto res = dsp::ReferenceManager::load_from_amr_file(path.toStdString(), channel);
+    const QUrl url(path);
+    auto res = dsp::ReferenceManager::load_from_amr_file(QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(), channel);
     if (!res) {
         return false;
     }

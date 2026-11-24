@@ -9,6 +9,11 @@
 
 namespace hantek::dsp {
 
+static std::string utf8_path(const std::filesystem::path& path) {
+    const auto utf8 = path.u8string();
+    return {utf8.begin(), utf8.end()};
+}
+
 ReferenceTrace ReferenceManager::capture_from_channel(
     int channel_index,
     const core::SampleBatch& batch,
@@ -31,13 +36,13 @@ ReferenceTrace ReferenceManager::capture_from_channel(
 }
 
 std::expected<ReferenceTrace, std::string> ReferenceManager::load_rfc_file(
-    const std::string& filepath,
+    const std::filesystem::path& filepath,
     core::VoltageRange fallback_range,
     double fallback_sample_rate)
 {
     std::ifstream ifs(filepath, std::ios::binary);
     if (!ifs.is_open()) {
-        return std::unexpected("Arquivo RFC não encontrado: " + filepath);
+        return std::unexpected("Arquivo RFC não encontrado: " + utf8_path(filepath));
     }
 
     auto rfc_res = storage::RfcFormat::read(ifs);
@@ -47,8 +52,8 @@ std::expected<ReferenceTrace, std::string> ReferenceManager::load_rfc_file(
 
     const auto& rfc = *rfc_res;
     ReferenceTrace ref;
-    ref.name = std::filesystem::path(filepath).stem().string();
-    ref.source_description = "RFC: " + std::filesystem::path(filepath).filename().string();
+    ref.name = utf8_path(filepath.stem());
+    ref.source_description = "RFC: " + utf8_path(filepath.filename());
     ref.nominal_range = (rfc.volt_div >= 1 && rfc.volt_div <= 3) ? static_cast<core::VoltageRange>(rfc.volt_div) : fallback_range;
     ref.probe_attenuation = 1.0f;
     ref.unit = core::PhysicalUnit::Volts;
@@ -67,7 +72,7 @@ std::expected<ReferenceTrace, std::string> ReferenceManager::load_rfc_file(
 
 std::expected<void, std::string> ReferenceManager::save_rfc_file(
     const ReferenceTrace& ref,
-    const std::string& filepath)
+    const std::filesystem::path& filepath)
 {
     if (ref.samples.empty()) {
         return std::unexpected("Curva de referência vazia");
@@ -93,7 +98,7 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
 
     std::ofstream ofs(filepath, std::ios::binary);
     if (!ofs.is_open()) {
-        return std::unexpected("Falha ao abrir arquivo para escrita: " + filepath);
+        return std::unexpected("Falha ao abrir arquivo para escrita: " + utf8_path(filepath));
     }
 
     auto written = storage::RfcFormat::write(ofs, rfc);
@@ -105,13 +110,13 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
 }
 
 std::expected<ReferenceTrace, std::string> ReferenceManager::load_from_amr_file(
-    const std::string& filepath,
+    const std::filesystem::path& filepath,
     int channel_index,
     double fallback_sample_rate)
 {
     auto doc_res = core::AmrParser::parse_file(filepath);
     if (!doc_res) {
-        return std::unexpected("Falha ao analisar arquivo AMR: " + filepath);
+        return std::unexpected("Falha ao analisar arquivo AMR: " + utf8_path(filepath));
     }
 
     const auto& doc = *doc_res;
@@ -120,8 +125,8 @@ std::expected<ReferenceTrace, std::string> ReferenceManager::load_from_amr_file(
     }
 
     ReferenceTrace ref;
-    ref.name = "REF_" + std::filesystem::path(filepath).stem().string() + "_CH" + std::to_string(channel_index + 1);
-    ref.source_description = "AMR: " + std::filesystem::path(filepath).filename().string() + " (CH" + std::to_string(channel_index + 1) + ")";
+    ref.name = "REF_" + utf8_path(filepath.stem()) + "_CH" + std::to_string(channel_index + 1);
+    ref.source_description = "AMR: " + utf8_path(filepath.filename()) + " (CH" + std::to_string(channel_index + 1) + ")";
     ref.samples = doc.channels[channel_index].samples;
     ref.sample_rate_hz = fallback_sample_rate;
     ref.unit = core::PhysicalUnit::Volts;

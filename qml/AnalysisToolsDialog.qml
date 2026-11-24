@@ -570,9 +570,7 @@ Dialog {
         nameFilters: ["Arquivos de Referência (*.rfc)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
-                var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
-                scopeController.loadReference(p)
-                scopeController.refEnabled = true
+                scopeController.loadReferenceRfc(selectedFile.toString())
             }
         }
     }
@@ -584,8 +582,7 @@ Dialog {
         nameFilters: ["Arquivos de Referência (*.rfc)"]
         onAccepted: {
             if (scopeController) {
-                var p = selectedFile.toString().replace(/^file:\/\/\/?/, "")
-                scopeController.saveReference(p)
+                scopeController.saveReferenceRfc(selectedFile.toString())
             }
         }
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include <filesystem>
 
 #include <string>
 #include <string_view>
@@ -49,7 +50,7 @@ public:
      * @brief Carrega uma curva de referência a partir de um arquivo binário .rfc
      */
     [[nodiscard]] static std::expected<ReferenceTrace, std::string> load_rfc_file(
-        const std::string& filepath,
+        const std::filesystem::path& filepath,
         core::VoltageRange fallback_range = core::VoltageRange::Range_20V,
         double fallback_sample_rate = 100'000.0);
 
@@ -58,13 +59,13 @@ public:
      */
     [[nodiscard]] static std::expected<void, std::string> save_rfc_file(
         const ReferenceTrace& ref,
-        const std::string& filepath);
+        const std::filesystem::path& filepath);
 
     /**
      * @brief Carrega um canal de um arquivo AMR como curva de referência estática
      */
     [[nodiscard]] static std::expected<ReferenceTrace, std::string> load_from_amr_file(
-        const std::string& filepath,
+        const std::filesystem::path& filepath,
         int channel_index,
         double fallback_sample_rate = 100'000.0);
 };

@@ -4,6 +4,8 @@
 #include <vector>
 #include <filesystem>
 #include <QCoreApplication>
+#include <QTemporaryDir>
+#include <QUrl>
 #include "hantek/dsp/reference_trace.hpp"
 #include "hantek/dsp/cursor_system.hpp"
 #include "hantek/storage/rfc_format.hpp"
@@ -211,15 +213,18 @@ void test_oscilloscope_controller_reference_lifecycle() {
     assert(std::abs(controller.ref_offset_volts() - (-1.0)) < 1e-6);
 
     // Salvar e recarregar via RFC
-    const QString rfc_path = "test_controller_ref.rfc";
-    assert(controller.saveReferenceRfc(rfc_path));
+    const QTemporaryDir temporary;
+    const auto rfc_url = QUrl::fromLocalFile(temporary.filePath(QStringLiteral("referência 測試 #%.rfc")));
+    if (!temporary.isValid() || !controller.saveReferenceRfc(rfc_url.toString(QUrl::FullyEncoded)))
+        throw std::runtime_error("Could not save RFC through an encoded Unicode URL");
 
     controller.clearReference();
     assert(!controller.ref_enabled());
     assert(!controller.ref_valid());
     assert(controller.ref_sample_count() == 0);
 
-    assert(controller.loadReferenceRfc(rfc_path));
+    if (!controller.loadReferenceRfc(rfc_url.toString(QUrl::FullyEncoded)))
+        throw std::runtime_error("Could not load RFC through an encoded Unicode URL");
     assert(controller.ref_enabled());
     assert(controller.ref_valid());
     assert(controller.ref_sample_count() == 1000);
@@ -231,7 +236,6 @@ void test_oscilloscope_controller_reference_lifecycle() {
     controller.setCursor1Position(0.005, 0.0);
     assert(controller.cursor_volt1_readout().contains("3.3"));
 
-    std::filesystem::remove(rfc_path.toStdString());
     std::cout << "  -> PASSED" << std::endl;
 }
 
