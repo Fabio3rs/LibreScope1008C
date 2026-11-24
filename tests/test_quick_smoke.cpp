@@ -844,6 +844,16 @@ int main(int argc, char* argv[]) {
             return scope_ctrl.fft_valid() && std::abs(scope_ctrl.fft_peak_frequency() - frequency) < 3.91;
         })) return 1;
     }
+    if (!analysisDialog || !QMetaObject::invokeMethod(analysisDialog, "open")) return 1;
+    auto* spectrum = analysisDialog->findChild<QQuickItem*>("fftSpectrum");
+    if (!spectrum || !QTest::qWaitFor([&] {
+            return spectrum->isVisible() && spectrum->width() > 100 &&
+                   scope_ctrl.getFftMagnitudes().size() == 129;
+        })) {
+        std::cerr << "FAIL: replay FFT was not exposed to the spectrum plot\n";
+        return 1;
+    }
+    QMetaObject::invokeMethod(analysisDialog, "close");
     scope_ctrl.set_fft_enabled(false);
     scope_ctrl.set_math_enabled(false);
 #endif

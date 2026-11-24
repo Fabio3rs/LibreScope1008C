@@ -204,6 +204,67 @@ Dialog {
                             }
                         }
                     }
+                    Canvas {
+                        id: spectrum
+                        objectName: "fftSpectrum"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 144
+                        visible: root.opened && scopeController && scopeController.fftValid
+                        Accessible.name: "Espectro de frequência"
+                        property color traceColor: ScopeTheme.borderHighlight
+                        property color gridColor: ScopeTheme.border
+                        property color labelColor: ScopeTheme.textSecondary
+                        property string unit: scopeController && scopeController.fftScale === 2 ? "dBV" :
+                                              scopeController && scopeController.fftScale === 1 ? "dB re 1 V" : "V"
+                        onVisibleChanged: if (visible) requestPaint()
+                        onTraceColorChanged: requestPaint()
+                        onGridColorChanged: requestPaint()
+                        onLabelColorChanged: requestPaint()
+                        onUnitChanged: requestPaint()
+                        Connections {
+                            target: scopeController
+                            enabled: spectrum.visible
+                            function onFftResultUpdated() { spectrum.requestPaint() }
+                        }
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.clearRect(0, 0, width, height)
+                            if (!visible || width < 100) return
+                            const bins = scopeController.getFftMagnitudes()
+                            if (bins.length < 2) return
+                            let low = Infinity, high = -Infinity
+                            for (const amplitude of bins) {
+                                low = Math.min(low, amplitude)
+                                high = Math.max(high, amplitude)
+                            }
+                            if (!isFinite(low) || !isFinite(high)) return
+                            if (high === low) {
+                                low -= 0.5
+                                high += 0.5
+                            }
+                            const left = 52, right = width - 10, top = 12, bottom = height - 22
+                            ctx.strokeStyle = gridColor
+                            ctx.strokeRect(left, top, right - left, bottom - top)
+                            ctx.fillStyle = labelColor
+                            ctx.font = "10px sans-serif"
+                            ctx.textAlign = "left"
+                            ctx.fillText(high.toFixed(2), 2, top + 8)
+                            ctx.fillText(low.toFixed(2), 2, bottom)
+                            ctx.fillText(unit, 2, (top + bottom) / 2)
+                            ctx.fillText("0 Hz", left, height - 6)
+                            ctx.textAlign = "right"
+                            ctx.fillText(scopeController.fftNyquistFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz", right, height - 6)
+                            ctx.strokeStyle = traceColor
+                            ctx.beginPath()
+                            for (let i = 0; i < bins.length; ++i) {
+                                const x = left + i * (right - left) / (bins.length - 1)
+                                const y = bottom - (bins[i] - low) * (bottom - top) / (high - low)
+                                if (i === 0) ctx.moveTo(x, y)
+                                else ctx.lineTo(x, y)
+                            }
+                            ctx.stroke()
+                        }
+                    }
                 }
 
                 // ABA 1: Canal Matemático
