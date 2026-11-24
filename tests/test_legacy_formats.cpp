@@ -1,0 +1,274 @@
+#include <iostream>
+#include <vector>
+#include <fstream>
+#include <sstream>
+#include <cmath>
+#include <stdexcept>
+#include <cstring>
+#include "hantek/storage/squ_format.hpp"
+#include "hantek/storage/rfc_format.hpp"
+#include "hantek/storage/legacy_tsv_export.hpp"
+
+using namespace hantek::storage;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[LEGACY_FORMATS] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+#define TEST_ASSERT_NEAR(a, b, eps) \
+    do { \
+        if (std::abs((a) - (b)) > (eps)) { \
+            throw std::runtime_error(std::string("Assertion failed: |") + #a + " (" + std::to_string(a) + ") - " + \
+                                     #b + " (" + std::to_string(b) + ")| <= " + std::to_string(eps) + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+// 1. Leitura de arquivos SQU originais do repositório
+void test_read_existing_squ_files() {
+    const std::vector<std::string> squ_files = {
+        "hantek_save_generator_screen.squ",
+        "teste3.squ",
+        "teste4.squ"
+    };
+
+    for (const auto& filename : squ_files) {
+        std::ifstream file(filename, std::ios::binary);
+        if (!file.is_open()) {
+            continue;
+        }
+
+        auto result = SquFormat::read(file);
+        TEST_ASSERT(result.has_value());
+        const auto& pat = result.value();
+
+        TEST_ASSERT(pat.num_tracks == 8);
+        TEST_ASSERT(pat.num_points > 0);
+        TEST_ASSERT(pat.num_points <= SquPattern::kMaxPoints);
+        TEST_ASSERT(pat.speed_us > 0.0);
+    }
+}
+
+// 2. Round-trip completo de escrita e leitura de SQU
+void test_squ_round_trip() {
+    SquPattern original{};
+    original.speed_us = 125.5;
+    original.num_tracks = 8;
+    original.num_points = 60; // Padrão 60 dentes de virabrequim
+
+    // Configura dentes: dente 58 e 59 faltantes
+    for (size_t i = 0; i < original.num_points; ++i) {
+        if (i < 58) {
+            original.set_bit(i, 0, (i % 2 == 0)); // D0 = CKP alternado
+        } else {
+            original.set_bit(i, 0, false);        // Dentes faltantes
+        }
+        // D1 = Sinal de fase CMP (nível alto nos primeiros 30 dentes)
+        original.set_bit(i, 1, i < 30);
+    }
+
+    std::stringstream ss(std::ios::in | std::ios::out | std::ios::binary);
+    auto write_res = SquFormat::write(ss, original);
+    TEST_ASSERT(write_res.has_value());
+
+    // Tamanho deve ser exatamente 2926 bytes
+    std::string data = ss.str();
+    TEST_ASSERT(data.size() == SquPattern::kTotalFileSize);
+
+    // Lê de volta
+    ss.seekg(0);
+    auto read_res = SquFormat::read(ss);
+    TEST_ASSERT(read_res.has_value());
+
+    const auto& parsed = read_res.value();
+    TEST_ASSERT_NEAR(parsed.speed_us, 125.5, 1e-9);
+    TEST_ASSERT(parsed.num_tracks == 8);
+    TEST_ASSERT(parsed.num_points == 60);
+
+    for (size_t i = 0; i < original.num_points; ++i) {
+        TEST_ASSERT(parsed.get_bit(i, 0) == original.get_bit(i, 0));
+        TEST_ASSERT(parsed.get_bit(i, 1) == original.get_bit(i, 1));
+        TEST_ASSERT(parsed.get_bit(i, 2) == false);
+    }
+}
+
+// 3. Tratamento de erros e corrupção em SQU
+void test_squ_error_handling() {
+    // 1. Buffer muito pequeno
+    {
+        std::stringstream ss("curto");
+        auto res = SquFormat::read(ss);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == SquError::InvalidSize);
+    }
+
+    // 2. Mágica inválida
+    {
+        std::vector<char> corrupt(SquPattern::kTotalFileSize, 0);
+        std::stringstream ss(std::string(corrupt.begin(), corrupt.end()));
+        auto res = SquFormat::read(ss);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == SquError::InvalidMagic);
+    }
+
+    // 3. Pontos excedendo limite
+    {
+        SquPattern invalid{};
+        invalid.num_points = 2000;
+        std::stringstream ss;
+        auto res = SquFormat::write(ss, invalid);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == SquError::TooManyPoints);
+    }
+}
+
+// 4. Round-trip completo de escrita e leitura de RFC
+void test_rfc_round_trip() {
+    RfcWaveform original{};
+    original.num_points = 512;
+    original.volt_div = 3;   // Código V/div
+    original.zero_pos = 2048; // Centro ADC
+    original.samples.resize(512);
+
+    for (size_t i = 0; i < original.num_points; ++i) {
+        double rad = (2.0 * 3.141592653589793 * static_cast<double>(i)) / 64.0;
+        original.samples[i] = static_cast<int16_t>(2048 + 500 * std::sin(rad));
+    }
+
+    std::stringstream ss(std::ios::in | std::ios::out | std::ios::binary);
+    auto write_res = RfcFormat::write(ss, original);
+    TEST_ASSERT(write_res.has_value());
+
+    TEST_ASSERT(ss.str().size() == original.expected_file_size());
+    TEST_ASSERT(ss.str().size() == 8 + (512 * 2));
+
+    ss.seekg(0);
+    auto read_res = RfcFormat::read(ss);
+    TEST_ASSERT(read_res.has_value());
+
+    const auto& parsed = read_res.value();
+    TEST_ASSERT(parsed.num_points == original.num_points);
+    TEST_ASSERT(parsed.volt_div == original.volt_div);
+    TEST_ASSERT(parsed.zero_pos == original.zero_pos);
+    TEST_ASSERT(parsed.samples.size() == original.samples.size());
+
+    for (size_t i = 0; i < original.num_points; ++i) {
+        TEST_ASSERT(parsed.samples[i] == original.samples[i]);
+    }
+}
+
+// 5. Tratamento de erros e corrupção em RFC
+void test_rfc_error_handling() {
+    // 1. Arquivo menor que o cabeçalho de 8 bytes
+    {
+        std::stringstream ss("1234");
+        auto res = RfcFormat::read(ss);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == RfcError::InvalidSize);
+    }
+
+    // 2. Cabeçalho indica 100 pontos, mas só fornece 10 bytes de dados
+    {
+        std::vector<uint8_t> truncated(8 + 10, 0);
+        uint32_t pts = 100;
+        std::memcpy(truncated.data(), &pts, sizeof(uint32_t));
+        std::stringstream ss(std::string(reinterpret_cast<const char*>(truncated.data()), truncated.size()));
+        auto res = RfcFormat::read(ss);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == RfcError::InvalidSize);
+    }
+
+    // 3. 0 pontos
+    {
+        RfcWaveform invalid{};
+        invalid.num_points = 0;
+        std::stringstream ss;
+        auto res = RfcFormat::write(ss, invalid);
+        TEST_ASSERT(!res.has_value());
+        TEST_ASSERT(res.error() == RfcError::TooFewPoints);
+    }
+}
+
+// 6. Teste de compatibilidade de exportação TSV / CSV
+void test_legacy_tsv_export() {
+    ChannelExportData ch1{};
+    ch1.channel_id = 1;
+    ch1.clock_interval_s = 1e-6;
+    ch1.probe_attenuation = 10;
+    ch1.volt_div = 2.0;
+    ch1.unit = "V";
+    ch1.samples = { 0.12345, 1.23456, -0.98765 };
+
+    // Exportação de canal individual com cabeçalhos de metadados
+    {
+        std::stringstream ss;
+        LegacyTsvExporter::export_single_channel(ss, ch1, ExportFormat::Txt);
+        std::string out = ss.str();
+
+        TEST_ASSERT(out.find("#CHANNEL:CH1\n") != std::string::npos);
+        TEST_ASSERT(out.find("#CLOCK=0.000001000\n") != std::string::npos);
+        TEST_ASSERT(out.find("#SIZE=3\n") != std::string::npos);
+        TEST_ASSERT(out.find("#PROBE=10\n") != std::string::npos);
+        TEST_ASSERT(out.find("#VOLTDIV=2.0000\n") != std::string::npos);
+        TEST_ASSERT(out.find("#UNITS:V\n\n") != std::string::npos);
+        TEST_ASSERT(out.find("0.1235\n") != std::string::npos);
+        TEST_ASSERT(out.find("1.2346\n") != std::string::npos);
+        TEST_ASSERT(out.find("-0.9877\n") != std::string::npos);
+    }
+
+    // Exportação multicanal CSV
+    {
+        ChannelExportData ch2 = ch1;
+        ch2.channel_id = 2;
+        ch2.samples = { 3.33333, 4.44444 };
+
+        std::vector<ChannelExportData> channels = { ch1, ch2 };
+        std::stringstream ss;
+        LegacyTsvExporter::export_multi_channel(ss, channels, ExportFormat::Csv);
+        std::string out = ss.str();
+
+        TEST_ASSERT(out.find("CH1,CH2\n") != std::string::npos);
+        TEST_ASSERT(out.find("0.1235,3.3333\n") != std::string::npos);
+        TEST_ASSERT(out.find("1.2346,4.4444\n") != std::string::npos);
+        TEST_ASSERT(out.find("-0.9877,0.0000\n") != std::string::npos);
+    }
+}
+
+int main() {
+    std::cout << "=== Teste de Formatos Legados (G06) ===\n";
+
+    run_test("Leitura de Arquivos SQU Originais", test_read_existing_squ_files);
+    run_test("Round-Trip de SQU", test_squ_round_trip);
+    run_test("Tratamento de Erros de SQU", test_squ_error_handling);
+    run_test("Round-Trip de RFC", test_rfc_round_trip);
+    run_test("Tratamento de Erros de RFC", test_rfc_error_handling);
+    run_test("Exportação Legada TSV / CSV / TXT", test_legacy_tsv_export);
+
+    std::cout << "=======================================\n";
+    std::cout << "Resultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
+
+    return (passed_tests == total_tests) ? 0 : 1;
+}

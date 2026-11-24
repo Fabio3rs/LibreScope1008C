@@ -276,6 +276,10 @@ add_executable(test_behavior_corpus tests/test_behavior_corpus.cpp)
 target_link_libraries(test_behavior_corpus PRIVATE hantek_core)
 add_test(NAME TestBehaviorCorpus COMMAND test_behavior_corpus WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_executable(test_legacy_formats tests/test_legacy_formats.cpp)
+target_link_libraries(test_legacy_formats PRIVATE hantek_core)
+add_test(NAME TestLegacyFormats COMMAND test_legacy_formats WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_executable(test_usb tests/test_usb_device.cpp)
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
