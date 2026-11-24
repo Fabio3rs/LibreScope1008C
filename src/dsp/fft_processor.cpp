@@ -92,16 +92,28 @@ FftResult FftProcessor::compute(
     double sample_rate,
     FftWindowType window,
     FftScaleType scale,
-    size_t target_size
+    size_t target_size,
+    size_t start_offset,
+    size_t count
 ) {
     FftResult result;
-    if (samples.empty() || sample_rate <= 0.0) {
+    std::span<const float> slice = samples;
+    if (start_offset < samples.size()) {
+        slice = samples.subspan(start_offset);
+        if (count > 0 && count < slice.size()) {
+            slice = slice.subspan(0, count);
+        }
+    } else if (start_offset > 0) {
+        return result;
+    }
+
+    if (slice.size() < 16 || sample_rate <= 0.0) {
         return result;
     }
 
     size_t n = target_size;
     if (n == 0 || (n & (n - 1)) != 0) {
-        n = next_power_of_two(samples.size());
+        n = next_power_of_two(slice.size());
         if (n < 256) n = 256;
         if (n > 4096) n = 4096;
     }
@@ -122,9 +134,9 @@ FftResult FftProcessor::compute(
 
     // Preencher buffer complexo com janela aplicada
     std::vector<std::complex<double>> buffer(n, std::complex<double>(0.0, 0.0));
-    size_t copy_len = std::min(samples.size(), n);
+    size_t copy_len = std::min(slice.size(), n);
     for (size_t i = 0; i < copy_len; ++i) {
-        buffer[i] = std::complex<double>(static_cast<double>(samples[i]) * w[i], 0.0);
+        buffer[i] = std::complex<double>(static_cast<double>(slice[i]) * w[i], 0.0);
     }
 
     // Reordenação de bits (Bit-reversal)
@@ -151,9 +163,10 @@ FftResult FftProcessor::compute(
         }
     }
 
-    // Extrair magnitudes dos bins positivos (0 até N/2)
+    // Extrair magnitudes e fases dos bins positivos (0 até N/2)
     const size_t num_bins = n / 2;
     result.magnitudes.resize(num_bins, 0.0);
+    result.phases.resize(num_bins, 0.0);
     result.frequency_step = sample_rate / static_cast<double>(n);
     result.nyquist_frequency = sample_rate * 0.5;
 
@@ -188,6 +201,8 @@ FftResult FftProcessor::compute(
         }
 
         result.magnitudes[k] = mag;
+        result.phases[k] = std::arg(buffer[k]);
+
         if (mag > max_mag) {
             max_mag = mag;
             max_idx = k;
@@ -197,6 +212,7 @@ FftResult FftProcessor::compute(
     result.peak_bin_index = max_idx;
     result.peak_frequency = static_cast<double>(max_idx) * result.frequency_step;
     result.peak_magnitude = max_mag;
+    result.valid = true;
 
     return result;
 }

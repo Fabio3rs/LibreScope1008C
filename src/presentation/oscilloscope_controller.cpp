@@ -1065,9 +1065,14 @@ void OscilloscopeController::on_timer_tick() {
 }
 
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
+    {
+        std::lock_guard lock(data_mutex_);
+        latest_batch_ = batch;
+    }
     for (size_t ch = 0; ch < 8; ++ch) {
         stats_[ch] = batch.calculate_statistics(ch);
     }
+    trigger_fft_calculation();
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
@@ -1092,6 +1097,140 @@ void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samp
         diagnostic_text_ = new_text;
         emit diagnosticTextChanged(diagnostic_text_);
     }
+}
+
+void OscilloscopeController::set_fft_enabled(bool enabled) {
+    if (fft_enabled_ != enabled) {
+        fft_enabled_ = enabled;
+        emit fftEnabledChanged(enabled);
+        trigger_fft_calculation();
+    }
+}
+
+void OscilloscopeController::set_fft_channel(int ch) {
+    if (fft_channel_ != ch && ch >= 0 && ch < 8) {
+        fft_channel_ = ch;
+        emit fftChannelChanged(ch);
+        trigger_fft_calculation();
+    }
+}
+
+void OscilloscopeController::set_fft_window(int win) {
+    if (fft_window_ != win && win >= 0 && win <= 5) {
+        fft_window_ = win;
+        emit fftWindowChanged(win);
+        trigger_fft_calculation();
+    }
+}
+
+void OscilloscopeController::set_fft_scale(int sc) {
+    if (fft_scale_ != sc && sc >= 0 && sc <= 2) {
+        fft_scale_ = sc;
+        emit fftScaleChanged(sc);
+        trigger_fft_calculation();
+    }
+}
+
+void OscilloscopeController::set_fft_size(int sz) {
+    if (fft_size_ != sz && sz >= 256 && sz <= 4096) {
+        fft_size_ = sz;
+        emit fftSizeChanged(sz);
+        trigger_fft_calculation();
+    }
+}
+
+double OscilloscopeController::fft_peak_frequency() const {
+    std::lock_guard lock(fft_mutex_);
+    return latest_fft_.peak_frequency;
+}
+
+double OscilloscopeController::fft_peak_magnitude() const {
+    std::lock_guard lock(fft_mutex_);
+    return latest_fft_.peak_magnitude;
+}
+
+double OscilloscopeController::fft_frequency_step() const {
+    std::lock_guard lock(fft_mutex_);
+    return latest_fft_.frequency_step;
+}
+
+double OscilloscopeController::fft_nyquist_frequency() const {
+    std::lock_guard lock(fft_mutex_);
+    return latest_fft_.nyquist_frequency;
+}
+
+bool OscilloscopeController::fft_valid() const {
+    std::lock_guard lock(fft_mutex_);
+    return latest_fft_.valid;
+}
+
+QVariantList OscilloscopeController::getFftMagnitudes() const {
+    std::lock_guard lock(fft_mutex_);
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(latest_fft_.magnitudes.size()));
+    for (double v : latest_fft_.magnitudes) {
+        list.append(v);
+    }
+    return list;
+}
+
+QVariantList OscilloscopeController::getFftPhases() const {
+    std::lock_guard lock(fft_mutex_);
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(latest_fft_.phases.size()));
+    for (double v : latest_fft_.phases) {
+        list.append(v);
+    }
+    return list;
+}
+
+QVariantList OscilloscopeController::getFftFrequencies() const {
+    std::lock_guard lock(fft_mutex_);
+    QVariantList list;
+    const size_t n = latest_fft_.magnitudes.size();
+    list.reserve(static_cast<qsizetype>(n));
+    for (size_t i = 0; i < n; ++i) {
+        list.append(static_cast<double>(i) * latest_fft_.frequency_step);
+    }
+    return list;
+}
+
+void OscilloscopeController::trigger_fft_calculation() {
+    if (!fft_enabled_) return;
+
+    std::vector<float> samples;
+    double rate = 0.0;
+    {
+        std::lock_guard lock(data_mutex_);
+        if (fft_channel_ >= 0 && fft_channel_ < 8 && latest_batch_.has_voltage_samples(fft_channel_)) {
+            samples = latest_batch_.channels[fft_channel_];
+            rate = latest_batch_.sample_rate_hz;
+        }
+    }
+
+    if (samples.size() < 16 || rate <= 0.0) {
+        {
+            std::lock_guard lock(fft_mutex_);
+            latest_fft_ = {};
+        }
+        emit fftResultUpdated();
+        return;
+    }
+
+    const auto win = static_cast<dsp::FftWindowType>(std::clamp(fft_window_, 0, 5));
+    const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 2));
+    const size_t sz = static_cast<size_t>(fft_size_ > 0 ? fft_size_ : 1024);
+
+    (void)QtConcurrent::run([this, s = std::move(samples), rate, win, sc, sz]() {
+        auto res = dsp::FftProcessor::compute(s, rate, win, sc, sz);
+        {
+            std::lock_guard lock(fft_mutex_);
+            latest_fft_ = std::move(res);
+        }
+        QMetaObject::invokeMethod(this, [this]() {
+            emit fftResultUpdated();
+        }, Qt::QueuedConnection);
+    });
 }
 
 } // namespace hantek::presentation

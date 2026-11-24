@@ -27,11 +27,13 @@ enum class FftScaleType {
 /// Resultado do cálculo da FFT
 struct FftResult {
     std::vector<double> magnitudes; ///< Magnitudes espectrais dos bins positivos (0 até N/2)
+    std::vector<double> phases;     ///< Fases espectrais dos bins positivos (-pi a +pi radianos)
     double frequency_step{0.0};     ///< Resolução em frequência (Hz por bin)
     double nyquist_frequency{0.0};  ///< Frequência máxima de Nyquist (taxa / 2)
     size_t peak_bin_index{0};       ///< Índice do bin de maior energia
     double peak_frequency{0.0};     ///< Frequência correspondente ao pico máximo
     double peak_magnitude{0.0};     ///< Magnitude no pico máximo
+    bool valid{false};              ///< Indica se o cálculo foi concluído com sucesso
 };
 
 /**
@@ -50,6 +52,8 @@ public:
      * @param window Janela de ponderação selecionada
      * @param scale Escala linear ou logarítmica (dBV)
      * @param target_size Tamanho da FFT (potência de 2: 512, 1024, 2048, 4096; 0 para auto)
+     * @param start_offset Deslocamento inicial da região (0 para início)
+     * @param count Quantidade de amostras da região (0 para até o fim)
      * @return FftResult Estrutura com os bins e métricas de frequência
      */
     [[nodiscard]] static FftResult compute(
@@ -57,7 +61,9 @@ public:
         double sample_rate,
         FftWindowType window = FftWindowType::Hanning,
         FftScaleType scale = FftScaleType::Decibels,
-        size_t target_size = 1024
+        size_t target_size = 1024,
+        size_t start_offset = 0,
+        size_t count = 0
     );
 
     /// Gera os coeficientes da janela de ponderação selecionada

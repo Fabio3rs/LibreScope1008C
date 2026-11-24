@@ -19,6 +19,7 @@
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/dsp/fft_processor.hpp"
 
 namespace hantek::presentation {
 
@@ -58,6 +59,18 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString currentAmrFile READ current_amr_file NOTIFY currentAmrFileChanged)
     Q_PROPERTY(QString currentPresetName READ current_preset_name NOTIFY currentPresetNameChanged)
     Q_PROPERTY(int channelCount READ channel_count CONSTANT)
+
+    // Ferramenta de Análise FFT Integrada (G21)
+    Q_PROPERTY(bool fftEnabled READ fft_enabled WRITE set_fft_enabled NOTIFY fftEnabledChanged)
+    Q_PROPERTY(int fftChannel READ fft_channel WRITE set_fft_channel NOTIFY fftChannelChanged)
+    Q_PROPERTY(int fftWindow READ fft_window WRITE set_fft_window NOTIFY fftWindowChanged)
+    Q_PROPERTY(int fftScale READ fft_scale WRITE set_fft_scale NOTIFY fftScaleChanged)
+    Q_PROPERTY(int fftSize READ fft_size WRITE set_fft_size NOTIFY fftSizeChanged)
+    Q_PROPERTY(double fftPeakFrequency READ fft_peak_frequency NOTIFY fftResultUpdated)
+    Q_PROPERTY(double fftPeakMagnitude READ fft_peak_magnitude NOTIFY fftResultUpdated)
+    Q_PROPERTY(double fftFrequencyStep READ fft_frequency_step NOTIFY fftResultUpdated)
+    Q_PROPERTY(double fftNyquistFrequency READ fft_nyquist_frequency NOTIFY fftResultUpdated)
+    Q_PROPERTY(bool fftValid READ fft_valid NOTIFY fftResultUpdated)
     Q_PROPERTY(int sampleCount READ sample_count NOTIFY dataUpdated)
     Q_PROPERTY(double timeSpanSeconds READ time_span_seconds NOTIFY dataUpdated)
 
@@ -147,6 +160,28 @@ public:
     Q_INVOKABLE int getChannelSampleCount(int ch) const;
     Q_INVOKABLE double getChannelTimeSpan(int ch) const;
 
+    // Métodos Q_INVOKABLE para extração de dados FFT (G21)
+    Q_INVOKABLE QVariantList getFftMagnitudes() const;
+    Q_INVOKABLE QVariantList getFftPhases() const;
+    Q_INVOKABLE QVariantList getFftFrequencies() const;
+
+    [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
+    void set_fft_enabled(bool enabled);
+    [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
+    void set_fft_channel(int ch);
+    [[nodiscard]] int fft_window() const noexcept { return fft_window_; }
+    void set_fft_window(int win);
+    [[nodiscard]] int fft_scale() const noexcept { return fft_scale_; }
+    void set_fft_scale(int sc);
+    [[nodiscard]] int fft_size() const noexcept { return fft_size_; }
+    void set_fft_size(int sz);
+    [[nodiscard]] double fft_peak_frequency() const;
+    [[nodiscard]] double fft_peak_magnitude() const;
+    [[nodiscard]] double fft_frequency_step() const;
+    [[nodiscard]] double fft_nyquist_frequency() const;
+    [[nodiscard]] bool fft_valid() const;
+    void trigger_fft_calculation();
+
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
     [[nodiscard]] double get_sample_rate() const;
@@ -170,6 +205,12 @@ signals:
     void measurementsUpdated();
     void acquisitionStateChanged(const QString& state);
     void recordingChanged(bool recording);
+    void fftEnabledChanged(bool enabled);
+    void fftChannelChanged(int ch);
+    void fftWindowChanged(int win);
+    void fftScaleChanged(int scale);
+    void fftSizeChanged(int size);
+    void fftResultUpdated();
 
 private slots:
     void on_timer_tick();
@@ -218,6 +259,15 @@ private:
 
     std::array<ChannelPresentationConfig, 8> channels_{};
     std::array<core::ChannelStatistics, 8> stats_{};
+
+    // Estado da ferramenta FFT (G21)
+    bool fft_enabled_{false};
+    int fft_channel_{0};
+    int fft_window_{1}; // 1 = Hanning
+    int fft_scale_{1};  // 1 = Decibels (HTFFTDll)
+    int fft_size_{1024};
+    mutable std::mutex fft_mutex_;
+    dsp::FftResult latest_fft_{};
 
     QTimer* timer_{nullptr};
 };

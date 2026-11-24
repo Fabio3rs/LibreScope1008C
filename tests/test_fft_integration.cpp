@@ -1,0 +1,317 @@
+#include <iostream>
+#include <vector>
+#include <cmath>
+#include <numbers>
+#include <cassert>
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QTimer>
+
+#include "hantek/core/samples.hpp"
+#include "hantek/dsp/fft_processor.hpp"
+#include "hantek/presentation/oscilloscope_controller.hpp"
+
+using namespace hantek;
+using namespace hantek::dsp;
+using namespace hantek::core;
+
+namespace {
+
+int total_tests = 0;
+int passed_tests = 0;
+
+void run_test(const char* name, void (*test_func)()) {
+    ++total_tests;
+    std::cout << "[RUN ] " << name << " ... ";
+    try {
+        test_func();
+        std::cout << "OK\n";
+        ++passed_tests;
+    } catch (const std::exception& e) {
+        std::cout << "FAILED: " << e.what() << "\n";
+    } catch (...) {
+        std::cout << "FAILED: unknown exception\n";
+    }
+}
+
+#define TEST_ASSERT(cond) \
+    do { \
+        if (!(cond)) { \
+            throw std::runtime_error(std::string("Assertion failed: ") + #cond + " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+#define TEST_ASSERT_NEAR(a, b, eps) \
+    do { \
+        if (std::abs((a) - (b)) > (eps)) { \
+            throw std::runtime_error(std::string("Assertion failed: |") + #a + " - " + #b + "| = " + \
+                                     std::to_string(std::abs((a) - (b))) + " > " + std::to_string(eps) + \
+                                     " at line " + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+} // namespace
+
+// 1. Exatidão da frequência de pico em senoide analítica
+void test_fft_sine_peak_frequency_accuracy() {
+    constexpr double rate = 50'000.0;
+    // 3125 Hz corresponde exatamente ao bin 128 (128 * 50000 / 2048 = 3125 Hz)
+    constexpr double freq = 3125.0;
+    constexpr size_t n = 2048;
+
+    std::vector<float> sine(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        sine[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * freq * t));
+    }
+
+    auto res = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Linear, 2048);
+    TEST_ASSERT(res.valid);
+    TEST_ASSERT(res.magnitudes.size() == 1024);
+    TEST_ASSERT_NEAR(res.nyquist_frequency, 25'000.0, 1e-4);
+
+    // Resolução por bin: 50000 / 2048 = 24.414 Hz
+    TEST_ASSERT_NEAR(res.frequency_step, 50'000.0 / 2048.0, 1e-4);
+    // Pico deve coincidir exatamente com 3125 Hz (dentro de 1 bin)
+    TEST_ASSERT_NEAR(res.peak_frequency, 3125.0, res.frequency_step);
+    // Em escala linear normalizada, magnitude do pico de senoide de 1Vpk em bin exato deve ser ~1.0
+    TEST_ASSERT_NEAR(res.peak_magnitude, 1.0, 0.05);
+}
+
+// 2. Comparação de vazamento espectral entre janelas (Rectangular vs Hanning vs Blackman)
+void test_fft_window_spectral_leakage_comparison() {
+    constexpr double rate = 50'000.0;
+    // Frequência não-múltipla exata do bin para forçar espalhamento espectral
+    constexpr double freq = 1234.5;
+    constexpr size_t n = 1024;
+
+    std::vector<float> sine(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        sine[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * freq * t));
+    }
+
+    auto res_rect = FftProcessor::compute(sine, rate, FftWindowType::Rectangular, FftScaleType::Decibels, 1024);
+    auto res_hann = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Decibels, 1024);
+    auto res_blackman = FftProcessor::compute(sine, rate, FftWindowType::Blackman, FftScaleType::Decibels, 1024);
+
+    TEST_ASSERT(res_rect.valid && res_hann.valid && res_blackman.valid);
+
+    // Ambas identificam o pico em torno de 1234.5 Hz
+    TEST_ASSERT_NEAR(res_rect.peak_frequency, 1234.5, res_rect.frequency_step * 1.5);
+    TEST_ASSERT_NEAR(res_hann.peak_frequency, 1234.5, res_hann.frequency_step * 1.5);
+    TEST_ASSERT_NEAR(res_blackman.peak_frequency, 1234.5, res_blackman.frequency_step * 1.5);
+
+    // Avalia o piso de ruído / vazamento 15 bins afastado do pico
+    const size_t test_bin = res_hann.peak_bin_index + 15;
+    if (test_bin < res_hann.magnitudes.size()) {
+        const double leak_rect = res_rect.magnitudes[test_bin];
+        const double leak_hann = res_hann.magnitudes[test_bin];
+        const double leak_blackman = res_blackman.magnitudes[test_bin];
+
+        // Critério científico: janelas Hanning e Blackman atenuam os lóbulos laterais
+        // muito mais profundamente que a janela Retangular (leak_hann < leak_rect)
+        TEST_ASSERT(leak_hann < leak_rect);
+        TEST_ASSERT(leak_blackman < leak_rect);
+    }
+}
+
+// 3. Validação das escalas: Linear, Decibels (HTFFTDll) e DecibelsRms (dBV)
+void test_fft_scales_linear_db_dbrms() {
+    constexpr double rate = 100'000.0;
+    constexpr double freq = 1000.0;
+    constexpr size_t n = 1024;
+
+    std::vector<float> sine(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        // Senoide pura com exatamente 1.0 V de pico (1.0 Vpk = 0.707 Vrms)
+        sine[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * freq * t));
+    }
+
+    auto res_lin = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Linear, 1024);
+    auto res_db = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Decibels, 1024);
+    auto res_dbv = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::DecibelsRms, 1024);
+
+    // 1. Linear: Pico de ~1.0 V
+    TEST_ASSERT_NEAR(res_lin.peak_magnitude, 1.0, 0.05);
+
+    // 2. Decibels (HTFFTDll original: 20*log10(V_peak)): Senoide de 1Vpk = 0.0 dB
+    TEST_ASSERT_NEAR(res_db.peak_magnitude, 0.0, 0.5);
+
+    // 3. DecibelsRms (dBV padrão: 20*log10(V_rms)): Senoide de 1Vpk (0.707 Vrms) = -3.01 dBV
+    TEST_ASSERT_NEAR(res_dbv.peak_magnitude, -3.01, 0.5);
+}
+
+// 4. Detecção de harmônicos em onda quadrada (f0, 3*f0, 5*f0)
+void test_fft_harmonics_detection_square_wave() {
+    constexpr double rate = 100'000.0;
+    constexpr double f0 = 1000.0;
+    constexpr size_t n = 2048;
+
+    std::vector<float> sq(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        // Onda quadrada 50% duty cycle: fundamental + harmônicos ímpares
+        sq[i] = (std::sin(2.0 * std::numbers::pi * f0 * t) >= 0.0) ? 1.0f : -1.0f;
+    }
+
+    auto res = FftProcessor::compute(sq, rate, FftWindowType::Hanning, FftScaleType::Linear, 2048);
+    TEST_ASSERT(res.valid);
+
+    // Fundamental em 1000 Hz
+    size_t bin_f0 = static_cast<size_t>(std::round(1000.0 / res.frequency_step));
+    size_t bin_3f0 = static_cast<size_t>(std::round(3000.0 / res.frequency_step));
+    size_t bin_5f0 = static_cast<size_t>(std::round(5000.0 / res.frequency_step));
+
+    double mag_f0 = res.magnitudes[bin_f0];
+    double mag_3f0 = res.magnitudes[bin_3f0];
+    double mag_5f0 = res.magnitudes[bin_5f0];
+
+    // Série de Fourier da onda quadrada: a3 = a1 / 3, a5 = a1 / 5
+    TEST_ASSERT(mag_f0 > mag_3f0);
+    TEST_ASSERT(mag_3f0 > mag_5f0);
+    TEST_ASSERT_NEAR(mag_3f0, mag_f0 / 3.0, 0.1);
+    TEST_ASSERT_NEAR(mag_5f0, mag_f0 / 5.0, 0.1);
+}
+
+// 5. Fase espectral: Comparação de defasagem de 90 graus entre Seno e Cosseno
+void test_fft_phase_sine_vs_cosine() {
+    constexpr double rate = 50'000.0;
+    constexpr double freq = 1000.0;
+    constexpr size_t n = 1024;
+
+    std::vector<float> sine(n);
+    std::vector<float> cosine(n);
+    for (size_t i = 0; i < n; ++i) {
+        const double t = static_cast<double>(i) / rate;
+        sine[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * freq * t));
+        cosine[i] = static_cast<float>(std::cos(2.0 * std::numbers::pi * freq * t));
+    }
+
+    auto res_sin = FftProcessor::compute(sine, rate, FftWindowType::Rectangular, FftScaleType::Linear, 1024);
+    auto res_cos = FftProcessor::compute(cosine, rate, FftWindowType::Rectangular, FftScaleType::Linear, 1024);
+
+    TEST_ASSERT(res_sin.valid && res_cos.valid);
+    TEST_ASSERT(res_sin.phases.size() == res_sin.magnitudes.size());
+
+    const size_t pk_bin = res_sin.peak_bin_index;
+    double phase_sin = res_sin.phases[pk_bin];
+    double phase_cos = res_cos.phases[pk_bin];
+
+    // Defasagem entre seno (-pi/2) e cosseno (0) no pico é de pi/2 (~1.5708 radianos = 90 graus)
+    double diff = std::abs(phase_cos - phase_sin);
+    if (diff > std::numbers::pi) diff = 2.0 * std::numbers::pi - diff;
+    TEST_ASSERT_NEAR(diff, std::numbers::pi / 2.0, 0.15);
+}
+
+// 6. Seleção de região (start_offset e count)
+void test_fft_region_selection() {
+    constexpr double rate = 100'000.0;
+    constexpr size_t total_n = 4000;
+
+    std::vector<float> signal(total_n, 0.0f);
+    // Preenche intervalo [1500..3000] com senoide de 4000 Hz
+    for (size_t i = 1500; i < 3000; ++i) {
+        double t = static_cast<double>(i) / rate;
+        signal[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 4000.0 * t));
+    }
+
+    // Calcula FFT apenas na região selecionada [1500, 1500 + 1024)
+    auto res_region = FftProcessor::compute(signal, rate, FftWindowType::Hanning, FftScaleType::Linear, 1024, 1500, 1024);
+    TEST_ASSERT(res_region.valid);
+    // Pico na região selecionada deve ser exatamente 4000 Hz
+    TEST_ASSERT_NEAR(res_region.peak_frequency, 4000.0, res_region.frequency_step);
+}
+
+// 7. Amostras insuficientes ou taxa inválida
+void test_fft_insufficient_samples_and_unknown_rate() {
+    std::vector<float> few_samples = { 1.0f, 2.0f, 3.0f };
+    auto res_few = FftProcessor::compute(few_samples, 50'000.0);
+    TEST_ASSERT(!res_few.valid);
+    TEST_ASSERT(res_few.magnitudes.empty());
+
+    std::vector<float> normal_samples(500, 1.0f);
+    auto res_no_rate = FftProcessor::compute(normal_samples, 0.0);
+    TEST_ASSERT(!res_no_rate.valid);
+    TEST_ASSERT(res_no_rate.magnitudes.empty());
+}
+
+// 8. Integração Assíncrona com o OscilloscopeController (Qt Quick)
+void test_oscilloscope_controller_async_fft_integration() {
+    int argc = 1;
+    char arg0[] = "test_fft";
+    char* argv[] = { arg0, nullptr };
+    QCoreApplication app(argc, argv);
+
+    presentation::OscilloscopeController controller;
+    controller.stop(); // Interrompe aquisição simulada de fundo para isolar o lote injetado
+
+    // Configura e habilita FFT
+    controller.set_fft_channel(0);
+    controller.set_fft_window(1); // Hanning
+    controller.set_fft_scale(1);  // Decibels
+    controller.set_fft_size(1024);
+    controller.set_fft_enabled(true);
+
+    TEST_ASSERT(controller.fft_enabled());
+    TEST_ASSERT(controller.fft_channel() == 0);
+    TEST_ASSERT(controller.fft_window() == 1);
+    TEST_ASSERT(controller.fft_scale() == 1);
+    TEST_ASSERT(controller.fft_size() == 1024);
+
+    // Injeta lote de 1000 Hz
+    SampleBatch batch;
+    batch.sample_rate_hz = 50'000.0;
+    batch.time_quality = TimeQuality::HardwareClock;
+    batch.channels[0].resize(2000);
+    for (size_t i = 0; i < 2000; ++i) {
+        batch.channels[0][i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * 1000.0 * (i / 50'000.0)));
+    }
+
+    bool fft_notified = false;
+    QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, [&]() {
+        fft_notified = true;
+    });
+
+    controller.update_channel_measurements(batch);
+
+    // Processa eventos Qt aguardando a conclusão do cálculo assíncrono em segundo plano
+    QTimer timer;
+    timer.setSingleShot(true);
+    QEventLoop loop;
+    QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, &loop, &QEventLoop::quit);
+    QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+    timer.start(1000); // 1 segundo timeout
+    loop.exec();
+
+    TEST_ASSERT(fft_notified);
+    TEST_ASSERT(controller.fft_valid());
+    TEST_ASSERT_NEAR(controller.fft_peak_frequency(), 1000.0, 50.0);
+    TEST_ASSERT_NEAR(controller.fft_nyquist_frequency(), 25'000.0, 1.0);
+
+    auto mags = controller.getFftMagnitudes();
+    auto phases = controller.getFftPhases();
+    auto freqs = controller.getFftFrequencies();
+
+    TEST_ASSERT(!mags.isEmpty());
+    TEST_ASSERT(!phases.isEmpty());
+    TEST_ASSERT(!freqs.isEmpty());
+    TEST_ASSERT(mags.size() == phases.size());
+    TEST_ASSERT(mags.size() == freqs.size());
+}
+
+int main() {
+    std::cout << "=== TestFftIntegration (G21) ===\n";
+    run_test("test_fft_sine_peak_frequency_accuracy", test_fft_sine_peak_frequency_accuracy);
+    run_test("test_fft_window_spectral_leakage_comparison", test_fft_window_spectral_leakage_comparison);
+    run_test("test_fft_scales_linear_db_dbrms", test_fft_scales_linear_db_dbrms);
+    run_test("test_fft_harmonics_detection_square_wave", test_fft_harmonics_detection_square_wave);
+    run_test("test_fft_phase_sine_vs_cosine", test_fft_phase_sine_vs_cosine);
+    run_test("test_fft_region_selection", test_fft_region_selection);
+    run_test("test_fft_insufficient_samples_and_unknown_rate", test_fft_insufficient_samples_and_unknown_rate);
+    run_test("test_oscilloscope_controller_async_fft_integration", test_oscilloscope_controller_async_fft_integration);
+
+    std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
+    return (passed_tests == total_tests) ? 0 : 1;
+}

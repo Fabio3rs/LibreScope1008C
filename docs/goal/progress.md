@@ -414,6 +414,27 @@
   - CTest em `build_qt6_official`: **33/33 testes passando (100% de sucesso)**.
 - **Critério de Aceite G20:** Cumprido integralmente.
 
+### [2026-11-24] G21: Integrar a FFT na Aplicação
+- **Processamento Espectral Assíncrono Desacoplado:**
+  - Integrado cálculo de FFT via `QtConcurrent::run` no `OscilloscopeController::trigger_fft_calculation()`, evitando degradação de frame rate na thread de renderização da interface gráfica Qt Quick (60 FPS mantidos).
+  - Notificação reativa via sinal `fftResultUpdated()` e métodos invocáveis `getFftMagnitudes()`, `getFftPhases()` e `getFftFrequencies()`.
+- **Janelas Espectrais e Normalização:**
+  - 6 janelas padronizadas suportadas: Retangular, Hanning (Hann), Hamming, Blackman, Flat-Top e Bartlett.
+  - Normalização rigorosa por $\sum w[i]$ garantindo magnitude unitária calibrada para ondas senoidais em frequência síncrona de bin.
+- **Escalas e Domínios:**
+  - **Linear:** Magnitude em volts de pico ($V_{\text{pk}}$).
+  - **Decibels (dB):** Escala logarítmica relativa a $1\,\text{V}_{\text{pk}}$ ($20\log_{10}$), compatível com `HTFFTDll.dll`.
+  - **Decibels RMS (dBV RMS):** Escala logarítmica referenciada a $1\,\text{V}_{\text{rms}}$ ($V_{\text{rms}} = V_{\text{pk}} / \sqrt{2}$).
+  - Extração simultânea de amplitude e fase angular ($-\pi$ a $+\pi$ radianos).
+- **Seleção de Região e Robustez:**
+  - Suporte a seleção de subintervalo (`start_offset`, `count`) para focar a análise espectral em eventos transientes.
+  - Tratamento não-bloqueante para buffers menores que 16 amostras e taxas nulas/inválidas.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/fft-integration.md`.
+  - Criado `tests/test_fft_integration.cpp` (8 cenários de teste cobrindo exatidão, janelamento, escalas, harmônicos, fase e integração assíncrona QML).
+  - Adicionado ao CTest (`TestFftIntegration`): **34/34 testes passando (100% de sucesso)**.
+- **Critério de Aceite G21:** Cumprido integralmente.
+
 
 
 
