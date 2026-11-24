@@ -129,6 +129,8 @@ void OscilloscopeController::start() {
             QJsonObject request{{"op", "start"}};
             if (recording_segment_mib_ > 0)
                 request["rotate_bytes"] = qint64(recording_segment_mib_) * 1024 * 1024;
+            if (recording_segment_seconds_ > 0)
+                request["rotate_seconds"] = recording_segment_seconds_;
             service_request(request);
         }
         return;

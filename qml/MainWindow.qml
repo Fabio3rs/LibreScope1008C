@@ -357,6 +357,7 @@ ApplicationWindow {
             selectMode(scopeController.serviceMode)
             preTrigger.value = scopeController.serviceSettings.pre_trigger_percent ?? 50
             recordingSegment.value = scopeController.recordingSegmentMiB
+            recordingSegmentTime.value = scopeController.recordingSegmentSeconds
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
             ranges = settings.channel_ranges || {}
@@ -409,7 +410,17 @@ ApplicationWindow {
                 to: 4096
                 editable: true
                 Layout.minimumHeight: 44
-                Accessible.description: "Zero mantém a gravação em um arquivo"
+                Accessible.description: "Zero desativa o limite por tamanho"
+            }
+            Label { text: "Duração do segmento (s)" }
+            SpinBox {
+                id: recordingSegmentTime
+                objectName: "recordingSegmentTime"
+                from: 0
+                to: 86400
+                editable: true
+                Layout.minimumHeight: 44
+                Accessible.description: "Zero desativa o limite por duração"
             }
             Label {
                 Layout.columnSpan: 2
@@ -597,6 +608,7 @@ ApplicationWindow {
         }
         onAccepted: {
             scopeController.recordingSegmentMiB = recordingSegment.value
+            scopeController.recordingSegmentSeconds = recordingSegmentTime.value
             let settings = {}
             if (showRanges) settings.channel_ranges = ranges
             if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"

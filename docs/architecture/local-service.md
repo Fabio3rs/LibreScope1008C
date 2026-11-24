@@ -65,7 +65,7 @@ The `arm_single` operation uses the current Triggered configuration. Roll and Sc
 
 The optional `history_bytes` setting on `configure` sets the next run's recent-block budget. The default is 16 MiB, zero disables retention, and the maximum is 512 MiB. `history` reports the current generation, configured and active budgets, retained and peak buffer bytes, block count, first and last sequences, evictions and missed history publications. Buffer accounting includes retained sample capacities and block objects. Allocator bookkeeping, one in-progress copy and transient IPC copies use additional memory.
 
-In the Qt Quick service configuration dialog, set **Segmento da gravação (MiB)** before starting a recording. Zero keeps the single-file workflow. The setting applies to recordings started from that window. Reopen the dialog after stopping to see the most recent rotated recording's manifest path.
+In the Qt Quick service configuration dialog, set **Segmento da gravação (MiB)** or **Duração do segmento (s)** before starting a recording. Zero disables the corresponding limit. The settings apply to recordings started from that window. Reopen the dialog after stopping to see the rotated recording's manifest path.
 
 To rotate by elapsed time, pass a positive integer `rotate_seconds` on the daemon's `start` request or use `librescope_acqd --rotate-seconds N`. When both size and time limits are set, the writer rotates at the first block boundary after either limit is reached.
 

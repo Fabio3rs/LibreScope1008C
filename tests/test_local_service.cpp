@@ -401,18 +401,30 @@ int main(int argc, char** argv) {
             hantek::presentation::OscilloscopeController viewer;
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready(); }), "rotation viewer could not attach");
-            require(viewer.setProperty("recordingSegmentMiB", 1), "rotation property was unavailable");
+            require(viewer.setProperty("recordingSegmentSeconds", 1), "duration property was unavailable");
             viewer.start();
             require(poll([&] { return viewer.is_running() &&
                     !viewer.recording_manifest().isEmpty() &&
                     viewer.recording_manifest() != started["manifest"].toString(); }),
                     "viewer did not start a new rotated session");
-            require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }),
-                    "viewer recording did not write a block");
+            require(poll([&] { return QFileInfo::exists(viewer.recording_manifest()); }),
+                    "viewer recording did not reach a rotation checkpoint");
             viewer.stop();
             require(poll([&] { return op("status")["state"] == "finished"; }),
                     "viewer did not finish the rotated recording");
-            require(QFileInfo::exists(viewer.recording_manifest()), "viewer manifest was not published");
+            QFile viewerManifest(viewer.recording_manifest());
+            require(viewerManifest.open(QIODevice::ReadOnly), "viewer manifest was not published");
+            const auto finalManifest = QJsonDocument::fromJson(viewerManifest.readAll()).object();
+            const auto viewerSegments = finalManifest["segments"].toArray();
+            require(finalManifest["final"].toBool() && viewerSegments.size() >= 2,
+                    "viewer manifest did not contain multiple completed segments");
+            for (const auto segment : viewerSegments) {
+                const auto path = QFileInfo(viewerManifest).dir().filePath(segment.toObject()["file_name"].toString());
+                hantek::recording::CaptureReader reader;
+                require(reader.open(QFileInfo(path).filesystemFilePath()).has_value() &&
+                        reader.audit_integrity().status == hantek::recording::CaptureIntegrityStatus::Complete,
+                        "viewer segment did not pass integrity audit");
+            }
         }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
         require(op("start")["ok"].toBool(), "start request failed unexpectedly");
