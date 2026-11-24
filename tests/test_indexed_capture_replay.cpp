@@ -242,6 +242,12 @@ void test_indexing_single_file() {
     TEST_ASSERT(reader.start_timestamp_ns() == 1'000'000'000ULL);
     TEST_ASSERT(reader.end_timestamp_ns() == 1'000'000'000ULL + 49 * 10'000'000ULL);
 
+    std::atomic<bool> cancelled{true};
+    const auto stopped = reader.open_file(file_path, &cancelled);
+    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::OperationCancelled);
+    TEST_ASSERT(!reader.is_open() && reader.total_blocks() == 0);
+    cancelled = false;
+    TEST_ASSERT(reader.open_file(file_path, &cancelled) && reader.total_blocks() == 50);
     reader.close();
     safe_remove(file_path);
 }

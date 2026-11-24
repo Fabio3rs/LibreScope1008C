@@ -165,12 +165,13 @@ double IndexedCaptureReader::total_duration_seconds() const noexcept {
     return static_cast<double>(end - start) / 1e9;
 }
 
-std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(const std::filesystem::path& file_path) {
+std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(
+    const std::filesystem::path& file_path, const std::atomic<bool>* cancel) {
     std::lock_guard lock(mutex_);
     close();
 
     uint64_t running_sample_offset = 0;
-    auto res = index_segment_file(file_path, 0, running_sample_offset);
+    auto res = index_segment_file(file_path, 0, running_sample_offset, cancel);
     if (!res) {
         close();
         return res;
@@ -181,9 +182,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(const std
     return {};
 }
 
-std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const std::filesystem::path& manifest_path) {
+std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
+    const std::filesystem::path& manifest_path, const std::atomic<bool>* cancel) {
     std::lock_guard lock(mutex_);
     close();
+    if (cancel && cancel->load(std::memory_order_relaxed))
+        return std::unexpected(core::DeviceError::OperationCancelled);
 
     std::ifstream is(manifest_path);
     if (!is.good()) return std::unexpected(core::DeviceError::DeviceNotFound);
@@ -242,7 +246,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
             }
             expected_crc = value;
         }
-        auto res = index_segment_file(seg_path, i, running_sample_offset, gap, expected_crc);
+        auto res = index_segment_file(seg_path, i, running_sample_offset, cancel, gap, expected_crc);
         if (!res) {
             close();
             return res;
@@ -258,9 +262,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const std::filesystem::path& path,
     size_t segment_idx,
     uint64_t& running_sample_offset,
+    const std::atomic<bool>* cancel,
     bool gap_before_segment,
     std::optional<uint32_t> expected_crc
 ) {
+    if (cancel && cancel->load(std::memory_order_relaxed))
+        return std::unexpected(core::DeviceError::OperationCancelled);
     CaptureReader reader;
     if (const auto opened = reader.open(path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
@@ -288,6 +295,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     }
     bool terminal_gap = false;
     for (;;) {
+        if (cancel && cancel->load(std::memory_order_relaxed))
+            return std::unexpected(core::DeviceError::OperationCancelled);
         const auto offset = reader.file_.tellg();
         if (offset < 0) return std::unexpected(core::DeviceError::IoError);
         BlockHeader b_hdr{};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -86,12 +87,14 @@ public:
     /**
      * @brief Abre um único arquivo .lsrec e constrói o índice de blocos
      */
-    [[nodiscard]] std::expected<void, core::DeviceError> open_file(const std::filesystem::path& file_path);
+    [[nodiscard]] std::expected<void, core::DeviceError> open_file(
+        const std::filesystem::path& file_path, const std::atomic<bool>* cancel = nullptr);
 
     /**
      * @brief Abre uma sessão multi-segmento a partir de um session_manifest.json (G16)
      */
-    [[nodiscard]] std::expected<void, core::DeviceError> open_session(const std::filesystem::path& manifest_path);
+    [[nodiscard]] std::expected<void, core::DeviceError> open_session(
+        const std::filesystem::path& manifest_path, const std::atomic<bool>* cancel = nullptr);
 
     /// Fecha o arquivo e limpa índices e cache
     void close();
@@ -175,6 +178,7 @@ private:
         const std::filesystem::path& path,
         size_t segment_idx,
         uint64_t& running_sample_offset,
+        const std::atomic<bool>* cancel,
         bool gap_before_segment = false,
         std::optional<uint32_t> expected_crc = std::nullopt
     );

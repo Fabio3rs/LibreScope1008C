@@ -120,9 +120,9 @@ static int run_export(int argc, char* argv[]) {
     hantek::recording::IndexedCaptureReader reader;
     std::expected<void, hantek::core::DeviceError> open_res;
     if (input_path.extension() == ".json") {
-        open_res = reader.open_session(input_path);
+        open_res = reader.open_session(input_path, &g_cancelled);
     } else {
-        open_res = reader.open_file(input_path);
+        open_res = reader.open_file(input_path, &g_cancelled);
     }
 
     if (!open_res) {

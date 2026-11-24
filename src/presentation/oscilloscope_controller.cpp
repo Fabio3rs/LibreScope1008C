@@ -1251,7 +1251,7 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
     });
     watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_] {
         recording::IndexedCaptureReader reader;
-        const auto opened = reader.open_file(source);
+        const auto opened = reader.open_file(source, cancel.get());
         if (!opened) return opened.error();
         if (cancel->load()) return core::DeviceError::OperationCancelled;
         recording::StreamingExporter exporter;
