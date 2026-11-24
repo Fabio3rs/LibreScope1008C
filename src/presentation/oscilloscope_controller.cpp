@@ -1075,6 +1075,7 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
     trigger_fft_calculation();
     trigger_math_calculation();
     trigger_xy_calculation();
+    trigger_cursor_calculation();
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
@@ -1547,6 +1548,180 @@ void OscilloscopeController::trigger_xy_calculation() {
         latest_xy_ = std::move(res);
     }
     emit xyDataUpdated();
+}
+
+void OscilloscopeController::set_cursor_mode(int mode) {
+    if (cursor_mode_ != mode && mode >= 0 && mode <= 4) {
+        cursor_mode_ = mode;
+        emit cursorConfigChanged();
+        trigger_cursor_calculation();
+    }
+}
+
+void OscilloscopeController::set_cursor_source(int source) {
+    if (cursor_source_ != source && source >= 0 && source <= 8) {
+        cursor_source_ = source;
+        emit cursorConfigChanged();
+        trigger_cursor_calculation();
+    }
+}
+
+void OscilloscopeController::set_cursor1_time(double t) {
+    if (cursor1_time_ != t) {
+        cursor1_time_ = t;
+        emit cursorConfigChanged();
+        trigger_cursor_calculation();
+    }
+}
+
+void OscilloscopeController::set_cursor2_time(double t) {
+    if (cursor2_time_ != t) {
+        cursor2_time_ = t;
+        emit cursorConfigChanged();
+        trigger_cursor_calculation();
+    }
+}
+
+void OscilloscopeController::set_cursor1_voltage(double v) {
+    if (cursor1_voltage_ != v) {
+        cursor1_voltage_ = v;
+        emit cursorConfigChanged();
+        trigger_cursor_calculation();
+    }
+}
+
+void OscilloscopeController::set_cursor2_voltage(double v) {
+    if (cursor2_voltage_ != v) {
+        cursor2_voltage_ = v;
+        emit cursorConfigChanged();
+        trigger_cursor_calculation();
+    }
+}
+
+void OscilloscopeController::setCursor1Position(double time_s, double volt) {
+    cursor1_time_ = time_s;
+    cursor1_voltage_ = volt;
+    emit cursorConfigChanged();
+    trigger_cursor_calculation();
+}
+
+void OscilloscopeController::setCursor2Position(double time_s, double volt) {
+    cursor2_time_ = time_s;
+    cursor2_voltage_ = volt;
+    emit cursorConfigChanged();
+    trigger_cursor_calculation();
+}
+
+void OscilloscopeController::moveCursorDelta(int cursor_index, double dt_s, double dv) {
+    if (cursor_index == 1) {
+        cursor1_time_ += dt_s;
+        cursor1_voltage_ += dv;
+    } else if (cursor_index == 2) {
+        cursor2_time_ += dt_s;
+        cursor2_voltage_ += dv;
+    } else {
+        cursor1_time_ += dt_s;
+        cursor1_voltage_ += dv;
+        cursor2_time_ += dt_s;
+        cursor2_voltage_ += dv;
+    }
+    emit cursorConfigChanged();
+    trigger_cursor_calculation();
+}
+
+QString OscilloscopeController::cursor_time1_readout() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_t1);
+}
+
+QString OscilloscopeController::cursor_time2_readout() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_t2);
+}
+
+QString OscilloscopeController::cursor_delta_time() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_dt);
+}
+
+QString OscilloscopeController::cursor_inv_delta_time() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_inv_dt);
+}
+
+QString OscilloscopeController::cursor_volt1_readout() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_v1);
+}
+
+QString OscilloscopeController::cursor_volt2_readout() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_v2);
+}
+
+QString OscilloscopeController::cursor_delta_voltage() const {
+    std::lock_guard lock(cursor_mutex_);
+    return QString::fromStdString(latest_cursors_.str_dv);
+}
+
+bool OscilloscopeController::cursor_valid() const {
+    std::lock_guard lock(cursor_mutex_);
+    if (latest_cursors_.mode == dsp::CursorMode::Vertical) return latest_cursors_.dt_valid;
+    if (latest_cursors_.mode == dsp::CursorMode::Horizontal) return latest_cursors_.dv_valid;
+    if (latest_cursors_.mode == dsp::CursorMode::Crosshair) return latest_cursors_.dt_valid && latest_cursors_.dv_valid;
+    if (latest_cursors_.mode == dsp::CursorMode::Tracking) return latest_cursors_.dt_valid && latest_cursors_.v1_valid && latest_cursors_.v2_valid;
+    return false;
+}
+
+void OscilloscopeController::trigger_cursor_calculation() {
+    if (cursor_mode_ == 0) {
+        std::lock_guard lock(cursor_mutex_);
+        latest_cursors_ = {};
+        emit cursorReadoutsChanged();
+        return;
+    }
+
+    std::vector<float> samples;
+    double rate = 0.0;
+    core::PhysicalUnit unit_v = core::PhysicalUnit::Volts;
+
+    if (cursor_source_ >= 0 && cursor_source_ < 8) {
+        std::lock_guard lock(data_mutex_);
+        if (latest_batch_.has_voltage_samples(cursor_source_)) {
+            samples = latest_batch_.channels[cursor_source_];
+            rate = latest_batch_.sample_rate_hz;
+            if (static_cast<size_t>(cursor_source_) < latest_batch_.transforms.size()) {
+                unit_v = latest_batch_.transforms[cursor_source_].unit;
+            } else if (cursor_source_ >= 0 && cursor_source_ < 8) {
+                unit_v = channels_[cursor_source_].profile.probe.unit;
+            }
+        }
+    } else if (cursor_source_ == 8) {
+        std::lock_guard lock(math_mutex_);
+        if (latest_math_.valid) {
+            samples = latest_math_.samples;
+            rate = latest_math_.sample_rate_hz;
+            unit_v = latest_math_.unit;
+        }
+    }
+
+    const auto mode = static_cast<dsp::CursorMode>(std::clamp(cursor_mode_, 0, 4));
+    auto res = dsp::CursorSystem::update(
+        mode,
+        cursor_source_,
+        unit_v,
+        cursor1_time_,
+        cursor2_time_,
+        cursor1_voltage_,
+        cursor2_voltage_,
+        samples,
+        rate);
+
+    {
+        std::lock_guard lock(cursor_mutex_);
+        latest_cursors_ = std::move(res);
+    }
+    emit cursorReadoutsChanged();
 }
 
 } // namespace hantek::presentation

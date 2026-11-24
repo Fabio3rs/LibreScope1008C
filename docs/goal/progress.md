@@ -482,6 +482,27 @@
   - Adicionado ao CTest (`TestXyPlot`): **36/36 testes passando (100% de sucesso)**.
 - **Critério de Aceite G23:** Cumprido integralmente.
 
+### [2026-11-24] G24: Completar os Modos de Cursor e Acompanhamento da Amostra
+- **Quatro Modos de Cursor Confirmados no Original:**
+  - **Vertical (Tempo):** Dois cursores no eixo temporal ($T_1, T_2$), calculando $t_1$, $t_2$, $\Delta t$ e frequência equivalente $1/\Delta t$.
+  - **Horizontal (Nível):** Dois cursores no eixo de amplitude ($V_1, V_2$), calculando $V_1$, $V_2$ e diferença $\Delta V$ na grandeza física da fonte.
+  - **Cruzado (Crosshair):** Posicionamento bidimensional independente em tempo e amplitude ($C_1 = (t_1, V_1)$, $C_2 = (t_2, V_2)$), fornecendo leituras simultâneas completas.
+  - **Acompanhamento (Tracking / Rastreio):** Cursores temporais $T_1$ e $T_2$ onde os níveis verticais $V_1$ e $V_2$ rastreiam dinamicamente o sinal analógico do canal selecionado em tempo real por interpolação linear subamostral.
+- **Cálculo no Domínio Físico dos Dados:**
+  - Posições dos cursores armazenadas em segundos e grandezas físicas (Volts, Amperes, Watts, etc.), garantindo que zoom horizontal/vertical, pan e redimensionamento de janela entre 800×480 e 4K conservem estritamente as leituras numéricas e deltas.
+- **Proteção Numérica e Tratamento de Gaps:**
+  - Em $\Delta t = 0$, $1/\Delta t$ é protegido contra divisão por zero, retornando `"---"` de forma segura sem lançar exceções.
+  - Posições fora do buffer ou incidentes em amostras corrompidas (`NaN`/gaps) assinalam leituras verticais como `"---"`.
+- **Integração com Apresentação e Interação Touch/Desktop (`OscilloscopeController`):**
+  - Expostas propriedades reativas `cursorMode`, `cursorSource`, `cursor1Time`, `cursor2Time`, `cursor1Voltage`, `cursor2Voltage`, `cursorTime1Readout`, `cursorTime2Readout`, `cursorDeltaTime`, `cursorInvDeltaTime`, `cursorVolt1Readout`, `cursorVolt2Readout`, `cursorDeltaVoltage`, `cursorValid`.
+  - Métodos invocáveis `setCursor1Position()`, `setCursor2Position()` e `moveCursorDelta()` (movimento incremental para toque/arrasto).
+  - Sinais reativos `cursorConfigChanged()` e `cursorReadoutsChanged()`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/cursor-system.md`.
+  - Criado `tests/test_cursor_system.cpp` (7 baterias cobrindo modo vertical, horizontal, cruzado, tracking subamostral, proteção em $\Delta t = 0$, gaps e limites, e integração completa com controller).
+  - Adicionado ao CTest (`TestCursorSystem`): **37/37 testes passando (100% de sucesso)**.
+- **Critério de Aceite G24:** Cumprido integralmente.
+
 
 
 

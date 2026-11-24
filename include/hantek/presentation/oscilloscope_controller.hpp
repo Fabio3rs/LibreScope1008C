@@ -22,6 +22,7 @@
 #include "hantek/dsp/fft_processor.hpp"
 #include "hantek/dsp/math_channel.hpp"
 #include "hantek/dsp/xy_plot.hpp"
+#include "hantek/dsp/cursor_system.hpp"
 
 namespace hantek::presentation {
 
@@ -97,6 +98,22 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString xyUnitX READ xy_unit_x NOTIFY xyDataUpdated)
     Q_PROPERTY(QString xyUnitY READ xy_unit_y NOTIFY xyDataUpdated)
     Q_PROPERTY(bool xyValid READ xy_valid NOTIFY xyDataUpdated)
+
+    // Sistema de Cursores Integrado (G24)
+    Q_PROPERTY(int cursorMode READ cursor_mode WRITE set_cursor_mode NOTIFY cursorConfigChanged)
+    Q_PROPERTY(int cursorSource READ cursor_source WRITE set_cursor_source NOTIFY cursorConfigChanged)
+    Q_PROPERTY(double cursor1Time READ cursor1_time WRITE set_cursor1_time NOTIFY cursorConfigChanged)
+    Q_PROPERTY(double cursor2Time READ cursor2_time WRITE set_cursor2_time NOTIFY cursorConfigChanged)
+    Q_PROPERTY(double cursor1Voltage READ cursor1_voltage WRITE set_cursor1_voltage NOTIFY cursorConfigChanged)
+    Q_PROPERTY(double cursor2Voltage READ cursor2_voltage WRITE set_cursor2_voltage NOTIFY cursorConfigChanged)
+    Q_PROPERTY(QString cursorTime1Readout READ cursor_time1_readout NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(QString cursorTime2Readout READ cursor_time2_readout NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(QString cursorDeltaTime READ cursor_delta_time NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(QString cursorInvDeltaTime READ cursor_inv_delta_time NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(QString cursorVolt1Readout READ cursor_volt1_readout NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(QString cursorVolt2Readout READ cursor_volt2_readout NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(QString cursorDeltaVoltage READ cursor_delta_voltage NOTIFY cursorReadoutsChanged)
+    Q_PROPERTY(bool cursorValid READ cursor_valid NOTIFY cursorReadoutsChanged)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -197,6 +214,11 @@ public:
     Q_INVOKABLE QVariantList getXyPoints() const;
     Q_INVOKABLE void resetXyPlot();
 
+    // Métodos Q_INVOKABLE para posicionamento de Cursores (G24)
+    Q_INVOKABLE void setCursor1Position(double time_s, double volt);
+    Q_INVOKABLE void setCursor2Position(double time_s, double volt);
+    Q_INVOKABLE void moveCursorDelta(int cursor_index, double dt_s, double dv);
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
@@ -248,6 +270,29 @@ public:
     [[nodiscard]] bool xy_valid() const;
     void trigger_xy_calculation();
 
+    // Métodos e controle do Sistema de Cursores (G24)
+    [[nodiscard]] int cursor_mode() const noexcept { return cursor_mode_; }
+    void set_cursor_mode(int mode);
+    [[nodiscard]] int cursor_source() const noexcept { return cursor_source_; }
+    void set_cursor_source(int source);
+    [[nodiscard]] double cursor1_time() const noexcept { return cursor1_time_; }
+    void set_cursor1_time(double t);
+    [[nodiscard]] double cursor2_time() const noexcept { return cursor2_time_; }
+    void set_cursor2_time(double t);
+    [[nodiscard]] double cursor1_voltage() const noexcept { return cursor1_voltage_; }
+    void set_cursor1_voltage(double v);
+    [[nodiscard]] double cursor2_voltage() const noexcept { return cursor2_voltage_; }
+    void set_cursor2_voltage(double v);
+    [[nodiscard]] QString cursor_time1_readout() const;
+    [[nodiscard]] QString cursor_time2_readout() const;
+    [[nodiscard]] QString cursor_delta_time() const;
+    [[nodiscard]] QString cursor_inv_delta_time() const;
+    [[nodiscard]] QString cursor_volt1_readout() const;
+    [[nodiscard]] QString cursor_volt2_readout() const;
+    [[nodiscard]] QString cursor_delta_voltage() const;
+    [[nodiscard]] bool cursor_valid() const;
+    void trigger_cursor_calculation();
+
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
     [[nodiscard]] double get_sample_rate() const;
@@ -281,6 +326,8 @@ signals:
     void mathResultUpdated();
     void xyConfigChanged();
     void xyDataUpdated();
+    void cursorConfigChanged();
+    void cursorReadoutsChanged();
 
 private slots:
     void on_timer_tick();
@@ -356,6 +403,16 @@ private:
     double xy_deskew_seconds_{0.0};
     mutable std::mutex xy_mutex_;
     dsp::XyResult latest_xy_{};
+
+    // Estado do Sistema de Cursores (G24)
+    int cursor_mode_{0}; // 0 = Off, 1 = Vertical, 2 = Horizontal, 3 = Crosshair, 4 = Tracking
+    int cursor_source_{0}; // 0..7 canais, 8 = Math
+    double cursor1_time_{0.0};
+    double cursor2_time_{0.001};
+    double cursor1_voltage_{0.0};
+    double cursor2_voltage_{1.0};
+    mutable std::mutex cursor_mutex_;
+    dsp::CursorReadout latest_cursors_{};
 
     QTimer* timer_{nullptr};
 };
