@@ -7,7 +7,7 @@ A tarefa **G19** implementa o mecanismo de exportação assíncrona por streamin
 Os principais requisitos do subsistema são:
 1. **Consumo de Memória Estritamente Delimitado ($O(1)$):** Processamento em blocos com orçamento de streaming (padrão 4096 amostras por iteração), garantindo que a exportação de gravações de múltiplos gigabytes nunca estoure a RAM disponível.
 2. **Suporte a Três Formatos Principais:**
-   - **CSV (RFC 4180):** Padrão científico com cabeçalho descritivo estruturado (`# LibreScope1008C Export`), precisão configurável, referência temporal flexível (`RelativeSeconds`, `AbsoluteTimestamp`, `SampleIndex`), e coluna explícita de descontinuidade/lacuna (`Gap`).
+   - **CSV com comentários LibreScope:** Cabeçalho descritivo estruturado (`# LibreScope1008C Export`), precisão configurável, referência temporal flexível (`RelativeSeconds`, `AbsoluteTimestamp`, `SampleIndex`) e coluna de descontinuidade (`Gap`).
    - **Legacy TSV / TXT (Scope.exe):** Estritamente compatível com o aplicativo Windows original em dois modos:
      - *Monocanal (.txt):* Cabeçalhos `#CHANNEL:CHx`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:V`.
      - *Multicanal (.tsv):* Cabeçalho de colunas `CH1\tCH2\t...` com valores separados por tabulação.
@@ -63,18 +63,25 @@ flowchart TD
 
 ## 3. Formato dos Arquivos Gerados
 
-### 3.1. CSV RFC 4180
+### 3.1. CSV com comentários
+
+Configure o importador para ignorar as linhas iniciadas por `#` ao ler apenas os dados tabulares.
+
+O exemplo mostra três amostras a partir da posição 128 de uma captura simulada de dois canais.
+
 ```csv
 # LibreScope1008C Export
 # Format: CSV RFC 4180
-# SampleRateHz: 50000.000
-# TimeReference: RelativeSeconds
+# InitialSampleRateHz: 200000.000
+# StartSampleIndex: 128
+# SelectedSamplesPerChannel: 3
+# TimeReference: RelativeSeconds (from selection start, excluding gaps)
 # Units: Volts
 # ActiveChannels: CH1,CH2
 Time_s,CH1_V,CH2_V,Gap
-0.000000000,0.50000,1.00000,0
-0.000020000,0.51000,1.02000,0
-0.000040000,0.52000,1.04000,0
+0.000000000,0.49927,5.00000,0
+0.000005000,0.50312,5.00000,0
+0.000010000,0.50697,5.00000,0
 ```
 
 ### 3.2. Scope.exe Legacy TXT (Monocanal)
