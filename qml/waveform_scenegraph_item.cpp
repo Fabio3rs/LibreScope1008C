@@ -607,7 +607,7 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
 }
 
 void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
-                                               const std::vector<std::pair<float, float>>& points,
+                                               const std::vector<dsp::XyPoint>& points,
                                                double vd_x, double vd_y,
                                                double off_x, double off_y,
                                                float width, float height) {
@@ -617,7 +617,15 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
         return;
     }
 
-    auto* geom = ensure_geometry(node, static_cast<int>(points.size()), QSGGeometry::DrawLineStrip, 1.5f);
+    const bool uninterrupted = std::ranges::all_of(points, &dsp::XyPoint::valid);
+    size_t vertices = points.size();
+    if (!uninterrupted) {
+        vertices = 0;
+        for (size_t i = 1; i < points.size(); ++i)
+            if (points[i - 1].valid && points[i].valid) vertices += 2;
+    }
+    const auto mode = uninterrupted ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines;
+    auto* geom = ensure_geometry(node, static_cast<int>(vertices), mode, 1.5f);
     auto* v = geom->vertexDataAsPoint2D();
 
     float x_mid = width * 0.5f;
@@ -625,12 +633,21 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
     float px_per_v_x = (width / 10.0f) / static_cast<float>(vd_x > 0 ? vd_x : 1.0);
     float px_per_v_y = (height / 8.0f) / static_cast<float>(vd_y > 0 ? vd_y : 1.0);
 
-    for (size_t i = 0; i < points.size(); ++i) {
-        float x = x_mid + (points[i].first - static_cast<float>(off_x)) * px_per_v_x;
-        float y = y_mid - (points[i].second - static_cast<float>(off_y)) * px_per_v_y;
+    const auto append = [&](const dsp::XyPoint& point) {
+        float x = x_mid + (point.x - static_cast<float>(off_x)) * px_per_v_x;
+        float y = y_mid - (point.y - static_cast<float>(off_y)) * px_per_v_y;
         x = std::clamp(x, 0.0f, width);
         y = std::clamp(y, 0.0f, height);
-        v[i].set(x, y);
+        (v++)->set(x, y);
+    };
+    if (uninterrupted) {
+        for (const auto& point : points) append(point);
+    } else {
+        for (size_t i = 1; i < points.size(); ++i) {
+            if (!points[i - 1].valid || !points[i].valid) continue;
+            append(points[i - 1]);
+            append(points[i]);
+        }
     }
     node->markDirty(QSGNode::DirtyGeometry);
 }

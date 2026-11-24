@@ -1572,14 +1572,9 @@ std::vector<float> OscilloscopeController::get_math_data_copy() const {
     return latest_math_.samples;
 }
 
-std::vector<std::pair<float, float>> OscilloscopeController::get_xy_data_copy() const {
+std::vector<dsp::XyPoint> OscilloscopeController::get_xy_data_copy() const {
     std::lock_guard lock(xy_mutex_);
-    std::vector<std::pair<float, float>> pts;
-    pts.reserve(latest_xy_.points.size());
-    for (const auto& pt : latest_xy_.points) {
-        pts.emplace_back(pt.x, pt.y);
-    }
-    return pts;
+    return latest_xy_.points;
 }
 
 double OscilloscopeController::get_sample_rate() const {

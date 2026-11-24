@@ -1010,6 +1010,48 @@ int main(int argc, char* argv[]) {
     }
     if (!sawHeader || sessionRows != 512) return 1;
 
+    {
+        presentation::OscilloscopeController xy;
+        QQuickWindow xyWindow;
+        xyWindow.setColor(Qt::black);
+        xyWindow.resize(400, 240);
+        auto* waveform = new qml::WaveformSceneGraphItem(xyWindow.contentItem());
+        waveform->setSize(QSizeF(400, 240));
+        waveform->set_controller(&xy);
+        waveform->set_show_grid(false);
+        waveform->set_show_ground_markers(false);
+        xy.setChannelVoltDiv(0, 1);
+        xy.setChannelVoltDiv(1, 1);
+        xy.setChannelOffset(0, 0);
+        xy.setChannelOffset(1, 0);
+        xy.set_xy_channel_x(0);
+        xy.set_xy_channel_y(1);
+        xy.set_xy_mode_enabled(true);
+        core::SampleBatch gapped;
+        gapped.sample_rate_hz = 1000;
+        gapped.channels[0] = {-3, -2, 0, 2, 3};
+        gapped.channels[1] = {0, 0, std::numeric_limits<float>::quiet_NaN(), 0, 0};
+        xy.update_channel_measurements(gapped);
+        xyWindow.show();
+        const auto cyan = [](const QImage& image, double relX) {
+            if (image.isNull()) return false;
+            const auto x = static_cast<int>(image.width() * relX);
+            for (int y = image.height() / 2 - 2; y <= image.height() / 2 + 2; ++y) {
+                const auto color = image.pixelColor(x, y);
+                if (color.red() < 32 && color.green() > 100 && color.blue() > 140) return true;
+            }
+            return false;
+        };
+        QImage xyFrame;
+        if (!QTest::qWaitFor([&] {
+                xyFrame = xyWindow.grabWindow();
+                return cyan(xyFrame, 0.25) && cyan(xyFrame, 0.75);
+            }) || cyan(xyFrame, 0.5)) {
+            std::cerr << "FAIL: X-Y renderer did not preserve the gap between two valid traces\n";
+            return 1;
+        }
+    }
+
     scope_ctrl.stop();
     std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;
     return 0;
