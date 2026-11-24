@@ -1023,6 +1023,32 @@ int main(int argc, char* argv[]) {
     }
     if (!sawHeader || sessionRows != 512) return 1;
 
+    // With 257 blocks the first overview bin contains two blocks.
+    block.sequence_id = 0;
+    const auto groupedPath = gapDir.filePath(QStringLiteral("grouped.lsrec"));
+    if (!writer.open(QFileInfo(groupedPath).filesystemFilePath(), 1000, 1,
+                     recording::SampleStorageFormat::Float32_Volts) ||
+        !writer.write_batch(block)) return 1;
+    for (uint64_t sequence = 2; sequence <= 257; ++sequence) {
+        block.sequence_id = sequence;
+        if (!writer.write_batch(block)) return 1;
+    }
+    if (!writer.close()) return 1;
+    const auto groupedManifestPath = gapDir.filePath(QStringLiteral("grouped.json"));
+    QFile groupedManifest(groupedManifestPath);
+    if (!groupedManifest.open(QIODevice::WriteOnly) ||
+        groupedManifest.write(R"({"segments":[{"file_name":"grouped.lsrec"}]})") < 0) return 1;
+    groupedManifest.close();
+    if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(groupedManifestPath).toString()) ||
+        !QTest::qWaitFor([&] { return scope_ctrl.replay_block_count() == 257 &&
+                                     scope_ctrl.replay_position() == "Bloco 0"; }) ||
+        !scope_ctrl.seekReplayOverviewBin(0) ||
+        !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
+            return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) {
+        std::cerr << "Grouped overview did not seek to the discontinuity\n";
+        return 1;
+    }
+
     {
         presentation::OscilloscopeController xy;
         QQuickWindow xyWindow;

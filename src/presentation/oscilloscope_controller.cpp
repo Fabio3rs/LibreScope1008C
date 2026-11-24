@@ -1109,8 +1109,19 @@ bool OscilloscopeController::seekReplayOverviewBin(int bin) {
     const auto bins = static_cast<size_t>(replay_overview_.size());
     const auto index = static_cast<size_t>(bin);
     const auto first = index * (blocks / bins) + std::min(index, blocks % bins);
-    if (first >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
-    return seekReplayBlock(static_cast<int>(first + 1));
+    auto target = first;
+    if (replay_overview_[bin].toList().value(2).toBool()) {
+        const auto end = first + blocks / bins + (index < blocks % bins);
+        target = end - 1; // A terminal gap is reported after the final block.
+        for (auto block = first; block < end; ++block) {
+            if (replay_index_->index_entry(block).gap_before) {
+                target = block;
+                break;
+            }
+        }
+    }
+    if (target >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
+    return seekReplayBlock(static_cast<int>(target + 1));
 }
 
 void OscilloscopeController::advance_replay() {
