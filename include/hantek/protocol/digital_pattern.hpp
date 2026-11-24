@@ -46,6 +46,26 @@ encode_generator_time(double time_us, uint8_t tracks) {
         static_cast<uint8_t>(ticks >> 16), static_cast<uint8_t>(ticks >> 24)};
 }
 
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_generator_slot(uint8_t slot = 0) noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::SetGeneratorOut), slot};
+}
+
+[[nodiscard]] constexpr std::array<uint8_t, 3> encode_generator_output(uint8_t tracks, bool enable) noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::DdsDownload), tracks, static_cast<uint8_t>(enable ? 1 : 0)};
+}
+
+[[nodiscard]] constexpr std::array<uint8_t, 2> encode_generator_io_program(bool enable) noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::SetIOEnableProgram), static_cast<uint8_t>(enable ? 1 : 0)};
+}
+
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_save_to_device() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::SaveToDevice)};
+}
+
+[[nodiscard]] constexpr std::array<uint8_t, 1> encode_generator_readback_query() noexcept {
+    return {static_cast<uint8_t>(CommandOpcode::QueryGeneratorPattern)};
+}
+
 [[nodiscard]] inline std::expected<DigitalPatternPackets, core::DeviceError>
 encode_digital_pattern(DigitalPattern pattern) {
     const auto count = pattern.positions.size();
@@ -89,6 +109,24 @@ calculate_digital_pattern_timing(DigitalPattern pattern, double rpm) {
     if (!std::isfinite(position_rate_hz))
         return std::unexpected(core::DeviceError::InvalidParameter);
     return DigitalPatternTiming{position_us, pattern_us, position_rate_hz, 1'000'000.0 / pattern_us};
+}
+
+[[nodiscard]] inline std::expected<double, core::DeviceError>
+calculate_frequency_from_period(double step_us, size_t positions) noexcept {
+    if (!std::isfinite(step_us) || step_us <= 0.0 || positions == 0 ||
+        positions > DigitalPattern::editor_position_limit)
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    const double pattern_period_us = step_us * static_cast<double>(positions);
+    return 1'000'000.0 / pattern_period_us;
+}
+
+[[nodiscard]] inline std::expected<double, core::DeviceError>
+calculate_step_us_from_frequency(double frequency_hz, size_t positions) noexcept {
+    if (!std::isfinite(frequency_hz) || frequency_hz <= 0.0 || positions == 0 ||
+        positions > DigitalPattern::editor_position_limit)
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    const double pattern_period_us = 1'000'000.0 / frequency_hz;
+    return pattern_period_us / static_cast<double>(positions);
 }
 
 // The first BA reply carries the count and up to 62 positions. Subsequent

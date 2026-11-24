@@ -474,6 +474,75 @@ void test_generator_readback_packets() {
     TEST_ASSERT(!decode_digital_pattern(bad));
 }
 
+void test_generator_command_encoders() {
+    TEST_ASSERT((encode_generator_slot(0) == std::array<uint8_t, 2>{0xB7, 0x00}));
+    TEST_ASSERT((encode_generator_slot(5) == std::array<uint8_t, 2>{0xB7, 0x05}));
+    TEST_ASSERT((encode_generator_output(8, true) == std::array<uint8_t, 3>{0xBB, 8, 1}));
+    TEST_ASSERT((encode_generator_output(8, false) == std::array<uint8_t, 3>{0xBB, 8, 0}));
+    TEST_ASSERT((encode_generator_output(3, true) == std::array<uint8_t, 3>{0xBB, 3, 1}));
+    TEST_ASSERT((encode_generator_io_program(true) == std::array<uint8_t, 2>{0xBC, 1}));
+    TEST_ASSERT((encode_generator_io_program(false) == std::array<uint8_t, 2>{0xBC, 0}));
+    TEST_ASSERT((encode_save_to_device() == std::array<uint8_t, 1>{0xEA}));
+    TEST_ASSERT((encode_generator_readback_query() == std::array<uint8_t, 1>{0xBA}));
+}
+
+void test_generator_frequency_and_asymmetric_pattern() {
+    // Frequency <-> Period
+    const auto f1 = calculate_frequency_from_period(500.0, 40);
+    TEST_ASSERT(f1.has_value());
+    TEST_ASSERT(std::abs(*f1 - 50.0) < 1e-6);
+
+    const auto step1 = calculate_step_us_from_frequency(50.0, 40);
+    TEST_ASSERT(step1.has_value());
+    TEST_ASSERT(std::abs(*step1 - 500.0) < 1e-6);
+
+    // High frequency case: 1440 points, 1 us -> 694.44 Hz
+    const auto f2 = calculate_frequency_from_period(1.0, 1440);
+    TEST_ASSERT(f2.has_value());
+    TEST_ASSERT(std::abs(*f2 - (1'000'000.0 / 1440.0)) < 1e-6);
+
+    // Invalid parameters
+    TEST_ASSERT(!calculate_frequency_from_period(0.0, 40));
+    TEST_ASSERT(!calculate_frequency_from_period(-10.0, 40));
+    TEST_ASSERT(!calculate_frequency_from_period(100.0, 0));
+    TEST_ASSERT(!calculate_frequency_from_period(100.0, 1441));
+    TEST_ASSERT(!calculate_step_us_from_frequency(0.0, 40));
+    TEST_ASSERT(!calculate_step_us_from_frequency(-50.0, 40));
+    TEST_ASSERT(!calculate_step_us_from_frequency(50.0, 0));
+    TEST_ASSERT(!calculate_step_us_from_frequency(50.0, 1441));
+
+    // Asymmetric pattern: 3 points with distinct bit masks
+    const std::array<uint8_t, 3> asym_positions = {0x01, 0x02, 0x80}; // D0, D1, D7
+    const auto packets = encode_digital_pattern({asym_positions});
+    TEST_ASSERT(packets.has_value());
+    TEST_ASSERT(packets->length == (std::array<uint8_t, 3>{0xBF, 3, 0}));
+    TEST_ASSERT(packets->chunks.size() == 1);
+    TEST_ASSERT(packets->chunks[0][0] == 0xB8);
+    TEST_ASSERT(packets->chunks[0][1] == 1); // 1-based index
+    TEST_ASSERT(packets->chunks[0][2] == 0x01);
+    TEST_ASSERT(packets->chunks[0][3] == 0x02);
+    TEST_ASSERT(packets->chunks[0][4] == 0x80);
+    // Padding verification: remainder of 64-byte packet is zero
+    for (size_t i = 5; i < 64; ++i) {
+        TEST_ASSERT(packets->chunks[0][i] == 0);
+    }
+
+    // Decode roundtrip of asymmetric pattern
+    std::array<std::array<uint8_t, 64>, 1> replies{};
+    replies[0].fill(0);
+    replies[0][0] = 3;
+    replies[0][1] = 0;
+    replies[0][2] = 0x01;
+    replies[0][3] = 0x02;
+    replies[0][4] = 0x80;
+    const auto decoded = decode_digital_pattern(replies);
+    TEST_ASSERT(decoded.has_value());
+    TEST_ASSERT(decoded->size() == 3);
+    TEST_ASSERT((*decoded)[0] == 0x01);
+    TEST_ASSERT((*decoded)[1] == 0x02);
+    TEST_ASSERT((*decoded)[2] == 0x80);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Protocol Packets & Deinterleaving Tests ===\n";
 
@@ -483,6 +552,8 @@ int main() {
     run_test("Generator nominal timing matches the Scope RPM model", test_generator_nominal_timing);
     run_test("Generator upload matches the 300-position USB capture", test_captured_generator_upload);
     run_test("Generator BA readback length and continuation", test_generator_readback_packets);
+    run_test("Generator command encoders (0xB7, 0xBB, 0xBC, 0xEA, 0xBA)", test_generator_command_encoders);
+    run_test("Generator frequency and asymmetric pattern handling", test_generator_frequency_and_asymmetric_pattern);
     run_test("Channel Count and Odd Rounding Logic", test_channel_count_and_odd_rounding);
     run_test("Channel Open Mask Packet (0xAA)", test_channel_open_mask);
     run_test("Channel Voltage Ranges Packet (0xA2)", test_channel_voltage_ranges);

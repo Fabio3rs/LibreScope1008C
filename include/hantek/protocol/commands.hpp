@@ -35,6 +35,9 @@ enum class CommandOpcode : uint8_t {
     DdsDownload        = 0xBB, // Nome legado para configuração de saída do gerador
     DigitalPatternChunk = 0xB8, // Bloco de posições digitais do editor
     DigitalPatternLength = 0xBF, // Contagem de posições digitais
+    QueryGeneratorPattern = 0xBA, // Leitura de padrão do gerador (readback da tabela)
+    SetIOEnableProgram = 0xBC, // Habilita modo de programacao I/O
+    SaveToDevice       = 0xEA, // Grava velocidade/configuracao no dispositivo
     WriteCalDataBank1  = 0xB1, // Escrita de calibracao de zero (bloco 1, 32B)
     WriteCalDataBank2  = 0xB2, // Escrita de calibracao de zero (bloco 2, 32B)
     WriteCalDataBank3  = 0xB3, // Escrita de calibracao de zero (bloco 3, 32B)
@@ -82,6 +85,9 @@ enum class CommandOpcode : uint8_t {
         case CommandOpcode::DdsDownload: return "DdsDownload (0xBB)";
         case CommandOpcode::DigitalPatternChunk: return "DigitalPatternChunk (0xB8)";
         case CommandOpcode::DigitalPatternLength: return "DigitalPatternLength (0xBF)";
+        case CommandOpcode::QueryGeneratorPattern: return "QueryGeneratorPattern (0xBA)";
+        case CommandOpcode::SetIOEnableProgram: return "SetIOEnableProgram (0xBC)";
+        case CommandOpcode::SaveToDevice: return "SaveToDevice (0xEA)";
         case CommandOpcode::WriteCalDataBank1: return "WriteCalDataBank1 (0xB1)";
         case CommandOpcode::WriteCalDataBank2: return "WriteCalDataBank2 (0xB2)";
         case CommandOpcode::WriteCalDataBank3: return "WriteCalDataBank3 (0xB3)";

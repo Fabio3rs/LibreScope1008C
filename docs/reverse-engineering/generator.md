@@ -311,3 +311,38 @@ Em `scope-generator-1440-output-state-unknown.pcapng.gz` (SHA-256 `33b8519dec813
 ### Download de 1.440 posições com a saída desligada
 
 Em `scope-generator-1440-output-off.pcapng.gz` (SHA-256 `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b`), o Hantek no barramento 1, endereço 2, confirma `BB 08 00` nos quadros 33/36 e `BF A0 05` nos quadros 30013/30016. Os 24 blocos B8 receberam ACK, inclusive o último em 30109/30112. Não há BB de habilitação nem solicitação BA para esse dispositivo na captura. Os bytes úteis coincidem com o padrão sintético de 1.440 posições. E9 retorna `01 09` no quadro 1800, identificando firmware ARM 1.9. O PCAPNG foi arquivado sem alteração dos quadros. Os hashes das capturas são do conteúdo descompactado.
+
+## 11. Síntese das conclusões e respostas aos critérios da G08
+
+Esta análise consolida as respostas formais exigidas pela tarefa **G08**:
+
+### 11.1. Quanto cabe no padrão confirmado
+- **Limite do editor e aplicação:** 1 a 1.440 posições. O aplicativo host aloca `0xB40` (2.880) bytes em `CHard+0x1712E` para até 1.440 palavras de 16 bits (cada palavra armazena a máscara de 8 bits D0..D7 no byte inferior e zero no byte superior).
+- **Limite do protocolo USB:** O enquadramento `0xBF` aceita contagem little-endian de 16 bits. Os blocos `0xB8` transportam 62 posições úteis por bloco (com cabeçalho de opcode e índice sequencial de 1 a 24). O padrão de 1.440 posições consome exatamente 24 blocos `0xB8` ($23 \times 62 + 14 = 1.440$ posições úteis, com 48 bytes zerados de padding no último pacote de 64 bytes).
+- **Evidência física USB:** Capturas com firmware ARM 1.9 comprovaram transferências bem-sucedidas com ACK completo para padrões de 40, 300 e 1.440 posições, tanto com a saída previamente habilitada quanto com a saída desabilitada (`BB 08 00`).
+- **Memória física no microcontrolador:** O hardware emprega o chip STM32F103C8T6 (20 KiB de SRAM, 64 KiB de Flash). Uma tabela de 1.440 bytes ocupa ~1,4 KiB de SRAM (~7% da capacidade). Não há necessidade de memória externa para a reprodução.
+
+### 11.2. Por quanto tempo toca e modelo de relógio
+- **Duração do padrão:** $T_{\text{pattern}} = N \times t_{\text{pos}}$, onde $N \in [1, 1440]$ e $t_{\text{pos}}$ é a temporização por passo em microssegundos.
+- **Faixa de temporização $t_{\text{pos}}$:** de $1\,\mu\text{s}$ a $30.000.000\,\mu\text{s}$ (30 segundos por passo).
+- **Aritmética do timer de hardware (`0xB9`):**
+  - **Modo normal ($t_{\text{pos}} \ge 20\,\mu\text{s}$):** Flag `1`, contagem de ticks de timer $T = \text{trunc}(24 \times t_{\text{pos}})$. Cada incremento de 1 tick corresponde a $\approx 41,67\,\text{ns}$ ($1 / 24\,\text{MHz}$).
+  - **Modo rápido ($t_{\text{pos}} < 20\,\mu\text{s}$):** Flag `2`, contagem de ticks $T = \max(0, \text{trunc}(12 \times t_{\text{pos}} - \text{correção}))$, com correções de atraso de chaveamento:
+    - 3 trilhas ativas: correção = $14,68$
+    - 5 trilhas ativas: correção = $22,00$
+    - 8 trilhas ativas: correção = $32,98$
+- **Modelo automotivo (720° / ciclo de 4 tempos de 2 voltas):**
+  $$t_{\text{pos}} = \min(30.000.000, 120.000.000 / (N \times \text{RPM}))$$
+  $$\text{RPM} = \frac{60.000.000}{N \times t_{\text{pos}} \times 0,5}$$
+- **Frequência resultante:** A frequência do ciclo completo é $f_{\text{pattern}} = 10^6 / (N \times t_{\text{pos}})\,\text{Hz}$. A frequência de emissão de passos é $f_{\text{step}} = 10^6 / t_{\text{pos}}\,\text{Hz}$.
+
+### 11.3. Como repete e autonomia de streaming
+- **Repetição autônoma:** Uma vez transferido o padrão via `BF`/`B8` e ativada a saída via `BB [trilhas, 1]`, o microcontrolador aciona um timer/DMA interno que varre ciclicamente o buffer na SRAM para os pinos D0..D7 através do driver buffer HC244. O sinal repete infinitamente sem envio de dados ou streaming pelo barramento USB.
+- **Concorrência com aquisição:** As capturas comprovaram que comandos de aquisição (`A4`, polling `A5`) continuam operando normalmente enquanto a saída digital permanece ativa.
+- **Persistência (`0xEA`):** O comando `0xEA` grava a velocidade (`Save Speed to device`) no dispositivo.
+- **Readback (`0xBA`):** O firmware suporta leitura reversa através do opcode `0xBA`, retornando blocos de 64 bytes (o primeiro contendo a contagem $N$ nos primeiros dois bytes).
+
+### 11.4. Dúvidas restantes para verificação na bancada (G31)
+- Medição instrumental de tempo de subida/descida (rise/fall time), atraso de propagação e skew entre as trilhas D0..D7 sob diferentes cargas elétricas.
+- Jitter elétrico do timer interno do STM32 nos modos 1 e 2.
+- Retenção do padrão na SRAM após desligamento da alimentação USB (se a gravação persiste na Flash interna do microcontrolador ou se requer recarregamento).

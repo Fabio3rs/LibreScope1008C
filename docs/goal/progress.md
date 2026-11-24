@@ -26,7 +26,7 @@
 | **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | **Concluída** | G02, G04 | Suíte `TestBehaviorCorpus`, geradores e `behavior-corpus.md` | Avançar para G06 |
 | **G06** | M1 | Especificar formatos legados e configurações | P1 | **Concluída** | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | **Concluída** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), comandos E4..E9, fórmulas em `calibration.hpp` | Avançar para G08 |
-| **G08** | M1 | Protocolo, memória e clock do gerador | P1 | Pendente | G02, G04, G05 | B7, B8, B9, BB, BF, EA, SQU | Documentar protocolo do gerador |
+| **G08** | M1 | Protocolo, memória e clock do gerador | P1 | **Concluída** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Avançar para G09 |
 | **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | Pendente | G01, G02 | Tipos `core::SampleBatch`, `PhysicalQuantity` | Contrato unificado de dados |
 | **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | Pendente | G09, G05 | PreMeas em rampa, ignição sem V/div | Implementar 20 medidas exatas |
 | **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | Pendente | G09 | Envelope Min/Max em `Preview` | Substituir corte de 512 pontos iniciais |
@@ -157,6 +157,31 @@
   - Criado `tests/test_calibration.cpp` cobrindo 7 conjuntos de validação: calibração nominal padrão, dados reais capturados do hardware físico (`.work/driver-backup/diagnostic-reads.json`), salvaguarda de proteção contra EEPROM corrompida, calibração de amplitude biponto, conversão física completa com atenuação de ponta, decodificação de temperatura/ARM e codificadores de comandos de escrita.
   - CTest executado em `build_qt6_official`: **21/21 testes passaram (100% de sucesso)**.
 - **Critério de Aceite G07:** Cumprido integralmente.
+
+### [2026-11-23] G08: Protocolo, Memória e Relógio do Gerador
+- **Engenharia Reversa e Decompilação:**
+  - Auditados `HTNTLVDll.dll` e `Scope.exe` com Ghidra e REA para todas as funções do gerador: `dsoSetGeneratorOutput` (`0x10006AD0`), `dsoSetGeneratorTimeUS` (`0x10006B90`), `dsoSetIOEnableProgram` (`0x100072B0`), `dsoSaveToDevice` (`0x10005AF0`), `dsoHTMiniFlash` (`0x10004630`).
+  - Mapeamento e reconciliação dos opcodes:
+    - `0xB7`: Seleção de slot do gerador (`[0xB7, slot]`).
+    - `0xBB`: Habilitação e contagem de trilhas (`[0xBB, tracks, enable]`).
+    - `0xB9`: Configuração de timer/passo (`[0xB9, flag, ticks_le32]`). Modo 1 ($\ge 20\,\mu\text{s}$): $24 \times t_{\text{pos}}$; Modo 2 ($< 20\,\mu\text{s}$): $12 \times t_{\text{pos}} - \text{correção}$.
+    - `0xBF`: Comprimento da tabela (`[0xBF, len_le16]`).
+    - `0xB8`: Transferência de blocos de 64 bytes (`[0xB8, chunk_idx_1based, data_62b]`).
+    - `0xBA`: Leitura de retorno (readback) da tabela gravada em blocos de 64B.
+    - `0xBC`: Habilitação de programação de I/O.
+    - `0xEA`: Persistência de velocidade no hardware (`Save Speed to device`).
+- **Resolução das Perguntas Chave da Missão:**
+  - *Quanto cabe no padrão confirmado:* 1.440 posições (tabela do editor do Scope e limite em `CHard`). Fragmentado em 24 blocos `0xB8` ($23 \times 62 + 14 = 1.440$ posições úteis). Confirmado com tráfego USB em firmware ARM 1.9 com transferências de 40, 300 e 1.440 posições.
+  - *Memória física do dispositivo:* Microcontrolador STM32F103C8T6 com 20 KiB de SRAM e 64 KiB de Flash. O buffer de 1.440 bytes alocado na SRAM do MCU consome ~1,4 KiB (~7% da SRAM).
+  - *Por quanto tempo toca:* $T_{\text{pattern}} = N \times t_{\text{pos}}$, onde $N \in [1, 1440]$ e $t_{\text{pos}} \in [1, 30.000.000]\,\mu\text{s}$. Modelo automotivo 720° (2 voltas): $t_{\text{pos}} = \min(30.000.000, 120.000.000 / (N \times \text{RPM}))$.
+  - *Como repete:* O padrão é repetido autonomamente em loop contínuo pelo timer de hardware e DMA acoplado aos GPIOs do STM32, sem qualquer necessidade de streaming pelo USB. Aquisições concorrentes (`A4`, `A5`) operam em paralelo sem interrupção da saída.
+- **Implementação C++23 e Testes:**
+  - Encoders e decoders completos em `include/hantek/protocol/digital_pattern.hpp` e `include/hantek/protocol/commands.hpp`.
+  - Adicionadas funções utilitárias bidirecionais de conversão de frequência/período `calculate_frequency_from_period` e `calculate_step_us_from_frequency`.
+  - Testes unitários expandidos em `tests/test_protocol.cpp` cobrindo todos os opcodes, padrões assimétricos (3 posições, verificação de padding e ordenação de bits D0..D7), limites e roundtrip.
+  - Especificação completa consolidada na Seção 11 de `docs/reverse-engineering/generator.md`.
+  - CTest em `build_qt6_official`: **21/21 testes passando (100%)**.
+- **Critério de Aceite G08:** Cumprido integralmente.
 
 
 
