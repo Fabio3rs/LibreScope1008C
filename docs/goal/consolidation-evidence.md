@@ -86,6 +86,8 @@ Commit `9034c47`, Windows x64 em VM AMD EPYC-Milan, GCC MinGW 13.1, libusb 1.0.3
 
 ## C15 — Associação atual
 
+Rechecagem em `b443b5a`, Windows x64. O dispositivo segue presente com status PnP OK e serviço `DSO6CDE`. `librescope_doctor --claim --json` enumerou o dispositivo e leu seus descritores. Encerrou com código 1 e uma falha em `USB Driver Configuration`, com código libusb `-12` (`NOT_SUPPORTED`). A abertura não alcançou o claim. A associação foi apenas consultada. Evidência local em `.work/dsp-current-usb.json`. O experimento de bancada pendente é repetir o claim e a leitura do sinal de calibração com associação WinUSB confirmada pelo PnP.
+
 `Get-PnpDevice` encontrou `USB\VID_0783&PID_5725\6&78514C6&0&18` com status OK. `Get-PnpDeviceProperty -KeyName DEVPKEY_Device_Service` informou `DSO6CDE`. `librescope_doctor --json` inicializou libusb e enumerou o Hantek, mas `libusb_open` retornou `LIBUSB_ERROR_NOT_SUPPORTED`. O processo retornou zero com warning apesar de o transporte estar indisponível. A associação permaneceu intacta durante o diagnóstico. O fluxo de troca e os estágios de abertura, claim e protocolo permanecem pendentes.
 
 ## C19 — Ensaio preliminar de referência
@@ -281,3 +283,5 @@ O limite de 32 MiB comportou todos os blocos usados na primeira passagem. O limi
 - C11/C19, Windows x64 MinGW 13.1 Release. Cinco execuções por versão do benchmark sintético de medições nos oito canais, com 100 iterações por tamanho. Após eliminar a cópia do vetor na entrada de `SignalProcessor`, as medianas de p50/p95 por rodada passaram de 273/370 para 249/275 µs em 4 mil amostras por canal, de 1.378/1.736 para 1.315/1.410 µs em 20 mil e de 7.523/8.919 para 6.716/7.773 µs em 100 mil. Uma VM QEMU também estava em execução durante a campanha. Os dados sintéticos e a matemática das medidas foram preservados. Logs locais em `.work/dsp-span-before-*.json` e `.work/dsp-span-after-*.json`. Os testes de contrato, correções, vinte medidas e benchmark passaram, incluindo saturação com códigos ADC.
 
 - C19/C20, o benchmark isolado de `3f0ea40` com ASan e UBSan completou as sete etapas em 346,25 s no Alpine Linux em QEMU TCG. O CTest passa a dar 600 s ao benchmark instrumentado Linux e mantém 30 s nas outras configurações. O log da execução direta está em `.work/goal-linux-install-smoke/serial.log`. A repetição pelo CTest com o novo limite está em andamento.
+
+- Windows x64, Qt 6.7 e MinGW 13.1 Release, revisão `b443b5a`. Build completo e 52/52 testes em 76,86 s, com Qt offscreen e a VM Alpine instrumentada em paralelo. A suíte revalida a leitura das amostras por span, as medidas via serviço, replay e interface, a detecção de saturação a partir do ADC e a instalação headless. Logs locais em `.work/dsp-full-build.log` e `.work/dsp-full-test.log`.
