@@ -499,6 +499,27 @@ int main(int argc, char** argv) {
                     std::abs(replay.fft_peak_frequency() - 1000.0) <= replay.fft_frequency_step(); }),
                     "1 kHz LSREC replay FFT did not match the reference within one bin");
         }
+        {
+            hantek::presentation::OscilloscopeController viewer;
+            viewer.set_mode(2);
+            require(poll([&] { return viewer.service_ready() && !viewer.get_channel_data_copy(0).empty(); }),
+                    "could not attach to the completed Roll generation");
+            bool clearedAtStart = false;
+            QObject::connect(&viewer, &hantek::presentation::OscilloscopeController::runningChanged,
+                             &viewer, [&](bool running) {
+                if (running) clearedAtStart = viewer.get_channel_data_copy(0).empty();
+            });
+            viewer.start();
+            require(poll([&] { return viewer.is_running(); }) && clearedAtStart,
+                    "a new acquisition exposed the previous generation's samples");
+            const auto restarted = op("status");
+            require(restarted["capture_generation"].isString() &&
+                    restarted["capture_generation"] != rollHistory["generation"],
+                    "restarted capture reused the previous generation");
+            viewer.stop();
+            require(poll([&] { return op("status")["state"] == "finished"; }),
+                    "could not stop the restarted Roll capture");
+        }
         require(configure("sim", "triggered", 3), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;

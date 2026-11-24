@@ -61,6 +61,8 @@ With analysis enabled, `analysis_blocks` can request up to four blocks ending at
 
 `analysis_generation` is the decimal capture generation used by `history_range`. Together with `analysis_first_sequence` and `analysis_blocks`, it identifies the window even when a later acquisition reuses sequence numbers.
 
+Status replies expose the same identifier as `capture_generation`. The Qt client clears the previous waveform and derived results when this value changes, before publishing the running state of the new generation.
+
 For a synthetic reference tone, set `sim_ch1_hz` on `configure` or pass `--sim-ch1-hz HZ` to the acquisition CLI. Enable CH1 on the simulator and choose a positive frequency below half the channel sample rate. Omitting the setting on a new configuration restores the default 50 Hz tone.
 
 The Qt client uses the bounded `latest` envelope for display and the uniform window for measurements, FFT, math, X–Y and tracking cursors. A service that omits the analysis fields can still supply its legacy measurements. Analysis requiring uniform samples stays unavailable in that mode. This interface carries one acquisition block at a time.

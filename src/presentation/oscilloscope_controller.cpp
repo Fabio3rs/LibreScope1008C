@@ -173,7 +173,15 @@ void OscilloscopeController::fail_service_connection(const QString& reason) {
     detach_service();
     service_status_ = service_error_ = reason;
     service_config_ = {};
+    clear_service_samples();
+    generator_state_origin_ = "unknown";
+    emit serviceChanged();
+    emit generatorStateChanged();
+}
+
+void OscilloscopeController::clear_service_samples() {
     preview_revision_.clear();
+    display_sample_rate_hz_ = 0.0;
     {
         std::lock_guard lock(data_mutex_);
         latest_batch_ = {};
@@ -183,17 +191,19 @@ void OscilloscopeController::fail_service_connection(const QString& reason) {
     }
     stats_ = {};
     refresh_replay_analysis();
-    generator_state_origin_ = "unknown";
+    if (!diagnostic_text_.isEmpty()) {
+        diagnostic_text_.clear();
+        emit diagnosticTextChanged(diagnostic_text_);
+    }
     emit dataUpdated();
     emit measurementsUpdated();
-    emit serviceChanged();
-    emit generatorStateChanged();
 }
 
 void OscilloscopeController::detach_service() {
     timer_->stop();
     service_reply_timer_->stop();
     pending_ = {}; deferred_.clear(); service_error_.clear();
+    service_capture_generation_.clear();
     {
         const QSignalBlocker blocker(&service_);
         service_.abort();
@@ -325,6 +335,11 @@ void OscilloscopeController::service_reply() {
         service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
         service_status_ = service_error_;
     } else {
+        const auto generation = reply.value("capture_generation").toString();
+        if (!generation.isEmpty() && generation != service_capture_generation_) {
+            service_capture_generation_ = generation;
+            clear_service_samples();
+        }
         const QString state = reply.value("state").toString();
         const auto detail = reply.value("error").toString();
         service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);

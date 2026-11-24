@@ -197,6 +197,7 @@ struct Session {
             {"sync_on_close", recording_sync_on_close},
             {"recording", preview.recording.load()},
             {"single", single_mode},
+            {"capture_generation", std::to_string(preview.history.generation())},
             {"blocks", std::to_string(preview.blocks.load())},
             {"error", last_error}
         };
