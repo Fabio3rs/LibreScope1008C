@@ -1337,6 +1337,7 @@ int main(int argc, char* argv[]) {
         xy.set_xy_mode_enabled(true);
         xy.update_channel_measurements(knownClock);
         if (!xy.math_valid() || !xy.xy_valid()) return 1;
+        if (!xy.sample_timing_available() || xy.sample_timing_inferred()) return 1;
         if (!QTest::qWaitFor([&] { return xy.fft_valid(); })) return 1;
         xy.set_cursor_mode(3);
         xy.set_cursor1_time(0.001);
@@ -1345,6 +1346,7 @@ int main(int argc, char* argv[]) {
         xy.set_cursor2_voltage(2);
         if (xy.cursor_delta_time() == "---") return 1;
         xy.update_channel_measurements(unknownClock);
+        if (xy.sample_timing_available() || xy.sample_timing_inferred()) return 1;
         if (xy.fft_valid() || xy.math_valid() || xy.xy_valid()) return 1;
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() == "---") return 1;
         xy.set_cursor_mode(4);

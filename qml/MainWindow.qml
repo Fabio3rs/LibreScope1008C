@@ -210,8 +210,9 @@ ApplicationWindow {
             Label {
                 objectName: "serviceChannelRate"
                 visible: scopeController && scopeController.mode === 2
-                readonly property real hz: scopeController && scopeController.serviceReady ? scopeController.channelSampleRate : 0
-                text: appWindow.channelRateText(hz)
+                readonly property real hz: scopeController && scopeController.serviceReady && scopeController.sampleTimingAvailable
+                    ? scopeController.channelSampleRate : 0
+                text: (hz > 0 && scopeController.sampleTimingInferred ? "≈ " : "") + appWindow.channelRateText(hz)
                 color: ScopeTheme.textPrimary
             }
 
