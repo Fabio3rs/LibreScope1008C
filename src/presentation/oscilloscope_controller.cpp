@@ -1855,7 +1855,16 @@ void OscilloscopeController::refresh_replay_analysis() {
 
 void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     const auto request = ++fft_request_;
-    if (!new_samples) ++fft_configuration_revision_;
+    if (!new_samples) {
+        ++fft_configuration_revision_;
+        bool invalidated = false;
+        {
+            std::lock_guard lock(fft_mutex_);
+            invalidated = latest_fft_.valid;
+            latest_fft_ = {};
+        }
+        if (invalidated) emit fftResultUpdated();
+    }
     const auto configuration = fft_configuration_revision_;
     if (!fft_enabled_) return;
     if (fft_pending_) return;

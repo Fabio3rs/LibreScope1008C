@@ -325,6 +325,18 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(published.size() == 2);
     TEST_ASSERT_NEAR(published[0], frequency, 1e-6);
     TEST_ASSERT_NEAR(published[1], 2.0 * frequency, 1e-6);
+
+    controller.set_fft_scale(0);
+    TEST_ASSERT(!controller.fft_valid());
+    TEST_ASSERT(controller.getFftMagnitudes().isEmpty());
+    timer.start(1000);
+    loop.exec();
+    TEST_ASSERT(controller.fft_valid());
+    TEST_ASSERT_NEAR(controller.fft_peak_magnitude(), 1.0, 0.001);
+
+    controller.set_fft_enabled(false);
+    TEST_ASSERT(!controller.fft_valid());
+    TEST_ASSERT(controller.getFftMagnitudes().isEmpty());
 }
 
 void test_fft_padding_nyquist_and_gaps() {
