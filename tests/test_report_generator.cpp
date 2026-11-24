@@ -402,23 +402,24 @@ void test_data_table_exports() {
 
     // 3. Recorte de região temporal (start_time e end_time)
     std::string crop_path = test_dir + "/cropped.csv";
-    // Amostras de 0.002s a 0.005s (300 amostras a 100 kSa/s)
-    auto crop_res = storage::ReportGenerator::export_data_table(crop_path, data, "csv", 0.002, 0.005);
+    // Limites entre amostras a 100 kSa/s.
+    auto crop_res = storage::ReportGenerator::export_data_table(crop_path, data, "csv", 0.002003, 0.005005);
     assert(crop_res.has_value());
 
     std::ifstream crop_in(crop_path);
     std::getline(crop_in, line); // cabeçalho
     std::getline(crop_in, line); // primeira linha
     double t_first = std::stod(line.substr(0, line.find(',')));
-    assert(t_first >= 0.00199);
+    assert(std::abs(t_first - 0.00201) < 1e-9);
 
     std::string last_line;
     while (std::getline(crop_in, line)) {
         if (!line.empty()) last_line = line;
     }
     double t_last = std::stod(last_line.substr(0, last_line.find(',')));
-    assert(t_last <= 0.00501);
+    assert(std::abs(t_last - 0.005) < 1e-9);
     crop_in.close();
+    assert(!storage::ReportGenerator::export_data_table(crop_path, data, "csv", 0.002001, 0.002003));
 
     data.channels[0].samples[1] = std::numeric_limits<float>::quiet_NaN();
     data.channels[1].samples.resize(1);

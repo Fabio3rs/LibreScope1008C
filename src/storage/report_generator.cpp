@@ -38,6 +38,17 @@ bool has_known_sample_rate(const WaveformExportData& data) {
     return std::isfinite(data.sample_rate_hz) && data.sample_rate_hz > 0.0;
 }
 
+// Half-open time interval [start, end), with one ULP of tolerance at sample boundaries.
+std::pair<size_t, size_t> sample_bounds(size_t count, double rate, double start, double end) {
+    if (!has_time_selection(start, end)) return {0, count};
+    if (!std::isfinite(rate) || rate <= 0.0) return {0, 0};
+    const auto index = [count, rate](double time) {
+        const double position = std::clamp(time * rate, 0.0, static_cast<double>(count));
+        return static_cast<size_t>(std::ceil(std::nextafter(position, 0.0)));
+    };
+    return {start > 0.0 ? index(start) : 0, end > start ? index(end) : count};
+}
+
 QString path_text(const std::filesystem::path& path) {
 #ifdef _WIN32
     return QString::fromStdWString(path.native());
@@ -218,19 +229,8 @@ QImage ReportGenerator::render_waveform_image(
             }
         }
 
-        const size_t n_samples = ch.samples.size();
-        const double dt = (data.sample_rate_hz > 0.0) ? (1.0 / data.sample_rate_hz) : 1e-6;
-
-        // Determinar índice inicial e final do sinal
-        size_t start_idx = 0;
-        size_t end_idx = n_samples;
-
-        if (options.start_time_s > 0.0) {
-            start_idx = static_cast<size_t>(std::clamp(options.start_time_s / dt, 0.0, static_cast<double>(n_samples)));
-        }
-        if (options.end_time_s > options.start_time_s) {
-            end_idx = static_cast<size_t>(std::clamp(options.end_time_s / dt, 0.0, static_cast<double>(n_samples)));
-        }
+        const auto [start_idx, end_idx] = sample_bounds(
+            ch.samples.size(), data.sample_rate_hz, options.start_time_s, options.end_time_s);
 
         if (end_idx <= start_idx) continue;
         const size_t window_samples = end_idx - start_idx;
@@ -258,8 +258,8 @@ QImage ReportGenerator::render_waveform_image(
 
             size_t s_from = start_idx + static_cast<size_t>(frac_start * window_samples);
             size_t s_to = start_idx + static_cast<size_t>(frac_end * window_samples);
-            s_from = std::min(s_from, n_samples - 1);
-            s_to = std::clamp(s_to, s_from + 1, n_samples);
+            s_from = std::min(s_from, end_idx - 1);
+            s_to = std::clamp(s_to, s_from + 1, end_idx);
 
             float min_val = ch.samples[s_from];
             float max_val = ch.samples[s_from];
@@ -513,7 +513,9 @@ static std::expected<std::string, std::string> build_report_html(
             html << "        <td>" << ch.offset_volts << " V</td>\n";
             html << "        <td>" << escape_html(ch.probe_name) << "</td>\n";
             html << "        <td>" << (ch.inverted ? "Sim" : "Não") << "</td>\n";
-            html << "        <td>" << ch.samples.size() << "</td>\n";
+            const auto [begin, end] = sample_bounds(
+                ch.samples.size(), data.sample_rate_hz, options.start_time_s, options.end_time_s);
+            html << "        <td>" << end - begin << "</td>\n";
             html << "      </tr>\n";
         }
         html << "    </tbody>\n  </table>\n";
@@ -522,16 +524,12 @@ static std::expected<std::string, std::string> build_report_html(
     // Tabela de 20 Medições Físicas
     if (options.include_measurements_table) {
         std::array<core::ChannelStatistics, 8> selection_stats{};
-        const double dt = data.sample_rate_hz > 0.0 ? 1.0 / data.sample_rate_hz : 1e-6;
         for (size_t i = 0; i < data.channels.size(); ++i) {
             const auto& channel = data.channels[i];
             if (!channel.active || channel.samples.empty()) continue;
             const auto count = channel.samples.size();
-            const auto index = [&](double time) {
-                return static_cast<size_t>(std::clamp(time / dt, 0.0, static_cast<double>(count)));
-            };
-            const auto begin = options.start_time_s > 0.0 ? index(options.start_time_s) : 0;
-            const auto end = options.end_time_s > options.start_time_s ? index(options.end_time_s) : count;
+            const auto [begin, end] = sample_bounds(
+                count, data.sample_rate_hz, options.start_time_s, options.end_time_s);
             if (end > begin) {
                 selection_stats[i] = begin == 0 && end == count ? channel.stats
                     : dsp::SignalProcessor::calculate_all_measurements(
@@ -679,15 +677,8 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
     const double dt = known_rate ? 1.0 / data.sample_rate_hz : 0.0;
 
-    size_t s_start = 0;
-    size_t s_end = max_points;
-
-    if (start_time_s > 0.0) {
-        s_start = static_cast<size_t>(std::clamp(start_time_s / dt, 0.0, static_cast<double>(max_points)));
-    }
-    if (end_time_s > start_time_s) {
-        s_end = static_cast<size_t>(std::clamp(end_time_s / dt, 0.0, static_cast<double>(max_points)));
-    }
+    const auto [s_start, s_end] = sample_bounds(max_points, data.sample_rate_hz, start_time_s, end_time_s);
+    if (s_start == s_end) return std::unexpected("O intervalo selecionado não contém amostras.");
 
     core::StagedOutput staging;
     if (!staging.prepare(filepath, true))
