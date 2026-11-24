@@ -21,6 +21,7 @@
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/dsp/fft_processor.hpp"
 #include "hantek/dsp/math_channel.hpp"
+#include "hantek/dsp/xy_plot.hpp"
 
 namespace hantek::presentation {
 
@@ -85,6 +86,17 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString mathUnit READ math_unit NOTIFY mathResultUpdated)
     Q_PROPERTY(QString mathStatus READ math_status NOTIFY mathResultUpdated)
     Q_PROPERTY(bool mathValid READ math_valid NOTIFY mathResultUpdated)
+
+    // Modo X-Y Integrado (G23)
+    Q_PROPERTY(bool xyModeEnabled READ xy_mode_enabled WRITE set_xy_mode_enabled NOTIFY xyConfigChanged)
+    Q_PROPERTY(int xyChannelX READ xy_channel_x WRITE set_xy_channel_x NOTIFY xyConfigChanged)
+    Q_PROPERTY(int xyChannelY READ xy_channel_y WRITE set_xy_channel_y NOTIFY xyConfigChanged)
+    Q_PROPERTY(double xyDeskewSeconds READ xy_deskew_seconds WRITE set_xy_deskew_seconds NOTIFY xyConfigChanged)
+    Q_PROPERTY(double xyEstimatedPhaseDeg READ xy_estimated_phase_deg NOTIFY xyDataUpdated)
+    Q_PROPERTY(bool xyPhaseValid READ xy_phase_valid NOTIFY xyDataUpdated)
+    Q_PROPERTY(QString xyUnitX READ xy_unit_x NOTIFY xyDataUpdated)
+    Q_PROPERTY(QString xyUnitY READ xy_unit_y NOTIFY xyDataUpdated)
+    Q_PROPERTY(bool xyValid READ xy_valid NOTIFY xyDataUpdated)
 
 public:
     explicit OscilloscopeController(QObject* parent = nullptr);
@@ -181,6 +193,10 @@ public:
     Q_INVOKABLE QList<double> getMathSamples() const;
     Q_INVOKABLE QString getMathMeasurement(const QString& param) const;
 
+    // Métodos Q_INVOKABLE para extração de dados do Modo X-Y (G23)
+    Q_INVOKABLE QVariantList getXyPoints() const;
+    Q_INVOKABLE void resetXyPlot();
+
     [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
     void set_fft_enabled(bool enabled);
     [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
@@ -216,6 +232,22 @@ public:
     [[nodiscard]] bool math_valid() const;
     void trigger_math_calculation();
 
+    // Métodos e controle do Modo X-Y (G23)
+    [[nodiscard]] bool xy_mode_enabled() const noexcept { return xy_mode_enabled_; }
+    void set_xy_mode_enabled(bool enabled);
+    [[nodiscard]] int xy_channel_x() const noexcept { return xy_channel_x_; }
+    void set_xy_channel_x(int ch);
+    [[nodiscard]] int xy_channel_y() const noexcept { return xy_channel_y_; }
+    void set_xy_channel_y(int ch);
+    [[nodiscard]] double xy_deskew_seconds() const noexcept { return xy_deskew_seconds_; }
+    void set_xy_deskew_seconds(double s);
+    [[nodiscard]] double xy_estimated_phase_deg() const;
+    [[nodiscard]] bool xy_phase_valid() const;
+    [[nodiscard]] QString xy_unit_x() const;
+    [[nodiscard]] QString xy_unit_y() const;
+    [[nodiscard]] bool xy_valid() const;
+    void trigger_xy_calculation();
+
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
     [[nodiscard]] double get_sample_rate() const;
@@ -247,6 +279,8 @@ signals:
     void fftResultUpdated();
     void mathConfigChanged();
     void mathResultUpdated();
+    void xyConfigChanged();
+    void xyDataUpdated();
 
 private slots:
     void on_timer_tick();
@@ -314,6 +348,14 @@ private:
     bool math_use_scalar_b_{false};
     mutable std::mutex math_mutex_;
     dsp::MathResult latest_math_{};
+
+    // Estado do Modo X-Y (G23)
+    bool xy_mode_enabled_{false};
+    int xy_channel_x_{0};
+    int xy_channel_y_{1};
+    double xy_deskew_seconds_{0.0};
+    mutable std::mutex xy_mutex_;
+    dsp::XyResult latest_xy_{};
 
     QTimer* timer_{nullptr};
 };

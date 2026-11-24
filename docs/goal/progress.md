@@ -461,6 +461,27 @@
   - Adicionado ao CTest (`TestMathChannels`): **35/35 testes passando (100% de sucesso)**.
 - **Critério de Aceite G22:** Cumprido integralmente.
 
+### [2026-11-24] G23: Entregar o Modo X–Y
+- **Seleção de Canais e Preservação Dimensional:**
+  - Implementado `dsp::XyProcessor` permitindo associar qualquer canal de entrada ao eixo horizontal X e qualquer canal ao eixo vertical Y.
+  - Conservação integral das grandezas físicas nativas de cada eixo (ex.: V vs V para análise harmônica clássica; V vs A para curvas características tensão-corrente).
+- **Geometria de Lissajous e Estimativa de Fase:**
+  - Extração de retas a $+45^\circ$ ($\Delta\phi = 0^\circ$), retas a $-45^\circ$ ($\Delta\phi = 180^\circ$), circunferências perfeitas ($\Delta\phi = 90^\circ$ e amplitudes iguais) e elipses gerais.
+  - Algoritmo de alta precisão para estimativa angular baseado na covariância de Pearson despolarizada ($\rho_{XY} = \cos\Delta\phi$), imune a ruídos de alta frequência nos cruzamentos por zero.
+- **Tratamento de Gaps e Descontinuidades:**
+  - Amostras inválidas (`NaN`) ou lacunas de datalogging marcam pontos com `valid = false`, instruindo o motor gráfico a quebrar a continuidade do traço e impedindo conexões espúrias através da tela.
+- **Compensação de Multiplexação ADC (Deskew):**
+  - Parâmetro `xyDeskewSeconds` permite compensar o atraso temporal sequencial introduzido pelo conversor A/D multiplexado do hardware do Hantek 1008C.
+- **Integração com Apresentação e QML (`OscilloscopeController`):**
+  - Expostas propriedades reativas `xyModeEnabled`, `xyChannelX`, `xyChannelY`, `xyDeskewSeconds`, `xyEstimatedPhaseDeg`, `xyPhaseValid`, `xyUnitX`, `xyUnitY`, `xyValid`.
+  - Métodos invocáveis `getXyPoints()` e `resetXyPlot()`.
+  - Notificação reativa via sinais `xyConfigChanged()` e `xyDataUpdated()`.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/xy-mode.md`.
+  - Criado `tests/test_xy_plot.cpp` (9 cenários determinísticos cobrindo reta em fase, oposição de fase, círculo de quadratura, elipses, defasagem de 45°, gaps, deskew, unidades heterogêneas e integração com controller).
+  - Adicionado ao CTest (`TestXyPlot`): **36/36 testes passando (100% de sucesso)**.
+- **Critério de Aceite G23:** Cumprido integralmente.
+
 
 
 

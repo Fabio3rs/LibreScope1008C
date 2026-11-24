@@ -1074,6 +1074,7 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
     }
     trigger_fft_calculation();
     trigger_math_calculation();
+    trigger_xy_calculation();
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
@@ -1425,6 +1426,127 @@ void OscilloscopeController::trigger_math_calculation() {
         latest_math_ = std::move(res);
     }
     emit mathResultUpdated();
+}
+
+void OscilloscopeController::set_xy_mode_enabled(bool enabled) {
+    if (xy_mode_enabled_ != enabled) {
+        xy_mode_enabled_ = enabled;
+        emit xyConfigChanged();
+        trigger_xy_calculation();
+    }
+}
+
+void OscilloscopeController::set_xy_channel_x(int ch) {
+    if (xy_channel_x_ != ch && ch >= 0 && ch < 8) {
+        xy_channel_x_ = ch;
+        emit xyConfigChanged();
+        trigger_xy_calculation();
+    }
+}
+
+void OscilloscopeController::set_xy_channel_y(int ch) {
+    if (xy_channel_y_ != ch && ch >= 0 && ch < 8) {
+        xy_channel_y_ = ch;
+        emit xyConfigChanged();
+        trigger_xy_calculation();
+    }
+}
+
+void OscilloscopeController::set_xy_deskew_seconds(double s) {
+    if (xy_deskew_seconds_ != s) {
+        xy_deskew_seconds_ = s;
+        emit xyConfigChanged();
+        trigger_xy_calculation();
+    }
+}
+
+double OscilloscopeController::xy_estimated_phase_deg() const {
+    std::lock_guard lock(xy_mutex_);
+    return latest_xy_.estimated_phase_deg;
+}
+
+bool OscilloscopeController::xy_phase_valid() const {
+    std::lock_guard lock(xy_mutex_);
+    return latest_xy_.phase_valid;
+}
+
+QString OscilloscopeController::xy_unit_x() const {
+    std::lock_guard lock(xy_mutex_);
+    return QString::fromUtf8(core::to_string(latest_xy_.unit_x).data());
+}
+
+QString OscilloscopeController::xy_unit_y() const {
+    std::lock_guard lock(xy_mutex_);
+    return QString::fromUtf8(core::to_string(latest_xy_.unit_y).data());
+}
+
+bool OscilloscopeController::xy_valid() const {
+    std::lock_guard lock(xy_mutex_);
+    return latest_xy_.valid;
+}
+
+QVariantList OscilloscopeController::getXyPoints() const {
+    std::lock_guard lock(xy_mutex_);
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(latest_xy_.points.size()));
+    for (const auto& pt : latest_xy_.points) {
+        QVariantMap map;
+        map["x"] = static_cast<double>(pt.x);
+        map["y"] = static_cast<double>(pt.y);
+        map["valid"] = pt.valid;
+        list.append(map);
+    }
+    return list;
+}
+
+void OscilloscopeController::resetXyPlot() {
+    {
+        std::lock_guard lock(xy_mutex_);
+        latest_xy_ = {};
+    }
+    emit xyDataUpdated();
+}
+
+void OscilloscopeController::trigger_xy_calculation() {
+    if (!xy_mode_enabled_) return;
+
+    std::vector<float> samples_x, samples_y;
+    double rate_x = 0.0, rate_y = 0.0;
+    core::PhysicalUnit unit_x = core::PhysicalUnit::Volts;
+    core::PhysicalUnit unit_y = core::PhysicalUnit::Volts;
+
+    {
+        std::lock_guard lock(data_mutex_);
+        if (xy_channel_x_ >= 0 && xy_channel_x_ < 8 && latest_batch_.has_voltage_samples(xy_channel_x_)) {
+            samples_x = latest_batch_.channels[xy_channel_x_];
+            rate_x = latest_batch_.sample_rate_hz;
+            if (static_cast<size_t>(xy_channel_x_) < latest_batch_.transforms.size()) {
+                unit_x = latest_batch_.transforms[xy_channel_x_].unit;
+            } else if (xy_channel_x_ >= 0 && xy_channel_x_ < 8) {
+                unit_x = channels_[xy_channel_x_].profile.probe.unit;
+            }
+        }
+        if (xy_channel_y_ >= 0 && xy_channel_y_ < 8 && latest_batch_.has_voltage_samples(xy_channel_y_)) {
+            samples_y = latest_batch_.channels[xy_channel_y_];
+            rate_y = latest_batch_.sample_rate_hz;
+            if (static_cast<size_t>(xy_channel_y_) < latest_batch_.transforms.size()) {
+                unit_y = latest_batch_.transforms[xy_channel_y_].unit;
+            } else if (xy_channel_y_ >= 0 && xy_channel_y_ < 8) {
+                unit_y = channels_[xy_channel_y_].profile.probe.unit;
+            }
+        }
+    }
+
+    auto res = dsp::XyProcessor::compute(
+        samples_x, rate_x, unit_x,
+        samples_y, rate_y, unit_y,
+        xy_deskew_seconds_);
+
+    {
+        std::lock_guard lock(xy_mutex_);
+        latest_xy_ = std::move(res);
+    }
+    emit xyDataUpdated();
 }
 
 } // namespace hantek::presentation
