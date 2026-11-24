@@ -471,9 +471,6 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     }
 
     uint64_t blocks_count = 0;
-    uint64_t gaps = 0;
-    uint64_t initial_sequence = header_.first_sequence;
-    uint64_t expected_sequence = initial_sequence;
     std::optional<uint64_t> previous_timestamp_ns;
     bool timestamp_anomaly = false;
 
@@ -482,17 +479,16 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     valid_blocks_read_ = 0;
     corrupted_blocks_ = 0;
     gaps_detected_ = 0;
+    expected_seq_ = header_.first_sequence;
+    acquisition_errors_ = {};
     total_samples_per_channel_ = 0;
     first_read_error_.reset();
 
     for (;;) {
         core::SampleBatch batch;
-        uint8_t flags = 0;
-        auto res = decode_next_block(&batch, &flags, false);
+        auto res = decode_next_block(&batch, nullptr, false);
         if (res.has_value()) {
             if (blocks_count == 0) {
-                initial_sequence = batch.sequence_id;
-                expected_sequence = initial_sequence;
                 report.first_verified_sequence = batch.sequence_id;
             }
             report.last_verified_sequence = batch.sequence_id;
@@ -503,25 +499,15 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
                 }
                 previous_timestamp_ns = batch.host_timestamp_ns;
             }
-            if ((blocks_count > 1 || (header_.reserved_flags & HAS_FIRST_SEQUENCE)) && batch.sequence_id != expected_sequence) {
-                ++gaps;
-            }
-            if (flags & Flag_GapDetected) {
-                ++gaps;
-            }
-            expected_sequence = batch.sequence_id + 1;
             continue;
         }
 
-        if (res.error() == ReadError::EndOfFile) {
-            break;
-        } else if (res.error() == ReadError::SequenceGap) {
-            ++gaps;
+        if (res.error() == ReadError::EndOfFile || res.error() == ReadError::SequenceGap) {
             break;
         } else {
             report.status = CaptureIntegrityStatus::Corrupted;
             report.corrupted_blocks_count = corrupted_blocks_;
-            report.gaps_detected = gaps_detected_ + gaps;
+            report.gaps_detected = gaps_detected_;
             report.is_truncated = is_truncated_;
             report.total_blocks_found = blocks_count;
             report.total_samples_per_channel = total_samples_per_channel_;
@@ -532,7 +518,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     report.total_blocks_found = blocks_count;
     report.total_samples_per_channel = total_samples_per_channel_;
-    report.gaps_detected = gaps;
+    report.gaps_detected = gaps_detected_;
     report.corrupted_blocks_count = corrupted_blocks_;
     report.is_truncated = is_truncated_;
 
@@ -542,7 +528,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         return report;
     }
 
-    if (gaps > 0) {
+    if (gaps_detected_ > 0) {
         report.status = CaptureIntegrityStatus::Corrupted;
         report.diagnostic_message = "Descontinuidade de sequencia (blocos removidos ou perdidos)";
         return report;

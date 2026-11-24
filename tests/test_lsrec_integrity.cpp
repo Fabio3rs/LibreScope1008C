@@ -556,10 +556,27 @@ void test_crc32_unaligned_and_incremental() {
     }
 }
 
+void test_audit_counts_each_gap_once_on_repeat() {
+    const auto path = test::temp_directory() / "audit_gap.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000, 0x0F, SampleStorageFormat::Float32_Volts, 0, 0));
+    TEST_ASSERT(writer.write_batch(make_test_batch(0, 1'000'000'000ULL)));
+    TEST_ASSERT(writer.write_batch(make_test_batch(2, 1'020'000'000ULL), Flag_BufferOverrun));
+    TEST_ASSERT(writer.close(true));
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const auto report = reader.audit_integrity();
+        TEST_ASSERT(report.gaps_detected == 2 && report.total_blocks_found == 2);
+        TEST_ASSERT(reader.acquisition_errors().overruns == 1);
+    }
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
     run_test("test_crc32_unaligned_and_incremental", test_crc32_unaligned_and_incremental);
+    run_test("test_audit_counts_each_gap_once_on_repeat", test_audit_counts_each_gap_once_on_repeat);
     run_test("test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output);
     run_test("test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations);
     run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
