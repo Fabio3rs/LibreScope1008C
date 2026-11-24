@@ -624,12 +624,18 @@ endif()
 # ==============================================================================
 include(GNUInstallDirs)
 
-if (WIN32 AND usb_runtime_files)
-    add_test(NAME TestWindowsInstalledHeadless
+if ((WIN32 AND usb_runtime_files) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if (WIN32)
+        set(installed_smoke_test TestWindowsInstalledHeadless)
+    else()
+        set(installed_smoke_test TestLinuxInstalledHeadless)
+    endif()
+    add_test(NAME ${installed_smoke_test}
         COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG>
             -DBINDIR=${CMAKE_INSTALL_BINDIR}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_windows_installed_headless.cmake)
-    set_tests_properties(TestWindowsInstalledHeadless PROPERTIES TIMEOUT 60)
+            -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_installed_headless.cmake)
+    set_tests_properties(${installed_smoke_test} PROPERTIES TIMEOUT 180)
 endif()
 set(librescope_license_dir "${CMAKE_INSTALL_DATADIR}/librescope/licenses")
 install(FILES LICENSE DESTINATION "${librescope_license_dir}")
