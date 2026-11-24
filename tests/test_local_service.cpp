@@ -377,9 +377,13 @@ int main(int argc, char** argv) {
             viewer.set_math_use_scalar_b(true);
             viewer.set_math_scalar_b(1);
             viewer.set_math_enabled(true);
+            viewer.set_fft_channel(0);
+            viewer.set_fft_size(4096);
+            viewer.set_fft_enabled(true);
             require(poll([&] { return viewer.service_ready() && viewer.math_valid() &&
                     viewer.get_math_data_copy().size() == 4000 &&
-                    viewer.get_channel_data_copy(0).size() == 512; }),
+                    viewer.get_channel_data_copy(0).size() == 512 &&
+                    viewer.fft_valid() && std::abs(viewer.fft_peak_frequency() - 50.0) <= viewer.fft_frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");
         }
         require(op("stop")["ok"].toBool() &&
@@ -399,6 +403,16 @@ int main(int argc, char** argv) {
                 rollAnalysis["analysis_time"].toDouble() < rollAnalysis["time"].toDouble() &&
                 rollAnalysis["latest"].toArray()[0].toArray().size() == 512,
                 "daemon did not separate multi-block analysis from the latest preview");
+        const auto lastAnalysisSequence = rollAnalysis["sequence"].toString().toULongLong();
+        require(lastAnalysisSequence >= 3, "multi-block analysis ended before the fourth block");
+        const auto analysisHistory = request({{"v", 1}, {"op", "history_range"},
+            {"generation", rollHistory["generation"]}, {"sequence", QString::number(lastAnalysisSequence - 3)},
+            {"channel", 1}, {"blocks", 4}})["spans"].toArray();
+        QByteArray expectedAnalysis;
+        for (const auto span : analysisHistory)
+            expectedAnalysis += QByteArray::fromBase64(span.toObject()["analysis_f32le"].toString().toLatin1());
+        require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
+                "multi-block analysis samples did not match the history in order");
         require(configure("sim", "triggered", 3), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;
