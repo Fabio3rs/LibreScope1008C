@@ -215,6 +215,19 @@ void test_rise_and_fall_time_linear_edges() {
 }
 
 // 6. Detecção de Saturação / Clipping do ADC
+void test_measurement_gaps_keep_voltage_statistics() {
+    std::vector<float> signal(80, 2.0f);
+    signal[0] = std::numeric_limits<float>::quiet_NaN();
+    signal[39] = std::numeric_limits<float>::infinity();
+    signal[40] = -2.0f;
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, 1000.0);
+    TEST_ASSERT(stats.valid);
+    TEST_ASSERT_NEAR(stats.min_volts, -2.0f, 1e-6f);
+    TEST_ASSERT_NEAR(stats.max_volts, 2.0f, 1e-6f);
+    TEST_ASSERT_NEAR(stats.rms_volts, 2.0f, 1e-6f);
+    TEST_ASSERT(!stats.freq_valid && !stats.transitions_valid && !stats.cycle_rms_valid);
+}
+
 void test_saturation_clipping_detection() {
     SampleBatch batch;
     batch.channels[0] = { 0.0f, 1.0f, 2.0f, 3.0f };
@@ -278,6 +291,7 @@ int main() {
     run_test("test_duty_cycle_asymmetry", test_duty_cycle_asymmetry);
     run_test("test_rise_and_fall_time_linear_edges", test_rise_and_fall_time_linear_edges);
     run_test("test_saturation_clipping_detection", test_saturation_clipping_detection);
+    run_test("test_measurement_gaps_keep_voltage_statistics", test_measurement_gaps_keep_voltage_statistics);
     run_test("test_oscilloscope_controller_get_measurement_all_twenty", test_oscilloscope_controller_get_measurement_all_twenty);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";

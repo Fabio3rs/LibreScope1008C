@@ -9,6 +9,7 @@
 #include <numeric>
 #include <optional>
 #include <algorithm>
+#include <limits>
 
 namespace hantek::core {
 
@@ -194,27 +195,31 @@ struct SampleBatch {
         if (n == 0) return stats;
 
         // 1. Extremos básicos e somas para média e RMS
-        float min_v = s[0];
-        float max_v = s[0];
+        float min_v = std::numeric_limits<float>::infinity();
+        float max_v = -min_v;
         double sum = 0.0;
         double sum_sq = 0.0;
+        size_t finite_count = 0;
 
         for (float v : s) {
+            if (!std::isfinite(v)) continue;
+            ++finite_count;
             if (v < min_v) min_v = v;
             if (v > max_v) max_v = v;
             sum += v;
             sum_sq += static_cast<double>(v) * v;
         }
+        if (finite_count == 0) return stats;
 
         stats.valid = true;
         stats.min_volts = min_v;
         stats.max_volts = max_v;
         stats.vpp_volts = max_v - min_v;
-        stats.mean_volts = static_cast<float>(sum / n);
-        stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / n));
+        stats.mean_volts = static_cast<float>(sum / finite_count);
+        stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / finite_count));
 
         // 2. Vtop e Vbase (detecção modal por histograma de 100 bins conforme IEEE 181)
-        if (stats.vpp_volts < 0.02f || n < 10) {
+        if (stats.vpp_volts < 0.02f || finite_count < 10) {
             stats.top_volts = max_v;
             stats.base_volts = min_v;
             stats.vamp_volts = stats.vpp_volts;
@@ -225,10 +230,11 @@ struct SampleBatch {
         } else {
             std::array<size_t, 100> hist{};
             std::array<double, 100> bin_sum{};
-            const float inv_bin_w = 100.0f / stats.vpp_volts;
+            const double inv_bin_w = 100.0 / (double(max_v) - double(min_v));
 
             for (float v : s) {
-                int bin = static_cast<int>((v - min_v) * inv_bin_w);
+                if (!std::isfinite(v)) continue;
+                int bin = static_cast<int>((double(v) - double(min_v)) * inv_bin_w);
                 if (bin < 0) bin = 0;
                 if (bin > 99) bin = 99;
                 ++hist[bin];
@@ -280,7 +286,9 @@ struct SampleBatch {
         }
 
         // 4. Medidas Temporais e Vcrms via interpolação linear dos cruzamentos
-        if (is_sample_rate_valid() && stats.vpp_volts > 0.02f && n >= 4) {
+        // Aggregate voltage statistics can use finite samples. Timing
+        // measurements require a contiguous window to avoid bridging gaps.
+        if (finite_count == n && is_sample_rate_valid() && stats.vpp_volts > 0.02f && n >= 4) {
             const double dt = 1.0 / sample_rate_hz;
             const float thresh = stats.mid_volts;
             const float h = stats.vpp_volts * 0.05f; // Histerese de 5% para rejeição de ruído
