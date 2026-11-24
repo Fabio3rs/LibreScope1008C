@@ -5,6 +5,8 @@
 #include <QFutureWatcher>
 #include <QUrl>
 #include <QtConcurrentRun>
+#include "hantek/recording/indexed_capture_reader.hpp"
+#include "hantek/recording/streaming_exporter.hpp"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include "hantek/service/socket_name.hpp"
@@ -1228,6 +1230,39 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
         emit diagnosticTextChanged(diagnostic_text_);
         return false;
     }
+}
+
+bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
+    if (!can_export_replay() || replay_export_busy() || filePath.isEmpty()) return false;
+    const auto source = QFileInfo(replay_path_).filesystemFilePath();
+    const QUrl url(filePath);
+    const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
+    replay_export_cancel_ = std::make_shared<std::atomic<bool>>(false);
+    replay_export_status_ = tr("Exportando captura");
+    emit replayExportChanged();
+    auto* watcher = new QFutureWatcher<core::DeviceError>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        const auto error = watcher->result();
+        watcher->deleteLater();
+        replay_export_cancel_.reset();
+        replay_export_status_ = error == core::DeviceError::None ? tr("Captura exportada") :
+            tr("Exportação interrompida: %1").arg(QString::fromLatin1(core::to_string(error).data()));
+        emit replayExportChanged();
+    });
+    watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_] {
+        recording::IndexedCaptureReader reader;
+        const auto opened = reader.open_file(source);
+        if (!opened) return opened.error();
+        if (cancel->load()) return core::DeviceError::OperationCancelled;
+        recording::StreamingExporter exporter;
+        const auto result = exporter.export_to_file(reader, output, {}, nullptr, cancel.get());
+        return result ? core::DeviceError::None : result.error();
+    }));
+    return true;
+}
+
+void OscilloscopeController::cancelReplayExport() {
+    if (replay_export_cancel_) replay_export_cancel_->store(true);
 }
 
 bool OscilloscopeController::exportCsv(const QString& filePath) {

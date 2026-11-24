@@ -61,6 +61,9 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
+    Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
+    Q_PROPERTY(bool replayExportBusy READ replay_export_busy NOTIFY replayExportChanged)
+    Q_PROPERTY(QString replayExportStatus READ replay_export_status NOTIFY replayExportChanged)
     Q_PROPERTY(QString gapNeighborAction READ gap_neighbor_action NOTIFY replayPositionChanged)
     Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
     Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
@@ -178,6 +181,9 @@ public:
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     QString replay_position() const { return replay_position_; }
+    bool can_export_replay() const { return mode_ == 1 && bool(replay_reader_); }
+    bool replay_export_busy() const { return bool(replay_export_cancel_); }
+    QString replay_export_status() const { return replay_export_status_; }
     QString gap_neighbor_action() const;
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
@@ -213,6 +219,8 @@ public:
     Q_INVOKABLE bool loadAmrFile(const QString& filePath);
     Q_INVOKABLE bool applyPreset(const QString& presetId);
     Q_INVOKABLE bool exportCsv(const QString& filePath);
+    Q_INVOKABLE bool exportReplayCsv(const QString& filePath);
+    Q_INVOKABLE void cancelReplayExport();
 
     Q_INVOKABLE bool isChannelActive(int ch) const;
     Q_INVOKABLE void setChannelActive(int ch, bool active);
@@ -450,6 +458,7 @@ public:
 
 signals:
     void replayPositionChanged();
+    void replayExportChanged();
     void runningChanged(bool running);
     void serviceChanged();
     void modeChanged(int mode);
@@ -492,6 +501,8 @@ private:
     std::shared_ptr<recording::CaptureReader> replay_reader_;
     std::stop_source replay_stop_;
     QString replay_position_, replay_path_;
+    QString replay_export_status_;
+    std::shared_ptr<std::atomic<bool>> replay_export_cancel_;
     struct GapNeighbor {
         core::SampleBatch batch;
         std::array<core::ChannelStatistics, 8> stats;

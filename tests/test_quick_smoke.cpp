@@ -739,6 +739,20 @@ int main(int argc, char* argv[]) {
     QFile csv(csvPath);
     if (!csv.open(QIODevice::ReadOnly) || !csv.readLine().startsWith("SampleIndex,CH1_")) return 1;
     csv.close();
+    const auto replayCsvPath = gapDir.filePath(QStringLiteral("captura completa \u6ce2.csv"));
+    if (!scope_ctrl.exportReplayCsv(QUrl::fromLocalFile(replayCsvPath).toString()) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); })) return 1;
+    QFile replayCsv(replayCsvPath);
+    if (!replayCsv.open(QIODevice::ReadOnly)) return 1;
+    int rows = 0, gaps = 0;
+    while (!replayCsv.atEnd()) {
+        const auto line = replayCsv.readLine().trimmed();
+        if (line.isEmpty() || line[0] < '0' || line[0] > '9') continue;
+        ++rows;
+        gaps += line.endsWith(",1");
+    }
+    if (rows != 512 || gaps != 1) return 1;
+    replayCsv.close();
     scope_ctrl.single();
     auto* neighbor = window->findChild<QQuickItem*>("gapNeighborButton");
     if (!neighbor || !QTest::qWaitFor([&]{ return neighbor->isVisible() && neighbor->height() >= 44; })) return 1;

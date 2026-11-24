@@ -814,13 +814,24 @@ ApplicationWindow {
                     Text {
                         id: captureStatus
                         objectName: "captureStatus"
-                        text: scopeController ? (scopeController.replayPosition || scopeController.diagnosticText) : I18n.tr("aguardando_sinal", "Aguardando sinal...")
+                        text: scopeController ? ((scopeController.replayPosition || scopeController.diagnosticText)
+                                                  + (scopeController.canExportReplay && scopeController.replayExportStatus
+                                                     ? " | " + scopeController.replayExportStatus : ""))
+                                              : I18n.tr("aguardando_sinal", "Aguardando sinal...")
                         color: ScopeTheme.borderHighlight
                         font.family: "Monospace"
                         font.pixelSize: 11
                         Layout.fillWidth: true
                         wrapMode: scopeController && scopeController.replayPosition ? Text.Wrap : Text.NoWrap
                         elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
+                    }
+                    TouchButton {
+                        visible: scopeController && scopeController.canExportReplay
+                        text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
+                        onClicked: {
+                            if (scopeController.replayExportBusy) scopeController.cancelReplayExport()
+                            else replayExportFileDialog.open()
+                        }
                     }
                     TouchButton {
                         id: gapNeighborButton
@@ -1139,6 +1150,14 @@ ApplicationWindow {
                 else scopeController.loadAmrFile(file)
             }
         }
+    }
+
+    FileDialog {
+        id: replayExportFileDialog
+        title: "Exportar captura completa para CSV"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Arquivos CSV (*.csv)"]
+        onAccepted: scopeController.exportReplayCsv(selectedFile.toString())
     }
 
     FileDialog {
