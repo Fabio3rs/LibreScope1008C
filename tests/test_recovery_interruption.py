@@ -1,6 +1,7 @@
 """Kill a real recovery after staging starts and verify safe retry."""
 import hashlib
 import json
+import os
 import csv
 import shutil
 from pathlib import Path
@@ -14,6 +15,7 @@ import zlib
 recovery = Path(sys.argv[1]).resolve()
 acqd = Path(sys.argv[2]).resolve()
 exporter = Path(sys.argv[3]).resolve()
+recovery_timeout = float(os.environ.get("LIBRESCOPE_RECOVERY_TEST_TIMEOUT", "12"))
 
 
 def digest(path):
@@ -41,11 +43,12 @@ with tempfile.TemporaryDirectory() as root:
             stream.write(block + struct.pack("<I", crc) + payload)
     original = digest(source)
 
-    with subprocess.Popen([recovery, source, destination],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+    with tempfile.TemporaryFile() as child_log, subprocess.Popen(
+        [recovery, source, destination], stdout=child_log, stderr=subprocess.STDOUT
+    ) as child:
         staged = None
         try:
-            deadline = time.monotonic() + 12
+            deadline = time.monotonic() + recovery_timeout
             while child.poll() is None and time.monotonic() < deadline:
                 for candidate in directory.glob(".librescope-output-*/payload"):
                     try:
@@ -62,14 +65,20 @@ with tempfile.TemporaryDirectory() as root:
             if child.poll() is None:
                 child.kill()
             child.wait(timeout=5)
-        assert staged is not None and child.returncode != 0, "Recovery was not interrupted during staging"
+        if staged is None or child.returncode == 0:
+            child_log.seek(0)
+            output = child_log.read().decode(errors="replace")
+            raise AssertionError(
+                f"Recovery was not interrupted during staging (exit {child.returncode}):\n{output}"
+            )
 
     assert not destination.exists()
     assert staged.stat().st_size > 64
     assert digest(source) == original
 
-    subprocess.run([recovery, source, destination], check=True, timeout=12)
-    subprocess.run([acqd, "--verify-file", destination, "--expect-blocks", "256"], check=True, timeout=8)
+    subprocess.run([recovery, source, destination], check=True, timeout=recovery_timeout)
+    subprocess.run([acqd, "--verify-file", destination, "--expect-blocks", "256"],
+                   check=True, timeout=recovery_timeout)
     assert digest(source) == original
     assert list(directory.glob(".librescope-output-*/payload")) == [staged]
 

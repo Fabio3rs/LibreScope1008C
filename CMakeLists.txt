@@ -381,6 +381,10 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recovery_interruption.py"
         $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd> $<TARGET_FILE:librescope_export>)
     set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 40)
+    if (ENABLE_SANITIZERS)
+        set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 160
+            ENVIRONMENT "LIBRESCOPE_RECOVERY_TEST_TIMEOUT=45")
+    endif()
 endif()
 
 if (TARGET test_gui_smoke)
