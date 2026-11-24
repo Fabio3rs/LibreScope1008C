@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <cassert>
+#include <bit>
 #include "hantek/core/types.hpp"
 #include "hantek/core/samples.hpp"
 #include "hantek/calibration/probe_profile.hpp"
@@ -279,8 +280,11 @@ void test_profile_serialization_and_session_reproduction() {
     TEST_ASSERT(restored.probe.type == ProbeType::CurrentClamp_CC650_100mA);
     TEST_ASSERT(restored.probe.unit == PhysicalUnit::Amperes);
     TEST_ASSERT(restored.zero_offset_adc == 2012.0f);
-    TEST_ASSERT(restored.gain_correction == 1.025f);
-    TEST_ASSERT(restored.user_zero_offset == -0.45f);
+    // Compare stored float bits so x87 excess precision cannot change the result.
+    TEST_ASSERT(std::bit_cast<uint32_t>(restored.gain_correction) ==
+                std::bit_cast<uint32_t>(original_prof.gain_correction));
+    TEST_ASSERT(std::bit_cast<uint32_t>(restored.user_zero_offset) ==
+                std::bit_cast<uint32_t>(original_prof.user_zero_offset));
 
     // Amostra de teste produz exatamente o mesmo resultado antes e depois da serialização
     RawSample sample = 2300;
