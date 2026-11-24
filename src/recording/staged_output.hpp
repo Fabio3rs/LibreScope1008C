@@ -26,14 +26,13 @@ public:
         std::filesystem::remove(directory_, error);
     }
 
-    bool prepare(const std::filesystem::path& destination) {
+    bool prepare(const std::filesystem::path& destination, bool replace = false) {
         const auto parent = destination.has_parent_path() ? destination.parent_path()
                                                           : std::filesystem::path(".");
         std::error_code error;
         std::filesystem::create_directories(parent, error);
         if (error) return false;
-        const bool exists = std::filesystem::exists(destination, error);
-        if (exists || error) return false;
+        if (!replace && (std::filesystem::exists(destination, error) || error)) return false;
 
         std::random_device random;
         for (int attempt = 0; attempt < 8; ++attempt) {
@@ -50,12 +49,13 @@ public:
 
     const std::filesystem::path& file() const noexcept { return file_; }
 
-    bool publish(const std::filesystem::path& destination) const {
+    bool publish(const std::filesystem::path& destination, bool replace = false) const {
 #ifdef _WIN32
-        return MoveFileW(file_.c_str(), destination.c_str()) != 0;
+        return MoveFileExW(file_.c_str(), destination.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0) != 0;
 #else
         std::error_code error;
-        std::filesystem::create_hard_link(file_, destination, error);
+        if (replace) std::filesystem::rename(file_, destination, error);
+        else std::filesystem::create_hard_link(file_, destination, error);
         return !error;
 #endif
     }

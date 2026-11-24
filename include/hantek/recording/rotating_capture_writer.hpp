@@ -82,7 +82,7 @@ public:
     /// Força descarga no disco
     std::expected<void, core::DeviceError> flush();
 
-    /// Encerra a sessão e gera o manifesto session_manifest.json
+    /// Encerra a sessão e publica o manifesto da sessão
     std::expected<void, core::DeviceError> close(ClosureReason reason = ClosureReason::Normal);
 
     /// Verifica se a sessão está aberta
@@ -113,7 +113,8 @@ private:
     [[nodiscard]] std::expected<void, core::DeviceError> start_new_segment(uint64_t next_seq);
     [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason);
     [[nodiscard]] uint64_t check_disk_space(const std::filesystem::path& path) const;
-    void write_manifest(ClosureReason final_reason);
+    [[nodiscard]] std::expected<void, core::DeviceError> write_manifest(ClosureReason reason, bool final);
+    bool manifest_published_{false};
 
     std::filesystem::path base_path_;
     std::filesystem::path manifest_path_;

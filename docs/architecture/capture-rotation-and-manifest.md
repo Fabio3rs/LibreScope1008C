@@ -8,7 +8,7 @@ Gravações contínuas de longa duração (sessões de monitoramento de bancada 
 - Risco de perda total em caso de corrupção ou interrupção de escrita no sistema operacional.
 - Esgotamento repentino de espaço em disco sem encerramento formal seguro.
 
-A tarefa **G16** implementa o `RotatingCaptureWriter`: um particionador seguro e append-only de sessões multi-segmento com rotação automática, monitoramento ativo de espaço livre em disco e geração de manifesto de sessão (`session_manifest.json`).
+A tarefa **G16** implementa o `RotatingCaptureWriter`: um particionador seguro e append-only de sessões multi-segmento com rotação automática, monitoramento ativo de espaço livre em disco e geração de manifesto de sessão (`captura.lsrec.manifest.json`).
 
 ---
 
@@ -21,7 +21,7 @@ captures/
   ├── ensaio_ignicao_part0001.lsrec
   ├── ensaio_ignicao_part0002.lsrec
   ├── ensaio_ignicao_part0003.lsrec
-  └── session_manifest.json
+  └── captura.lsrec.manifest.json
 ```
 
 - Cada segmento é um arquivo `.lsrec` autônomo, completo e válido: possui seu próprio cabeçalho `CaptureFileHeader` (64 bytes), fluxo de blocos sincronizados por `0xAA55BEEF` (36 bytes cada) e registro final de conclusão `CaptureCompletionTrailer` (64 bytes, `LSEND01\0`).
@@ -64,15 +64,15 @@ Para evitar falhas abruptas de escrita por disco cheio (que deixam arquivos inac
 2. Se `available_space < policy.min_disk_free_bytes` (padrão de 100 MB de margem de segurança):
    - O segmento ativo é fechado imediatamente com `ClosureReason::DiskSpaceLow`.
    - O trailer `LSEND01\0` é gravado atestando formalmente o motivo `DiskSpaceLow`.
-   - O manifesto `session_manifest.json` é gravado com `closure_reason = "DiskSpaceLow"`.
+   - O manifesto `captura.lsrec.manifest.json` é gravado com `closure_reason = "DiskSpaceLow"`.
    - A chamada retorna `DeviceError::BufferOverflow`, permitindo parada limpa de todo o pipeline de aquisição.
 3. Na auditoria com `CaptureReader::audit_integrity()`, o arquivo é certificado como íntegro (`CaptureIntegrityStatus::Complete`) com encerramento `DiskSpaceLow`.
 
 ---
 
-## 6. Especificação do Manifesto de Sessão (`session_manifest.json`)
+## 6. Especificação do Manifesto de Sessão (`captura.lsrec.manifest.json`)
 
-O arquivo `session_manifest.json` é gravado no diretório pai da captura e consolida todos os metadados da gravação:
+O arquivo `captura.lsrec.manifest.json` é gravado no diretório pai da captura e consolida todos os metadados da gravação:
 
 ```json
 {
@@ -116,6 +116,13 @@ Registrada no CTest como `TestCaptureRotation`, com 5 baterias de testes:
 |---|---|---|
 | `test_rotation_by_size` | Limite de 8 KB por segmento força rotação contínua em múltiplos arquivos mantendo `total_blocks == 15` e sequência contínua. | **Passou** |
 | `test_rotation_by_duration` | Limite de 1s de duração força rotação após intervalo temporal com contagens de blocos preservadas. | **Passou** |
-| `test_manifest_generation_and_validation` | Valida schema do `session_manifest.json`, conferência de tamanhos e conferência byte a byte dos checksums CRC32 de cada segmento. | **Passou** |
+| `test_manifest_generation_and_validation` | Valida schema do `captura.lsrec.manifest.json`, conferência de tamanhos e conferência byte a byte dos checksums CRC32 de cada segmento. | **Passou** |
 | `test_low_disk_space_clean_stop` | Simulação com mock de disco esgotado (< 100 MB) encerra preventivamente com `ClosureReason::DiskSpaceLow` e trailer íntegro. | **Passou** |
 | `test_adjacent_segments_data_continuity` | Leitura integral em múltiplos segmentos com `CaptureReader` confirma 100% das amostras na ordem exata sem gaps. | **Passou** |
+
+
+## Checkpoints por gravação
+
+O gravador gera `<nome-base>.manifest.json` ao lado dos segmentos. Após fechar cada segmento intermediário, publica atomicamente um checkpoint com `final: false` e os segmentos fechados. Ao fechar a sessão, publica a versão com `final: true` e a causa de encerramento. Falha na publicação retorna erro. O checkpoint anterior permanece disponível quando a nova versão não pode ser publicada.
+
+A abertura exclusiva recusa manifesto já existente. Sessões com nomes-base distintos podem compartilhar um diretório. Um segmento ainda aberto no instante de uma interrupção pode estar ausente do último checkpoint. A descoberta desse segmento e a sincronização durável continuam em validação.

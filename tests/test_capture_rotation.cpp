@@ -314,8 +314,45 @@ void test_adjacent_segments_data_continuity() {
 
 } // namespace
 
+void test_session_manifest_checkpoints_do_not_collide() {
+    const auto directory = test::temp_directory();
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    policy.min_disk_free_bytes = 0;
+    RotatingCaptureWriter a, b;
+    auto begin = [&](RotatingCaptureWriter& writer, const char* name) {
+        return writer.open(directory / name, 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
+                           0, CaptureCreation::Exclusive, std::nullopt, policy);
+    };
+    auto manifest = [](const RotatingCaptureWriter& writer) {
+        std::ifstream stream(writer.manifest_path(), std::ios::binary);
+        const std::string data((std::istreambuf_iterator<char>(stream)), {});
+        std::string error;
+        const auto parsed = json11::Json::parse(data, error);
+        TEST_ASSERT(error.empty());
+        return parsed;
+    };
+    TEST_ASSERT(begin(a, "checkpoint_a.lsrec") && begin(b, "checkpoint_b.lsrec"));
+    TEST_ASSERT(a.manifest_path() != b.manifest_path());
+    TEST_ASSERT(a.write_batch(make_batch(0, 4, 1)) && b.write_batch(make_batch(0, 4, 1)));
+    TEST_ASSERT(a.write_batch(make_batch(1, 4, 1)));
+    const auto checkpoint = manifest(a);
+    TEST_ASSERT(!checkpoint["final"].bool_value() && checkpoint["total_blocks"].string_value() == "1");
+    TEST_ASSERT(checkpoint["segments"].array_items().size() == 1);
+    TEST_ASSERT(b.close());
+    TEST_ASSERT(manifest(b)["final"].bool_value());
+    TEST_ASSERT(manifest(a) == checkpoint);
+    TEST_ASSERT(a.close());
+    TEST_ASSERT(manifest(a)["final"].bool_value() && manifest(a)["total_blocks"].string_value() == "2");
+
+    RotatingCaptureWriter rejected;
+    TEST_ASSERT(!begin(rejected, "checkpoint_a.lsrec"));
+    TEST_ASSERT(manifest(a)["total_blocks"].string_value() == "2");
+}
+
 int main() {
     std::cout << "=== TestCaptureRotation (G16) ===\n";
+    run_test("test_session_manifest_checkpoints_do_not_collide", test_session_manifest_checkpoints_do_not_collide);
     run_test("test_rotation_by_size", test_rotation_by_size);
     run_test("test_rotation_by_duration", test_rotation_by_duration);
     run_test("test_manifest_generation_and_validation", test_manifest_generation_and_validation);

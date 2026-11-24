@@ -1,3 +1,4 @@
+#include "staged_output.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -28,6 +29,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     std::lock_guard lock(other.mutex_);
     base_path_ = std::move(other.base_path_);
     manifest_path_ = std::move(other.manifest_path_);
+    manifest_published_ = other.manifest_published_;
     sample_rate_ = other.sample_rate_;
     channel_rate_hz_ = other.channel_rate_hz_;
     channel_mask_ = other.channel_mask_;
@@ -61,6 +63,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     }
     base_path_ = std::move(other.base_path_);
     manifest_path_ = std::move(other.manifest_path_);
+    manifest_published_ = other.manifest_published_;
     sample_rate_ = other.sample_rate_;
     channel_rate_hz_ = other.channel_rate_hz_;
     channel_mask_ = other.channel_mask_;
@@ -153,11 +156,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
     if (!current_writer_.is_open()) return {};
 
     auto close_res = current_writer_.close(false, reason, policy_.enable_completion_trailer);
+    if (!close_res) return close_res;
 
     // Mede tamanho final do arquivo e calcula checksum CRC32 do segmento
     std::error_code ec;
     uint64_t size_bytes = std::filesystem::file_size(current_segment_path_, ec);
-    if (ec) size_bytes = 0;
+    if (ec) return std::unexpected(core::DeviceError::IoError);
 
     uint32_t file_crc = 0;
     std::ifstream is(current_segment_path_, std::ios::binary);
@@ -171,6 +175,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
             }
         }
     }
+    if (!is.eof() || is.bad()) return std::unexpected(core::DeviceError::IoError);
 
     SegmentRecord rec;
     rec.index = current_segment_index_;
@@ -215,10 +220,13 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     ranges_ = ranges;
     policy_ = policy;
 
-    if (base_path_.has_parent_path()) {
-        manifest_path_ = base_path_.parent_path() / "session_manifest.json";
-    } else {
-        manifest_path_ = "session_manifest.json";
+    manifest_path_ = base_path_;
+    manifest_path_ += ".manifest.json";
+    manifest_published_ = false;
+    if (creation_ == CaptureCreation::Exclusive) {
+        std::error_code error;
+        if (std::filesystem::exists(manifest_path_, error) || error)
+            return std::unexpected(core::DeviceError::IoError);
     }
 
     current_segment_index_ = 0;
@@ -246,9 +254,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     // 1. Verificação contínua de espaço em disco
     const uint64_t free_space = check_disk_space(current_segment_path_);
     if (free_space < policy_.min_disk_free_bytes) {
-        (void)close_current_segment(ClosureReason::DiskSpaceLow);
-        write_manifest(ClosureReason::DiskSpaceLow);
+        const auto closed = close_current_segment(ClosureReason::DiskSpaceLow);
         is_open_ = false;
+        if (!closed) return closed;
+        if (auto checkpoint = write_manifest(ClosureReason::DiskSpaceLow, true); !checkpoint) return checkpoint;
         return std::unexpected(core::DeviceError::BufferOverflow);
     }
 
@@ -269,12 +278,19 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
 
     if (should_rotate) {
         auto close_res = close_current_segment(ClosureReason::Normal);
-        if (!close_res) return close_res;
+        if (!close_res) {
+            is_open_ = false;
+            return close_res;
+        }
+        if (auto checkpoint = write_manifest(ClosureReason::Interrupted, false); !checkpoint) {
+            is_open_ = false;
+            return checkpoint;
+        }
 
         auto start_res = start_new_segment(batch.sequence_id);
         if (!start_res) {
-            write_manifest(ClosureReason::IoError);
             is_open_ = false;
+            if (auto checkpoint = write_manifest(ClosureReason::IoError, true); !checkpoint) return checkpoint;
             return start_res;
         }
     }
@@ -318,9 +334,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReaso
     if (!is_open_) return {};
 
     auto close_res = close_current_segment(reason);
-    write_manifest(reason);
     is_open_ = false;
-    return close_res;
+    if (!close_res) return close_res;
+    return write_manifest(reason, true);
 }
 
 bool RotatingCaptureWriter::is_open() const noexcept {
@@ -353,7 +369,7 @@ size_t RotatingCaptureWriter::current_segment_index() const noexcept {
     return current_segment_index_;
 }
 
-void RotatingCaptureWriter::write_manifest(ClosureReason final_reason) {
+std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(ClosureReason reason, bool final) {
     using namespace json11;
 
     Json::array segments_arr;
@@ -384,17 +400,24 @@ void RotatingCaptureWriter::write_manifest(ClosureReason final_reason) {
     root["channel_rate_hz"] = channel_rate_hz_;
     root["channel_mask"] = static_cast<int>(channel_mask_);
     root["sample_format"] = (format_ == SampleStorageFormat::RawAdc12_Int16 ? "RawAdc12_Int16" : "Float32_Volts");
-    root["closure_reason"] = std::string(to_string(final_reason));
+    root["closure_reason"] = std::string(to_string(reason));
+    root["final"] = final;
     root["total_segments"] = static_cast<int>(completed_segments_.size());
     root["total_blocks"] = std::to_string(global_total_blocks_);
     root["total_samples_per_channel"] = std::to_string(global_total_samples_per_channel_);
     root["segments"] = segments_arr;
 
     const std::string json_text = Json(root).dump();
-    std::ofstream os(manifest_path_);
-    if (os.good()) {
-        os << json_text;
-    }
+    StagedOutput staging;
+    const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
+    if (!staging.prepare(manifest_path_, replace)) return std::unexpected(core::DeviceError::IoError);
+    std::ofstream os(staging.file(), std::ios::binary);
+    if (!os) return std::unexpected(core::DeviceError::IoError);
+    os << json_text;
+    os.close();
+    if (!os || !staging.publish(manifest_path_, replace)) return std::unexpected(core::DeviceError::IoError);
+    manifest_published_ = true;
+    return {};
 }
 
 } // namespace hantek::recording
