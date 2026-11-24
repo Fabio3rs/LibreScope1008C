@@ -7,6 +7,7 @@
 #include <vector>
 #include <filesystem>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QUrl>
 #include "hantek/storage/session_document.hpp"
@@ -548,6 +549,23 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(summary.value("language").toString() == "en-US");
     assert(summary.value("fftEnabled").toBool());
     assert(summary.value("channels").toList().size() == 8);
+
+    auto reference_session = storage::SessionDocument::create_default();
+    reference_session.reference.enabled = true;
+    reference_session.reference.sample_rate_hz = 2000.0;
+    reference_session.reference.samples = {0.0f, 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f};
+    reference_session.cursors.mode = 4;
+    reference_session.cursors.source = 9;
+    reference_session.cursors.cursor1_time = 0.001;
+    const auto reference_path = test_dir.filePath("reference-session.json");
+    assert(reference_session.save_to_file(QFileInfo(reference_path).filesystemFilePath()));
+    presentation::OscilloscopeController fresh;
+    fresh.stop();
+    assert(fresh.restoreSession(reference_path).value("success").toBool());
+    assert(fresh.ref_sample_rate() == 2000.0);
+    assert(fresh.cursor_volt1_readout().contains("2.000 V"));
+    fresh.setCursor1Position(0.0015, 0.0);
+    assert(fresh.cursor_volt1_readout() == "---");
 
     std::cout << " -> OK" << std::endl;
 }

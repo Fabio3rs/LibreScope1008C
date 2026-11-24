@@ -3534,6 +3534,8 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     }
     emit referenceChanged();
 
+    if (cursor_mode_ > 0 && cursor_source_ == 9) trigger_cursor_calculation();
+
     // 5. Gerador Digital D0..D7
     {
         std::lock_guard lock(generator_mutex_);
