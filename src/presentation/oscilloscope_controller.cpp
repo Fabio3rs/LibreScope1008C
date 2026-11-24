@@ -1323,6 +1323,8 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
 
     sim_device_->use_synthetic_mode(false);
     sim_device_->set_loop_playback(true);
+    replay_position_ = tr("Replay AMR em loop | Tempo inferido");
+    emit replayPositionChanged();
 
     mode_ = 1;
     current_amr_file_ = QFileInfo(path).fileName();

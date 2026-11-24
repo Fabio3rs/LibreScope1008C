@@ -96,6 +96,10 @@ std::expected<void, core::DeviceError> SimulatedDevice::start_acquisition(core::
     }
 
     mode_ = mode;
+    {
+        std::lock_guard<std::mutex> lock(config_mutex_);
+        if (replay_cursor_ == replay_doc_.points_per_channel) replay_cursor_ = 0;
+    }
     acquiring_ = true;
     acquisition_thread_ = std::jthread([this](std::stop_token stop_tok) {
         acquisition_loop(stop_tok);
@@ -198,6 +202,10 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
             emit_synthetic_batch(sequence++, sim_time, batch_size);
         } else {
             emitted_points = emit_replay_batch(sequence++, sim_time, batch_size);
+            if (!emitted_points && !loop_playback_) {
+                acquiring_ = false;
+                break;
+            }
         }
 
         if (single_shot_) {
@@ -308,6 +316,10 @@ size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t
         const auto total_points = replay_doc_.points_per_channel;
         const auto num_ch = replay_doc_.channel_count;
         if (!local_callback || total_points == 0 || num_ch == 0) return 0;
+        if (replay_cursor_ == total_points) {
+            if (!loop_playback_) return 0;
+            replay_cursor_ = 0;
+        }
 
         count = std::min(batch_size, static_cast<size_t>(total_points) - replay_cursor_);
         batch.has_discontinuity = seq != 0 && replay_cursor_ == 0;
@@ -315,7 +327,7 @@ size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t
             const auto first = replay_doc_.channels[ch].samples.begin() + replay_cursor_;
             batch.channels[ch].assign(first, first + count);
         }
-        replay_cursor_ = (replay_cursor_ + count) % total_points;
+        replay_cursor_ += count;
     }
 
     local_callback(batch);

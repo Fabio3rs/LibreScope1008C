@@ -155,6 +155,23 @@ void test_amr_replay_streaming() {
     TEST_ASSERT(frames[1].timestamp_seconds == frames[0].sample_count(0) / frames[0].sample_rate_hz);
 }
 
+void test_amr_replay_without_loop() {
+    std::atomic<size_t> points{0};
+    backends::SimulatedDevice dev;
+    TEST_ASSERT(dev.open());
+    const auto fixture = std::filesystem::path(__FILE__).parent_path() / "fixtures" / "triangle.amr";
+    TEST_ASSERT(dev.load_amr_file(fixture));
+    dev.set_loop_playback(false);
+    dev.set_data_callback([&](const core::SampleBatch& batch) { points += batch.sample_count(0); });
+    for (size_t run = 1; run <= 2; ++run) {
+        TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Roll));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (dev.is_acquiring() && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        TEST_ASSERT(!dev.is_acquiring() && points == run * 16);
+    }
+}
+
 void test_concurrency_rapid_restart() {
     backends::SimulatedDevice dev;
     auto open_res = dev.open();
@@ -179,6 +196,7 @@ int main() {
     run_test("Synthetic Signal Streaming and Statistics", test_synthetic_streaming);
     run_test("Direct reference tone FFT", test_direct_reference_tone_fft);
     run_test("AMR File Replay Streaming", test_amr_replay_streaming);
+    run_test("AMR File Replay Without Loop", test_amr_replay_without_loop);
     run_test("Rapid Start/Stop Concurrency", test_concurrency_rapid_restart);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";

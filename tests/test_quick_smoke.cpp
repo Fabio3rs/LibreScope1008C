@@ -179,7 +179,7 @@ int main(int argc, char* argv[]) {
 
     std::cout << "[RUN ] AMR Fixture Loading (AM_ACTUATORS_CCSV.amr) ... " << std::flush;
     bool loaded = scope_ctrl.loadAmrFile("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
-    if (!loaded) {
+    if (!loaded || !scope_ctrl.replay_position().contains("Tempo inferido")) {
         std::cerr << "FAIL: could not load AMR fixture\n";
         return 1;
     }
