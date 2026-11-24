@@ -124,6 +124,7 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 - Na CLI, um manifesto em UTF-8 abre segmentos ao lado do JSON e aceita um destino CSV Unicode. O TestRecoveryInterruption exporta uma janela com CH1 e CH8 atravessando a lacuna de um segmento removido, compara a coluna de lacuna com os índices esperados e verifica que uma cópia em outra pasta usa os arquivos locais.
 - Ao indexar um manifesto com tamanho e CRC32, o leitor rejeita segmentos truncados e substituições pelo conteúdo de outro segmento do mesmo tamanho. O CRC integral é calculado durante a leitura usada para indexar. Os 49 testes do Windows Qt 6.7 Release passaram em `82059d9`, incluindo TestRecoveryInterruption, TestStreamingExport e TestIndexedCaptureReplay. Log `.work/c09-full-ctest.log`. O ensaio de janela é curto. Latência em sessão grande, uso de memória e navegação multissegmento pela GUI continuam pendentes.
+- Medição sintética Windows MinGW Release em `4ecee09`, oito segmentos, 256 MiB e cache LRU limitado a 4 MiB. A abertura com verificação dos CRCs levou 279 ms logo após gravar os arquivos. Para janelas de 512 amostras, 512 consultas pseudoaleatórias tiveram p50/p95 de 0,550/0,978 ms e 512 consultas repetidas de uma janela sobre uma fronteira tiveram 0,014/0,021 ms. O cache contabilizou 3,76 MiB, sem medir RSS. Exportar um milhão de amostras de CH1 e CH8 através de uma fronteira levou 1,84 s e produziu 30,5 MB de CSV. Fonte e log locais em `.work/c09-index-probe.cpp` e `.work/c09-index-probe.log`. Esta rodada não mediu cache frio do sistema operacional nem usou USB.
 
 ## C10 — Janela de análise via IPC
 
@@ -172,6 +173,8 @@ A CLI e o daemon passaram a gerar trailer por padrão quando a captura fecha com
 - Em `d8363ea`, Windows Qt 6.7 Release passou nos 49 testes. A comparação bit a bit do CRC cobre 520 combinações de alinhamento e comprimento, com semente explícita e cálculo em partes. Log `.work/c07-crc-full-ctest.log`. A inspeção PnP confirmou o Hantek presente com `DSO6CDE` 3.4.7.0 e código de problema zero. Esta rodada usou aquisição simulada e replay.
 
 - Alpine Linux x86-64 em QEMU, revisão `3cc68e6` conferida por SHA-256, build headless Release. Passaram 26 de 28 testes, incluindo TestAcqdArguments (rotação com `--sync-on-close`), TestCaptureRotation e TestCaptureDurabilityAndFaults. TestRecordingStall foi pulado e TestPortableDiagnostics falhou pela ausência do arquivo `udev/99-hantek1008c.rules` na cópia de teste. Log `.work/linux-sync-resume-0f0bed10cd654568817525bdd9d13553/serial.log`. O ensaio valida o fechamento normal no convidado Linux. A perda de energia e os metadados do diretório continuam fora desta evidência.
+
+- A repetição com os dois conjuntos de recursos versionados (`udev` e `installer`) passou em 27 testes, com TestRecordingStall pulado. O mesmo build confirmou TestPortableDiagnostics e a rotação com `--sync-on-close`. Log `.work/linux-sync-packaging-32156e591f8b45579f8edabd44088d2d/serial.log`.
 
 - No Windows, o TestCaptureRotation bloqueia a substituição do checkpoint pelo sistema de arquivos e confirma o retorno `IoError`, a preservação byte a byte do manifesto anterior, a integridade dos dois segmentos e a remoção do temporário. Esse cenário cobre falha de publicação. Ainda falta injetar uma interrupção do processo entre a preparação e a substituição do manifesto.
 
