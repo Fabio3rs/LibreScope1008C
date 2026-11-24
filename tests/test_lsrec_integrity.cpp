@@ -430,8 +430,10 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
     CaptureWriter writer;
     TEST_ASSERT(writer.open(input_path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
     writer.enable_completion_trailer(false);
+    constexpr auto last_stamp = std::numeric_limits<uint64_t>::max();
     for (size_t i = 0; i < 4; ++i) {
-        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1000000000ULL + i * 10000000ULL, 100)).has_value());
+        const auto stamp = i == 3 ? last_stamp : 1'000'000'000ULL + i * 10'000'000ULL;
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, stamp, 100)).has_value());
     }
     writer.close(false, ClosureReason::Normal, false);
 
@@ -445,6 +447,8 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
     TEST_ASSERT(report.success);
     TEST_ASSERT(report.valid_blocks_recovered == 4);
     TEST_ASSERT(report.total_samples_per_channel == 400);
+    TEST_ASSERT(report.start_timestamp_ns == 1'000'000'000ULL);
+    TEST_ASSERT(report.end_timestamp_ns == last_stamp);
 
     // 1. Conservação da origem: input_path não foi alterado em nenhum byte!
     auto current_input_bytes = read_entire_file(input_path);

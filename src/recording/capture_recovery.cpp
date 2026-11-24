@@ -27,6 +27,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         return report;
     }
 
+    core::StagedOutput staging;
+    if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
+
     // Avalia estado original
     auto initial_audit = reader.audit_integrity();
     report.original_status = initial_audit.status;
@@ -41,8 +44,6 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         return std::unexpected(core::DeviceError::IoError);
     }
 
-    core::StagedOutput staging;
-    if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
 
     CaptureWriter writer;
     std::optional<ChannelRanges> ranges;
@@ -86,11 +87,10 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         if (next.has_value()) {
             auto write_res = writer.write_batch(*next);
             if (!write_res) {
-                writer.close(false, ClosureReason::IoError, false);
+                (void)writer.close(false, ClosureReason::IoError, false);
                 return std::unexpected(write_res.error());
             }
-            const uint64_t block_ns = next->host_timestamp_ns.value_or(
-                static_cast<uint64_t>(next->timestamp_seconds * 1e9));
+            const uint64_t block_ns = next->host_timestamp_ns.value_or(0);
             if (recovered == 0) {
                 start_ns = block_ns;
             }
@@ -100,7 +100,7 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
             total_samples += next->sample_count(std::countr_zero(h.active_channels_mask));
         } else {
             if (next.error() == ReadError::EndOfFile) break;
-            writer.close(false, ClosureReason::IoError, false);
+            (void)writer.close(false, ClosureReason::IoError, false);
             return std::unexpected(core::DeviceError::IoError);
         }
     }
