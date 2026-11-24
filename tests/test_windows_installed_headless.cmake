@@ -45,6 +45,13 @@ file(SHA256 "${csv_uncached}" csv_uncached_hash)
 if(NOT csv_hash STREQUAL csv_uncached_hash)
     message(FATAL_ERROR "Cache limit changed the installed export output")
 endif()
+set(invalid_output "${work}/invalid.csv")
+execute_process(COMMAND "${bin}/librescope_export.exe" "${capture}" -o "${invalid_output}" --chunk -1
+    WORKING_DIRECTORY "${work}"
+    RESULT_VARIABLE invalid_result ERROR_VARIABLE invalid_error)
+if(NOT invalid_result EQUAL 1 OR NOT invalid_error MATCHES "--chunk" OR EXISTS "${invalid_output}")
+    message(FATAL_ERROR "Invalid exporter argument was not rejected before creating output")
+endif()
 
 file(REAL_PATH "${BUILD_DIR}/Testing" test_root)
 file(REAL_PATH "${work}" resolved_work)

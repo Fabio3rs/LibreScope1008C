@@ -21,6 +21,12 @@ void signal_handler(int) {
     g_cancelled.store(true);
 }
 
+template <typename Integer>
+bool parse_nonnegative(std::string_view text, Integer& value) {
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc{} && end == text.data() + text.size() && value >= 0;
+}
+
 void print_usage(const char* prog) {
     std::cout << "LibreScope1008C Streaming Exporter (G19)\n"
               << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
@@ -52,6 +58,10 @@ static int run_export(int argc, char* argv[]) {
     constexpr size_t mib = 1024 * 1024;
     size_t cache_limit = hantek::recording::IndexedCaptureReader::default_cache_memory_bytes;
 
+    const auto bad_argument = [](std::string_view name) {
+        std::cerr << "Erro: argumento ausente ou invalido para " << name << ".\n";
+        return 1;
+    };
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "-h" || arg == "--help") {
@@ -73,15 +83,13 @@ static int run_export(int argc, char* argv[]) {
             if (chs != "all") {
                 uint8_t mask = 0;
                 size_t pos = 0;
-                while (pos < chs.size()) {
+                while (pos <= chs.size()) {
                     size_t comma = chs.find(',', pos);
                     std::string token = chs.substr(pos, (comma == std::string::npos) ? std::string::npos : (comma - pos));
-                    if (!token.empty()) {
-                        int ch = std::stoi(token);
-                        if (ch >= 1 && ch <= 8) {
-                            mask |= static_cast<uint8_t>(1u << (ch - 1));
-                        }
-                    }
+                    unsigned ch = 0;
+                    if (!parse_nonnegative(token, ch) || ch < 1 || ch > 8)
+                        return bad_argument(arg);
+                    mask |= static_cast<uint8_t>(1u << (ch - 1));
                     if (comma == std::string::npos) break;
                     pos = comma + 1;
                 }
@@ -96,28 +104,26 @@ static int run_export(int argc, char* argv[]) {
                 std::cerr << "Erro: referencia de tempo invalida '" << tr << "'.\n";
                 return 1;
             }
-        } else if (arg == "--start" && i + 1 < argc) {
-            options.start_sample = std::stoull(argv[++i]);
-        } else if (arg == "--count" && i + 1 < argc) {
-            options.sample_count = std::stoull(argv[++i]);
+        } else if ((arg == "--start" || arg == "--count") && i + 1 < argc) {
+            uint64_t value = 0;
+            if (!parse_nonnegative(argv[++i], value)) return bad_argument(arg);
+            (arg == "--start" ? options.start_sample : options.sample_count) = value;
         } else if (arg == "--chunk" && i + 1 < argc) {
-            options.chunk_samples = std::stoull(argv[++i]);
+            if (!parse_nonnegative(argv[++i], options.chunk_samples)) return bad_argument(arg);
         } else if (arg == "--replay-cache-mib") {
             const std::string_view value = i + 1 < argc ? argv[++i] : "";
             size_t count = 0;
-            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
-            if (error != std::errc{} || end != value.data() + value.size() ||
-                count > std::numeric_limits<size_t>::max() / mib) {
-                std::cerr << "Erro: limite de cache invalido. Use --replay-cache-mib <N>.\n";
-                return 1;
-            }
+            if (!parse_nonnegative(value, count) || count > std::numeric_limits<size_t>::max() / mib)
+                return bad_argument(arg);
             cache_limit = count * mib;
         } else if (arg == "--precision" && i + 1 < argc) {
-            options.float_precision = std::stoi(argv[++i]);
+            if (!parse_nonnegative(argv[++i], options.float_precision)) return bad_argument(arg);
         } else if (arg == "--keep-partial") {
             options.keep_partial_on_error = true;
         } else if (input_path.empty() && !arg.empty() && arg[0] != '-') {
             input_path = std::filesystem::u8path(arg);
+        } else {
+            return bad_argument(arg);
         }
     }
 
