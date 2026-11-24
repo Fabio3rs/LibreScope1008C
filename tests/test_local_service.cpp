@@ -179,6 +179,9 @@ int main(int argc, char** argv) {
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
+            require(gui.applyProcedure("PROC_IGN_PRI_SEC"), "could not select primary/secondary procedure");
+            require(poll([&] { return gui.diagnostic_text().startsWith(QString::fromUtf8("CH2 Ignição:")); }),
+                    "automatic ignition diagnosis did not consume the service's CH2 window");
             auto data = op("latest");
             require(data["channel_mask"].toInt() == 130, "recording used an intermediate selection");
             require(data["latest"].toArray()[1].toArray().size() == 512, "missing CH2");

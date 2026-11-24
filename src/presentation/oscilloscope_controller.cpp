@@ -381,7 +381,7 @@ void OscilloscopeController::service_reply() {
                     if (!analysis[ch].isString() || !units[ch].isDouble()) { service_.abort(); return; }
                     const auto encoded = analysis[ch].toString().toLatin1();
                     const auto bytes = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
-                    if (!bytes || bytes.decoded.size() % 4 || bytes.decoded.size() > service::Preview::measurement_points * 4) {
+                    if (!bytes || bytes.decoded.size() % 4 || bytes.decoded.size() > static_cast<qsizetype>(service::Preview::measurement_points * 4)) {
                         service_.abort();
                         return;
                     }
@@ -402,6 +402,7 @@ void OscilloscopeController::service_reply() {
             const auto measurements = reply.value("measurements").toArray();
             if (has_analysis) {
                 update_channel_measurements(batch);
+                refresh_automotive_analysis(batch);
             } else if (measurements.size() == 8) {
                 for (int ch = 0; ch < 8; ++ch) {
                     const auto m = measurements[ch].toObject();
@@ -873,6 +874,7 @@ void OscilloscopeController::showGapNeighbor() {
     std::swap(stats_, gap_neighbor_->stats);
     replay_position_.swap(gap_neighbor_->position);
     gap_neighbor_->showing_before = !gap_neighbor_->showing_before;
+    refresh_automotive_analysis(latest_batch_);
     refresh_replay_analysis();
     emit replayPositionChanged();
     emit dataUpdated();
@@ -914,19 +916,6 @@ void OscilloscopeController::advance_replay() {
                 replay_position_ += tr(" (escala nominal presumida ±20 V)");
             stats_ = frame->stats;
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
-            if (!active_procedure_id_.isEmpty()) {
-                if (active_procedure_id_.startsWith("ign_")) {
-                    runIgnitionAnalysis(0, 0);
-                } else if (active_procedure_id_.contains("ckp_cmp")) {
-                    runCkpCmpCorrelation(0, 1);
-                } else if (active_procedure_id_.startsWith("sen_ckp")) {
-                    runCrankshaftAnalysis(0);
-                } else if (active_procedure_id_.startsWith("act_inj")) {
-                    runInjectorAnalysis(0, -1);
-                }
-            } else if (latest_batch_.has_voltage_samples(0)) {
-                analyze_ignition(latest_batch_.channels[0], latest_batch_.sample_rate_hz);
-            }
         } else {
             replay_eof_ = true;
             stop();
@@ -939,6 +928,7 @@ void OscilloscopeController::advance_replay() {
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
         if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
+        refresh_automotive_analysis(latest_batch_);
         refresh_replay_analysis();
         emit replayPositionChanged();
         emit dataUpdated();
@@ -1302,19 +1292,7 @@ void OscilloscopeController::on_timer_tick() {
 
     update_channel_measurements(batch);
 
-    if (!active_procedure_id_.isEmpty()) {
-        if (active_procedure_id_.startsWith("ign_")) {
-            runIgnitionAnalysis(0, 0);
-        } else if (active_procedure_id_.contains("ckp_cmp")) {
-            runCkpCmpCorrelation(0, 1);
-        } else if (active_procedure_id_.startsWith("sen_ckp")) {
-            runCrankshaftAnalysis(0);
-        } else if (active_procedure_id_.startsWith("act_inj")) {
-            runInjectorAnalysis(0, -1);
-        }
-    } else if (batch.has_voltage_samples(0)) {
-        analyze_ignition(batch.channels[0], batch.sample_rate_hz);
-    }
+    refresh_automotive_analysis(batch);
 
     emit dataUpdated();
     emit measurementsUpdated();
@@ -1332,6 +1310,37 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
     trigger_math_calculation();
     trigger_xy_calculation();
     trigger_cursor_calculation();
+}
+
+void OscilloscopeController::refresh_automotive_analysis(const core::SampleBatch& batch) {
+    const auto& id = active_procedure_id_;
+    if (id.isEmpty()) {
+        analyze_ignition(batch.channels[0], batch.sample_rate_hz);
+        return;
+    }
+
+    QVariantMap result;
+    if (id.startsWith("PROC_IGN_SEC_") || id == "PROC_IGN_PRI_SEC") {
+        auto polarity = automotive::IgnitionPolarity::Auto;
+        if (id.endsWith("_DIS_POS")) polarity = automotive::IgnitionPolarity::Positive;
+        if (id.endsWith("_DIS_NEG")) polarity = automotive::IgnitionPolarity::Negative;
+        const int channel = id == "PROC_IGN_PRI_SEC" ? 1 : 0;
+        result = runIgnitionAnalysis(channel, static_cast<int>(polarity));
+    } else if (id == "PROC_SEN_CKP_IND" || id == "PROC_SEN_CKP_HALL") {
+        result = runCrankshaftAnalysis(0);
+    } else if (id == "PROC_ACT_INJ_VI" || id == "PROC_ACT_INJ_SP_V") {
+        result = runInjectorAnalysis(0, id == "PROC_ACT_INJ_VI" ? 1 : -1);
+    } else {
+        return;
+    }
+
+    if (!result.contains("report")) {
+        const auto status = result.value("quality_assessment").toString();
+        if (status != diagnostic_text_) {
+            diagnostic_text_ = status;
+            emit diagnosticTextChanged(diagnostic_text_);
+        }
+    }
 }
 
 void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate) {
@@ -2325,12 +2334,13 @@ bool OscilloscopeController::applyProcedure(const QString& procedureId) {
         return false;
     }
 
-    active_procedure_id_ = procedureId;
-
-    // Se o procedimento possui preset associado, aplica a configuração completa de hardware
+    // A failed preset must not activate analysis for the new procedure.
     if (!proc->associated_preset_id.empty()) {
-        return applyPreset(QString::fromStdString(proc->associated_preset_id));
+        if (!applyPreset(QString::fromStdString(proc->associated_preset_id))) return false;
+        active_procedure_id_ = procedureId;
+        return true;
     }
+    active_procedure_id_ = procedureId;
 
     // Caso contrário, carrega a referência sobreposta se disponível e exibe o guia
     if (!proc->reference_amr_file.empty()) {
@@ -2410,8 +2420,11 @@ QVariantMap OscilloscopeController::runIgnitionAnalysis(int channel, int polarit
     res["unit"] = QString::fromStdString(diag.unit);
     res["report"] = QString::fromStdString(diag.format_report(channel));
 
-    diagnostic_text_ = res["report"].toString();
-    emit diagnosticTextChanged(diagnostic_text_);
+    const auto report = res["report"].toString();
+    if (report != diagnostic_text_) {
+        diagnostic_text_ = report;
+        emit diagnosticTextChanged(diagnostic_text_);
+    }
     return res;
 }
 
@@ -2451,8 +2464,11 @@ QVariantMap OscilloscopeController::runCrankshaftAnalysis(int channel) {
     res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
     res["report"] = QString::fromStdString(diag.format_report(channel));
 
-    diagnostic_text_ = res["report"].toString();
-    emit diagnosticTextChanged(diagnostic_text_);
+    const auto report = res["report"].toString();
+    if (report != diagnostic_text_) {
+        diagnostic_text_ = report;
+        emit diagnosticTextChanged(diagnostic_text_);
+    }
     return res;
 }
 
@@ -2495,8 +2511,11 @@ QVariantMap OscilloscopeController::runCkpCmpCorrelation(int ckp_channel, int cm
     res["diagnostic_summary"] = QString::fromStdString(corr.diagnostic_summary);
     res["report"] = QString::fromStdString(corr.format_report());
 
-    diagnostic_text_ = res["report"].toString();
-    emit diagnosticTextChanged(diagnostic_text_);
+    const auto report = res["report"].toString();
+    if (report != diagnostic_text_) {
+        diagnostic_text_ = report;
+        emit diagnosticTextChanged(diagnostic_text_);
+    }
     return res;
 }
 
@@ -2538,8 +2557,11 @@ QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current
     res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
     res["report"] = QString::fromStdString(diag.format_report(channel));
 
-    diagnostic_text_ = res["report"].toString();
-    emit diagnosticTextChanged(diagnostic_text_);
+    const auto report = res["report"].toString();
+    if (report != diagnostic_text_) {
+        diagnostic_text_ = report;
+        emit diagnosticTextChanged(diagnostic_text_);
+    }
     return res;
 }
 

@@ -93,3 +93,10 @@ A suíte `test_automotive_analyzer` valida:
 - Sintético e sinal real de eletroinjetor (`AM_ACTUATORS_IP_IVC.amr`).
 - Rejeição e relatório explícito de falhas por clipping, dados insuficientes e roda regular sem falha.
 - Integração ponta a ponta com `OscilloscopeController`.
+
+
+## Análise automática por janela
+
+O controlador Qt executa o diagnóstico automático ao receber a janela uniforme do daemon, ao publicar um bloco local e ao navegar entre vizinhos de uma lacuna no replay. O identificador do procedimento define o analisador e o canal. O procedimento combinado de ignição primária e secundária usa CH2 para a análise secundária. Procedimentos DIS podem fixar a polaridade. A seleção de um procedimento com preset só ativa seu diagnóstico após a aplicação do preset retornar sucesso.
+
+Cada chamada analisa o bloco atual. A integração ainda precisa de validação com sinais automotivos reais, correlação entre primário e secundário e confirmação transacional dos presets no daemon.

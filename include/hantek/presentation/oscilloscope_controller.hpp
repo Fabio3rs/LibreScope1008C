@@ -359,6 +359,7 @@ public:
     [[nodiscard]] bool fft_valid() const;
     void trigger_fft_calculation();
     void refresh_replay_analysis();
+    void refresh_automotive_analysis(const core::SampleBatch& batch);
 
     // Métodos e controle do Canal Matemático (G22)
     [[nodiscard]] bool math_enabled() const noexcept { return math_enabled_; }
