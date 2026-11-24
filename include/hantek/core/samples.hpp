@@ -95,6 +95,8 @@ struct ChannelStatistics {
     bool freq_valid{false};          // Se frequência e período são válidos
     bool pulse_valid{false};         // Se largura de pulso e duty cycle são válidos
     bool transitions_valid{false};   // Se tempos de subida/descida são válidos
+    bool rise_valid{false};
+    bool fall_valid{false};
     bool cycle_rms_valid{false};     // Se Vcrms é válido (requer pelo menos 1 ciclo completo)
     bool overshoot_valid{false};     // Se overshoot / preshoot são válidos
     bool saturated{false};           // Se houve saturação/clipping nos limites do ADC
@@ -443,10 +445,12 @@ struct SampleBatch {
 
                 if (count_rise > 0) {
                     stats.rise_time_sec = static_cast<float>(sum_rise / count_rise);
+                    stats.rise_valid = true;
                     stats.transitions_valid = true;
                 }
                 if (count_fall > 0) {
                     stats.fall_time_sec = static_cast<float>(sum_fall / count_fall);
+                    stats.fall_valid = true;
                     stats.transitions_valid = true;
                 }
             }

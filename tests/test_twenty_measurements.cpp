@@ -227,6 +227,11 @@ void test_triangle_long_transition_times() {
     TEST_ASSERT_NEAR(stats.estimated_freq_hz, 100.0f, 0.01f);
     TEST_ASSERT_NEAR(stats.rise_time_sec, 0.004f, 0.000001f);
     TEST_ASSERT_NEAR(stats.fall_time_sec, 0.004f, 0.000001f);
+
+    const auto single_rise = SignalProcessor::calculate_all_measurements(
+        std::span<const float>(signal).first(501), rate);
+    TEST_ASSERT(single_rise.rise_valid && !single_rise.fall_valid);
+    TEST_ASSERT_NEAR(single_rise.rise_time_sec, 0.004f, 0.000001f);
 }
 
 void test_measurement_gaps_keep_voltage_statistics() {
@@ -295,6 +300,13 @@ void test_oscilloscope_controller_get_measurement_all_twenty() {
 
     // Canal inexistente ou inválido deve retornar "---"
     TEST_ASSERT(controller.getMeasurement(99, "vpp") == "---");
+
+    batch.channels[0].resize(501);
+    for (size_t i = 0; i < batch.channels[0].size(); ++i)
+        batch.channels[0][i] = static_cast<float>(i) / 125.0f;
+    controller.update_channel_measurements(batch);
+    TEST_ASSERT(controller.getMeasurement(0, "rise") != "---");
+    TEST_ASSERT(controller.getMeasurement(0, "fall") == "---");
 }
 
 int main() {

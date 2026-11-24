@@ -924,10 +924,10 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
         return s.freq_valid ? format_time(s.period_sec) : "---";
     }
     if (p == "rise" || p == "rise_time" || p == "risetime") {
-        return s.transitions_valid ? format_time(s.rise_time_sec) : "---";
+        return s.rise_valid ? format_time(s.rise_time_sec) : "---";
     }
     if (p == "fall" || p == "fall_time" || p == "falltime") {
-        return s.transitions_valid ? format_time(s.fall_time_sec) : "---";
+        return s.fall_valid ? format_time(s.fall_time_sec) : "---";
     }
     if (p == "pos_width" || p == "+width" || p == "pwidth") {
         return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
@@ -2036,10 +2036,10 @@ QString OscilloscopeController::getMathMeasurement(const QString& param) const {
         return s.freq_valid ? format_time(s.period_sec) : "---";
     }
     if (p == "rise" || p == "rise_time" || p == "risetime") {
-        return s.transitions_valid ? format_time(s.rise_time_sec) : "---";
+        return s.rise_valid ? format_time(s.rise_time_sec) : "---";
     }
     if (p == "fall" || p == "fall_time" || p == "falltime") {
-        return s.transitions_valid ? format_time(s.fall_time_sec) : "---";
+        return s.fall_valid ? format_time(s.fall_time_sec) : "---";
     }
     if (p == "pos_width" || p == "+width" || p == "pwidth") {
         return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
@@ -2614,10 +2614,10 @@ QString OscilloscopeController::getRefMeasurement(const QString& param) const {
         return s.freq_valid ? format_time(s.period_sec) : "---";
     }
     if (p == "rise" || p == "rise_time" || p == "risetime") {
-        return s.transitions_valid ? format_time(s.rise_time_sec) : "---";
+        return s.rise_valid ? format_time(s.rise_time_sec) : "---";
     }
     if (p == "fall" || p == "fall_time" || p == "falltime") {
-        return s.transitions_valid ? format_time(s.fall_time_sec) : "---";
+        return s.fall_valid ? format_time(s.fall_time_sec) : "---";
     }
     if (p == "pos_width" || p == "+width" || p == "pwidth") {
         return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
