@@ -1,9 +1,11 @@
-"""Exercise a stalled Windows capture sink through the actual recorder."""
+"""Exercise a stalled capture sink through the actual recorder."""
+from contextlib import nullcontext
 import json
 from multiprocessing.connection import Listener
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,21 +13,31 @@ import threading
 import time
 import uuid
 
-if os.name != "nt":
+if os.name != "nt" and not hasattr(os, "mkfifo"):
     sys.exit(77)
 
 daemon = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory() as root:
-    address = r"\\.\pipe\lsrec-stall-" + uuid.uuid4().hex
+    windows = os.name == "nt"
+    address = r"\\.\pipe\lsrec-stall-" + uuid.uuid4().hex if windows else Path(root) / "sink"
+    if not windows:
+        os.mkfifo(address, mode=0o600)
+    duration = 0.4 if windows else 2.0
     capture = Path(root) / "stall.lsrec"
     errors = []
-    with Listener(address, family="AF_PIPE") as listener:
+    with (Listener(address, family="AF_PIPE") if windows else nullcontext()) as listener:
         def receive():
             try:
+                if not windows:
+                    with address.open("rb", buffering=0) as source, capture.open("wb") as output:
+                        output.write(source.read(1))
+                        time.sleep(2 * duration)
+                        shutil.copyfileobj(source, output)
+                    return
                 with listener.accept() as peer, capture.open("wb") as output:
                     output.write(peer.recv_bytes())
                     # Hold the stream beyond capture duration to leave no room for a resumed block.
-                    time.sleep(0.8)
+                    time.sleep(2 * duration)
                     while True:
                         try:
                             output.write(peer.recv_bytes())
@@ -37,7 +49,7 @@ with tempfile.TemporaryDirectory() as root:
         reader = threading.Thread(target=receive, daemon=True)
         reader.start()
         result = subprocess.run([daemon, "--device", "sim", "--channel-mask", "255", "--rate", "3",
-                                 "--output", address, "--overwrite", "--duration", "0.4",
+                                 "--output", address, "--overwrite", "--duration", str(duration),
                                  "--queue-policy", "drop"], capture_output=True, timeout=12)
         reader.join(timeout=3)
         if reader.is_alive() or errors:
