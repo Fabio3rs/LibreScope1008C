@@ -8,6 +8,7 @@
 #include <QtEndian>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
@@ -369,6 +370,33 @@ int main(int argc, char** argv) {
         require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }), "repeat start failed");
         op("stop");
         require(poll([&] { return op("status")["state"] == "finished"; }), "repeat stop failed");
+        const auto rotate = [&](double bytes, bool record = true) {
+            return request({{"v", 1}, {"op", "start"}, {"rotate_bytes", bytes}, {"record", record}});
+        };
+        require(!rotate(0)["ok"].toBool() && !rotate(1.5)["ok"].toBool() &&
+                !rotate(1, false)["ok"].toBool(), "invalid rotation request was accepted");
+        const auto started = rotate(1);
+        require(started["ok"].toBool(), "rotated recording did not start");
+        require(poll([&] { return op("status")["blocks"].toString().toULongLong() >= 3; }),
+                "rotated recording did not write three blocks");
+        require(op("stop")["ok"].toBool(), "rotated recording did not stop");
+        require(poll([&] { return op("status")["state"] == "finished"; }), "rotated recording did not finish");
+        QFile manifestFile(started["manifest"].toString());
+        require(manifestFile.open(QIODevice::ReadOnly), "rotated manifest did not open");
+        const auto manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
+        manifestFile.close();
+        const auto segments = manifest["segments"].toArray();
+        require(manifest["final"].toBool() && segments.size() >= 3, "rotated manifest was incomplete");
+        require(segments.first().toObject()["file_name"].toString() ==
+                QFileInfo(started["file"].toString()).fileName(), "wrong first segment in status");
+        for (const auto segment : segments) {
+            const auto path = QFileInfo(manifestFile).dir().filePath(segment.toObject()["file_name"].toString());
+            hantek::recording::CaptureReader segmentReader;
+            require(segmentReader.open(QFileInfo(path).filesystemFilePath()).has_value() &&
+                    segmentReader.verify_remaining().has_value() && segmentReader.valid_blocks_read() == 1 &&
+                    segmentReader.has_completion_trailer(),
+                    "rotated segment could not be verified");
+        }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
         require(op("start")["ok"].toBool(), "start request failed unexpectedly");
         require(poll([&] { auto r = op("error"); return r["state"] == "error" &&

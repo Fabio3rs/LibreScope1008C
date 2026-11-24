@@ -43,7 +43,7 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 | Request | Reply or effect |
 |---|---|
 | `{"v":1,"op":"configure","device":"sim","channels":2,"rate":3,"storage":"volts","mode":"triggered"}` | Sets the entire configuration while idle. Device is sim or usb. Channels 1–8 start at CH1. Rate is a CLI index. USB Triggered accepts 0–9, USB Roll accepts 8–10, and USB Scan accepts 10. Simulation accepts Triggered or Roll with indices 0–9. Storage is volts or raw (USB only). |
-| `{"v":1,"op":"start"}` | Starts one recording asynchronously and returns its path. Poll status to distinguish success from acquisition or disk errors. |
+| `{"v":1,"op":"start"}` | Starts one recording asynchronously and returns its path. Pass a positive integer `rotate_bytes` to rotate between blocks once the current segment reaches that payload size. For rotated recordings, `file` is the first segment and `manifest` lists completed segments. Poll status to distinguish success from acquisition or disk errors. |
 | `{"v":1,"op":"stop"}` | Requests worker shutdown, drains the writer and verifies the capture. |
 | `{"v":1,"op":"status"}` | Returns state, configuration, file path, complete blocks covered by a successful stream flush, and the last acquisition error. |
 | `{"v":1,"op":"recording"}` | Returns status plus counters for the current or most recent recording. |

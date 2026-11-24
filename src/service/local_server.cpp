@@ -86,7 +86,7 @@ struct Session {
     Json::object channel_probes;
     Json::object channel_inverts;
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
-    std::string state{"idle"}, file, last_error;
+    std::string state{"idle"}, file, manifest, last_error;
     bool single_mode{false};
     bool cancel_pending{false};
     bool record_enabled{true};
@@ -178,6 +178,7 @@ struct Session {
             {"configured_channel_rate_hz", channel_rate_hz},
             {"channel_mask", static_cast<int>(channel_mask)},
             {"file", (record_enabled ? file : "")},
+            {"manifest", (record_enabled ? manifest : "")},
             {"recording", preview.recording.load()},
             {"single", single_mode},
             {"blocks", std::to_string(preview.blocks.load())},
@@ -633,6 +634,17 @@ struct Session {
             return status();
         }
 
+        uint64_t rotate_bytes = 0;
+        if (request.object_items().contains("rotate_bytes")) {
+            const auto& field = request["rotate_bytes"];
+            const auto bytes = field.number_value();
+            const bool recording = request.object_items().contains("record")
+                ? request["record"].bool_value() : record_enabled;
+            if (!recording || !field.is_number() || !(bytes >= 1 && bytes <= 9007199254740991.0) ||
+                std::floor(bytes) != bytes)
+                return error("rotate_bytes requires recording and a positive integer byte count");
+            rotate_bytes = static_cast<uint64_t>(bytes);
+        }
         if (request["single"].bool_value() && mode != "triggered")
             return error("Single requires Triggered acquisition");
         if (request.object_items().contains("single")) {
@@ -645,20 +657,27 @@ struct Session {
         if (request.object_items().contains("record")) {
             record_enabled = request["record"].bool_value();
         }
-        return start_worker();
+        return start_worker(rotate_bytes);
     }
 
-    Json::object start_worker() {
+    Json::object start_worker(uint64_t rotate_bytes = 0) {
         if (idle_device_) {
             idle_device_->close();
             idle_device_.reset();
         }
+        std::string output;
+        manifest.clear();
         if (record_enabled) {
             std::random_device random;
             std::ostringstream name;
             name << "capture-" << std::hex << random() << '-' << random() << '-' << random() << ".lsrec";
             const auto path = (directory / name.str()).u8string();
-            file.assign(path.begin(), path.end());
+            output.assign(path.begin(), path.end());
+            file = output;
+            if (rotate_bytes) {
+                manifest = output + ".manifest.json";
+                file.insert(file.size() - std::string_view(".lsrec").size(), "_part0001");
+            }
         } else {
             file.clear();
         }
@@ -667,7 +686,8 @@ struct Session {
             "--mode", mode, "--rate", std::to_string(rate), "--channel-mask", std::to_string(channel_mask),
             "--duration", "0"};
         if (record_enabled) {
-            args.insert(args.end(), {"--verify", "--output", file});
+            args.insert(args.end(), {"--verify", "--output", output});
+            if (rotate_bytes) args.insert(args.end(), {"--rotate-bytes", std::to_string(rotate_bytes)});
         } else {
             args.push_back("--no-record");
         }
