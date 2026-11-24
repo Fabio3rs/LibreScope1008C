@@ -48,6 +48,8 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     current_segment_samples_ = other.current_segment_samples_;
     current_segment_open_time_ = other.current_segment_open_time_;
     global_total_blocks_ = other.global_total_blocks_;
+    telemetry_ = other.telemetry_;
+    expected_sequence_ = other.expected_sequence_;
     global_total_samples_per_channel_ = other.global_total_samples_per_channel_;
     completed_segments_ = std::move(other.completed_segments_);
     is_open_ = other.is_open_;
@@ -82,6 +84,8 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     current_segment_samples_ = other.current_segment_samples_;
     current_segment_open_time_ = other.current_segment_open_time_;
     global_total_blocks_ = other.global_total_blocks_;
+    telemetry_ = other.telemetry_;
+    expected_sequence_ = other.expected_sequence_;
     global_total_samples_per_channel_ = other.global_total_samples_per_channel_;
     completed_segments_ = std::move(other.completed_segments_);
     is_open_ = other.is_open_;
@@ -152,10 +156,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
     return {};
 }
 
-std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason) {
+std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason, bool terminal_gap, bool complete) {
     if (!current_writer_.is_open()) return {};
 
-    auto close_res = current_writer_.close(false, reason, policy_.enable_completion_trailer);
+    auto close_res = current_writer_.close(terminal_gap, reason, complete && policy_.enable_completion_trailer);
     if (!close_res) return close_res;
 
     // Mede tamanho final do arquivo e calcula checksum CRC32 do segmento
@@ -186,6 +190,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
     rec.first_sequence = current_segment_first_seq_;
     rec.last_sequence = current_segment_last_seq_;
     rec.total_blocks = current_segment_blocks_;
+    rec.gaps = current_writer_.telemetry().gap_count() + terminal_gap;
     rec.total_samples_per_channel = current_segment_samples_;
     rec.start_timestamp_ns = current_segment_start_ns_;
     rec.end_timestamp_ns = current_segment_end_ns_;
@@ -235,6 +240,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     completed_segments_.clear();
 
     const uint64_t initial_seq = first_sequence.value_or(0);
+    telemetry_.reset();
+    expected_sequence_ = initial_seq;
     auto seg_res = start_new_segment(initial_seq);
     if (!seg_res) return seg_res;
 
@@ -301,9 +308,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
             static_cast<uint64_t>(batch.timestamp_seconds * 1e9));
     }
 
+    if (batch.sequence_id != expected_sequence_) extra_flags |= Flag_GapDetected;
+    const auto before = current_writer_.telemetry().total_bytes();
     auto write_res = current_writer_.write_batch(batch, extra_flags);
     if (!write_res) return write_res;
 
+    expected_sequence_ = batch.sequence_id + 1;
     current_segment_last_seq_ = batch.sequence_id;
     current_segment_end_ns_ = batch.host_timestamp_ns.value_or(
         static_cast<uint64_t>(batch.timestamp_seconds * 1e9));
@@ -319,6 +329,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
     current_segment_samples_ += batch_pts;
     global_total_samples_per_channel_ += batch_pts;
+    telemetry_.record_block(static_cast<uint32_t>(batch_pts * std::popcount(channel_mask_)),
+        static_cast<uint32_t>(current_writer_.telemetry().total_bytes() - before), extra_flags,
+        static_cast<uint8_t>(batch.trailing_adc_words.size()));
 
     return {};
 }
@@ -329,19 +342,24 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
     return current_writer_.flush();
 }
 
-std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReason reason) {
+std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReason reason, bool terminal_gap, bool complete) {
     std::lock_guard lock(mutex_);
     if (!is_open_) return {};
 
-    auto close_res = close_current_segment(reason);
+    auto close_res = close_current_segment(reason, terminal_gap, complete);
     is_open_ = false;
     if (!close_res) return close_res;
-    return write_manifest(reason, true);
+    return write_manifest(reason, complete && !terminal_gap);
 }
 
 bool RotatingCaptureWriter::is_open() const noexcept {
     std::lock_guard lock(mutex_);
     return is_open_;
+}
+
+uint64_t RotatingCaptureWriter::flushed_blocks() const {
+    std::lock_guard lock(mutex_);
+    return global_total_blocks_ - current_segment_blocks_ + current_writer_.flushed_blocks();
 }
 
 std::vector<SegmentRecord> RotatingCaptureWriter::segments() const {
@@ -386,6 +404,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
         obj["first_sequence"] = std::to_string(seg.first_sequence);
         obj["last_sequence"] = std::to_string(seg.last_sequence);
         obj["total_blocks"] = std::to_string(seg.total_blocks);
+        obj["gaps"] = std::to_string(seg.gaps);
         obj["total_samples_per_channel"] = std::to_string(seg.total_samples_per_channel);
         obj["start_timestamp_ns"] = std::to_string(seg.start_timestamp_ns);
         obj["end_timestamp_ns"] = std::to_string(seg.end_timestamp_ns);

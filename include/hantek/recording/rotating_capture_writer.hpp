@@ -36,6 +36,7 @@ struct SegmentRecord {
     uint64_t first_sequence{0};
     uint64_t last_sequence{0};
     uint64_t total_blocks{0};
+    uint64_t gaps{0};
     uint64_t total_samples_per_channel{0};
     uint64_t start_timestamp_ns{0};
     uint64_t end_timestamp_ns{0};
@@ -83,7 +84,10 @@ public:
     std::expected<void, core::DeviceError> flush();
 
     /// Encerra a sessão e publica o manifesto da sessão
-    std::expected<void, core::DeviceError> close(ClosureReason reason = ClosureReason::Normal);
+    std::expected<void, core::DeviceError> close(ClosureReason reason = ClosureReason::Normal,
+        bool terminal_gap = false, bool complete = true);
+    [[nodiscard]] uint64_t flushed_blocks() const;
+    [[nodiscard]] const SessionTelemetry& telemetry() const noexcept { return telemetry_; }
 
     /// Verifica se a sessão está aberta
     [[nodiscard]] bool is_open() const noexcept;
@@ -111,7 +115,8 @@ public:
 private:
     [[nodiscard]] std::filesystem::path make_segment_path(size_t index) const;
     [[nodiscard]] std::expected<void, core::DeviceError> start_new_segment(uint64_t next_seq);
-    [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason);
+    [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason,
+        bool terminal_gap = false, bool complete = true);
     [[nodiscard]] uint64_t check_disk_space(const std::filesystem::path& path) const;
     [[nodiscard]] std::expected<void, core::DeviceError> write_manifest(ClosureReason reason, bool final);
     bool manifest_published_{false};
@@ -137,6 +142,8 @@ private:
     uint64_t current_segment_samples_{0};
     std::chrono::steady_clock::time_point current_segment_open_time_{};
 
+    SessionTelemetry telemetry_;
+    uint64_t expected_sequence_{0};
     uint64_t global_total_blocks_{0};
     uint64_t global_total_samples_per_channel_{0};
     std::vector<SegmentRecord> completed_segments_;
