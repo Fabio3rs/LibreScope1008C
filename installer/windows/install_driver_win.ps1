@@ -29,6 +29,23 @@ Write-Host "==========================================================" -Foregro
 Write-Host " LibreScope 1008C - Instalador de Driver WinUSB (Windows) " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
+$infPath = Join-Path $PSScriptRoot 'hantek1008c_winusb.inf'
+if (!(Test-Path -LiteralPath $infPath -PathType Leaf)) {
+    Write-Error "Arquivo INF nao encontrado em: $infPath" -ErrorAction Continue
+    exit 1
+}
+$catalogEntry = Select-String -LiteralPath $infPath -Pattern '^\s*CatalogFile\s*=\s*([^;]+)' | Select-Object -First 1
+if (!$catalogEntry) {
+    Write-Error 'O INF nao declara o catalogo do pacote WinUSB.' -ErrorAction Continue
+    exit 1
+}
+$catalogName = $catalogEntry.Matches[0].Groups[1].Value.Trim()
+$catalogPath = Join-Path $PSScriptRoot $catalogName
+if (!(Test-Path -LiteralPath $catalogPath -PathType Leaf)) {
+    Write-Error "Catalogo ausente: $catalogPath. Use o pacote assinado completo ou associe WinUSB com Zadig." -ErrorAction Continue
+    exit 1
+}
+
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
     Write-Warning "Este script necessita de privilegios administrativos para instalar pacotes de driver."
@@ -37,14 +54,6 @@ if (-not $isAdmin) {
     if ($Force) { $arguments += ' -Force' }
     $elevated = Start-Process powershell.exe -ArgumentList $arguments -Verb RunAs -Wait -PassThru
     exit $elevated.ExitCode
-}
-
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$infPath = Join-Path $scriptDir "hantek1008c_winusb.inf"
-
-if (-not (Test-Path $infPath)) {
-    Write-Error "Arquivo INF nao encontrado em: $infPath"
-    exit 1
 }
 
 Write-Host "[1/2] Adicionando e instalando pacote de driver com pnputil..." -ForegroundColor Green

@@ -35,16 +35,19 @@ O script executa automaticamente:
 ## 4. Configuração de Driver no Windows (WinUSB)
 
 ### 4.1. Pacote WinUSB Nativo (`installer/windows/hantek1008c_winusb.inf`)
-No Windows 10 e Windows 11, o LibreScope utiliza o driver padrão e estável da Microsoft (`WinUSB.sys`), evitando a necessidade de drivers proprietários legados que causam telas azuis (BSOD) ou bloqueios de assinatura de driver.
+O LibreScope utiliza o driver padrão da Microsoft (`WinUSB.sys`). O INF
+no repositório é um modelo de empacotamento e depende do catálogo assinado
+`hantek1008c.cat`, que ainda não é distribuído com o projeto.
 
 ### 4.2. Instalação Automática via PowerShell
-Execute em um prompt de PowerShell como Administrador:
+Com o pacote assinado completo, execute em um prompt de PowerShell como Administrador.
+Para consultar a associação atual sem elevar privilégios, acrescente `-Inspect`.
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps1
 ```
 
 ### 4.3. Instalação Manual via Zadig
-Caso prefira configuração gráfica:
+Use este fluxo para associar o WinUSB a partir da distribuição atual do projeto.
 1. Baixe o utilitário Zadig (https://zadig.akeo.ie/).
 2. Conecte o Hantek 1008C e abra o Zadig.
 3. Marque `Options` $\to$ `List All Devices`.
