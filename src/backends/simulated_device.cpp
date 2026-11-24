@@ -2,6 +2,7 @@
 #include <numbers>
 #include <random>
 #include <chrono>
+#include <condition_variable>
 
 namespace hantek::backends {
 
@@ -193,15 +194,20 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
     uint64_t sequence = 0;
     const size_t batch_size = (mode_ == core::AcquisitionMode::Triggered) ? 4000 : 1000;
     double sim_time = 0.0;
+    std::condition_variable_any pace;
+    std::mutex pace_mutex;
+    std::unique_lock pace_lock(pace_mutex);
+    auto deadline = std::chrono::steady_clock::now();
 
     while (!stop_tok.stop_requested() && acquiring_) {
-        auto start_time = std::chrono::steady_clock::now();
+        const auto start_time = std::chrono::steady_clock::now();
+        const auto sample_rate = core::aggregate_sample_rate_hz(sample_rate_code_.load(std::memory_order_relaxed));
 
         size_t emitted_points = batch_size;
         if (synthetic_mode_) {
-            emit_synthetic_batch(sequence++, sim_time, batch_size);
+            emit_synthetic_batch(sequence++, sim_time, batch_size, sample_rate);
         } else {
-            emitted_points = emit_replay_batch(sequence++, sim_time, batch_size);
+            emitted_points = emit_replay_batch(sequence++, sim_time, batch_size, sample_rate);
             if (!emitted_points && !loop_playback_) {
                 acquiring_ = false;
                 break;
@@ -213,28 +219,24 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
             break;
         }
 
-        const double sample_rate = core::aggregate_sample_rate_hz(sample_rate_code_);
         const double batch_duration_sec = static_cast<double>(emitted_points) / sample_rate;
         sim_time += batch_duration_sec;
 
-        // Limita a cadência em modo realista de streaming (mínimo 10 ms para renderização gráfica e CPU)
-        const auto sleep_duration = std::chrono::milliseconds(
-            std::clamp(static_cast<int>(batch_duration_sec * 1000.0), 10, 100)
-        );
-
-        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_time);
-        if (elapsed < sleep_duration) {
-            std::this_thread::sleep_for(sleep_duration - elapsed);
-        }
+        // Keep the 10 ms dispatch floor, but do not speed up slower captures.
+        const auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(std::max(batch_duration_sec, 0.010)));
+        deadline += interval;
+        if (deadline <= start_time) deadline = start_time + interval;
+        pace.wait_until(pace_lock, stop_tok, deadline, [] { return false; });
     }
 }
 
-void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size) {
+void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size, double sample_rate) {
     core::SampleBatch batch{};
     batch.sequence_id = seq;
     batch.source = core::SignalSource::Simulated;
     batch.timestamp_seconds = timestamp;
-    batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_code_);
+    batch.sample_rate_hz = sample_rate;
 
     std::array<core::ChannelConfig, 8> local_cfg;
     std::array<SyntheticChannelParams, 8> local_params;
@@ -299,13 +301,13 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
     local_callback(batch);
 }
 
-size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size) {
+size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size, double sample_rate) {
     core::SampleBatch batch{};
     batch.sequence_id = seq;
     batch.source = core::SignalSource::RecordingReplay;
     batch.timestamp_seconds = timestamp;
     batch.time_quality = core::TimeQuality::InterpolatedOrInferred;
-    batch.sample_rate_hz = core::aggregate_sample_rate_hz(sample_rate_code_);
+    batch.sample_rate_hz = sample_rate;
 
     DataCallback local_callback = nullptr;
     size_t count = 0;

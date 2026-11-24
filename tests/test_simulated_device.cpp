@@ -172,6 +172,28 @@ void test_amr_replay_without_loop() {
     }
 }
 
+void test_slow_roll_rate_and_stop() {
+    using Clock = std::chrono::steady_clock;
+    std::promise<Clock::duration> interval;
+    auto measured = interval.get_future();
+    Clock::time_point first;
+    backends::SimulatedDevice dev;
+    TEST_ASSERT(dev.open());
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll));
+    dev.set_data_callback([&](const core::SampleBatch& batch) {
+        const auto now = Clock::now();
+        if (batch.sequence_id == 0) first = now;
+        if (batch.sequence_id == 1) interval.set_value(now - first);
+    });
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Roll));
+    const auto ready = measured.wait_for(std::chrono::seconds(4));
+    const auto before_stop = Clock::now();
+    TEST_ASSERT(dev.stop_acquisition());
+    TEST_ASSERT(Clock::now() - before_stop < std::chrono::milliseconds(750));
+    TEST_ASSERT(ready == std::future_status::ready);
+    TEST_ASSERT(measured.get() >= std::chrono::milliseconds(900));
+}
+
 void test_concurrency_rapid_restart() {
     backends::SimulatedDevice dev;
     auto open_res = dev.open();
@@ -197,6 +219,7 @@ int main() {
     run_test("Direct reference tone FFT", test_direct_reference_tone_fft);
     run_test("AMR File Replay Streaming", test_amr_replay_streaming);
     run_test("AMR File Replay Without Loop", test_amr_replay_without_loop);
+    run_test("Slow Roll Rate and Interruptible Stop", test_slow_roll_rate_and_stop);
     run_test("Rapid Start/Stop Concurrency", test_concurrency_rapid_restart);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";

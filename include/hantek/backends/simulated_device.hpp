@@ -66,8 +66,8 @@ public:
 
 private:
     void acquisition_loop(std::stop_token stop_tok);
-    void emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size);
-    size_t emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size);
+    void emit_synthetic_batch(uint64_t seq, double timestamp, size_t batch_size, double sample_rate);
+    size_t emit_replay_batch(uint64_t seq, double timestamp, size_t batch_size, double sample_rate);
 
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
@@ -80,7 +80,7 @@ private:
     std::atomic<bool> single_shot_{false};
 
     core::AcquisitionMode mode_{core::AcquisitionMode::Triggered};
-    core::SampleRateCode sample_rate_code_{core::SampleRateCode::Rate_200kSa};
+    std::atomic<core::SampleRateCode> sample_rate_code_{core::SampleRateCode::Rate_200kSa};
     core::TriggerConfig trigger_config_{};
     std::array<core::ChannelConfig, 8> channels_config_{};
     std::array<SyntheticChannelParams, 8> synthetic_params_{};
