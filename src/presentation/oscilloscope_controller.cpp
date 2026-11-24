@@ -1800,6 +1800,11 @@ double OscilloscopeController::fft_nyquist_frequency() const {
     return latest_fft_.nyquist_frequency;
 }
 
+double OscilloscopeController::fft_window_duration() const {
+    std::lock_guard lock(fft_mutex_);
+    return latest_fft_.window_duration;
+}
+
 bool OscilloscopeController::fft_valid() const {
     std::lock_guard lock(fft_mutex_);
     return latest_fft_.valid;

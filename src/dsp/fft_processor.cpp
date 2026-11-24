@@ -169,6 +169,7 @@ FftResult FftProcessor::compute(
     result.magnitudes.resize(num_bins, 0.0);
     result.phases.resize(num_bins, 0.0);
     result.frequency_step = sample_rate / static_cast<double>(n);
+    result.window_duration = static_cast<double>(copy_len) / sample_rate;
     result.nyquist_frequency = sample_rate * 0.5;
 
     // Normalizador de escala do HTFFTDll: SQRT(Re^2 + Im^2) / (window_sum * 0.5)

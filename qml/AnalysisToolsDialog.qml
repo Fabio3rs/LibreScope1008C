@@ -137,7 +137,7 @@ Dialog {
 
                         Label { text: "Janela:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
-                            model: ["Retangular", "Hanning", "Hamming", "Blackman", "Flat-Top"]
+                            model: ["Retangular", "Hanning", "Hamming", "Blackman", "Bartlett", "Flat-Top"]
                             currentIndex: scopeController ? scopeController.fftWindow : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
@@ -146,7 +146,7 @@ Dialog {
 
                         Label { text: "Escala:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
-                            model: ["Linear RMS (V)", "Decibéis (dBV)"]
+                            model: ["Pico (V)", "Pico (dB re 1 V)", "RMS (dBV)"]
                             currentIndex: scopeController ? scopeController.fftScale : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
@@ -186,15 +186,16 @@ Dialog {
                                 text: scopeController && scopeController.fftValid
                                       ? ("Pico: " + scopeController.fftPeakFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz @ " +
                                          scopeController.fftPeakMagnitude.toLocaleString(Qt.locale(), 'f', 3) +
-                                         (scopeController.fftScale === 1 ? " dBV" : " V"))
+                                         (scopeController.fftScale === 2 ? " dBV" :
+                                          scopeController.fftScale === 1 ? " dB re 1 V" : " V"))
                                       : "Aguardando sinal para cálculo de FFT..."
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
                             }
                             Text {
                                 text: scopeController && scopeController.fftValid
-                                      ? ("Resolução Δf: " + scopeController.fftFrequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
-                                         " Hz | Nyquist: " + scopeController.fftNyquistFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz")
+                                      ? ("Bins: " + scopeController.fftFrequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
+                                         " Hz | Janela: " + (scopeController.fftWindowDuration * 1000).toLocaleString(Qt.locale(), 'f', 2) + " ms")
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10

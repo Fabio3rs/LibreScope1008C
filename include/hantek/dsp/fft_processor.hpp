@@ -28,7 +28,8 @@ enum class FftScaleType {
 struct FftResult {
     std::vector<double> magnitudes; ///< Magnitudes espectrais dos bins positivos (0 até N/2)
     std::vector<double> phases;     ///< Fases espectrais dos bins positivos (-pi a +pi radianos)
-    double frequency_step{0.0};     ///< Resolução em frequência (Hz por bin)
+    double frequency_step{0.0};     ///< Espaçamento entre bins (Hz)
+    double window_duration{0.0};    ///< Duração das amostras reais (s), sem zero padding
     double nyquist_frequency{0.0};  ///< Frequência máxima de Nyquist (taxa / 2)
     size_t peak_bin_index{0};       ///< Índice do bin de maior energia
     double peak_frequency{0.0};     ///< Frequência correspondente ao pico máximo

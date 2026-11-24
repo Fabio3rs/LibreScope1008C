@@ -310,6 +310,8 @@ void test_fft_padding_nyquist_and_gaps() {
     TEST_ASSERT(nyquist.valid && nyquist.magnitudes.size() == 257);
     TEST_ASSERT_NEAR(nyquist.peak_frequency, 1000.0, 1e-9);
     TEST_ASSERT_NEAR(nyquist.magnitudes.back(), 0.0, 1e-9);
+    TEST_ASSERT_NEAR(nyquist.frequency_step, 2000.0 / 512.0, 1e-9);
+    TEST_ASSERT_NEAR(nyquist.window_duration, 256.0 / 2000.0, 1e-9);
 
     samples[128] = std::numeric_limits<float>::quiet_NaN();
     TEST_ASSERT(!FftProcessor::compute(samples, 2000.0).valid);
