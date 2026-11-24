@@ -44,8 +44,8 @@
 | **G23** | M4 | Modo X-Y com preservação de fase | P1 | **Concluída** | G09, G11, G07 | `docs/architecture/xy-mode.md`, `TestXyPlot` (36/36 CTest) | Concluída |
 | **G24** | M4 | Cursores (Cruzado, Rastreio, H, V) | P1 | **Concluída** | G09, G11 | `docs/architecture/cursor-system.md`, `TestCursorSystem` (37/37 CTest) | Concluída |
 | **G25** | M4 | Referências independentes e RFC | P1 | **Concluída** | G09, G11, G06 | `docs/architecture/reference-trace-rfc.md`, `TestReferenceTrace` (38/38 CTest) | Concluída |
-| **G26** | M5 | Presets automotivos aplicam configuração real | P1 | Em Progresso | G12, G13, G25 | Presets configuram hardware/simulador | Avançar para G26 |
-| **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | Pendente | G02, G26 | Guias, diagramas e procedimentos | Navegador de diagnósticos |
+| **G26** | M5 | Presets automotivos aplicam configuração real | P1 | **Concluída** | G12, G13, G25 | `docs/architecture/automotive-presets.md`, `TestPresetApplication` (39/39 CTest) | Concluída |
+| **G27** | M5 | Catálogo automotivo e ajuda por procedimento | P1 | Em Progresso | G02, G26 | Guias, diagramas e procedimentos | Navegador de diagnósticos |
 | **G28** | M5 | Análise de ignição e sinais reais no replay | P1 | Pendente | G10, G13, G20, G26 | Detecção de queima, dwell, CKP/CMP | Diagnóstico automatizado |
 | **G29** | M6 | Modelo de padrão e editor digital | P1 | Pendente | G08, G06 | Editor de 8 trilhas D0..D7, SQU | Suporte 720° e dentes |
 | **G30** | M6 | Gerador no backend USB e serviço | P1 | Pendente | G08, G12, G29 | Comandos B7, B8, B9, BB, BF | Upload e acionamento no serviço |
@@ -531,6 +531,38 @@
 
 > **Marco M4 (Ferramentas completas do osciloscópio) Concluído com Sucesso!**  
 > Todas as tarefas de M4 (G20, G21, G22, G23, G24, G25) estão 100% implementadas, integradas ao controlador Qt Quick e validadas por suítes completas de testes automatizados.
+
+### [2026-11-24] G26: Fazer os Presets Aplicarem Configurações Reais
+- **Modelo Integral de Preset Automotivo (`AutomotivePreset`):**
+  - Refatorado `include/hantek/automotive/preset_database.hpp` e `src/automotive/preset_database.cpp` com suporte a configurações individuais completas por canal (`channel_configs`), parâmetros globais de aquisição (taxa de amostragem, modo, trigger), pontas/transdutores específicos, procedimentos de ajuda e catálogo de medidas analíticas recomendadas.
+- **Configuração Física e Elétrica dos 15 Presets Auditados:**
+  - Todos os 15 presets auditados na base oficial foram minuciosamente parametrizados:
+    1. `IGN_PRI_CURRENT`: Garra CC-65 no modo 10 A/V, 200 kSa/s, Trigger de subida em 1.0 A.
+    2. `IGN_PRI_VOLT_CURR`: CH1 com atenuador automotivo 20:1 (até 400V) e CH2 com garra de corrente CC-65.
+    3. `IGN_PRI_PATTERN`: Atenuador 20:1, escala 10V/div, trigger de descida em 10V.
+    4. `IGN_SECONDARY_PL`: Sonda capacitiva HT-25 (10.000:1) calibrada em kV, trigger em 2.0 kV.
+    5. `ACT_INJECTOR_VOLT`: CH1 atenuador 20:1 e CH2 garra de corrente CC-65.
+    6. `ACT_INJECTOR_COMMON_RAIL`: 4 canais ativos simultâneos com atenuadores 20:1.
+    7. `ACT_CARBON_CANISTER`: Ponta direta 1:1, PWM de purga do cânister, 80 kSa/s.
+    8. `SEN_CRANK_INDUCTIVE`: Ponta 1:1, 200 kSa/s, trigger em 0.5V.
+    9. `SEN_CRANK_HALL`: Sinal digital 0-5V, 200 kSa/s, trigger em 2.5V.
+    10. `SEN_LAMBDA_ZIRCONIA`: Faixa 2.5V, 20 kSa/s em modo Roll contínuo para oscilação lenta.
+    11. `SEN_THROTTLE_POSITION`: Pista potenciométrica TPS em modo Roll, 40 kSa/s.
+    12. `SEN_KNOCK`: Sensor piezelétrico de detonação, 200 kSa/s, trigger em 0.5V.
+    13. `BUS_CAN_HIGH_LOW`: CAN-High e CAN-Low a 2.4 MSa/s com simetria em espelho.
+    14. `BUS_CAN_DIFFERENTIAL`: Sinal diferencial CAN a 2.4 MSa/s.
+    15. `CS_CRANKING_CURR_VOLT`: CH1 tensão de bateria e CH2 garra de alta amperagem CC-650 (1000 A/V).
+- **Busca Configurável de Recursos (`resolve_reference_path`):**
+  - Implementada resolução resiliente via variável de ambiente `LIBRESCOPE_RESOURCE_DIR`, caminhos locais e diretórios de teste.
+  - Ausência de arquivos de referência não gera falso sucesso: limpa a sobreposição e reporta estado de forma transparente.
+- **Aplicação Transacional com Rollback:**
+  - O método `OscilloscopeController::applyPreset()` executa com garantia transacional: se ocorrer erro ou identificador inexistente, o estado anterior (canais, escalas, pontas, trigger, base de tempo e diagnóstico) é restaurado integralmente.
+- **Documentação e Testes Automatizados:**
+  - Criado `docs/architecture/automotive-presets.md`.
+  - Criado `tests/test_preset_application.cpp` (6 baterias completas cobrindo exatidão dos 15 presets, canais, pontas, rollback, resolução de caminhos e categorias).
+  - Adicionado ao CTest (`TestPresetApplication`): **39/39 testes passando (100% de sucesso)**.
+- **Critério de Aceite G26:** Cumprido integralmente.
+
 
 
 

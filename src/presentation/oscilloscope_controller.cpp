@@ -904,13 +904,106 @@ bool OscilloscopeController::applyPreset(const QString& presetId) {
     auto p = automotive::PresetDatabase::find_by_id(presetId.toStdString());
     if (!p.has_value()) return false;
 
-    current_preset_name_ = QString::fromStdString(p->name);
-    emit currentPresetNameChanged(current_preset_name_);
+    // 1. Snapshot para rollback transacional em caso de erro
+    const auto backup_channels = channels_;
+    const auto backup_timebase = timebase_index_;
+    const auto backup_trig_ch = trigger_channel_;
+    const auto backup_trig_lvl = trigger_level_;
+    const auto backup_trig_slope = trigger_slope_;
+    const auto backup_preset_name = current_preset_name_;
+    const auto backup_diag = diagnostic_text_;
 
-    if (!p->reference_wfm_path.empty()) {
-        return loadAmrFile(QString::fromStdString(p->reference_wfm_path));
+    try {
+        // 2. Aplicar configurações de canais individuais
+        const size_t preset_ch_count = p->channel_configs.size();
+        for (size_t i = 0; i < 8; ++i) {
+            if (i < preset_ch_count) {
+                const auto& cfg = p->channel_configs[i];
+                channels_[i].active = cfg.enabled;
+                channels_[i].volt_div = cfg.volt_div;
+                channels_[i].offset_volts = cfg.offset_volts;
+                channels_[i].probe_type = cfg.probe_type;
+                channels_[i].inverted = cfg.inverted;
+                channels_[i].profile.probe = calibration::get_standard_probe(cfg.probe_type);
+
+                // Atualizar escala e unidade do canal no lote sob mutex
+                {
+                    std::lock_guard<std::mutex> lock(data_mutex_);
+                    if (i < latest_batch_.transforms.size()) {
+                        latest_batch_.transforms[i].probe_attenuation = channels_[i].profile.probe.scale_factor;
+                        latest_batch_.transforms[i].unit = channels_[i].profile.probe.unit;
+                    }
+                }
+            } else {
+                channels_[i].active = false;
+            }
+            emit channelConfigChanged(static_cast<int>(i));
+        }
+
+        // 3. Aplicar taxa de amostragem / base de tempo
+        int target_tb_index = 3; // 200 kSa/s default
+        for (size_t tb = 0; tb < core::selectable_sample_rates.size(); ++tb) {
+            if (core::selectable_sample_rates[tb] == p->sample_rate) {
+                target_tb_index = static_cast<int>(tb);
+                break;
+            }
+        }
+        set_timebase_index(target_tb_index);
+
+        // 4. Aplicar trigger
+        trigger_channel_ = p->trigger.channel;
+        trigger_level_ = p->trigger.level_volts;
+        trigger_slope_ = (p->trigger.slope == core::TriggerSlope::Rising) ? 0 : 1;
+        emit triggerConfigChanged();
+
+        // 5. Configurar hardware ou simulador
+        if (sim_device_ && mode_ != 2) {
+            (void)sim_device_->configure_sample_rate(p->sample_rate);
+            for (size_t i = 0; i < 8; ++i) {
+                core::ChannelConfig ch_cfg;
+                ch_cfg.enabled = channels_[i].active;
+                ch_cfg.range = (i < preset_ch_count) ? p->channel_configs[i].range : core::VoltageRange::Range_20V;
+                ch_cfg.probe_attenuation = channels_[i].profile.probe.scale_factor;
+                ch_cfg.offset_volts = static_cast<float>(channels_[i].offset_volts);
+                (void)sim_device_->configure_channel(static_cast<uint8_t>(i), ch_cfg);
+            }
+        }
+
+        // 6. Separar sobreposição de referência (G25/G26) sem interromper aquisição viva
+        if (!p->reference_wfm_path.empty()) {
+            auto resolved_path = automotive::PresetDatabase::resolve_reference_path(p->reference_wfm_path);
+            if (resolved_path.has_value()) {
+                loadReferenceAmr(QString::fromStdString(*resolved_path), 0);
+            } else {
+                clearReference();
+            }
+        } else {
+            clearReference();
+        }
+
+        // 7. Atualizar identificadores e diagnóstico
+        current_preset_name_ = QString::fromStdString(p->name);
+        diagnostic_text_ = QString::fromStdString(p->description + "\n\nProcedimento: " + p->help_procedure);
+        emit currentPresetNameChanged(current_preset_name_);
+        emit diagnosticTextChanged(diagnostic_text_);
+
+        return true;
+    } catch (...) {
+        // Rollback transacional
+        channels_ = backup_channels;
+        timebase_index_ = backup_timebase;
+        trigger_channel_ = backup_trig_ch;
+        trigger_level_ = backup_trig_lvl;
+        trigger_slope_ = backup_trig_slope;
+        current_preset_name_ = backup_preset_name;
+        diagnostic_text_ = backup_diag;
+        for (int i = 0; i < 8; ++i) emit channelConfigChanged(i);
+        emit timebaseIndexChanged(timebase_index_);
+        emit triggerConfigChanged();
+        emit currentPresetNameChanged(current_preset_name_);
+        emit diagnosticTextChanged(diagnostic_text_);
+        return false;
     }
-    return true;
 }
 
 bool OscilloscopeController::exportCsv(const QString& filePath) {
@@ -976,6 +1069,13 @@ QVariantList OscilloscopeController::getPresetsForCategory(int categoryIndex) co
             item["id"] = QString::fromStdString(p.id);
             item["name"] = QString::fromStdString(p.name);
             item["description"] = QString::fromStdString(p.description);
+            item["help_procedure"] = QString::fromStdString(p.help_procedure);
+            item["channel_count"] = static_cast<int>(p.recommended_channels);
+            QStringList rec_meas;
+            for (const auto& m : p.recommended_measurements) {
+                rec_meas.append(QString::fromStdString(m));
+            }
+            item["recommended_measurements"] = rec_meas;
             list.append(item);
         }
     }

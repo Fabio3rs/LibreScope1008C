@@ -503,6 +503,13 @@ if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     target_link_libraries(test_reference_trace PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_test(NAME TestReferenceTrace COMMAND test_reference_trace WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestReferenceTrace PROPERTIES TIMEOUT 15)
+
+    add_executable(test_preset_application tests/test_preset_application.cpp
+        include/hantek/presentation/oscilloscope_controller.hpp
+        src/presentation/oscilloscope_controller.cpp)
+    target_link_libraries(test_preset_application PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_test(NAME TestPresetApplication COMMAND test_preset_application WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestPresetApplication PROPERTIES TIMEOUT 15)
 endif()
 
 if(Python3_Interpreter_FOUND)
