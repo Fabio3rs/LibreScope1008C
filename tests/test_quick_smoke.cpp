@@ -943,6 +943,15 @@ int main(int argc, char* argv[]) {
     QTest::touchEvent(window, touchscreen).release(0, previousBlock, window);
     if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
         scope_ctrl.replay_block_number() != 1) return 1;
+    auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
+    const auto overviewBins = scope_ctrl.replay_overview();
+    if (overviewBins.size() != 2 || scope_ctrl.replay_overview_channel() != 1 ||
+        overviewBins[1].toList().value(1).toFloat() != 3.0f || !overview ||
+        !QTest::qWaitFor([&] { return overview->isVisible() && overview->width() > 0; })) return 1;
+    const auto laterBin = overview->mapToScene(QPointF(overview->width() * 0.75, overview->height() / 2)).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, laterBin, window);
+    QTest::touchEvent(window, touchscreen).release(0, laterBin, window);
+    if (!QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == 2; })) return 1;
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); })) return 1;

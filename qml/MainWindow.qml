@@ -860,6 +860,52 @@ ApplicationWindow {
                     Accessible.name: "Ir ao bloco da sessão"
                 }
                 Label { text: scopeController ? "/ " + scopeController.replayBlockCount : "" }
+                Label {
+                    visible: sessionOverview.visible
+                    text: scopeController ? "CH" + scopeController.replayOverviewChannel : ""
+                }
+                Canvas {
+                    id: sessionOverview
+                    objectName: "replaySessionOverview"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    visible: bins.length > 0
+                    property var bins: scopeController ? scopeController.replayOverview : []
+                    property color traceColor: ScopeTheme.borderHighlight
+                    onBinsChanged: requestPaint()
+                    onTraceColorChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    Accessible.name: "Visão geral da sessão"
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        let low = Infinity, high = -Infinity
+                        for (const bin of bins) {
+                            if (bin.length !== 2) continue
+                            low = Math.min(low, bin[0])
+                            high = Math.max(high, bin[1])
+                        }
+                        if (!isFinite(low) || !isFinite(high)) return
+                        const y = volts => high === low ? height / 2 : 3 + (high - volts) / (high - low) * (height - 6)
+                        ctx.strokeStyle = traceColor
+                        ctx.beginPath()
+                        for (let i = 0; i < bins.length; ++i) {
+                            const bin = bins[i]
+                            if (bin.length !== 2) continue
+                            const x = width * (i + 0.5) / bins.length
+                            ctx.moveTo(x, y(bin[1]))
+                            ctx.lineTo(x, Math.max(y(bin[0]), y(bin[1]) + 1))
+                        }
+                        ctx.stroke()
+                    }
+                    TapHandler {
+                        onTapped: (point) => {
+                            const bin = Math.min(sessionOverview.bins.length - 1,
+                                                 Math.floor(point.position.x / sessionOverview.width * sessionOverview.bins.length))
+                            scopeController.seekReplayOverviewBin(bin)
+                        }
+                    }
+                }
             }
 
             // Tabela de Medições Automáticas Inferior

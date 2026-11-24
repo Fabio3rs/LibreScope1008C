@@ -64,6 +64,8 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockNumber READ replay_block_number NOTIFY replayPositionChanged)
+    Q_PROPERTY(QVariantList replayOverview READ replay_overview NOTIFY replayOverviewChanged)
+    Q_PROPERTY(int replayOverviewChannel READ replay_overview_channel NOTIFY replayOverviewChanged)
     Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
     Q_PROPERTY(bool replayExportBusy READ replay_export_busy NOTIFY replayExportChanged)
     Q_PROPERTY(QString replayExportStatus READ replay_export_status NOTIFY replayExportChanged)
@@ -186,6 +188,8 @@ public:
     QString replay_position() const { return replay_position_; }
     int replay_block_count() const;
     int replay_block_number() const;
+    QVariantList replay_overview() const { return replay_index_ ? replay_overview_ : QVariantList{}; }
+    int replay_overview_channel() const { return replay_index_ ? replay_overview_channel_ : 0; }
     bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
     bool replay_export_busy() const { return bool(replay_export_cancel_); }
     QString replay_export_status() const { return replay_export_status_; }
@@ -194,6 +198,7 @@ public:
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     Q_INVOKABLE bool loadReplayManifest(const QString& path);
     Q_INVOKABLE bool seekReplayBlock(int number);
+    Q_INVOKABLE bool seekReplayOverviewBin(int bin);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
 
@@ -465,6 +470,7 @@ public:
 
 signals:
     void replayPositionChanged();
+    void replayOverviewChanged();
     void replayExportChanged();
     void runningChanged(bool running);
     void serviceChanged();
@@ -511,6 +517,8 @@ private:
     std::shared_ptr<recording::IndexedCaptureReader> replay_index_;
     std::shared_ptr<std::atomic<bool>> replay_index_cancel_;
     size_t replay_block_ = 0;
+    QVariantList replay_overview_;
+    int replay_overview_channel_ = 0;
     std::stop_source replay_stop_;
     QString replay_position_, replay_path_;
     QString replay_export_status_;

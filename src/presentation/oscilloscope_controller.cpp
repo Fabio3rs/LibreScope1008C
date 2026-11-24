@@ -549,6 +549,7 @@ void OscilloscopeController::set_mode(int mode) {
     cancel_replay_index();
     replay_reader_.reset();
     replay_index_.reset();
+    emit replayOverviewChanged();
     gap_neighbor_.reset();
     replay_position_.clear();
     emit replayPositionChanged();
@@ -929,25 +930,50 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
     replay_position_ = tr("Indexando sessão");
     emit replayPositionChanged();
     const auto index = std::make_shared<recording::IndexedCaptureReader>();
-    auto* watcher = new QFutureWatcher<core::DeviceError>(this);
+    struct Overview {
+        core::DeviceError error = core::DeviceError::None;
+        int channel = 0;
+        QVariantList bins;
+    };
+    auto* watcher = new QFutureWatcher<Overview>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, index, cancel, local] {
-        const auto error = watcher->result();
+        auto overview = watcher->result();
         watcher->deleteLater();
         if (cancel != replay_index_cancel_) return;
         replay_index_cancel_.reset();
-        if (error != core::DeviceError::None) {
-            replay_position_ = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(error).data()));
+        if (overview.error != core::DeviceError::None) {
+            replay_position_ = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(overview.error).data()));
             emit replayPositionChanged();
             return;
         }
         stop();
         replay_reader_.reset();
         replay_index_ = index;
+        replay_overview_ = std::move(overview.bins);
+        replay_overview_channel_ = overview.channel;
         begin_replay(local, index->channel_mask());
     });
     watcher->setFuture(QtConcurrent::run([index, cancel, source = QFileInfo(local).filesystemFilePath()] {
         const auto opened = index->open_session(source, cancel.get());
-        return opened ? core::DeviceError::None : opened.error();
+        Overview result;
+        if (!opened) {
+            result.error = opened.error();
+            return result;
+        }
+        const auto mask = index->channel_mask();
+        if (!mask) return result;
+        const auto channel = std::countr_zero(mask);
+        result.channel = channel + 1;
+        std::vector<float> minimum, maximum;
+        index->get_session_envelope(channel, minimum, maximum, 256);
+        result.bins.reserve(static_cast<qsizetype>(minimum.size()));
+        for (size_t i = 0; i < minimum.size(); ++i) {
+            if (std::isfinite(minimum[i]) && std::isfinite(maximum[i]))
+                result.bins.append(QVariant::fromValue(QVariantList{minimum[i], maximum[i]}));
+            else
+                result.bins.append(QVariant::fromValue(QVariantList{}));
+        }
+        return result;
     }));
     return true;
 }
@@ -974,6 +1000,7 @@ void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
     }
     refresh_replay_analysis();
     emit replayPositionChanged();
+    emit replayOverviewChanged();
     emit dataUpdated();
     emit measurementsUpdated();
     advance_replay();
@@ -1020,6 +1047,16 @@ bool OscilloscopeController::seekReplayBlock(int number) {
     stats_ = {};
     advance_replay();
     return true;
+}
+
+bool OscilloscopeController::seekReplayOverviewBin(int bin) {
+    if (!replay_index_ || bin < 0 || bin >= replay_overview_.size()) return false;
+    const auto blocks = replay_index_->total_blocks();
+    const auto bins = static_cast<size_t>(replay_overview_.size());
+    const auto index = static_cast<size_t>(bin);
+    const auto first = index * (blocks / bins) + std::min(index, blocks % bins);
+    if (first >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
+    return seekReplayBlock(static_cast<int>(first + 1));
 }
 
 void OscilloscopeController::advance_replay() {
@@ -1150,6 +1187,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     cancel_replay_index();
     replay_reader_.reset();
     replay_index_.reset();
+    emit replayOverviewChanged();
     gap_neighbor_.reset();
     replay_position_.clear();
     emit replayPositionChanged();
