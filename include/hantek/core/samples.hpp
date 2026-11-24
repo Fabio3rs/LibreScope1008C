@@ -370,49 +370,31 @@ struct SampleBatch {
             }
 
             // 6. Larguras de Pulso (+Width, -Width) e Duty Cycles (+Duty, -Duty)
-            if (stats.freq_valid && !rising_edges.empty() && !falling_edges.empty()) {
-                double sum_pos_w = 0.0;
-                size_t count_pos_w = 0;
-                double sum_neg_w = 0.0;
-                size_t count_neg_w = 0;
-
-                size_t f = 0;
-                for (size_t r = 0; r < rising_edges.size(); ++r) {
-                    const double t_r = rising_edges[r];
-                    while (f < falling_edges.size() && falling_edges[f] <= t_r) {
-                        ++f;
-                    }
-                    if (f < falling_edges.size()) {
-                        const double t_f = falling_edges[f];
-                        if (r + 1 < rising_edges.size() && t_f > rising_edges[r + 1]) {
-                            continue; // t_f já pertence a ciclo posterior
-                        }
-                        sum_pos_w += (t_f - t_r) * dt;
-                        ++count_pos_w;
-                        if (r + 1 < rising_edges.size()) {
-                            sum_neg_w += (rising_edges[r + 1] - t_f) * dt;
-                            ++count_neg_w;
-                        }
-                    }
-                }
-
-                if (count_pos_w > 0) {
-                    stats.pos_width_sec = static_cast<float>(sum_pos_w / count_pos_w);
-                    if (count_neg_w > 0) {
-                        stats.neg_width_sec = static_cast<float>(sum_neg_w / count_neg_w);
-                    } else if (stats.period_sec > stats.pos_width_sec) {
-                        stats.neg_width_sec = stats.period_sec - stats.pos_width_sec;
-                    }
-                    if (stats.period_sec > 0.0f) {
-                        stats.pos_duty_cycle = std::clamp((stats.pos_width_sec / stats.period_sec) * 100.0f, 0.0f, 100.0f);
-                        stats.neg_duty_cycle = std::clamp(100.0f - stats.pos_duty_cycle, 0.0f, 100.0f);
-                        stats.pulse_valid = true;
-                    }
-                }
+            const bool starts_on_rising = rising_edges.size() >= falling_edges.size();
+            const auto& cycle_edges = starts_on_rising ? rising_edges : falling_edges;
+            const auto& opposite_edges = starts_on_rising ? falling_edges : rising_edges;
+            double sum_high = 0.0, sum_low = 0.0;
+            size_t cycles = 0, opposite = 0;
+            for (size_t i = 1; i < cycle_edges.size(); ++i) {
+                const double start = cycle_edges[i - 1];
+                const double end = cycle_edges[i];
+                while (opposite < opposite_edges.size() && opposite_edges[opposite] <= start) ++opposite;
+                if (opposite == opposite_edges.size() || opposite_edges[opposite] >= end) continue;
+                const double first = opposite_edges[opposite] - start;
+                const double second = end - opposite_edges[opposite];
+                sum_high += starts_on_rising ? first : second;
+                sum_low += starts_on_rising ? second : first;
+                ++cycles;
+            }
+            if (cycles > 0) {
+                stats.pos_width_sec = static_cast<float>(sum_high * dt / cycles);
+                stats.neg_width_sec = static_cast<float>(sum_low * dt / cycles);
+                stats.pos_duty_cycle = static_cast<float>(100.0 * sum_high / (sum_high + sum_low));
+                stats.neg_duty_cycle = 100.0f - stats.pos_duty_cycle;
+                stats.pulse_valid = true;
             }
 
             // 7. Vcrms (RMS de ciclo sobre número inteiro de períodos)
-            const auto& cycle_edges = rising_edges.size() >= 2 ? rising_edges : falling_edges;
             if (cycle_edges.size() >= 2) {
                 const double start = cycle_edges.front();
                 const double end = cycle_edges.back();

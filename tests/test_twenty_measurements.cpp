@@ -215,6 +215,17 @@ void test_rise_and_fall_time_linear_edges() {
 }
 
 // 6. Detecção de Saturação / Clipping do ADC
+void test_pulse_measurement_ignores_incomplete_cycle() {
+    std::vector<float> signal(190, 0.0f);
+    std::fill(signal.begin() + 10, signal.begin() + 50, 4.0f);
+    std::fill(signal.begin() + 110, signal.begin() + 180, 4.0f);
+    const auto stats = SignalProcessor::calculate_all_measurements(signal, 1000.0);
+    TEST_ASSERT(stats.pulse_valid);
+    TEST_ASSERT_NEAR(stats.pos_width_sec, 0.040f, 1e-6f);
+    TEST_ASSERT_NEAR(stats.neg_width_sec, 0.060f, 1e-6f);
+    TEST_ASSERT_NEAR(stats.pos_duty_cycle, 40.0f, 0.01f);
+}
+
 void test_cycle_rms_integrates_linear_segments() {
     std::vector<float> signal;
     for (int i = 0; i < 10; ++i) signal.insert(signal.end(), {-0.5f, 0.5f, 1.5f, 0.5f});
@@ -352,6 +363,7 @@ int main() {
     run_test("test_triangle_long_transition_times", test_triangle_long_transition_times);
     run_test("test_pulse_width_uses_interpolated_midpoint", test_pulse_width_uses_interpolated_midpoint);
     run_test("test_cycle_rms_integrates_linear_segments", test_cycle_rms_integrates_linear_segments);
+    run_test("test_pulse_measurement_ignores_incomplete_cycle", test_pulse_measurement_ignores_incomplete_cycle);
     run_test("test_oscilloscope_controller_get_measurement_all_twenty", test_oscilloscope_controller_get_measurement_all_twenty);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
