@@ -4,14 +4,21 @@
 param(
     [switch]$Force,
     [switch]$Inspect,
-    [switch]$ListCompatible
+    [switch]$ListCompatible,
+    [string]$BackupDirectory,
+    [string]$InstanceId
 )
 
 $ErrorActionPreference = 'Stop'
+if ($InstanceId -and !($Inspect -or $ListCompatible -or $BackupDirectory)) {
+    Write-Error '-InstanceId so pode ser usado em consultas e exportacao.' -ErrorAction Continue
+    exit 2
+}
 
 function Get-HantekDriverBinding {
     Get-PnpDevice -PresentOnly | Where-Object {
-        $_.InstanceId -match '^USB\\VID_0783&PID_(5725|1008)\\'
+        $_.InstanceId -match '^USB\\VID_0783&PID_(5725|1008)\\' -and
+            (!$InstanceId -or $_.InstanceId -eq $InstanceId)
     } | ForEach-Object {
         $device = $_
         $properties = @{}
@@ -33,6 +40,34 @@ function Get-HantekDriverBinding {
             HardwareIds = $properties['DEVPKEY_Device_HardwareIds']
         }
     }
+}
+
+if ($BackupDirectory) {
+    $bindings = @(Get-HantekDriverBinding)
+    if ($bindings.Count -ne 1 -or $bindings[0].Inf -notmatch '^oem[0-9]+\.inf$') {
+        Write-Error 'Selecione uma unica instancia Hantek com pacote OEM ativo usando -InstanceId.' -ErrorAction Continue
+        exit 1
+    }
+    $binding = $bindings[0]
+    $directory = New-Item -ItemType Directory -Path $BackupDirectory
+    & pnputil.exe /export-driver $binding.Inf $directory.FullName
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $payload = @(Get-ChildItem -LiteralPath $directory.FullName -Recurse -File)
+    if (!($payload | Where-Object Extension -eq '.inf') -or !($payload | Where-Object Extension -eq '.cat')) {
+        Write-Error 'A exportacao nao produziu INF e catalogo.' -ErrorAction Continue
+        exit 1
+    }
+    $manifest = [ordered]@{
+        Driver = $binding
+        Files = @($payload | ForEach-Object {
+            [ordered]@{
+                Path = $_.FullName.Substring($directory.FullName.Length + 1)
+                SHA256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+            }
+        })
+    }
+    $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory.FullName 'driver-backup.json') -Encoding UTF8
+    exit 0
 }
 
 if ($ListCompatible) {

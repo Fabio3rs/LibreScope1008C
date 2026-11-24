@@ -42,6 +42,10 @@ no repositório é um modelo de empacotamento e depende do catálogo assinado
 ### 4.2. Instalação Automática via PowerShell
 Com o pacote assinado completo, execute em um prompt de PowerShell como Administrador.
 Para consultar a associação atual sem elevar privilégios, acrescente `-Inspect`.
+`-ListCompatible` mostra os pacotes compatíveis já registrados no Windows.
+`-BackupDirectory <nova-pasta>` exporta o pacote OEM ativo, com um manifesto
+da instância e hashes SHA-256 dos arquivos. Use `-InstanceId` para selecionar
+o aparelho quando houver mais de um.
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps1
 ```
