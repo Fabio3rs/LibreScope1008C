@@ -179,6 +179,10 @@ static int run_export(int argc, char* argv[]) {
 
     if (!res) {
         std::cerr << "[FALHA] Exportacao interrompida: " << hantek::core::to_string(res.error()) << "\n";
+        if (res.error() == hantek::core::DeviceError::NotSupported &&
+            options.format != hantek::recording::ExportFileFormat::Csv) {
+            std::cerr << "Use CSV para preservar lacunas e mudancas de taxa ou canais.\n";
+        }
         return 3;
     }
 

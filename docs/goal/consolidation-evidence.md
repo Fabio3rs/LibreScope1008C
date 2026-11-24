@@ -134,6 +134,8 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 ## C09 — Exportação de sessões movidas e recuperadas
 
+- O CSV contabiliza uma lacuna terminal no fim da seleção, sem contar de novo uma fronteira interna já representada pelo próximo bloco. AMR e TSV legado rejeitam seleções que incluem a lacuna terminal e a CLI indica CSV. O teste abre uma captura de 12 amostras com lacuna no fim, verifica o metadado e a contagem no CSV, exige ausência de destino legado após rejeição e confirma a exportação legada das 11 primeiras amostras. Windows passou em `TestStreamingExport`, `TestRecoveryInterruption` e `TestWindowsInstalledHeadless`.
+
 - Windows x64 com Qt 6.7 e MinGW 13.1, revisão `a03d68b`. A suíte completa em offscreen passou em 52/52 testes em 77,45 s, com uma VM Linux instrumentada compilando em paralelo. `TestStreamingExport` verifica fronteiras de tempo entre segmentos com taxas diferentes. Os dois smokes Qt Quick verificam o toque em “Ir ao tempo”, a rejeição de um valor fora da sessão e a navegação com vírgula decimal. O teste de recorte por cursores pausa o simulador para preservar o bloco de referência e passou em cinco repetições consecutivas do smoke software antes da suíte completa. Log local em `.work/qt-current-test.log`. Esses ensaios usam replay e simulador, com toque sintetizado pela suíte Qt.
 
 - Na CLI, um manifesto em UTF-8 abre segmentos ao lado do JSON e aceita um destino CSV Unicode. O TestRecoveryInterruption exporta uma janela com CH1 e CH8 atravessando a lacuna de um segmento removido, compara a coluna de lacuna com os índices esperados e verifica que uma cópia em outra pasta usa os arquivos locais.

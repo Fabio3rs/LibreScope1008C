@@ -57,6 +57,13 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
+    if (options.format != ExportFileFormat::Csv &&
+        std::ranges::any_of(reader.terminal_gap_offsets(), [start, count](uint64_t offset) {
+            return offset > start && offset - start <= count;
+        })) {
+        return std::unexpected(core::DeviceError::NotSupported);
+    }
+
     core::StagedOutput staging;
     if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
 
@@ -117,9 +124,12 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         case TimeReference::SampleIndex: os << "SampleIndex\n"; break;
     }
     os << "# Units: Volts\n";
+    bool gap_at_end = false;
     for (const auto offset : reader.terminal_gap_offsets()) {
-        if (offset > start_sample && offset - start_sample <= total_samples)
+        if (offset > start_sample && offset - start_sample <= total_samples) {
             os << "# TerminalGapAtSampleIndex: " << offset << '\n';
+            gap_at_end |= offset - start_sample == total_samples;
+        }
     }
     os << "# ActiveChannels: ";
     bool first_ch = true;
@@ -150,7 +160,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
 
     const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
     uint64_t samples_written = 0;
-    size_t gaps_recorded = 0;
+    // Interior boundaries also appear as gap_before on the following span.
+    size_t gaps_recorded = gap_at_end ? 1 : 0;
     long double elapsed = 0;
     std::vector<CaptureWindowSpan> spans;
 
