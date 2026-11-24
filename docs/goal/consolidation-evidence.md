@@ -226,3 +226,22 @@ A CLI e o daemon passaram a gerar trailer por padrão quando a captura fecha com
 - C15/C16, Windows x86-64, executáveis headless GCC 16.2. `librescope_doctor --json` enumerou o Hantek `0783:5725` via libusb 1.0.30 e encontrou a configuração 1, interface 0, bulk IN `0x81` e OUT `0x02`, ambos de 64 bytes. O Windows reportou serviço `DSO6CDE`, INF `oem30.inf`, versão 3.4.7.0 e código de problema 0. A execução separada com `--claim` retornou 1 e `LIBUSB_ERROR_NOT_SUPPORTED` na etapa de acesso, com instrução de vincular WinUSB. Essa evidência cobre a distinção entre enumeração e acesso com o driver proprietário. O teste ativo com WinUSB segue pendente.
 
 - C07/C13/C14/C20, Windows x86-64, Qt 6.7.0 e MinGW 13.1, revisão `12917ea`. Build completo seguido de 52/52 testes em 21,76 s com `QT_QPA_PLATFORM=offscreen`. A rodada inclui a correção de alinhamento LSREC, persistência de preferências, sessão QML válida/corrompida, exportação QML por cursores e preservação do CSV anterior, além da geometria dos alvos de sessão em 800×480. As confirmações dos seletores são acionadas pelo teste. O seletor nativo em uma sessão gráfica e o toque físico permanecem pendentes.
+
+### C19 — Perfis sintéticos de escrita e replay LSREC
+
+Windows 10 Pro 19045 x64 em QEMU, com AMD EPYC-Milan, 12 CPUs lógicas e 32 GiB. Build headless Release em `6cc731d`, MinGW GCC 16.2. Três rodadas de oito perfis, com ordem inversa na segunda. Cada processo grava mil blocos de 500 amostras por canal, fecha o arquivo, abre o índice e lê 500 janelas pseudoaleatórias de mil amostras para 512 colunas. A VM Alpine instrumentada compilava em paralelo. O cache do sistema não foi limpo entre escrita e leitura. JSON e CSV locais em `.work/goal-bench-json/matrix-6cc731d/`.
+
+Valores em µs. Cada coluna mostra a mediana das três rodadas para a métrica indicada.
+
+| Canais | Formato | Sync no fechamento | Escrita P50 | Escrita P95 | Fechamento | Abertura e índice | Busca P95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | float32 | Não | 0,90 | 1,60 | 97,10 | 11.509,40 | 357,20 |
+| 1 | float32 | Sim | 0,90 | 1,80 | 15.499,40 | 13.798,80 | 380,80 |
+| 1 | raw16 | Não | 0,70 | 1,00 | 117,10 | 9.889,00 | 366,50 |
+| 1 | raw16 | Sim | 0,70 | 1,10 | 13.744,90 | 10.559,90 | 386,80 |
+| 8 | float32 | Não | 6,00 | 60,00 | 137,50 | 27.260,00 | 454,70 |
+| 8 | float32 | Sim | 6,20 | 64,70 | 36.849,60 | 26.652,00 | 469,90 |
+| 8 | raw16 | Não | 4,10 | 50,60 | 126,60 | 19.847,50 | 522,90 |
+| 8 | raw16 | Sim | 4,10 | 43,00 | 24.294,10 | 22.413,80 | 497,40 |
+
+Raw16 reduziu a latência de escrita e de indexação nos quatro pares. Float32 teve menor P95 de busca em cada par. A sincronização ocorreu no fechamento e acrescentou de 13,6 a 36,7 ms em relação às medianas sem sync. Os resultados cobrem o arquivo sintético local, sem USB físico, medição de energia ou concorrência com o daemon de aquisição.
