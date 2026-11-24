@@ -1,0 +1,680 @@
+#include "hantek/storage/report_generator.hpp"
+#include <fstream>
+#include <sstream>
+#include <iomanip>
+#include <chrono>
+#include <filesystem>
+#include <cmath>
+#include <algorithm>
+
+#include <QPainter>
+#include <QPdfWriter>
+#include <QTextDocument>
+#include <QPageSize>
+#include <QPageLayout>
+#include <QBuffer>
+#include <QByteArray>
+#include <QFile>
+#include <QPen>
+#include <QBrush>
+#include <QFont>
+#include <QFontMetrics>
+#include <QFileInfo>
+#include <QDir>
+#include <functional>
+
+namespace hantek::storage {
+
+namespace {
+
+std::string get_current_timestamp_iso() {
+    auto now = std::chrono::system_clock::now();
+    auto in_time_t = std::chrono::system_clock::to_time_t(now);
+    std::stringstream ss;
+    ss << std::put_time(std::localtime(&in_time_t), "%Y-%m-%d %H:%M:%S");
+    return ss.str();
+}
+
+QString format_time_value(double t_sec) {
+    if (t_sec <= 0.0) return "0.0 s";
+    if (t_sec >= 1.0) return QString::number(t_sec, 'f', 3) + " s";
+    if (t_sec >= 1e-3) return QString::number(t_sec * 1e3, 'f', 3) + " ms";
+    if (t_sec >= 1e-6) return QString::number(t_sec * 1e6, 'f', 3) + " \xC2\xB5s";
+    return QString::number(t_sec * 1e9, 'f', 2) + " ns";
+}
+
+QString format_frequency(double hz) {
+    if (hz <= 0.0) return "0.0 Hz";
+    if (hz >= 1e6) return QString::number(hz / 1e6, 'f', 3) + " MHz";
+    if (hz >= 1e3) return QString::number(hz / 1e3, 'f', 3) + " kHz";
+    return QString::number(hz, 'f', 2) + " Hz";
+}
+
+QString format_voltage_value(double v, const std::string& unit) {
+    QString u = QString::fromStdString(unit);
+    if (u.isEmpty()) u = "V";
+    if (std::abs(v) < 1e-9) return "0.00 " + u;
+    if (std::abs(v) < 0.1 && u == "V") {
+        return QString::number(v * 1000.0, 'f', 2) + " mV";
+    }
+    return QString::number(v, 'f', 3) + " " + u;
+}
+
+} // namespace
+
+// ============================================================================
+// ReportOptions
+// ============================================================================
+
+ReportOptions ReportOptions::from_variant_map(const QVariantMap& map) {
+    ReportOptions opt;
+    if (map.contains("title")) opt.title = map.value("title").toString().toStdString();
+    if (map.contains("subtitle")) opt.subtitle = map.value("subtitle").toString().toStdString();
+    if (map.contains("vehicle_or_equipment")) opt.vehicle_or_equipment = map.value("vehicle_or_equipment").toString().toStdString();
+    if (map.contains("technician_name")) opt.technician_name = map.value("technician_name").toString().toStdString();
+    if (map.contains("company_name")) opt.company_name = map.value("company_name").toString().toStdString();
+    if (map.contains("notes")) opt.notes = map.value("notes").toString().toStdString();
+    if (map.contains("timestamp")) opt.timestamp = map.value("timestamp").toString().toStdString();
+
+    if (map.contains("print_friendly")) opt.print_friendly = map.value("print_friendly").toBool();
+    if (map.contains("include_waveform_image")) opt.include_waveform_image = map.value("include_waveform_image").toBool();
+    if (map.contains("include_measurements_table")) opt.include_measurements_table = map.value("include_measurements_table").toBool();
+    if (map.contains("include_channel_configs")) opt.include_channel_configs = map.value("include_channel_configs").toBool();
+    if (map.contains("include_analysis_summary")) opt.include_analysis_summary = map.value("include_analysis_summary").toBool();
+    if (map.contains("include_generator_info")) opt.include_generator_info = map.value("include_generator_info").toBool();
+
+    if (map.contains("start_time_s")) opt.start_time_s = map.value("start_time_s").toDouble();
+    if (map.contains("end_time_s")) opt.end_time_s = map.value("end_time_s").toDouble();
+    if (map.contains("chart_width")) opt.chart_width = std::max(640, map.value("chart_width").toInt());
+    if (map.contains("chart_height")) opt.chart_height = std::max(360, map.value("chart_height").toInt());
+
+    return opt;
+}
+
+QVariantMap ReportOptions::to_variant_map() const {
+    QVariantMap map;
+    map["title"] = QString::fromStdString(title);
+    map["subtitle"] = QString::fromStdString(subtitle);
+    map["vehicle_or_equipment"] = QString::fromStdString(vehicle_or_equipment);
+    map["technician_name"] = QString::fromStdString(technician_name);
+    map["company_name"] = QString::fromStdString(company_name);
+    map["notes"] = QString::fromStdString(notes);
+    map["timestamp"] = QString::fromStdString(timestamp);
+
+    map["print_friendly"] = print_friendly;
+    map["include_waveform_image"] = include_waveform_image;
+    map["include_measurements_table"] = include_measurements_table;
+    map["include_channel_configs"] = include_channel_configs;
+    map["include_analysis_summary"] = include_analysis_summary;
+    map["include_generator_info"] = include_generator_info;
+
+    map["start_time_s"] = start_time_s;
+    map["end_time_s"] = end_time_s;
+    map["chart_width"] = chart_width;
+    map["chart_height"] = chart_height;
+    return map;
+}
+
+// ============================================================================
+// ReportGenerator: Renderização do Gráfico (QImage)
+// ============================================================================
+
+QImage ReportGenerator::render_waveform_image(
+    const WaveformExportData& data,
+    const ReportOptions& options)
+{
+    const int w = std::max(640, options.chart_width);
+    const int h = std::max(360, options.chart_height);
+    QImage image(w, h, QImage::Format_ARGB32_Premultiplied);
+
+    // Esquema de cores: Impressão clara (fundo branco) ou Tema Escuro
+    const QColor bg_color = options.print_friendly ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x0D, 0x11, 0x17);
+    const QColor grid_color = options.print_friendly ? QColor(0xEA, 0xEC, 0xF0) : QColor(0x21, 0x26, 0x2D);
+    const QColor center_axis_color = options.print_friendly ? QColor(0xD0, 0xD5, 0xDD) : QColor(0x30, 0x36, 0x3D);
+    const QColor border_color = options.print_friendly ? QColor(0x98, 0xA2, 0xB3) : QColor(0x48, 0x4F, 0x58);
+    const QColor text_color = options.print_friendly ? QColor(0x1D, 0x29, 0x39) : QColor(0xF0, 0xF6, 0xFC);
+    const QColor muted_text = options.print_friendly ? QColor(0x66, 0x70, 0x85) : QColor(0x8B, 0x94, 0x9E);
+
+    image.fill(bg_color);
+
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+
+    // Margens da área útil de plotagem
+    const int margin_left = 60;
+    const int margin_top = 40;
+    const int margin_right = 30;
+    const int margin_bottom = 50;
+
+    const QRect plot_rect(margin_left, margin_top, w - margin_left - margin_right, h - margin_top - margin_bottom);
+
+    // 1. Fundo da grade
+    p.fillRect(plot_rect, options.print_friendly ? QColor(0xFA, 0xFA, 0xFB) : QColor(0x08, 0x0B, 0x10));
+
+    // 2. Desenho do reticulado padrão (10 divisões horizontais x 8 divisões verticais)
+    const int num_div_x = 10;
+    const int num_div_y = 8;
+
+    p.setPen(QPen(grid_color, 1.0, Qt::DashLine));
+    for (int i = 1; i < num_div_x; ++i) {
+        int x = plot_rect.left() + (i * plot_rect.width()) / num_div_x;
+        p.drawLine(x, plot_rect.top(), x, plot_rect.bottom());
+    }
+    for (int j = 1; j < num_div_y; ++j) {
+        int y = plot_rect.top() + (j * plot_rect.height()) / num_div_y;
+        p.drawLine(plot_rect.left(), y, plot_rect.right(), y);
+    }
+
+    // Eixos centrais mais destacados
+    p.setPen(QPen(center_axis_color, 1.5, Qt::SolidLine));
+    const int center_x = plot_rect.left() + plot_rect.width() / 2;
+    const int center_y = plot_rect.top() + plot_rect.height() / 2;
+    p.drawLine(center_x, plot_rect.top(), center_x, plot_rect.bottom());
+    p.drawLine(plot_rect.left(), center_y, plot_rect.right(), center_y);
+
+    // Borda do osciloscópio
+    p.setPen(QPen(border_color, 1.5));
+    p.drawRect(plot_rect);
+
+    // 3. Renderização das Formas de Onda
+    p.setClipRect(plot_rect);
+
+    bool any_channel_rendered = false;
+
+    // Calcular intervalo temporal visível
+    double total_visible_time_s = num_div_x * data.timebase_s_per_div;
+    if (total_visible_time_s <= 0.0) total_visible_time_s = 0.01;
+
+    for (const auto& ch : data.channels) {
+        if (!ch.active || ch.samples.empty()) continue;
+
+        any_channel_rendered = true;
+
+        QColor trace_color(QString::fromStdString(ch.color));
+        if (options.print_friendly) {
+            // Em fundo branco, clarear cores muito brilhantes como amarelo puro para melhorar legibilidade
+            if (trace_color.red() > 200 && trace_color.green() > 200 && trace_color.blue() < 50) {
+                trace_color = QColor(0xD9, 0x82, 0x00); // Ocre automotivo escurecido
+            } else if (trace_color.green() > 200 && trace_color.blue() > 200 && trace_color.red() < 50) {
+                trace_color = QColor(0x00, 0x8A, 0x99); // Teal escurecido
+            }
+        }
+
+        const size_t n_samples = ch.samples.size();
+        const double dt = (data.sample_rate_hz > 0.0) ? (1.0 / data.sample_rate_hz) : 1e-6;
+
+        // Determinar índice inicial e final do sinal
+        size_t start_idx = 0;
+        size_t end_idx = n_samples;
+
+        if (options.start_time_s > 0.0) {
+            start_idx = static_cast<size_t>(std::clamp(options.start_time_s / dt, 0.0, static_cast<double>(n_samples)));
+        }
+        if (options.end_time_s > options.start_time_s) {
+            end_idx = static_cast<size_t>(std::clamp(options.end_time_s / dt, 0.0, static_cast<double>(n_samples)));
+        }
+
+        const size_t window_samples = (end_idx > start_idx) ? (end_idx - start_idx) : 1;
+
+        const double v_per_div = (ch.volt_div > 0.0) ? ch.volt_div : 1.0;
+        const double total_v_span = v_per_div * num_div_y;
+        const double mid_y = plot_rect.top() + plot_rect.height() / 2.0;
+
+        // Min-Max decimation por pixel horizontal para suportar sinais massivos
+        const int px_count = plot_rect.width();
+        QVector<QPointF> points;
+        points.reserve(px_count * 2);
+
+        for (int px = 0; px < px_count; ++px) {
+            double frac_start = static_cast<double>(px) / px_count;
+            double frac_end = static_cast<double>(px + 1) / px_count;
+
+            size_t s_from = start_idx + static_cast<size_t>(frac_start * window_samples);
+            size_t s_to = start_idx + static_cast<size_t>(frac_end * window_samples);
+            s_from = std::min(s_from, n_samples - 1);
+            s_to = std::clamp(s_to, s_from + 1, n_samples);
+
+            float min_val = ch.samples[s_from];
+            float max_val = ch.samples[s_from];
+
+            for (size_t s = s_from + 1; s < s_to; ++s) {
+                float val = ch.samples[s];
+                if (val < min_val) min_val = val;
+                if (val > max_val) max_val = val;
+            }
+
+            double px_x = plot_rect.left() + px;
+            double y_min = mid_y - ((static_cast<double>(max_val) - ch.offset_volts) / total_v_span) * plot_rect.height();
+            double y_max = mid_y - ((static_cast<double>(min_val) - ch.offset_volts) / total_v_span) * plot_rect.height();
+
+            points.append(QPointF(px_x, y_min));
+            if (std::abs(y_max - y_min) > 1.0) {
+                points.append(QPointF(px_x, y_max));
+            }
+        }
+
+        p.setPen(QPen(trace_color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(points.data(), points.size());
+    }
+
+    // Renderizar traço de referência (se ativo)
+    if (data.reference_trace.has_value() && !data.reference_trace->samples.empty()) {
+        const auto& ref = *data.reference_trace;
+        any_channel_rendered = true;
+        QColor ref_color = options.print_friendly ? QColor(0x7F, 0x56, 0xD9) : QColor(0xEE, 0xEE, 0xEE);
+
+        const size_t n_ref = ref.samples.size();
+        const double v_per_div = (ref.volt_div > 0.0) ? ref.volt_div : 1.0;
+        const double total_v_span = v_per_div * num_div_y;
+        const double mid_y = plot_rect.top() + plot_rect.height() / 2.0;
+
+        QVector<QPointF> ref_points;
+        const int px_count = plot_rect.width();
+        ref_points.reserve(px_count);
+
+        for (int px = 0; px < px_count; ++px) {
+            double frac = static_cast<double>(px) / px_count;
+            size_t idx = std::min(static_cast<size_t>(frac * n_ref), n_ref - 1);
+            double px_x = plot_rect.left() + px;
+            double y = mid_y - ((static_cast<double>(ref.samples[idx]) - ref.offset_volts) / total_v_span) * plot_rect.height();
+            ref_points.append(QPointF(px_x, y));
+        }
+
+        p.setPen(QPen(ref_color, 2.0, Qt::DashLine));
+        p.drawPolyline(ref_points.data(), ref_points.size());
+    }
+
+    p.setClipping(false);
+
+    // 4. Mensagem para relatório vazio (Critério G33)
+    if (!any_channel_rendered) {
+        p.setPen(QPen(muted_text));
+        QFont empty_font("Segoe UI, Arial, sans-serif", 13, QFont::Bold);
+        p.setFont(empty_font);
+        p.drawText(plot_rect, Qt::AlignCenter, "Nenhum sinal capturado no intervalo selecionado.");
+    }
+
+    // 5. Cabeçalho e Legendas na moldura
+    QFont label_font("Segoe UI, Arial, sans-serif", 9);
+    p.setFont(label_font);
+
+    // Linha superior: Base de Tempo e Disparo
+    p.setPen(QPen(text_color));
+    QString timebase_info = "Base de Tempo: " + format_time_value(data.timebase_s_per_div) + "/div" +
+                            "  |  Taxa: " + format_frequency(data.sample_rate_hz) +
+                            "  |  " + QString::fromStdString(data.trigger_description);
+    p.drawText(plot_rect.left(), margin_top - 12, timebase_info);
+
+    // Linha inferior: Badges de canais ativos e suas escalas
+    int badge_x = plot_rect.left();
+    const int badge_y = plot_rect.bottom() + 18;
+
+    for (const auto& ch : data.channels) {
+        if (!ch.active) continue;
+
+        QColor ch_color(QString::fromStdString(ch.color));
+        if (options.print_friendly && ch_color.red() > 200 && ch_color.green() > 200 && ch_color.blue() < 50) {
+            ch_color = QColor(0xD9, 0x82, 0x00);
+        }
+
+        QString badge_text = QString::fromStdString(ch.name) + ": " +
+                             QString::number(ch.volt_div, 'g', 3) + " " + QString::fromStdString(ch.unit) + "/div";
+
+        QFontMetrics fm(label_font);
+        int badge_w = fm.horizontalAdvance(badge_text) + 16;
+
+        // Caixa colorida
+        p.fillRect(badge_x, badge_y, badge_w, 20, QColor(ch_color.red(), ch_color.green(), ch_color.blue(), 40));
+        p.setPen(QPen(ch_color, 1.5));
+        p.drawRect(badge_x, badge_y, badge_w, 20);
+
+        p.setPen(QPen(text_color));
+        p.drawText(badge_x + 8, badge_y + 14, badge_text);
+
+        badge_x += badge_w + 10;
+        if (badge_x > plot_rect.right() - 80) break;
+    }
+
+    return image;
+}
+
+std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
+    const std::string& filepath,
+    const WaveformExportData& data,
+    const ReportOptions& options)
+{
+    if (filepath.empty()) return std::unexpected("Caminho de arquivo para exportação de imagem vazio.");
+
+    QImage img = render_waveform_image(data, options);
+    if (img.isNull()) return std::unexpected("Falha ao alocar buffer gráfico de imagem.");
+
+    QString q_path = QString::fromStdString(filepath);
+    QFileInfo fi(q_path);
+    QString dir_path = fi.absolutePath();
+
+    if (!QDir().mkpath(dir_path)) {
+        return std::unexpected("Não foi possível criar o diretório de destino: " + dir_path.toStdString());
+    }
+
+    if (!img.save(q_path)) {
+        return std::unexpected("Falha de I/O ao gravar imagem no disco: " + filepath);
+    }
+
+    return {};
+}
+
+// ============================================================================
+// ReportGenerator: Geração de Relatório Técnico em HTML5
+// ============================================================================
+
+std::expected<void, std::string> ReportGenerator::generate_html_report(
+    const std::string& filepath,
+    const WaveformExportData& data,
+    const ReportOptions& options)
+{
+    if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório HTML vazio.");
+
+    // 1. Converter gráfico para imagem Base64 PNG
+    std::string base64_image;
+    if (options.include_waveform_image) {
+        QImage chart = render_waveform_image(data, options);
+        QByteArray ba;
+        QBuffer buf(&ba);
+        buf.open(QIODevice::WriteOnly);
+        chart.save(&buf, "PNG");
+        base64_image = ba.toBase64().toStdString();
+    }
+
+    std::stringstream html;
+    html << "<!DOCTYPE html>\n";
+    html << "<html lang=\"pt-BR\">\n<head>\n";
+    html << "  <meta charset=\"UTF-8\">\n";
+    html << "  <title>" << options.title << "</title>\n";
+    html << "  <style>\n";
+    html << "    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; margin: 30px; color: #1D2939; background: #FFF; }\n";
+    html << "    .header-box { border-bottom: 2px solid #0284C7; padding-bottom: 12px; margin-bottom: 24px; }\n";
+    html << "    h1 { color: #0F172A; margin: 0 0 6px 0; font-size: 24px; }\n";
+    html << "    .subtitle { color: #64748B; margin: 0; font-size: 14px; }\n";
+    html << "    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 6px; padding: 16px; margin-bottom: 24px; font-size: 13px; }\n";
+    html << "    .meta-item { display: flex; flex-direction: column; }\n";
+    html << "    .meta-label { font-weight: bold; color: #475569; font-size: 11px; text-transform: uppercase; margin-bottom: 2px; }\n";
+    html << "    .meta-value { color: #0F172A; font-size: 13px; }\n";
+    html << "    .chart-container { text-align: center; margin-bottom: 24px; border: 1px solid #CBD5E1; border-radius: 6px; padding: 8px; background: #FFF; }\n";
+    html << "    .chart-container img { max-width: 100%; height: auto; border-radius: 4px; }\n";
+    html << "    .section-title { font-size: 16px; font-weight: bold; color: #0F172A; border-left: 4px solid #0284C7; padding-left: 8px; margin: 24px 0 12px 0; }\n";
+    html << "    table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 12px; }\n";
+    html << "    th, td { border: 1px solid #E2E8F0; padding: 8px 10px; text-align: left; }\n";
+    html << "    th { background: #F1F5F9; color: #334155; font-weight: bold; }\n";
+    html << "    tr:nth-child(even) { background: #F8FAFC; }\n";
+    html << "    .notes-box { background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 6px; padding: 14px; margin-bottom: 24px; font-size: 13px; line-height: 1.5; color: #1E3A8A; }\n";
+    html << "    .footer { text-align: center; color: #94A3B8; font-size: 11px; margin-top: 40px; border-top: 1px solid #E2E8F0; padding-top: 12px; }\n";
+    html << "  </style>\n</head>\n<body>\n";
+
+    // Cabeçalho
+    html << "  <div class=\"header-box\">\n";
+    html << "    <h1>" << options.title << "</h1>\n";
+    html << "    <p class=\"subtitle\">" << options.subtitle << "</p>\n";
+    html << "  </div>\n";
+
+    // Metadados do Ensaio
+    std::string ts = options.timestamp.empty() ? get_current_timestamp_iso() : options.timestamp;
+    html << "  <div class=\"meta-grid\">\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Veículo / Equipamento</span><span class=\"meta-value\">" << options.vehicle_or_equipment << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Técnico / Operador</span><span class=\"meta-value\">" << options.technician_name << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Data e Hora</span><span class=\"meta-value\">" << ts << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Instrumento</span><span class=\"meta-value\">Hantek 1008C (LibreScope)</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de Tempo</span><span class=\"meta-value\">" << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Modo de Aquisição</span><span class=\"meta-value\">" << data.acquisition_mode << "</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Disparo (Trigger)</span><span class=\"meta-value\">" << data.trigger_description << "</span></div>\n";
+    html << "  </div>\n";
+
+    // Observações
+    if (!options.notes.empty()) {
+        html << "  <div class=\"notes-box\">\n";
+        html << "    <strong>Observações Técnicas e Diagnóstico:</strong><br/>\n";
+        html << "    " << options.notes << "\n";
+        html << "  </div>\n";
+    }
+
+    // Gráfico de Forma de Onda
+    if (options.include_waveform_image && !base64_image.empty()) {
+        html << "  <div class=\"section-title\">Formas de Onda Capturadas</div>\n";
+        html << "  <div class=\"chart-container\">\n";
+        html << "    <img src=\"data:image/png;base64," << base64_image << "\" alt=\"Forma de Onda do Osciloscópio\" />\n";
+        html << "  </div>\n";
+    }
+
+    // Tabela de Configuração dos Canais
+    if (options.include_channel_configs) {
+        html << "  <div class=\"section-title\">Configuração dos Canais Analógicos</div>\n";
+        html << "  <table>\n";
+        html << "    <thead><tr><th>Canal</th><th>Status</th><th>Escala</th><th>Offset</th><th>Ponta / Transdutor</th><th>Invertido</th><th>Amostras</th></tr></thead>\n";
+        html << "    <tbody>\n";
+        for (const auto& ch : data.channels) {
+            html << "      <tr>\n";
+            html << "        <td><strong>" << ch.name << "</strong></td>\n";
+            html << "        <td>" << (ch.active ? "<span style=\"color:#16A34A;font-weight:bold;\">Ativo</span>" : "<span style=\"color:#94A3B8;\">Inativo</span>") << "</td>\n";
+            html << "        <td>" << ch.volt_div << " " << ch.unit << "/div</td>\n";
+            html << "        <td>" << ch.offset_volts << " V</td>\n";
+            html << "        <td>" << ch.probe_name << "</td>\n";
+            html << "        <td>" << (ch.inverted ? "Sim" : "Não") << "</td>\n";
+            html << "        <td>" << ch.samples.size() << "</td>\n";
+            html << "      </tr>\n";
+        }
+        html << "    </tbody>\n  </table>\n";
+    }
+
+    // Tabela de 20 Medições Físicas
+    if (options.include_measurements_table) {
+        html << "  <div class=\"section-title\">Medições Físicas Automáticas</div>\n";
+        html << "  <table>\n";
+        html << "    <thead>\n      <tr><th>Parâmetro de Medição</th>";
+        for (const auto& ch : data.channels) {
+            if (ch.active) html << "<th>" << ch.name << "</th>";
+        }
+        html << "</tr>\n    </thead>\n    <tbody>\n";
+
+        using FormatterFunc = QString(*)(const core::ChannelStatistics&, const std::string&);
+        struct MeasRow {
+            std::string name;
+            FormatterFunc formatter;
+        };
+
+        const std::vector<MeasRow> rows = {
+            {"Vpp (Pico a Pico)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.vpp_volts, u); }},
+            {"Vrms (Valor Eficaz)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.rms_volts, u); }},
+            {"Vmax (Tensão Máxima)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.max_volts, u); }},
+            {"Vmin (Tensão Mínima)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.min_volts, u); }},
+            {"Vtop (Nível Alto)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.top_volts, u); }},
+            {"Vbase (Nível Baixo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.base_volts, u); }},
+            {"Vamp (Amplitude)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.vamp_volts, u); }},
+            {"Vmean (Tensão Média)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mean_volts, u); }},
+            {"Vcrms (RMS de Ciclo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.cycle_rms_volts, u); }},
+            {"Vmid (Ponto Médio)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mid_volts, u); }},
+            {"Frequência", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_frequency(s.estimated_freq_hz); }},
+            {"Período", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.period_sec); }},
+            {"Tempo de Subida (Rise)", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.rise_time_sec); }},
+            {"Tempo de Descida (Fall)", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.fall_time_sec); }},
+            {"+Duty Cycle", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.pos_duty_cycle, 'f', 1) + " %"; }},
+            {"-Duty Cycle", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.neg_duty_cycle, 'f', 1) + " %"; }},
+            {"+Largura de Pulso", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.pos_width_sec); }},
+            {"-Largura de Pulso", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_time_value(s.neg_width_sec); }},
+            {"Overshoot", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.overshoot_percent, 'f', 1) + " %"; }},
+            {"Preshoot", [](const core::ChannelStatistics& s, const std::string&) -> QString { return QString::number(s.preshoot_percent, 'f', 1) + " %"; }}
+        };
+
+        for (const auto& r : rows) {
+            html << "      <tr><td><strong>" << r.name << "</strong></td>";
+            for (const auto& ch : data.channels) {
+                if (!ch.active) continue;
+                if (!ch.stats.valid || ch.samples.empty()) {
+                    html << "<td><span style=\"color:#94A3B8;\">---</span></td>";
+                } else {
+                    html << "<td>" << r.formatter(ch.stats, ch.unit).toStdString() << "</td>";
+                }
+            }
+            html << "</tr>\n";
+        }
+        html << "    </tbody>\n  </table>\n";
+    }
+
+    // Rodapé
+    html << "  <div class=\"footer\">\n";
+    html << "    " << options.company_name << " | Emitido via LibreScope 1008C Native | Relatório em Conformidade com G33\n";
+    html << "  </div>\n";
+    html << "</body>\n</html>\n";
+
+    // Gravação segura em disco
+    std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        return std::unexpected("Falha ao abrir arquivo para gravação do relatório HTML: " + filepath);
+    }
+    std::string content = html.str();
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+    if (!out.good()) {
+        return std::unexpected("Falha de I/O ao gravar relatório HTML: " + filepath);
+    }
+    out.close();
+
+    return {};
+}
+
+// ============================================================================
+// ReportGenerator: Geração de Relatório Técnico em PDF
+// ============================================================================
+
+std::expected<void, std::string> ReportGenerator::generate_pdf_report(
+    const std::string& filepath,
+    const WaveformExportData& data,
+    const ReportOptions& options)
+{
+    if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório PDF vazio.");
+
+    // Gerar string HTML completa com gráfico embutido em Base64
+    // Utilizaremos um arquivo temporário para gerar o HTML ou construiremos diretamente
+    std::string tmp_html = filepath + ".tmp.html";
+    auto html_res = generate_html_report(tmp_html, data, options);
+    if (!html_res.has_value()) {
+        return std::unexpected("Falha ao preparar estrutura do relatório: " + html_res.error());
+    }
+
+    std::ifstream in(tmp_html, std::ios::binary);
+    if (!in.is_open()) {
+        return std::unexpected("Falha ao ler HTML temporário para conversão em PDF.");
+    }
+    std::stringstream ss;
+    ss << in.rdbuf();
+    in.close();
+    std::filesystem::remove(tmp_html);
+
+    QString html_content = QString::fromUtf8(ss.str().data(), static_cast<qsizetype>(ss.str().size()));
+
+    QTextDocument doc;
+    doc.setHtml(html_content);
+
+    QPdfWriter writer(QString::fromStdString(filepath));
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
+    writer.setResolution(300); // 300 DPI de alta resolução
+
+    doc.print(&writer);
+
+    if (!std::filesystem::exists(filepath) || std::filesystem::file_size(filepath) == 0) {
+        return std::unexpected("Falha na renderização do arquivo PDF: " + filepath);
+    }
+
+    return {};
+}
+
+// ============================================================================
+// ReportGenerator: Exportação de Dados Tabulares (CSV, TXT, TSV, XLS, DOC)
+// ============================================================================
+
+std::expected<void, std::string> ReportGenerator::export_data_table(
+    const std::string& filepath,
+    const WaveformExportData& data,
+    const std::string& format,
+    double start_time_s,
+    double end_time_s)
+{
+    if (filepath.empty()) return std::unexpected("Caminho de arquivo para exportação de dados vazio.");
+
+    // Contar canais ativos e determinar número máximo de pontos
+    size_t max_points = 0;
+    std::vector<const WaveformExportData::ChannelData*> active_chs;
+    for (const auto& ch : data.channels) {
+        if (ch.active && !ch.samples.empty()) {
+            active_chs.push_back(&ch);
+            max_points = std::max(max_points, ch.samples.size());
+        }
+    }
+
+    if (max_points == 0) {
+        return std::unexpected("Nenhum dado analógico disponível para exportação na sessão.");
+    }
+
+    const double dt = (data.sample_rate_hz > 0.0) ? (1.0 / data.sample_rate_hz) : 1e-6;
+
+    size_t s_start = 0;
+    size_t s_end = max_points;
+
+    if (start_time_s > 0.0) {
+        s_start = static_cast<size_t>(std::clamp(start_time_s / dt, 0.0, static_cast<double>(max_points)));
+    }
+    if (end_time_s > start_time_s) {
+        s_end = static_cast<size_t>(std::clamp(end_time_s / dt, 0.0, static_cast<double>(max_points)));
+    }
+
+    std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        return std::unexpected("Não foi possível abrir o arquivo para escrita: " + filepath);
+    }
+
+    const std::string fmt = format;
+    const bool is_csv = (fmt == "csv");
+    const char sep = is_csv ? ',' : '\t';
+
+    // Para formatos legados do Scope.exe (.xls, .doc, .txt), emitir cabeçalhos com metadados
+    if (fmt == "xls" || fmt == "doc" || fmt == "txt" || fmt == "tsv") {
+        out << "#LIBRESCOPE_EXPORT:FORMAT=TABULAR\n";
+        out << "#SAMPLE_RATE=" << std::fixed << std::setprecision(2) << data.sample_rate_hz << "\n";
+        out << "#TIMEBASE_S=" << std::scientific << data.timebase_s_per_div << "\n";
+        out << "#TRIGGER=" << data.trigger_description << "\n";
+        out << "#CHANNELS_COUNT=" << active_chs.size() << "\n";
+        for (const auto* ch : active_chs) {
+            out << "#CHANNEL:CH" << ch->channel_id << ";VOLTDIV=" << ch->volt_div
+                << ";OFFSET=" << ch->offset_volts << ";UNIT=" << ch->unit << "\n";
+        }
+        out << "\n";
+    }
+
+    // Linha de Cabeçalho das Colunas
+    out << "Time_s";
+    for (const auto* ch : active_chs) {
+        out << sep << ch->name << "_" << ch->unit;
+    }
+    out << "\n";
+
+    // Linhas de Dados
+    out << std::fixed << std::setprecision(6);
+    for (size_t i = s_start; i < s_end; ++i) {
+        double t = static_cast<double>(i) * dt;
+        out << t;
+        for (const auto* ch : active_chs) {
+            out << sep;
+            if (i < ch->samples.size()) {
+                out << ch->samples[i];
+            } else {
+                out << "0.000000";
+            }
+        }
+        out << "\n";
+    }
+
+    out.close();
+    return {};
+}
+
+} // namespace hantek::storage

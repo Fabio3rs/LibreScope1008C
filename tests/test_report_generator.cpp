@@ -1,0 +1,446 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+#include <iostream>
+#include <cmath>
+#include <vector>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+#include <QGuiApplication>
+#include "hantek/storage/report_generator.hpp"
+#include "hantek/presentation/oscilloscope_controller.hpp"
+
+using namespace hantek;
+
+namespace {
+
+storage::WaveformExportData make_sample_data(size_t n_points = 2000, double sample_rate = 100'000.0) {
+    storage::WaveformExportData d;
+    d.sample_rate_hz = sample_rate;
+    d.timebase_s_per_div = 0.001;
+    d.timebase_index = 3;
+    d.trigger_description = "CH1 Borda de Subida @ 1.50 V";
+    d.acquisition_mode = "Triggered (Bloco de 4000 Amostras)";
+
+    // CH1: Senoide 1 kHz 5Vpp
+    d.channels[0].channel_id = 1;
+    d.channels[0].active = true;
+    d.channels[0].name = "CH1";
+    d.channels[0].volt_div = 1.0;
+    d.channels[0].offset_volts = 0.0;
+    d.channels[0].color = "#FFE600";
+    d.channels[0].probe_name = "1X (Direta)";
+    d.channels[0].unit = "V";
+    d.channels[0].samples.resize(n_points);
+
+    for (size_t i = 0; i < n_points; ++i) {
+        double t = static_cast<double>(i) / sample_rate;
+        d.channels[0].samples[i] = static_cast<float>(2.5 * std::sin(2.0 * M_PI * 1000.0 * t));
+    }
+    d.channels[0].stats.valid = true;
+    d.channels[0].stats.vpp_volts = 5.0f;
+    d.channels[0].stats.rms_volts = 1.76f;
+    d.channels[0].stats.max_volts = 2.5f;
+    d.channels[0].stats.min_volts = -2.5f;
+    d.channels[0].stats.top_volts = 2.45f;
+    d.channels[0].stats.base_volts = -2.45f;
+    d.channels[0].stats.vamp_volts = 4.9f;
+    d.channels[0].stats.mean_volts = 0.0f;
+    d.channels[0].stats.estimated_freq_hz = 1000.0f;
+    d.channels[0].stats.period_sec = 0.001f;
+    d.channels[0].stats.rise_time_sec = 0.0002f;
+    d.channels[0].stats.fall_time_sec = 0.0002f;
+    d.channels[0].stats.pos_duty_cycle = 50.0f;
+    d.channels[0].stats.neg_duty_cycle = 50.0f;
+    d.channels[0].stats.pos_width_sec = 0.0005f;
+    d.channels[0].stats.neg_width_sec = 0.0005f;
+    d.channels[0].stats.overshoot_percent = 2.0f;
+    d.channels[0].stats.preshoot_percent = 1.0f;
+
+    // CH2: Onda Quadrada 500 Hz 3.3V
+    d.channels[1].channel_id = 2;
+    d.channels[1].active = true;
+    d.channels[1].name = "CH2";
+    d.channels[1].volt_div = 1.0;
+    d.channels[1].offset_volts = 0.0;
+    d.channels[1].color = "#00E5FF";
+    d.channels[1].probe_name = "1X (Direta)";
+    d.channels[1].unit = "V";
+    d.channels[1].samples.resize(n_points);
+
+    for (size_t i = 0; i < n_points; ++i) {
+        double t = static_cast<double>(i) / sample_rate;
+        double phase = std::fmod(t * 500.0, 1.0);
+        d.channels[1].samples[i] = (phase < 0.5) ? 3.3f : 0.0f;
+    }
+    d.channels[1].stats.valid = true;
+    d.channels[1].stats.vpp_volts = 3.3f;
+    d.channels[1].stats.estimated_freq_hz = 500.0f;
+
+    // Demais canais inativos por padrão
+    for (size_t ch = 2; ch < 8; ++ch) {
+        d.channels[ch].channel_id = static_cast<int>(ch + 1);
+        d.channels[ch].active = false;
+        d.channels[ch].name = "CH" + std::to_string(ch + 1);
+    }
+
+    return d;
+}
+
+} // namespace
+
+void test_render_waveform_image() {
+    std::cout << "[TEST] test_render_waveform_image..." << std::endl;
+
+    auto data = make_sample_data();
+    storage::ReportOptions opt;
+    opt.chart_width = 800;
+    opt.chart_height = 450;
+    opt.print_friendly = true;
+
+    QImage img = storage::ReportGenerator::render_waveform_image(data, opt);
+    assert(!img.isNull());
+    assert(img.width() == 800);
+    assert(img.height() == 450);
+
+    // Salvar e verificar arquivo PNG
+    std::string test_dir = "test_export_output";
+    std::filesystem::create_directories(test_dir);
+    std::string png_path = test_dir + "/waveform_print.png";
+
+    auto res = storage::ReportGenerator::export_waveform_image_file(png_path, data, opt);
+    assert(res.has_value());
+    assert(std::filesystem::exists(png_path));
+
+    // Validar assinatura mágica PNG: 0x89 'P' 'N' 'G'
+    std::ifstream in(png_path, std::ios::binary);
+    assert(in.is_open());
+    char magic[4];
+    in.read(magic, 4);
+    in.close();
+    assert(magic[0] == '\x89' && magic[1] == 'P' && magic[2] == 'N' && magic[3] == 'G');
+
+    // Testar versão escura (dark theme)
+    opt.print_friendly = false;
+    std::string dark_png_path = test_dir + "/waveform_dark.png";
+    auto dark_res = storage::ReportGenerator::export_waveform_image_file(dark_png_path, data, opt);
+    assert(dark_res.has_value());
+    assert(std::filesystem::exists(dark_png_path));
+
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_empty_report() {
+    std::cout << "[TEST] test_empty_report..." << std::endl;
+
+    storage::WaveformExportData empty_data;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        empty_data.channels[ch].channel_id = static_cast<int>(ch + 1);
+        empty_data.channels[ch].active = false;
+        empty_data.channels[ch].samples.clear();
+    }
+
+    storage::ReportOptions opt;
+    opt.title = "Relatório Vazio de Teste";
+
+    // A renderização de imagem para relatório vazio deve desenhar aviso sem travar
+    QImage img = storage::ReportGenerator::render_waveform_image(empty_data, opt);
+    assert(!img.isNull());
+
+    std::string test_dir = "test_export_empty";
+    std::filesystem::create_directories(test_dir);
+    std::string html_path = test_dir + "/empty_report.html";
+    std::string pdf_path = test_dir + "/empty_report.pdf";
+
+    auto html_res = storage::ReportGenerator::generate_html_report(html_path, empty_data, opt);
+    assert(html_res.has_value());
+    assert(std::filesystem::exists(html_path));
+
+    auto pdf_res = storage::ReportGenerator::generate_pdf_report(pdf_path, empty_data, opt);
+    assert(pdf_res.has_value());
+    assert(std::filesystem::exists(pdf_path));
+
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK (Relatório vazio gerado com aviso sem travamentos)" << std::endl;
+}
+
+void test_long_signals_min_max_decimation() {
+    std::cout << "[TEST] test_long_signals_min_max_decimation..." << std::endl;
+
+    // 100.000 amostras
+    auto data = make_sample_data(100'000, 1'000'000.0);
+    storage::ReportOptions opt;
+    opt.chart_width = 1200;
+    opt.chart_height = 600;
+
+    QImage img = storage::ReportGenerator::render_waveform_image(data, opt);
+    assert(!img.isNull());
+    assert(img.width() == 1200);
+    assert(img.height() == 600);
+
+    std::cout << " -> OK (Sinal longo de 100k pontos decimado com sucesso)" << std::endl;
+}
+
+void test_multiple_channels_and_reference() {
+    std::cout << "[TEST] test_multiple_channels_and_reference..." << std::endl;
+
+    auto data = make_sample_data();
+    // Ativar todos os 8 canais com traços distintos
+    for (size_t ch = 2; ch < 8; ++ch) {
+        data.channels[ch].active = true;
+        data.channels[ch].volt_div = 2.0;
+        data.channels[ch].offset_volts = static_cast<double>(ch - 4);
+        data.channels[ch].color = "#FF9100";
+        data.channels[ch].samples.resize(2000, static_cast<float>(ch));
+    }
+
+    // Adicionar curva de referência REF
+    storage::WaveformExportData::ChannelData ref;
+    ref.name = "REF_SINAL_PADRAO";
+    ref.volt_div = 1.0;
+    ref.offset_volts = 0.0;
+    ref.unit = "V";
+    ref.samples.resize(2000, 1.25f);
+    data.reference_trace = ref;
+
+    storage::ReportOptions opt;
+    opt.include_waveform_image = true;
+    opt.include_measurements_table = true;
+
+    QImage img = storage::ReportGenerator::render_waveform_image(data, opt);
+    assert(!img.isNull());
+
+    std::string test_dir = "test_export_multich";
+    std::filesystem::create_directories(test_dir);
+    std::string html_path = test_dir + "/multich_report.html";
+
+    auto res = storage::ReportGenerator::generate_html_report(html_path, data, opt);
+    assert(res.has_value());
+    assert(std::filesystem::exists(html_path));
+
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_accented_utf8_characters() {
+    std::cout << "[TEST] test_accented_utf8_characters..." << std::endl;
+
+    auto data = make_sample_data();
+    storage::ReportOptions opt;
+    opt.title = "Relatório de Diagnóstico de Ignição Automotiva";
+    opt.subtitle = "Análise de Tensão e Corrente no Primário da Bobina";
+    opt.vehicle_or_equipment = "Volkswagen Gol 1.6 MSI Flex - Injeção ME17.5.24";
+    opt.technician_name = "João da Silva & José Gonçalves";
+    opt.notes = "Veículo apresentava falha intermitente na ignição do cilindro 3. Medição confirmou tempo de carga de 2,3 ms com atenuação de 20:1.";
+
+    std::string test_dir = "test_export_utf8";
+    std::filesystem::create_directories(test_dir);
+    std::string html_path = test_dir + "/utf8_report.html";
+    std::string pdf_path = test_dir + "/utf8_report.pdf";
+
+    auto html_res = storage::ReportGenerator::generate_html_report(html_path, data, opt);
+    assert(html_res.has_value());
+
+    // Validar conteúdo UTF-8 do arquivo HTML
+    std::ifstream in(html_path, std::ios::binary);
+    std::stringstream buffer;
+    buffer << in.rdbuf();
+    in.close();
+    std::string content = buffer.str();
+
+    assert(content.find("Relatório de Diagnóstico") != std::string::npos);
+    assert(content.find("Volkswagen Gol 1.6 MSI Flex") != std::string::npos);
+    assert(content.find("João da Silva & José Gonçalves") != std::string::npos);
+    assert(content.find("falha intermitente na ignição") != std::string::npos);
+
+    // Gerar PDF com acentuação
+    auto pdf_res = storage::ReportGenerator::generate_pdf_report(pdf_path, data, opt);
+    assert(pdf_res.has_value());
+    assert(std::filesystem::exists(pdf_path));
+    assert(std::filesystem::file_size(pdf_path) > 1000);
+
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK (Caracteres acentuados preservados em HTML e PDF)" << std::endl;
+}
+
+void test_pdf_report_generation() {
+    std::cout << "[TEST] test_pdf_report_generation..." << std::endl;
+
+    auto data = make_sample_data();
+    storage::ReportOptions opt;
+    opt.title = "Laudo Técnico Pericial de Equipamento";
+    opt.technician_name = "Perito Engenharia";
+
+    std::string test_dir = "test_export_pdf";
+    std::filesystem::create_directories(test_dir);
+    std::string pdf_path = test_dir + "/relatorio_pericial.pdf";
+
+    auto res = storage::ReportGenerator::generate_pdf_report(pdf_path, data, opt);
+    assert(res.has_value());
+    assert(std::filesystem::exists(pdf_path));
+
+    // Validar cabeçalho PDF oficial: %PDF-1.
+    std::ifstream in(pdf_path, std::ios::binary);
+    assert(in.is_open());
+    char header[5];
+    in.read(header, 5);
+    in.close();
+    assert(header[0] == '%' && header[1] == 'P' && header[2] == 'D' && header[3] == 'F' && header[4] == '-');
+
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK (Arquivo PDF válido gerado com cabeçalho %PDF-)" << std::endl;
+}
+
+void test_data_table_exports() {
+    std::cout << "[TEST] test_data_table_exports..." << std::endl;
+
+    auto data = make_sample_data(1000, 100'000.0);
+    std::string test_dir = "test_export_tables";
+    std::filesystem::create_directories(test_dir);
+
+    // 1. Exportação CSV científico
+    std::string csv_path = test_dir + "/data.csv";
+    auto csv_res = storage::ReportGenerator::export_data_table(csv_path, data, "csv");
+    assert(csv_res.has_value());
+    assert(std::filesystem::exists(csv_path));
+
+    std::ifstream csv_in(csv_path);
+    std::string line;
+    std::getline(csv_in, line);
+    assert(line == "Time_s,CH1_V,CH2_V");
+    std::getline(csv_in, line);
+    assert(line.find("0.000000,") != std::string::npos);
+    csv_in.close();
+
+    // 2. Exportação XLS / DOC / TSV compatível com Scope.exe
+    std::string xls_path = test_dir + "/data.xls";
+    auto xls_res = storage::ReportGenerator::export_data_table(xls_path, data, "xls");
+    assert(xls_res.has_value());
+    assert(std::filesystem::exists(xls_path));
+
+    std::ifstream xls_in(xls_path);
+    std::string xls_line;
+    std::getline(xls_in, xls_line);
+    assert(xls_line.find("#LIBRESCOPE_EXPORT:FORMAT=TABULAR") != std::string::npos);
+    std::getline(xls_in, xls_line);
+    assert(xls_line.find("#SAMPLE_RATE=") != std::string::npos);
+    xls_in.close();
+
+    // 3. Recorte de região temporal (start_time e end_time)
+    std::string crop_path = test_dir + "/cropped.csv";
+    // Amostras de 0.002s a 0.005s (300 amostras a 100 kSa/s)
+    auto crop_res = storage::ReportGenerator::export_data_table(crop_path, data, "csv", 0.002, 0.005);
+    assert(crop_res.has_value());
+
+    std::ifstream crop_in(crop_path);
+    std::getline(crop_in, line); // cabeçalho
+    std::getline(crop_in, line); // primeira linha
+    double t_first = std::stod(line.substr(0, line.find(',')));
+    assert(t_first >= 0.00199);
+
+    std::string last_line;
+    while (std::getline(crop_in, line)) {
+        if (!line.empty()) last_line = line;
+    }
+    double t_last = std::stod(last_line.substr(0, last_line.find(',')));
+    assert(t_last <= 0.00501);
+    crop_in.close();
+
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK" << std::endl;
+}
+
+void test_io_write_errors() {
+    std::cout << "[TEST] test_io_write_errors..." << std::endl;
+
+    auto data = make_sample_data();
+    storage::ReportOptions opt;
+
+    // Caminho inválido em diretório inexistente que não pode ser criado
+    std::string bad_path = "Z:/caminho_impossivel_nao_existente_987654321/relatorio.pdf";
+    auto res = storage::ReportGenerator::generate_pdf_report(bad_path, data, opt);
+    // Deve retornar erro em expected sem crash
+    assert(!res.has_value());
+    assert(!res.error().empty());
+
+    std::cout << " -> OK (Erro de I/O tratado graciosamente sem exceções)" << std::endl;
+}
+
+void test_controller_integration() {
+    std::cout << "[TEST] test_controller_integration..." << std::endl;
+
+    presentation::OscilloscopeController ctrl;
+
+    // Verificar capacidades de exportação expostas
+    QVariantMap caps = ctrl.getExportCapabilities();
+    assert(caps.contains("imageFormats"));
+    assert(caps.contains("reportFormats"));
+    assert(caps.contains("tableFormats"));
+    assert(caps.value("supportsRegionSelection").toBool());
+    assert(caps.value("supportsPrintFriendly").toBool());
+
+    std::string test_dir = "test_controller_export_temp";
+    std::filesystem::create_directories(test_dir);
+
+    QString img_path = QString::fromStdString(test_dir + "/ctrl_waveform.png");
+    QString pdf_path = QString::fromStdString(test_dir + "/ctrl_report.pdf");
+    QString html_path = QString::fromStdString(test_dir + "/ctrl_report.html");
+    QString csv_path = QString::fromStdString(test_dir + "/ctrl_data.csv");
+
+    // Testar exportação de imagem
+    bool img_ok = ctrl.exportImage(img_path, 800, 450, true);
+    assert(img_ok);
+    assert(std::filesystem::exists(img_path.toStdString()));
+
+    // Testar exportação de relatório PDF
+    QVariantMap rep_opt;
+    rep_opt["title"] = "Relatório de Teste Controller";
+    rep_opt["technician_name"] = "Operador Bancada";
+    rep_opt["notes"] = "Ensaio realizado através dos métodos Q_INVOKABLE do OscilloscopeController";
+
+    bool pdf_ok = ctrl.exportPdfReport(pdf_path, rep_opt);
+    assert(pdf_ok);
+    assert(std::filesystem::exists(pdf_path.toStdString()));
+
+    // Testar exportação de relatório HTML
+    bool html_ok = ctrl.exportHtmlReport(html_path, rep_opt);
+    assert(html_ok);
+    assert(std::filesystem::exists(html_path.toStdString()));
+
+    // Testar exportação de dados CSV
+    bool csv_ok = ctrl.exportData(csv_path, "csv");
+    assert(csv_ok);
+    assert(std::filesystem::exists(csv_path.toStdString()));
+
+    // Limpeza
+    std::filesystem::remove_all(test_dir);
+    std::cout << " -> OK" << std::endl;
+}
+
+int main(int argc, char* argv[]) {
+    std::cout << "==================================================" << std::endl;
+    std::cout << "  TEST SUITE: Image, PDF & Report Generator (G33) " << std::endl;
+    std::cout << "==================================================" << std::endl;
+
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
+
+    test_render_waveform_image();
+    test_empty_report();
+    test_long_signals_min_max_decimation();
+    test_multiple_channels_and_reference();
+    test_accented_utf8_characters();
+    test_pdf_report_generation();
+    test_data_table_exports();
+    test_io_write_errors();
+    test_controller_integration();
+
+    std::cout << "==================================================" << std::endl;
+    std::cout << "  ALL G33 TESTS PASSED SUCCESSFULLY!             " << std::endl;
+    std::cout << "==================================================" << std::endl;
+    return 0;
+}

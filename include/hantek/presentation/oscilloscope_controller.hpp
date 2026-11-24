@@ -27,6 +27,7 @@
 #include "hantek/automotive/automotive_analyzer.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/storage/session_document.hpp"
+#include "hantek/storage/report_generator.hpp"
 
 namespace hantek::presentation {
 
@@ -304,6 +305,13 @@ public:
     Q_INVOKABLE QVariantMap restoreSession(const QString& filePath);
     Q_INVOKABLE void resetToDefaults();
     Q_INVOKABLE QVariantMap getSessionSummary() const;
+
+    // Exportação de Imagens, Relatórios e Dados Técnicos (G33)
+    Q_INVOKABLE bool exportImage(const QString& filePath, int width = 1280, int height = 720, bool printFriendly = true);
+    Q_INVOKABLE bool exportPdfReport(const QString& filePath, const QVariantMap& reportOptions = {});
+    Q_INVOKABLE bool exportHtmlReport(const QString& filePath, const QVariantMap& reportOptions = {});
+    Q_INVOKABLE bool exportData(const QString& filePath, const QString& format = "csv", double startTime = 0.0, double endTime = -1.0);
+    Q_INVOKABLE QVariantMap getExportCapabilities() const;
 
     [[nodiscard]] QString theme() const { return theme_; }
     void set_theme(const QString& t);

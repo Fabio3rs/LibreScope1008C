@@ -203,10 +203,12 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         set(PRESENTATION_SOURCES
             include/hantek/presentation/oscilloscope_controller.hpp
             include/hantek/presentation/generator_controller.hpp
+            include/hantek/storage/report_generator.hpp
             qml/waveform_scenegraph_item.hpp
             qml/generator_scenegraph_item.hpp
             src/presentation/oscilloscope_controller.cpp
             src/presentation/generator_controller.cpp
+            src/storage/report_generator.cpp
             qml/waveform_scenegraph_item.cpp
             qml/generator_scenegraph_item.cpp
             qml/qml.qrc
@@ -401,7 +403,9 @@ endif()
 if(TARGET test_quick_smoke AND TARGET Qt6::Network)
     add_executable(test_local_service tests/test_local_service.cpp
         include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
+        include/hantek/storage/report_generator.hpp
+        src/presentation/oscilloscope_controller.cpp
+        src/storage/report_generator.cpp)
     target_link_libraries(test_local_service PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
     add_dependencies(test_local_service librescope_acqd)
     add_test(NAME TestLocalService COMMAND test_local_service $<TARGET_FILE:librescope_acqd>)
@@ -459,96 +463,90 @@ add_test(NAME TestStreamingExport COMMAND test_streaming_export WORKING_DIRECTOR
 set_tests_properties(TestStreamingExport PROPERTIES TIMEOUT 15)
 
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
-    add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp
+    add_library(hantek_presentation STATIC
         include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_measurement_corrections PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+        include/hantek/storage/report_generator.hpp
+        src/presentation/oscilloscope_controller.cpp
+        src/storage/report_generator.cpp
+    )
+    target_link_libraries(hantek_presentation PUBLIC
+        hantek_core
+        hantek_recording
+        hantek_usb
+        Qt6::Gui
+        Qt6::Network
+        Qt6::Concurrent
+    )
+
+    add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp)
+    target_link_libraries(test_measurement_corrections PRIVATE hantek_presentation)
     add_test(NAME TestMeasurementCorrections COMMAND test_measurement_corrections WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestMeasurementCorrections PROPERTIES TIMEOUT 15)
 
-    add_executable(test_twenty_measurements tests/test_twenty_measurements.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_twenty_measurements PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_twenty_measurements tests/test_twenty_measurements.cpp)
+    target_link_libraries(test_twenty_measurements PRIVATE hantek_presentation)
     add_test(NAME TestTwentyMeasurements COMMAND test_twenty_measurements WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestTwentyMeasurements PROPERTIES TIMEOUT 15)
 
-    add_executable(test_fft_integration tests/test_fft_integration.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_fft_integration PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_fft_integration tests/test_fft_integration.cpp)
+    target_link_libraries(test_fft_integration PRIVATE hantek_presentation)
     add_test(NAME TestFftIntegration COMMAND test_fft_integration WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestFftIntegration PROPERTIES TIMEOUT 15)
 
-    add_executable(test_math_channels tests/test_math_channels.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_math_channels PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_math_channels tests/test_math_channels.cpp)
+    target_link_libraries(test_math_channels PRIVATE hantek_presentation)
     add_test(NAME TestMathChannels COMMAND test_math_channels WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestMathChannels PROPERTIES TIMEOUT 15)
 
-    add_executable(test_xy_plot tests/test_xy_plot.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_xy_plot PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_xy_plot tests/test_xy_plot.cpp)
+    target_link_libraries(test_xy_plot PRIVATE hantek_presentation)
     add_test(NAME TestXyPlot COMMAND test_xy_plot WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestXyPlot PROPERTIES TIMEOUT 15)
 
-    add_executable(test_cursor_system tests/test_cursor_system.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_cursor_system PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_cursor_system tests/test_cursor_system.cpp)
+    target_link_libraries(test_cursor_system PRIVATE hantek_presentation)
     add_test(NAME TestCursorSystem COMMAND test_cursor_system WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestCursorSystem PROPERTIES TIMEOUT 15)
 
-    add_executable(test_reference_trace tests/test_reference_trace.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_reference_trace PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_reference_trace tests/test_reference_trace.cpp)
+    target_link_libraries(test_reference_trace PRIVATE hantek_presentation)
     add_test(NAME TestReferenceTrace COMMAND test_reference_trace WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestReferenceTrace PROPERTIES TIMEOUT 15)
 
-    add_executable(test_preset_application tests/test_preset_application.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_preset_application PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_preset_application tests/test_preset_application.cpp)
+    target_link_libraries(test_preset_application PRIVATE hantek_presentation)
     add_test(NAME TestPresetApplication COMMAND test_preset_application WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestPresetApplication PROPERTIES TIMEOUT 15)
 
-    add_executable(test_automotive_catalog tests/test_automotive_catalog.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_automotive_catalog PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_automotive_catalog tests/test_automotive_catalog.cpp)
+    target_link_libraries(test_automotive_catalog PRIVATE hantek_presentation)
     add_test(NAME TestAutomotiveCatalog COMMAND test_automotive_catalog WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestAutomotiveCatalog PROPERTIES TIMEOUT 15)
 
-    add_executable(test_automotive_analyzer tests/test_automotive_analyzer.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_automotive_analyzer PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_automotive_analyzer tests/test_automotive_analyzer.cpp)
+    target_link_libraries(test_automotive_analyzer PRIVATE hantek_presentation)
     add_test(NAME TestAutomotiveAnalyzer COMMAND test_automotive_analyzer WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestAutomotiveAnalyzer PROPERTIES TIMEOUT 15)
 
-    add_executable(test_digital_pattern tests/test_digital_pattern.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_digital_pattern PRIVATE hantek_core hantek_recording Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_digital_pattern tests/test_digital_pattern.cpp)
+    target_link_libraries(test_digital_pattern PRIVATE hantek_presentation)
     add_test(NAME TestDigitalPattern COMMAND test_digital_pattern WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestDigitalPattern PROPERTIES TIMEOUT 15)
 
-    add_executable(test_generator_backend tests/test_generator_backend.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_generator_backend PRIVATE hantek_core hantek_recording hantek_usb Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_generator_backend tests/test_generator_backend.cpp)
+    target_link_libraries(test_generator_backend PRIVATE hantek_presentation)
     add_test(NAME TestGeneratorBackend COMMAND test_generator_backend "$<TARGET_FILE:librescope_acqd>" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestGeneratorBackend PROPERTIES TIMEOUT 25)
 
-    add_executable(test_session_document tests/test_session_document.cpp
-        include/hantek/presentation/oscilloscope_controller.hpp
-        src/presentation/oscilloscope_controller.cpp)
-    target_link_libraries(test_session_document PRIVATE hantek_core hantek_recording hantek_usb Qt6::Gui Qt6::Network Qt6::Concurrent)
+    add_executable(test_session_document tests/test_session_document.cpp)
+    target_link_libraries(test_session_document PRIVATE hantek_presentation)
     add_test(NAME TestSessionDocument COMMAND test_session_document WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestSessionDocument PROPERTIES TIMEOUT 15)
+
+    add_executable(test_report_generator tests/test_report_generator.cpp)
+    target_link_libraries(test_report_generator PRIVATE hantek_presentation)
+    add_test(NAME TestReportGenerator COMMAND test_report_generator WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestReportGenerator PROPERTIES TIMEOUT 20)
 endif()
 
 if(Python3_Interpreter_FOUND)

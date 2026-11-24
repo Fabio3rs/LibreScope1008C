@@ -51,7 +51,7 @@
 | **G30** | M6 | Gerador no backend USB e serviço | P1 | **Concluída** | G08, G12, G29 | `docs/architecture/generator-backend-and-service.md`, `TestGeneratorBackend` (43/43 CTest) | Concluída |
 | **G31** | M6 | Medição física e comprovação de reprodução | P1 | **Concluída** | G30, Bancada | `docs/architecture/generator-physical-bench-and-local-replay.md`, `hantek_cli` bench | Concluída |
 | **G32** | M7 | Salvar/restaurar sessões e preferências | P1 | **Concluída** | G09, G12 | `docs/architecture/session-persistence-and-migration.md`, `TestSessionDocument` (44/44 CTest) | Concluída |
-| **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | Pendente | G34, G19, G20, G25 | PDF/PNG/CSV de relatório técnico | Emissão de relatórios completos |
+| **G33** | M7 | Exportar imagens, impressão e relatórios | P1 | **Concluída** | G34, G19, G20, G25 | `docs/architecture/reporting-and-export.md`, `TestReportGenerator` (45/45 CTest) | Concluída |
 | **G34** | M7 | Consolidação da UI Desktop e Touch (Qt Quick) | P1 | Pendente | G11, G12 | Layout 800x480, 1024x600, desktop | Usabilidade de toque e desktop |
 | **G35** | M7 | Idiomas (pt_BR, en_US), contraste e estilo | P2 | Pendente | G32, G34 | Internacionalização e temas | Acessibilidade completa |
 | **G36** | M8 | Medição de desempenho baseline e profiling | P0/P1 | Pendente | G01 | CPU, RAM, framerate, latência | Baseline quantitativo |
@@ -713,6 +713,30 @@
   - Criado `tests/test_session_document.cpp` cobrindo 8 suítes (padrões, roundtrip, segurança do gerador, migração de schema, documentos parciais, JSON corrompido, I/O atômico e integração no controlador).
   - Integrado ao CTest (`TestSessionDocument`): **44/44 testes passando (100% de sucesso)**.
 - **Critério de Aceite G32:** Cumprido integralmente com persistência consistente e sincronizada.
+
+### [2026-11-24] G33: Exportar Imagens, Impressão e Relatórios Técnicos
+- **Gerador de Relatórios Técnicos (`hantek::storage::ReportGenerator`):**
+  - Implementado em `include/hantek/storage/report_generator.hpp` e `src/storage/report_generator.cpp`.
+  - Exportação de imagens em alta resolução (`.png`, `.jpg`, `.bmp`) com modo de impressão com economia de tinta (fundo branco `#FFFFFF` e traços contrastantes calibrados) ou modo escuro nativo (`#0D1117`), reticulado instrumental de 10x8 divisões, legendas e badges coloridos com escala (V/div) por canal.
+  - Geração de laudos técnicos completos em PDF A4 vetorial via `QPdfWriter` (300 DPI) e `QTextDocument`.
+  - Geração de relatórios HTML5 auto-contidos com gráfico de formas de onda incorporado em Base64.
+  - Laudo técnico inclui metadados completos (veículo/equipamento, técnico, data/hora, instrumento, base de tempo, taxa de amostragem, trigger), notas de diagnóstico, tabela de configuração dos canais analógicos e tabela completa com as 20 medidas físicas automáticas.
+- **Exportação de Dados Tabulares e Compatibilidade Legada:**
+  - Suporte a CSV científico RFC 4180 (`Time_s, CH1_V, CH2_V, ...`).
+  - Suporte a formatos tabulares legados do `Scope.exe` v1.0.14 (`.txt`, `.tsv`, `.xls`, `.doc`) com cabeçalhos estruturados (`#LIBRESCOPE_EXPORT:FORMAT=TABULAR`, `#SAMPLE_RATE=`, `#TIMEBASE_S=`, `#CHANNEL:CH...`).
+  - Suporte a recorte temporal (`start_time_s` e `end_time_s`) para exportar trechos de interesse ou intervalos entre cursores.
+- **Resiliência e Casos de Borda:**
+  - Relatório vazio (sem canais ativos): mensagem centralizada `"Nenhum sinal capturado no intervalo selecionado."` e medidas em `"---"` sem travamentos.
+  - Sinais longos (100k+ amostras): decimação Min-Max por coluna de pixel no gráfico, preservando transientes rápidos sem sobrecarga de memória.
+  - Caracteres acentuados UTF-8 testados e preservados em PDF, HTML, imagens e CSV.
+  - Erros de I/O tratados com `std::expected<void, std::string>` sem exceções não tratadas.
+- **Integração no `OscilloscopeController`:**
+  - Novos métodos invocáveis: `exportImage(path, w, h, printFriendly)`, `exportPdfReport(path, options)`, `exportHtmlReport(path, options)`, `exportData(path, format, start, end)`, `getExportCapabilities()`.
+- **Testes e Validação:**
+  - Criado `tests/test_report_generator.cpp` cobrindo 9 suítes completas.
+  - Criada biblioteca `hantek_presentation` em `CMakeLists.txt` unificando compilação do controlador e exportador.
+  - Integrado ao CTest (`TestReportGenerator`): **45/45 testes passando (100% de sucesso)**.
+- **Critério de Aceite G33:** Cumprido integralmente com exportações completas, legíveis e auditadas.
 
 
 

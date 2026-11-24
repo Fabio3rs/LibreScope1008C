@@ -3151,4 +3151,179 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     return summary;
 }
 
+// ============================================================================
+// Exportação de Imagens, Relatórios e Dados Técnicos (G33)
+// ============================================================================
+
+namespace {
+
+storage::WaveformExportData prepare_export_data(
+    double sample_rate_hz,
+    int timebase_index,
+    int trigger_ch,
+    int trigger_slope,
+    double trigger_level,
+    const std::array<ChannelPresentationConfig, 8>& channels,
+    const std::array<core::ChannelStatistics, 8>& stats,
+    const core::SampleBatch& batch,
+    const dsp::ReferenceTrace& ref,
+    bool ref_enabled,
+    bool generator_configured,
+    const generator::DigitalPatternModel& gen_pattern)
+{
+    storage::WaveformExportData d;
+    d.sample_rate_hz = (sample_rate_hz > 0.0) ? sample_rate_hz : 100'000.0;
+    d.timebase_index = timebase_index;
+
+    static const double TIMEBASE_SECONDS[] = {
+        1e-6, 2.5e-6, 5e-6, 10e-6, 25e-6, 50e-6, 100e-6, 250e-6, 500e-6, 1e-3, 2.5e-3
+    };
+    if (timebase_index >= 0 && timebase_index < 11) {
+        d.timebase_s_per_div = TIMEBASE_SECONDS[timebase_index];
+    } else {
+        d.timebase_s_per_div = 1e-3;
+    }
+
+    d.trigger_description = "CH" + std::to_string(trigger_ch + 1) +
+        (trigger_slope == 0 ? " Borda de Subida @ " : " Borda de Descida @ ") +
+        std::to_string(trigger_level) + " V";
+
+    for (size_t ch = 0; ch < 8; ++ch) {
+        d.channels[ch].channel_id = static_cast<int>(ch + 1);
+        d.channels[ch].active = channels[ch].active;
+        d.channels[ch].name = "CH" + std::to_string(ch + 1);
+        d.channels[ch].volt_div = channels[ch].volt_div;
+        d.channels[ch].offset_volts = channels[ch].offset_volts;
+        d.channels[ch].inverted = channels[ch].inverted;
+        d.channels[ch].color = channels[ch].color.name().toStdString();
+        d.channels[ch].probe_name = channels[ch].profile.probe.name;
+        d.channels[ch].unit = (channels[ch].profile.probe.unit == core::PhysicalUnit::Amperes) ? "A" : "V";
+        d.channels[ch].stats = stats[ch];
+
+        if (batch.has_voltage_samples(ch)) {
+            d.channels[ch].samples = batch.channels[ch];
+        }
+    }
+
+    if (ref_enabled && !ref.empty()) {
+        storage::WaveformExportData::ChannelData ref_d;
+        ref_d.channel_id = 9;
+        ref_d.active = true;
+        ref_d.name = ref.name.empty() ? "REF" : ref.name;
+        ref_d.volt_div = ref.display_volt_div;
+        ref_d.offset_volts = ref.display_offset_volts;
+        ref_d.unit = (ref.unit == core::PhysicalUnit::Amperes) ? "A" : "V";
+        ref_d.color = "#7F56D9";
+        ref_d.samples = ref.samples;
+        ref_d.stats = ref.statistics;
+        d.reference_trace = ref_d;
+    }
+
+    if (generator_configured) {
+        d.generator_summary = gen_pattern.name() + " (" + std::to_string(gen_pattern.point_count()) +
+            " pts @ " + std::to_string(gen_pattern.step_us()) + " us)";
+    }
+
+    return d;
+}
+
+} // namespace
+
+bool OscilloscopeController::exportImage(const QString& filePath, int width, int height, bool printFriendly) {
+    if (filePath.trimmed().isEmpty()) return false;
+
+    core::SampleBatch batch;
+    double rate;
+    {
+        std::lock_guard lock(data_mutex_);
+        batch = latest_batch_;
+        rate = display_sample_rate_hz_;
+    }
+
+    storage::WaveformExportData data = prepare_export_data(
+        rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
+        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_pattern_);
+
+    storage::ReportOptions opt;
+    opt.chart_width = width;
+    opt.chart_height = height;
+    opt.print_friendly = printFriendly;
+
+    auto res = storage::ReportGenerator::export_waveform_image_file(filePath.toStdString(), data, opt);
+    return res.has_value();
+}
+
+bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVariantMap& reportOptions) {
+    if (filePath.trimmed().isEmpty()) return false;
+
+    core::SampleBatch batch;
+    double rate;
+    {
+        std::lock_guard lock(data_mutex_);
+        batch = latest_batch_;
+        rate = display_sample_rate_hz_;
+    }
+
+    storage::WaveformExportData data = prepare_export_data(
+        rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
+        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_pattern_);
+
+    storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
+
+    auto res = storage::ReportGenerator::generate_pdf_report(filePath.toStdString(), data, opt);
+    return res.has_value();
+}
+
+bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVariantMap& reportOptions) {
+    if (filePath.trimmed().isEmpty()) return false;
+
+    core::SampleBatch batch;
+    double rate;
+    {
+        std::lock_guard lock(data_mutex_);
+        batch = latest_batch_;
+        rate = display_sample_rate_hz_;
+    }
+
+    storage::WaveformExportData data = prepare_export_data(
+        rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
+        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_pattern_);
+
+    storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
+
+    auto res = storage::ReportGenerator::generate_html_report(filePath.toStdString(), data, opt);
+    return res.has_value();
+}
+
+bool OscilloscopeController::exportData(const QString& filePath, const QString& format, double startTime, double endTime) {
+    if (filePath.trimmed().isEmpty()) return false;
+
+    core::SampleBatch batch;
+    double rate;
+    {
+        std::lock_guard lock(data_mutex_);
+        batch = latest_batch_;
+        rate = display_sample_rate_hz_;
+    }
+
+    storage::WaveformExportData data = prepare_export_data(
+        rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
+        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_pattern_);
+
+    auto res = storage::ReportGenerator::export_data_table(
+        filePath.toStdString(), data, format.toLower().toStdString(), startTime, endTime);
+    return res.has_value();
+}
+
+QVariantMap OscilloscopeController::getExportCapabilities() const {
+    QVariantMap caps;
+    caps["imageFormats"] = QStringList{"png", "jpg", "jpeg", "bmp"};
+    caps["reportFormats"] = QStringList{"pdf", "html"};
+    caps["tableFormats"] = QStringList{"csv", "txt", "tsv", "xls", "doc"};
+    caps["supportsRegionSelection"] = true;
+    caps["supportsPrintFriendly"] = true;
+    caps["supports20Measurements"] = true;
+    return caps;
+}
+
 } // namespace hantek::presentation
