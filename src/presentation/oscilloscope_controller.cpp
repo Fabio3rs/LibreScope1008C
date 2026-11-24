@@ -998,6 +998,9 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
         replay_index_cancel_.reset();
         if (overview.error != core::DeviceError::None) {
             replay_position_ = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(overview.error).data()));
+            if (overview.error != core::DeviceError::OperationCancelled) {
+                replay_position_ += " | " + tr("Para reconstruir o manifesto, use librescope_recovery --rebuild-manifest.");
+            }
             emit replayPositionChanged();
             return;
         }

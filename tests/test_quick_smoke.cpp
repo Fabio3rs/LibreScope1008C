@@ -1298,6 +1298,18 @@ int main(int argc, char* argv[]) {
         std::cerr << "Recovered session export did not preserve samples and gaps\n";
         return 1;
     }
+    QFile brokenReplayManifest(gapDir.filePath(QStringLiteral("broken-replay.json")));
+    if (!brokenReplayManifest.open(QIODevice::WriteOnly) || brokenReplayManifest.write("{") != 1) return 1;
+    brokenReplayManifest.close();
+    if (!scope_ctrl.loadReplayManifest(brokenReplayManifest.fileName()) ||
+        !QTest::qWaitFor([&] {
+            const auto status = captureStatus->property("text").toString();
+            return status.startsWith("Falha ao abrir sessão") && status.contains("--rebuild-manifest");
+        }) || scope_ctrl.replay_block_count() != 1 ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
+        std::cerr << "Invalid manifest did not leave the previous replay available with recovery guidance\n";
+        return 1;
+    }
 
     {
         presentation::OscilloscopeController xy;
