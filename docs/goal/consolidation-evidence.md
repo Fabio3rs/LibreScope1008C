@@ -158,6 +158,8 @@ A CLI e o daemon passaram a gerar trailer por padrão quando a captura fecha com
 
 - `librescope_recovery --rebuild-manifest <base.lsrec>` emite JSON na saída padrão com a ordem, integridade e contagens auditadas dos segmentos encontrados. A reconstrução sempre indica `final: false`, pois os arquivos remanescentes não demonstram onde a sessão terminou. O TestRecoveryInterruption validou no Windows a reconstrução com manifesto corrompido, segmento ausente e último segmento sem trailer, preservando os arquivos originais.
 
+- A reconstrução inclui tamanho, CRC32 integral, parâmetros de aquisição por segmento e sequências verificadas, com indicação de descontinuidades entre arquivos. O TestRecoveryInterruption compara o checksum com zlib em um segmento maior que o buffer de 64 KiB. A CLI `--audit` também retorna as sequências verificadas. TestAcqdArguments confronta esses limites com o checkpoint preservado depois de encerrar o processo à força.
+
 - No Windows, o TestCaptureRotation bloqueia a substituição do checkpoint pelo sistema de arquivos e confirma o retorno `IoError`, a preservação byte a byte do manifesto anterior, a integridade dos dois segmentos e a remoção do temporário. Esse cenário cobre falha de publicação. Ainda falta injetar uma interrupção do processo entre a preparação e a substituição do manifesto.
 
 - A CLI e o daemon aceitam rotação por duração, combinável com o limite por tamanho. Uma captura simulada de dois segundos com limite de um segundo verificou pelo menos dois segmentos e o manifesto final. No Windows passaram TestAcqdArguments, TestLocalService e TestCaptureRotation. Log `.work/c07-timed-ctest.log`.

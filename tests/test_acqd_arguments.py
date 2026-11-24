@@ -138,9 +138,13 @@ with tempfile.TemporaryDirectory() as temp:
     assert not partial["final"] and partial["closure_reason"] == "Interrupted"
     listed = {segment["file_name"] for segment in partial["segments"]}
     assert "interrupted_part0001.lsrec" in listed
-    for name in listed:
-        audit = run(directory, "--audit", str(directory / name))
-        assert audit.returncode == 0 and json.loads(audit.stdout)["status"] == "Complete"
+    for segment in partial["segments"]:
+        audit = run(directory, "--audit", str(directory / segment["file_name"]))
+        assert audit.returncode == 0, audit.stderr
+        audited = json.loads(audit.stdout)
+        assert audited["status"] == "Complete"
+        assert audited["first_verified_sequence"] == segment["first_sequence"]
+        assert audited["last_verified_sequence"] == segment["last_sequence"]
     timed = directory / "timed.lsrec"
     result = run(directory, "--device", "sim", "--channels", "1", "--duration", "2",
                  "--rotate-seconds", "1", "--output", str(timed), "--verify")
