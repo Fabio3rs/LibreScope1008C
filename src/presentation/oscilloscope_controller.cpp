@@ -2623,9 +2623,10 @@ bool OscilloscopeController::saveReferenceRfc(const QString& path) {
     return res.has_value();
 }
 
-bool OscilloscopeController::loadReferenceAmr(const QString& path, int channel) {
+bool OscilloscopeController::loadReferenceAmr(const QString& path, int channel, double sample_rate) {
     const QUrl url(path);
-    auto res = dsp::ReferenceManager::load_from_amr_file(QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(), channel);
+    auto res = dsp::ReferenceManager::load_from_amr_file(
+        QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(), channel, sample_rate);
     if (!res) {
         return false;
     }

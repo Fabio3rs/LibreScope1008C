@@ -79,7 +79,7 @@ public:
     [[nodiscard]] static std::expected<ReferenceTrace, std::string> load_from_amr_file(
         const std::filesystem::path& filepath,
         int channel_index,
-        double fallback_sample_rate = 100'000.0);
+        double fallback_sample_rate = 0.0);
 };
 
 } // namespace hantek::dsp

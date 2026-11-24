@@ -298,7 +298,7 @@ public:
     Q_INVOKABLE void captureReference(int source_channel);
     Q_INVOKABLE bool loadReferenceRfc(const QString& path, double sample_rate = 0.0);
     Q_INVOKABLE bool saveReferenceRfc(const QString& path);
-    Q_INVOKABLE bool loadReferenceAmr(const QString& path, int channel);
+    Q_INVOKABLE bool loadReferenceAmr(const QString& path, int channel, double sample_rate = 0.0);
     Q_INVOKABLE void clearReference();
     Q_INVOKABLE QList<double> getReferenceSamples() const;
     Q_INVOKABLE QString getRefMeasurement(const QString& param) const;

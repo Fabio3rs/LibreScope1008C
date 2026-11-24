@@ -158,7 +158,8 @@ std::expected<ReferenceTrace, std::string> ReferenceManager::load_from_amr_file(
     ref.name = "REF_" + utf8_path(filepath.stem()) + "_CH" + std::to_string(channel_index + 1);
     ref.source_description = "AMR: " + utf8_path(filepath.filename()) + " (CH" + std::to_string(channel_index + 1) + ")";
     ref.samples = doc.channels[channel_index].samples;
-    ref.sample_rate_hz = fallback_sample_rate;
+    ref.sample_rate_hz = std::isfinite(fallback_sample_rate) && fallback_sample_rate > 0.0
+        ? fallback_sample_rate : 0.0;
     ref.unit = core::PhysicalUnit::Volts;
     ref.nominal_range = core::VoltageRange::Range_20V;
 

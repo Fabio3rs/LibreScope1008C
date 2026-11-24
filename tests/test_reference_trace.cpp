@@ -149,6 +149,10 @@ void test_load_amr_as_reference() {
         assert(!ref.empty());
         assert(ref.size() == 16); // triangle fixture tem 16 amostras
         assert(ref.statistics.vpp_volts > 0.0f);
+        assert(ref.sample_rate_hz == 100'000.0);
+        const auto untimed = dsp::ReferenceManager::load_from_amr_file(amr_path, 0);
+        assert(untimed && untimed->sample_rate_hz == 0.0);
+        assert(untimed->samples == ref.samples && !untimed->statistics.freq_valid);
     } else {
         std::cout << "  (Skipping triangle.amr: fixture not present at relative path)" << std::endl;
     }
