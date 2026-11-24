@@ -35,7 +35,7 @@ struct ExportOptions {
     uint8_t channel_mask{0xFF};             ///< Máscara de canais a exportar (bit 0 = CH1, ..., bit 7 = CH8)
     std::optional<uint64_t> start_sample;   ///< Amostra inicial (std::nullopt = início da gravação)
     std::optional<uint64_t> sample_count;   ///< Quantidade de amostras (std::nullopt = até o fim da gravação)
-    bool include_gap_column{true};          ///< Inclui flag de descontinuidade/lacuna no CSV
+    bool include_gap_column{true};          ///< Usa a coluna Gap no CSV. Sem ela, escreve comentários de lacuna.
     bool keep_partial_on_error{false};      ///< Se falso, remove arquivo parcial em caso de erro ou cancelamento
     size_t chunk_samples{4096};             ///< Tamanho do lote de processamento em memória (streaming O(1))
     int float_precision{5};                 ///< Dígitos de precisão fracionária para tensões

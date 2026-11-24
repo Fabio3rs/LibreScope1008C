@@ -122,6 +122,17 @@ void test_export_starting_at_gap_boundary() {
     TEST_ASSERT(row == "Time_s,CH1_V,Gap");
     TEST_ASSERT(std::getline(exported, row) && row.ends_with(",1"));
 
+    options.include_gap_column = false;
+    const auto comment_csv = test::temp_directory() / "export_gap_comments.csv";
+    const auto commented = exporter.export_to_file(reader, comment_csv, options);
+    TEST_ASSERT(commented && commented->gaps_recorded == 1);
+    std::ifstream with_comment(comment_csv);
+    while (std::getline(with_comment, row) && row.starts_with('#')) {}
+    TEST_ASSERT(row == "Time_s,CH1_V");
+    TEST_ASSERT(std::getline(with_comment, row) && row == "# GapBeforeSampleIndex: 12");
+    TEST_ASSERT(std::getline(with_comment, row) && row.starts_with("0.000000000,"));
+    TEST_ASSERT(std::ranges::count(row, ',') == 1);
+
     for (auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
         options.format = format;
         const auto output = test::temp_directory() /

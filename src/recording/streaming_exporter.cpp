@@ -186,6 +186,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
 
         for (const auto& span : spans) {
             gaps_recorded += span.gap_before;
+            if (span.gap_before && !options.include_gap_column) {
+                os << "# GapBeforeSampleIndex: " << current_sample + span.window_offset << '\n';
+            }
             if (!std::isfinite(span.sample_rate_hz) || span.sample_rate_hz <= 0) {
                 cleanup_on_abort();
                 return std::unexpected(core::DeviceError::InvalidParameter);
