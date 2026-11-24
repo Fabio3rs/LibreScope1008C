@@ -216,6 +216,7 @@ void test_multiple_channels_and_reference() {
     std::cout << "[TEST] test_multiple_channels_and_reference..." << std::endl;
 
     auto data = make_sample_data();
+    data.source = core::SignalSource::RecordingReplay;
     // Ativar todos os 8 canais com traços distintos
     for (size_t ch = 2; ch < 8; ++ch) {
         data.channels[ch].active = true;
@@ -248,6 +249,12 @@ void test_multiple_channels_and_reference() {
     auto res = storage::ReportGenerator::generate_html_report(html_path, data, opt);
     assert(res.has_value());
     assert(std::filesystem::exists(html_path));
+    {
+        std::ifstream report(html_path, std::ios::binary);
+        std::ostringstream content;
+        content << report.rdbuf();
+        assert(content.str().find("RecordingReplay") != std::string::npos);
+    }
 
     std::filesystem::remove_all(test_dir);
     std::cout << " -> OK" << std::endl;

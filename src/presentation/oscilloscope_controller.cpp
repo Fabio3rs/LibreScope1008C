@@ -444,6 +444,11 @@ void OscilloscopeController::service_reply() {
             batch.sequence_id = reply.value("sequence").toString().toULongLong();
             batch.timestamp_seconds = reply.value("time").toDouble();
             batch.sample_rate_hz = reply.value("sample_rate_hz").toDouble();
+            const auto source = reply.value("signal_source").toInt(-1);
+            if (source >= 0 && source <= static_cast<int>(core::SignalSource::MathChannel))
+                batch.source = static_cast<core::SignalSource>(source);
+            else if (service_device_ == "sim") batch.source = core::SignalSource::Simulated;
+            else if (service_device_ == "replay") batch.source = core::SignalSource::RecordingReplay;
             display_sample_rate_hz_ = reply.contains("display_sample_rate_hz") ?
                                       reply.value("display_sample_rate_hz").toDouble() : 0.0;
             for (int ch = 0; ch < 8; ++ch) {
@@ -1157,6 +1162,7 @@ void OscilloscopeController::advance_replay() {
         }
         if (frame->batch) {
             auto& batch = *frame->batch;
+            batch.source = core::SignalSource::RecordingReplay;
             replay_position_ = tr("Bloco %1").arg(batch.sequence_id);
             if (index) ++replay_block_;
             if (reader && recording::has_extended_capture_header(reader->header().version) &&
@@ -3718,6 +3724,7 @@ storage::WaveformExportData prepare_export_data(
     const generator::DigitalPatternModel& gen_pattern)
 {
     storage::WaveformExportData d;
+    if (batch.max_voltage_sample_count() > 0) d.source = batch.source;
     d.sample_rate_hz = (sample_rate_hz > 0.0) ? sample_rate_hz : 100'000.0;
     d.timebase_index = timebase_index;
 
@@ -3743,7 +3750,8 @@ storage::WaveformExportData prepare_export_data(
         d.channels[ch].inverted = channels[ch].inverted;
         d.channels[ch].color = channels[ch].color.name().toStdString();
         d.channels[ch].probe_name = channels[ch].profile.probe.name;
-        d.channels[ch].unit = (channels[ch].profile.probe.unit == core::PhysicalUnit::Amperes) ? "A" : "V";
+        d.channels[ch].unit = core::to_string(batch.has_voltage_samples(ch)
+            ? batch.transforms[ch].unit : channels[ch].profile.probe.unit);
         d.channels[ch].stats = stats[ch];
 
         if (batch.has_voltage_samples(ch)) {

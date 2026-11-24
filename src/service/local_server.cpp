@@ -350,6 +350,7 @@ struct Session {
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;
             reply["sample_rate_hz"] = batch.sample_rate_hz;
+            reply["signal_source"] = static_cast<int>(batch.source);
             Json::array traces, measurements, trace_positions, source_points;
             for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
                 if (latest) {

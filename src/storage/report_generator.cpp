@@ -448,6 +448,8 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Técnico / Operador</span><span class=\"meta-value\">" << options.technician_name << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Data e Hora</span><span class=\"meta-value\">" << ts << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Instrumento</span><span class=\"meta-value\">Hantek 1008C (LibreScope)</span></div>\n";
+    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Origem dos dados</span><span class=\"meta-value\">"
+         << (data.source ? core::to_string(*data.source) : "Desconhecida") << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de Tempo</span><span class=\"meta-value\">" << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Modo de Aquisição</span><span class=\"meta-value\">" << data.acquisition_mode << "</span></div>\n";
