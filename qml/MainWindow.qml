@@ -844,6 +844,24 @@ ApplicationWindow {
                 }
             }
 
+            RowLayout {
+                visible: scopeController && scopeController.replayBlockCount > 0
+                Label { text: "Bloco da sessão" }
+                TouchSpinBox {
+                    objectName: "replayBlockSelector"
+                    from: 1
+                    to: scopeController ? Math.max(1, scopeController.replayBlockCount) : 1
+                    value: scopeController ? Math.max(1, scopeController.replayBlockNumber) : 1
+                    editable: true
+                    onValueModified: {
+                        if (!scopeController.seekReplayBlock(value))
+                            value = Qt.binding(() => Math.max(1, scopeController.replayBlockNumber))
+                    }
+                    Accessible.name: "Ir ao bloco da sessão"
+                }
+                Label { text: scopeController ? "/ " + scopeController.replayBlockCount : "" }
+            }
+
             // Tabela de Medições Automáticas Inferior
             Rectangle {
                 id: measurementsBox

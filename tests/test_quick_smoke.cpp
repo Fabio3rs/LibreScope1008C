@@ -932,6 +932,16 @@ int main(int argc, char* argv[]) {
     scope_ctrl.single();
     if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return 1;
+    auto* blockSelector = window->findChild<QQuickItem*>("replayBlockSelector");
+    if (scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 2 ||
+        scope_ctrl.seekReplayBlock(3) || !blockSelector ||
+        !QTest::qWaitFor([&] { return blockSelector->isVisible() && blockSelector->height() >= 44 &&
+                                      blockSelector->property("value").toInt() == 2; })) return 1;
+    const auto previousBlock = blockSelector->mapToScene(QPointF(22, blockSelector->height() / 2)).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, previousBlock, window);
+    QTest::touchEvent(window, touchscreen).release(0, previousBlock, window);
+    if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
+        scope_ctrl.replay_block_number() != 1) return 1;
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||

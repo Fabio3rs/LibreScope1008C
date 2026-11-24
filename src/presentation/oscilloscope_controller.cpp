@@ -1002,6 +1002,26 @@ void OscilloscopeController::showGapNeighbor() {
     emit measurementsUpdated();
 }
 
+int OscilloscopeController::replay_block_count() const {
+    if (!replay_index_) return 0;
+    return static_cast<int>(std::min(replay_index_->total_blocks(), static_cast<size_t>(std::numeric_limits<int>::max())));
+}
+
+int OscilloscopeController::replay_block_number() const {
+    return static_cast<int>(std::min(replay_block_, static_cast<size_t>(replay_block_count())));
+}
+
+bool OscilloscopeController::seekReplayBlock(int number) {
+    if (replay_index_cancel_ || replay_pending_ || number < 1 || number > replay_block_count()) return false;
+    stop();
+    replay_block_ = static_cast<size_t>(number - 1);
+    replay_eof_ = false;
+    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
+    stats_ = {};
+    advance_replay();
+    return true;
+}
+
 void OscilloscopeController::advance_replay() {
     if (!can_export_replay() || replay_index_cancel_ || replay_pending_ || replay_eof_) return;
     if (gap_neighbor_) {

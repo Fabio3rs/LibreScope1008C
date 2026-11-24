@@ -62,6 +62,8 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
+    Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
+    Q_PROPERTY(int replayBlockNumber READ replay_block_number NOTIFY replayPositionChanged)
     Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
     Q_PROPERTY(bool replayExportBusy READ replay_export_busy NOTIFY replayExportChanged)
     Q_PROPERTY(QString replayExportStatus READ replay_export_status NOTIFY replayExportChanged)
@@ -182,6 +184,8 @@ public:
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     QString replay_position() const { return replay_position_; }
+    int replay_block_count() const;
+    int replay_block_number() const;
     bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
     bool replay_export_busy() const { return bool(replay_export_cancel_); }
     QString replay_export_status() const { return replay_export_status_; }
@@ -189,6 +193,7 @@ public:
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     Q_INVOKABLE bool loadReplayManifest(const QString& path);
+    Q_INVOKABLE bool seekReplayBlock(int number);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
 
