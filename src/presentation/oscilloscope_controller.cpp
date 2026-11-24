@@ -3387,7 +3387,9 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
         doc.reference.source_description = latest_ref_.source_description;
         doc.reference.volt_div = latest_ref_.display_volt_div;
         doc.reference.offset_volts = latest_ref_.display_offset_volts;
-        doc.reference.unit = (latest_ref_.unit == core::PhysicalUnit::Amperes) ? "A" : "V";
+        doc.reference.unit = core::to_string(latest_ref_.unit);
+        doc.reference.nominal_range = static_cast<int>(latest_ref_.nominal_range);
+        doc.reference.probe_attenuation = latest_ref_.probe_attenuation;
         doc.reference.samples = latest_ref_.samples;
         doc.reference.sample_rate_hz = latest_ref_.sample_rate_hz;
     }
@@ -3498,7 +3500,15 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             latest_ref_.source_description = doc.reference.source_description;
             latest_ref_.display_volt_div = doc.reference.volt_div;
             latest_ref_.display_offset_volts = doc.reference.offset_volts;
-            latest_ref_.unit = (doc.reference.unit == "A") ? core::PhysicalUnit::Amperes : core::PhysicalUnit::Volts;
+            for (int i = 0; i <= static_cast<int>(core::PhysicalUnit::VoltsSquared); ++i) {
+                const auto unit = static_cast<core::PhysicalUnit>(i);
+                if (core::to_string(unit) == doc.reference.unit) {
+                    latest_ref_.unit = unit;
+                    break;
+                }
+            }
+            latest_ref_.nominal_range = static_cast<core::VoltageRange>(doc.reference.nominal_range);
+            latest_ref_.probe_attenuation = static_cast<float>(doc.reference.probe_attenuation);
             latest_ref_.samples = doc.reference.samples;
             latest_ref_.sample_rate_hz = doc.reference.sample_rate_hz;
             latest_ref_.statistics = dsp::SignalProcessor::calculate_all_measurements(

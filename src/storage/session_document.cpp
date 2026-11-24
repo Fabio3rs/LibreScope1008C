@@ -490,6 +490,8 @@ json11::Json ReferenceSessionConfig::to_json() const {
         {"offset_volts", offset_volts},
         {"unit", unit},
         {"sample_rate_hz", sample_rate_hz},
+        {"nominal_range", nominal_range},
+        {"probe_attenuation", probe_attenuation},
         {"samples", std::move(smp_array)}
     };
 }
@@ -511,6 +513,11 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
     if (json["unit"].is_string()) r.unit = json["unit"].string_value();
     const double rate = json["sample_rate_hz"].number_value();
     if (std::isfinite(rate) && rate > 0.0) r.sample_rate_hz = rate;
+    const auto range = json["nominal_range"].number_value();
+    if (range == 1 || range == 2 || range == 3) r.nominal_range = static_cast<int>(range);
+    const double attenuation = json["probe_attenuation"].number_value();
+    if (std::isfinite(attenuation) && attenuation > 0.0 && attenuation <= std::numeric_limits<float>::max())
+        r.probe_attenuation = attenuation;
 
     if (json["samples"].is_array()) {
         const auto& arr = json["samples"].array_items();

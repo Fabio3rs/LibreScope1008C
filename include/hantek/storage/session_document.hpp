@@ -114,6 +114,8 @@ struct ReferenceSessionConfig {
     double offset_volts{0.0};
     std::string unit{"V"};
     double sample_rate_hz{0.0};
+    int nominal_range{3};
+    double probe_attenuation{1.0};
     std::vector<float> samples;
 
     [[nodiscard]] json11::Json to_json() const;

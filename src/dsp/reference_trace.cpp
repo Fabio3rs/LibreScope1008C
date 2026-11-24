@@ -25,6 +25,13 @@ ReferenceTrace ReferenceManager::capture_from_channel(
     ref.source_description = "Captura de CH" + std::to_string(channel_index + 1);
     ref.unit = transform.unit;
     ref.probe_attenuation = transform.probe_attenuation;
+    for (const auto range : {core::VoltageRange::Range_400mV, core::VoltageRange::Range_2V5,
+                             core::VoltageRange::Range_20V}) {
+        if (transform.v_per_lsb == static_cast<float>(core::volts_per_lsb(range))) {
+            ref.nominal_range = range;
+            break;
+        }
+    }
     ref.sample_rate_hz = batch.sample_rate_hz;
 
     if (channel_index >= 0 && channel_index < 8 && batch.has_voltage_samples(channel_index)) {
