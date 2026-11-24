@@ -1,3 +1,4 @@
+#include <cmath>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -702,10 +703,24 @@ int main(int argc, char* argv[]) {
     const auto gapFile = gapDir.filePath("gap.lsrec");
     recording::CaptureWriter writer;
     core::SampleBatch block{};
-    block.channels[0] = {1, 2};
+    scope_ctrl.set_math_channel_a(0);
+    scope_ctrl.set_math_operator(0);
+    scope_ctrl.set_math_scalar_b(1);
+    scope_ctrl.set_math_use_scalar_b(true);
+    scope_ctrl.set_math_enabled(true);
+    scope_ctrl.set_fft_channel(0);
+    scope_ctrl.set_fft_size(256);
+    scope_ctrl.set_fft_enabled(true);
+    constexpr double tau = 6.283185307179586;
+    auto make_tone = [&](float baseline, int bin) {
+        block.channels[0].resize(256);
+        for (size_t i = 0; i < block.channels[0].size(); ++i)
+            block.channels[0][i] = baseline + 10.0f * static_cast<float>(std::sin(tau * bin * i / 256));
+    };
+    make_tone(1.0f, 16);
     if (!writer.open(QFileInfo(gapFile).filesystemFilePath(), 1000, 1) || !writer.write_batch(block)) return 1;
     block.sequence_id = 2;
-    block.channels[0] = {3, 4};
+    make_tone(3.0f, 32);
     if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.loadLsrecFile(gapFile)) return 1;
     if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position() == "Bloco 0"; })) return 1;
     scope_ctrl.single();
@@ -720,7 +735,16 @@ int main(int argc, char* argv[]) {
         QTest::touchEvent(window, touchscreen).release(0, pos, window);
         if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position().startsWith(QString("Bloco %1").arg(sequence)); }))
             return 1;
+        const auto math = scope_ctrl.get_math_data_copy();
+        const double expected = sequence == 0 ? 2.0 : 4.0;
+        if (!scope_ctrl.math_valid() || math.size() != 256 || math.front() != expected) return 1;
+        const auto frequency = sequence == 0 ? 62.5 : 125.0;
+        if (!QTest::qWaitFor([&] {
+            return scope_ctrl.fft_valid() && std::abs(scope_ctrl.fft_peak_frequency() - frequency) < 3.91;
+        })) return 1;
     }
+    scope_ctrl.set_fft_enabled(false);
+    scope_ctrl.set_math_enabled(false);
 #endif
 
     // Teste e Capturas Multi-Resolução Responsivas (UX-03 & UX-11)

@@ -810,6 +810,7 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
         channels_[ch].active = (replay_reader_->header().active_channels_mask & (1 << ch)) != 0;
         emit channelConfigChanged(ch);
     }
+    refresh_replay_analysis();
     emit replayPositionChanged();
     emit dataUpdated();
     emit measurementsUpdated();
@@ -833,6 +834,7 @@ void OscilloscopeController::showGapNeighbor() {
     std::swap(stats_, gap_neighbor_->stats);
     replay_position_.swap(gap_neighbor_->position);
     gap_neighbor_->showing_before = !gap_neighbor_->showing_before;
+    refresh_replay_analysis();
     emit replayPositionChanged();
     emit dataUpdated();
     emit measurementsUpdated();
@@ -898,6 +900,7 @@ void OscilloscopeController::advance_replay() {
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
         if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
+        refresh_replay_analysis();
         emit replayPositionChanged();
         emit dataUpdated();
         emit measurementsUpdated();
@@ -1412,7 +1415,20 @@ QVariantList OscilloscopeController::getFftFrequencies() const {
     return list;
 }
 
+void OscilloscopeController::refresh_replay_analysis() {
+    {
+        std::lock_guard lock(fft_mutex_);
+        latest_fft_ = {};
+    }
+    emit fftResultUpdated();
+    trigger_fft_calculation();
+    trigger_math_calculation();
+    trigger_xy_calculation();
+    trigger_cursor_calculation();
+}
+
 void OscilloscopeController::trigger_fft_calculation() {
+    const auto request = ++fft_request_;
     if (!fft_enabled_) return;
 
     std::vector<float> samples;
@@ -1438,16 +1454,19 @@ void OscilloscopeController::trigger_fft_calculation() {
     const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 2));
     const size_t sz = static_cast<size_t>(fft_size_ > 0 ? fft_size_ : 1024);
 
-    (void)QtConcurrent::run([this, s = std::move(samples), rate, win, sc, sz]() {
-        auto res = dsp::FftProcessor::compute(s, rate, win, sc, sz);
+    auto* watcher = new QFutureWatcher<dsp::FftResult>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request] {
+        watcher->deleteLater();
+        if (request != fft_request_) return;
         {
             std::lock_guard lock(fft_mutex_);
-            latest_fft_ = std::move(res);
+            latest_fft_ = watcher->result();
         }
-        QMetaObject::invokeMethod(this, [this]() {
-            emit fftResultUpdated();
-        }, Qt::QueuedConnection);
+        emit fftResultUpdated();
     });
+    watcher->setFuture(QtConcurrent::run([s = std::move(samples), rate, win, sc, sz] {
+        return dsp::FftProcessor::compute(s, rate, win, sc, sz);
+    }));
 }
 
 void OscilloscopeController::set_math_enabled(bool enabled) {
@@ -1889,8 +1908,10 @@ bool OscilloscopeController::cursor_valid() const {
 
 void OscilloscopeController::trigger_cursor_calculation() {
     if (cursor_mode_ == 0) {
-        std::lock_guard lock(cursor_mutex_);
-        latest_cursors_ = {};
+        {
+            std::lock_guard lock(cursor_mutex_);
+            latest_cursors_ = {};
+        }
         emit cursorReadoutsChanged();
         return;
     }

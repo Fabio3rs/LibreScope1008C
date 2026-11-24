@@ -358,6 +358,7 @@ public:
     [[nodiscard]] double fft_nyquist_frequency() const;
     [[nodiscard]] bool fft_valid() const;
     void trigger_fft_calculation();
+    void refresh_replay_analysis();
 
     // Métodos e controle do Canal Matemático (G22)
     [[nodiscard]] bool math_enabled() const noexcept { return math_enabled_; }
@@ -531,6 +532,7 @@ private:
     int fft_size_{1024};
     mutable std::mutex fft_mutex_;
     dsp::FftResult latest_fft_{};
+    uint64_t fft_request_{};
 
     // Estado do canal matemático (G22)
     bool math_enabled_{false};
