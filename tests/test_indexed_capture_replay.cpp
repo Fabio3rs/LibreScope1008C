@@ -488,6 +488,14 @@ void test_manifest_relative_segment_path() {
     TEST_ASSERT(reader.open_session(manifest));
     TEST_ASSERT(reader.total_samples_per_channel() == 12);
     TEST_ASSERT(reader.read_block(0));
+    {
+        std::ofstream output(manifest, std::ios::binary);
+        output << "{\"segments\":[{\"file_path\":\"nested/segment.lsrec\"},"
+                  "{\"file_name\":\"" << static_cast<char>(0xFF) << ".lsrec\"}]}";
+        TEST_ASSERT(output.good());
+    }
+    TEST_ASSERT(!reader.open_session(manifest));
+    TEST_ASSERT(!reader.is_open() && reader.total_blocks() == 0);
 }
 
 // 6. Navegacao multi-segmento transparente via session_manifest.json (G16)
