@@ -4,6 +4,7 @@
 #include "vendor/json11/json11.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <cmath>
 #include <numeric>
@@ -205,8 +206,26 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
             if (std::filesystem::is_regular_file(sibling, error) || seg_path.empty())
                 seg_path = std::move(sibling);
         }
-        const bool gap = segs_array[i]["missing_segments_before"].number_value() > 0 ||
-                         segs_array[i]["sequence_discontinuity_before"].bool_value();
+        const auto& segment = segs_array[i];
+        if (segment.object_items().contains("file_size_bytes")) {
+            const auto& size = segment["file_size_bytes"].string_value();
+            uint64_t expected_size = 0;
+            const auto end = size.data() + size.size();
+            const auto parsed = std::from_chars(size.data(), end, expected_size);
+            if (parsed.ec != std::errc{} || parsed.ptr != end) {
+                close();
+                return std::unexpected(core::DeviceError::InvalidParameter);
+            }
+            std::error_code error;
+            const auto actual_size = std::filesystem::file_size(seg_path, error);
+            if (error || actual_size != expected_size) {
+                close();
+                return std::unexpected(error == std::errc::no_such_file_or_directory
+                    ? core::DeviceError::DeviceNotFound : core::DeviceError::IoError);
+            }
+        }
+        const bool gap = segment["missing_segments_before"].number_value() > 0 ||
+                         segment["sequence_discontinuity_before"].bool_value();
         auto res = index_segment_file(seg_path, i, running_sample_offset, gap);
         if (!res) {
             close();

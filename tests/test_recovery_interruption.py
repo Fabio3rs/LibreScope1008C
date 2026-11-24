@@ -137,3 +137,9 @@ with tempfile.TemporaryDirectory() as root:
     rows = list(csv.DictReader(lines[lines.index("SampleIndex,CH8_V,Gap"):]))
     assert [row["SampleIndex"] for row in rows] == ["3999", "4000", "4001"]
     assert all(row["Gap"] == "0" and row["CH8_V"] for row in rows)
+    changed = relocated / third.name
+    changed.write_bytes(changed.read_bytes()[:-64])
+    rejected = relocated / "rejeitado.csv"
+    result = subprocess.run([exporter, relocated / manifest.name, "-o", rejected],
+                            capture_output=True, timeout=8)
+    assert result.returncode == 2 and not rejected.exists()
