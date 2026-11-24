@@ -153,7 +153,9 @@ void print_help(const char* prog) {
               << "  " << prog << " --audit <arquivo.lsrec>           Audita integridade e relata estado\n"
               << "  " << prog << " --rebuild-manifest <base.lsrec> [--skip-damaged]  Reconstrui manifesto parcial em JSON\n"
               << "  " << prog << " <origem.lsrec> <destino.lsrec>   Recupera blocos validos de forma nao-destrutiva\n"
-              << "  " << prog << " --help                           Exibe esta ajuda\n";
+              << "  " << prog << " --help                           Exibe esta ajuda\n"
+              << "\nO manifesto reconstruido sai em JSON UTF-8. Salve-o em um novo arquivo ao lado dos segmentos.\n"
+              << "Use --skip-damaged para abrir os segmentos legiveis e registrar os omitidos e as lacunas.\n";
 }
 
 #ifdef _WIN32

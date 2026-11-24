@@ -142,8 +142,9 @@ static int run_export(int argc, char* argv[]) {
 
     hantek::recording::IndexedCaptureReader reader;
     reader.set_cache_memory_limit(cache_limit);
+    const bool is_manifest = input_path.extension() == ".json";
     std::expected<void, hantek::core::DeviceError> open_res;
-    if (input_path.extension() == ".json") {
+    if (is_manifest) {
         open_res = reader.open_session(input_path, &g_cancelled);
     } else {
         open_res = reader.open_file(input_path, &g_cancelled);
@@ -151,6 +152,10 @@ static int run_export(int argc, char* argv[]) {
 
     if (!open_res) {
         std::cerr << "Erro ao abrir gravacao: " << hantek::core::to_string(open_res.error()) << "\n";
+        if (is_manifest && open_res.error() != hantek::core::DeviceError::OperationCancelled) {
+            std::cerr << "Para reconstruir a sessao, use librescope_recovery --rebuild-manifest "
+                         "<base.lsrec> [--skip-damaged]. Salve o JSON em um novo arquivo ao lado dos segmentos.\n";
+        }
         return 2;
     }
 

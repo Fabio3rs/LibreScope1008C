@@ -160,6 +160,7 @@ with tempfile.TemporaryDirectory() as root:
     result = subprocess.run([exporter, relocated / manifest.name, "-o", rejected],
                             capture_output=True, timeout=8)
     assert result.returncode == 2 and not rejected.exists()
+    assert b"--rebuild-manifest" in result.stderr and b"--skip-damaged" in result.stderr
     changed.write_bytes(original_third)
     # Even a different, structurally valid segment of the same size must be rejected.
     restored = relocated / second.name
