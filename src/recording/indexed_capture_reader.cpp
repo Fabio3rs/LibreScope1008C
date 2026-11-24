@@ -289,13 +289,6 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entries_.push_back(entry);
     }
 
-    if (const auto& trailer = reader.completion_trailer(); trailer) {
-        if (trailer->total_blocks != entries_.size() - first_entry_idx ||
-            trailer->total_samples_per_channel != running_sample_offset - start_sample ||
-            reader.file_.peek() != std::ifstream::traits_type::eof() || reader.file_.bad())
-            return std::unexpected(core::DeviceError::IoError);
-    }
-
     IndexedSegment seg;
     seg.index = segment_idx;
     seg.path = path;

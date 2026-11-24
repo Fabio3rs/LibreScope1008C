@@ -182,7 +182,36 @@ void test_indexed_terminal_gap_and_trailer() {
     TEST_ASSERT(reader.open_file(path));
     TEST_ASSERT(reader.terminal_gap_offsets().empty());
     reader.close();
+    CaptureReader sequential;
+    {
+        auto file = std::fstream(path, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekg(-static_cast<std::streamoff>(sizeof(CaptureCompletionTrailer)), std::ios::end);
+        CaptureCompletionTrailer trailer{};
+        TEST_ASSERT(file.read(reinterpret_cast<char*>(&trailer), sizeof(trailer)));
+        trailer.total_samples_per_channel++;
+        trailer.trailer_crc32 = calculate_trailer_crc32(trailer);
+        file.seekp(-static_cast<std::streamoff>(sizeof(trailer)), std::ios::end);
+        TEST_ASSERT(file.write(reinterpret_cast<const char*>(&trailer), sizeof(trailer)));
+    }
+    TEST_ASSERT(sequential.open(path));
+    const auto invalid = sequential.verify_remaining();
+    TEST_ASSERT(!invalid && invalid.error() == ReadError::InvalidBlock);
+    TEST_ASSERT(!reader.open_file(path));
+    sequential.close();
+
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(path, 50'000, 1));
+        writer.enable_completion_trailer();
+        TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+        TEST_ASSERT(writer.close());
+    }
     std::ofstream(path, std::ios::binary | std::ios::app).put('x');
+    TEST_ASSERT(sequential.open(path));
+    const auto extra = sequential.verify_remaining();
+    TEST_ASSERT(!extra && extra.error() == ReadError::ExtraData);
+    TEST_ASSERT(!sequential.has_completion_trailer());
+    TEST_ASSERT(sequential.audit_integrity().status == CaptureIntegrityStatus::Corrupted);
     TEST_ASSERT(!reader.open_file(path));
     TEST_ASSERT(reader.total_blocks() == 0);
 }

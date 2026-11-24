@@ -268,13 +268,24 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
                 return std::unexpected(ReadError::PayloadTruncated);
             }
         }
-        if (is_valid_trailer(tr)) {
-            trailer_ = tr;
-            return std::unexpected(ReadError::EndOfFile);
-        } else {
+        if (!is_valid_trailer(tr)) {
             ++corrupted_blocks_;
             return std::unexpected(ReadError::ChecksumMismatch);
         }
+        if (tr.total_blocks != valid_blocks_read_ ||
+            tr.total_samples_per_channel != total_samples_per_channel_) {
+            ++corrupted_blocks_;
+            return std::unexpected(ReadError::InvalidBlock);
+        }
+        const auto next = file_.peek();
+        if (file_.bad()) return std::unexpected(ReadError::IoError);
+        if (next != std::ifstream::traits_type::eof()) {
+            ++corrupted_blocks_;
+            return std::unexpected(ReadError::ExtraData);
+        }
+
+        trailer_ = tr;
+        return std::unexpected(ReadError::EndOfFile);
     }
     const auto marker = BLOCK_SYNC_MARKER;
     if (std::memcmp(&b_hdr, &marker, std::min<size_t>(count, sizeof(marker))) != 0) {
@@ -545,23 +556,6 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         report.has_completion_trailer = true;
         report.closure_reason = static_cast<ClosureReason>(trailer_->closure_reason);
         report.trailer_total_blocks = trailer_->total_blocks;
-
-        if (trailer_->total_blocks != blocks_count) {
-            report.status = CaptureIntegrityStatus::Corrupted;
-            report.diagnostic_message = "Contagem divergente de blocos: trailer indica " +
-                std::to_string(trailer_->total_blocks) + ", mas foram encontrados " + std::to_string(blocks_count);
-            return report;
-        }
-        if (trailer_->total_samples_per_channel != total_samples_per_channel_) {
-            report.status = CaptureIntegrityStatus::Corrupted;
-            report.diagnostic_message = "Contagem divergente de amostras por canal com o trailer";
-            return report;
-        }
-        if (!is_valid_trailer(*trailer_)) {
-            report.status = CaptureIntegrityStatus::Corrupted;
-            report.diagnostic_message = "CRC32 do trailer de conclusao invalido";
-            return report;
-        }
 
         report.status = CaptureIntegrityStatus::Complete;
         report.diagnostic_message = "Gravacao completa e integra com trailer verificado (fechamento: " +
