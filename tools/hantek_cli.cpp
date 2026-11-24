@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <filesystem>
 #ifdef _WIN32
+#include <windows.h>
 #include <process.h>
 #else
 #include <unistd.h>
@@ -26,8 +27,16 @@ using namespace hantek;
 namespace {
 
 int run_doctor(const char* cli_path, std::span<char*> options) {
-    const auto directory = std::filesystem::path(cli_path).parent_path();
 #ifdef _WIN32
+    (void)cli_path;
+    std::wstring module(32768, L'\0');
+    const auto length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (!length || length >= module.size()) {
+        std::cerr << "Falha ao localizar hantek_cli.exe\n";
+        return 1;
+    }
+    module.resize(length);
+    const auto directory = std::filesystem::path(module).parent_path();
     const auto sibling = (directory / L"librescope_doctor.exe").wstring();
     std::vector<const wchar_t*> args{L"librescope_doctor.exe"};
     for (const std::string_view option : options) {
@@ -43,6 +52,7 @@ int run_doctor(const char* cli_path, std::span<char*> options) {
         result = _wspawnvp(_P_WAIT, args[0], args.data());
     if (result != -1) return static_cast<int>(result);
 #else
+    const auto directory = std::filesystem::path(cli_path).parent_path();
     const auto sibling = directory / "librescope_doctor";
     char executable[] = "librescope_doctor";
     std::vector<char*> args{executable};

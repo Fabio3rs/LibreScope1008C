@@ -288,6 +288,9 @@ if (TARGET librescope_driver)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_windows_driver_selection.cmake)
     set_tests_properties(TestWindowsDriverSelectionGuards PROPERTIES TIMEOUT 10)
 endif()
+if (WIN32 AND usb_runtime_files)
+    install(FILES ${usb_runtime_files} DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 add_test(NAME TestDoctorPassive
     COMMAND ${CMAKE_COMMAND} -DDOCTOR=$<TARGET_FILE:librescope_doctor>
         -DCLI=$<TARGET_FILE:hantek_cli>
