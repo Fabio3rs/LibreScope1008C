@@ -489,6 +489,12 @@ void OscilloscopeController::service_reply() {
             if (has_analysis) {
                 if (reply.value("analysis_time").isDouble())
                     batch.timestamp_seconds = reply.value("analysis_time").toDouble();
+                bool firstSequenceValid = false;
+                const auto firstSequence = reply.value("analysis_first_sequence").toString().toULongLong(&firstSequenceValid);
+                if (firstSequenceValid && firstSequence <= batch.sequence_id)
+                    batch.sequence_id = firstSequence;
+                batch.configuration_segment_id = reply.value("analysis_configuration_segment").toString().toULongLong();
+                batch.has_discontinuity = reply.value("analysis_gap_before").toBool();
                 for (int ch = 0; ch < 8; ++ch) {
                     if (!analysis[ch].isString() || !units[ch].isDouble()) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
                     const auto encoded = analysis[ch].toString().toLatin1();
