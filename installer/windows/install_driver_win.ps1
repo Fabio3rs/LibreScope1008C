@@ -53,12 +53,22 @@ if ($BackupDirectory) {
     & pnputil.exe /export-driver $binding.Inf $directory.FullName
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $payload = @(Get-ChildItem -LiteralPath $directory.FullName -Recurse -File)
-    if (!($payload | Where-Object Extension -eq '.inf') -or !($payload | Where-Object Extension -eq '.cat')) {
+    $catalogs = @($payload | Where-Object Extension -eq '.cat')
+    if (!($payload | Where-Object Extension -eq '.inf') -or !$catalogs.Count) {
         Write-Error 'A exportacao nao produziu INF e catalogo.' -ErrorAction Continue
         exit 1
     }
+    $signatures = @(foreach ($catalog in $catalogs) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $catalog.FullName
+        [ordered]@{
+            Path = $catalog.FullName.Substring($directory.FullName.Length + 1)
+            Status = $signature.Status.ToString()
+            Signer = $signature.SignerCertificate.Subject
+        }
+    })
     $manifest = [ordered]@{
         Driver = $binding
+        CatalogSignatures = $signatures
         Files = @($payload | ForEach-Object {
             [ordered]@{
                 Path = $_.FullName.Substring($directory.FullName.Length + 1)
@@ -67,6 +77,10 @@ if ($BackupDirectory) {
         })
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory.FullName 'driver-backup.json') -Encoding UTF8
+    if ($signatures | Where-Object { $_.Status -ne 'Valid' }) {
+        Write-Warning 'Pacote exportado, mas a assinatura do catalogo nao foi validada.'
+        exit 1
+    }
     exit 0
 }
 
