@@ -382,8 +382,8 @@ if(Python3_Interpreter_FOUND)
         $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd> $<TARGET_FILE:librescope_export>)
     set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 40)
     if (ENABLE_SANITIZERS)
-        set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 160
-            ENVIRONMENT "LIBRESCOPE_RECOVERY_TEST_TIMEOUT=45")
+        set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 400
+            ENVIRONMENT "LIBRESCOPE_RECOVERY_TEST_TIMEOUT=120")
     endif()
 endif()
 
