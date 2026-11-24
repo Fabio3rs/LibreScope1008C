@@ -798,7 +798,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (record) {
             queue.finish();
             update_diagnostics(0);
-            if (auto closed = rotating ? rotated.close(hantek::recording::ClosureReason::IoError, false, false) : writer.close(); !closed)
+            constexpr auto reason = hantek::recording::ClosureReason::Interrupted;
+            const auto closed = rotating ? rotated.close(reason, false, false)
+                                         : writer.close(false, reason, false, sync_on_close);
+            if (!closed)
                 errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
         }
         if (preview) preview->set_state(Preview::State::Error);
