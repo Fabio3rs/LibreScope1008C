@@ -98,6 +98,11 @@ Este quadro usa os critérios do [relatório histórico de G40](../parity/final-
 | 15 · Sessão e relatório | `TestSessionDocument` verifica round-trip. O smoke Qt testa recorte exato, erro de recorte vazio e exportação integral por índice quando a taxa é desconhecida. | Comparar relatório, configuração e referência de uma sessão real em ambas as plataformas de interface. |
 | 16 · Tela pequena | Smokes Qt offscreen exercitam 800×480, 1024×600 e tamanhos desktop, com toque sintetizado no replay. | Fluxo completo em tela tátil e validação de desempenho no Raspberry Pi. |
 
+### Roteiro 09 — Gravação sustentada em andamento
+
+- Iniciado em 24/11/2026 às 20:09:16 UTC, Windows x64 MinGW 16.2 Release, revisão `98db6fb`, PID inicial 17720. Simulador em Roll, oito canais, taxa configurada de 8 kSa/s por canal, Float32, duração de 28.800 s, rotação a 256 MiB, sincronização no fechamento, reserva de 8 GiB e política de parar em caso de fila cheia. O ensaio curto anterior gravou 440.000 amostras agregadas em seis segundos, sem perdas. A projeção de aproximadamente 8,5 GB cabe no espaço livre inicial de 20,1 GB.
+- O monitor coleta a cada 30 s working set, pico, memória privada, quantidade de arquivos e espaço livre. No primeiro ponto após iniciar, o working set foi de 6,35 MB. Ao terminar, o monitor exige fechamento normal, zero descartes e lacunas, contagem consistente entre manifesto e segmentos, verificação de cada segmento e abertura integral do manifesto com verificação dos CRCs, seguida da exportação de 16 amostras. Saída do daemon, telemetria e resultado ficam em `.work/soak-roll-8h-20261124-200916/`. O ensaio usa o daemon headless e dados simulados. A aceitação permanece pendente do término e da verificação.
+
 ## C01 — Baseline Windows
 
 Commit `9034c47`, Windows x64 em VM AMD EPYC-Milan, GCC MinGW 13.1, libusb 1.0.30. Builds Ninja novos em `.work/c01-win64-headless` (Debug) e `.work/c01-win64-gui` (Release, Qt 6.7.0). CTest invocado de `$env:TEMP` com `-j 4 --output-on-failure`.
