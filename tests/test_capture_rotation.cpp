@@ -240,7 +240,7 @@ void test_low_disk_space_clean_stop() {
 
     // Próximo write_batch deve detectar espaço insuficiente e parar preventivamente
     auto w_res = writer.write_batch(make_batch(1, 100, 0x01));
-    TEST_ASSERT(!w_res.has_value());
+    TEST_ASSERT(!w_res && w_res.error() == core::DeviceError::DiskSpaceLow);
     TEST_ASSERT(!writer.is_open()); // Sessão fechada de forma limpa
 
     // Verifica que o arquivo gerado está íntegro e possui o trailer com ClosureReason::DiskSpaceLow
@@ -411,7 +411,7 @@ void test_disk_reserve_during_segment_switch() {
     TEST_ASSERT(open("reserve.lsrec"));
     TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1)));
     const auto stopped = writer.write_batch(make_batch(1, 4, 1));
-    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::BufferOverflow && checks == 4);
+    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::DiskSpaceLow && checks == 4);
     TEST_ASSERT(!std::filesystem::exists(directory / "reserve_part0002.lsrec"));
     std::ifstream stream(writer.manifest_path(), std::ios::binary);
     const std::string data(std::istreambuf_iterator<char>(stream), {});

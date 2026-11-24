@@ -130,7 +130,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
 
     if (policy_.min_disk_free_bytes &&
         check_disk_space(current_segment_path_) < policy_.min_disk_free_bytes) {
-        return std::unexpected(core::DeviceError::BufferOverflow);
+        return std::unexpected(core::DeviceError::DiskSpaceLow);
     }
 
     auto res = current_writer_.open(
@@ -269,7 +269,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
         is_open_ = false;
         if (!closed) return closed;
         if (auto checkpoint = write_manifest(ClosureReason::DiskSpaceLow, true); !checkpoint) return checkpoint;
-        return std::unexpected(core::DeviceError::BufferOverflow);
+        return std::unexpected(core::DeviceError::DiskSpaceLow);
     }
 
     // 2. Verificação de necessidade de rotação
@@ -301,7 +301,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
         auto start_res = start_new_segment(batch.sequence_id);
         if (!start_res) {
             is_open_ = false;
-            const auto reason = start_res.error() == core::DeviceError::BufferOverflow
+            const auto reason = start_res.error() == core::DeviceError::DiskSpaceLow
                 ? ClosureReason::DiskSpaceLow : ClosureReason::IoError;
             if (auto checkpoint = write_manifest(reason, reason == ClosureReason::DiskSpaceLow); !checkpoint)
                 return checkpoint;

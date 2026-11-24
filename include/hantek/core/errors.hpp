@@ -19,7 +19,8 @@ enum class DeviceError {
     HardwareFault,
     IoError,
     InvalidAdcData,
-    OperationCancelled
+    OperationCancelled,
+    DiskSpaceLow
 };
 
 [[nodiscard]] constexpr std::string_view to_string(DeviceError err) noexcept {
@@ -38,6 +39,7 @@ enum class DeviceError {
         case DeviceError::IoError: return "I/O error";
         case DeviceError::InvalidAdcData: return "Invalid ADC data in triggered capture";
         case DeviceError::OperationCancelled: return "Operation cancelled";
+        case DeviceError::DiskSpaceLow: return "Free disk space below recording reserve";
     }
     return "Unknown device error";
 }

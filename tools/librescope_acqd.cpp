@@ -675,7 +675,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (!wr_open) {
             errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                    << ": " << to_string(wr_open.error()) << "\n";
-            if (rotating && wr_open.error() == hantek::core::DeviceError::BufferOverflow)
+            if (wr_open.error() == hantek::core::DeviceError::DiskSpaceLow)
                 errors << "Espaco livre abaixo da reserva de " << rotation.min_disk_free_bytes << " bytes.\n";
             std::error_code ec;
             if (creation == hantek::recording::CaptureCreation::Exclusive && std::filesystem::exists(capture_path, ec))
@@ -901,7 +901,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                                                              : hantek::recording::ClosureReason::Normal);
         const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
         const auto queue_error = queue.error();
-        if (queue_error == hantek::core::DeviceError::IoError)
+        if (queue_error == hantek::core::DeviceError::DiskSpaceLow)
+            closure_reason = hantek::recording::ClosureReason::DiskSpaceLow;
+        else if (queue_error == hantek::core::DeviceError::IoError)
             closure_reason = hantek::recording::ClosureReason::IoError;
         else if (device_failed)
             closure_reason = hantek::recording::ClosureReason::DeviceDisconnected;
@@ -923,7 +925,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                       << ", descartados: " << stats.rejected + stats.abandoned
                       << ", recusados pela fila: " << stats.rejected << ", abandonados na fila: " << stats.abandoned
                       << ", gaps: " << telemetry.gap_count()
-                      << ", fila: " << to_string(queue.error()) << "\n";
+                      << ", fila: " << to_string(queue_error) << "\n";
+            if (queue_error == hantek::core::DeviceError::DiskSpaceLow)
+                errors << "Espaco livre abaixo da reserva de " << rotation.min_disk_free_bytes << " bytes.\n";
             if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
             if (!stopped) errors << to_string(stopped.error()) << "\n";
             if (!closed) errors << to_string(closed.error()) << "\n";
