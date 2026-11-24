@@ -340,10 +340,18 @@ void test_pdf_report_generation() {
     std::string test_dir = "test_export_pdf";
     std::filesystem::create_directories(test_dir);
     std::string pdf_path = test_dir + "/relatorio_pericial.pdf";
+    const auto nearby_html = pdf_path + ".tmp.html";
+    { std::ofstream file(nearby_html); file << "existing file"; }
 
     auto res = storage::ReportGenerator::generate_pdf_report(pdf_path, data, opt);
     assert(res.has_value());
     assert(std::filesystem::exists(pdf_path));
+    {
+        std::ifstream file(nearby_html);
+        std::string contents;
+        std::getline(file, contents);
+        assert(contents == "existing file");
+    }
 
     // Validar cabeçalho PDF oficial: %PDF-1.
     std::ifstream in(pdf_path, std::ios::binary);

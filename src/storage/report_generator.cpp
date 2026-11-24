@@ -16,6 +16,7 @@
 #include <QBuffer>
 #include <QByteArray>
 #include <QFile>
+#include <QSaveFile>
 #include <QPen>
 #include <QBrush>
 #include <QFont>
@@ -401,12 +402,10 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
 // ReportGenerator: Geração de Relatório Técnico em HTML5
 // ============================================================================
 
-std::expected<void, std::string> ReportGenerator::generate_html_report(
-    const std::filesystem::path& filepath,
+static std::expected<std::string, std::string> build_report_html(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório HTML vazio.");
     if ((!std::isfinite(data.sample_rate_hz) || data.sample_rate_hz <= 0.0) &&
         (options.start_time_s > 0.0 || options.end_time_s > options.start_time_s))
         return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida");
@@ -414,7 +413,7 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
     // 1. Converter gráfico para imagem Base64 PNG
     std::string base64_image;
     if (options.include_waveform_image) {
-        QImage chart = render_waveform_image(data, options);
+        QImage chart = ReportGenerator::render_waveform_image(data, options);
         QByteArray ba;
         QBuffer buf(&ba);
         buf.open(QIODevice::WriteOnly);
@@ -586,18 +585,21 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
     html << "  </div>\n";
     html << "</body>\n</html>\n";
 
-    // Gravação segura em disco
-    std::ofstream out(filepath, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        return std::unexpected("Falha ao abrir arquivo para gravação do relatório HTML: " + path_text(filepath).toStdString());
-    }
-    std::string content = html.str();
-    out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    if (!out.good()) {
-        return std::unexpected("Falha de I/O ao gravar relatório HTML: " + path_text(filepath).toStdString());
-    }
-    out.close();
+    return std::move(html).str();
+}
 
+std::expected<void, std::string> ReportGenerator::generate_html_report(
+    const std::filesystem::path& filepath,
+    const WaveformExportData& data,
+    const ReportOptions& options)
+{
+    if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório HTML vazio.");
+    auto html = build_report_html(data, options);
+    if (!html) return std::unexpected(html.error());
+    QSaveFile out(path_text(filepath));
+    const auto size = static_cast<qint64>(html->size());
+    if (!out.open(QIODevice::WriteOnly) || out.write(html->data(), size) != size || !out.commit())
+        return std::unexpected("Falha de I/O ao gravar relatório HTML: " + out.errorString().toStdString());
     return {};
 }
 
@@ -612,39 +614,22 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
 {
     if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório PDF vazio.");
 
-    // Gerar string HTML completa com gráfico embutido em Base64
-    // Utilizaremos um arquivo temporário para gerar o HTML ou construiremos diretamente
-    auto tmp_html = filepath;
-    tmp_html += ".tmp.html";
-    auto html_res = generate_html_report(tmp_html, data, options);
-    if (!html_res.has_value()) {
-        return std::unexpected("Falha ao preparar estrutura do relatório: " + html_res.error());
-    }
-
-    std::ifstream in(tmp_html, std::ios::binary);
-    if (!in.is_open()) {
-        return std::unexpected("Falha ao ler HTML temporário para conversão em PDF.");
-    }
-    std::stringstream ss;
-    ss << in.rdbuf();
-    in.close();
-    std::filesystem::remove(tmp_html);
-
-    QString html_content = QString::fromUtf8(ss.str().data(), static_cast<qsizetype>(ss.str().size()));
-
+    auto html = build_report_html(data, options);
+    if (!html) return std::unexpected(html.error());
     QTextDocument doc;
-    doc.setHtml(html_content);
-
-    QPdfWriter writer(path_text(filepath));
-    writer.setPageSize(QPageSize(QPageSize::A4));
-    writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
-    writer.setResolution(300); // 300 DPI de alta resolução
-
-    doc.print(&writer);
-
-    if (!std::filesystem::exists(filepath) || std::filesystem::file_size(filepath) == 0) {
-        return std::unexpected("Falha na renderização do arquivo PDF: " + path_text(filepath).toStdString());
+    doc.setHtml(QString::fromStdString(*html));
+    QSaveFile out(path_text(filepath));
+    if (!out.open(QIODevice::WriteOnly))
+        return std::unexpected("Falha ao abrir relatório PDF: " + out.errorString().toStdString());
+    {
+        QPdfWriter writer(&out);
+        writer.setPageSize(QPageSize(QPageSize::A4));
+        writer.setPageMargins(QMarginsF(12, 12, 12, 12), QPageLayout::Millimeter);
+        writer.setResolution(300);
+        doc.print(&writer);
     }
+    if (out.size() <= 0 || out.error() != QFileDevice::NoError || !out.commit())
+        return std::unexpected("Falha ao gravar relatório PDF: " + out.errorString().toStdString());
 
     return {};
 }
