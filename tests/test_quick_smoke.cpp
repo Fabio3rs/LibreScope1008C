@@ -589,6 +589,27 @@ int main(int argc, char* argv[]) {
     }
     scope_ctrl.setChannelOffset(0, 0);
     auto* touchscreen = QTest::createTouchDevice();
+    auto* kioskToggle = window->findChild<QQuickItem*>("kioskToggleButton");
+    if (!kioskToggle || !kioskToggle->isVisible() || kioskToggle->height() < 44) {
+        std::cerr << "FAIL: kiosk control unavailable in compact layout\n";
+        return 1;
+    }
+    const auto tapKioskToggle = [&] {
+        const auto center = kioskToggle->mapToScene(
+            QPointF(kioskToggle->width() / 2, kioskToggle->height() / 2)).toPoint();
+        QTest::touchEvent(window, touchscreen).press(0, center, window);
+        QTest::touchEvent(window, touchscreen).release(0, center, window);
+    };
+    tapKioskToggle();
+    if (!QTest::qWaitFor([&] { return window->visibility() == QWindow::FullScreen; })) {
+        std::cerr << "FAIL: touch did not enter kiosk mode\n";
+        return 1;
+    }
+    tapKioskToggle();
+    if (!QTest::qWaitFor([&] { return window->visibility() == QWindow::Windowed; })) {
+        std::cerr << "FAIL: touch did not exit kiosk mode\n";
+        return 1;
+    }
     const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
     const auto initialZoom = wave->property("zoom").toDouble();
     // Compare only the interior of the frozen waveform, excluding controls.

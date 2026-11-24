@@ -311,6 +311,7 @@ ApplicationWindow {
 
             TouchButton {
                 id: kioskBtn
+                objectName: "kioskToggleButton"
                 Layout.minimumHeight: 44
                 iconText: appWindow.visibility === Window.FullScreen ? "🗗" : "⛶"
                 text: appWindow.visibility === Window.FullScreen ? "Janela" : "Kiosk"
