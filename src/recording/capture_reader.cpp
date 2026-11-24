@@ -3,6 +3,15 @@
 
 namespace hantek::recording {
 
+core::ChannelTransform capture_raw_transform(const CaptureFileHeader& header, size_t channel) noexcept {
+    core::ChannelTransform transform;
+    if (header.version == CAPTURE_FORMAT_VERSION_2 && (header.reserved_flags & HAS_CHANNEL_RANGES)) {
+        transform.v_per_lsb = static_cast<float>(
+            core::volts_per_lsb(static_cast<core::VoltageRange>(header.channel_ranges[channel])));
+    }
+    return transform;
+}
+
 static constexpr uint8_t acquisition_error_flags = Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
 
 std::string_view to_string(ReadError error) noexcept {
@@ -352,6 +361,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             const size_t copy_bytes = static_cast<size_t>(b_hdr.points_per_channel) * sample_bytes;
             if (raw) {
                 auto& samples = output->raw_channels[ch];
+                output->transforms[ch] = capture_raw_transform(header_, ch);
                 samples.resize(b_hdr.points_per_channel);
                 std::memcpy(samples.data(), src, copy_bytes);
             } else {

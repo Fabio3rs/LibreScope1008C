@@ -1,5 +1,6 @@
 #include "temp_directory.hpp"
 #include <iostream>
+#include <fstream>
 #include <vector>
 #include <filesystem>
 #include <chrono>
@@ -11,8 +12,10 @@
 #include "hantek/core/samples.hpp"
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
+#include "hantek/recording/streaming_exporter.hpp"
 
 using namespace hantek;
 using namespace hantek::recording;
@@ -87,6 +90,11 @@ void test_raw_ranges_in_index_and_window() {
     TEST_ASSERT(writer.write_batch(batch));
     TEST_ASSERT(writer.close());
 
+    CaptureReader sequential;
+    TEST_ASSERT(sequential.open(path));
+    const auto decoded = sequential.read_next_block();
+    TEST_ASSERT(decoded);
+
     IndexedCaptureReader reader;
     TEST_ASSERT(reader.open_file(path));
     const auto window = reader.read_window(0, 2);
@@ -95,11 +103,30 @@ void test_raw_ranges_in_index_and_window() {
     const std::array channels{0, 2, 5};
     for (size_t i = 0; i < channels.size(); ++i) {
         const auto ch = channels[i];
+        TEST_ASSERT(decoded->raw_channels[ch] == batch.raw_channels[ch]);
+        TEST_ASSERT(std::abs(decoded->transforms[ch].raw_to_physical(decoded->raw_channels[ch][1]) - expected[i]) < 1e-6f);
         TEST_ASSERT(window->channels[ch].size() == 2);
         TEST_ASSERT(std::abs(window->channels[ch][1] - expected[i]) < 1e-6f);
         TEST_ASSERT(std::abs(reader.index_entry(0).max_volts[ch] - expected[i]) < 1e-6f);
     }
     TEST_ASSERT(window->channels[1].empty());
+
+    const auto csv = test::temp_directory() / "raw_ranges.csv";
+    StreamingExporter exporter;
+    ExportOptions options;
+    options.time_reference = TimeReference::SampleIndex;
+    options.include_gap_column = false;
+    const auto exported = exporter.export_to_file(reader, csv, options);
+    TEST_ASSERT(exported && exported->samples_written_per_channel == 2);
+    std::ifstream input(csv);
+    TEST_ASSERT(input);
+    bool found_sparse_values = false;
+    for (std::string line; std::getline(input, line);) {
+        if (line == "1,0.10000,0.62500,5.00000") {
+            found_sparse_values = true;
+        }
+    }
+    TEST_ASSERT(found_sparse_values);
 }
 
 // 1. Indexacao de arquivo unico

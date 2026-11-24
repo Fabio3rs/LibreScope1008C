@@ -12,6 +12,12 @@
 
 namespace hantek::recording {
 
+// Physical conversion for LSREC raw16. Without a stored range, use the
+// legacy nominal 20 V interpretation. No calibration or probe metadata is
+// inferred here. Pass a physical channel index in [0, 7].
+[[nodiscard]] core::ChannelTransform capture_raw_transform(
+    const CaptureFileHeader& header, size_t channel) noexcept;
+
 enum class ReadError {
     FileNotFound,
     FileTooSmall,

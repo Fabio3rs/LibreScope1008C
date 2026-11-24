@@ -922,14 +922,10 @@ void OscilloscopeController::advance_replay() {
                 .arg(gap.begin_offset).arg(gap.end_offset);
         }, stop);
         if (frame->batch) {
-            const auto& header = reader->header();
+            auto& batch = *frame->batch;
             for (size_t ch = 0; ch < 8; ++ch) {
-                auto& batch = *frame->batch;
                 if (!batch.raw_channels[ch].empty()) {
-                    core::ChannelConfig cfg{};
-                    if (header.reserved_flags & recording::HAS_CHANNEL_RANGES)
-                        cfg.range = static_cast<core::VoltageRange>(header.channel_ranges[ch]);
-                    core::convert_adc_to_volts(batch.raw_channels[ch], cfg, batch.channels[ch]);
+                    core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
                 }
                 frame->stats[ch] = batch.calculate_statistics(ch);
             }
