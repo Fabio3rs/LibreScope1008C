@@ -164,12 +164,15 @@ with tempfile.TemporaryDirectory() as root:
     # Even a different, structurally valid segment of the same size must be rejected.
     restored = relocated / second.name
     assert (relocated / first.name).stat().st_size == restored.stat().st_size
+    original_second = restored.read_bytes()
     shutil.copyfile(relocated / first.name, restored)
     result = subprocess.run([exporter, relocated / manifest.name, "-o", rejected],
                             capture_output=True, timeout=8)
     assert result.returncode == 2 and not rejected.exists()
     # A damaged middle segment must remain untouched while intact siblings are exportable.
-    restored.write_bytes(b"unreadable segment")
+    corrupted_second = bytearray(original_second)
+    corrupted_second[len(corrupted_second) // 2] ^= 1
+    restored.write_bytes(corrupted_second)
     damaged_digest = digest(restored)
     def rebuild_playable():
         return subprocess.run([recovery, "--rebuild-manifest", relocated / base.name, "--skip-damaged"],
@@ -179,6 +182,7 @@ with tempfile.TemporaryDirectory() as root:
     report = json.loads(playable.read_bytes())
     assert [s["index"] for s in report["segments"]] == [1, 3]
     assert [s["index"] for s in report["omitted_segments"]] == [2]
+    assert report["omitted_segments"][0]["integrity"] == "Corrupted"
     assert report["segments"][1]["missing_segments_before"] == 1
     assert report["total_samples_per_channel"] == "4001"
     csv_path = relocated / "playable.csv"
@@ -196,3 +200,24 @@ with tempfile.TemporaryDirectory() as root:
     subprocess.run([exporter, playable, "--start", "3999", "-o", terminal_csv],
                    check=True, timeout=recovery_timeout)
     assert "# TerminalGapAtSampleIndex: 4000" in terminal_csv.read_text()
+
+    # The first surviving sample marks an initial loss even when the CSV starts at zero.
+    relocated_first = relocated / first.name
+    relocated_first.write_bytes(b"unreadable initial segment")
+    changed.write_bytes(original_third)
+    playable.write_bytes(rebuild_playable())
+    report = json.loads(playable.read_bytes())
+    assert [s["index"] for s in report["omitted_segments"]] == [1, 2]
+    assert len(report["segments"]) == 1 and report["segments"][0]["index"] == 3
+    assert report["segments"][0]["missing_segments_before"] == 2
+    assert report["trailing_omitted_segments"] == 0
+    leading_csv = relocated / "leading.csv"
+    subprocess.run([exporter, playable, "--time-ref", "sample", "-o", leading_csv],
+                   check=True, timeout=recovery_timeout)
+    rows = [line for line in leading_csv.read_text().splitlines() if not line.startswith("#")]
+    assert len(rows) == 2 and rows[1].startswith("0,") and rows[1].endswith(",1")
+
+    changed.write_bytes(b"unreadable terminal segment")
+    result = subprocess.run([recovery, "--rebuild-manifest", relocated / base.name, "--skip-damaged"],
+                            capture_output=True, timeout=recovery_timeout)
+    assert result.returncode == 1 and not result.stdout
