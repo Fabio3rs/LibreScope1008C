@@ -2,6 +2,7 @@
 #include "hantek/dsp/measurements.hpp"
 #include "hantek/storage/rfc_format.hpp"
 #include "hantek/core/amr_parser.hpp"
+#include "hantek/core/staged_output.hpp"
 #include <fstream>
 #include <filesystem>
 #include <cmath>
@@ -112,7 +113,10 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
         rfc.samples[i] = static_cast<int16_t>(raw);
     }
 
-    std::ofstream ofs(filepath, std::ios::binary);
+    core::StagedOutput staging;
+    if (!staging.prepare(filepath, true))
+        return std::unexpected("Falha ao preparar arquivo temporário para RFC");
+    std::ofstream ofs(staging.file(), std::ios::binary);
     if (!ofs.is_open()) {
         return std::unexpected("Falha ao abrir arquivo para escrita: " + utf8_path(filepath));
     }
@@ -121,6 +125,11 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
     if (!written) {
         return std::unexpected("Erro de formato ao escrever RFC");
     }
+    ofs.close();
+    if (!ofs)
+        return std::unexpected("Falha de I/O ao fechar o arquivo RFC");
+    if (!staging.publish(filepath, true))
+        return std::unexpected("Falha ao substituir o arquivo RFC");
 
     return {};
 }

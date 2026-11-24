@@ -105,6 +105,10 @@ void test_rfc_file_round_trip() {
     clipped.samples[0] = 100.0f;
     if (dsp::ReferenceManager::save_rfc_file(clipped, tmp_file))
         throw std::runtime_error("RFC silently clipped a reference");
+    const QTemporaryDir invalid_target;
+    assert(invalid_target.isValid());
+    if (dsp::ReferenceManager::save_rfc_file(original, invalid_target.path().toStdString()))
+        throw std::runtime_error("RFC reported success when publishing to a directory");
 
     std::filesystem::remove(tmp_file);
     std::cout << "  -> PASSED" << std::endl;
