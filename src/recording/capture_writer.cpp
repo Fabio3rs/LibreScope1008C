@@ -16,9 +16,21 @@ CaptureWriter::~CaptureWriter() {
     (void)close();
 }
 
+bool CaptureWriter::write_bytes(const void* data, size_t size) {
+    if (std::fwrite(data, 1, size, file_) != size) return false;
+    if (track_file_checksum_) {
+        file_crc32_ = Crc32::calculate({static_cast<const uint8_t*>(data), size}, ~file_crc32_);
+        file_bytes_ += size;
+    }
+    return true;
+}
+
 CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
     std::lock_guard<std::mutex> lock(other.write_mutex_);
     file_ = std::exchange(other.file_, nullptr);
+    track_file_checksum_ = other.track_file_checksum_;
+    file_crc32_ = other.file_crc32_;
+    file_bytes_ = other.file_bytes_;
     stream_buffer_ = std::move(other.stream_buffer_);
     header_ = other.header_;
     expected_seq_ = other.expected_seq_;
@@ -36,6 +48,9 @@ CaptureWriter& CaptureWriter::operator=(CaptureWriter&& other) noexcept {
         (void)close();
         std::scoped_lock lock(write_mutex_, other.write_mutex_);
         file_ = std::exchange(other.file_, nullptr);
+        track_file_checksum_ = other.track_file_checksum_;
+        file_crc32_ = other.file_crc32_;
+        file_bytes_ = other.file_bytes_;
         stream_buffer_ = std::move(other.stream_buffer_);
         header_ = other.header_;
         expected_seq_ = other.expected_seq_;
@@ -58,7 +73,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     double channel_rate_hz,
     std::optional<uint64_t> first_sequence,
     CaptureCreation creation,
-    std::optional<ChannelRanges> ranges
+    std::optional<ChannelRanges> ranges,
+    bool track_file_checksum
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
@@ -130,7 +146,10 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Escreve cabeçalho no arquivo
     // A normal trigger may wait indefinitely before the first sample block.
-    if (std::fwrite(&header_, sizeof(header_), 1, file_) != 1 ||
+    track_file_checksum_ = track_file_checksum;
+    file_crc32_ = 0;
+    file_bytes_ = 0;
+    if (!write_bytes(&header_, sizeof(header_)) ||
         std::fflush(file_) != 0 || std::ferror(file_)) {
         std::fclose(std::exchange(file_, nullptr));
         return std::unexpected(core::DeviceError::IoError);
@@ -157,7 +176,7 @@ std::expected<void, core::DeviceError> CaptureWriter::close(
         bool trailer_written = true;
         const bool should_write_trailer = write_trailer.value_or(enable_trailer_);
         if (terminal_usb_gap) {
-            trailer_written = std::fwrite(USB_GAP_TRAILER.data(), 1, USB_GAP_TRAILER.size(), file_) == USB_GAP_TRAILER.size();
+            trailer_written = write_bytes(USB_GAP_TRAILER.data(), USB_GAP_TRAILER.size());
         } else if (should_write_trailer) {
             CaptureCompletionTrailer trailer{};
             trailer.magic = CAPTURE_TRAILER_MAGIC;
@@ -174,7 +193,7 @@ std::expected<void, core::DeviceError> CaptureWriter::close(
             trailer.first_sequence = initial_sequence_;
             trailer.overruns_count = static_cast<uint32_t>(telemetry_.overrun_count());
             trailer.trailer_crc32 = calculate_trailer_crc32(trailer);
-            trailer_written = std::fwrite(&trailer, sizeof(trailer), 1, file_) == 1;
+            trailer_written = write_bytes(&trailer, sizeof(trailer));
         }
 
         const bool flushed = std::fflush(file_) == 0 && !std::ferror(file_);
@@ -280,8 +299,8 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     b_hdr.block_crc32 = Crc32::calculate(payload_buffer_, block_crc_seed(header_.version, b_hdr));
 
     // Grava cabeçalho e payload
-    if (std::fwrite(&b_hdr, sizeof(b_hdr), 1, file_) != 1 ||
-        std::fwrite(payload_buffer_.data(), 1, payload_bytes, file_) != payload_bytes || std::ferror(file_)) {
+    if (!write_bytes(&b_hdr, sizeof(b_hdr)) ||
+        !write_bytes(payload_buffer_.data(), payload_bytes) || std::ferror(file_)) {
         telemetry_.record_error(false);
         return std::unexpected(core::DeviceError::IoError);
     }

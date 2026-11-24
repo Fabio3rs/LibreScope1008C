@@ -1,6 +1,5 @@
 #include "staged_output.hpp"
 #include "file_sync.hpp"
-#include "segment_checksum.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -140,7 +139,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
         channel_rate_hz_,
         next_seq,
         creation_,
-        ranges_
+        ranges_,
+        true
     );
     if (!res) return res;
 
@@ -166,16 +166,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
                                            complete && policy_.enable_completion_trailer, policy_.sync_segments);
     if (!close_res) return close_res;
 
-    // Mede tamanho final do arquivo e calcula checksum CRC32 do segmento
-    const auto checksum = segment_checksum(current_segment_path_);
-    if (!checksum) return std::unexpected(core::DeviceError::IoError);
-
     SegmentRecord rec;
     rec.index = current_segment_index_;
     rec.file_path = current_segment_path_;
     rec.file_name = utf8_path(current_segment_path_.filename());
-    rec.file_size_bytes = checksum->bytes;
-    rec.file_crc32 = checksum->crc32;
+    rec.file_size_bytes = current_writer_.file_bytes_;
+    rec.file_crc32 = current_writer_.file_crc32_;
     rec.first_sequence = current_segment_first_seq_;
     rec.last_sequence = current_segment_last_seq_;
     rec.total_blocks = current_segment_blocks_;

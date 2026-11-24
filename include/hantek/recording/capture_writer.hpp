@@ -47,7 +47,8 @@ public:
         double channel_rate_hz = 0,
         std::optional<uint64_t> first_sequence = std::nullopt,
         CaptureCreation creation = CaptureCreation::Replace,
-        std::optional<ChannelRanges> ranges = std::nullopt
+        std::optional<ChannelRanges> ranges = std::nullopt,
+        bool track_file_checksum = false
     );
 
     /// Habilita ou desabilita a emissao de trailer de conclusao ao fechar
@@ -87,9 +88,14 @@ public:
     [[nodiscard]] SessionTelemetry& telemetry() noexcept { return telemetry_; }
 
 private:
+    friend class RotatingCaptureWriter;
+    bool write_bytes(const void* data, size_t size);
     static constexpr size_t stream_buffer_bytes = 64 * 1024;
     std::unique_ptr<char[]> stream_buffer_;
     std::FILE* file_{};
+    bool track_file_checksum_ = false;
+    uint32_t file_crc32_ = 0;
+    uint64_t file_bytes_ = 0;
     CaptureFileHeader header_{};
     uint64_t expected_seq_{0};
     uint64_t initial_sequence_{0};
