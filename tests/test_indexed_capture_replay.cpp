@@ -335,6 +335,14 @@ void test_lru_cache_hit_and_eviction() {
     TEST_ASSERT(reader.read_block(0).has_value());
     TEST_ASSERT(reader.cache_misses() == 8);
 
+    reader.set_cache_memory_limit(0);
+    TEST_ASSERT(reader.read_block(0).has_value());
+    const auto uncached = reader.read_window(0, 1000, 0);
+    TEST_ASSERT(uncached.has_value());
+    TEST_ASSERT(uncached->channels[0] == b0->channels[0]);
+    TEST_ASSERT(reader.cache_memory_bytes() == 0);
+    TEST_ASSERT(reader.cache_misses() == 10);
+
     reader.close();
     safe_remove(file_path);
 }

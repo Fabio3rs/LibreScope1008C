@@ -528,6 +528,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
         batch_bytes += disk_res->channels[ch].capacity() * sizeof(core::VoltageSample);
         batch_bytes += disk_res->raw_channels[ch].capacity() * sizeof(core::RawSample);
     }
+    if (batch_bytes > cache_limit_bytes_) return disk_res;
 
     // Evicção LRU se exceder o teto de memória configurado
     while (current_cache_bytes_ + batch_bytes > cache_limit_bytes_ && !lru_list_.empty()) {
@@ -546,7 +547,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     lru_map_[block_index] = lru_list_.begin();
     current_cache_bytes_ += batch_bytes;
 
-    return *disk_res;
+    return disk_res;
 }
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_window(
@@ -578,33 +579,38 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
         // Leitura do bloco via cache interno
         auto it = lru_map_.find(curr_block);
-        core::SampleBatch batch;
+        std::optional<core::SampleBatch> uncached;
+        const core::SampleBatch* block;
         if (it != lru_map_.end()) {
             ++cache_hits_;
             lru_list_.splice(lru_list_.begin(), lru_list_, it->second);
-            batch = it->second->batch;
+            block = &it->second->batch;
         } else {
             ++cache_misses_;
             auto disk_res = read_block_from_disk(entry);
             if (!disk_res) return disk_res;
-            batch = *disk_res;
-
             size_t batch_bytes = sizeof(core::SampleBatch);
             for (size_t ch = 0; ch < 8; ++ch) {
-                batch_bytes += batch.channels[ch].capacity() * sizeof(core::VoltageSample);
-                batch_bytes += batch.raw_channels[ch].capacity() * sizeof(core::RawSample);
+                batch_bytes += disk_res->channels[ch].capacity() * sizeof(core::VoltageSample);
+                batch_bytes += disk_res->raw_channels[ch].capacity() * sizeof(core::RawSample);
             }
-            while (current_cache_bytes_ + batch_bytes > cache_limit_bytes_ && !lru_list_.empty()) {
-                auto last = --lru_list_.end();
-                current_cache_bytes_ -= last->approximate_bytes;
-                lru_map_.erase(last->block_index);
-                lru_list_.pop_back();
+            if (batch_bytes > cache_limit_bytes_) {
+                uncached.emplace(std::move(*disk_res));
+                block = &*uncached;
+            } else {
+                while (current_cache_bytes_ > cache_limit_bytes_ - batch_bytes) {
+                    auto last = --lru_list_.end();
+                    current_cache_bytes_ -= last->approximate_bytes;
+                    lru_map_.erase(last->block_index);
+                    lru_list_.pop_back();
+                }
+                lru_list_.push_front(CacheNode{curr_block, std::move(*disk_res), batch_bytes});
+                lru_map_[curr_block] = lru_list_.begin();
+                current_cache_bytes_ += batch_bytes;
+                block = &lru_list_.front().batch;
             }
-            CacheNode node{curr_block, batch, batch_bytes};
-            lru_list_.push_front(std::move(node));
-            lru_map_[curr_block] = lru_list_.begin();
-            current_cache_bytes_ += batch_bytes;
         }
+        const auto& batch = *block;
 
         const uint64_t block_start = entry.global_sample_offset;
         const uint64_t block_end = block_start + entry.points_per_channel;
@@ -648,13 +654,11 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     if (samples_collected != count) return std::unexpected(core::DeviceError::IoError);
 
     if (max_display_points > 0 && samples_collected > max_display_points) {
-        core::SampleBatch decimated = result;
-        for (size_t ch = 0; ch < 8; ++ch) {
-            if (!result.channels[ch].empty()) {
-                decimated.channels[ch] = dsp::decimate_min_max_envelope(result.channels[ch], max_display_points);
+        for (auto& channel : result.channels) {
+            if (!channel.empty()) {
+                channel = dsp::decimate_min_max_envelope(channel, max_display_points);
             }
         }
-        return decimated;
     }
 
     return result;
