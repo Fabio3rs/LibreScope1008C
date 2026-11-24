@@ -70,6 +70,81 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
 }
 
 // 1. Comparação independente de contagens e valores no formato CSV
+void test_csv_host_time_and_internal_gaps() {
+    const auto source = test::temp_directory() / "time_and_gaps.lsrec";
+    const auto csv = test::temp_directory() / "time_and_gaps.csv";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 1000.0, 1));
+    for (const uint64_t sequence : {0, 2, 4}) {
+        auto batch = make_batch(sequence, 150, 1);
+        batch.host_timestamp_ns = 1'700'000'000'123'456'789ULL + sequence * 100'000'000;
+        TEST_ASSERT(writer.write_batch(batch));
+    }
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    StreamingExporter exporter;
+    ExportOptions options;
+    options.time_reference = TimeReference::AbsoluteTimestamp;
+    options.start_sample = 10;
+    options.chunk_samples = 256;
+    const auto result = exporter.export_to_file(reader, csv, options);
+    TEST_ASSERT(result && result->gaps_recorded == 2);
+    std::ifstream input(csv);
+    std::vector<std::string> gaps;
+    std::string first_time;
+    for (std::string line; std::getline(input, line);) {
+        if (line.empty() || line[0] < '0' || line[0] > '9') continue;
+        const auto time = line.substr(0, line.find(','));
+        if (first_time.empty()) first_time = time;
+        if (line.ends_with(",1")) gaps.push_back(time);
+    }
+    TEST_ASSERT(first_time == "1700000000.133456789");
+    TEST_ASSERT((gaps == std::vector<std::string>{"1700000000.323456789", "1700000000.523456789"}));
+}
+
+void test_export_mixed_segment_layout() {
+    const auto directory = test::temp_directory();
+    const auto manifest = directory / "mixed_layout.json";
+    {
+        std::ofstream output(manifest);
+        output << R"({"segments":[{"file_name":"mixed_a.lsrec"},{"file_name":"mixed_b.lsrec"}]})";
+    }
+    for (int segment = 0; segment < 2; ++segment) {
+        const uint8_t mask = segment == 0 ? 1 : 2;
+        const auto rate = segment == 0 ? 1000.0 : 2000.0;
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(directory / (segment == 0 ? "mixed_a.lsrec" : "mixed_b.lsrec"), rate, mask));
+        auto batch = make_batch(segment, 2, mask);
+        batch.channels[segment].assign(2, 1.0f + segment);
+        TEST_ASSERT(writer.write_batch(batch));
+        TEST_ASSERT(writer.close());
+    }
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_session(manifest));
+    StreamingExporter exporter;
+    ExportOptions options;
+    const auto csv = directory / "mixed_layout.csv";
+    const auto result = exporter.export_to_file(reader, csv, options);
+    TEST_ASSERT(result && result->active_channels_count == 2 && result->samples_written_per_channel == 4);
+    std::ifstream input(csv);
+    std::vector<std::string> rows;
+    for (std::string line; std::getline(input, line);) {
+        if (!line.empty() && line[0] == '0') rows.push_back(line);
+    }
+    TEST_ASSERT((rows == std::vector<std::string>{
+        "0.000000000,1.00000,,0", "0.001000000,1.00000,,0",
+        "0.002000000,,2.00000,0", "0.002500000,,2.00000,0"}));
+    for (const auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
+        options.format = format;
+        const auto legacy = directory / (format == ExportFileFormat::Amr ? "mixed.amr" : "mixed.tsv");
+        const auto unsupported = exporter.export_to_file(reader, legacy, options);
+        TEST_ASSERT(!unsupported && unsupported.error() == core::DeviceError::NotSupported);
+        TEST_ASSERT(!std::filesystem::exists(legacy));
+    }
+}
+
 void test_csv_export_counts_and_values() {
     const std::filesystem::path src_path = test::temp_directory() / "test_exp_src.lsrec";
     const std::filesystem::path csv_path = test::temp_directory() / "test_exp_out.csv";
@@ -485,6 +560,8 @@ void test_large_streaming_bounded_memory() {
 
 int main() {
     std::cout << "=== TestStreamingExport (G19) ===\n";
+    run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
+    run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);
     run_test("test_single_channel_legacy_tsv", test_single_channel_legacy_tsv);
     run_test("test_multichannel_legacy_tsv", test_multichannel_legacy_tsv);

@@ -8,6 +8,19 @@
 
 namespace hantek::recording {
 
+namespace {
+
+bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t mask,
+                            double rate_hz, bool first_chunk) {
+    for (const auto& span : spans) {
+        if ((span.channel_mask & mask) != mask || span.sample_rate_hz != rate_hz ||
+            (span.gap_before && !(first_chunk && span.window_offset == 0))) return false;
+    }
+    return true;
+}
+
+} // namespace
+
 StreamingExporter::StreamingExporter() = default;
 StreamingExporter::~StreamingExporter() = default;
 
@@ -38,7 +51,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
-    const uint8_t effective_mask = reader.channel_mask() & options.channel_mask;
+    const uint8_t effective_mask = reader.channel_mask(start, count) & options.channel_mask;
     if (effective_mask == 0) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
@@ -84,17 +97,15 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         }
     };
 
-    const double rate_hz = reader.sample_rate_hz();
-    const double dt = (rate_hz > 0.0) ? (1.0 / rate_hz) : 1e-6;
 
     // 1. Cabeçalho descritivo com metadados estruturados
     os << "# LibreScope1008C Export\n";
     os << "# Format: CSV RFC 4180\n";
-    os << "# SampleRateHz: " << std::fixed << std::setprecision(3) << rate_hz << "\n";
+    os << "# InitialSampleRateHz: " << std::fixed << std::setprecision(3) << reader.sample_rate_hz() << "\n";
     os << "# TimeReference: ";
     switch (options.time_reference) {
-        case TimeReference::RelativeSeconds: os << "RelativeSeconds\n"; break;
-        case TimeReference::AbsoluteTimestamp: os << "AbsoluteTimestamp\n"; break;
+        case TimeReference::RelativeSeconds: os << "RelativeSeconds (recorded sample duration, excluding gaps)\n"; break;
+        case TimeReference::AbsoluteTimestamp: os << "AbsoluteTimestamp (host block stamp + estimated sample offset, may overlap or regress)\n"; break;
         case TimeReference::SampleIndex: os << "SampleIndex\n"; break;
     }
     os << "# Units: Volts\n";
@@ -128,6 +139,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
     uint64_t samples_written = 0;
     size_t gaps_recorded = 0;
+    long double elapsed = 0;
+    std::vector<CaptureWindowSpan> spans;
 
     os << std::fixed << std::setprecision(options.float_precision);
 
@@ -140,7 +153,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         const uint64_t current_sample = start_sample + samples_written;
         const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written);
 
-        auto batch_res = reader.read_window(current_sample, take);
+        auto batch_res = reader.read_window(current_sample, take, 0, &spans);
         if (!batch_res) {
             cleanup_on_abort();
             return std::unexpected(batch_res.error());
@@ -148,46 +161,35 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
 
         const auto& batch = *batch_res;
 
-        // Detecta se o início deste lote coincide com uma lacuna (gap) gravada no índice
-        bool block_gap = false;
-        auto block_idx_opt = reader.seek_by_sample_index(current_sample);
-        if (block_idx_opt) {
-            const auto& entry = reader.index_entry(*block_idx_opt);
-            if ((entry.flags & BlockFlags::Flag_GapDetected) && entry.global_sample_offset == current_sample) {
-                block_gap = true;
-                ++gaps_recorded;
+        for (const auto& span : spans) {
+            gaps_recorded += span.gap_before;
+            if (!std::isfinite(span.sample_rate_hz) || span.sample_rate_hz <= 0) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::InvalidParameter);
             }
-        }
-
-        for (uint64_t i = 0; i < take; ++i) {
-            // Coluna de tempo
-            if (options.time_reference == TimeReference::RelativeSeconds) {
-                const double t = static_cast<double>(samples_written + i) * dt;
-                os << std::setprecision(9) << t << std::setprecision(options.float_precision);
-            } else if (options.time_reference == TimeReference::AbsoluteTimestamp) {
-                const double t = batch.timestamp_seconds + static_cast<double>(i) * dt;
-                os << std::setprecision(9) << t << std::setprecision(options.float_precision);
-            } else {
-                os << (current_sample + i);
-            }
-
-            // Amostras dos canais
-            for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(effective_mask & (1u << ch))) continue;
-                os << ",";
-                if (ch < batch.channels.size() && i < batch.channels[ch].size()) {
-                    os << batch.channels[ch][i];
+            for (uint64_t offset = 0; offset < span.sample_count; ++offset) {
+                const auto i = span.window_offset + offset;
+                if (options.time_reference == TimeReference::RelativeSeconds) {
+                    const auto t = elapsed + static_cast<long double>(offset) / span.sample_rate_hz;
+                    os << std::setprecision(9) << t << std::setprecision(options.float_precision);
+                } else if (options.time_reference == TimeReference::AbsoluteTimestamp) {
+                    if (const auto ns = span.estimated_host_time_ns(offset)) {
+                        os << *ns / 1'000'000'000 << '.' << std::setfill('0') << std::setw(9)
+                           << *ns % 1'000'000'000 << std::setfill(' ');
+                    }
                 } else {
-                    os << "0.0";
+                    os << current_sample + i;
                 }
-            }
 
-            // Coluna de Gap
-            if (options.include_gap_column) {
-                const int gap_val = (i == 0 && block_gap) ? 1 : 0;
-                os << "," << gap_val;
+                for (size_t ch = 0; ch < 8; ++ch) {
+                    if (!(effective_mask & (1u << ch))) continue;
+                    os << ',';
+                    if (span.channel_mask & (1u << ch)) os << batch.channels[ch][i];
+                }
+                if (options.include_gap_column) os << ',' << (offset == 0 && span.gap_before ? 1 : 0);
+                os << '\n';
             }
-            os << "\n";
+            elapsed += static_cast<long double>(span.sample_count) / span.sample_rate_hz;
         }
 
         if (!os.good()) {
@@ -227,7 +229,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     summary.samples_written_per_channel = samples_written;
     summary.active_channels_count = active_ch_count;
     summary.bytes_written = (final_pos >= 0) ? static_cast<uint64_t>(final_pos) : 0;
-    summary.duration_seconds = static_cast<double>(samples_written) * dt;
+    summary.duration_seconds = static_cast<double>(elapsed);
     summary.gaps_recorded = gaps_recorded;
     summary.output_path = output_path;
 
@@ -295,6 +297,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
 
     const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
     uint64_t samples_written = 0;
+    std::vector<CaptureWindowSpan> spans;
     os << std::fixed << std::setprecision(options.float_precision);
 
     while (samples_written < total_samples) {
@@ -306,10 +309,15 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         const uint64_t current_sample = start_sample + samples_written;
         const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written);
 
-        auto batch_res = reader.read_window(current_sample, take);
+        auto batch_res = reader.read_window(current_sample, take, 0, &spans);
         if (!batch_res) {
             cleanup_on_abort();
             return std::unexpected(batch_res.error());
+        }
+
+        if (!legacy_chunk_supported(spans, effective_mask, rate_hz, samples_written == 0)) {
+            cleanup_on_abort();
+            return std::unexpected(core::DeviceError::NotSupported);
         }
 
         const auto& batch = *batch_res;
@@ -444,6 +452,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
     const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
     uint64_t total_channel_work = static_cast<uint64_t>(num_channels) * num_points;
     uint64_t channel_work_done = 0;
+    const double rate_hz = reader.sample_rate_hz();
+    std::vector<CaptureWindowSpan> spans;
 
     for (size_t i = 0; i < active_channels.size(); ++i) {
         const size_t ch = active_channels[i];
@@ -458,10 +468,15 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
             const uint64_t current_sample = start_sample + samples_written_this_ch;
             const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written_this_ch);
 
-            auto batch_res = reader.read_window(current_sample, take);
+            auto batch_res = reader.read_window(current_sample, take, 0, &spans);
             if (!batch_res) {
                 cleanup_on_abort();
                 return std::unexpected(batch_res.error());
+            }
+
+            if (!legacy_chunk_supported(spans, effective_mask, rate_hz, samples_written_this_ch == 0)) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::NotSupported);
             }
 
             const auto& batch = *batch_res;
@@ -527,7 +542,6 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
         return std::unexpected(core::DeviceError::IoError);
     }
 
-    const double rate_hz = reader.sample_rate_hz();
     const double dt = (rate_hz > 0.0) ? (1.0 / rate_hz) : 1e-6;
 
     ExportSummary summary;

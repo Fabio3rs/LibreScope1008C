@@ -19,6 +19,14 @@ Os principais requisitos do subsistema são:
 
 ---
 
+## Tempo e canais em sessões com múltiplos blocos
+
+O CSV usa spans alinhados aos blocos gravados. Cada span identifica posição na janela e no bloco, segmento, taxa efetiva, máscara e início de lacuna. A coluna `Gap` marca a primeira amostra após uma descontinuidade registrada, mesmo quando ela está no meio de um lote de exportação. Os canais presentes na região definem as colunas e os trechos sem amostras deixam os respectivos campos vazios.
+
+`RelativeSeconds` soma as durações das amostras efetivamente registradas com a taxa do span e exclui o tempo perdido nas lacunas. `AbsoluteTimestamp` combina o timestamp de host gravado com um deslocamento estimado pela taxa do bloco e escreve segundos com nove dígitos fracionários. A origem do relógio pode ser desconhecida em versões legadas. Os valores podem se sobrepor ou regredir, inclusive por atraso de transporte. `SampleIndex` identifica a posição lógica nas amostras armazenadas.
+
+TSV e AMR exigem taxa uniforme e amostras presentes nos canais selecionados. Uma lacuna interna invalida a exportação nesses formatos e se aplica a política de arquivo parcial.
+
 ## 2. Diagrama de Fluxo de Exportação
 
 ```mermaid

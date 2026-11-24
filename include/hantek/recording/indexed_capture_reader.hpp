@@ -21,6 +21,21 @@
 namespace hantek::recording {
 
 /// Entrada leve de índice para cada bloco gravado em disco
+// A slice of one recorded block in an undecimated window. The block stamp
+// belongs to the recorded host time domain, with no guaranteed UTC mapping.
+struct CaptureWindowSpan {
+    uint64_t window_offset{};
+    uint64_t sample_count{};
+    uint64_t block_offset{};
+    uint64_t block_timestamp_ns{};
+    size_t segment_index{};
+    double sample_rate_hz{};
+    uint8_t channel_mask{};
+    bool gap_before{};
+
+    [[nodiscard]] std::optional<uint64_t> estimated_host_time_ns(uint64_t offset) const noexcept;
+};
+
 struct BlockIndexEntry {
     size_t segment_index{0};          ///< Índice do segmento na sessão (0-based)
     uint64_t file_offset{0};          ///< Deslocamento do bloco no arquivo em bytes
@@ -90,6 +105,7 @@ public:
 
     /// Máscara de canais ativos
     [[nodiscard]] uint8_t channel_mask() const noexcept;
+    [[nodiscard]] uint8_t channel_mask(uint64_t start, uint64_t count) const noexcept;
 
     /// Timestamp inicial da sessão (ns)
     [[nodiscard]] uint64_t start_timestamp_ns() const noexcept;
@@ -120,11 +136,14 @@ public:
     /**
      * @brief Lê uma janela contínua de amostras por fatia de amostras [start_sample, start_sample + count)
      * Monta o lote concatenando blocos necessários a partir do disco/cache com decimação opcional.
+     * Solicite spans com max_display_points == 0 para obter as fronteiras.
+     * Canais que faltam em parte da janela são preenchidos com NaN nessas posições.
      */
     [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_window(
         uint64_t start_sample,
         uint64_t count,
-        size_t max_display_points = 0
+        size_t max_display_points = 0,
+        std::vector<CaptureWindowSpan>* spans = nullptr
     );
 
     /// Obtém os metadados do índice de um bloco sem carregar amostras da memória

@@ -9,6 +9,17 @@
 
 namespace hantek::recording {
 
+std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
+    if (offset >= sample_count || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0)
+        return std::nullopt;
+    const auto delta = std::round((static_cast<long double>(block_offset) + offset) *
+                                  1'000'000'000.0L / sample_rate_hz);
+    if (!(delta >= 0 && delta < 0x1p64L)) return std::nullopt;
+    const auto ns = static_cast<uint64_t>(delta);
+    if (ns > std::numeric_limits<uint64_t>::max() - block_timestamp_ns) return std::nullopt;
+    return block_timestamp_ns + ns;
+}
+
 IndexedCaptureReader::IndexedCaptureReader() = default;
 
 IndexedCaptureReader::~IndexedCaptureReader() {
@@ -89,6 +100,20 @@ uint8_t IndexedCaptureReader::channel_mask() const noexcept {
     std::lock_guard lock(mutex_);
     if (segments_.empty()) return 0;
     return segments_.front().header.active_channels_mask;
+}
+
+uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const noexcept {
+    std::lock_guard lock(mutex_);
+    const auto first = seek_by_sample_index(start);
+    if (!first || count == 0) return 0;
+    uint8_t mask = 0;
+    for (size_t i = *first; i < entries_.size(); ++i) {
+        const auto& entry = entries_[i];
+        if (entry.global_sample_offset >= start && entry.global_sample_offset - start >= count) break;
+        if (entry.points_per_channel && entry.global_sample_offset + entry.points_per_channel > start)
+            mask |= entry.channel_mask;
+    }
+    return mask;
 }
 
 uint64_t IndexedCaptureReader::start_timestamp_ns() const noexcept {
@@ -329,7 +354,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     batch.timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
     batch.host_timestamp_ns = b_hdr.timestamp_ns;
     batch.source = core::SignalSource::RecordingReplay;
-    batch.time_quality = core::TimeQuality::HardwareClock;
+    batch.time_quality = core::TimeQuality::Unknown;
 
     const auto& h = seg.header;
     const bool is_raw = (h.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16));
@@ -404,10 +429,13 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_window(
     uint64_t start_sample,
     uint64_t count,
-    size_t max_display_points
+    size_t max_display_points,
+    std::vector<CaptureWindowSpan>* spans
 ) {
     std::lock_guard lock(mutex_);
-    if (entries_.empty() || count == 0) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (spans) spans->clear();
+    if (entries_.empty() || count == 0 || (spans && max_display_points) ||
+        count > std::numeric_limits<uint64_t>::max() - start_sample) return std::unexpected(core::DeviceError::InvalidParameter);
 
     auto start_block_opt = seek_by_sample_index(start_sample);
     if (!start_block_opt) return std::unexpected(core::DeviceError::InvalidParameter);
@@ -417,11 +445,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
     core::SampleBatch result;
     result.source = core::SignalSource::RecordingReplay;
-    result.time_quality = core::TimeQuality::HardwareClock;
-    if (!segments_.empty()) {
-        result.sample_rate_hz = (segments_[0].header.reserved_flags & HAS_CHANNEL_RATE)
-            ? segments_[0].header.channel_rate_hz : segments_[0].header.sample_rate_hz;
-    }
+    result.time_quality = core::TimeQuality::Unknown;
 
     uint64_t samples_collected = 0;
 
@@ -467,19 +491,35 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
         if (slice_end > slice_begin) {
             const size_t take = slice_end - slice_begin;
+            const bool discontinuity = curr_block > 0 &&
+                (entries_[curr_block - 1].seq_id + 1) != entry.seq_id;
+            constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
+            const CaptureWindowSpan span{samples_collected, take, slice_begin, entry.timestamp_ns,
+                                         entry.segment_index, batch.sample_rate_hz, entry.channel_mask,
+                                         slice_begin == 0 && (discontinuity || (entry.flags & gap_flags))};
+            if (spans) spans->push_back(span);
+            if (samples_collected == 0) {
+                result.sample_rate_hz = span.sample_rate_hz;
+                result.host_timestamp_ns = span.estimated_host_time_ns(0);
+                if (result.host_timestamp_ns)
+                    result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
+            }
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (ch < batch.channels.size() && !batch.channels[ch].empty()) {
-                    result.channels[ch].insert(
-                        result.channels[ch].end(),
-                        batch.channels[ch].begin() + slice_begin,
-                        batch.channels[ch].begin() + slice_end
-                    );
+                auto& channel = result.channels[ch];
+                const auto& source = batch.channels[ch];
+                if (!source.empty()) {
+                    channel.resize(samples_collected, std::numeric_limits<float>::quiet_NaN());
+                    channel.insert(channel.end(), source.begin() + slice_begin, source.begin() + slice_end);
+                } else if (!channel.empty()) {
+                    channel.resize(samples_collected + take, std::numeric_limits<float>::quiet_NaN());
                 }
             }
             samples_collected += take;
         }
         ++curr_block;
     }
+
+    if (samples_collected != count) return std::unexpected(core::DeviceError::IoError);
 
     if (max_display_points > 0 && samples_collected > max_display_points) {
         core::SampleBatch decimated = result;
