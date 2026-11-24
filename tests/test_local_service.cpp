@@ -436,6 +436,21 @@ int main(int argc, char** argv) {
                 "free-space diagnostic did not reach the service client");
         require(!QFileInfo::exists(reserved["file"].toString()) &&
                 !QFileInfo::exists(reserved["manifest"].toString()), "failed reserve created recording files");
+        {
+            hantek::presentation::OscilloscopeController viewer;
+            viewer.set_mode(2);
+            require(poll([&] { return viewer.service_ready(); }), "reserve viewer could not attach");
+            require(viewer.setProperty("recordingDiskReserveMiB", 0), "reserve property was unavailable");
+            viewer.start();
+            require(poll([&] { return viewer.is_running() && !viewer.recording_manifest().isEmpty() &&
+                    viewer.recording_manifest() != reserved["manifest"].toString() &&
+                    op("status")["blocks"].toString().toULongLong() > 0; }),
+                    "viewer did not apply the disk reserve override");
+            viewer.stop();
+            require(poll([&] { return op("status")["state"] == "finished"; }),
+                    "viewer did not finish the recording with a reserve override");
+            require(QFileInfo::exists(viewer.recording_manifest()), "reserve manifest was not published");
+        }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
         require(op("start")["ok"].toBool(), "start request failed unexpectedly");
         require(poll([&] { auto r = op("error"); return r["state"] == "error" &&

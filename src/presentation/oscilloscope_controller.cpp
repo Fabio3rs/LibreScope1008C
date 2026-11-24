@@ -131,6 +131,8 @@ void OscilloscopeController::start() {
                 request["rotate_bytes"] = qint64(recording_segment_mib_) * 1024 * 1024;
             if (recording_segment_seconds_ > 0)
                 request["rotate_seconds"] = recording_segment_seconds_;
+            if (recording_disk_reserve_mib_ >= 0)
+                request["disk_reserve_bytes"] = qint64(recording_disk_reserve_mib_) * 1024 * 1024;
             service_request(request);
         }
         return;

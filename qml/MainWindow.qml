@@ -358,6 +358,7 @@ ApplicationWindow {
             preTrigger.value = scopeController.serviceSettings.pre_trigger_percent ?? 50
             recordingSegment.value = scopeController.recordingSegmentMiB
             recordingSegmentTime.value = scopeController.recordingSegmentSeconds
+            recordingDiskReserve.value = scopeController.recordingDiskReserveMiB
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
             ranges = settings.channel_ranges || {}
@@ -584,6 +585,21 @@ ApplicationWindow {
                     onClicked: keypadPopup.open()
                 }
             }
+            Label { text: "Reserva de disco (MiB)" }
+            TouchSpinBox {
+                id: recordingDiskReserve
+                objectName: "recordingDiskReserve"
+                from: -1
+                to: 1048576
+                editable: true
+                Layout.minimumHeight: 44
+                Accessible.description: "−1 usa o padrão do serviço. Zero desativa a reserva."
+            }
+            Label {
+                Layout.columnSpan: 2
+                text: "−1 usa o padrão do serviço. 0 desativa a reserva."
+                color: ScopeTheme.textMuted
+            }
         }
         }
 
@@ -609,6 +625,7 @@ ApplicationWindow {
         onAccepted: {
             scopeController.recordingSegmentMiB = recordingSegment.value
             scopeController.recordingSegmentSeconds = recordingSegmentTime.value
+            scopeController.recordingDiskReserveMiB = recordingDiskReserve.value
             let settings = {}
             if (showRanges) settings.channel_ranges = ranges
             if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"

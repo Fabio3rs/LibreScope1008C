@@ -55,6 +55,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
     Q_PROPERTY(int recordingSegmentMiB MEMBER recording_segment_mib_)
     Q_PROPERTY(int recordingSegmentSeconds MEMBER recording_segment_seconds_)
+    Q_PROPERTY(int recordingDiskReserveMiB MEMBER recording_disk_reserve_mib_)
     Q_PROPERTY(QString recordingManifest READ recording_manifest NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
@@ -508,6 +509,7 @@ private:
     QString recording_manifest_;
     int recording_segment_mib_ = 0;
     int recording_segment_seconds_ = 0;
+    int recording_disk_reserve_mib_ = -1;
     QString preview_revision_;
     QJsonObject service_config_;
     int service_hidden_mask_{};
