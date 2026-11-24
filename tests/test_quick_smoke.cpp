@@ -1313,6 +1313,18 @@ int main(int argc, char* argv[]) {
 
     {
         presentation::OscilloscopeController xy;
+        core::SampleBatch unknownClock;
+        unknownClock.sample_rate_hz = 50'000;
+        unknownClock.time_quality = core::TimeQuality::Unknown;
+        unknownClock.channels[0].assign(256, 1.0f);
+        unknownClock.channels[1].assign(256, 2.0f);
+        xy.update_channel_measurements(unknownClock);
+        for (const auto& diagnosis : {xy.runIgnitionAnalysis(), xy.runCrankshaftAnalysis(),
+                                     xy.runInjectorAnalysis(), xy.runCkpCmpCorrelation()}) {
+            const auto reason = diagnosis.value("quality_assessment", diagnosis.value("diagnostic_summary"));
+            if (diagnosis.value("valid").toBool() || !reason.toString().contains("Taxa de amostragem"))
+                return 1;
+        }
         QQuickWindow xyWindow;
         xyWindow.setColor(Qt::black);
         xyWindow.resize(400, 240);

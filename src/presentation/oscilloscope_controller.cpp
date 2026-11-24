@@ -1726,7 +1726,7 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
 void OscilloscopeController::refresh_automotive_analysis(const core::SampleBatch& batch) {
     const auto& id = active_procedure_id_;
     if (id.isEmpty()) {
-        analyze_ignition(batch.channels[0], batch.sample_rate_hz);
+        analyze_ignition(batch.channels[0], batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0);
         return;
     }
 
@@ -2834,7 +2834,7 @@ QVariantMap OscilloscopeController::runIgnitionAnalysis(int channel, int polarit
         if (channel < static_cast<int>(latest_batch_.channels.size())) {
             samples = latest_batch_.channels[channel];
         }
-        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+        sample_rate = latest_batch_.is_sample_rate_valid() ? latest_batch_.sample_rate_hz : 0.0;
         if (channel < static_cast<int>(latest_batch_.transforms.size())) {
             unit = latest_batch_.transforms[channel].unit;
         } else {
@@ -2844,7 +2844,7 @@ QVariantMap OscilloscopeController::runIgnitionAnalysis(int channel, int polarit
 
     if (samples.empty() || sample_rate <= 0.0) {
         res["valid"] = false;
-        res["quality_assessment"] = "Sem dados no canal selecionado";
+        res["quality_assessment"] = samples.empty() ? "Sem dados no canal selecionado" : "Taxa de amostragem indisponível";
         return res;
     }
 
@@ -2887,12 +2887,12 @@ QVariantMap OscilloscopeController::runCrankshaftAnalysis(int channel) {
         if (channel < static_cast<int>(latest_batch_.channels.size())) {
             samples = latest_batch_.channels[channel];
         }
-        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+        sample_rate = latest_batch_.is_sample_rate_valid() ? latest_batch_.sample_rate_hz : 0.0;
     }
 
     if (samples.empty() || sample_rate <= 0.0) {
         res["valid"] = false;
-        res["quality_assessment"] = "Sem dados no canal selecionado";
+        res["quality_assessment"] = samples.empty() ? "Sem dados no canal selecionado" : "Taxa de amostragem indisponível";
         return res;
     }
 
@@ -2934,12 +2934,13 @@ QVariantMap OscilloscopeController::runCkpCmpCorrelation(int ckp_channel, int cm
         if (cmp_channel < static_cast<int>(latest_batch_.channels.size())) {
             cmp_samples = latest_batch_.channels[cmp_channel];
         }
-        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+        sample_rate = latest_batch_.is_sample_rate_valid() ? latest_batch_.sample_rate_hz : 0.0;
     }
 
     if (ckp_samples.empty() || cmp_samples.empty() || sample_rate <= 0.0) {
         res["valid"] = false;
-        res["diagnostic_summary"] = "Amostras insuficientes nos canais de correlação";
+        res["diagnostic_summary"] = ckp_samples.empty() || cmp_samples.empty()
+            ? "Amostras insuficientes nos canais de correlação" : "Taxa de amostragem indisponível";
         return res;
     }
 
@@ -2981,12 +2982,12 @@ QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current
         if (current_channel >= 0 && current_channel < 8 && current_channel < static_cast<int>(latest_batch_.channels.size())) {
             i_samples = latest_batch_.channels[current_channel];
         }
-        sample_rate = latest_batch_.sample_rate_hz > 0.0 ? latest_batch_.sample_rate_hz : 100000.0;
+        sample_rate = latest_batch_.is_sample_rate_valid() ? latest_batch_.sample_rate_hz : 0.0;
     }
 
     if (v_samples.empty() || sample_rate <= 0.0) {
         res["valid"] = false;
-        res["quality_assessment"] = "Sem dados no canal de injeção";
+        res["quality_assessment"] = v_samples.empty() ? "Sem dados no canal de injeção" : "Taxa de amostragem indisponível";
         return res;
     }
 
