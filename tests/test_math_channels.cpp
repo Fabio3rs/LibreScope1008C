@@ -183,6 +183,13 @@ void test_math_division_by_zero_handling() {
     TEST_ASSERT_NEAR(res.samples[2], 6.0f, 1e-4f);
     // Amostra 3: denominador infinitesimal -> NaN
     TEST_ASSERT(std::isnan(res.samples[3]));
+
+    b = {2.0f, std::numeric_limits<float>::infinity(), 5.0f, 1.0f};
+    const auto gapped = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts,
+        b, rate, PhysicalUnit::Amperes);
+    TEST_ASSERT(gapped.valid && !gapped.division_by_zero_occurred);
+    TEST_ASSERT(std::isnan(gapped.samples[1]));
+    TEST_ASSERT_NEAR(gapped.samples[2], 6.0f, 1e-4f);
 }
 
 // 7. Operador de inversão (-A)

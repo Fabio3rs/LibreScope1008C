@@ -165,6 +165,13 @@ MathResult MathProcessor::compute(
     }
 
     bool div_zero = false;
+    const auto divide = [&div_zero](float numerator, float denominator) {
+        const bool zero = std::isfinite(denominator) && std::abs(denominator) < 1e-7f;
+        div_zero |= zero;
+        if (zero || !std::isfinite(numerator) || !std::isfinite(denominator))
+            return std::numeric_limits<float>::quiet_NaN();
+        return numerator / denominator;
+    };
     const bool fast_aligned = rate_a == rate_b && time_offset_b == 0.0;
 
     if (fast_aligned) {
@@ -186,14 +193,7 @@ MathResult MathProcessor::compute(
                     for (size_t i = 0; i < len; ++i) r[i] = a[i] * b[i];
                     break;
                 case MathOperator::Divide:
-                    for (size_t i = 0; i < len; ++i) {
-                        if (std::abs(b[i]) < 1e-7f) {
-                            r[i] = std::numeric_limits<float>::quiet_NaN();
-                            div_zero = true;
-                        } else {
-                            r[i] = a[i] / b[i];
-                        }
-                    }
+                    for (size_t i = 0; i < len; ++i) r[i] = divide(a[i], b[i]);
                     break;
                 default:
                     break;
@@ -210,15 +210,7 @@ MathResult MathProcessor::compute(
                     for (size_t i = 0; i < len; ++i) r[i] = (a[i] * scale_a) * (b[i] * scale_b);
                     break;
                 case MathOperator::Divide:
-                    for (size_t i = 0; i < len; ++i) {
-                        const float vb = b[i] * scale_b;
-                        if (std::abs(vb) < 1e-7f) {
-                            r[i] = std::numeric_limits<float>::quiet_NaN();
-                            div_zero = true;
-                        } else {
-                            r[i] = (a[i] * scale_a) / vb;
-                        }
-                    }
+                    for (size_t i = 0; i < len; ++i) r[i] = divide(a[i] * scale_a, b[i] * scale_b);
                     break;
                 default:
                     break;
@@ -272,12 +264,7 @@ MathResult MathProcessor::compute(
                     vr = va * vb;
                     break;
                 case MathOperator::Divide:
-                    if (std::abs(vb) < 1e-7f) {
-                        vr = std::numeric_limits<float>::quiet_NaN();
-                        div_zero = true;
-                    } else {
-                        vr = va / vb;
-                    }
+                    vr = divide(va, vb);
                     break;
                 default:
                     break;
@@ -307,7 +294,8 @@ MathResult MathProcessor::compute_scalar(
     float scalar_b)
 {
     MathResult result;
-    if (samples_a.empty() || rate_a <= 0.0) {
+    if (samples_a.empty() || !std::isfinite(rate_a) || rate_a <= 0.0 ||
+        (op != MathOperator::Invert && !std::isfinite(scalar_b))) {
         result.status = MathStatus::EmptyInput;
         result.error_message = "Canal A sem amostras válidas ou taxa nula";
         return result;
@@ -338,7 +326,8 @@ MathResult MathProcessor::compute_scalar(
                 for (size_t i = 0; i < len; ++i) r[i] = std::numeric_limits<float>::quiet_NaN();
             } else {
                 const float inv_b = 1.0f / scalar_b;
-                for (size_t i = 0; i < len; ++i) r[i] = a[i] * inv_b;
+                for (size_t i = 0; i < len; ++i)
+                    r[i] = std::isfinite(a[i]) ? a[i] * inv_b : std::numeric_limits<float>::quiet_NaN();
             }
             break;
         case MathOperator::Invert:
