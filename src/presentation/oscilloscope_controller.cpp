@@ -301,6 +301,7 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     if (op == "latest") {
         message["include_measurements"] = true;
         message["include_analysis_samples"] = true;
+        if (service_mode() == "roll") message["analysis_blocks"] = 4;
         message["include_preview_positions"] = true;
         if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
     }
@@ -479,6 +480,8 @@ void OscilloscopeController::service_reply() {
                 return;
             }
             if (has_analysis) {
+                if (reply.value("analysis_time").isDouble())
+                    batch.timestamp_seconds = reply.value("analysis_time").toDouble();
                 for (int ch = 0; ch < 8; ++ch) {
                     if (!analysis[ch].isString() || !units[ch].isDouble()) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
                     const auto encoded = analysis[ch].toString().toLatin1();

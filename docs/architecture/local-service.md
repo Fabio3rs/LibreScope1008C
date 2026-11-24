@@ -55,6 +55,8 @@ A client can add `"include_analysis_samples":true` to `latest`. The reply then i
 
 Add `"include_preview_positions":true` to receive `preview_sample_indices` and `preview_source_points`. For each channel, the index array aligns with `latest` and gives the zero-based position of each displayed extremum in the published source window. Indices are nondecreasing and can repeat when the minimum and maximum come from the same sample. To place extrema in time, divide each index by `sample_rate_hz`.
 
+With analysis enabled, `analysis_blocks` can request up to four blocks ending at the preview sequence. The daemon combines only a verified contiguous suffix in synthetic Roll and caps the window at 4,000 points per channel. The response reports the actual `analysis_blocks` and the first block's `analysis_time`. The preview and its `time` still describe the most recent block. Triggered windows and hardware captures use single-block analysis.
+
 The Qt client uses the bounded `latest` envelope for display and the uniform window for measurements, FFT, math, X–Y and tracking cursors. A service that omits the analysis fields can still supply its legacy measurements. Analysis requiring uniform samples stays unavailable in that mode. This interface carries one acquisition block at a time.
 
 In service mode, selecting an automotive preset queues a `configure` request. The viewer updates the preset name, channel controls and associated procedure after the reply confirms the requested settings. If the daemon rejects the request during acquisition, the prior preset and its controls remain selected. The reply acknowledges the daemon configuration. USB acquisition applies that configuration when it starts.

@@ -368,8 +368,20 @@ int main(int argc, char** argv) {
         require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
                 "Single silently changed the continuous configuration");
         require(op("start")["ok"].toBool(), "could not start simulator Roll");
-        require(poll([&] { return op("history")["blocks"].toString().toULongLong() >= 2; }),
-                "simulator Roll did not publish two history blocks");
+        require(poll([&] { return op("history")["blocks"].toString().toULongLong() >= 4; }),
+                "simulator Roll did not publish four history blocks");
+        {
+            hantek::presentation::OscilloscopeController viewer;
+            viewer.set_mode(2);
+            viewer.set_math_channel_a(0);
+            viewer.set_math_use_scalar_b(true);
+            viewer.set_math_scalar_b(1);
+            viewer.set_math_enabled(true);
+            require(poll([&] { return viewer.service_ready() && viewer.math_valid() &&
+                    viewer.get_math_data_copy().size() == 4000 &&
+                    viewer.get_channel_data_copy(0).size() == 512; }),
+                    "Qt did not analyze the contiguous Roll window");
+        }
         require(op("stop")["ok"].toBool() &&
                 poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
         const auto rollHistory = op("history");
@@ -380,6 +392,13 @@ int main(int argc, char** argv) {
                 rollSpans[1].toObject()["boundary_before"] == "contiguous" &&
                 rollSpans[1].toObject()["source"].toInt() == static_cast<int>(hantek::core::SignalSource::Simulated),
                 "simulator Roll history lacked sample-clock continuity");
+        const auto rollAnalysis = request({{"v", 1}, {"op", "latest"}, {"include_analysis_samples", true},
+                                           {"analysis_blocks", 4}});
+        const auto rollSamples = QByteArray::fromBase64(rollAnalysis["analysis_f32le"].toArray()[0].toString().toLatin1());
+        require(rollAnalysis["analysis_blocks"].toInt() == 4 && rollSamples.size() == 16000 &&
+                rollAnalysis["analysis_time"].toDouble() < rollAnalysis["time"].toDouble() &&
+                rollAnalysis["latest"].toArray()[0].toArray().size() == 512,
+                "daemon did not separate multi-block analysis from the latest preview");
         require(configure("sim", "triggered", 3), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;

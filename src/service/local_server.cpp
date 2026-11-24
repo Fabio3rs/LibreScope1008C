@@ -78,6 +78,16 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     return reply;
 }
 
+bool contiguous_simulated_samples(const core::SampleBatch& before, const core::SampleBatch& after,
+                                  size_t channel) {
+    return after.source == core::SignalSource::Simulated && before.source == after.source &&
+           !after.has_discontinuity && before.configuration_segment_id == after.configuration_segment_id &&
+           before.sample_rate_hz == after.sample_rate_hz && after.is_sample_rate_valid() &&
+           before.transforms[channel].unit == after.transforms[channel].unit && before.trailing_adc_words.empty() &&
+           std::abs((after.timestamp_seconds - before.timestamp_seconds) * after.sample_rate_hz -
+                    static_cast<double>(before.sample_count(channel))) < 0.25;
+}
+
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
@@ -287,10 +297,7 @@ struct Session {
                          block->transforms[ch].unit != previous->transforms[ch].unit ||
                          block->source != previous->source) boundary = "configuration_change";
                 else if (history_triggered) boundary = "triggered_window";
-                else if (block->source == core::SignalSource::Simulated &&
-                         block->is_sample_rate_valid() && !previous->trailing_adc_words.size() &&
-                         std::abs((block->timestamp_seconds - previous->timestamp_seconds) * block->sample_rate_hz -
-                                  static_cast<double>(previous->sample_count(ch))) < 0.25)
+                else if (contiguous_simulated_samples(*previous, *block, ch))
                     boundary = "contiguous";
                 span["boundary_before"] = boundary;
                 spans.emplace_back(std::move(span));
@@ -326,6 +333,12 @@ struct Session {
             const bool latest = op == "latest";
             const bool measure = !latest || request["include_measurements"].bool_value();
             const bool analysis = latest && request["include_analysis_samples"].bool_value();
+            const auto& desired = request["analysis_blocks"];
+            const auto requested_blocks = desired.is_null() ? 1.0 : desired.number_value();
+            if (!desired.is_null() && (!analysis || !desired.is_number() ||
+                !(requested_blocks >= 1 && requested_blocks <= AcquisitionHistory::max_query_blocks) ||
+                std::floor(requested_blocks) != requested_blocks))
+                return error("analysis_blocks requires analysis samples and an integer from 1 to 4");
             const bool positions = latest && request["include_preview_positions"].bool_value();
             const auto [revision, snapshot] = preview.read(measure || analysis || positions ? 0 : Preview::display_points,
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
@@ -391,12 +404,55 @@ struct Session {
             if (analysis) {
                 Json::array windows;
                 Json::array units;
+                size_t analysis_blocks = 1;
+                double analysis_time = batch.timestamp_seconds;
+                std::array<std::vector<float>, 8> combined;
+                if (!history_triggered && requested_blocks > 1 && batch.source == core::SignalSource::Simulated) {
+                    const auto back = std::min(batch.sequence_id, static_cast<uint64_t>(requested_blocks - 1));
+                    const auto history = preview.history.read_range(preview.history.status().generation,
+                                                                   batch.sequence_id - back, back + 1);
+                    if (history && history->back()) {
+                        auto begin = history->size() - 1;
+                        size_t points = 0;
+                        for (const auto& channel : history->back()->channels) points = std::max(points, channel.size());
+                        while (begin > 0 && (*history)[begin - 1]) {
+                            const auto& before = *(*history)[begin - 1];
+                            const auto& after = *(*history)[begin];
+                            size_t previous_points = 0;
+                            bool continuous = true;
+                            for (size_t ch = 0; ch < before.channels.size(); ++ch) {
+                                const auto n = before.channels[ch].size();
+                                previous_points = std::max(previous_points, n);
+                                if ((n != 0) != !after.channels[ch].empty() ||
+                                    (n && !contiguous_simulated_samples(before, after, ch))) {
+                                    continuous = false;
+                                    break;
+                                }
+                            }
+                            if (!continuous || !previous_points || points + previous_points > Preview::measurement_points)
+                                break;
+                            points += previous_points;
+                            --begin;
+                        }
+                        analysis_blocks = history->size() - begin;
+                        if (analysis_blocks > 1) {
+                            analysis_time = (*history)[begin]->timestamp_seconds;
+                            for (size_t i = begin; i < history->size(); ++i) {
+                                const auto& block = *(*history)[i];
+                                for (size_t ch = 0; ch < combined.size(); ++ch)
+                                    combined[ch].insert(combined[ch].end(), block.channels[ch].begin(), block.channels[ch].end());
+                            }
+                        }
+                    }
+                }
                 for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-                    windows.emplace_back(encode_analysis_samples(batch.channels[ch]));
+                    windows.emplace_back(encode_analysis_samples(analysis_blocks > 1 ? combined[ch] : batch.channels[ch]));
                     units.emplace_back(static_cast<int>(batch.transforms[ch].unit));
                 }
                 reply["analysis_f32le"] = std::move(windows);
                 reply["analysis_units"] = std::move(units);
+                reply["analysis_blocks"] = static_cast<int>(analysis_blocks);
+                reply["analysis_time"] = analysis_time;
             }
             if (measure) reply["measurements"] = std::move(measurements);
             return reply;
