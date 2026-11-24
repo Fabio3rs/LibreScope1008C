@@ -1,0 +1,15 @@
+function(expect_exit expected)
+    execute_process(COMMAND "${DRIVER}" ${ARGN}
+        RESULT_VARIABLE code OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT code STREQUAL "${expected}")
+        message(FATAL_ERROR "Expected exit ${expected}, received ${code}: ${output}${error}")
+    endif()
+endfunction()
+
+set(absent_hantek [=[USB\VID_0783&PID_5725\LIBRESCOPE_TEST_ABSENT]=])
+set(other_device [=[USB\VID_0783&PID_1008\LIBRESCOPE_TEST_ABSENT]=])
+expect_exit(2)
+expect_exit(2 --apply "${other_device}" oem0.inf)
+expect_exit(2 --dry-run "${absent_hantek}" "../oem0.inf")
+expect_exit(2 --dry-run "${absent_hantek}" "oem.inf")
+expect_exit(1 --dry-run "${absent_hantek}" oem0.inf)

@@ -282,6 +282,12 @@ endif()
 
 # Testing
 enable_testing()
+if (TARGET librescope_driver)
+    add_test(NAME TestWindowsDriverSelectionGuards
+        COMMAND ${CMAKE_COMMAND} -DDRIVER=$<TARGET_FILE:librescope_driver>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_windows_driver_selection.cmake)
+    set_tests_properties(TestWindowsDriverSelectionGuards PROPERTIES TIMEOUT 10)
+endif()
 add_test(NAME TestDoctorPassive
     COMMAND ${CMAKE_COMMAND} -DDOCTOR=$<TARGET_FILE:librescope_doctor>
         -DCLI=$<TARGET_FILE:hantek_cli>
