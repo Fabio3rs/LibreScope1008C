@@ -2313,48 +2313,35 @@ void OscilloscopeController::trigger_cursor_calculation() {
         return;
     }
 
-    std::vector<float> samples;
-    double rate = 0.0;
-    core::PhysicalUnit unit_v = core::PhysicalUnit::Volts;
-
-    if (cursor_source_ >= 0 && cursor_source_ < 8) {
-        std::lock_guard lock(data_mutex_);
-        if (latest_batch_.has_voltage_samples(cursor_source_)) {
-            samples = latest_batch_.channels[cursor_source_];
-            rate = latest_batch_.sample_rate_hz;
-            if (static_cast<size_t>(cursor_source_) < latest_batch_.transforms.size()) {
-                unit_v = latest_batch_.transforms[cursor_source_].unit;
-            } else if (cursor_source_ >= 0 && cursor_source_ < 8) {
-                unit_v = channels_[cursor_source_].profile.probe.unit;
+    const auto mode = static_cast<dsp::CursorMode>(std::clamp(cursor_mode_, 0, 4));
+    const auto readout = [&](core::PhysicalUnit unit, std::span<const float> samples = {},
+                             double rate = 0.0) {
+        return dsp::CursorSystem::update(mode, cursor_source_, unit, cursor1_time_,
+                                         cursor2_time_, cursor1_voltage_, cursor2_voltage_,
+                                         samples, rate);
+    };
+    auto res = [&] {
+        if (cursor_source_ >= 0 && cursor_source_ < 8) {
+            std::lock_guard lock(data_mutex_);
+            if (latest_batch_.has_voltage_samples(cursor_source_)) {
+                const auto unit = static_cast<size_t>(cursor_source_) < latest_batch_.transforms.size()
+                    ? latest_batch_.transforms[cursor_source_].unit
+                    : channels_[cursor_source_].profile.probe.unit;
+                return readout(unit, latest_batch_.channels[cursor_source_], latest_batch_.sample_rate_hz);
+            }
+        } else if (cursor_source_ == 8) {
+            std::lock_guard lock(math_mutex_);
+            if (latest_math_.valid) {
+                return readout(latest_math_.unit, latest_math_.samples, latest_math_.sample_rate_hz);
+            }
+        } else if (cursor_source_ == 9) {
+            std::lock_guard lock(ref_mutex_);
+            if (!latest_ref_.empty()) {
+                return readout(latest_ref_.unit, latest_ref_.samples, latest_ref_.sample_rate_hz);
             }
         }
-    } else if (cursor_source_ == 8) {
-        std::lock_guard lock(math_mutex_);
-        if (latest_math_.valid) {
-            samples = latest_math_.samples;
-            rate = latest_math_.sample_rate_hz;
-            unit_v = latest_math_.unit;
-        }
-    } else if (cursor_source_ == 9) {
-        std::lock_guard lock(ref_mutex_);
-        if (!latest_ref_.empty()) {
-            samples = latest_ref_.samples;
-            rate = latest_ref_.sample_rate_hz;
-            unit_v = latest_ref_.unit;
-        }
-    }
-
-    const auto mode = static_cast<dsp::CursorMode>(std::clamp(cursor_mode_, 0, 4));
-    auto res = dsp::CursorSystem::update(
-        mode,
-        cursor_source_,
-        unit_v,
-        cursor1_time_,
-        cursor2_time_,
-        cursor1_voltage_,
-        cursor2_voltage_,
-        samples,
-        rate);
+        return readout(core::PhysicalUnit::Volts);
+    }();
 
     {
         std::lock_guard lock(cursor_mutex_);
