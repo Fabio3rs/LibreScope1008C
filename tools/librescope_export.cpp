@@ -5,6 +5,9 @@
 #include <csignal>
 #include <atomic>
 #include <iomanip>
+#include <charconv>
+#include <limits>
+#include <string_view>
 
 #include "hantek/core/errors.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
@@ -29,6 +32,7 @@ void print_usage(const char* prog) {
               << "  --start <amostra>          Indice da amostra inicial (padrao: 0)\n"
               << "  --count <qtd>              Quantidade de amostras a exportar (padrao: ate o final)\n"
               << "  --chunk <tamanho>          Tamanho do lote de streaming (padrao: 4096)\n"
+              << "  --replay-cache-mib <N>    Limite de cache dos blocos (padrao: 32, 0 desativa)\n"
               << "  --precision <digitos>      Precisao decimal das voltagens (padrao: 5)\n"
               << "  --keep-partial             Preserva arquivo parcial em caso de cancelamento\n"
               << "  -h, --help                 Exibe esta ajuda\n";
@@ -45,6 +49,8 @@ static int run_export(int argc, char* argv[]) {
     std::filesystem::path input_path;
     std::filesystem::path output_path;
     hantek::recording::ExportOptions options;
+    constexpr size_t mib = 1024 * 1024;
+    size_t cache_limit = hantek::recording::IndexedCaptureReader::default_cache_memory_bytes;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -96,6 +102,16 @@ static int run_export(int argc, char* argv[]) {
             options.sample_count = std::stoull(argv[++i]);
         } else if (arg == "--chunk" && i + 1 < argc) {
             options.chunk_samples = std::stoull(argv[++i]);
+        } else if (arg == "--replay-cache-mib") {
+            const std::string_view value = i + 1 < argc ? argv[++i] : "";
+            size_t count = 0;
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
+            if (error != std::errc{} || end != value.data() + value.size() ||
+                count > std::numeric_limits<size_t>::max() / mib) {
+                std::cerr << "Erro: limite de cache invalido. Use --replay-cache-mib <N>.\n";
+                return 1;
+            }
+            cache_limit = count * mib;
         } else if (arg == "--precision" && i + 1 < argc) {
             options.float_precision = std::stoi(argv[++i]);
         } else if (arg == "--keep-partial") {
@@ -118,6 +134,7 @@ static int run_export(int argc, char* argv[]) {
     std::signal(SIGTERM, signal_handler);
 
     hantek::recording::IndexedCaptureReader reader;
+    reader.set_cache_memory_limit(cache_limit);
     std::expected<void, hantek::core::DeviceError> open_res;
     if (input_path.extension() == ".json") {
         open_res = reader.open_session(input_path, &g_cancelled);
