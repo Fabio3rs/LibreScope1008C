@@ -124,7 +124,7 @@ public:
     /// Timestamp final da sessão (ns)
     [[nodiscard]] uint64_t end_timestamp_ns() const noexcept;
 
-    /// Duração total da gravação em segundos
+    /// Duração das amostras gravadas em segundos, excluindo lacunas.
     [[nodiscard]] double total_duration_seconds() const noexcept;
 
     /**

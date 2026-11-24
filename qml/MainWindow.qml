@@ -1237,6 +1237,13 @@ ApplicationWindow {
                 text: "Tempo em segundos desde o início, excluindo as lacunas."
                 wrapMode: Text.WordWrap
             }
+            Label {
+                objectName: "replayTimeDuration"
+                Layout.fillWidth: true
+                text: scopeController ? "Duração gravada de %1 s"
+                    .arg(scopeController.replayDurationSeconds.toLocaleString(Qt.locale(), "g", 8)) : ""
+                wrapMode: Text.WordWrap
+            }
             TextField {
                 id: replayTimeInput
                 objectName: "replayTimeInput"

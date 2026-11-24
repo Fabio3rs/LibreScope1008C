@@ -63,6 +63,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
+    Q_PROPERTY(double replayDurationSeconds READ replay_duration_seconds NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockNumber READ replay_block_number NOTIFY replayPositionChanged)
     Q_PROPERTY(qulonglong replayCacheBytes READ replay_cache_bytes NOTIFY replayPositionChanged)
     Q_PROPERTY(QVariantList replayOverview READ replay_overview NOTIFY replayOverviewChanged)
@@ -191,6 +192,7 @@ public:
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     QString replay_position() const { return replay_position_; }
     int replay_block_count() const;
+    double replay_duration_seconds() const;
     int replay_block_number() const;
     qulonglong replay_cache_bytes() const noexcept { return replay_index_ ? replay_cache_bytes_ : 0; }
     QVariantList replay_overview() const { return replay_index_ ? replay_overview_ : QVariantList{}; }

@@ -1095,6 +1095,10 @@ int OscilloscopeController::replay_block_count() const {
     return static_cast<int>(std::min(replay_index_->total_blocks(), static_cast<size_t>(std::numeric_limits<int>::max())));
 }
 
+double OscilloscopeController::replay_duration_seconds() const {
+    return replay_index_ ? replay_index_->total_duration_seconds() : 0.0;
+}
+
 int OscilloscopeController::replay_block_number() const {
     return static_cast<int>(std::min(replay_block_, static_cast<size_t>(replay_block_count())));
 }

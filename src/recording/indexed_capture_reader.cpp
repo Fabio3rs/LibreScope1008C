@@ -172,11 +172,7 @@ uint64_t IndexedCaptureReader::end_timestamp_ns() const noexcept {
 
 double IndexedCaptureReader::total_duration_seconds() const noexcept {
     std::lock_guard lock(mutex_);
-    if (entries_.size() < 2) return 0.0;
-    const uint64_t start = entries_.front().timestamp_ns;
-    const uint64_t end = entries_.back().timestamp_ns;
-    if (end < start) return 0.0;
-    return static_cast<double>(end - start) / 1e9;
+    return segments_.empty() ? 0.0 : segments_.back().elapsed_end_seconds;
 }
 
 std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(

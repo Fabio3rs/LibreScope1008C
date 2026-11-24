@@ -1166,9 +1166,15 @@ int main(int argc, char* argv[]) {
     QTest::touchEvent(window, touchscreen).release(0, timeButtonCenter, window);
     auto* replayTimeDialog = window->findChild<QObject*>("replayTimeDialog");
     auto* replayTimeInput = window->findChild<QObject*>("replayTimeInput");
+    auto* replayTimeDuration = window->findChild<QQuickItem*>("replayTimeDuration");
     if (!replayTimeDialog || !replayTimeInput ||
         !QTest::qWaitFor([&] { return replayTimeDialog->property("opened").toBool(); })) {
         std::cerr << "Replay time dialog did not open\n";
+        return 1;
+    }
+    if (!replayTimeDuration || !replayTimeDuration->isVisible() ||
+        !replayTimeDuration->property("text").toString().contains(QLocale().toString(0.512, 'g', 8))) {
+        std::cerr << "Replay time dialog did not display the recorded duration\n";
         return 1;
     }
     replayTimeInput->setProperty("text", QStringLiteral("999"));
