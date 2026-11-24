@@ -445,7 +445,8 @@ int main(int argc, char** argv) {
                 "daemon did not separate multi-block analysis from the latest preview");
         const auto lastAnalysisSequence = rollAnalysis["sequence"].toString().toULongLong();
         require(lastAnalysisSequence >= 3, "multi-block analysis ended before the fourth block");
-        require(rollAnalysis["analysis_first_sequence"] == QString::number(lastAnalysisSequence - 3) &&
+        require(rollAnalysis["analysis_generation"] == rollHistory["generation"] &&
+                rollAnalysis["analysis_first_sequence"] == QString::number(lastAnalysisSequence - 3) &&
                 rollAnalysis["analysis_configuration_segment"].isString() &&
                 rollAnalysis["analysis_gap_before"].isBool(),
                 "daemon did not identify the analysis interval independently of the preview");

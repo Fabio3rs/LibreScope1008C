@@ -412,10 +412,11 @@ struct Session {
                 auto analysis_time_quality = batch.time_quality;
                 auto analysis_host_time = batch.host_timestamp_ns;
                 double analysis_time = batch.timestamp_seconds;
+                const auto analysis_generation = preview.history.generation();
                 std::array<std::vector<float>, 8> combined;
                 if (!history_triggered && requested_blocks > 1 && batch.source == core::SignalSource::Simulated) {
                     const auto back = std::min(batch.sequence_id, static_cast<uint64_t>(requested_blocks - 1));
-                    const auto history = preview.history.read_range(preview.history.status().generation,
+                    const auto history = preview.history.read_range(analysis_generation,
                                                                    batch.sequence_id - back, back + 1);
                     if (history && history->back()) {
                         auto begin = history->size() - 1;
@@ -462,6 +463,7 @@ struct Session {
                 reply["analysis_f32le"] = std::move(windows);
                 reply["analysis_units"] = std::move(units);
                 reply["analysis_blocks"] = static_cast<int>(analysis_blocks);
+                reply["analysis_generation"] = std::to_string(analysis_generation);
                 reply["analysis_first_sequence"] = std::to_string(analysis_first_sequence);
                 reply["analysis_configuration_segment"] = std::to_string(batch.configuration_segment_id);
                 reply["analysis_gap_before"] = analysis_gap_before;

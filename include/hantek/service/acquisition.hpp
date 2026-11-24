@@ -61,7 +61,11 @@ public:
         bytes_ = peak_bytes_ = evicted_ = 0;
         missed_.store(0, std::memory_order_relaxed);
         budget_ = budget;
-        ++generation_;
+        generation_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] uint64_t generation() const noexcept {
+        return generation_.load(std::memory_order_relaxed);
     }
 
     void publish(const core::SampleBatch& batch) {
@@ -112,7 +116,7 @@ public:
     [[nodiscard]] Status status() const {
         std::lock_guard lock(mutex_);
         Status result{budget_, bytes_, peak_bytes_, blocks_.size(), evicted_,
-                      missed_.load(std::memory_order_relaxed), generation_, {}, {}};
+                      missed_.load(std::memory_order_relaxed), generation(), {}, {}};
         if (!blocks_.empty()) {
             result.first = blocks_.front().sequence_id;
             result.last = blocks_.back().sequence_id;
@@ -127,7 +131,7 @@ public:
         if (count == 0 || count > max_query_blocks || count - 1 > UINT64_MAX - first)
             return std::nullopt;
         std::lock_guard lock(mutex_);
-        if (generation != generation_) return std::nullopt;
+        if (generation != this->generation()) return std::nullopt;
         BlockRange result(count);
         auto it = std::ranges::lower_bound(blocks_, first, {}, &core::SampleBatch::sequence_id);
         for (size_t index = 0; index < count && it != blocks_.end(); ++index) {
@@ -149,7 +153,8 @@ private:
     mutable std::mutex mutex_;
     std::deque<core::SampleBatch> blocks_;
     size_t budget_{0}, bytes_{0}, peak_bytes_{0};
-    uint64_t evicted_{0}, generation_{0};
+    uint64_t evicted_{0};
+    std::atomic<uint64_t> generation_{0};
     std::atomic_uint64_t missed_{0};
 };
 
