@@ -1014,13 +1014,18 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
         const auto channel = std::countr_zero(mask);
         result.channel = channel + 1;
         std::vector<float> minimum, maximum;
-        index->get_session_envelope(channel, minimum, maximum, 256);
+        std::vector<bool> gaps;
+        index->get_session_envelope(channel, minimum, maximum, 256, &gaps);
         result.bins.reserve(static_cast<qsizetype>(minimum.size()));
         for (size_t i = 0; i < minimum.size(); ++i) {
+            QVariantList bin;
             if (std::isfinite(minimum[i]) && std::isfinite(maximum[i]))
-                result.bins.append(QVariant::fromValue(QVariantList{minimum[i], maximum[i]}));
-            else
-                result.bins.append(QVariant::fromValue(QVariantList{}));
+                bin = {minimum[i], maximum[i]};
+            if (gaps[i]) {
+                if (bin.isEmpty()) bin = {QVariant{}, QVariant{}};
+                bin.append(true);
+            }
+            result.bins.append(QVariant::fromValue(std::move(bin)));
         }
         return result;
     }));

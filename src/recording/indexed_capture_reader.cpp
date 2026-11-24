@@ -442,12 +442,14 @@ const BlockIndexEntry& IndexedCaptureReader::index_entry(size_t block_index) con
 }
 
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
-                                                std::vector<float>& out_max, size_t max_bins) const {
+                                                std::vector<float>& out_max, size_t max_bins,
+                                                std::vector<bool>* gaps) const {
     std::lock_guard lock(mutex_);
     out_min.clear();
     out_max.clear();
     const size_t ch = std::min(channel, size_t{7});
     const auto bins = max_bins ? std::min(max_bins, entries_.size()) : entries_.size();
+    if (gaps) gaps->assign(bins, false);
     if (!bins) return;
     out_min.reserve(bins);
     out_max.reserve(bins);
@@ -459,6 +461,7 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         float minimum = std::numeric_limits<float>::infinity();
         float maximum = -minimum;
         for (size_t i = begin; i < end; ++i) {
+            if (gaps && entries_[i].gap_before) (*gaps)[bin] = true;
             minimum = std::min(minimum, entries_[i].min_volts[ch]);
             maximum = std::max(maximum, entries_[i].max_volts[ch]);
         }
@@ -466,6 +469,8 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         out_max.push_back(minimum <= maximum ? maximum : std::numeric_limits<float>::quiet_NaN());
         begin = end;
     }
+    if (gaps && !segments_.empty() && segments_.back().terminal_gap)
+        gaps->back() = true;
 }
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(const BlockIndexEntry& entry) {

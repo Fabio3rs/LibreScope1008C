@@ -160,7 +160,7 @@ public:
 
     /// Agrupa os extremos de blocos consecutivos, sem carregar amostras. Zero mantém um bin por bloco.
     void get_session_envelope(size_t channel, std::vector<float>& out_min, std::vector<float>& out_max,
-                              size_t max_bins = 0) const;
+                              size_t max_bins = 0, std::vector<bool>* gaps = nullptr) const;
 
     /// Define o teto de memória máxima do cache LRU (bytes)
     void set_cache_memory_limit(size_t max_bytes) noexcept;

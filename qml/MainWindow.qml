@@ -879,9 +879,15 @@ ApplicationWindow {
                     onPaint: {
                         const ctx = getContext("2d")
                         ctx.clearRect(0, 0, width, height)
+                        ctx.fillStyle = ScopeTheme.stateWarning
+                        for (let i = 0; i < bins.length; ++i) {
+                            if (bins[i][2] === true)
+                                ctx.fillRect(width * i / bins.length, 0, Math.max(2, width / bins.length), 3)
+                        }
+                        const hasEnvelope = bin => typeof bin[0] === "number" && typeof bin[1] === "number"
                         let low = Infinity, high = -Infinity
                         for (const bin of bins) {
-                            if (bin.length !== 2) continue
+                            if (!hasEnvelope(bin)) continue
                             low = Math.min(low, bin[0])
                             high = Math.max(high, bin[1])
                         }
@@ -891,7 +897,7 @@ ApplicationWindow {
                         ctx.beginPath()
                         for (let i = 0; i < bins.length; ++i) {
                             const bin = bins[i]
-                            if (bin.length !== 2) continue
+                            if (!hasEnvelope(bin)) continue
                             const x = width * (i + 0.5) / bins.length
                             ctx.moveTo(x, y(bin[1]))
                             ctx.lineTo(x, Math.max(y(bin[0]), y(bin[1]) + 1))

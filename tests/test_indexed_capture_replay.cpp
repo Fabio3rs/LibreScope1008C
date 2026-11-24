@@ -392,6 +392,13 @@ void test_windowed_read_and_decimation() {
     TEST_ASSERT(reader.open_file(file_path).has_value());
 
     // Solicita uma fatia de 2500 amostras a partir do índice 1200 com decimação para 512 pontos de tela
+    std::vector<float> minimum, maximum;
+    std::vector<bool> gaps;
+    reader.get_session_envelope(0, minimum, maximum, 5, &gaps);
+    TEST_ASSERT((gaps == std::vector<bool>{false, true, false, false, false}));
+    TEST_ASSERT(std::isfinite(maximum[1]));
+    TEST_ASSERT(reader.cache_misses() == 0);
+
     auto win_res = reader.read_window(1200, 2500, 512);
     TEST_ASSERT(win_res.has_value());
     const auto& win = *win_res;
