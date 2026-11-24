@@ -397,6 +397,16 @@ int main(int argc, char** argv) {
                 "Roll configuration retained the previous Single setting");
         require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
                 "Single silently changed the continuous configuration");
+        const auto beforeInvalidStart = op("status");
+        require(!request({{"v", 1}, {"op", "start"}, {"record", "false"}})["ok"].toBool() &&
+                !request({{"v", 1}, {"op", "start"}, {"single", 1}})["ok"].toBool(),
+                "start accepted a non-boolean recording or Single flag");
+        const auto afterInvalidStart = op("status");
+        require(afterInvalidStart["state"] == beforeInvalidStart["state"] &&
+                afterInvalidStart["recording"] == beforeInvalidStart["recording"] &&
+                afterInvalidStart["single"] == beforeInvalidStart["single"] &&
+                afterInvalidStart["file"] == beforeInvalidStart["file"],
+                "invalid start changed recording state");
         require(op("start")["ok"].toBool(), "could not start simulator Roll");
         require(poll([&] { return op("history")["blocks"].toString().toULongLong() >= 4; }),
                 "simulator Roll did not publish four history blocks");

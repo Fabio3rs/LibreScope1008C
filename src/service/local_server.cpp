@@ -602,6 +602,12 @@ struct Session {
         }
         if (op != "configure" && op != "start") return error("unknown operation");
         if (worker.joinable()) return error("acquisition in progress");
+        const auto& single = request["single"];
+        const auto& record = request["record"];
+        if (request.object_items().contains("single") && !single.is_bool())
+            return error("single must be a boolean");
+        if (request.object_items().contains("record") && !record.is_bool())
+            return error("record must be a boolean");
         if (op == "configure") {
             const auto d = request["device"].string_value();
             const auto s = request["storage"].string_value();
@@ -639,9 +645,6 @@ struct Session {
             if ((d == "usb" && !protocol::supports_usb_rate(acquisition_mode, code)) ||
                 (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
                 return error("unsupported rate or mode for selected device");
-            const auto& single = request["single"];
-            if (request.object_items().contains("single") && !single.is_bool())
-                return error("single must be a boolean");
             if (single.bool_value() && acquisition_mode != core::AcquisitionMode::Triggered)
                 return error("Single requires Triggered acquisition");
             const auto selected_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
@@ -733,8 +736,8 @@ struct Session {
             trigger = triggered_usb ? t : "";
             trigger_edge = triggered_usb ? edge : "";
             pre_trigger_percent = static_cast<int>(percent);
-            if (request.object_items().contains("record")) {
-                record_enabled = request["record"].bool_value();
+            if (record.is_bool()) {
+                record_enabled = record.bool_value();
             }
             if (acquisition_mode != core::AcquisitionMode::Triggered) {
                 single_mode = false;
@@ -750,12 +753,11 @@ struct Session {
         uint64_t rotate_seconds = 0;
         uint64_t disk_reserve_bytes = 0;
         const bool has_disk_reserve = request.object_items().contains("disk_reserve_bytes");
+        const bool recording = record.is_bool() ? record.bool_value() : record_enabled;
         const auto read_recording_limit = [&](const char* name, uint64_t& limit, double minimum) {
             if (!request.object_items().contains(name)) return true;
             const auto& field = request[name];
             const auto bytes = field.number_value();
-            const bool recording = request.object_items().contains("record")
-                ? request["record"].bool_value() : record_enabled;
             if (!recording || !field.is_number() || !(bytes >= minimum && bytes <= 9007199254740991.0) ||
                 std::floor(bytes) != bytes)
                 return false;
@@ -768,23 +770,19 @@ struct Session {
         if (!read_recording_limit("disk_reserve_bytes", disk_reserve_bytes, 0))
             return error("disk_reserve_bytes requires recording and nonnegative integer bytes");
         const auto& sync = request["sync_on_close"];
-        const bool recording = request.object_items().contains("record")
-            ? request["record"].bool_value() : record_enabled;
         if (request.object_items().contains("sync_on_close") &&
             (!sync.is_bool() || (sync.bool_value() && !recording)))
             return error("sync_on_close requires a boolean and an enabled recording");
-        if (request["single"].bool_value() && mode != "triggered")
+        if (single.bool_value() && mode != "triggered")
             return error("Single requires Triggered acquisition");
-        if (request.object_items().contains("single")) {
-            single_mode = request["single"].bool_value();
+        if (single.is_bool()) {
+            single_mode = single.bool_value();
         } else if (trigger == "single") {
             single_mode = true;
         } else {
             single_mode = false;
         }
-        if (request.object_items().contains("record")) {
-            record_enabled = request["record"].bool_value();
-        }
+        record_enabled = recording;
         return start_worker(rotate_bytes, rotate_seconds,
                             has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt, sync.bool_value());
     }
