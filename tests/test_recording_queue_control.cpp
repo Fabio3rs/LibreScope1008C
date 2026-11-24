@@ -368,10 +368,9 @@ void test_preview_decoupling_under_heavy_load() {
         configs[ch].range = core::VoltageRange::Range_20V;
     }
 
-    std::atomic<bool> ui_running{true};
     // Thread de UI lenta que consulta preview segurando ou lendo periodicamente
-    std::thread slow_ui([&] {
-        while (ui_running.load()) {
+    std::jthread slow_ui([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
             auto [rev, snapshot] = preview.read(512, "");
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
@@ -391,7 +390,7 @@ void test_preview_decoupling_under_heavy_load() {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
 
-    ui_running.store(false);
+    slow_ui.request_stop();
     slow_ui.join();
     queue.finish();
 
