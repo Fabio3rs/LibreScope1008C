@@ -34,7 +34,7 @@
 | **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | **Concluída** | G09, G07 | `probe_profile.hpp`, `CalibrationProfile`, inversão e trigger, CLI `--probe`/`--invert`, `TestProbeAndCalibrationProfiles` (26/26 CTest) | Concluída |
 | **G14** | M3 | Evoluir LSREC com integridade | P0 | **Concluída** | G09 | Trailer de 64B (`LSEND01`), 4 estados de integridade, `audit_integrity`, `recover_capture`, `TestLsrecIntegrity` (27/27 CTest) | Concluída |
 | **G15** | M3 | Controle de filas, perdas e custo | P0 | **Concluída** | G12, G14 | Buffer bounded, 3 políticas de overflow, abort determinístico (< 100 ms), desacoplamento Preview/UI, `TestRecordingQueueControl` (28/28 CTest) | Concluída |
-| **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | Pendente | G14, G15 | Sessões multi-segmento | Gravação contínua 8h+ |
+| **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | **Concluída** | G14, G15 | `RotatingCaptureWriter`, rotação por tamanho/tempo, `session_manifest.json`, parada limpa < 100 MB (`ClosureReason::DiskSpaceLow`), `TestCaptureRotation` (29/29 CTest) | Concluída |
 | **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | Pendente | G14, G15, G16 | Injeção de falhas e recovery tool | Testes de interrupção abrupta |
 | **G18** | M3 | Replay por janela, índice e cache | P1 | Pendente | G14, G15, G16 | Indexador temporal/bloco | Navegação em datasets > RAM |
 | **G19** | M3 | Exportação por streaming (CSV, AMR, texto) | P1 | Pendente | G18, G09, G06 | Exportador assíncrono com progresso | Exportação parcial e integral |
@@ -309,6 +309,25 @@
   - Criado `tests/test_recording_queue_control.cpp` com 8 baterias completas de testes.
   - CTest em `build_qt6_official`: **28/28 testes passando (100% de sucesso)**.
 - **Critério de Aceite G15:** Cumprido integralmente.
+
+### [2026-11-24] G16: Rotação, Manifesto e Orçamento de Disco
+- **Gravador Multi-Segmento com Rotação Automática (`RotatingCaptureWriter`):**
+  - Implementado `RotatingCaptureWriter` em `include/hantek/recording/rotating_capture_writer.hpp` e `src/recording/rotating_capture_writer.cpp`.
+  - Nomenclatura determinística sequencial: `<stem>_part0001.lsrec`, `<stem>_part0002.lsrec`, etc.
+  - Suporte a particionamento por tamanho configurável (`max_segment_bytes`) e por duração decorrida (`max_segment_duration`).
+  - Cada segmento gerado é um arquivo `.lsrec` autônomo e válido com cabeçalho de 64 bytes e completion trailer `LSEND01\0` de 64 bytes.
+- **Continuidade Monotônica e Zero Perdas:**
+  - Virada de arquivo transparente: `last_sequence(N) + 1 == first_sequence(N+1)`. O lote que atinge o limiar é escrito no segmento seguinte sem perda de amostras nem repetições.
+- **Manifesto da Sessão (`session_manifest.json`):**
+  - Geração automática do manifesto ao concluir a sessão, consolidando: taxa de amostragem, máscara de canais, formato de amostras, total de blocos, total de amostras por canal, motivo de encerramento (`ClosureReason`), e a lista completa de segmentos com seus caminhos, tamanhos em bytes, limites de sequência, timestamps de início/fim e checksums CRC32 individuais.
+- **Orçamento e Parada Preventiva por Espaço em Disco (`min_disk_free_bytes`):**
+  - Monitoramento contínuo de espaço livre na partição com teto de segurança configurável (padrão de 100 MB).
+  - Em caso de esgotamento de disco, fecha o segmento ativo com `ClosureReason::DiskSpaceLow`, emite o trailer com a respectiva causa e gera o manifesto formalizando o encerramento preventivo antes de ocorrer falha no SO.
+- **Documentação e Testes:**
+  - Criado `docs/architecture/capture-rotation-and-manifest.md`.
+  - Criado `tests/test_capture_rotation.cpp` com 5 baterias de testes: rotação por tamanho, rotação por tempo, validação completa do schema e checksums do manifesto, parada limpa por espaço em disco e continuidade de dados entre segmentos adjacentes.
+  - CTest em `build_qt6_official`: **29/29 testes passando (100% de sucesso)**.
+- **Critério de Aceite G16:** Cumprido integralmente.
 
 
 

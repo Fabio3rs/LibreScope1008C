@@ -1,0 +1,400 @@
+#include "hantek/recording/rotating_capture_writer.hpp"
+#include "vendor/json11/json11.hpp"
+
+#include <cstdio>
+#include <iomanip>
+#include <sstream>
+#include <fstream>
+#include <algorithm>
+
+namespace hantek::recording {
+
+RotatingCaptureWriter::RotatingCaptureWriter() {
+    disk_space_provider_ = [](const std::filesystem::path& path) -> uint64_t {
+        std::error_code ec;
+        auto dir = path.parent_path().empty() ? std::filesystem::current_path() : path.parent_path();
+        auto space = std::filesystem::space(dir, ec);
+        return ec ? std::numeric_limits<uint64_t>::max() : space.available;
+    };
+}
+
+RotatingCaptureWriter::~RotatingCaptureWriter() {
+    if (is_open_) {
+        close(ClosureReason::Normal);
+    }
+}
+
+RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noexcept {
+    std::lock_guard lock(other.mutex_);
+    base_path_ = std::move(other.base_path_);
+    manifest_path_ = std::move(other.manifest_path_);
+    sample_rate_ = other.sample_rate_;
+    channel_rate_hz_ = other.channel_rate_hz_;
+    channel_mask_ = other.channel_mask_;
+    format_ = other.format_;
+    creation_ = other.creation_;
+    ranges_ = other.ranges_;
+    policy_ = other.policy_;
+    current_writer_ = std::move(other.current_writer_);
+    current_segment_path_ = std::move(other.current_segment_path_);
+    current_segment_index_ = other.current_segment_index_;
+    current_segment_first_seq_ = other.current_segment_first_seq_;
+    current_segment_last_seq_ = other.current_segment_last_seq_;
+    current_segment_start_ns_ = other.current_segment_start_ns_;
+    current_segment_end_ns_ = other.current_segment_end_ns_;
+    current_segment_blocks_ = other.current_segment_blocks_;
+    current_segment_samples_ = other.current_segment_samples_;
+    current_segment_open_time_ = other.current_segment_open_time_;
+    global_total_blocks_ = other.global_total_blocks_;
+    global_total_samples_per_channel_ = other.global_total_samples_per_channel_;
+    completed_segments_ = std::move(other.completed_segments_);
+    is_open_ = other.is_open_;
+    disk_space_provider_ = std::move(other.disk_space_provider_);
+    other.is_open_ = false;
+}
+
+RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& other) noexcept {
+    if (this == &other) return *this;
+    std::scoped_lock lock(mutex_, other.mutex_);
+    if (is_open_) {
+        close(ClosureReason::Normal);
+    }
+    base_path_ = std::move(other.base_path_);
+    manifest_path_ = std::move(other.manifest_path_);
+    sample_rate_ = other.sample_rate_;
+    channel_rate_hz_ = other.channel_rate_hz_;
+    channel_mask_ = other.channel_mask_;
+    format_ = other.format_;
+    creation_ = other.creation_;
+    ranges_ = other.ranges_;
+    policy_ = other.policy_;
+    current_writer_ = std::move(other.current_writer_);
+    current_segment_path_ = std::move(other.current_segment_path_);
+    current_segment_index_ = other.current_segment_index_;
+    current_segment_first_seq_ = other.current_segment_first_seq_;
+    current_segment_last_seq_ = other.current_segment_last_seq_;
+    current_segment_start_ns_ = other.current_segment_start_ns_;
+    current_segment_end_ns_ = other.current_segment_end_ns_;
+    current_segment_blocks_ = other.current_segment_blocks_;
+    current_segment_samples_ = other.current_segment_samples_;
+    current_segment_open_time_ = other.current_segment_open_time_;
+    global_total_blocks_ = other.global_total_blocks_;
+    global_total_samples_per_channel_ = other.global_total_samples_per_channel_;
+    completed_segments_ = std::move(other.completed_segments_);
+    is_open_ = other.is_open_;
+    disk_space_provider_ = std::move(other.disk_space_provider_);
+    other.is_open_ = false;
+    return *this;
+}
+
+std::filesystem::path RotatingCaptureWriter::make_segment_path(size_t index) const {
+    if (!policy_.max_segment_bytes && !policy_.max_segment_duration) {
+        return base_path_;
+    }
+    auto stem = base_path_.stem().string();
+    auto ext = base_path_.extension().string();
+    if (ext.empty()) ext = ".lsrec";
+
+    std::ostringstream oss;
+    oss << stem << "_part" << std::setfill('0') << std::setw(4) << index << ext;
+    if (base_path_.has_parent_path()) {
+        return base_path_.parent_path() / oss.str();
+    }
+    return std::filesystem::path(oss.str());
+}
+
+uint64_t RotatingCaptureWriter::check_disk_space(const std::filesystem::path& path) const {
+    if (disk_space_provider_) {
+        return disk_space_provider_(path);
+    }
+    std::error_code ec;
+    auto dir = path.parent_path().empty() ? std::filesystem::current_path() : path.parent_path();
+    auto space = std::filesystem::space(dir, ec);
+    return ec ? std::numeric_limits<uint64_t>::max() : space.available;
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(uint64_t next_seq) {
+    ++current_segment_index_;
+    current_segment_path_ = make_segment_path(current_segment_index_);
+
+    const uint64_t free_space = check_disk_space(current_segment_path_);
+    if (free_space < policy_.min_disk_free_bytes) {
+        return std::unexpected(core::DeviceError::BufferOverflow);
+    }
+
+    auto res = current_writer_.open(
+        current_segment_path_,
+        sample_rate_,
+        channel_mask_,
+        format_,
+        channel_rate_hz_,
+        next_seq,
+        creation_,
+        ranges_
+    );
+    if (!res) return res;
+
+    if (policy_.enable_completion_trailer) {
+        current_writer_.enable_completion_trailer(true);
+    }
+
+    current_segment_first_seq_ = next_seq;
+    current_segment_last_seq_ = next_seq;
+    current_segment_blocks_ = 0;
+    current_segment_samples_ = 0;
+    current_segment_start_ns_ = 0;
+    current_segment_end_ns_ = 0;
+    current_segment_open_time_ = std::chrono::steady_clock::now();
+
+    return {};
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason) {
+    if (!current_writer_.is_open()) return {};
+
+    auto close_res = current_writer_.close(false, reason, policy_.enable_completion_trailer);
+
+    // Mede tamanho final do arquivo e calcula checksum CRC32 do segmento
+    std::error_code ec;
+    uint64_t size_bytes = std::filesystem::file_size(current_segment_path_, ec);
+    if (ec) size_bytes = 0;
+
+    uint32_t file_crc = 0;
+    std::ifstream is(current_segment_path_, std::ios::binary);
+    if (is.good()) {
+        std::vector<uint8_t> buffer(64 * 1024);
+        while (is.good()) {
+            is.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
+            const auto count = static_cast<size_t>(is.gcount());
+            if (count > 0) {
+                file_crc = Crc32::calculate(std::span(buffer.data(), count), ~file_crc);
+            }
+        }
+    }
+
+    SegmentRecord rec;
+    rec.index = current_segment_index_;
+    rec.file_path = current_segment_path_;
+    rec.file_name = current_segment_path_.filename().string();
+    rec.file_size_bytes = size_bytes;
+    rec.file_crc32 = file_crc;
+    rec.first_sequence = current_segment_first_seq_;
+    rec.last_sequence = current_segment_last_seq_;
+    rec.total_blocks = current_segment_blocks_;
+    rec.total_samples_per_channel = current_segment_samples_;
+    rec.start_timestamp_ns = current_segment_start_ns_;
+    rec.end_timestamp_ns = current_segment_end_ns_;
+    rec.closure_reason = reason;
+
+    completed_segments_.push_back(std::move(rec));
+    return close_res;
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
+    const std::filesystem::path& base_path,
+    double sample_rate,
+    uint8_t channel_mask,
+    SampleStorageFormat format,
+    double channel_rate_hz,
+    std::optional<uint64_t> first_sequence,
+    CaptureCreation creation,
+    std::optional<ChannelRanges> ranges,
+    RotationPolicy policy
+) {
+    std::lock_guard lock(mutex_);
+    if (is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+
+    base_path_ = base_path;
+    sample_rate_ = sample_rate;
+    channel_rate_hz_ = channel_rate_hz;
+    channel_mask_ = channel_mask;
+    format_ = format;
+    creation_ = creation;
+    ranges_ = ranges;
+    policy_ = policy;
+
+    if (base_path_.has_parent_path()) {
+        manifest_path_ = base_path_.parent_path() / "session_manifest.json";
+    } else {
+        manifest_path_ = "session_manifest.json";
+    }
+
+    current_segment_index_ = 0;
+    global_total_blocks_ = 0;
+    global_total_samples_per_channel_ = 0;
+    completed_segments_.clear();
+
+    const uint64_t initial_seq = first_sequence.value_or(0);
+    auto seg_res = start_new_segment(initial_seq);
+    if (!seg_res) return seg_res;
+
+    is_open_ = true;
+    return {};
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
+    const core::SampleBatch& batch,
+    uint8_t extra_flags
+) {
+    std::lock_guard lock(mutex_);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+
+    // 1. Verificação contínua de espaço em disco
+    const uint64_t free_space = check_disk_space(current_segment_path_);
+    if (free_space < policy_.min_disk_free_bytes) {
+        (void)close_current_segment(ClosureReason::DiskSpaceLow);
+        write_manifest(ClosureReason::DiskSpaceLow);
+        is_open_ = false;
+        return std::unexpected(core::DeviceError::BufferOverflow);
+    }
+
+    // 2. Verificação de necessidade de rotação
+    bool should_rotate = false;
+    if (current_segment_blocks_ > 0) {
+        if (policy_.max_segment_bytes &&
+            current_writer_.telemetry().total_bytes() >= *policy_.max_segment_bytes) {
+            should_rotate = true;
+        } else if (policy_.max_segment_duration) {
+            const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::steady_clock::now() - current_segment_open_time_);
+            if (elapsed >= *policy_.max_segment_duration) {
+                should_rotate = true;
+            }
+        }
+    }
+
+    if (should_rotate) {
+        auto close_res = close_current_segment(ClosureReason::Normal);
+        if (!close_res) return close_res;
+
+        auto start_res = start_new_segment(batch.sequence_id);
+        if (!start_res) {
+            write_manifest(ClosureReason::IoError);
+            is_open_ = false;
+            return start_res;
+        }
+    }
+
+    // 3. Gravação do lote
+    if (current_segment_blocks_ == 0) {
+        current_segment_start_ns_ = batch.host_timestamp_ns.value_or(
+            static_cast<uint64_t>(batch.timestamp_seconds * 1e9));
+    }
+
+    auto write_res = current_writer_.write_batch(batch, extra_flags);
+    if (!write_res) return write_res;
+
+    current_segment_last_seq_ = batch.sequence_id;
+    current_segment_end_ns_ = batch.host_timestamp_ns.value_or(
+        static_cast<uint64_t>(batch.timestamp_seconds * 1e9));
+    ++current_segment_blocks_;
+    ++global_total_blocks_;
+
+    size_t batch_pts = 0;
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (channel_mask_ & (1u << ch)) {
+            batch_pts = batch.sample_count(ch);
+            break;
+        }
+    }
+    current_segment_samples_ += batch_pts;
+    global_total_samples_per_channel_ += batch_pts;
+
+    return {};
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
+    std::lock_guard lock(mutex_);
+    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    return current_writer_.flush();
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReason reason) {
+    std::lock_guard lock(mutex_);
+    if (!is_open_) return {};
+
+    auto close_res = close_current_segment(reason);
+    write_manifest(reason);
+    is_open_ = false;
+    return close_res;
+}
+
+bool RotatingCaptureWriter::is_open() const noexcept {
+    std::lock_guard lock(mutex_);
+    return is_open_;
+}
+
+std::vector<SegmentRecord> RotatingCaptureWriter::segments() const {
+    std::lock_guard lock(mutex_);
+    return completed_segments_;
+}
+
+std::filesystem::path RotatingCaptureWriter::manifest_path() const {
+    std::lock_guard lock(mutex_);
+    return manifest_path_;
+}
+
+uint64_t RotatingCaptureWriter::total_blocks() const noexcept {
+    std::lock_guard lock(mutex_);
+    return global_total_blocks_;
+}
+
+uint64_t RotatingCaptureWriter::total_samples_per_channel() const noexcept {
+    std::lock_guard lock(mutex_);
+    return global_total_samples_per_channel_;
+}
+
+size_t RotatingCaptureWriter::current_segment_index() const noexcept {
+    std::lock_guard lock(mutex_);
+    return current_segment_index_;
+}
+
+void RotatingCaptureWriter::write_manifest(ClosureReason final_reason) {
+    using namespace json11;
+
+    Json::array segments_arr;
+    for (const auto& seg : completed_segments_) {
+        std::ostringstream crc_hex;
+        crc_hex << "0x" << std::hex << std::setfill('0') << std::setw(8) << seg.file_crc32;
+
+        Json::object obj;
+        obj["index"] = static_cast<int>(seg.index);
+        obj["file_name"] = seg.file_name;
+        obj["file_path"] = seg.file_path.string();
+        obj["file_size_bytes"] = std::to_string(seg.file_size_bytes);
+        obj["file_crc32"] = crc_hex.str();
+        obj["first_sequence"] = std::to_string(seg.first_sequence);
+        obj["last_sequence"] = std::to_string(seg.last_sequence);
+        obj["total_blocks"] = std::to_string(seg.total_blocks);
+        obj["total_samples_per_channel"] = std::to_string(seg.total_samples_per_channel);
+        obj["start_timestamp_ns"] = std::to_string(seg.start_timestamp_ns);
+        obj["end_timestamp_ns"] = std::to_string(seg.end_timestamp_ns);
+        obj["closure_reason"] = std::string(to_string(seg.closure_reason));
+        segments_arr.push_back(obj);
+    }
+
+    Json::object root;
+    root["manifest_version"] = 1;
+    root["base_file_path"] = base_path_.string();
+    root["sample_rate_hz"] = sample_rate_;
+    root["channel_rate_hz"] = channel_rate_hz_;
+    root["channel_mask"] = static_cast<int>(channel_mask_);
+    root["sample_format"] = (format_ == SampleStorageFormat::RawAdc12_Int16 ? "RawAdc12_Int16" : "Float32_Volts");
+    root["closure_reason"] = std::string(to_string(final_reason));
+    root["total_segments"] = static_cast<int>(completed_segments_.size());
+    root["total_blocks"] = std::to_string(global_total_blocks_);
+    root["total_samples_per_channel"] = std::to_string(global_total_samples_per_channel_);
+    root["segments"] = segments_arr;
+
+    const std::string json_text = Json(root).dump();
+    std::ofstream os(manifest_path_);
+    if (os.good()) {
+        os << json_text;
+    }
+}
+
+} // namespace hantek::recording

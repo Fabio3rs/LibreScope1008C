@@ -1,0 +1,148 @@
+#pragma once
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+#include <expected>
+
+#include "hantek/core/errors.hpp"
+#include "hantek/core/samples.hpp"
+#include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/capture_writer.hpp"
+
+namespace hantek::recording {
+
+/// Política de particionamento e orçamento de espaço em disco para gravações longas
+struct RotationPolicy {
+    std::optional<uint64_t> max_segment_bytes = std::nullopt;            ///< Tamanho máximo de cada segmento em bytes
+    std::optional<std::chrono::seconds> max_segment_duration = std::nullopt; ///< Duração máxima de cada segmento em segundos
+    uint64_t min_disk_free_bytes = 100 * 1024 * 1024;                    ///< Limite mínimo de segurança de espaço livre (100 MB)
+    bool enable_completion_trailer = true;                               ///< Emite trailer LSEND01 em todos os segmentos
+};
+
+/// Metadados registrados por segmento fechado
+struct SegmentRecord {
+    size_t index{0};
+    std::filesystem::path file_path;
+    std::string file_name;
+    uint64_t file_size_bytes{0};
+    uint32_t file_crc32{0};
+    uint64_t first_sequence{0};
+    uint64_t last_sequence{0};
+    uint64_t total_blocks{0};
+    uint64_t total_samples_per_channel{0};
+    uint64_t start_timestamp_ns{0};
+    uint64_t end_timestamp_ns{0};
+    ClosureReason closure_reason{ClosureReason::Normal};
+};
+
+/// Gravador de sessões particionadas em múltiplos segmentos contínuos com manifesto de sessão
+class RotatingCaptureWriter {
+public:
+    using DiskSpaceProvider = std::function<uint64_t(const std::filesystem::path&)>;
+
+    RotatingCaptureWriter();
+    ~RotatingCaptureWriter();
+
+    // Proíbe cópia
+    RotatingCaptureWriter(const RotatingCaptureWriter&) = delete;
+    RotatingCaptureWriter& operator=(const RotatingCaptureWriter&) = delete;
+
+    // Permite movimento
+    RotatingCaptureWriter(RotatingCaptureWriter&&) noexcept;
+    RotatingCaptureWriter& operator=(RotatingCaptureWriter&&) noexcept;
+
+    /**
+     * @brief Inicializa a sessão com rotação e orçamento de disco
+     */
+    [[nodiscard]] std::expected<void, core::DeviceError> open(
+        const std::filesystem::path& base_path,
+        double sample_rate,
+        uint8_t channel_mask,
+        SampleStorageFormat format = SampleStorageFormat::Float32_Volts,
+        double channel_rate_hz = 0,
+        std::optional<uint64_t> first_sequence = std::nullopt,
+        CaptureCreation creation = CaptureCreation::Replace,
+        std::optional<ChannelRanges> ranges = std::nullopt,
+        RotationPolicy policy = {}
+    );
+
+    /// Escreve um lote de amostras; rotaciona automaticamente se atingir limite de tamanho/tempo
+    [[nodiscard]] std::expected<void, core::DeviceError> write_batch(
+        const core::SampleBatch& batch,
+        uint8_t extra_flags = Flag_Normal
+    );
+
+    /// Força descarga no disco
+    std::expected<void, core::DeviceError> flush();
+
+    /// Encerra a sessão e gera o manifesto session_manifest.json
+    std::expected<void, core::DeviceError> close(ClosureReason reason = ClosureReason::Normal);
+
+    /// Verifica se a sessão está aberta
+    [[nodiscard]] bool is_open() const noexcept;
+
+    /// Lista de registros dos segmentos já finalizados
+    [[nodiscard]] std::vector<SegmentRecord> segments() const;
+
+    /// Caminho do manifesto de sessão
+    [[nodiscard]] std::filesystem::path manifest_path() const;
+
+    /// Total acumulado de blocos em todos os segmentos
+    [[nodiscard]] uint64_t total_blocks() const noexcept;
+
+    /// Total acumulado de amostras por canal em todos os segmentos
+    [[nodiscard]] uint64_t total_samples_per_channel() const noexcept;
+
+    /// Índice do segmento atualmente ativo (1-based)
+    [[nodiscard]] size_t current_segment_index() const noexcept;
+
+    /// Injeta provedor customizado de espaço em disco para testes
+    void set_disk_space_provider(DiskSpaceProvider provider) {
+        disk_space_provider_ = std::move(provider);
+    }
+
+private:
+    [[nodiscard]] std::filesystem::path make_segment_path(size_t index) const;
+    [[nodiscard]] std::expected<void, core::DeviceError> start_new_segment(uint64_t next_seq);
+    [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason);
+    [[nodiscard]] uint64_t check_disk_space(const std::filesystem::path& path) const;
+    void write_manifest(ClosureReason final_reason);
+
+    std::filesystem::path base_path_;
+    std::filesystem::path manifest_path_;
+    double sample_rate_{0.0};
+    double channel_rate_hz_{0.0};
+    uint8_t channel_mask_{0};
+    SampleStorageFormat format_{SampleStorageFormat::Float32_Volts};
+    CaptureCreation creation_{CaptureCreation::Replace};
+    std::optional<ChannelRanges> ranges_;
+    RotationPolicy policy_;
+
+    CaptureWriter current_writer_;
+    std::filesystem::path current_segment_path_;
+    size_t current_segment_index_{0};
+    uint64_t current_segment_first_seq_{0};
+    uint64_t current_segment_last_seq_{0};
+    uint64_t current_segment_start_ns_{0};
+    uint64_t current_segment_end_ns_{0};
+    uint64_t current_segment_blocks_{0};
+    uint64_t current_segment_samples_{0};
+    std::chrono::steady_clock::time_point current_segment_open_time_{};
+
+    uint64_t global_total_blocks_{0};
+    uint64_t global_total_samples_per_channel_{0};
+    std::vector<SegmentRecord> completed_segments_;
+
+    mutable std::mutex mutex_;
+    bool is_open_{false};
+    DiskSpaceProvider disk_space_provider_;
+};
+
+} // namespace hantek::recording

@@ -107,6 +107,7 @@ add_library(hantek_recording STATIC
     src/recording/capture_reader.cpp
     src/recording/session_telemetry.cpp
     src/recording/capture_recovery.cpp
+    src/recording/rotating_capture_writer.cpp
 )
 target_include_directories(hantek_recording PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -418,6 +419,11 @@ add_executable(test_recording_queue_control tests/test_recording_queue_control.c
 target_link_libraries(test_recording_queue_control PRIVATE hantek_core hantek_recording)
 add_test(NAME TestRecordingQueueControl COMMAND test_recording_queue_control WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestRecordingQueueControl PROPERTIES TIMEOUT 15)
+
+add_executable(test_capture_rotation tests/test_capture_rotation.cpp)
+target_link_libraries(test_capture_rotation PRIVATE hantek_core hantek_recording)
+add_test(NAME TestCaptureRotation COMMAND test_capture_rotation WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestCaptureRotation PROPERTIES TIMEOUT 15)
 
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp

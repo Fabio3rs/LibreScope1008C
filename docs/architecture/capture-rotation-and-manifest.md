@@ -1,0 +1,121 @@
+# Rotação de Captura, Manifesto de Sessão e Orçamento de Disco (G16)
+
+## 1. Visão Geral
+
+Gravações contínuas de longa duração (sessões de monitoramento de bancada ou diagnóstico automotivo em pista de 8h+) geram fluxos contínuos de dados binários que podem atingir dezenas de gigabytes. Manter toda a gravação em um único arquivo de tamanho arbitrário apresenta riscos operacionais graves:
+- Dificuldade de transferência, visualização e arquivamento de arquivos de 20+ GB.
+- Limitações de sistemas de arquivos legados (ex.: FAT32 em pendrives automotivos com teto de 4 GB por arquivo).
+- Risco de perda total em caso de corrupção ou interrupção de escrita no sistema operacional.
+- Esgotamento repentino de espaço em disco sem encerramento formal seguro.
+
+A tarefa **G16** implementa o `RotatingCaptureWriter`: um particionador seguro e append-only de sessões multi-segmento com rotação automática, monitoramento ativo de espaço livre em disco e geração de manifesto de sessão (`session_manifest.json`).
+
+---
+
+## 2. Nomenclatura Sequencial Determinística
+
+Para uma sessão com caminho base `captures/ensaio_ignicao.lsrec`, os segmentos gerados seguem a convenção determinística:
+
+```
+captures/
+  ├── ensaio_ignicao_part0001.lsrec
+  ├── ensaio_ignicao_part0002.lsrec
+  ├── ensaio_ignicao_part0003.lsrec
+  └── session_manifest.json
+```
+
+- Cada segmento é um arquivo `.lsrec` autônomo, completo e válido: possui seu próprio cabeçalho `CaptureFileHeader` (64 bytes), fluxo de blocos sincronizados por `0xAA55BEEF` (36 bytes cada) e registro final de conclusão `CaptureCompletionTrailer` (64 bytes, `LSEND01\0`).
+- Caso a rotação não esteja configurada (`max_segment_bytes == nullopt` e `max_segment_duration == nullopt`), a escrita é direcionada diretamente para o arquivo base sem particionamento.
+
+---
+
+## 3. Políticas de Rotação (`RotationPolicy`)
+
+```cpp
+struct RotationPolicy {
+    std::optional<uint64_t> max_segment_bytes = std::nullopt;            ///< Tamanho máximo de cada segmento (ex.: 500 MB)
+    std::optional<std::chrono::seconds> max_segment_duration = std::nullopt; ///< Duração máxima de cada segmento (ex.: 3600 s)
+    uint64_t min_disk_free_bytes = 100 * 1024 * 1024;                    ///< Mínimo de segurança de espaço livre (100 MB)
+    bool enable_completion_trailer = true;                               ///< Emite trailer LSEND01 em todos os segmentos
+};
+```
+
+1. **Rotação por Tamanho (`max_segment_bytes`):** Avalia os bytes efetivamente escritos pelo `CaptureWriter::telemetry().total_bytes()`. Ao atingir ou exceder o teto, fecha o segmento atual e abre o próximo com a sequência exata do lote subsequente.
+2. **Rotação por Tempo (`max_segment_duration`):** Monitora a duração decorrida desde a abertura do segmento atual via `std::chrono::steady_clock`. Ao cruzar o tempo configurado, a virada de arquivo é executada imediatamente antes do próximo lote.
+
+---
+
+## 4. Continuidade Temporal e Integridade entre Segmentos
+
+A virada de segmento é estritamente não-destrutiva e preserva a continuidade monotônica global:
+
+$$\text{last\_sequence}(S_k) + 1 = \text{first\_sequence}(S_{k+1})$$
+
+- O lote que aciona a rotação não é descartado: o segmento $S_k$ é fechado com seu trailer emitido, o segmento $S_{k+1}$ é aberto tendo `first_sequence = batch.sequence_id`, e o lote é imediatamente gravado no novo segmento.
+- Leitores (`CaptureReader`) que percorrem a lista ordenada de segmentos recuperam a sequência contínua completa de amostras sem descontinuidades nem lacunas artificiais.
+
+---
+
+## 5. Orçamento e Parada Preventiva por Espaço em Disco (`min_disk_free_bytes`)
+
+Para evitar falhas abruptas de escrita por disco cheio (que deixam arquivos inacabados no sistema operacional), o `RotatingCaptureWriter` realiza verificação contínua de espaço disponível:
+
+1. Antes de iniciar qualquer segmento e a cada chamada de `write_batch`, consulta o espaço livre disponível na partição (`std::filesystem::space`).
+2. Se `available_space < policy.min_disk_free_bytes` (padrão de 100 MB de margem de segurança):
+   - O segmento ativo é fechado imediatamente com `ClosureReason::DiskSpaceLow`.
+   - O trailer `LSEND01\0` é gravado atestando formalmente o motivo `DiskSpaceLow`.
+   - O manifesto `session_manifest.json` é gravado com `closure_reason = "DiskSpaceLow"`.
+   - A chamada retorna `DeviceError::BufferOverflow`, permitindo parada limpa de todo o pipeline de aquisição.
+3. Na auditoria com `CaptureReader::audit_integrity()`, o arquivo é certificado como íntegro (`CaptureIntegrityStatus::Complete`) com encerramento `DiskSpaceLow`.
+
+---
+
+## 6. Especificação do Manifesto de Sessão (`session_manifest.json`)
+
+O arquivo `session_manifest.json` é gravado no diretório pai da captura e consolida todos os metadados da gravação:
+
+```json
+{
+  "manifest_version": 1,
+  "base_file_path": "captures/ensaio_ignicao.lsrec",
+  "sample_rate_hz": 50000.0,
+  "channel_rate_hz": 50000.0,
+  "channel_mask": 255,
+  "sample_format": "Float32_Volts",
+  "closure_reason": "Normal",
+  "total_segments": 3,
+  "total_blocks": "1500",
+  "total_samples_per_channel": "300000",
+  "segments": [
+    {
+      "index": 1,
+      "file_name": "ensaio_ignicao_part0001.lsrec",
+      "file_path": "captures/ensaio_ignicao_part0001.lsrec",
+      "file_size_bytes": "524288000",
+      "file_crc32": "0x4a8f91b2",
+      "first_sequence": "0",
+      "last_sequence": "499",
+      "total_blocks": "500",
+      "total_samples_per_channel": "100000",
+      "start_timestamp_ns": "1732410000000000000",
+      "end_timestamp_ns": "1732410600000000000",
+      "closure_reason": "Normal"
+    },
+    ...
+  ]
+}
+```
+
+---
+
+## 7. Suíte de Testes e Validação (`TestCaptureRotation`)
+
+Registrada no CTest como `TestCaptureRotation`, com 5 baterias de testes:
+
+| Teste | Descrição | Resultado |
+|---|---|---|
+| `test_rotation_by_size` | Limite de 8 KB por segmento força rotação contínua em múltiplos arquivos mantendo `total_blocks == 15` e sequência contínua. | **Passou** |
+| `test_rotation_by_duration` | Limite de 1s de duração força rotação após intervalo temporal com contagens de blocos preservadas. | **Passou** |
+| `test_manifest_generation_and_validation` | Valida schema do `session_manifest.json`, conferência de tamanhos e conferência byte a byte dos checksums CRC32 de cada segmento. | **Passou** |
+| `test_low_disk_space_clean_stop` | Simulação com mock de disco esgotado (< 100 MB) encerra preventivamente com `ClosureReason::DiskSpaceLow` e trailer íntegro. | **Passou** |
+| `test_adjacent_segments_data_continuity` | Leitura integral em múltiplos segmentos com `CaptureReader` confirma 100% das amostras na ordem exata sem gaps. | **Passou** |
