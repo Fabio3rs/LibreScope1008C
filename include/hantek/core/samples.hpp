@@ -290,9 +290,24 @@ struct SampleBatch {
         }
 
         // 4. Medidas Temporais e Vcrms via interpolação linear dos cruzamentos
-        // Aggregate voltage statistics can use finite samples. Timing
-        // measurements require a contiguous window to avoid bridging gaps.
-        if (finite_count == n && is_sample_rate_valid() && stats.vpp_volts > 0.02f && n >= 4) {
+        // Timing uses the longest continuous run. Retain sample spacing and
+        // avoid pairing edges on opposite sides of a gap.
+        std::span<const float> timing_samples(s);
+        if (finite_count != n) {
+            size_t best_begin = 0, best_size = 0, run_begin = 0;
+            for (size_t i = 0; i < n; ++i) {
+                if (!std::isfinite(s[i])) {
+                    run_begin = i + 1;
+                } else if (i + 1 - run_begin > best_size) {
+                    best_begin = run_begin;
+                    best_size = i + 1 - run_begin;
+                }
+            }
+            timing_samples = timing_samples.subspan(best_begin, best_size);
+        }
+        if (is_sample_rate_valid() && stats.vpp_volts > 0.02f && timing_samples.size() >= 4) {
+            const auto s = timing_samples;
+            const auto n = s.size();
             const double dt = 1.0 / sample_rate_hz;
             const float thresh = stats.mid_volts;
             const float h = stats.vpp_volts * 0.05f; // Histerese de 5% para rejeição de ruído
