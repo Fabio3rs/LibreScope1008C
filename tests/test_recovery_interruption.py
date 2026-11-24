@@ -4,6 +4,7 @@ import json
 import os
 import csv
 import shutil
+import signal
 from pathlib import Path
 import struct
 import subprocess
@@ -47,6 +48,7 @@ with tempfile.TemporaryDirectory() as root:
         [recovery, source, destination], stdout=child_log, stderr=subprocess.STDOUT
     ) as child:
         staged = None
+        killed_during_staging = False
         try:
             deadline = time.monotonic() + recovery_timeout
             while child.poll() is None and time.monotonic() < deadline:
@@ -64,8 +66,10 @@ with tempfile.TemporaryDirectory() as root:
         finally:
             if child.poll() is None:
                 child.kill()
+                killed_during_staging = staged is not None
             child.wait(timeout=5)
-        if staged is None or child.returncode == 0:
+        killed_as_expected = child.returncode == (1 if os.name == "nt" else -signal.SIGKILL)
+        if not killed_during_staging or not killed_as_expected:
             child_log.seek(0)
             output = child_log.read().decode(errors="replace")
             raise AssertionError(
