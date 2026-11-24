@@ -734,6 +734,11 @@ int main(int argc, char* argv[]) {
     make_tone(3.0f, 32);
     if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.loadLsrecFile(gapFile)) return 1;
     if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position() == "Bloco 0"; })) return 1;
+    const auto csvPath = gapDir.filePath(QStringLiteral("janela % # \u6ce2.csv"));
+    if (!scope_ctrl.exportCsv(QUrl::fromLocalFile(csvPath).toString(QUrl::FullyEncoded))) return 1;
+    QFile csv(csvPath);
+    if (!csv.open(QIODevice::ReadOnly) || !csv.readLine().startsWith("SampleIndex,CH1_")) return 1;
+    csv.close();
     scope_ctrl.single();
     auto* neighbor = window->findChild<QQuickItem*>("gapNeighborButton");
     if (!neighbor || !QTest::qWaitFor([&]{ return neighbor->isVisible() && neighbor->height() >= 44; })) return 1;

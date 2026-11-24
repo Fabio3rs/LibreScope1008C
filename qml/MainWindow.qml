@@ -1148,8 +1148,7 @@ ApplicationWindow {
         nameFilters: ["Arquivos CSV (*.csv)"]
         onAccepted: {
             if (scopeController) {
-                var path = selectedFile.toString().replace(/^file:\/\/\/?/, "")
-                scopeController.exportCsv(path)
+                scopeController.exportCsv(selectedFile.toString())
             }
         }
     }

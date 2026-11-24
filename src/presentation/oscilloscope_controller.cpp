@@ -1240,7 +1240,9 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
     const auto n_points = batch.max_voltage_sample_count();
     if (n_points == 0) return false;
 
-    std::ofstream out(filePath.toStdString());
+    const QUrl url(filePath);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
+    std::ofstream out(QFileInfo(local).filesystemFilePath());
     if (!out) return false;
 
     out << "SampleIndex";
@@ -1262,7 +1264,8 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
         }
         out << "\n";
     }
-    return true;
+    out.close();
+    return out.good();
 }
 
 QVariantList OscilloscopeController::getPresetCategories() const {
