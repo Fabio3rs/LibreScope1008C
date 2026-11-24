@@ -1,6 +1,7 @@
 """Kill a real recovery after staging starts and verify safe retry."""
 import hashlib
 import json
+import csv
 from pathlib import Path
 import struct
 import subprocess
@@ -11,6 +12,7 @@ import zlib
 
 recovery = Path(sys.argv[1]).resolve()
 acqd = Path(sys.argv[2]).resolve()
+exporter = Path(sys.argv[3]).resolve()
 
 
 def digest(path):
@@ -105,5 +107,17 @@ with tempfile.TemporaryDirectory() as root:
     assert rebuilt["segments"][0]["integrity"] == "Complete"
     assert rebuilt["segments"][1]["integrity"] == "InterruptedRecoverable"
     assert rebuilt["segments"][1]["missing_segments_before"] == 1
+    reconstructed = directory / "reconstru\u00eddo-\u6ce2.json"
+    reconstructed.write_bytes(result.stdout)
+    exported = directory / "janela-\u5f62.csv"
+    subprocess.run([exporter, reconstructed.name, "--start", "3998", "--count", "3",
+                    "--channels", "1,8", "--time-ref", "sample", "-o", exported.name],
+                   cwd=directory, check=True, timeout=8)
+    lines = exported.read_text().splitlines()
+    start = lines.index("SampleIndex,CH1_V,CH8_V,Gap")
+    rows = list(csv.DictReader(lines[start:]))
+    assert [row["SampleIndex"] for row in rows] == ["3998", "3999", "4000"]
+    assert [row["Gap"] for row in rows] == ["0", "0", "1"]
+    assert all(row["CH1_V"] and row["CH8_V"] for row in rows)
     assert manifest.read_bytes() == b"{corrupt"
     assert digest(first) == first_original and digest(third) == third_original

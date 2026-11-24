@@ -356,7 +356,7 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(TestRecordingStall PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25)
     add_test(NAME TestRecoveryInterruption COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recovery_interruption.py"
-        $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd>)
+        $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd> $<TARGET_FILE:librescope_export>)
     set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 40)
 endif()
 
