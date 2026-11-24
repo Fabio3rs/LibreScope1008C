@@ -1,5 +1,6 @@
 #include <iostream>
 #include <iomanip>
+#include <sstream>
 #include <string>
 #include <vector>
 #include <fstream>
@@ -140,7 +141,44 @@ int main(int argc, char* argv[]) {
                 struct libusb_device_descriptor desc;
                 if (libusb_get_device_descriptor(dev_list[i], &desc) == 0) {
                     if (desc.idVendor == 0x0783 && (desc.idProduct == 0x5725 || desc.idProduct == 0x1008)) {
-                        matched_devices.push_back(dev_list[i]);
+                        auto* device = dev_list[i];
+                        matched_devices.push_back(device);
+                        std::ostringstream detail;
+                        detail << "VID:PID " << std::hex << std::setfill('0')
+                               << std::setw(4) << desc.idVendor << ':' << std::setw(4) << desc.idProduct
+                               << std::dec << ", barramento " << unsigned(libusb_get_bus_number(device))
+                               << ", endereco " << unsigned(libusb_get_device_address(device));
+                        results.push_back({"USB Device", "OK", detail.str(), ""});
+
+                        libusb_config_descriptor* config = nullptr;
+                        const int config_rc = libusb_get_active_config_descriptor(device, &config);
+                        if (config_rc != 0) {
+                            results.push_back({"USB Descriptors", "WARN",
+                                std::string(libusb_error_name(config_rc)), ""});
+                            ++warn_count;
+                            continue;
+                        }
+                        std::ostringstream layout;
+                        layout << "Configuracao ativa " << unsigned(config->bConfigurationValue);
+                        for (unsigned n = 0; n < config->bNumInterfaces; ++n) {
+                            const auto& interface = config->interface[n];
+                            for (int j = 0; j < interface.num_altsetting; ++j) {
+                                const auto& alt = interface.altsetting[j];
+                                layout << ", interface " << unsigned(alt.bInterfaceNumber)
+                                       << " alt " << unsigned(alt.bAlternateSetting);
+                                for (unsigned k = 0; k < alt.bNumEndpoints; ++k) {
+                                    const auto& ep = alt.endpoint[k];
+                                    const bool bulk = (ep.bmAttributes & LIBUSB_TRANSFER_TYPE_MASK) ==
+                                                      LIBUSB_TRANSFER_TYPE_BULK;
+                                    layout << (bulk ? " bulk " : " endpoint ") << "0x"
+                                           << std::hex << std::setw(2) << std::setfill('0')
+                                           << unsigned(ep.bEndpointAddress) << std::dec
+                                           << " (" << (ep.wMaxPacketSize & 0x07ff) << " bytes)";
+                                }
+                            }
+                        }
+                        libusb_free_config_descriptor(config);
+                        results.push_back({"USB Descriptors", "OK", layout.str(), ""});
                     }
                 }
             }
@@ -166,7 +204,7 @@ int main(int argc, char* argv[]) {
                 results.push_back({
                     "Hardware Detection",
                     "OK",
-                    "Hantek 1008C detectado com sucesso (VID: 0x0783, PID: 0x5725)",
+                    "Hantek 1008C detectado com sucesso",
                     ""
                 });
             }
