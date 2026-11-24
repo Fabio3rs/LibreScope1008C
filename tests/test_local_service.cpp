@@ -264,6 +264,20 @@ int main(int argc, char** argv) {
             "recording diagnostics were unavailable during acquisition");
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
             r["blocks"].toString().toULongLong() > written && r["blocks"].toString().toULongLong() >= 4; }), "GUI destruction interrupted recording");
+        // Emulate a slow viewer with one expensive preview request per refresh.
+        const auto slowStart = op("recording")["blocks"].toString().toULongLong();
+        constexpr int refreshes = 4;
+        for (int refresh = 0; refresh < refreshes; ++refresh) {
+            QThread::msleep(180);
+            const auto reply = request({{"v", 1}, {"op", "latest"}, {"include_analysis_samples", true},
+                                        {"include_measurements", true}, {"include_preview_positions", true}});
+            require(reply["ok"].toBool() && !reply["analysis_f32le"].toArray()[1].toString().isEmpty(),
+                    "slow preview did not get analysis data");
+        }
+        const auto slowEnd = op("recording");
+        require(slowEnd["blocks"].toString().toULongLong() > slowStart + refreshes &&
+                slowEnd["dropped_blocks"] == "0" && slowEnd["sequence_gaps"] == "0",
+                "recording did not keep up independently of the slow preview");
         require(poll([&] { return op("history")["evicted"].toString().toULongLong() > 0; }),
                 "full-rate history did not roll over its budget");
         const auto history = op("history");

@@ -132,6 +132,8 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 ## C10 — Janela de análise via IPC
 
+- TestLocalService solicitou pelo IPC real quatro previews separados por 180 ms, com amostras de análise, medições e coordenadas. O simulador gravou mais blocos que o número de consultas durante o intervalo, sem descartes ou lacunas de sequência. O teste também verifica o trailer e os contadores finais. Windows, aquisição simulada.
+
 - O Qt e a CLI de serviço mantêm o preview de 512 pontos com as coordenadas de origem separadas das amostras de análise. No Roll sintético, até quatro blocos contíguos compõem uma janela de 4.000 amostras. TestLocalService no Windows confirmou que o payload combinado é idêntico, byte a byte, ao histórico concatenado em sequência. A FFT localizou a senoide de 1 kHz dentro de um bin em três caminhos: simulação direta, daemon por IPC real e replay Qt da gravação produzida pelo daemon. Logs `.work/c10-tone-replay-ctest.log` e `.work/c10-tone-ctest.log`. A aquisição física continua pendente.
 
 O protocolo IPC passou a entregar uma janela uniforme em float32 little-endian Base64 mediante solicitação. O cliente Qt mantém o envelope de até 512 pontos separado dos dados de análise. O teste com o daemon simulado verifica FFT de CH2 a 100 Hz dentro de um bin, matemática com mais de 512 amostras, preview limitado e invalidação ao trocar de modo. Windows headless 28/28 e Qt 6.7 Release 48/48, logs `.work/c10-headless-ctest.log` e `.work/c10-service-ctest.log`. C10 segue aberto para histórico multibloco e análise segmentada, coordenadas do envelope, diagnóstico automotivo automático no serviço e validação de desempenho de ponta a ponta.
