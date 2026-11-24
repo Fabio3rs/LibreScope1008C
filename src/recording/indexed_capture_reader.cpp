@@ -8,6 +8,21 @@
 
 namespace hantek::recording {
 
+namespace {
+
+core::ChannelTransform indexed_raw_transform(const CaptureFileHeader& header, size_t channel) {
+    core::ChannelTransform transform;
+    // Older recordings omit the range. Preserve the historical nominal
+    // 20 V interpretation for indexed replay of those files.
+    if (header.version == CAPTURE_FORMAT_VERSION_2 && (header.reserved_flags & HAS_CHANNEL_RANGES)) {
+        transform.v_per_lsb = static_cast<float>(
+            core::volts_per_lsb(static_cast<core::VoltageRange>(header.channel_ranges[channel])));
+    }
+    return transform;
+}
+
+} // namespace
+
 IndexedCaptureReader::IndexedCaptureReader() = default;
 
 IndexedCaptureReader::~IndexedCaptureReader() {
@@ -221,9 +236,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                 float mx = -std::numeric_limits<float>::max();
 
                 if (is_raw) {
+                    const auto transform = indexed_raw_transform(header, ch);
                     const auto* raw_ptr = reinterpret_cast<const core::RawSample*>(src);
                     for (size_t i = 0; i < b_hdr.points_per_channel; ++i) {
-                        const float v = (static_cast<float>(raw_ptr[i]) - 2048.0f) * 0.01f;
+                        const float v = transform.raw_to_physical(raw_ptr[i]);
                         mn = std::min(mn, v);
                         mx = std::max(mx, v);
                     }
@@ -342,11 +358,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
         if (is_raw) {
             batch.raw_channels[ch].resize(b_hdr.points_per_channel);
             std::memcpy(batch.raw_channels[ch].data(), src, ch_stride);
-            // Preenche também channels convertido para visualização direta
-            batch.channels[ch].resize(b_hdr.points_per_channel);
-            for (size_t i = 0; i < b_hdr.points_per_channel; ++i) {
-                batch.channels[ch][i] = (static_cast<float>(batch.raw_channels[ch][i]) - 2048.0f) * 0.01f;
-            }
+            const auto transform = indexed_raw_transform(h, ch);
+            batch.transforms[ch] = transform;
+            core::convert_adc_to_physical(batch.raw_channels[ch], transform, batch.channels[ch]);
         } else {
             batch.channels[ch].resize(b_hdr.points_per_channel);
             std::memcpy(batch.channels[ch].data(), src, ch_stride);

@@ -68,6 +68,40 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
     return b;
 }
 
+void test_raw_ranges_in_index_and_window() {
+    constexpr uint8_t mask = 0x25; // CH1, CH3, CH6
+    ChannelRanges ranges{};
+    ranges[0] = static_cast<uint8_t>(core::VoltageRange::Range_400mV);
+    ranges[2] = static_cast<uint8_t>(core::VoltageRange::Range_2V5);
+    ranges[5] = static_cast<uint8_t>(core::VoltageRange::Range_20V);
+    const auto path = test::temp_directory() / "raw_ranges.lsrec";
+
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, mask, SampleStorageFormat::RawAdc12_Int16,
+                            50'000, 0, CaptureCreation::Exclusive, ranges));
+    auto batch = make_batch(0, 2, mask);
+    for (const auto ch : {0, 2, 5}) {
+        batch.channels[ch].clear();
+        batch.raw_channels[ch] = {2048, 2548};
+    }
+    TEST_ASSERT(writer.write_batch(batch));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(path));
+    const auto window = reader.read_window(0, 2);
+    TEST_ASSERT(window);
+    const std::array expected{0.1f, 0.625f, 5.0f};
+    const std::array channels{0, 2, 5};
+    for (size_t i = 0; i < channels.size(); ++i) {
+        const auto ch = channels[i];
+        TEST_ASSERT(window->channels[ch].size() == 2);
+        TEST_ASSERT(std::abs(window->channels[ch][1] - expected[i]) < 1e-6f);
+        TEST_ASSERT(std::abs(reader.index_entry(0).max_volts[ch] - expected[i]) < 1e-6f);
+    }
+    TEST_ASSERT(window->channels[1].empty());
+}
+
 // 1. Indexacao de arquivo unico
 void test_indexing_single_file() {
     const std::filesystem::path file_path = test::temp_directory() / "test_idx_single.lsrec";
@@ -333,6 +367,7 @@ void test_ram_ceiling_under_large_replay() {
 
 int main() {
     std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
+    run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
     run_test("test_indexing_single_file", test_indexing_single_file);
     run_test("test_random_seek_latency", test_random_seek_latency);
     run_test("test_lru_cache_hit_and_eviction", test_lru_cache_hit_and_eviction);
