@@ -552,6 +552,8 @@ private:
     mutable std::mutex data_mutex_;
     std::array<std::vector<float>, 8> service_display_;
     std::array<std::vector<double>, 8> service_display_positions_;
+    std::array<double, 8> service_source_span_{};
+    double channel_time_span_locked(size_t channel) const;
     core::SampleBatch latest_batch_;
     double display_sample_rate_hz_{0.0};
 

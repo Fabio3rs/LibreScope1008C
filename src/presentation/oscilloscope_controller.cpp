@@ -178,6 +178,7 @@ void OscilloscopeController::fail_service_connection(const QString& reason) {
         latest_batch_ = {};
         service_display_ = {};
         service_display_positions_ = {};
+        service_source_span_ = {};
     }
     stats_ = {};
     refresh_replay_analysis();
@@ -430,6 +431,7 @@ void OscilloscopeController::service_reply() {
             core::SampleBatch batch;
             std::array<std::vector<float>, 8> display;
             std::array<std::vector<double>, 8> positions;
+            std::array<double, 8> source_spans{};
             const bool positioned = reply.contains("preview_sample_indices") || reply.contains("preview_source_points");
             const auto indexes = reply.value("preview_sample_indices").toArray();
             const auto source_points = reply.value("preview_source_points").toArray();
@@ -455,6 +457,8 @@ void OscilloscopeController::service_reply() {
                     fail_service_connection(tr("Resposta inválida do serviço"));
                     return;
                 }
+                if (points > 0 && batch.sample_rate_hz > 0.0)
+                    source_spans[ch] = double(std::max(1, points - 1)) / batch.sample_rate_hz;
                 positions[ch].reserve(offsets.size());
                 int previous = -1;
                 for (const auto offset : offsets) {
@@ -500,6 +504,7 @@ void OscilloscopeController::service_reply() {
                 std::lock_guard lock(data_mutex_);
                 service_display_ = std::move(display);
                 service_display_positions_ = std::move(positions);
+                service_source_span_ = source_spans;
             }
             const auto measurements = reply.value("measurements").toArray();
             if (has_analysis) {
@@ -575,7 +580,13 @@ void OscilloscopeController::set_mode(int mode) {
     if (mode_ == mode || mode < 0 || mode > 2) return;
     if (mode_ == 2) detach_service();
     else stop();
-    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; service_display_ = {}; service_display_positions_ = {}; }
+    {
+        std::lock_guard lock(data_mutex_);
+        latest_batch_ = {};
+        service_display_ = {};
+        service_display_positions_ = {};
+        service_source_span_ = {};
+    }
     mode_ = mode;
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
@@ -1585,16 +1596,9 @@ int OscilloscopeController::sample_count() const {
 
 double OscilloscopeController::time_span_seconds() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
-    const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
-    if (rate <= 0.0) return 0.0;
     for (size_t ch = 0; ch < 8; ++ch) {
         if ((mode_ == 2 ? !service_display_[ch].empty() : latest_batch_.is_channel_active(ch))) {
-            const size_t count = (mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(ch));
-            if (count > 1) {
-                return static_cast<double>(count - 1) / rate;
-            } else if (count == 1) {
-                return 1.0 / rate;
-            }
+            return channel_time_span_locked(ch);
         }
     }
     return 0.0;
@@ -1610,9 +1614,14 @@ int OscilloscopeController::getChannelSampleCount(int ch) const {
 
 double OscilloscopeController::getChannelTimeSpan(int ch) const {
     std::lock_guard<std::mutex> lock(data_mutex_);
+    return ch >= 0 && ch < 8 ? channel_time_span_locked(static_cast<size_t>(ch)) : 0.0;
+}
+
+double OscilloscopeController::channel_time_span_locked(size_t ch) const {
+    if (mode_ == 2 && service_source_span_[ch] > 0.0) return service_source_span_[ch];
     const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
-    if (rate <= 0.0 || ch < 0 || ch >= 8) return 0.0;
-    const size_t count = (mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(static_cast<size_t>(ch)));
+    if (rate <= 0.0) return 0.0;
+    const size_t count = mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(ch);
     if (count > 1) {
         return static_cast<double>(count - 1) / rate;
     } else if (count == 1) {

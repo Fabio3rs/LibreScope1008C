@@ -225,6 +225,12 @@ int main(int argc, char** argv) {
             const auto points = positioned["preview_source_points"].toArray()[1].toInt();
             require(indexes.size() == 512 && indexes.size() == trace.size() &&
                     points > 512 && full.size() == points * 4, "invalid positioned preview shape");
+            require(poll([&] {
+                const auto expected = double(points - 1) / positioned["sample_rate_hz"].toDouble();
+                return std::abs(gui.getChannelTimeSpan(1) - expected) < 1e-12 &&
+                       std::abs(gui.time_span_seconds() - expected) < 1e-12 &&
+                       gui.getChannelTimeSpan(2) == 0.0;
+            }), "Qt preview time span did not match the source window");
             int previous = -1;
             for (qsizetype i = 0; i < indexes.size(); ++i) {
                 const int sample = indexes[i].toInt(-1);
