@@ -2433,7 +2433,9 @@ void OscilloscopeController::trigger_cursor_calculation() {
         } else if (cursor_source_ == 9) {
             std::lock_guard lock(ref_mutex_);
             if (!latest_ref_.empty()) {
-                return readout(latest_ref_.unit, latest_ref_.samples, latest_ref_.sample_rate_hz);
+                const auto rate = latest_ref_.sample_rate_hz;
+                const bool time_available = std::isfinite(rate) && rate > 0.0;
+                return readout(latest_ref_.unit, latest_ref_.samples, rate, time_available);
             }
         }
         return readout(core::PhysicalUnit::Volts);

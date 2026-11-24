@@ -1339,6 +1339,11 @@ int main(int argc, char* argv[]) {
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() == "---") return 1;
         xy.set_cursor_mode(4);
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() != "---") return 1;
+        xy.captureReference(0);
+        if (!xy.ref_valid() || xy.ref_sample_rate() != 0.0) return 1;
+        xy.set_cursor_source(9);
+        if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() != "---") return 1;
+        xy.set_cursor_source(0);
         xy.set_cursor_mode(0);
         xy.set_math_enabled(false);
         xy.set_xy_mode_enabled(false);
