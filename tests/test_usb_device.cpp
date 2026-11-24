@@ -127,8 +127,11 @@ void test_arm_version_rejects_malformed_reply() {
     for (const auto& reply : {std::vector<uint8_t>{1}, std::vector<uint8_t>{1, 9, 0}}) {
         auto mock = std::make_unique<protocol::MockTransport>();
         auto* transport = mock.get();
-        for (const uint8_t ack : {0xB0, 0xF3, 0xA0, 0xAA, 0xA3, 0xA2})
-            transport->queue_response({ack});
+        const auto queue_startup = [&] {
+            for (const uint8_t ack : {0xB0, 0xF3, 0xA0, 0xAA, 0xA3, 0xA2})
+                transport->queue_response({ack});
+        };
+        queue_startup();
         transport->queue_response(reply);
 
         backends::UsbDevice device(std::move(mock));
@@ -141,6 +144,17 @@ void test_arm_version_rejects_malformed_reply() {
         const auto next = device.read_cal_temperature();
         TEST_ASSERT(!next && next.error() == core::DeviceError::InvalidState);
         TEST_ASSERT(transport->recorded_writes.size() == writes);
+
+        device.close();
+        queue_startup();
+        transport->queue_response({1, 9});
+        transport->queue_response({0xF4});
+        TEST_ASSERT(device.open());
+        const auto recovered = device.read_arm_version();
+        TEST_ASSERT(recovered && recovered->major == 1 && recovered->minor == 9);
+        TEST_ASSERT(device.is_connected());
+        device.close();
+        TEST_ASSERT(transport->response_queue.empty());
     }
 }
 
