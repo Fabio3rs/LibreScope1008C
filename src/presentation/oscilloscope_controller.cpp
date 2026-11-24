@@ -1135,6 +1135,7 @@ void OscilloscopeController::advance_replay() {
         std::array<core::ChannelStatistics, 8> stats{};
         QString gap;
         QString error;
+        bool terminal_gap = false;
     };
     const auto reader = replay_reader_;
     const auto index = replay_index_;
@@ -1175,6 +1176,7 @@ void OscilloscopeController::advance_replay() {
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
         if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
+        if (frame->terminal_gap) replay_position_ += " | " + tr("Lacuna no fim da sessão");
         if (!frame->error.isEmpty()) replay_position_ = frame->error;
         refresh_automotive_analysis(latest_batch_);
         refresh_replay_analysis();
@@ -1186,12 +1188,17 @@ void OscilloscopeController::advance_replay() {
         auto frame = std::make_shared<Frame>();
         if (index) {
             frame->batch = std::unexpected(recording::ReadError::EndOfFile);
-            if (block < index->total_blocks()) {
+            const auto blocks = index->total_blocks();
+            if (block < blocks) {
                 const auto& entry = index->index_entry(block);
                 if (entry.gap_before) frame->gap = tr("Lacuna antes da sequência %1").arg(entry.seq_id);
                 auto batch = index->read_block(block);
                 if (batch) frame->batch = std::move(*batch);
                 else frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
+                if (block + 1 == blocks) {
+                    const auto gaps = index->terminal_gap_offsets();
+                    frame->terminal_gap = !gaps.empty() && gaps.back() == index->total_samples_per_channel();
+                }
             } else if (const auto gaps = index->terminal_gap_offsets();
                        !gaps.empty() && gaps.back() == index->total_samples_per_channel()) {
                 frame->gap = tr("Lacuna no fim da sessão");

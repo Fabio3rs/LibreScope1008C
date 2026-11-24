@@ -1035,6 +1035,12 @@ int main(int argc, char* argv[]) {
     }
     if (!writer.close()) return 1;
     const auto groupedManifestPath = gapDir.filePath(QStringLiteral("grouped.json"));
+    QFile groupedCapture(groupedPath);
+    const auto& trailer = recording::USB_GAP_TRAILER;
+    if (!groupedCapture.open(QIODevice::Append) ||
+        groupedCapture.write(reinterpret_cast<const char*>(trailer.data()), trailer.size()) !=
+            static_cast<qint64>(trailer.size())) return 1;
+    groupedCapture.close();
     QFile groupedManifest(groupedManifestPath);
     if (!groupedManifest.open(QIODevice::WriteOnly) ||
         groupedManifest.write(R"({"segments":[{"file_name":"grouped.lsrec"}]})") < 0) return 1;
@@ -1046,6 +1052,12 @@ int main(int argc, char* argv[]) {
         !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) {
         std::cerr << "Grouped overview did not seek to the discontinuity\n";
+        return 1;
+    }
+    if (!scope_ctrl.seekReplayOverviewBin(255) ||
+        !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
+            return position.startsWith("Bloco 257") && position.contains("Lacuna no fim"); })) {
+        std::cerr << "Terminal gap was not announced on the last block\n";
         return 1;
     }
 
