@@ -245,3 +245,18 @@ Valores em µs. Cada coluna mostra a mediana das três rodadas para a métrica i
 | 8 | raw16 | Sim | 4,10 | 43,00 | 24.294,10 | 22.413,80 | 497,40 |
 
 Raw16 reduziu a latência de escrita e de indexação nos quatro pares. Float32 teve menor P95 de busca em cada par. A sincronização ocorreu no fechamento e acrescentou de 13,6 a 36,7 ms em relação às medianas sem sync. Os resultados cobrem o arquivo sintético local, sem USB físico, medição de energia ou concorrência com o daemon de aquisição.
+
+### C09/C19 — Reutilização de blocos em buscas repetidas
+
+Em Windows x64 QEMU, build headless Release MinGW 16.2, `6000d41`. A captura sintética raw16 de oito canais tem mil blocos de 500 amostras por canal. O benchmark repete 500 intervalos pseudoaleatórios de mil amostras para 512 colunas. O cache do sistema operacional permanece ativo. Uma execução por limite, com o Alpine instrumentado compilando em paralelo. Logs locais em `.work/goal-bench-json/cache-limit-*.json`.
+
+| Limite do cache interno | Ocupação estimada | Acertos nas duas passagens | P50 repetição | P95 repetição |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 MiB | 0 | 0 | 446,3 µs | 537,3 µs |
+| 4 MiB | 4.190.592 B | 0 | 387,2 µs | 562,3 µs |
+| 16 MiB | 16.762.368 B | 1.054 | 296,2 µs | 468,3 µs |
+| 32 MiB | 24.245.568 B | 2.026 | 19,0 µs | 26,6 µs |
+
+O limite de 32 MiB comportou todos os blocos usados na primeira passagem. O limite de 4 MiB reteve blocos, mas a ordem de busca não gerou acertos. A ocupação cobre os blocos armazenados, com metadados e os vetores de amostras decodificadas, e representa uma estimativa parcial da memória total do processo.
+
+- Em `1eb8ca9`, a suíte headless Windows x64 Release passou em 33/33 testes em 10,30 s, incluindo o benchmark e o pacote instalado em caminho Unicode. A exportação instalada gera CSV idêntico pelos hashes SHA-256 com cache padrão e com limite zero. O teste de replay comprova que o orçamento para um bloco completo não admite um bloco maior com cauda ADC, embora a leitura desse bloco siga disponível. O smoke offscreen/software do Qt Quick verificou separadamente a exibição da memória do cache durante a navegação.
