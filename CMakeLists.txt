@@ -95,6 +95,7 @@ add_library(hantek_core STATIC
     src/automotive/preset_database.cpp
     src/automotive/ignition_analyzer.cpp
     src/dsp/fft_processor.cpp
+    vendor/json11/json11.cpp
 )
 target_include_directories(hantek_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -401,6 +402,11 @@ target_compile_definitions(test_acquisition_state_machine PRIVATE LIBRESCOPE_ACQ
 target_link_libraries(test_acquisition_state_machine PRIVATE hantek_core hantek_recording hantek_usb)
 add_test(NAME TestAcquisitionStateMachine COMMAND test_acquisition_state_machine WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestAcquisitionStateMachine PROPERTIES TIMEOUT 15)
+
+add_executable(test_probe_and_calibration_profiles tests/test_probe_and_calibration_profiles.cpp)
+target_link_libraries(test_probe_and_calibration_profiles PRIVATE hantek_core hantek_recording)
+add_test(NAME TestProbeAndCalibrationProfiles COMMAND test_probe_and_calibration_profiles WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestProbeAndCalibrationProfiles PROPERTIES TIMEOUT 15)
 
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp

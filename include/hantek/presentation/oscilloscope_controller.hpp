@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include "hantek/core/types.hpp"
+#include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
 
@@ -26,6 +27,9 @@ struct ChannelPresentationConfig {
     double volt_div{1.0};
     double offset_volts{0.0};
     QColor color{0xFF, 0xE6, 0x00};
+    calibration::ProbeType probe_type{calibration::ProbeType::Voltage1X};
+    calibration::CalibrationProfile profile{};
+    bool inverted{false};
 };
 
 class OscilloscopeController : public QObject {
@@ -119,6 +123,19 @@ public:
 
     Q_INVOKABLE double getChannelOffset(int ch) const;
     Q_INVOKABLE void setChannelOffset(int ch, double offset);
+
+    Q_INVOKABLE QString getChannelProbe(int ch) const;
+    Q_INVOKABLE void setChannelProbe(int ch, const QString& probeName);
+
+    Q_INVOKABLE bool isChannelInverted(int ch) const;
+    Q_INVOKABLE void setChannelInverted(int ch, bool inverted);
+
+    Q_INVOKABLE QString getChannelUnit(int ch) const;
+    Q_INVOKABLE QVariantList getAvailableProbes() const;
+    Q_INVOKABLE void tareChannel(int ch);
+    Q_INVOKABLE QJsonObject getChannelCalibrationProfile(int ch) const;
+    Q_INVOKABLE bool applyChannelCalibrationProfile(int ch, const QJsonObject& profileJson);
+    Q_INVOKABLE void setChannelCustomProbe(int ch, const QString& name, double scale, const QString& unit, double userOffset);
 
     Q_INVOKABLE QColor getChannelColor(int ch) const;
 

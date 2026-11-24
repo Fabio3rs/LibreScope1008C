@@ -32,7 +32,8 @@ struct ChannelTransform {
     float cal_gain{1.0f};           // Ganho da calibração EEPROM
     float cal_zero{2048.0f};        // Ponto zero ADC da calibração EEPROM
     float v_per_lsb{0.010f};        // Resolução nominal do estágio ADC (V/LSB)
-    float cal_offset{0.0f};         // Offset de calibração em Volts
+    float cal_offset{0.0f};         // Offset de calibração em Volts ou tara física
+    bool inverted{false};           // Inversão lógica de sinal (G13)
 
     // Parâmetros estritamente VISUAIS de exibição na interface (NUNCA alteram o valor físico dos dados):
     float display_offset_div{0.0f}; // Posição vertical da grade em divisões
@@ -41,14 +42,16 @@ struct ChannelTransform {
 
     // Conversão física pura (ADC raw -> grandeza física):
     [[nodiscard]] constexpr float raw_to_physical(RawSample raw) const noexcept {
-        return (static_cast<float>(raw) - cal_zero) * (v_per_lsb * cal_gain) * probe_attenuation + cal_offset;
+        const float val = (static_cast<float>(raw) - cal_zero) * (v_per_lsb * cal_gain) * probe_attenuation + cal_offset;
+        return inverted ? -val : val;
     }
 
     // Conversão inversa (física -> ADC raw esperado):
     [[nodiscard]] constexpr RawSample physical_to_raw(float physical_value) const noexcept {
+        const float val = inverted ? -physical_value : physical_value;
         const float denom = (v_per_lsb * cal_gain) * probe_attenuation;
         if (denom == 0.0f) return static_cast<RawSample>(cal_zero);
-        const float raw = cal_zero + ((physical_value - cal_offset) / denom);
+        const float raw = cal_zero + ((val - cal_offset) / denom);
         return static_cast<RawSample>(std::clamp(raw, 0.0f, 4095.0f));
     }
 };

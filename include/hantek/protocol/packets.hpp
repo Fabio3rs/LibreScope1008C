@@ -201,6 +201,22 @@ namespace hantek::protocol {
     return static_cast<uint16_t>(std::lround(level));
 }
 
+[[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelTransform& transform, float physical_level) {
+    const float y_uninv = transform.inverted ? -physical_level : physical_level;
+    const float denom = (transform.v_per_lsb * transform.cal_gain) * transform.probe_attenuation;
+    if (!(denom > 0.0f) || !std::isfinite(denom)) return std::nullopt;
+    const float raw = transform.cal_zero + ((y_uninv - transform.cal_offset) / denom);
+    if (!(raw >= 0.0f && raw <= 4095.0f)) return std::nullopt;
+    return static_cast<uint16_t>(std::lround(raw));
+}
+
+[[nodiscard]] constexpr core::TriggerSlope effective_trigger_slope(const core::ChannelTransform& transform, core::TriggerSlope slope) noexcept {
+    if (transform.inverted) {
+        return (slope == core::TriggerSlope::Rising) ? core::TriggerSlope::Falling : core::TriggerSlope::Rising;
+    }
+    return slope;
+}
+
 [[nodiscard]] constexpr std::array<uint8_t, 3> encode_set_trigger_level(uint16_t level) noexcept {
     return {
         static_cast<uint8_t>(CommandOpcode::SetTrigLevel),

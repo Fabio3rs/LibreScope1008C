@@ -52,6 +52,10 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
         channels_[i].volt_div = 1.0;
         channels_[i].offset_volts = 0.0;
         channels_[i].color = OFFICIAL_CHANNEL_COLORS[i];
+        channels_[i].probe_type = calibration::ProbeType::Voltage1X;
+        channels_[i].profile = calibration::CalibrationProfile::make_nominal(
+            static_cast<uint8_t>(i), core::VoltageRange::Range_20V);
+        channels_[i].inverted = false;
     }
 
     sim_device_ = std::make_unique<backends::SimulatedDevice>();
@@ -318,8 +322,11 @@ void OscilloscopeController::service_reply() {
                 for (int ch = 0; ch < 8; ++ch) {
                     const auto m = measurements[ch].toObject();
                     auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble()); };
+                    const bool valid = !m.isEmpty();
+                    const float freq = value("frequency");
+                    const bool freq_valid = valid && (freq > 0.0f);
                     stats_[ch] = {value("min"), value("max"), value("vpp"), value("mean"),
-                                  value("rms"), value("frequency"), !m.isEmpty()};
+                                  value("rms"), freq, valid, freq_valid};
                 }
             } else {
                 update_channel_measurements(batch); // Older daemons return only display samples.
@@ -496,6 +503,135 @@ void OscilloscopeController::setChannelOffset(int ch, double offset) {
     }
 }
 
+QString OscilloscopeController::getChannelProbe(int ch) const {
+    if (ch >= 0 && ch < 8) return QString::fromStdString(channels_[ch].profile.probe.name);
+    return "1X (Direta)";
+}
+
+void OscilloscopeController::setChannelProbe(int ch, const QString& probeName) {
+    if (ch < 0 || ch >= 8) return;
+    auto ptype = calibration::probe_type_from_string(probeName.toStdString());
+    if (!ptype) return;
+    auto spec = calibration::get_standard_probe(*ptype);
+    channels_[ch].probe_type = *ptype;
+    channels_[ch].profile.probe = spec;
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+            latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
+            latest_batch_.transforms[ch].unit = spec.unit;
+        }
+    }
+    emit channelConfigChanged(ch);
+    emit triggerConfigChanged();
+}
+
+bool OscilloscopeController::isChannelInverted(int ch) const {
+    if (ch >= 0 && ch < 8) return channels_[ch].inverted;
+    return false;
+}
+
+void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
+    if (ch < 0 || ch >= 8 || channels_[ch].inverted == inverted) return;
+    channels_[ch].inverted = inverted;
+    channels_[ch].profile.inverted = inverted;
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+            latest_batch_.transforms[ch].inverted = inverted;
+        }
+    }
+    emit channelConfigChanged(ch);
+    emit triggerConfigChanged();
+}
+
+QString OscilloscopeController::getChannelUnit(int ch) const {
+    if (ch >= 0 && ch < 8) {
+        return QString::fromUtf8(core::to_string(channels_[ch].profile.probe.unit).data());
+    }
+    return "V";
+}
+
+QVariantList OscilloscopeController::getAvailableProbes() const {
+    QVariantList list;
+    for (const auto& probe : calibration::standard_probes()) {
+        QJsonObject obj;
+        obj["name"] = QString::fromStdString(probe.name);
+        obj["type"] = QString::fromLatin1(calibration::to_string(probe.type).data());
+        obj["scale"] = probe.scale_factor;
+        obj["unit"] = QString::fromUtf8(core::to_string(probe.unit).data());
+        obj["is_current_clamp"] = probe.is_current_clamp;
+        list.append(obj);
+    }
+    return list;
+}
+
+void OscilloscopeController::tareChannel(int ch) {
+    if (ch < 0 || ch >= 8) return;
+    const float current_mean = stats_[ch].mean_volts;
+    channels_[ch].profile.user_zero_offset -= current_mean;
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+            latest_batch_.transforms[ch].cal_offset -= current_mean;
+        }
+    }
+    emit channelConfigChanged(ch);
+}
+
+QJsonObject OscilloscopeController::getChannelCalibrationProfile(int ch) const {
+    if (ch < 0 || ch >= 8) return {};
+    auto j11 = channels_[ch].profile.to_json();
+    return QJsonDocument::fromJson(QByteArray::fromStdString(j11.dump())).object();
+}
+
+bool OscilloscopeController::applyChannelCalibrationProfile(int ch, const QJsonObject& profileJson) {
+    if (ch < 0 || ch >= 8) return false;
+    std::string err;
+    const auto j11 = json11::Json::parse(QJsonDocument(profileJson).toJson(QJsonDocument::Compact).toStdString(), err);
+    if (!err.empty() || !j11.is_object()) return false;
+    auto parsed = calibration::CalibrationProfile::from_json(j11);
+    if (!parsed) return false;
+
+    channels_[ch].profile = *parsed;
+    channels_[ch].inverted = parsed->inverted;
+    channels_[ch].probe_type = parsed->probe.type;
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+            latest_batch_.transforms[ch] = parsed->to_transform();
+        }
+    }
+    emit channelConfigChanged(ch);
+    emit triggerConfigChanged();
+    return true;
+}
+
+void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, double scale, const QString& unit, double userOffset) {
+    if (ch < 0 || ch >= 8 || scale <= 0.0) return;
+    calibration::ProbeSpec spec;
+    spec.type = calibration::ProbeType::Custom;
+    spec.name = name.toStdString();
+    spec.scale_factor = static_cast<float>(scale);
+    spec.unit = (unit == "A" || unit == "mA") ? core::PhysicalUnit::Amperes : core::PhysicalUnit::Volts;
+    spec.is_current_clamp = (unit == "A" || unit == "mA");
+    spec.max_physical_range = 1000.0f;
+
+    channels_[ch].profile.probe = spec;
+    channels_[ch].profile.user_zero_offset = static_cast<float>(userOffset);
+    channels_[ch].probe_type = calibration::ProbeType::Custom;
+    {
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+            latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
+            latest_batch_.transforms[ch].unit = spec.unit;
+            latest_batch_.transforms[ch].cal_offset = static_cast<float>(userOffset);
+        }
+    }
+    emit channelConfigChanged(ch);
+    emit triggerConfigChanged();
+}
+
 QColor OscilloscopeController::getChannelColor(int ch) const {
     if (ch >= 0 && ch < 8) return channels_[ch].color;
     return QColor(Qt::white);
@@ -505,12 +641,13 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     if (ch < 0 || ch >= 8) return "---";
     const auto& s = stats_[ch];
     if (!s.valid) return "---";
-    if (param == "vpp") return QString::number(s.vpp_volts, 'f', 2) + " V";
-    if (param == "vmax") return QString::number(s.max_volts, 'f', 2) + " V";
-    if (param == "vmin") return QString::number(s.min_volts, 'f', 2) + " V";
-    if (param == "vmean") return QString::number(s.mean_volts, 'f', 2) + " V";
-    if (param == "vrms") return QString::number(s.rms_volts, 'f', 2) + " V";
-    if (param == "freq") return QString::number(s.estimated_freq_hz, 'f', 1) + " Hz";
+    const QString unit = getChannelUnit(ch);
+    if (param == "vpp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
+    if (param == "vmax") return QString::number(s.max_volts, 'f', 2) + " " + unit;
+    if (param == "vmin") return QString::number(s.min_volts, 'f', 2) + " " + unit;
+    if (param == "vmean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
+    if (param == "vrms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    if (param == "freq") return s.freq_valid ? QString::number(s.estimated_freq_hz, 'f', 1) + " Hz" : "---";
     return "---";
 }
 
@@ -728,7 +865,8 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
     out << "SampleIndex";
     for (size_t ch = 0; ch < 8; ++ch) {
         if (batch.has_voltage_samples(ch)) {
-            out << ",CH" << (ch + 1) << "_Volts";
+            const auto u = core::to_string(batch.transforms[ch].unit);
+            out << ",CH" << (ch + 1) << "_" << (u.empty() ? "Value" : u);
         }
     }
     out << "\n";

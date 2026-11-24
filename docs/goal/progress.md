@@ -31,7 +31,7 @@
 | **G10** | M2 | Corrigir cálculos que comprometem análises | P0 | **Concluída** | G09, G05 | PreMeas corrigido, ignição desacoplada de V/div, `measurements-precision.md` | Avançar para G11 |
 | **G11** | M2 | Janela inteira e eventos curtos no preview | P0 | **Concluída** | G09 | Decimação min/max cronológica em `include/hantek/dsp/decimation.hpp`, `Preview` e SceneGraph; `TestPreviewEnvelope` | Concluída |
 | **G12** | M2 | Estados de aquisição, Single e gravação | P0 | **Concluída** | G09, G07 | Máquina de estados `Preview::State`, modo Single com parada limpa, `--no-record`, `TestAcquisitionStateMachine` (25/25 CTest) | Avançar para G13 |
-| **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | Pendente | G09, G07 | Perfis de ponta (1X, 10X, 20:1, CC-65) | Aplicação rastreável |
+| **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | **Concluída** | G09, G07 | `probe_profile.hpp`, `CalibrationProfile`, inversão e trigger, CLI `--probe`/`--invert`, `TestProbeAndCalibrationProfiles` (26/26 CTest) | Concluída |
 | **G14** | M3 | Evoluir LSREC com integridade | P0 | Pendente | G09 | Formato LSREC v2, CRC32, trailer | Garantia de integridade |
 | **G15** | M3 | Controle de filas, perdas e custo | P0 | Pendente | G12, G14 | Buffer bounded, detecção de gaps | Orçamento de memória estrito |
 | **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | Pendente | G14, G15 | Sessões multi-segmento | Gravação contínua 8h+ |
@@ -236,35 +236,32 @@
   - CTest em `build_qt6_official`: **24/24 testes passando (100% de sucesso)**.
 - **Critério de Aceite G11:** Cumprido integralmente.
 
-### [2026-11-24] G12: Máquina de Estados de Aquisição, Modo Single e Gravação Opcional
-- **Máquina de Estados Unificada da Aquisição (`include/hantek/service/acquisition.hpp`):**
-  - Implementado enum de estados explícitos em `Preview::State`: `Disconnected`, `Ready`, `Configuring`, `Armed`, `Acquiring`, `Stopping`, `Completed`, `Error`.
-  - Adicionadas propriedades atômicas e métodos thread-safe: `get_state()`, `set_state()`, `state_to_string()`, `is_single`, `single_acquisitions_completed`, `record_enabled`.
-  - Tratamento de transições de ciclo de vida: `Ready` $\to$ `Configuring` $\to$ `Armed` (em Single ou Trigger Normal) $\to$ `Acquiring` $\to$ `Completed` ou `Stopping` $\to$ `Ready`.
-- **Desacoplamento de Gravação em Disco e Modo Preview-Only:**
-  - Adicionadas opções `--no-record` e `--preview-only` em `tools/librescope_acqd.cpp`.
-  - Na ausência de gravação, `CaptureWriter` e I/O de disco são ignorados, eliminando sobrecarga e arquivos indesejados (`preview->recording = false`, telemetria reporta `recording: false` e `file: ""`).
-- **Modo Single-Shot Fim a Fim (Hardware Simulado e Daemon):**
-  - Adicionado suporte a `set_single_shot(true)` e `is_single_shot()` em `SimulatedDevice`. O loop de aquisição gera exatamente 1 lote (4.000 pontos) e encerra o worker de forma limpa.
-  - No daemon `librescope_acqd`, a flag `--single` arma o disparo único, computa 1 bloco, atualiza o preview, incrementa `single_acquisitions_completed`, transiciona o estado para `Completed` e invoca `request_stop()` sem loops residuais.
-  - Correção de encerramento prematuro vs intencional: distinção entre falhas abruptas e paradas intencionais (`intentional_stop`), prevenindo falso erro de dispositivo quando a aquisição única é completada.
-- **Controle pelo Servidor Local e QML Presentation Controller:**
-  - Em `src/service/local_server.cpp`:
-    - Adicionado suporte a operações `arm_single`, `cancel`, `reconnect`, `start` (com parâmetros `single` e `record`), e `configure`.
-    - Respostas IPC incluem `acquisition_state`, `recording`, `single`, `file` e parâmetros efetivos mantendo retrocompatibilidade com clientes legados.
-  - Em `include/hantek/presentation/oscilloscope_controller.hpp` e `src/presentation/oscilloscope_controller.cpp`:
-    - Adicionadas propriedades QML `acquisitionState` e `isRecording`, sinais de notificação `acquisitionStateChanged`, `recordingChanged`, e método `cancelAcquisition()`.
-    - `single()` atualizado para armar single-shot no dispositivo simulado (modo 0) ou enviar comando IPC `arm_single` ao daemon (modo 2).
-- **Suíte de Testes Automatizada:**
-  - Criado `tests/test_acquisition_state_machine.cpp` cobrindo 5 baterias de testes:
-    1. `test_simulated_device_single_shot`: disparo de 1 lote e auto-finalização no backend simulado.
-    2. `test_preview_state_transitions`: verificação de todas as transições e serialização textual de estados.
-    3. `test_run_acquisition_single_mode`: execução de `run_acquisition` com `--single`, captura de 1 janela completa de 512 pontos decimados e transição para `Completed`.
-    4. `test_run_acquisition_preview_only_no_record`: aquisição funcional sem gravação em disco.
-    5. `test_acquisition_cancellation`: interrupção e cancelamento imediato via `std::stop_token` sem execução residual.
-  - Integrado ao `CMakeLists.txt` como `TestAcquisitionStateMachine`.
-  - CTest em `build_qt6_official`: **25/25 testes passando (100% de sucesso)**.
-- **Critério de Aceite G12:** Cumprido integralmente.
+### [2026-11-24] G13: Calibração, Pontas de Prova e Transdutores Rastreáveis
+- **Modelo Formal de Transformação Raw $\to$ Física (`include/hantek/calibration/probe_profile.hpp`):**
+  - Implementado pipeline matemático rigoroso e invertível:
+    $\text{Raw ADC} \to \text{Subtração Zero ADC Offset} \to \text{Ganho Correção} \times \text{Nominal V/LSB} \to \text{Fator Ponta/Transdutor} \to \text{Tare de Usuário} \to \text{Inversão} \to \text{Valor Físico}$.
+  - Transformada inversa exata com suporte a saturação/clamping de ADC [0, 4095] e cálculo exato de limiares de trigger (código 0..255).
+  - Suporte formal a inversão de canal: inversão visual de sinal aliada à inversão do declive (`Rising` $\leftrightarrow$ `Falling`) e do limiar físico no hardware do Hantek 1008C para disparos física e visualmente invariantes.
+- **Catálogo de Pontas e Transdutores Padronizados:**
+  - `Voltage1X`, `Voltage10X`, `Voltage20X` (Atenuador automotivo HT-201 20:1 para primário de ignição e bicos injetores até 400 V), `Voltage100X`, `Voltage1000X`.
+  - Transdutores de corrente: `CurrentClamp_CC65_10mA` (10 A/V), `CurrentClamp_CC65_100mA` (100 A/V), `CurrentClamp_CC650_100mA` (100 A/V), `CurrentClamp_CC650_1A` (1000 A/V), com suporte a offset de zeramento de usuário (tare).
+  - Sensor de ignição secundária `SecondaryIgnition_HT25` (10.000:1 em kV).
+  - Suporte a transdutores personalizados (`Custom`) com unidades físicas de tensão (V, kV), corrente (A), e pressão (bar, psi, kPa).
+- **Serialização e Metadados Rastreáveis:**
+  - Estrutura `CalibrationProfile` com ID único, versão, canal, range, offsets, fatores e especificação completa da ponta.
+  - Funções canônicas de serialização e desserialização JSON (`to_json`, `from_json`).
+  - Reprocessamento não destrutivo: `reprocess_batch_with_profile` recalcula amostras físicas a partir das amostras brutas originais (`raw_data`), permitindo alternar pontas ou perfis de calibração sem reaquisição.
+- **Integração no CLI, IPC Daemon e Interface QML:**
+  - `librescope_acqd`: novas opções `--probe CH=PROBE` e `--invert CH`, convertendo limiares de trigger considerando atenuação e inversão de polaridade.
+  - `local_server.cpp`: parâmetros `channel_probes` e `channel_inverts` na configuração, propagando para os processos de captura e validando limiares.
+  - `OscilloscopeController`: métodos QML `getChannelProbe`, `setChannelProbe`, `isChannelInverted`, `setChannelInverted`, `getChannelUnit`, `getAvailableProbes`, `tareChannel`, `getChannelCalibrationProfile`, `applyChannelCalibrationProfile`, `setChannelCustomProbe`.
+  - Exportação CSV atualizada com unidade física no cabeçalho por canal (`CH1_V`, `CH2_A`, etc.).
+- **Documentação e Testes:**
+  - Criado `docs/architecture/traceable-calibration-and-probes.md`.
+  - Criado `tests/test_probe_and_calibration_profiles.cpp` com 6 baterias de testes: transformações diretas e inversas com tolerância $< 0,01\%$; corrente CC-65/CC-650 e tara; inversão e declive de trigger; serialização JSON de perfil; reprocessamento não destrutivo de lotes.
+  - CTest em `build_qt6_official`: **26/26 testes passando (100% de sucesso)**.
+- **Critério de Aceite G13:** Cumprido integralmente.
+
 
 
 

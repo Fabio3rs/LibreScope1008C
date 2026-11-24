@@ -1,4 +1,5 @@
 #include "hantek/service/acquisition.hpp"
+#include "hantek/calibration/probe_profile.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "local_transport.hpp"
 #include "vendor/json11/json11.hpp"
@@ -27,6 +28,8 @@ struct Session {
     double trigger_level_volts{};
     uint8_t channel_mask{15};
     Json::object channel_ranges;
+    Json::object channel_probes;
+    Json::object channel_inverts;
     double channel_rate_hz{core::aggregate_sample_rate_hz(core::selectable_sample_rates[rate])};
     std::string state{"idle"}, file, last_error;
     bool single_mode{false};
@@ -98,6 +101,8 @@ struct Session {
             result["pre_trigger_percent"] = pre_trigger_percent;
         }
         result["channel_ranges"] = channel_ranges;
+        if (!channel_probes.empty()) result["channel_probes"] = channel_probes;
+        if (!channel_inverts.empty()) result["channel_inverts"] = channel_inverts;
         const auto gaps = preview.gap_status();
         if (gaps.pending) {
             result["gap_pending_sequence"] = std::to_string(*gaps.pending);
@@ -272,14 +277,44 @@ struct Session {
                     }
                 }
             }
+            if (request.object_items().contains("channel_probes")) {
+                const auto& pfield = request["channel_probes"];
+                if (pfield.is_object()) {
+                    const std::string ch_key = std::to_string(source_channel);
+                    if (pfield.object_items().contains(ch_key)) {
+                        const auto pstr = pfield[ch_key].string_value();
+                        if (auto ptype = calibration::probe_type_from_string(pstr)) {
+                            trigger_input.probe_attenuation = calibration::get_standard_probe(*ptype).scale_factor;
+                        }
+                    }
+                }
+            }
+            bool source_inv = false;
+            if (request.object_items().contains("channel_inverts")) {
+                const auto& ifield = request["channel_inverts"];
+                if (ifield.is_object()) {
+                    const std::string ch_key = std::to_string(source_channel);
+                    if (ifield.object_items().contains(ch_key)) {
+                        source_inv = ifield[ch_key].bool_value();
+                    }
+                }
+            }
             const auto& level = request["trigger_level_volts"];
-            if (request.object_items().contains("trigger_level_volts") &&
-                (!triggered_usb || !level.is_number() || std::abs(level.number_value()) > std::numeric_limits<float>::max() ||
-                 !protocol::trigger_level_code(trigger_input, static_cast<float>(level.number_value()))))
-                return error("trigger_level_volts requires USB triggered and a numeric level within the trigger input range");
+            if (request.object_items().contains("trigger_level_volts")) {
+                const float check_level = source_inv ? -static_cast<float>(level.number_value()) : static_cast<float>(level.number_value());
+                if (!triggered_usb || !level.is_number() || std::abs(level.number_value()) > std::numeric_limits<float>::max() ||
+                    !protocol::trigger_level_code(trigger_input, check_level))
+                    return error("trigger_level_volts requires USB triggered and a numeric level within the trigger input range");
+            }
             trigger_level_volts = level.number_value();
             device = d; storage = s; mode = m; rate = r;
             channel_ranges = std::move(ranges);
+            if (request.object_items().contains("channel_probes")) {
+                channel_probes = request["channel_probes"].object_items();
+            }
+            if (request.object_items().contains("channel_inverts")) {
+                channel_inverts = request["channel_inverts"].object_items();
+            }
             channel_mask = selected_mask;
             channel_rate_hz = configured_channel_rate_hz(device, acquisition_mode, code, std::popcount(channel_mask));
             trigger_channel = static_cast<int>(source);
@@ -341,6 +376,10 @@ struct Session {
         if (trigger_channel) args.insert(args.end(), {"--trigger-channel", std::to_string(trigger_channel)});
         for (const auto& [channel, range] : channel_ranges)
             args.insert(args.end(), {"--range", channel + "=" + range.string_value()});
+        for (const auto& [channel, probe] : channel_probes)
+            args.insert(args.end(), {"--probe", channel + "=" + probe.string_value()});
+        for (const auto& [channel, inv] : channel_inverts)
+            if (inv.bool_value()) args.insert(args.end(), {"--invert", channel});
 
         preview.reset();
         preview.blocks = 0;

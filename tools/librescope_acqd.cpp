@@ -18,6 +18,7 @@
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
+#include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -222,6 +223,8 @@ void print_help(const char* prog) {
               << "  --channels <1..8>         Quantidade de canais ativos a partir do CH1 (padrao: 4)\n"
               << "  --channel-mask <1..255>   Mascara decimal de canais; bit 0 = CH1, bit 7 = CH8\n"
               << "  --range CH=FAIXA          Faixa USB por canal ativo: 400mV, 2.5V ou 20V (padrao)\n"
+              << "  --probe CH=PROBE          Ponta / transdutor (1X, 10X, 20:1, CC-65, etc.)\n"
+              << "  --invert CH               Inverte sinal e ajusta a borda do trigger no canal\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
@@ -254,6 +257,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     uint8_t channel_mask = 0;
     std::array<hantek::core::ChannelConfig, 8> channel_settings{};
     uint8_t ranges_specified = 0;
+    uint8_t inverted_channels_mask = 0;
     std::string acq_mode_str = "triggered";
     std::string trigger;
     std::optional<hantek::core::TriggerSlope> trigger_edge;
@@ -268,10 +272,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool describe_rate = false;
     bool single_mode = false;
     bool record = true;
-    constexpr std::array<std::string_view, 15> options{
+    constexpr std::array<std::string_view, 17> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
-        "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger"
+        "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
+        "--probe", "--invert"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -323,6 +328,22 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 else if (range == "20V") channel_settings[ch].range = VoltageRange::Range_20V;
                 else valid = false;
                 ranges_specified |= 1u << ch;
+            }
+        } else if (arg == "--probe") {
+            valid = value.size() > 2 && value[1] == '=' && value[0] >= '1' && value[0] <= '8';
+            if (valid) {
+                const unsigned ch = value[0] - '1';
+                const auto probe_str = value.substr(2);
+                if (auto ptype = hantek::calibration::probe_type_from_string(probe_str)) {
+                    const auto spec = hantek::calibration::get_standard_probe(*ptype);
+                    channel_settings[ch].probe_attenuation = spec.scale_factor;
+                } else valid = false;
+            }
+        } else if (arg == "--invert") {
+            valid = value.size() == 1 && value[0] >= '1' && value[0] <= '8';
+            if (valid) {
+                const unsigned ch = value[0] - '1';
+                inverted_channels_mask |= (1u << ch);
             }
         } else if (arg == "--output") {
             output_path = value;
@@ -410,9 +431,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
     const auto source = static_cast<uint8_t>(trigger_channel.value_or(first_channel + 1) - 1);
-    if (trigger_level && !hantek::protocol::trigger_level_code(channel_settings[source], *trigger_level)) {
-        errors << "--trigger-level fora da faixa do canal de disparo\n";
-        return 1;
+    const bool source_inverted = (inverted_channels_mask & (1u << source)) != 0;
+    if (trigger_level) {
+        const float check_level = source_inverted ? -(*trigger_level) : *trigger_level;
+        if (!hantek::protocol::trigger_level_code(channel_settings[source], check_level)) {
+            errors << "--trigger-level fora da faixa do canal de disparo\n";
+            return 1;
+        }
     }
     auto acq_mode = AcquisitionMode::Triggered;
     if (acq_mode_str == "roll") acq_mode = AcquisitionMode::Roll;
@@ -493,8 +518,17 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (device_type == "usb" && acq_mode == AcquisitionMode::Triggered) {
         const bool automatic = trigger != "normal";
         const auto percent = static_cast<uint8_t>(pre_trigger.value_or(50));
-        const auto slope = trigger_edge.value_or(hantek::core::TriggerSlope::Rising);
-        if (auto result = device->configure_trigger({.channel = source, .slope = slope, .level_volts = trigger_level.value_or(0),
+        auto slope = trigger_edge.value_or(hantek::core::TriggerSlope::Rising);
+        if (source_inverted) {
+            slope = (slope == hantek::core::TriggerSlope::Rising)
+                ? hantek::core::TriggerSlope::Falling
+                : hantek::core::TriggerSlope::Rising;
+        }
+        float raw_trigger_level = trigger_level.value_or(0);
+        if (source_inverted) {
+            raw_trigger_level = -raw_trigger_level;
+        }
+        if (auto result = device->configure_trigger({.channel = source, .slope = slope, .level_volts = raw_trigger_level,
                 .pre_trigger_percent = percent, .auto_trigger = automatic}); !result) {
             errors << "[ERRO] Falha ao configurar disparo: " << to_string(result.error()) << "\n";
             return 1;
@@ -569,9 +603,25 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (preview) preview->mark_gap(next_sequence, batch.sequence_id);
         }
         next_sequence = batch.sequence_id + 1;
+        auto processed_batch = batch;
+        if (inverted_channels_mask) {
+            for (size_t ch = 0; ch < 8; ++ch) {
+                if (inverted_channels_mask & (1u << ch)) {
+                    processed_batch.transforms[ch].inverted = true;
+                    if (ch < processed_batch.channels.size()) {
+                        for (auto& v : processed_batch.channels[ch]) v = -v;
+                    }
+                }
+            }
+        }
+        for (size_t ch = 0; ch < 8; ++ch) {
+            if (channel_settings[ch].probe_attenuation != 1.0f) {
+                processed_batch.transforms[ch].probe_attenuation = channel_settings[ch].probe_attenuation;
+            }
+        }
         if (preview) {
             preview->set_state(Preview::State::Acquiring);
-            preview->publish(batch, channel_settings);
+            preview->publish(processed_batch, channel_settings);
         }
         const size_t points = batch.sample_count(first_channel);
         if (record) {

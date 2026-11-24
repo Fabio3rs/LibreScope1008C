@@ -177,7 +177,11 @@ enum class PhysicalUnit : uint8_t {
     Hertz        = 5, // Frequência (Hz)
     Seconds      = 6, // Tempo (s)
     RawCounts    = 7, // Código bruto do conversor A/D (0..4095)
-    Unitless     = 8  // Adimensional ou razão
+    Unitless     = 8, // Adimensional ou razão
+    Kilovolts    = 9, // Alta tensão / ignição secundária (kV)
+    Bar          = 10, // Pressão (bar)
+    Psi          = 11, // Pressão (psi)
+    KPa          = 12  // Pressão (kPa)
 };
 
 [[nodiscard]] constexpr std::string_view to_string(PhysicalUnit unit) noexcept {
@@ -191,6 +195,10 @@ enum class PhysicalUnit : uint8_t {
         case PhysicalUnit::Seconds:      return "s";
         case PhysicalUnit::RawCounts:    return "counts";
         case PhysicalUnit::Unitless:     return "";
+        case PhysicalUnit::Kilovolts:    return "kV";
+        case PhysicalUnit::Bar:          return "bar";
+        case PhysicalUnit::Psi:          return "psi";
+        case PhysicalUnit::KPa:          return "kPa";
     }
     return "";
 }

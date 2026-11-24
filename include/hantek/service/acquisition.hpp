@@ -54,7 +54,11 @@ public:
         latest_.source = batch.source;
         latest_.time_quality = batch.time_quality;
         latest_.trigger_sample_index = batch.trigger_sample_index;
+        latest_.transforms = batch.transforms;
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+            if (config[ch].probe_attenuation != 1.0f) {
+                latest_.transforms[ch].probe_attenuation = config[ch].probe_attenuation;
+            }
             const auto& source = batch.channels[ch];
             if (source.empty() && !batch.raw_channels[ch].empty()) {
                 const auto counts = std::span(batch.raw_channels[ch]);

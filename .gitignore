@@ -20,5 +20,7 @@ docs/screenshots/*-20*.png
 *.dump
 tools/reverse_engineering/ghidra/ghidra_project/
 *_ghidra_export.json
+__pycache__/
+*.pyc
 
 
