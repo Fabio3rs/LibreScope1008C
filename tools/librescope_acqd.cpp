@@ -679,6 +679,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
+    bool terminal_queue_gap = false;
     std::mutex stop_mutex;
     std::condition_variable stop_event;
     auto request_stop = [&] {
@@ -703,13 +704,19 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (record) {
             if (max_samples && points > max_samples - samples_submitted) {
                 const auto remaining = static_cast<size_t>(max_samples - samples_submitted);
-                if (queue.submit(batch, remaining)) samples_submitted += remaining;
+                const bool accepted = queue.submit(batch, remaining);
+                terminal_queue_gap = !accepted;
+                if (accepted) samples_submitted += remaining;
                 request_stop();
-            } else if (queue.submit(batch)) {
-                samples_submitted += points;
-                if (max_samples && samples_submitted >= max_samples) request_stop();
-            } else if (queue.error() != hantek::core::DeviceError::None) {
-                request_stop();
+            } else {
+                const bool accepted = queue.submit(batch);
+                terminal_queue_gap = !accepted;
+                if (accepted) {
+                    samples_submitted += points;
+                    if (max_samples && samples_submitted >= max_samples) request_stop();
+                } else if (queue.error() != hantek::core::DeviceError::None) {
+                    request_stop();
+                }
             }
         }
         if (preview) {
@@ -829,9 +836,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // The producer has joined. A successful rearm can still have delivered no data.
     const bool final_read_failed = usb_device && !stopped && recoverable_usb_error(stopped.error());
     const size_t unpublished_bytes = usb_device && !reopening ? usb_device->unpublished_stream_bytes() : 0;
-    const bool terminal_gap = recovery_sequence == next_sequence || final_read_failed || unpublished_bytes != 0 ||
+    const bool terminal_usb_gap = recovery_sequence == next_sequence || final_read_failed || unpublished_bytes != 0 ||
                               (usb_device && usb_device->discarded_since(next_sequence));
-    if (terminal_gap && preview) preview->begin_usb_recovery(next_sequence);
+    if (terminal_usb_gap && preview) preview->begin_usb_recovery(next_sequence);
+    const bool terminal_gap = terminal_usb_gap || terminal_queue_gap;
     size_t cancelled_bytes = 0;
     if (const auto* usb = usb_device) {
         if (auto lost = usb->discarded_windows())
@@ -853,7 +861,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     queue.finish();
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
     if (record) {
-        if (terminal_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
+        if (terminal_usb_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
+        if (terminal_queue_gap) std::cout << "[LACUNA] Fila de gravacao descartou o fim da captura\n";
         auto closure_reason = single_mode ? hantek::recording::ClosureReason::SingleCompleted
                                           : (max_samples > 0 ? hantek::recording::ClosureReason::MaxSamplesReached
                                                              : hantek::recording::ClosureReason::Normal);
@@ -887,6 +896,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             return 1;
         }
 
+        const auto queue_stats = queue.statistics();
+        std::cout << "Blocos recusados pela fila: " << queue_stats.rejected
+                  << ", abandonados na fila: " << queue_stats.abandoned << "\n";
         const auto gap_regions = writer.telemetry().gap_count() + terminal_gap;
         std::cout << "Total de Blocos:    " << writer.telemetry().total_blocks() << "\n"
                   << "Total de Amostras:  " << writer.telemetry().total_samples() << "\n"

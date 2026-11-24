@@ -349,6 +349,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME TestRecordingIoFailure COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recording_io_failure.py" $<TARGET_FILE:librescope_acqd>)
     set_tests_properties(TestRecordingIoFailure PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 20)
+    add_test(NAME TestRecordingStall COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recording_stall.py" $<TARGET_FILE:librescope_acqd>)
+    set_tests_properties(TestRecordingStall PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 25)
     add_test(NAME TestRecoveryInterruption COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recovery_interruption.py"
         $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd>)
