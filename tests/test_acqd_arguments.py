@@ -89,7 +89,8 @@ with tempfile.TemporaryDirectory() as temp:
     data = sparse.read_bytes()
     assert data[32] == data[64 + 28] == 138 and data[34] == 3
     assert struct.unpack_from("<II", data, 64 + 20) == (7, 7 * 3 * 4)
-    assert len(data) == 64 + 36 + 7 * 3 * 4
+    assert len(data) == 64 + 36 + 7 * 3 * 4 + 64
+    assert data[-64:-56] == b"LSEND01\0"
     # Exercise both ways the callback can signal completion, including a
     # partial second block. The recorder must drain the final accepted block.
     for points, blocks in ((4000, 1), (4001, 2)):
@@ -97,7 +98,7 @@ with tempfile.TemporaryDirectory() as temp:
         result = run(directory, "--samples", str(points), "--channels", "1", "--duration", "0",
                      "--verify", "--output", str(path))
         assert result.returncode == 0 and b"[VALIDACAO OK]" in result.stdout
-        assert path.stat().st_size == 64 + blocks * 36 + points * 4
+        assert path.stat().st_size == 64 + blocks * 36 + points * 4 + 64
     result = run(directory, "--device", "sim", "--duration", "0", "--channels", "8", "--rate", "0",
                  "--mode", "triggered", "--storage", "volts", "--samples", "1",
                  "--output", str(output), "--verify")
@@ -166,7 +167,7 @@ with tempfile.TemporaryDirectory() as temp:
     # Produce a known number of blocks for the whole-block removal tests.
     multi_path = directory / "multi.lsrec"
     result = run(directory, "--mode", "roll", "--samples", "3001", "--duration", "0",
-                 "--output", str(multi_path), "--verify")
+                 "--output", str(multi_path), "--verify", "--no-trailer")
     assert result.returncode == 0, result.stderr
     multi = multi_path.read_bytes()
     first_payload_size = int.from_bytes(multi[88:92], "little")

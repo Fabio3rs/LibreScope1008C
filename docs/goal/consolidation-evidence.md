@@ -141,3 +141,7 @@ O daemon mantém um histórico em RAM com orçamento configurável de 16 MiB por
 - C19 executou nove gravações simuladas de oito canais com e sem histórico e consulta de regiões concorrente. Todos os arquivos passaram pela verificação e o orçamento de 16 MiB atingiu o limite de retenção sem ultrapassá-lo. Resultados, metodologia e comandos em [benchmark do histórico Windows](../benchmarks/history-windows.md).
 
 - Com um destino Windows via named pipe intencionalmente bloqueado durante a captura, o teste de integração exercitou a política `drop` e confirmou que o prefixo persistido é legível e que o descarte da cauda aparece como lacuna terminal. O teste exige recusas contabilizadas, ausência de abandonos após reabrir a drenagem e falha na verificação estrita. Windows headless 29/29 e Qt 6.7 Release 49/49, logs `.work/c08-stall-headless-ctest.log` e `.work/c08-stall-gui-ctest.log`. O destino lento foi simulado no transporte de escrita. Ainda faltam ensaios em disco físico e em Linux.
+
+## C07 — Trailer de conclusão no fluxo de aquisição
+
+A CLI e o daemon passaram a gerar trailer por padrão quando a captura fecha com dados e sem falha, preservando a sinalização de lacuna terminal. Os testes verificam o trailer e o tamanho de capturas limitadas por amostras, além do fechamento de uma gravação contínua e de duas capturas Single pelo daemon. Windows headless 29/29 e Qt 6.7 Release 49/49, logs `.work/c07-trailer-ctest.log` e `.work/c07-trailer-gui-ctest.log`. Rotação no fluxo comum, checkpoints de manifesto e política de sincronização durável seguem abertos.

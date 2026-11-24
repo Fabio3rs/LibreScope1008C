@@ -292,7 +292,7 @@ void print_help(const char* prog) {
               << "  --trigger-level <volts>   Nivel nominal de disparo USB no canal selecionado (padrao 0 V)\n"
               << "  --pre-trigger <0..100>    Posicao percentual em USB triggered (padrao 50; taxa 0 fixa em 50)\n"
               << "  --storage <volts|raw>     Amostras em volts ou contagens ADC (raw requer USB)\n"
-              << "  --trailer                 Grava trailer verificavel de conclusao ao encerrar a sessao\n"
+              << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
               << "  --audit <arquivo>         Audita integridade e encerramento do arquivo LSREC (JSON)\n"
               << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
@@ -335,7 +335,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool describe_rate = false;
     bool single_mode = false;
     bool record = true;
-    bool write_trailer = false;
+    bool write_trailer = true;
     auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
     constexpr std::array<std::string_view, 18> options{
         "--range", "--trigger-level",
@@ -369,8 +369,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             record = false;
             continue;
         }
-        if (arg == "--trailer") {
-            write_trailer = true;
+        if (arg == "--trailer" || arg == "--no-trailer") {
+            write_trailer = arg == "--trailer";
             continue;
         }
         if (std::ranges::find(options, arg) == options.end()) {
@@ -640,7 +640,6 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     const auto capture_path = argument_path(output_path);
     if (record) {
         auto wr_open = writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
-        if (write_trailer) writer.enable_completion_trailer(true);
         if (!wr_open) {
             errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                    << ": " << to_string(wr_open.error()) << "\n";
@@ -866,13 +865,15 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         auto closure_reason = single_mode ? hantek::recording::ClosureReason::SingleCompleted
                                           : (max_samples > 0 ? hantek::recording::ClosureReason::MaxSamplesReached
                                                              : hantek::recording::ClosureReason::Normal);
-        auto closed = writer.close(terminal_gap, closure_reason, write_trailer ? std::optional(true) : std::nullopt);
+        const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
+        const bool record_complete = !device_failed && queue.error() == hantek::core::DeviceError::None &&
+                                     writer.telemetry().total_blocks() > 0;
+        auto closed = writer.close(terminal_gap, closure_reason, write_trailer && record_complete);
         update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
         if (preview) {
             preview->blocks = writer.flushed_blocks();
             preview->recording = false;
         }
-        const bool device_failed = !reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
         if (device_failed || !closed || queue.error() != hantek::core::DeviceError::None) {
             const auto stats = queue.statistics();
             errors << "[ERRO] Blocos confirmados por flush: " << writer.flushed_blocks()

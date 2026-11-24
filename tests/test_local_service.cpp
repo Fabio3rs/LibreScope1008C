@@ -275,8 +275,8 @@ int main(int argc, char** argv) {
         hantek::recording::CaptureReader reader;
         require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");
         require(reader.header().active_channels_mask == 130, "file header lost the final channel selection");
-        require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written,
-                "recording failed verification");
+        require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written &&
+                reader.has_completion_trailer(), "recording failed verification or lacks completion trailer");
         const auto final_recording = op("recording");
         require(final_recording["blocks"].toString().toULongLong() == reader.valid_blocks_read() &&
                 final_recording["writer_accepted_blocks"] == final_recording["blocks"] &&
@@ -356,7 +356,8 @@ int main(int argc, char** argv) {
             require(!singleFile.isEmpty() && settled["blocks"] == "1", "Single produced more or fewer than one block");
             hantek::recording::CaptureReader singleReader;
             require(singleReader.open(QFileInfo(singleFile).filesystemFilePath()).has_value() &&
-                    singleReader.verify_remaining().has_value() && singleReader.valid_blocks_read() == 1,
+                    singleReader.verify_remaining().has_value() && singleReader.valid_blocks_read() == 1 &&
+                    singleReader.has_completion_trailer(),
                     "Single finished before a complete block was available");
             previousSingleFile = singleFile;
         }
