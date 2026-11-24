@@ -1,6 +1,7 @@
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QSignalBlocker>
 #include <QFutureWatcher>
 #include <QUrl>
 #include <QtConcurrentRun>
@@ -79,16 +80,17 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
         timer_->start(150);
     });
     connect(&service_, &QLocalSocket::readyRead, this, &OscilloscopeController::service_reply);
+    service_reply_timer_ = new QTimer(this);
+    service_reply_timer_->setSingleShot(true);
+    service_reply_timer_->setInterval(5000);
+    connect(service_reply_timer_, &QTimer::timeout, this, [this] {
+        fail_service_connection(tr("Tempo limite de resposta do serviço. Estado remoto desconhecido."));
+    });
     connect(&service_, &QLocalSocket::errorOccurred, this, [this] {
-        if (mode_ != 2) return;
-        service_status_ = service_.errorString();
-        timer_->stop();
-        pending_ = {}; deferred_.clear();
-        is_running_ = false;
-        generator_state_origin_ = "unknown";
-        emit runningChanged(false);
-        emit serviceChanged();
-        emit generatorStateChanged();
+        if (mode_ == 2) fail_service_connection(service_.errorString());
+    });
+    connect(&service_, &QLocalSocket::disconnected, this, [this] {
+        if (mode_ == 2) fail_service_connection(tr("Serviço desconectado. Estado remoto desconhecido."));
     });
     start();
 }
@@ -145,10 +147,33 @@ void OscilloscopeController::stop() {
     emit runningChanged(false);
 }
 
+void OscilloscopeController::fail_service_connection(const QString& reason) {
+    detach_service();
+    service_status_ = service_error_ = reason;
+    service_config_ = {};
+    preview_revision_.clear();
+    {
+        std::lock_guard lock(data_mutex_);
+        latest_batch_ = {};
+        service_display_ = {};
+    }
+    stats_ = {};
+    refresh_replay_analysis();
+    generator_state_origin_ = "unknown";
+    emit dataUpdated();
+    emit measurementsUpdated();
+    emit serviceChanged();
+    emit generatorStateChanged();
+}
+
 void OscilloscopeController::detach_service() {
     timer_->stop();
+    service_reply_timer_->stop();
     pending_ = {}; deferred_.clear(); service_error_.clear();
-    service_.abort();
+    {
+        const QSignalBlocker blocker(&service_);
+        service_.abort();
+    }
     is_running_ = false;
     emit runningChanged(false);
 }
@@ -257,14 +282,16 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     }
     message["v"] = 1;
     pending_ = request;
+    service_reply_timer_->start();
     service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
 void OscilloscopeController::service_reply() {
     if (!service_.canReadLine()) {
-        if (service_.bytesAvailable() >= 320 * 1024) service_.abort();
+        if (service_.bytesAvailable() >= 320 * 1024) fail_service_connection(tr("Resposta inválida do serviço"));
         return;
     }
+    service_reply_timer_->stop();
     const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
     if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {
         if (pending_.value("op") == "configure" && !deferred_.isEmpty() &&
@@ -385,7 +412,7 @@ void OscilloscopeController::service_reply() {
                                       reply.value("display_sample_rate_hz").toDouble() : 0.0;
             for (int ch = 0; ch < 8; ++ch) {
                 const auto values = data[ch].toArray();
-                if (values.size() > 512) { service_.abort(); return; }
+                if (values.size() > 512) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
                 for (const auto value : values)
                     display[ch].push_back(static_cast<float>(value.toDouble()));
             }
@@ -393,16 +420,16 @@ void OscilloscopeController::service_reply() {
             const auto units = reply.value("analysis_units").toArray();
             const bool has_analysis = reply.contains("analysis_f32le");
             if (has_analysis && (analysis.size() != 8 || units.size() != 8)) {
-                service_.abort();
+                fail_service_connection(tr("Resposta inválida do serviço"));
                 return;
             }
             if (has_analysis) {
                 for (int ch = 0; ch < 8; ++ch) {
-                    if (!analysis[ch].isString() || !units[ch].isDouble()) { service_.abort(); return; }
+                    if (!analysis[ch].isString() || !units[ch].isDouble()) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
                     const auto encoded = analysis[ch].toString().toLatin1();
                     const auto bytes = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
                     if (!bytes || bytes.decoded.size() % 4 || bytes.decoded.size() > static_cast<qsizetype>(service::Preview::measurement_points * 4)) {
-                        service_.abort();
+                        fail_service_connection(tr("Resposta inválida do serviço"));
                         return;
                     }
                     auto& channel = batch.channels[ch];

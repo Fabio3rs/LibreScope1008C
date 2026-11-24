@@ -581,6 +581,8 @@ private:
     generator::DigitalPatternModel generator_pattern_{};
 
     QTimer* timer_{nullptr};
+    QTimer* service_reply_timer_{nullptr};
+    void fail_service_connection(const QString& reason);
 
     // Preferências e Gerenciamento de Sessão (G32)
     QString theme_{"dark"};

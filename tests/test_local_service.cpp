@@ -8,6 +8,7 @@
 #include <QtEndian>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -307,6 +308,41 @@ int main(int argc, char** argv) {
         const auto failed_recording = op("recording");
         require(failed_recording["blocks"] == "0" && failed_recording["peak_queue_blocks"].toInt(-1) == 0,
                 "failed start retained previous recording diagnostics");
+
+        // A user-space peer acknowledges the initial snapshot, then stalls a configure.
+        const auto timeoutName = name + "-timeout";
+        qputenv("LIBRESCOPE_ENDPOINT", timeoutName.toLatin1());
+        QLocalServer silent;
+        require(silent.listen(hantek::service::socket_name(timeoutName)), "could not start timeout peer");
+        hantek::presentation::OscilloscopeController waiting;
+        waiting.set_mode(2);
+        auto connectPeer = [&](int mask) {
+            require(poll([&] { return silent.hasPendingConnections(); }), "viewer did not connect");
+            auto* peer = silent.nextPendingConnection();
+            require(poll([&] { return peer->canReadLine(); }), "viewer did not request status");
+            require(QJsonDocument::fromJson(peer->readLine()).object()["op"] == "latest",
+                    "viewer sent a command before refreshing remote settings");
+            QJsonObject status{{"v", 1}, {"ok", true}, {"state", "idle"}, {"device", "sim"},
+                               {"mode", "triggered"}, {"storage", "volts"}, {"rate", 3}, {"channel_mask", mask}};
+            peer->write(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
+            peer->flush();
+            require(poll([&] { return waiting.service_channel_mask() == mask; }), "viewer did not refresh remote settings");
+            return peer;
+        };
+        auto* stalled = connectPeer(3);
+        const auto prior = waiting.current_preset_name();
+        require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for timeout test");
+        require(poll([&] { return stalled->canReadLine(); }), "missing preset request");
+        require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure", "wrong pending operation");
+        waiting.start();
+        require(poll([&] { return !waiting.service_ready() && waiting.service_status().contains("Tempo limite"); },
+                     7000), "configuration did not time out");
+        require(waiting.current_preset_name() == prior && waiting.service_settings().isEmpty(),
+                "timed-out configuration was reported as confirmed");
+        require(!stalled->canReadLine(), "a queued start was sent after timeout");
+        waiting.start(); // Reconnect for status; never replay the abandoned commands.
+        connectPeer(1);
+        require(waiting.current_preset_name() == prior, "reconnect unexpectedly confirmed the abandoned preset");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;
