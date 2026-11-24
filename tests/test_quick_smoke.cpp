@@ -1249,6 +1249,24 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    const auto recoveredPath = gapDir.filePath(QStringLiteral("recovered.json"));
+    QFile recoveredManifest(recoveredPath);
+    const QByteArray recoveredJson =
+        R"({"trailing_omitted_segments":1,"segments":[{"file_name":"segmento2.lsrec","missing_segments_before":2}]})";
+    if (!recoveredManifest.open(QIODevice::WriteOnly) ||
+        recoveredManifest.write(recoveredJson) != recoveredJson.size()) return 1;
+    recoveredManifest.close();
+    if (!captureStatus || !scope_ctrl.loadReplayManifest(recoveredPath) ||
+        !QTest::qWaitFor([&] {
+            const auto position = captureStatus->property("text").toString();
+            return captureStatus->isVisible() && scope_ctrl.replay_block_number() == 1 &&
+                   scope_ctrl.replay_block_count() == 1 &&
+                   position.contains("Lacuna antes da sequência 2") && position.contains("Lacuna no fim");
+        }) || scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
+        std::cerr << "Recovered session did not show both gaps and the intact waveform\n";
+        return 1;
+    }
+
     {
         presentation::OscilloscopeController xy;
         QQuickWindow xyWindow;
