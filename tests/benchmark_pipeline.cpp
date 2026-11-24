@@ -35,6 +35,20 @@
 
 namespace {
 
+constexpr std::string_view target_architecture() noexcept {
+#if defined(__x86_64__) || defined(_M_X64)
+    return "x86_64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "x86";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return "aarch64";
+#elif defined(__arm__) || defined(_M_ARM)
+    return "arm";
+#else
+    return LIBRESCOPE_BENCH_ARCH;
+#endif
+}
+
 struct BenchmarkStats {
     std::string name;
     size_t count{0};
@@ -513,7 +527,7 @@ int main(int argc, char** argv) {
                  << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
                  << "    \"cxx_standard\": \"C++23\",\n"
                  << "    \"os\": \"" LIBRESCOPE_BENCH_OS "\",\n"
-                 << "    \"architecture\": \"" LIBRESCOPE_BENCH_ARCH "\",\n"
+                 << "    \"architecture\": \"" << target_architecture() << "\",\n"
 #ifdef _WIN32
                  << "    \"rss_measurement\": \"current_working_set\",\n"
 #else
