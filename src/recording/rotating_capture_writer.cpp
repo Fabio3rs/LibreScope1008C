@@ -10,6 +10,11 @@
 
 namespace hantek::recording {
 
+static std::string utf8_path(const std::filesystem::path& path) {
+    const auto utf8 = path.u8string();
+    return {utf8.begin(), utf8.end()};
+}
+
 RotatingCaptureWriter::RotatingCaptureWriter() {
     disk_space_provider_ = [](const std::filesystem::path& path) -> uint64_t {
         std::error_code ec;
@@ -98,16 +103,15 @@ std::filesystem::path RotatingCaptureWriter::make_segment_path(size_t index) con
     if (!policy_.max_segment_bytes && !policy_.max_segment_duration) {
         return base_path_;
     }
-    auto stem = base_path_.stem().string();
-    auto ext = base_path_.extension().string();
+    auto stem = base_path_.stem();
+    auto ext = base_path_.extension();
     if (ext.empty()) ext = ".lsrec";
 
     std::ostringstream oss;
-    oss << stem << "_part" << std::setfill('0') << std::setw(4) << index << ext;
-    if (base_path_.has_parent_path()) {
-        return base_path_.parent_path() / oss.str();
-    }
-    return std::filesystem::path(oss.str());
+    oss << "_part" << std::setfill('0') << std::setw(4) << index;
+    stem += oss.str();
+    stem += ext;
+    return base_path_.parent_path() / stem;
 }
 
 uint64_t RotatingCaptureWriter::check_disk_space(const std::filesystem::path& path) const {
@@ -184,7 +188,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
     SegmentRecord rec;
     rec.index = current_segment_index_;
     rec.file_path = current_segment_path_;
-    rec.file_name = current_segment_path_.filename().string();
+    rec.file_name = utf8_path(current_segment_path_.filename());
     rec.file_size_bytes = size_bytes;
     rec.file_crc32 = file_crc;
     rec.first_sequence = current_segment_first_seq_;
@@ -398,7 +402,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
         Json::object obj;
         obj["index"] = static_cast<int>(seg.index);
         obj["file_name"] = seg.file_name;
-        obj["file_path"] = seg.file_path.string();
+        obj["file_path"] = utf8_path(seg.file_path);
         obj["file_size_bytes"] = std::to_string(seg.file_size_bytes);
         obj["file_crc32"] = crc_hex.str();
         obj["first_sequence"] = std::to_string(seg.first_sequence);
@@ -414,7 +418,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
 
     Json::object root;
     root["manifest_version"] = 1;
-    root["base_file_path"] = base_path_.string();
+    root["base_file_path"] = utf8_path(base_path_);
     root["sample_rate_hz"] = sample_rate_;
     root["channel_rate_hz"] = channel_rate_hz_;
     root["channel_mask"] = static_cast<int>(channel_mask_);

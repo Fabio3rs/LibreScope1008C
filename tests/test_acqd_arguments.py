@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory() as temp:
                      "--verify", "--output", str(path))
         assert result.returncode == 0 and b"[VALIDACAO OK]" in result.stdout
         assert path.stat().st_size == 64 + blocks * 36 + points * 4 + 64
-    rotated = directory / "rotate.lsrec"
+    rotated = directory / "rota\u00e7\u00e3o-\u6ce2\u5f62.lsrec"
     result = run(directory, "--channels", "1", "--samples", "8001", "--rotate-bytes", "1",
                  "--output", str(rotated), "--verify")
     assert result.returncode == 0, result.stderr
@@ -108,9 +108,12 @@ with tempfile.TemporaryDirectory() as temp:
     manifest = json.loads(rotated.with_suffix(".lsrec.manifest.json").read_text(encoding="utf-8"))
     assert manifest["final"] and manifest["total_blocks"] == "3"
     assert manifest["total_samples_per_channel"] == "8001"
+    assert Path(manifest["base_file_path"]) == rotated
     assert not rotated.exists()
     for index, segment in enumerate(manifest["segments"]):
         segment_path = directory / segment["file_name"]
+        assert segment_path.name == f"{rotated.stem}_part{index + 1:04}.lsrec"
+        assert Path(segment["file_path"]) == segment_path
         assert segment["first_sequence"] == segment["last_sequence"] == str(index)
         verified = run(directory, "--verify-file", str(segment_path), "--expect-blocks", "1")
         assert verified.returncode == 0 and segment_path.read_bytes()[-64:-56] == b"LSEND01\0"

@@ -944,8 +944,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             std::cout << "Palavras ADC finais fora de uma varredura completa: " << trailing << "\n";
         }
 
-        if (rotating)
-            std::cout << "Manifesto: " << rotated.manifest_path().string() << "\n";
+        if (rotating) {
+            const auto manifest = rotated.manifest_path().u8string();
+            std::cout << "Manifesto: " << std::string(manifest.begin(), manifest.end()) << "\n";
+        }
         // 6. Validacao pos-gravacao (se solicitada)
         if (verify_after_run) {
             std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
