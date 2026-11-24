@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QSignalBlocker>
 #include <QFutureWatcher>
+#include <QPromise>
 #include <QUrl>
 #include <QtConcurrentRun>
 #include "hantek/recording/indexed_capture_reader.hpp"
@@ -100,7 +101,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
 OscilloscopeController::~OscilloscopeController() {
     replay_stop_.request_stop();
     cancel_replay_index();
-    cancelReplayExport();
+    if (replay_export_cancel_) replay_export_cancel_->store(true);
     if (mode_ == 2) detach_service();
     else stop();
 }
@@ -1376,9 +1377,14 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
     const QUrl url(filePath);
     const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
     replay_export_cancel_ = std::make_shared<std::atomic<bool>>(false);
-    replay_export_status_ = tr("Exportando captura");
+    replay_export_status_ = tr("Indexando para exportação");
     emit replayExportChanged();
     auto* watcher = new QFutureWatcher<core::DeviceError>(this);
+    connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this](int progress) {
+        if (progress <= 0 || !replay_export_cancel_ || replay_export_cancel_->load()) return;
+        replay_export_status_ = tr("Escrevendo CSV (%1%)").arg(progress - 1);
+        emit replayExportChanged();
+    });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
         const auto error = watcher->result();
         watcher->deleteLater();
@@ -1387,21 +1393,32 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
             tr("Exportação interrompida: %1").arg(QString::fromLatin1(core::to_string(error).data()));
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_] {
+    watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_]
+                                       (QPromise<core::DeviceError>& promise) {
+        promise.setProgressRange(0, 100);
         recording::IndexedCaptureReader reader;
         const auto opened = source.extension() == ".json" ? reader.open_session(source, cancel.get())
                                                            : reader.open_file(source, cancel.get());
-        if (!opened) return opened.error();
-        if (cancel->load()) return core::DeviceError::OperationCancelled;
+        if (!opened || cancel->load()) {
+            promise.addResult(opened ? core::DeviceError::OperationCancelled : opened.error());
+            return;
+        }
+        promise.setProgressValue(1);
         recording::StreamingExporter exporter;
-        const auto result = exporter.export_to_file(reader, output, {}, nullptr, cancel.get());
-        return result ? core::DeviceError::None : result.error();
+        const auto result = exporter.export_to_file(reader, output, {}, [&](const recording::ExportProgress& progress) {
+            const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));
+            promise.setProgressValue(percent + 1);
+            return !cancel->load();
+        }, cancel.get());
+        promise.addResult(result ? core::DeviceError::None : result.error());
     }));
     return true;
 }
 
 void OscilloscopeController::cancelReplayExport() {
-    if (replay_export_cancel_) replay_export_cancel_->store(true);
+    if (!replay_export_cancel_ || replay_export_cancel_->exchange(true)) return;
+    replay_export_status_ = tr("Cancelando exportação");
+    emit replayExportChanged();
 }
 
 bool OscilloscopeController::exportCsv(const QString& filePath) {

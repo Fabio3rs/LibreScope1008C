@@ -989,7 +989,9 @@ int main(int argc, char* argv[]) {
     if (!QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == 2; })) return 1;
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); })) return 1;
+        scope_ctrl.replay_export_status() != "Indexando para exportação" ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        scope_ctrl.replay_export_status() != "Captura exportada") return 1;
     QFile sessionOutput(sessionCsv);
     if (!sessionOutput.open(QIODevice::ReadOnly)) return 1;
     bool sawHeader = false;
