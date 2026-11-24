@@ -117,17 +117,23 @@ void test_export_mixed_segment_layout() {
         CaptureWriter writer;
         TEST_ASSERT(writer.open(directory / (segment == 0 ? "mixed_a.lsrec" : "mixed_b.lsrec"), rate, mask));
         auto batch = make_batch(segment, 2, mask);
+        batch.host_timestamp_ns = segment == 0 ? 2'000'000'000ULL : 1'000'000'000ULL;
         batch.channels[segment].assign(2, 1.0f + segment);
         TEST_ASSERT(writer.write_batch(batch));
-        TEST_ASSERT(writer.close());
+        TEST_ASSERT(writer.close(segment == 0));
     }
     IndexedCaptureReader reader;
     TEST_ASSERT(reader.open_session(manifest));
+    TEST_ASSERT(reader.seek_by_timestamp(1'500'000'000) == 1);
+    TEST_ASSERT(reader.seek_by_timestamp(2'000'000'000) == 0);
+    TEST_ASSERT(reader.seek_by_sample_index(0) == 0);
+    TEST_ASSERT(reader.seek_by_sample_index(2) == 1);
     StreamingExporter exporter;
     ExportOptions options;
     const auto csv = directory / "mixed_layout.csv";
     const auto result = exporter.export_to_file(reader, csv, options);
     TEST_ASSERT(result && result->active_channels_count == 2 && result->samples_written_per_channel == 4);
+    TEST_ASSERT(result->gaps_recorded == 1);
     std::ifstream input(csv);
     std::vector<std::string> rows;
     for (std::string line; std::getline(input, line);) {
@@ -135,7 +141,7 @@ void test_export_mixed_segment_layout() {
     }
     TEST_ASSERT((rows == std::vector<std::string>{
         "0.000000000,1.00000,,0", "0.001000000,1.00000,,0",
-        "0.002000000,,2.00000,0", "0.002500000,,2.00000,0"}));
+        "0.002000000,,2.00000,1", "0.002500000,,2.00000,0"}));
     for (const auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
         options.format = format;
         const auto legacy = directory / (format == ExportFileFormat::Amr ? "mixed.amr" : "mixed.tsv");

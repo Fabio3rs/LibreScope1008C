@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cmath>
+#include <numeric>
 
 namespace hantek::recording {
 
@@ -44,6 +45,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
     lru_map_ = std::move(other.lru_map_);
     cache_limit_bytes_ = other.cache_limit_bytes_;
@@ -60,6 +62,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
     lru_map_ = std::move(other.lru_map_);
     cache_limit_bytes_ = other.cache_limit_bytes_;
@@ -75,6 +78,7 @@ void IndexedCaptureReader::close() {
     is_open_ = false;
     segments_.clear();
     entries_.clear();
+    timestamp_order_.clear();
     lru_list_.clear();
     lru_map_.clear();
     current_cache_bytes_ = 0;
@@ -171,6 +175,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(const std
         return res;
     }
 
+    index_timestamp_order();
     is_open_ = true;
     return {};
 }
@@ -203,6 +208,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
         }
     }
 
+    index_timestamp_order();
     is_open_ = true;
     return {};
 }
@@ -221,6 +227,17 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const uint64_t start_sample = running_sample_offset;
     const bool raw = has_extended_capture_header(header.version) &&
                      header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    std::optional<uint64_t> expected;
+    if (has_extended_capture_header(header.version) && (header.reserved_flags & HAS_FIRST_SEQUENCE))
+        expected = header.first_sequence;
+    else if (!entries_.empty())
+        expected = entries_.back().seq_id + 1;
+
+    bool pending_terminal_gap = false;
+    for (auto it = segments_.rbegin(); it != segments_.rend() &&
+         it->start_global_sample + it->total_samples_per_channel == start_sample; ++it) {
+        pending_terminal_gap |= it->terminal_gap;
+    }
     bool terminal_gap = false;
     for (;;) {
         const auto offset = reader.file_.tellg();
@@ -246,6 +263,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.payload_bytes = b_hdr.payload_bytes;
         entry.channel_mask = b_hdr.channel_mask;
         entry.flags = b_hdr.flags;
+        constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
+        entry.gap_before = pending_terminal_gap || (expected && *expected != entry.seq_id) || (entry.flags & gap_flags);
+        pending_terminal_gap = false;
+        expected = entry.seq_id + 1;
 
         entry.block_crc32 = b_hdr.block_crc32;
         entry.trailing_adc_words = b_hdr.trailing_adc_words;
@@ -303,9 +324,25 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     return {};
 }
 
+void IndexedCaptureReader::index_timestamp_order() {
+    const auto stamp = [](const BlockIndexEntry& entry) { return entry.timestamp_ns; };
+    if (std::ranges::is_sorted(entries_, {}, stamp)) return;
+    timestamp_order_.resize(entries_.size());
+    std::iota(timestamp_order_.begin(), timestamp_order_.end(), size_t{0});
+    std::ranges::sort(timestamp_order_, [&](size_t left, size_t right) {
+        return std::pair(entries_[left].timestamp_ns, left) < std::pair(entries_[right].timestamp_ns, right);
+    });
+}
+
 std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp_ns) const {
     std::lock_guard lock(mutex_);
     if (entries_.empty()) return std::nullopt;
+
+    if (!timestamp_order_.empty()) {
+        const auto it = std::ranges::upper_bound(timestamp_order_, timestamp_ns, {},
+            [&](size_t block) { return entries_[block].timestamp_ns; });
+        return it == timestamp_order_.begin() ? timestamp_order_.front() : *(it - 1);
+    }
 
     auto it = std::upper_bound(entries_.begin(), entries_.end(), timestamp_ns,
         [](uint64_t val, const BlockIndexEntry& e) {
@@ -489,12 +526,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
         if (slice_end > slice_begin) {
             const size_t take = slice_end - slice_begin;
-            const bool discontinuity = curr_block > 0 &&
-                (entries_[curr_block - 1].seq_id + 1) != entry.seq_id;
-            constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
             const CaptureWindowSpan span{samples_collected, take, slice_begin, entry.timestamp_ns,
                                          entry.segment_index, batch.sample_rate_hz, entry.channel_mask,
-                                         slice_begin == 0 && (discontinuity || (entry.flags & gap_flags))};
+                                         slice_begin == 0 && entry.gap_before};
             if (spans) spans->push_back(span);
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;

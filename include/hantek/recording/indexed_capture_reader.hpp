@@ -48,6 +48,7 @@ struct BlockIndexEntry {
     uint32_t block_crc32{};
     uint8_t trailing_adc_words{};
     uint8_t physical_scan_width{};
+    bool gap_before{};
     uint8_t flags{0};                 ///< Flags de bloco (BlockFlags)
     std::array<float, 8> min_volts{}; ///< Mipmap preliminar: mínimo por canal para zoom rápido
     std::array<float, 8> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
@@ -182,6 +183,9 @@ private:
     bool is_open_{false};
     std::vector<IndexedSegment> segments_;
     std::vector<BlockIndexEntry> entries_;
+    // Only needed when host timestamps regress in file order.
+    std::vector<size_t> timestamp_order_;
+    void index_timestamp_order();
 
     // Estruturas do Cache LRU
     struct CacheNode {
