@@ -18,7 +18,7 @@ static std::string utf8_path(const std::filesystem::path& path) {
     return {utf8.begin(), utf8.end()};
 }
 
-static int rebuild_manifest(const std::filesystem::path& base) {
+static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged) {
     using json11::Json;
     const auto directory = base.has_parent_path() ? base.parent_path() : std::filesystem::path(".");
     const auto prefix = base.stem().native() + std::filesystem::path("_part").native();
@@ -45,6 +45,7 @@ static int rebuild_manifest(const std::filesystem::path& base) {
     }
 
     Json::array segments;
+    Json::array omitted;
     uint64_t blocks = 0, samples = 0;
     uint64_t expected_index = 1;
     std::optional<uint64_t> preceding_sequence;
@@ -53,7 +54,6 @@ static int rebuild_manifest(const std::filesystem::path& base) {
                              {"file_name", utf8_path(path.filename())}};
         if (index != expected_index)
             segment["missing_segments_before"] = static_cast<double>(index - expected_index);
-        expected_index = static_cast<uint64_t>(index) + 1;
         if (const auto checksum = segment_checksum(path)) {
             std::ostringstream crc;
             crc << "0x" << std::hex << std::setfill('0') << std::setw(8) << checksum->crc32;
@@ -61,15 +61,29 @@ static int rebuild_manifest(const std::filesystem::path& base) {
             segment["file_crc32"] = crc.str();
         } else {
             segment["checksum_error"] = true;
+            if (skip_damaged) {
+                omitted.push_back(std::move(segment));
+                continue;
+            }
         }
         CaptureReader reader;
         if (const auto opened = reader.open(path); !opened) {
-            preceding_sequence.reset();
             segment["integrity"] = "Unreadable";
             segment["diagnostic"] = std::string(to_string(opened.error()));
+            if (skip_damaged) {
+                omitted.push_back(std::move(segment));
+                continue;
+            }
+            preceding_sequence.reset();
         } else {
             const auto report = reader.audit_integrity();
             segment["integrity"] = std::string(to_string(report.status));
+            if (skip_damaged && (report.total_blocks_found == 0 ||
+                (report.status != CaptureIntegrityStatus::Complete &&
+                 report.status != CaptureIntegrityStatus::InterruptedRecoverable))) {
+                omitted.push_back(std::move(segment));
+                continue;
+            }
             segment["total_blocks"] = std::to_string(report.total_blocks_found);
             segment["total_samples_per_channel"] = std::to_string(report.total_samples_per_channel);
             segment["gaps"] = std::to_string(report.gaps_detected);
@@ -105,13 +119,20 @@ static int rebuild_manifest(const std::filesystem::path& base) {
             blocks += report.total_blocks_found;
             samples += report.total_samples_per_channel;
         }
+        expected_index = static_cast<uint64_t>(index) + 1;
         segments.push_back(std::move(segment));
     }
+    if (segments.empty()) {
+        std::cerr << "[ERRO] Nenhum segmento utilizavel\n";
+        return 1;
+    }
+    const auto trailing = static_cast<uint64_t>(paths.rbegin()->first) + 1 - expected_index;
     std::cout << Json(Json::object{
         {"manifest_version", 1}, {"reconstructed", true}, {"final", false},
         {"closure_reason", "Recovered"}, {"total_segments", static_cast<double>(segments.size())},
         {"total_blocks", std::to_string(blocks)}, {"total_samples_per_channel", std::to_string(samples)},
-        {"segments", std::move(segments)}
+        {"trailing_omitted_segments", static_cast<double>(trailing)},
+        {"omitted_segments", std::move(omitted)}, {"segments", std::move(segments)}
     }).dump() << '\n';
     return 0;
 }
@@ -120,7 +141,7 @@ void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Utilitario de Diagnostico e Recuperacao de Gravacoes LSREC (G17)\n"
               << "Uso:\n"
               << "  " << prog << " --audit <arquivo.lsrec>           Audita integridade e relata estado\n"
-              << "  " << prog << " --rebuild-manifest <base.lsrec>  Reconstrui manifesto parcial em JSON na saida padrao\n"
+              << "  " << prog << " --rebuild-manifest <base.lsrec> [--skip-damaged]  Reconstrui manifesto parcial em JSON\n"
               << "  " << prog << " <origem.lsrec> <destino.lsrec>   Recupera blocos validos de forma nao-destrutiva\n"
               << "  " << prog << " --help                           Exibe esta ajuda\n";
 }
@@ -138,12 +159,13 @@ int main(int argc, char** argv) {
 
     const std::filesystem::path arg1(argv[1]);
     if (arg1 == "--rebuild-manifest") {
-        if (argc != 3) {
+        const bool skip_damaged = argc == 4 && std::filesystem::path(argv[3]) == "--skip-damaged";
+        if (argc != 3 && !skip_damaged) {
             print_help(program.c_str());
             return 1;
         }
         try {
-            return rebuild_manifest(argv[2]);
+            return rebuild_manifest(argv[2], skip_damaged);
         } catch (const std::filesystem::filesystem_error& error) {
             std::cerr << "[ERRO] " << error.what() << '\n';
             return 1;

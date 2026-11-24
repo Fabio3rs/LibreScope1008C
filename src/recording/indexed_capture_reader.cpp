@@ -269,6 +269,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         }
     }
 
+    if (json["trailing_omitted_segments"].number_value() > 0)
+        segments_.back().terminal_gap = true;
     index_timestamp_order();
     is_open_ = true;
     return {};
