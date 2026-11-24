@@ -20,9 +20,9 @@
 | ID | Marco | Título | Prioridade | Estado | Dependências | Commit / Evidência | Próximo Passo |
 |---|---|---|---|---|---|---|---|
 | **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Concluída |
-| **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | **Concluída** | G01 | `docs/parity/feature-matrix.md` gerado; manifesto SHA-256 em `binary-inventory.md` | Avançar para G03 |
-| **G03** | M0 | Revalidar referências e procedência | P1 | Em execução | G01 | `hantek-1008c`, `hantek1008py`, libsigrok, PulseView | Comparar tabelas e SHAs |
-| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | Pendente | G02 | Ghidra Headless, `tools/reverse_engineering/ghidra/` | Criar scripts headless |
+| **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | **Concluída** | G01 | `docs/parity/feature-matrix.md` gerado; manifesto SHA-256 em `binary-inventory.md` | Concluída |
+| **G03** | M0 | Revalidar referências e procedência | P1 | **Concluída** | G01 | `compatibility-matrix.md` revalidado com SHAs fixos e comparativo detalhado | Avançar para G04 |
+| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | Em execução | G02 | Ghidra Headless, `tools/reverse_engineering/ghidra/` | Criar scripts headless |
 | **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | Pendente | G02, G04 | Sinais de teste analíticos e capturas | Definir casos de teste analíticos |
 | **G06** | M1 | Especificar formatos legados e configurações | P1 | Pendente | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | Pendente | G02, G04, G05 | EEPROM, A6, C6, comandos A0..E9 | Mapear tabelas de calibração |
@@ -90,4 +90,12 @@
   - Desempenho e Sistema (PAR-SYS-01 a 06)
 - **Subtarefas identificadas:** `G12.1` vinculada para Autoset; confirmação de hardware DC-only e formato SQU 2926 bytes (46 bytes header + 2880 bytes buffer para 1440 pontos).
 - **Critério de Aceite G02:** Cumprido integralmente.
+
+### [2026-11-23] G03: Revalidação de Projetos de Referência e Procedência
+- **Fontes Fixadas:** Registrados commits exatos (vk4tmz/hantek-1008c `23d4c23`, vk4tmz/libsigrok PR #301 `cc935c7`, mfg92/hantek1008py `302e45a`, vk4tmz/pulseview PR #132 `a0f5852`).
+- **Análise Comparativa:** Construída tabela sistemática em `docs/reverse-engineering/compatibility-matrix.md` confrontando tratamento de canais ímpares, keepalive `F3`, modos Roll e Scan, gerador digital (evidência do erro de hantek1008py limitando a 62 bytes enquanto a DLL oficial transmite N/62 blocos) e armazenamento contínuo.
+- **Avaliação PulseView:** Mapeadas lições de mipmapping e sessões desacopladas para aplicação em G11/G18, contrastando a GUI em Qt Quick sensível ao toque contra a GUI legada em Qt Widgets.
+- **Retificação de Alegações:** Ajustadas declarações de calibração fina, gerador físico e modo Single para refletir fielmente o status real de integração.
+- **Critério de Aceite G03:** Cumprido integralmente.
+
 

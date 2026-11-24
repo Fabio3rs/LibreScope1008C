@@ -1,55 +1,61 @@
-# Matriz de Compatibilidade e Comparativo de Funcionalidades
-## Hantek 1008C: Software Original vs. Libsigrok vs. Reconstrução C++23
+# Matriz de Compatibilidade e Análise Comparativa de Procedência (G03)
+## Hantek 1008C: Software Original vs Upstream Aberto vs LibreScope1008C
 
-Este documento apresenta a matriz comparativa e rastreabilidade técnica entre:
-1. **Software Original Hantek Windows v1.0.14** (`Scope.exe` + DLLs proprietárias Win32)
-2. **Implementação Aberta Upstream (`libsigrok` / PulseView)** (Driver comunitário)
-3. **Reconstrução Moderna Linux em C++23** (Nossa implementação modular *clean-room*)
+Este documento estabelece o confronto detalhado entre o software oficial da Hantek, os projetos abertos de referência da comunidade e a implementação clean-room C++23 do LibreScope1008C.
 
 ---
 
-## 1. Matriz de Recursos e Funcionalidades
+## 1. Fontes de Referência e Fixação de Versões (SHAs)
 
-| Recurso / Funcionalidade | Software Original Hantek (Win32) | Upstream Libsigrok / PulseView | Reconstrução C++23 (Este Projeto) | Notas Técnicas e Evidências |
-| :--- | :--- | :--- | :--- | :--- |
-| **Padrão de Linguagem / Compilador** | C/C++ legado (MSVC 2008 / MFC), 32-bit | C99 (GCC/Clang), GLib 2.0 | **C++23 Moderno** (`-std=c++23`), GCC 16+ / Clang 23+ | `std::span`, `std::expected`, `std::jthread`, `std::chrono` |
-| **Sistemas Operacionais Suportados** | Windows XP / 7 / 8 / 10 (32/64-bit) | Linux, Windows, macOS, BSD | **Linux Nativo**, POSIX, Windows | Desenvolvido prioritariamente para Linux; compatível com MinGW/UCRT |
-| **Driver de Comunicação USB** | `CyUSB.sys` / `CyUSB.dll` / Win32 API (`SetupDi`, `CreateFile`) | `libusb-1.0` assíncrono | **`libusb-1.0` Moderno** com wrapper C++ RAII | Injeção de dependência via interface abstrata `ITransport` |
-| **Isolamento e Testabilidade (Mock)** | Não (acoplado a hardware e driver Win32) | Mock emulado básico | **Completo**: `MockTransport` e `SimulatedDevice` | Permite testes unitários 100% determinísticos sem hardware físico |
-| **Aquisição Normal / Triggered (`0xA4 0x01`)** | Suportado (drena bancos 2 e 3 via `0xC6`/`0xA6`) | Suportado (modo padrão de captura) | **Suportado**: Encoders, decoders e deinterleaving | Deinterleaving tipo 12-bit Little-Endian verificado |
-| **Aquisição Roll Contínuo (`0xA4 0x02` + `0xC7`/`0xC8`)** | Suportado (ring buffer de baixa frequência) | Parcial / instável em taxas baixas | **Suportado**: Encoders e deinterleaver de Roll | Tratamento de palavras auxiliares e descarte de overhead |
-| **Aquisição Scan (`0xC9`/`0xCA`)** | Suportado no software Windows | Não implementado | **Especificado e codificado na camada de protocolo** | Opcodes `0xC9` e `0xCA` mapeados diretamente do `HTNTLVDll.dll` |
-| **Tratamento de Canais Ímpares ("Dummy Lanes")** | Sim (arredondamento 3->4, 5->6, 7->8 via `0xA0`/`0xAA`) | Sim (arredonda canais ímpares no backend) | **Sim**: Regra rigorosa e decodificador com descarte | Validado via testes unitários em `ProtocolTest` |
-| **Trigger de Hardware (Nível via DAC `0xAB`)** | Suportado (resolução 12 bits) | Parcial (suporta configuração básica) | **Suportado**: Tipo-seguro via `PacketBuilder::set_trigger_level` | Mapeado do opcode `0xAB` (`HTNTLVDll.dll:0x10007A60`) |
-| **Trigger de Software (Edge / Threshold)** | Suportado no GUI | Implementado via software no PulseView | **Suportado nativamente no pipeline DSP** | `SignalProcessor::detect_trigger_edge` com sub-amostra |
-| **Auto-Zero e GND (`0xF5`/`0xF6`)** | Suportado (calibração de offset) | Não implementado (assume offset fixo) | **Suportado**: Comandos `0xF5` e `0xF6` mapeados | Comuta relés analógicos para GND interno |
-| **Leitura de Calibração EEPROM (`0xB5`/`0xB6`, `0xF7`..`0xFA`)| Suportado (lê bancos de ganho e offset de fábrica)| Não implementado (usa coeficientes genéricos)| **Suportado no modelo de protocolo** | Recupera tabelas de calibração armazenadas na EEPROM |
-| **Watchdog Keepalive (`0xF3`/`0xF4`)** | Thread em segundo plano enviando a cada 250 ms | Não implementado | **Suportado**: `PacketBuilder::keepalive_ping` | Impede timeout e reset do microcontrolador ARM Cypress |
-| **Gerador DDS / Sinais Arbitrários (`0xA1`, `0xB7`, `0xB9`)** | Suportado (8 saídas lógicas, simulação de sensores) | Não implementado | **Comandos e protocolo de download codificados** | Mapeamento completo dos opcodes `0xA1`, `0xB7`, `0xB9`, `0xBB` |
-| **Leitura de Formato AMR (`HTK-DSO-AM`)** | Suportado (leitura nativa de formas de onda) | Não suportado | **Suportado**: Parser zero-copy com validação | Lê float32 e metadados de calibração por canal |
-| **Leitura de Formato AMR Legado (`HTK-NEW-AM`)** | Suportado (leituras antigas de ADC bruto) | Não suportado | **Suportado**: Converte raw ADC 12-bit para tensão | Zero-copy com validação de limites e integridade |
-| **Serialização / Escrita de Arquivos AMR** | Sim (ao salvar arquivo no software) | Não suportado | **Suportado**: `AmrWriter` completo (round-trip) | Validado bit a bit com round-trip e checagem de integridade |
-| **Replay Temporal de Capturas AMR** | Não (apenas visualização estática) | Não suportado | **Suportado**: `SimulatedDevice(Replay)` | Permite reproduzir arquivos reais como hardware virtual |
-| **Catálogo de Presets Automotivos** | Embutido no instalador Windows | Não suportado | **Suportado**: `PresetDatabase` com 13+ diagnósticos | Mapeia sensores, ignição, injetores, CAN-Bus, atuadores |
-| **Processamento Digital de Sinais (DSP)** | Básico (Vpp, Vmax, Vmin, Vmean) | Via decoradores PulseView | **Avançado**: `SignalProcessor` integrado | Duty Cycle, Largura de Pulso, Decimação, Interpolação, Estatísticas |
-| **Interface de Linha de Comando (CLI)** | Não (apenas aplicativo GUI Win32 MFC) | CLI `sigrok-cli` genérico | **Dedicada**: `hantek_cli` com sparklines e CSV | Suporta modos `--mode sim`, `--mode replay` e `--mode usb` |
-| **Integração com Sistema de Build** | Projeto MSVC proprietário | Autotools / CMake complexo | **CMake 3.20+ Moderno** com CTest | Configuração limpa, compilação estática ou dinâmica |
-| **Suíte de Testes Automatizados** | Nenhuma suíte de testes pública | Testes pontuais de protocolo | **7 Suítes Automatizadas (100% aprovadas)** | GoogleTest integrado + CTest + Runner Python |
-| **Licenciamento e Governança** | Proprietário e fechado (Hantek / CC) | GPL v3+ | **Clean-Room**: Independente, zero código GPL | Reconstrução baseada em especificações de protocolo e binários |
+| Projeto | Repositório de Origem | Branch / PR | Commit SHA Fixado | Licença | Papel no Estudo |
+|---|---|---|---|---|---|
+| **Hantek Original v1.0.14** | `Hantek1008C/` (Instalador local) | Release v1.0.14 | `aada415a9b86...` (`Scope.exe`) | Proprietária Hantek | Referência canônica de paridade funcional |
+| **vk4tmz / hantek-1008c** | `https://github.com/vk4tmz/hantek-1008c.git` | `main` | `23d4c23577d70fa7285a2ce2b509eb3ae39455eb` | GPL-3.0 | Mapeamento de timebase, A2, A3, AC e ensaios físicos |
+| **vk4tmz / libsigrok PR #301** | `https://github.com/vk4tmz/libsigrok-forked.git` | `feature/hantek-1008c-upstream` | `cc935c7e191b7e6f6631ad0ec2840d21a719d3f1` | GPL-3.0+ | Driver sigrok em C: deinterleave, dummy lanes, keepalive |
+| **mfg92 / hantek1008py** | `https://github.com/mfg92/hantek1008py.git` | `master` | `302e45a27cfcf0ebf6e7275d27b9c9f7a5538eef` | Apache-2.0 | Implementação em Python/pyusb; gerador limitado a 62 bytes |
+| **vk4tmz / pulseview PR #132** | `https://github.com/vk4tmz/pulseview_forked.git` | `feature/device-mode-selector` | `a0f58525b5974c449c25bb2a4ad689531aa772ef` | GPL-3.0+ | UI Qt/PulseView: seletores de modo, níveis de detalhe |
+| **LibreScope1008C** | `c:\Users\Hantek1008c` | `main` | `0f7873b18dc0...` (HEAD auditado) | GPL-3.0 / MIT | Implementação modular C++23 e Qt Quick |
+
+> [!IMPORTANT]
+> **Política de Procedência e Clean-Room:**
+> O código do LibreScope1008C é desenvolvido de forma autônoma em C++23 moderno. Nenhuma linha de código sob licença GPL de projetos de terceiros é copiada diretamente; os repositórios abertos servem unicamente para validação cruzada de especificações de protocolo e confronto de comportamento elétrico.
 
 ---
 
-## 2. Destaques da Reconstrução C++23
+## 2. Comparativo Detalhado de Protocolo e Comportamento
 
-### 2.1. Desacoplamento Arquitetural
-Diferente do software original Windows (onde a lógica de interface MFC estava profundamente entrelaçada com as chamadas de driver Win32) e do driver do `libsigrok` (que depende estritamente das estruturas em C do ecossistema sigrok), a nossa arquitetura implementa o princípio da inversão de dependência através de interfaces puras:
-* `IDevice`: Interface abstrata de osciloscópio (permite alternar transparentemente entre hardware USB real, simulador matemático sintético e player de arquivos AMR).
-* `ITransport`: Interface abstrata de transporte de pacotes (permite alternar entre o backend físico `UsbTransport` com `libusb-1.0` e o backend de testes em memória `MockTransport`).
+| Domínio de Protocolo | Hantek Original (`Scope.exe` / `HTNTLVDll`) | Driver `libsigrok` (PR #301) | `hantek1008py` | LibreScope1008C (Atual) | Divergências e Resolução |
+|---|---|---|---|---|---|
+| **Aquisição Triggered (`0xA4 0x01`)** | Drena bancos 2 e 3 via `0xC6`/`0xA6` (blocos de 64 bytes). Consulta `0xA5` com pausa de 5 ms. | Lê bancos em blocos de 64 bytes até preenchimento de `limit_samples`. | Lê `read(0x86, 4096)` em loop síncrono. | Suporte a `A4`, `C0`, `A5` (timer multimídia no Windows), drenagem assíncrona `C6`/`A6`. | LibreScope adota timer Windows de alta resolução na 1ª espera de `A5`, aumentando taxa de blocos em ~21%. |
+| **Máscaras e Canais Ímpares** | Envia `A0` e `AA` arredondando canais ímpares para número par (3->4, 5->6, 7->8). | Arredonda contagem de canais ativos e descarta a dummy lane no desentrelaçamento. | Não suporta canais ímpares de forma transparente. | Implementa arredondamento de hardware com descarte rigoroso da dummy lane em `deinterleave`. | Comportamento físico idêntico ao oficial: o hardware Cypress só transfere em canais pares. |
+| **Modo Roll (`0xA4 0x02` + `0xC7`/`0xC8`)** | Dreno contínuo via `C7`/`C8` com palavra auxiliar final no buffer. | Trata leitura contínua, mas tem instabilidade em timebases muito lentas. | Não suporta modo Roll dedicado. | Implementa dreno `C7`/`C8` com descarte de palavras residuais e preservação de linhas íntegras. | Correção de parada abrupta: entrega linhas completas antes de finalizar a fila de gravação. |
+| **Modo Scan (`0xC9`/`0xCA`)** | Amostragem contínua para bases lentas $\ge 100\text{ ms/div}$. Drena 2 a 5 pontos por bloco. | Não implementado no PR #301. | Não suporta modo Scan. | Suporte a `C9`/`CA`, verificado em ensaios de 120s com 11.975 pontos por canal. | LibreScope suporta Scan de forma verificada; libsigrok e hantek1008py não possuem esse modo. |
+| **Trigger Hardware DAC (`0xAB`)** | Ajuste do nível por comando `0xAB` (12 bits) com mapa de range e offset de calibração. | Envia comando básico `0xAB` derivado da tensão solicitada. | Suporta `set_trigger_level` simplificado. | Conversão precisa de volts para DAC considerando ganho, offset e atenuação da ponta. | Se o DAC for programado fora da excursão real do sinal, o trigger natural falha; timeout automático protege o fluxo. |
+| **Watchdog / Keepalive (`0xF3`)** | Thread em segundo plano envia `0xF3` a cada ~250 ms durante espera longa. | Implementado envio periódico de `0xF3` para evitar timeout do firmware Cypress. | Não implementa keepalive (sujeito a disconnect em esperas longas). | Keepalive integrado na máquina de estados de aquisição e polling de `A5`. | Essencial para capturas com base de tempo lenta ou espera longa por trigger. |
+| **Calibração de Fábrica** | Comandos `0xB5`/`0xB6` e `0xF7`..`0xFA` para leitura de tabelas de ganho/offset da EEPROM. | Não lê tabelas completas; usa calibração externa ou coeficientes padrão. | Utiliza fatores de escala nominais embutidos no script. | Lê blocos de calibração; aplica calibração nominal e perfis de usuário; calibração fina em integração. | Conclusão da decodificação exata dos coeficientes de fábrica vinculada a G07/G13. |
+| **Gerador Digital (Comandos)** | Envia `B9` (tempo µs), `B7` (seletor), `BB` (enable), `BF` (tamanho) e `B8` (teto(N/62) blocos). | Não implementado no PR #301 de osciloscópio. | Envia apenas 1 bloco de 62 bytes (máx 62 posições)! | Suporta sequência `B9`, `B7`, `BB` e upload em múltiplos blocos `B8` para até 1440 pontos. | `hantek1008py` erra ao truncar em 62 posições; a DLL oficial e o LibreScope transmitem até 24 blocos `B8`. |
+| **Armazenamento de Dados** | Formato proprietário AMR (`HTK-DSO-AM`), configurações `.set` e exportação básica CSV. | Formato `.sr` (ZIP com dados brutos compactados e metadados INI). | Exportação direta para `.csv`. | Formato de streaming durável `LSREC v1/v2`, leitura/escrita AMR, exportação CSV/TXT. | LSREC suporta gravação contínua de 8h+ sem estouro de RAM; formatos sigrok e AMR são orientados a frames finitos. |
 
-### 2.2. Robustez e Tratamento de Erros Moderno
-* Adoção de `std::expected<T, DeviceError>` para propagação de falhas sem custo de exceções de runtime e sem riscos de travamento.
-* Tipagem forte com `enum class` para todos os domínios (faixas de tensão, taxas de amostragem, opcodes de comando, modos de trigger, status do dispositivo).
-* Sem ponteiros crus para gerenciamento de vida útil de buffers; uso extensivo de `std::span` e contêineres padrão C++23.
+---
 
-### 2.3. Autonomia de Desenvolvimento e Validação
-* A existência do `SimulatedDevice` e do `MockTransport` garante que o desenvolvimento e os testes de regressão de toda a suíte de DSP, formatos de arquivo, diagnósticos automotivos e controle de fluxo funcionem em servidores de CI/CD (inclusive máquinas virtuais Linux sem portas USB físicas conectadas).
+## 3. Avaliação de Arquitetura: PulseView vs LibreScope1008C
+
+O PulseView (GUI padrão do sigrok) é uma referência valiosa para instrumentos de bancada:
+1. **Níveis de Detalhe (MIP-mapping / Overview):**
+   - O PulseView organiza sinais analógicos em árvores de blocos de resolução decrescente (níveis de zoom com min/max agregados). Isso permite zoom e pan fluidos sobre gravações longas sem reler bilhões de amostras.
+   - **Aplicação no LibreScope (G11/G18):** O LibreScope adota decimação com preservação de envelopes min/max (`SampleBatch` com pico positivo e negativo) no componente `Preview` e no leitor por janela de `LSREC`, evitando o erro anterior que truncava a exibição no início do bloco.
+2. **Organização de Sessões:**
+   - O PulseView desacopla a sessão de captura dos dispositivos (`Session`, `Device`, `SignalData`).
+   - O LibreScope adota modelo ainda mais desacoplado: o daemon de serviço `librescope_acqd` gerencia o hardware e o datalogging de forma independente, permitindo fechar e reabrir a interface gráfica sem interromper a gravação física.
+3. **Interface Gráfica e Toque:**
+   - O PulseView é baseado em Qt Widgets tradicionais, com controles densos e alvos de clique pequenos, inadequados para telas de toque ou tablets de oficina automotiva (ex: 800x480 ou 1024x600).
+   - O LibreScope1008C adota **Qt Quick (QML) e Scene Graph** nativo, com acelerador de GPU, suporte a gestos multitoque (pinça para zoom, arrasto para pan) e alvos mínimos de 44px (padrão kiosk/touch).
+
+---
+
+## 4. Retificação de Alegações de Conclusão
+
+Conforme a diretriz de integridade técnica da tarefa G03:
+- **Calibração de Fábrica:** A alegação de "leitura e aplicação integral da calibração de fábrica" foi retificada para **Parcial em Integração**. A leitura física dos blocos da EEPROM está implementada, mas a aplicação das tabelas no DSP opera atualmente com fatores nominais rastreáveis e perfis de usuário até o fechamento de G07/G13.
+- **Gerador Digital Físico:** A alegação de "gerador digital pronto" foi retificada para **Implementação de protocolo e editor concluídos; validação elétrica em bancada pendente (G31)**.
+- **Single Mode:** A alegação de suporte a Single no daemon USB foi identificada como pendente de integração de máquina de estados e vinculada à tarefa G12.
