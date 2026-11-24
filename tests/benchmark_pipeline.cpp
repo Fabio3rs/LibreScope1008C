@@ -65,8 +65,8 @@ struct BenchmarkStats {
         double min_v = times_us.front();
         double max_v = times_us.back();
         double med_v = (n % 2 == 0) ? (times_us[n / 2 - 1] + times_us[n / 2]) * 0.5 : times_us[n / 2];
-        double p95_v = times_us[std::min(n - 1, static_cast<size_t>(n * 0.95))];
-        double p99_v = times_us[std::min(n - 1, static_cast<size_t>(n * 0.99))];
+        double p95_v = times_us[static_cast<size_t>(std::ceil(n * 0.95)) - 1];
+        double p99_v = times_us[static_cast<size_t>(std::ceil(n * 0.99)) - 1];
 
         double total_sec = sum / 1'000'000.0;
         double throughput_mbs = (total_sec > 0.0 && total_bytes > 0) ? (total_bytes / (1024.0 * 1024.0)) / total_sec : 0.0;
@@ -157,10 +157,10 @@ int main(int argc, char** argv) {
         std::mutex cb_mutex;
         std::vector<double> times_us;
         size_t total_samples = 0;
-        auto last_time = std::chrono::high_resolution_clock::now();
+        auto last_time = std::chrono::steady_clock::now();
 
         sim.set_data_callback([&](const hantek::core::SampleBatch& batch) {
-            auto now = std::chrono::high_resolution_clock::now();
+            auto now = std::chrono::steady_clock::now();
             std::lock_guard<std::mutex> lock(cb_mutex);
             double dt_us = std::chrono::duration<double, std::micro>(now - last_time).count();
             last_time = now;
@@ -170,7 +170,7 @@ int main(int argc, char** argv) {
             }
         });
 
-        last_time = std::chrono::high_resolution_clock::now();
+        last_time = std::chrono::steady_clock::now();
         (void)sim.start_acquisition(hantek::core::AcquisitionMode::Triggered);
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
         (void)sim.stop_acquisition();
@@ -189,9 +189,9 @@ int main(int argc, char** argv) {
     }
 
     // -------------------------------------------------------------------------
-    // 2. Gravação de Sessão LSREC v2 com Checksum CRC32
+    // 2. Gravação de sessão LSREC com CRC32.
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 2/7] Gravacao de Captura LSREC v2 (CaptureWriter) ... " << std::flush;
+    std::cout << "[BENCH 2/7] Gravacao de Captura LSREC v3 (CaptureWriter) ... " << std::flush;
     const auto bench_lsrec = test::temp_directory() / "capture.lsrec";
     {
         hantek::recording::CaptureWriter writer;
@@ -214,9 +214,9 @@ int main(int argc, char** argv) {
 
         for (size_t i = 0; i < num_blocks; ++i) {
             batch.sequence_id = i;
-            auto t0 = std::chrono::high_resolution_clock::now();
+            auto t0 = std::chrono::steady_clock::now();
             auto w_res = writer.write_batch(batch);
-            auto t1 = std::chrono::high_resolution_clock::now();
+            auto t1 = std::chrono::steady_clock::now();
             if (!w_res) {
                 std::cerr << "Falha ao gravar o bloco " << i << '\n';
                 return 1;
@@ -225,13 +225,18 @@ int main(int argc, char** argv) {
             times_us.push_back(elapsed);
             total_bytes_written += sizeof(hantek::recording::BlockHeader) + 8 * samples_per_channel * sizeof(float);
         }
-        if (!writer.close()) {
+        const auto close_start = std::chrono::steady_clock::now();
+        const auto closed = writer.close();
+        const auto close_end = std::chrono::steady_clock::now();
+        if (!closed) {
             std::cerr << "Falha ao fechar a captura de benchmark\n";
             return 1;
         }
 
-        auto stats = BenchmarkStats::compute("LSREC v2 Capture Write (8ch x 500 Sa)", times_us, total_bytes_written, num_blocks * samples_per_channel * 8);
+        auto stats = BenchmarkStats::compute("LSREC v3 Block Write (8ch x 500 Sa)", times_us, total_bytes_written, num_blocks * samples_per_channel * 8);
         results.push_back(stats);
+        std::vector<double> close_us{std::chrono::duration<double, std::micro>(close_end - close_start).count()};
+        results.push_back(BenchmarkStats::compute("LSREC v3 Close (no disk sync)", close_us));
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us, Throughput: "
                   << stats.throughput_mbs << " MB/s)\n";
     }
@@ -242,10 +247,15 @@ int main(int argc, char** argv) {
     std::cout << "[BENCH 3/7] Leitura Indexada e Busca Aleatoria (IndexedCaptureReader) ... " << std::flush;
     {
         hantek::recording::IndexedCaptureReader reader;
-        if (!reader.open_file(bench_lsrec).has_value()) {
+        const auto index_start = std::chrono::steady_clock::now();
+        const auto indexed = reader.open_file(bench_lsrec);
+        const auto index_end = std::chrono::steady_clock::now();
+        if (!indexed) {
             std::cerr << "FAIL: nao foi possivel abrir o arquivo para leitura indexada\n";
             return 1;
         }
+        std::vector<double> index_us{std::chrono::duration<double, std::micro>(index_end - index_start).count()};
+        results.push_back(BenchmarkStats::compute("LSREC v3 Open & Index (1000 blocks)", index_us));
 
         const size_t total_samples = reader.total_samples_per_channel();
         const size_t seek_iterations = 500;
@@ -254,9 +264,9 @@ int main(int argc, char** argv) {
 
         for (size_t i = 0; i < seek_iterations; ++i) {
             size_t sample_offset = (i * 7919) % (total_samples > 2000 ? total_samples - 2000 : 1);
-            auto t0 = std::chrono::high_resolution_clock::now();
+            auto t0 = std::chrono::steady_clock::now();
             auto win = reader.read_window(sample_offset, 1000, 512);
-            auto t1 = std::chrono::high_resolution_clock::now();
+            auto t1 = std::chrono::steady_clock::now();
             if (!win) {
                 std::cerr << "Falha ao ler a janela na amostra " << sample_offset << '\n';
                 return 1;
@@ -287,12 +297,12 @@ int main(int argc, char** argv) {
             times_us.reserve(iterations);
 
             for (size_t it = 0; it < iterations; ++it) {
-                auto t0 = std::chrono::high_resolution_clock::now();
+                auto t0 = std::chrono::steady_clock::now();
                 for (size_t ch = 0; ch < 8; ++ch) {
                     auto stats = hantek::dsp::SignalProcessor::calculate_all_measurements(channels[ch], 200000.0);
                     if (stats.vpp_volts < 0.0f) std::cout << " ";
                 }
-                auto t1 = std::chrono::high_resolution_clock::now();
+                auto t1 = std::chrono::steady_clock::now();
                 double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
                 times_us.push_back(elapsed);
             }
@@ -320,11 +330,11 @@ int main(int argc, char** argv) {
             times_us.reserve(iterations);
 
             for (size_t it = 0; it < iterations; ++it) {
-                auto t0 = std::chrono::high_resolution_clock::now();
+                auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::FftProcessor::compute(
                     raw_signal, 200000.0, hantek::dsp::FftWindowType::Hanning,
                     hantek::dsp::FftScaleType::Decibels, n);
-                auto t1 = std::chrono::high_resolution_clock::now();
+                auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
                     times_us.push_back(elapsed);
@@ -353,12 +363,12 @@ int main(int argc, char** argv) {
             std::vector<double> times_us;
             times_us.reserve(iterations);
             for (size_t it = 0; it < iterations; ++it) {
-                auto t0 = std::chrono::high_resolution_clock::now();
+                auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::MathProcessor::compute(
                     hantek::dsp::MathOperator::Subtract,
                     sig_a, 200000.0, hantek::core::PhysicalUnit::Volts,
                     sig_b, 200000.0, hantek::core::PhysicalUnit::Volts);
-                auto t1 = std::chrono::high_resolution_clock::now();
+                auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
                 }
@@ -372,12 +382,12 @@ int main(int argc, char** argv) {
             std::vector<double> times_us;
             times_us.reserve(iterations);
             for (size_t it = 0; it < iterations; ++it) {
-                auto t0 = std::chrono::high_resolution_clock::now();
+                auto t0 = std::chrono::steady_clock::now();
                 auto res = hantek::dsp::XyProcessor::compute(
                     sig_a, 200000.0, hantek::core::PhysicalUnit::Volts,
                     sig_b, 200000.0, hantek::core::PhysicalUnit::Volts,
                     0.00005); // 50 us deskew
-                auto t1 = std::chrono::high_resolution_clock::now();
+                auto t1 = std::chrono::steady_clock::now();
                 if (res.valid) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
                 }
@@ -405,7 +415,7 @@ int main(int argc, char** argv) {
         times_us.reserve(iterations);
 
         for (size_t it = 0; it < iterations; ++it) {
-            auto t0 = std::chrono::high_resolution_clock::now();
+            auto t0 = std::chrono::steady_clock::now();
             size_t vertex_count = 0;
             float accum = 0.0f;
 
@@ -428,7 +438,7 @@ int main(int argc, char** argv) {
                 }
             }
             if (accum == 0.12345f) std::cout << " ";
-            auto t1 = std::chrono::high_resolution_clock::now();
+            auto t1 = std::chrono::steady_clock::now();
             times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
         }
 
