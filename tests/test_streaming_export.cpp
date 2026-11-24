@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -70,8 +71,8 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
 
 // 1. Comparação independente de contagens e valores no formato CSV
 void test_csv_export_counts_and_values() {
-    const std::filesystem::path src_path = "build_qt6_official/test_exp_src.lsrec";
-    const std::filesystem::path csv_path = "build_qt6_official/test_exp_out.csv";
+    const std::filesystem::path src_path = test::temp_directory() / "test_exp_src.lsrec";
+    const std::filesystem::path csv_path = test::temp_directory() / "test_exp_out.csv";
     safe_remove(src_path);
     safe_remove(csv_path);
 
@@ -132,8 +133,8 @@ void test_csv_export_counts_and_values() {
 
 // 2. Exportação de canal único compatível com o formato Scope.exe (.txt)
 void test_single_channel_legacy_tsv() {
-    const std::filesystem::path src_path = "build_qt6_official/test_tsv_src.lsrec";
-    const std::filesystem::path tsv_path = "build_qt6_official/test_tsv_ch1.txt";
+    const std::filesystem::path src_path = test::temp_directory() / "test_tsv_src.lsrec";
+    const std::filesystem::path tsv_path = test::temp_directory() / "test_tsv_ch1.txt";
     safe_remove(src_path);
     safe_remove(tsv_path);
 
@@ -189,8 +190,8 @@ void test_single_channel_legacy_tsv() {
 
 // 3. Exportação multicanal tab-separated (.tsv)
 void test_multichannel_legacy_tsv() {
-    const std::filesystem::path src_path = "build_qt6_official/test_tsv_multi_src.lsrec";
-    const std::filesystem::path tsv_path = "build_qt6_official/test_tsv_multi.tsv";
+    const std::filesystem::path src_path = test::temp_directory() / "test_tsv_multi_src.lsrec";
+    const std::filesystem::path tsv_path = test::temp_directory() / "test_tsv_multi.tsv";
     safe_remove(src_path);
     safe_remove(tsv_path);
 
@@ -237,8 +238,8 @@ void test_multichannel_legacy_tsv() {
 
 // 4. Exportação AMR binária proprietária e round-trip com AmrParser
 void test_amr_export_and_roundtrip() {
-    const std::filesystem::path src_path = "build_qt6_official/test_amr_src.lsrec";
-    const std::filesystem::path amr_path = "build_qt6_official/test_amr_roundtrip.amr";
+    const std::filesystem::path src_path = test::temp_directory() / "test_amr_src.lsrec";
+    const std::filesystem::path amr_path = test::temp_directory() / "test_amr_roundtrip.amr";
     safe_remove(src_path);
     safe_remove(amr_path);
 
@@ -283,8 +284,8 @@ void test_amr_export_and_roundtrip() {
 
 // 5. Seleção de região fatiada e filtragem de máscara de canais
 void test_region_selection_and_channel_mask() {
-    const std::filesystem::path src_path = "build_qt6_official/test_region_src.lsrec";
-    const std::filesystem::path csv_path = "build_qt6_official/test_region_out.csv";
+    const std::filesystem::path src_path = test::temp_directory() / "test_region_src.lsrec";
+    const std::filesystem::path csv_path = test::temp_directory() / "test_region_out.csv";
     safe_remove(src_path);
     safe_remove(csv_path);
 
@@ -340,9 +341,9 @@ void test_region_selection_and_channel_mask() {
 
 // 6. Cancelamento cooperativo e limpeza de arquivos parciais
 void test_cooperative_cancellation_and_partial_cleanup() {
-    const std::filesystem::path src_path = "build_qt6_official/test_cancel_src.lsrec";
-    const std::filesystem::path csv_deleted = "build_qt6_official/test_cancel_del.csv";
-    const std::filesystem::path csv_kept = "build_qt6_official/test_cancel_kept.csv";
+    const std::filesystem::path src_path = test::temp_directory() / "test_cancel_src.lsrec";
+    const std::filesystem::path csv_deleted = test::temp_directory() / "test_cancel_del.csv";
+    const std::filesystem::path csv_kept = test::temp_directory() / "test_cancel_kept.csv";
     safe_remove(src_path);
     safe_remove(csv_deleted);
     safe_remove(csv_kept);
@@ -405,9 +406,9 @@ void test_cooperative_cancellation_and_partial_cleanup() {
 
 // 7. Caminhos com caracteres Unicode e espacos no nome
 void test_unicode_and_spaces_in_path() {
-    const std::filesystem::path src_path = "build_qt6_official/test_unicode_src.lsrec";
-    const std::filesystem::path out_dir = "build_qt6_official/pasta com espaços e acentuação";
-    const std::filesystem::path out_path = out_dir / "exportação_gravação_áéíóú.csv";
+    const std::filesystem::path src_path = test::temp_directory() / u8"test_unicode_波形.lsrec";
+    const std::filesystem::path out_dir = test::temp_directory() / u8"pasta com espaços e acentuação 波形";
+    const std::filesystem::path out_path = out_dir / u8"exportação_gravação_áéíóú.csv";
     safe_remove(src_path);
     std::error_code ec;
     std::filesystem::remove_all(out_dir, ec);
@@ -440,8 +441,8 @@ void test_unicode_and_spaces_in_path() {
 
 // 8. Streaming de dataset com memoria bounded
 void test_large_streaming_bounded_memory() {
-    const std::filesystem::path src_path = "build_qt6_official/test_large_stream_src.lsrec";
-    const std::filesystem::path csv_path = "build_qt6_official/test_large_stream_out.csv";
+    const std::filesystem::path src_path = test::temp_directory() / "test_large_stream_src.lsrec";
+    const std::filesystem::path csv_path = test::temp_directory() / "test_large_stream_out.csv";
     safe_remove(src_path);
     safe_remove(csv_path);
 

@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -69,7 +70,7 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
 
 // 1. Indexacao de arquivo unico
 void test_indexing_single_file() {
-    const std::filesystem::path file_path = "build_qt6_official/test_idx_single.lsrec";
+    const std::filesystem::path file_path = test::temp_directory() / "test_idx_single.lsrec";
     safe_remove(file_path);
 
     {
@@ -99,7 +100,7 @@ void test_indexing_single_file() {
 
 // 2. Latencia de busca aleatoria (seek < 5 ms)
 void test_random_seek_latency() {
-    const std::filesystem::path file_path = "build_qt6_official/test_seek_latency.lsrec";
+    const std::filesystem::path file_path = test::temp_directory() / "test_seek_latency.lsrec";
     safe_remove(file_path);
 
     {
@@ -138,7 +139,7 @@ void test_random_seek_latency() {
 
 // 3. Cache LRU: Acertos (hits), erros (misses) e teto de memoria
 void test_lru_cache_hit_and_eviction() {
-    const std::filesystem::path file_path = "build_qt6_official/test_lru_cache.lsrec";
+    const std::filesystem::path file_path = test::temp_directory() / "test_lru_cache.lsrec";
     safe_remove(file_path);
 
     {
@@ -186,7 +187,7 @@ void test_lru_cache_hit_and_eviction() {
 
 // 4. Visao geral do envelope da sessao (overview/mipmap) com zero carregamento de blocos na RAM
 void test_session_envelope_overview_zero_load() {
-    const std::filesystem::path file_path = "build_qt6_official/test_envelope_zero_load.lsrec";
+    const std::filesystem::path file_path = test::temp_directory() / "test_envelope_zero_load.lsrec";
     safe_remove(file_path);
 
     {
@@ -220,7 +221,7 @@ void test_session_envelope_overview_zero_load() {
 
 // 5. Leitura de janela arbitraria com decimacao por envelope min/max
 void test_windowed_read_and_decimation() {
-    const std::filesystem::path file_path = "build_qt6_official/test_window_decimate.lsrec";
+    const std::filesystem::path file_path = test::temp_directory() / "test_window_decimate.lsrec";
     safe_remove(file_path);
 
     {
@@ -250,7 +251,7 @@ void test_windowed_read_and_decimation() {
 
 // 6. Navegacao multi-segmento transparente via session_manifest.json (G16)
 void test_multi_segment_session_navigation() {
-    const std::filesystem::path base = "build_qt6_official/test_multi_seg_nav.lsrec";
+    const std::filesystem::path base = test::temp_directory() / "test_multi_seg_nav.lsrec";
 
     RotationPolicy policy;
     policy.max_segment_bytes = 4 * 1024; // 4 KB para forçar 3+ segmentos
@@ -297,7 +298,7 @@ void test_multi_segment_session_navigation() {
 
 // 7. Teto estrito de consumo de RAM (< 64 MB) sob leitura intensa de dataset
 void test_ram_ceiling_under_large_replay() {
-    const std::filesystem::path file_path = "build_qt6_official/test_ram_ceiling.lsrec";
+    const std::filesystem::path file_path = test::temp_directory() / "test_ram_ceiling.lsrec";
     safe_remove(file_path);
 
     {

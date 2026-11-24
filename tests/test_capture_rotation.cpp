@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -71,7 +72,7 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 200, uint8_t channel_
 
 // 1. Rotacao por tamanho em limite reduzido (ex: 8 KB) gerando múltiplos segmentos
 void test_rotation_by_size() {
-    const std::filesystem::path base = "build_qt6_official/test_rot_size.lsrec";
+    const std::filesystem::path base = test::temp_directory() / "test_rot_size.lsrec";
 
     RotationPolicy policy;
     policy.max_segment_bytes = 8 * 1024; // 8 KB por segmento para forçar rotação frequente
@@ -111,7 +112,7 @@ void test_rotation_by_size() {
 
 // 2. Rotacao por tempo decorrido
 void test_rotation_by_duration() {
-    const std::filesystem::path base = "build_qt6_official/test_rot_time.lsrec";
+    const std::filesystem::path base = test::temp_directory() / "test_rot_time.lsrec";
 
     RotationPolicy policy;
     policy.max_segment_duration = std::chrono::seconds(1); // 1 segundo
@@ -147,7 +148,7 @@ void test_rotation_by_duration() {
 
 // 3. Geracao e validacao rigorosa do session_manifest.json
 void test_manifest_generation_and_validation() {
-    const std::filesystem::path base = "build_qt6_official/test_manifest_session.lsrec";
+    const std::filesystem::path base = test::temp_directory() / "test_manifest_session.lsrec";
 
     RotationPolicy policy;
     policy.max_segment_bytes = 4 * 1024; // 4 KB para gerar pelo menos 3 segmentos
@@ -209,7 +210,7 @@ void test_manifest_generation_and_validation() {
 
 // 4. Parada preventiva e limpa sob espaco em disco insuficiente (< 100 MB livres)
 void test_low_disk_space_clean_stop() {
-    const std::filesystem::path base = "build_qt6_official/test_disk_low.lsrec";
+    const std::filesystem::path base = test::temp_directory() / "test_disk_low.lsrec";
 
     uint64_t simulated_free_bytes = 200 * 1024 * 1024; // 200 MB inicial (ok)
 
@@ -264,7 +265,7 @@ void test_low_disk_space_clean_stop() {
 
 // 5. Continuidade temporal e integridade de amostras entre segmentos adjacentes
 void test_adjacent_segments_data_continuity() {
-    const std::filesystem::path base = "build_qt6_official/test_continuity.lsrec";
+    const std::filesystem::path base = test::temp_directory() / "test_continuity.lsrec";
 
     RotationPolicy policy;
     policy.max_segment_bytes = 2 * 1024; // Força particionamento em >= 3 segmentos

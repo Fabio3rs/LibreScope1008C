@@ -23,7 +23,7 @@ void test_preset_database_completeness() {
         assert(!p.help_procedure.empty());
         assert(!p.channel_configs.empty());
         assert(p.channel_configs.size() <= 8);
-        assert(p.recommended_channels() > 0);
+        assert(p.recommended_channels > 0);
         assert(p.channel_mask() > 0);
         assert(!p.recommended_measurements.empty());
     }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <filesystem>
+
 #include <cstdint>
 #include <vector>
 #include <array>
@@ -82,8 +84,8 @@ public:
     [[nodiscard]] static DigitalPatternModel make_stepper_motor(double step_rate_hz = 200.0, StepperMode mode = StepperMode::FullStep, size_t cycles = 10);
 
     // Intercâmbio de arquivos .squ
-    [[nodiscard]] static std::expected<DigitalPatternModel, std::string> load_squ_file(const std::string& path);
-    [[nodiscard]] std::expected<void, std::string> save_squ_file(const std::string& path) const;
+    [[nodiscard]] static std::expected<DigitalPatternModel, std::string> load_squ_file(const std::filesystem::path& path);
+    [[nodiscard]] std::expected<void, std::string> save_squ_file(const std::filesystem::path& path) const;
     [[nodiscard]] storage::SquPattern to_squ_pattern() const;
     [[nodiscard]] static DigitalPatternModel from_squ_pattern(const storage::SquPattern& squ);
 

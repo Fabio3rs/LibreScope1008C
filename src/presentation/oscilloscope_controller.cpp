@@ -1,4 +1,5 @@
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QUrl>
@@ -938,17 +939,17 @@ void OscilloscopeController::advance_replay() {
 }
 
 bool OscilloscopeController::loadAmrFile(const QString& filePath) {
-    std::string path = (QUrl(filePath).isLocalFile() ? QUrl(filePath).toLocalFile() : filePath).toStdString();
-    if (!std::filesystem::exists(path)) {
-        const std::filesystem::path app_dir = QCoreApplication::applicationDirPath().toStdString();
-        if (std::filesystem::exists("../" + path)) {
-            path = "../" + path;
-        } else if (std::filesystem::exists("../../" + path)) {
-            path = "../../" + path;
-        } else if (std::filesystem::exists(app_dir / path)) {
-            path = (app_dir / path).string();
-        } else if (std::filesystem::exists(app_dir / "../" / path)) {
-            path = (app_dir / "../" / path).lexically_normal().string();
+    const QUrl url(filePath);
+    std::filesystem::path path = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
+    if (path.is_relative() && !std::filesystem::exists(path)) {
+        const auto app_dir = QFileInfo(QCoreApplication::applicationDirPath()).filesystemFilePath();
+        for (const auto& directory : {std::filesystem::path(".."), std::filesystem::path("../.."),
+                                      app_dir, app_dir / ".."}) {
+            const auto candidate = directory / path;
+            if (std::filesystem::exists(candidate)) {
+                path = candidate.lexically_normal();
+                break;
+            }
         }
     }
 
@@ -973,7 +974,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     sim_device_->set_loop_playback(true);
 
     mode_ = 1;
-    current_amr_file_ = QFileInfo(QString::fromStdString(path)).fileName();
+    current_amr_file_ = QFileInfo(path).fileName();
     emit modeChanged(mode_);
     emit currentAmrFileChanged(current_amr_file_);
 
@@ -2640,7 +2641,7 @@ QString OscilloscopeController::generator_preset_name() const {
 
 bool OscilloscopeController::loadGeneratorSqu(const QString& path) {
     const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
-    auto res = generator::DigitalPatternModel::load_squ_file(local.toStdString());
+    auto res = generator::DigitalPatternModel::load_squ_file(QFileInfo(local).filesystemFilePath());
     if (!res.has_value()) {
         return false;
     }
@@ -2655,7 +2656,7 @@ bool OscilloscopeController::loadGeneratorSqu(const QString& path) {
 bool OscilloscopeController::saveGeneratorSqu(const QString& path) const {
     const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
     std::lock_guard lock(generator_mutex_);
-    auto res = generator_pattern_.save_squ_file(local.toStdString());
+    auto res = generator_pattern_.save_squ_file(QFileInfo(local).filesystemFilePath());
     return res.has_value();
 }
 

@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <cassert>
 #include <iostream>
 #include <vector>
@@ -5,6 +6,7 @@
 #include <filesystem>
 #include <numbers>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
 
@@ -117,7 +119,7 @@ void test_squ_serialization_and_roundtrip() {
         original.set_point_mask(i, static_cast<uint8_t>(i % 256));
     }
 
-    const std::string tmp_path = "build_qt6_official/test_roundtrip.squ";
+    const std::filesystem::path tmp_path = test::temp_directory() / "test_roundtrip.squ";
     auto save_res = original.save_squ_file(tmp_path);
     assert(save_res.has_value());
 
@@ -143,32 +145,17 @@ void test_squ_serialization_and_roundtrip() {
     std::cout << "  -> PASSED: SQU 2926 bytes format round-trip bit-for-bit identical" << std::endl;
 }
 
-void test_real_squ_files_loading() {
-    std::cout << "[TEST] test_real_squ_files_loading..." << std::endl;
-
-    const std::vector<std::string> candidates = {
-        "teste3.squ",
-        "hantek_save_generator_screen.squ",
-        "docs/reverse-engineering/evidence/generator/patterns/scope-default-40-positions.squ"
-    };
-
-    for (const auto& path : candidates) {
-        std::string p = path;
-        if (!std::filesystem::exists(p)) p = "../" + p;
-        if (!std::filesystem::exists(p)) p = "C:/Users/Hantek1008c/" + path;
-
-        if (std::filesystem::exists(p)) {
-            auto res = DigitalPatternModel::load_squ_file(p);
-            assert(res.has_value());
-            assert(res->point_count() >= 1 && res->point_count() <= 1440);
-            assert(res->step_us() >= 1.0);
-            assert(res->track_count() >= 3 && res->track_count() <= 16);
-            std::cout << "  -> Loaded real SQU '" << path << "': points=" << res->point_count()
-                      << ", speed=" << res->step_us() << " us, tracks=" << res->track_count() << std::endl;
+void test_real_squ_files_loading(const std::filesystem::path& fixture_dir) {
+    for (const auto* name : {"scope-default-40-positions.squ", "scope-edited-100-positions.squ",
+                             "scope-edited-300-positions.squ"}) {
+        const auto pattern = DigitalPatternModel::load_squ_file(fixture_dir / name);
+        if (!pattern) {
+            throw std::runtime_error(pattern.error());
         }
+        assert(pattern->point_count() >= 1 && pattern->point_count() <= 1440);
+        assert(pattern->step_us() >= 1.0);
+        assert(pattern->track_count() >= 3 && pattern->track_count() <= 16);
     }
-
-    std::cout << "  -> PASSED: Real vendor SQU files read successfully" << std::endl;
 }
 
 void test_ckp_60_2_and_cmp_preset() {
@@ -330,11 +317,6 @@ void test_invalid_pattern_rejection() {
 void test_controller_generator_integration() {
     std::cout << "[TEST] test_controller_generator_integration..." << std::endl;
 
-    int argc = 1;
-    char arg0[] = "test_digital_pattern";
-    char* argv[] = { arg0, nullptr };
-    QCoreApplication app(argc, argv);
-
     presentation::OscilloscopeController controller;
 
     // Aplicar preset Onda Quadrada
@@ -384,15 +366,18 @@ void test_controller_generator_integration() {
 }
 
 int main(int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
+    QCoreApplication app(argc, argv);
+    if (app.arguments().size() != 2) {
+        std::cerr << "Expected the archived SQU fixture directory\n";
+        return 1;
+    }
     std::cout << "=== Test Suite: Digital Generator Pattern Model & Editor (G29) ===" << std::endl;
 
     try {
         test_model_creation_and_editing();
         test_timing_and_conversions();
         test_squ_serialization_and_roundtrip();
-        test_real_squ_files_loading();
+        test_real_squ_files_loading(QFileInfo(app.arguments().at(1)).filesystemFilePath());
         test_ckp_60_2_and_cmp_preset();
         test_ckp_36_1_preset();
         test_stepper_motor_preset();

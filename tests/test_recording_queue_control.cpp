@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -116,7 +117,7 @@ void test_policy_stop_on_overflow() {
 
 // 2. Politica DropAndRecordGap sob sink lento registrando Flag_GapDetected em arquivo
 void test_policy_drop_and_record_gap_with_capture_file() {
-    const std::filesystem::path capture_path = "build_qt6_official/test_drop_gap.lsrec";
+    const std::filesystem::path capture_path = test::temp_directory() / "test_drop_gap.lsrec";
     safe_remove(capture_path);
 
     CaptureWriter writer;

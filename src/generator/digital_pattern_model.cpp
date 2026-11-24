@@ -1,4 +1,7 @@
 #include "hantek/generator/digital_pattern_model.hpp"
+
+#include <cerrno>
+#include <system_error>
 #include <fstream>
 #include <cmath>
 #include <algorithm>
@@ -320,10 +323,13 @@ DigitalPatternModel DigitalPatternModel::make_stepper_motor(
     return model;
 }
 
-std::expected<DigitalPatternModel, std::string> DigitalPatternModel::load_squ_file(const std::string& path) {
+std::expected<DigitalPatternModel, std::string> DigitalPatternModel::load_squ_file(const std::filesystem::path& path) {
     std::ifstream is(path, std::ios::binary);
     if (!is.is_open()) {
-        return std::unexpected("Não foi possível abrir o arquivo SQU: " + path);
+        const std::error_code error(errno, std::generic_category());
+        const auto name = path.u8string();
+        return std::unexpected("Não foi possível abrir o arquivo SQU " +
+                               std::string(name.begin(), name.end()) + " (" + error.message() + ")");
     }
     auto read_res = storage::SquFormat::read(is);
     if (!read_res.has_value()) {
@@ -332,13 +338,16 @@ std::expected<DigitalPatternModel, std::string> DigitalPatternModel::load_squ_fi
     return from_squ_pattern(*read_res);
 }
 
-std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::string& path) const {
+std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::filesystem::path& path) const {
     if (!is_valid()) {
         return std::unexpected(validation_error());
     }
     std::ofstream os(path, std::ios::binary);
     if (!os.is_open()) {
-        return std::unexpected("Não foi possível criar o arquivo SQU: " + path);
+        const std::error_code error(errno, std::generic_category());
+        const auto name = path.u8string();
+        return std::unexpected("Não foi possível criar o arquivo SQU " +
+                               std::string(name.begin(), name.end()) + " (" + error.message() + ")");
     }
     auto squ = to_squ_pattern();
     auto write_res = storage::SquFormat::write(os, squ);

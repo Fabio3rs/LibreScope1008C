@@ -158,10 +158,10 @@ void test_cursor_tracking_on_reference() {
     assert(readout.v2_valid);
     assert(readout.dv_valid);
 
-    assert(std::abs(readout.v1_voltage - 5.0f) < 0.1f);
-    assert(std::abs(readout.v2_voltage - (-5.0f)) < 0.1f);
-    assert(std::abs(readout.delta_voltage - (-10.0f)) < 0.2f);
-    assert(std::abs(readout.delta_time_sec - 0.0005) < 1e-6);
+    assert(std::abs(readout.v1 - 5.0f) < 0.1f);
+    assert(std::abs(readout.v2 - (-5.0f)) < 0.1f);
+    assert(std::abs(readout.dv - (-10.0f)) < 0.2f);
+    assert(std::abs(readout.dt_s - 0.0005) < 1e-6);
 
     std::cout << "  -> PASSED" << std::endl;
 }

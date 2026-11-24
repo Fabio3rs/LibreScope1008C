@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <cmath>
@@ -62,7 +63,7 @@ void test_crc32_calculation() {
 }
 
 void test_basic_write_read_roundtrip() {
-    std::filesystem::path test_path = "temp_roundtrip_test.lsrec";
+    std::filesystem::path test_path = test::temp_directory() / "temp_roundtrip_test.lsrec";
     std::filesystem::remove(test_path);
 
     // 1. Grava 5 blocos sintéticos
@@ -143,7 +144,7 @@ void test_basic_write_read_roundtrip() {
 }
 
 void test_sequence_gap_detection() {
-    std::filesystem::path test_path = "temp_gap_test.lsrec";
+    std::filesystem::path test_path = test::temp_directory() / "temp_gap_test.lsrec";
     std::filesystem::remove(test_path);
 
     CaptureWriter writer;
@@ -179,7 +180,7 @@ void test_sequence_gap_detection() {
 }
 
 void test_corrupted_crc_detection() {
-    std::filesystem::path test_path = "temp_crc_corrupt_test.lsrec";
+    std::filesystem::path test_path = test::temp_directory() / "temp_crc_corrupt_test.lsrec";
     std::filesystem::remove(test_path);
 
     CaptureWriter writer;
@@ -210,7 +211,7 @@ void test_corrupted_crc_detection() {
 }
 
 void test_truncated_recovery_simulating_crash() {
-    std::filesystem::path test_path = "temp_trunc_test.lsrec";
+    std::filesystem::path test_path = test::temp_directory() / "temp_trunc_test.lsrec";
     std::filesystem::remove(test_path);
 
     // Grava 4 blocos
@@ -242,7 +243,7 @@ void test_truncated_recovery_simulating_crash() {
 }
 
 void test_simulated_streaming_to_writer() {
-    std::filesystem::path test_path = "temp_stream_sim.lsrec";
+    std::filesystem::path test_path = test::temp_directory() / "temp_stream_sim.lsrec";
     std::filesystem::remove(test_path);
 
     CaptureWriter writer;
@@ -284,7 +285,7 @@ void test_simulated_streaming_to_writer() {
 }
 
 void test_checked_writer_and_raw_roundtrip() {
-    const std::filesystem::path path = "temp_checked_writer.lsrec";
+    const std::filesystem::path path = test::temp_directory() / "temp_checked_writer.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(!writer.open(path, 1000, 0));
     TEST_ASSERT(!writer.open(path, std::numeric_limits<double>::infinity(), 1));
@@ -325,7 +326,7 @@ void test_checked_writer_and_raw_roundtrip() {
 }
 
 void test_strict_streaming_verification() {
-    const std::filesystem::path path = "temp_strict_verify.lsrec";
+    const std::filesystem::path path = test::temp_directory() / "temp_strict_verify.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 1000, 1));
     core::SampleBatch b{};
@@ -410,7 +411,7 @@ void test_strict_streaming_verification() {
 }
 
 void test_replay_exaggerated_payload() {
-    const std::filesystem::path path = "temp_replay_length.lsrec";
+    const std::filesystem::path path = test::temp_directory() / "temp_replay_length.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 1000, 1));
     core::SampleBatch batch{};
@@ -442,7 +443,7 @@ void test_replay_exaggerated_payload() {
 }
 
 void test_legacy_raw_label_and_invalid_file_headers() {
-    const std::filesystem::path path = "temp_legacy_writer.lsrec";
+    const std::filesystem::path path = test::temp_directory() / "temp_legacy_writer.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 1000, 1));
     core::SampleBatch batch{};
@@ -496,7 +497,7 @@ void test_legacy_raw_label_and_invalid_file_headers() {
 
 void test_partial_physical_scans() {
     for (const auto format : {SampleStorageFormat::Float32_Volts, SampleStorageFormat::RawAdc12_Int16}) {
-        const std::filesystem::path path = "temp_partial_scan.lsrec";
+        const std::filesystem::path path = test::temp_directory() / "temp_partial_scan.lsrec";
         CaptureWriter writer;
         TEST_ASSERT(writer.open(path, 800000, 0x3f, format));
         core::SampleBatch batch{};
@@ -628,7 +629,7 @@ void test_idle_queue_flush() {
 }
 
 void test_queued_host_timestamp() {
-    const std::filesystem::path path = "test_queued_host_time.lsrec";
+    const std::filesystem::path path = test::temp_directory() / "test_queued_host_time.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 1000, 1));
     std::promise<void> release;
@@ -665,7 +666,7 @@ void test_queued_host_timestamp() {
 }
 
 void test_terminal_usb_gap() {
-    const std::filesystem::path path = "test_terminal_gap.lsrec";
+    const std::filesystem::path path = test::temp_directory() / "test_terminal_gap.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 1000, 1));
     core::SampleBatch batch{};

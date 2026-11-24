@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -103,7 +104,7 @@ void test_trailer_structure_and_crc() {
 
 // 2. Gravação completa com trailer verificável
 void test_complete_recording_with_trailer() {
-    std::filesystem::path path = "temp_test_complete.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_complete.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
@@ -141,7 +142,7 @@ void test_complete_recording_with_trailer() {
 
 // 3. Gravação interrompida terminando exatamente na borda de um bloco (ausência de conclusão identificável)
 void test_interrupted_recoverable_at_block_boundary() {
-    std::filesystem::path path = "temp_test_unclosed.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_unclosed.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
@@ -178,7 +179,7 @@ void test_interrupted_recoverable_at_block_boundary() {
 
 // 4. Detecção de adulteração de payload (CRC Mismatch)
 void test_corrupted_payload_detection() {
-    std::filesystem::path path = "temp_test_bad_payload.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_bad_payload.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
@@ -207,7 +208,7 @@ void test_corrupted_payload_detection() {
 
 // 5. Detecção de inversão / adulteração temporal (timestamp inconsistente)
 void test_timestamp_inversion_detection() {
-    std::filesystem::path path = "temp_test_bad_timestamp.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_bad_timestamp.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
@@ -239,7 +240,7 @@ void test_timestamp_inversion_detection() {
 
 // 6. Detecção de bloco truncado no meio
 void test_truncated_block_detection() {
-    std::filesystem::path path = "temp_test_trunc.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_trunc.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
@@ -267,7 +268,7 @@ void test_truncated_block_detection() {
 
 // 7. Remoção de blocos inteiros com trailer presente detecta divergência
 void test_removed_blocks_detection() {
-    std::filesystem::path path = "temp_test_removed_block.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_removed_block.lsrec";
     safe_remove(path);
 
     CaptureWriter writer;
@@ -296,7 +297,7 @@ void test_removed_blocks_detection() {
 
 // 8. Arquivo legado V1 (LSREC01) e preservação de garantias
 void test_legacy_v1_file_guarantees() {
-    std::filesystem::path path = "temp_test_legacy_v1.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_legacy_v1.lsrec";
     safe_remove(path);
 
     // Cria arquivo V1 manualmente
@@ -344,7 +345,7 @@ void test_legacy_v1_file_guarantees() {
 
 // 9. Versão não suportada
 void test_unsupported_version_detection() {
-    std::filesystem::path path = "temp_test_unsupported.lsrec";
+    std::filesystem::path path = test::temp_directory() / "temp_test_unsupported.lsrec";
     safe_remove(path);
 
     CaptureFileHeader h{};
@@ -372,8 +373,8 @@ void test_unsupported_version_detection() {
 
 // 10. Recuperação não destrutiva: gera saída separada e conserva arquivo original intacto
 void test_recovery_conserves_origin_and_produces_complete_output() {
-    std::filesystem::path input_path = "temp_recover_input.lsrec";
-    std::filesystem::path output_path = "temp_recover_output.lsrec";
+    std::filesystem::path input_path = test::temp_directory() / "temp_recover_input.lsrec";
+    std::filesystem::path output_path = test::temp_directory() / "temp_recover_output.lsrec";
     safe_remove(input_path);
     safe_remove(output_path);
 

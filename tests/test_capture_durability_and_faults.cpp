@@ -1,3 +1,4 @@
+#include "temp_directory.hpp"
 #include <iostream>
 #include <vector>
 #include <filesystem>
@@ -94,8 +95,8 @@ void create_test_file(const std::filesystem::path& path, uint64_t block_count, b
 
 // 1. Cenário: Truncamento abrupto no meio de um cabeçalho de bloco (BlockHeader)
 void test_fault_truncation_mid_block_header() {
-    const std::filesystem::path original = "build_qt6_official/fault_trunc_hdr_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_trunc_hdr_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_trunc_hdr_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_trunc_hdr_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -124,8 +125,8 @@ void test_fault_truncation_mid_block_header() {
 
 // 2. Cenário: Truncamento no meio do payload de amostras
 void test_fault_truncation_mid_payload() {
-    const std::filesystem::path original = "build_qt6_official/fault_trunc_payload_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_trunc_payload_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_trunc_payload_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_trunc_payload_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -147,8 +148,8 @@ void test_fault_truncation_mid_payload() {
 
 // 3. Cenário: Truncamento exatamente na borda de bloco
 void test_fault_truncation_exact_block_boundary() {
-    const std::filesystem::path original = "build_qt6_official/fault_exact_boundary_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_exact_boundary_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_exact_boundary_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_exact_boundary_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -172,8 +173,8 @@ void test_fault_truncation_exact_block_boundary() {
 
 // 4. Cenário: Corrupção de 1 bit no payload de um bloco intermediário
 void test_fault_single_bit_flip_in_payload() {
-    const std::filesystem::path original = "build_qt6_official/fault_bitflip_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_bitflip_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_bitflip_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_bitflip_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -200,8 +201,8 @@ void test_fault_single_bit_flip_in_payload() {
 
 // 5. Cenário: Corrupção do Sync Marker de um bloco (0xAA55BEEF)
 void test_fault_corrupted_sync_marker() {
-    const std::filesystem::path original = "build_qt6_official/fault_sync_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_sync_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_sync_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_sync_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -225,8 +226,8 @@ void test_fault_corrupted_sync_marker() {
 
 // 6. Cenário: Corrupção do Completion Trailer (últimos 30 bytes corrompidos)
 void test_fault_corrupted_completion_trailer() {
-    const std::filesystem::path original = "build_qt6_official/fault_trailer_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_trailer_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_trailer_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_trailer_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -255,8 +256,8 @@ void test_fault_corrupted_completion_trailer() {
 
 // 7. Cenário: Múltiplos blocos corrompidos alternados
 void test_fault_multiple_corrupted_blocks_interleaved() {
-    const std::filesystem::path original = "build_qt6_official/fault_interleaved_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_interleaved_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_interleaved_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_interleaved_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -280,8 +281,8 @@ void test_fault_multiple_corrupted_blocks_interleaved() {
 
 // 8. Cenário: Inversão de timestamps e jitter temporal
 void test_fault_timestamp_jitter_and_time_reversal() {
-    const std::filesystem::path original = "build_qt6_official/fault_time_reversal_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_time_reversal_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_time_reversal_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_time_reversal_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -305,7 +306,7 @@ void test_fault_timestamp_jitter_and_time_reversal() {
 
 // 9. Cenário: Garantia de durabilidade pós-flush (simulação de crash/SIGKILL do processo)
 void test_durability_post_flush_resilience() {
-    const std::filesystem::path crash_file = "build_qt6_official/durability_crash.lsrec";
+    const std::filesystem::path crash_file = test::temp_directory() / "durability_crash.lsrec";
     safe_remove(crash_file);
 
     {
@@ -346,8 +347,8 @@ void test_durability_post_flush_resilience() {
 
 // 10. Cenário: Arquivo com cabeçalho truncado ou menor que 64 bytes
 void test_fault_truncated_file_header() {
-    const std::filesystem::path original = "build_qt6_official/fault_short_hdr.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/fault_short_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "fault_short_hdr.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "fault_short_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
@@ -365,8 +366,8 @@ void test_fault_truncated_file_header() {
 
 // 11. Cenário: Relatório quantitativo de diagnóstico e intervalo temporal recuperado
 void test_recovery_cli_diagnostics() {
-    const std::filesystem::path original = "build_qt6_official/diag_orig.lsrec";
-    const std::filesystem::path recovered = "build_qt6_official/diag_rec.lsrec";
+    const std::filesystem::path original = test::temp_directory() / "diag_orig.lsrec";
+    const std::filesystem::path recovered = test::temp_directory() / "diag_rec.lsrec";
     safe_remove(original);
     safe_remove(recovered);
 
