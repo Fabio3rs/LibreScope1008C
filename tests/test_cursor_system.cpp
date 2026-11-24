@@ -177,6 +177,12 @@ void test_cursor_delta_time_zero_protection() {
 void test_cursor_tracking_gap_and_out_of_bounds() {
     constexpr double rate = 1'000.0;
     std::vector<float> samples = { 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f, 5.0f };
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double infinity = std::numeric_limits<double>::infinity();
+    TEST_ASSERT(!CursorSystem::sample_at_time(samples, nan, 0.0, 0.0).second);
+    TEST_ASSERT(!CursorSystem::sample_at_time(samples, infinity, 0.0, 0.0).second);
+    TEST_ASSERT(!CursorSystem::sample_at_time(samples, 1000.0, nan, 0.0).second);
+    TEST_ASSERT(!CursorSystem::sample_at_time(samples, 1000.0, 0.0, nan).second);
 
     // Posição fora do buffer à esquerda (t < 0)
     auto [v_neg, ok_neg] = CursorSystem::sample_at_time(samples, rate, -0.001);

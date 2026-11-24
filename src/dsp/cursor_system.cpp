@@ -57,7 +57,7 @@ std::pair<double, bool> CursorSystem::sample_at_time(
     double t_seconds,
     double t_start_seconds)
 {
-    if (samples.empty() || sample_rate_hz <= 0.0) {
+    if (samples.empty() || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
         return {0.0, false};
     }
 
@@ -65,7 +65,7 @@ std::pair<double, bool> CursorSystem::sample_at_time(
     const double pos = t_rel * sample_rate_hz;
     const double max_idx = static_cast<double>(samples.size() - 1);
 
-    if (pos < 0.0 || pos > max_idx) {
+    if (!std::isfinite(pos) || pos < 0.0 || pos > max_idx) {
         return {0.0, false};
     }
 
