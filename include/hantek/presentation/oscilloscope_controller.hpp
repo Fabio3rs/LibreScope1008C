@@ -60,6 +60,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool recordingSyncOnClose MEMBER recording_sync_on_close_)
     Q_PROPERTY(QString recordingManifest READ recording_manifest NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
+    Q_PROPERTY(bool sampleTimingAvailable READ sample_timing_available NOTIFY cursorReadoutsChanged)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
@@ -477,6 +478,7 @@ public:
     std::vector<float> get_math_data_copy() const;
     std::vector<dsp::XyPoint> get_xy_data_copy() const;
     [[nodiscard]] double get_sample_rate() const;
+    [[nodiscard]] bool sample_timing_available() const;
     [[nodiscard]] int sample_count() const;
     [[nodiscard]] double time_span_seconds() const;
     void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);

@@ -1644,6 +1644,11 @@ double OscilloscopeController::get_sample_rate() const {
     return latest_batch_.sample_rate_hz;
 }
 
+bool OscilloscopeController::sample_timing_available() const {
+    std::lock_guard lock(data_mutex_);
+    return latest_batch_.is_sample_rate_valid();
+}
+
 int OscilloscopeController::sample_count() const {
     std::lock_guard<std::mutex> lock(data_mutex_);
     for (size_t ch = 0; ch < 8; ++ch) {

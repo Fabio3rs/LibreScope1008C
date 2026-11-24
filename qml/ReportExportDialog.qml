@@ -11,7 +11,7 @@ Dialog {
         ? Math.max(0, Math.min(scopeController.cursor1Time, scopeController.cursor2Time)) : 0
     readonly property double selectionEnd: scopeController
         ? Math.max(scopeController.cursor1Time, scopeController.cursor2Time) : 0
-    readonly property bool temporalSelection: scopeController
+    readonly property bool temporalSelection: scopeController && scopeController.sampleTimingAvailable
         && (scopeController.cursorMode === 1 || scopeController.cursorMode === 3
             || scopeController.cursorMode === 4) && selectionEnd > selectionStart
     onOpened: {

@@ -504,6 +504,16 @@ int main(int argc, char* argv[]) {
             std::cerr << "Failed export changed the existing CSV\n";
             return 1;
         }
+        exportBatch.time_quality = core::TimeQuality::Unknown;
+        scope_ctrl.update_channel_measurements(exportBatch);
+        if (selection->property("enabled").toBool()) return 1;
+        const auto unknownTimeCsv = exportDir.filePath(QStringLiteral("sample-index.csv"));
+        if (!scope_ctrl.exportData(unknownTimeCsv) ||
+            scope_ctrl.exportData(unknownTimeCsv, "csv", 0.001, 0.003) ||
+            !scope_ctrl.lastReportExportError().contains("taxa de amostragem conhecida")) return 1;
+        QFile sampleIndexCsv(unknownTimeCsv);
+        if (!sampleIndexCsv.open(QIODevice::ReadOnly) ||
+            sampleIndexCsv.readLine().trimmed() != "SampleIndex,CH1_V") return 1;
         scope_ctrl.set_cursor1_time(oldCursor1);
         scope_ctrl.set_cursor2_time(oldCursor2);
         scope_ctrl.set_cursor_mode(oldCursorMode);
