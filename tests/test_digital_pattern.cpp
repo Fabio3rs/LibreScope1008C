@@ -175,11 +175,13 @@ void test_ckp_60_2_and_cmp_preset() {
     int rising_edges_rev1 = 0;
     int rising_edges_rev2 = 0;
 
-    for (size_t i = 1; i < 360; ++i) {
-        if (d0_samples[i - 1] == 0 && d0_samples[i] == 1) ++rising_edges_rev1;
-    }
-    for (size_t i = 361; i < 720; ++i) {
-        if (d0_samples[i - 1] == 0 && d0_samples[i] == 1) ++rising_edges_rev2;
+    // O padrão se repete. Inclua a borda entre o último ponto e o primeiro.
+    for (size_t i = 0; i < d0_samples.size(); ++i) {
+        const size_t previous = (i + d0_samples.size() - 1) % d0_samples.size();
+        if (d0_samples[previous] == 0 && d0_samples[i] == 1) {
+            auto& count = i < 360 ? rising_edges_rev1 : rising_edges_rev2;
+            ++count;
+        }
     }
 
     // Exatamente 58 pulsos na volta 1 e 58 pulsos na volta 2
@@ -214,11 +216,13 @@ void test_ckp_36_1_preset() {
     int pulses_rev1 = 0;
     int pulses_rev2 = 0;
 
-    for (size_t i = 1; i < 360; ++i) {
-        if (d0[i - 1] == 0 && d0[i] == 1) ++pulses_rev1;
-    }
-    for (size_t i = 361; i < 720; ++i) {
-        if (d0[i - 1] == 0 && d0[i] == 1) ++pulses_rev2;
+    // O padrão se repete. Inclua a borda entre o último ponto e o primeiro.
+    for (size_t i = 0; i < d0.size(); ++i) {
+        const size_t previous = (i + d0.size() - 1) % d0.size();
+        if (d0[previous] == 0 && d0[i] == 1) {
+            auto& count = i < 360 ? pulses_rev1 : pulses_rev2;
+            ++count;
+        }
     }
 
     assert(pulses_rev1 == 35);
@@ -301,11 +305,16 @@ void test_protocol_packets_encoding() {
 void test_invalid_pattern_rejection() {
     std::cout << "[TEST] test_invalid_pattern_rejection..." << std::endl;
 
-    DigitalPatternModel invalid_pts(1, 50.0, 8);
-    invalid_pts.set_point_count(0); // Ilegal
-    assert(!invalid_pts.is_valid());
-    assert(!invalid_pts.encode_packets().has_value());
-    assert(!invalid_pts.validation_error().empty());
+    DigitalPatternModel pattern(1, 50.0, 8);
+    assert(!pattern.set_point_count(0));
+    assert(!pattern.set_point_count(DigitalPatternModel::kMaxPoints + 1));
+    assert(pattern.point_count() == 1);
+    assert(pattern.is_valid());
+
+    DigitalPatternModel invalid_tracks(40, 50.0, 4);
+    assert(!invalid_tracks.is_valid());
+    assert(!invalid_tracks.encode_packets().has_value());
+    assert(!invalid_tracks.validation_error().empty());
 
     DigitalPatternModel invalid_speed(40, 0.2, 8); // Abaixo de 1 µs
     assert(!invalid_speed.is_valid());
