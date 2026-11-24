@@ -118,8 +118,11 @@ public:
     [[nodiscard]] CaptureIntegrityReport audit_integrity();
 
 private:
+    friend class IndexedCaptureReader;
+
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
-    std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true);
+    std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true,
+                                                    BlockHeader* decoded_header = nullptr);
     bool find_next_marker(std::streamoff start, std::stop_token stop);
     std::ifstream file_;
     std::filesystem::path path_;

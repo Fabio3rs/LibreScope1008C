@@ -129,6 +129,64 @@ void test_raw_ranges_in_index_and_window() {
     TEST_ASSERT(found_sparse_values);
 }
 
+void test_indexed_payload_crc() {
+    const auto path = test::temp_directory() / "indexed_crc.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, 1));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader cached_index;
+    TEST_ASSERT(cached_index.open_file(path));
+    {
+        constexpr auto payload_start = sizeof(CaptureFileHeader) + sizeof(BlockHeader);
+        std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekg(payload_start);
+        char byte{};
+        file.get(byte);
+        TEST_ASSERT(file);
+        file.seekp(payload_start);
+        file.put(static_cast<char>(static_cast<unsigned char>(byte) ^ 1));
+        TEST_ASSERT(file);
+    }
+
+    CaptureReader sequential;
+    TEST_ASSERT(sequential.open(path));
+    const auto corrupt = sequential.read_next_block();
+    TEST_ASSERT(!corrupt && corrupt.error() == ReadError::ChecksumMismatch);
+    TEST_ASSERT(!cached_index.read_window(0, 1));
+    IndexedCaptureReader rebuilt_index;
+    TEST_ASSERT(!rebuilt_index.open_file(path));
+}
+
+void test_indexed_terminal_gap_and_trailer() {
+    const auto path = test::temp_directory() / "indexed_terminal.lsrec";
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(path, 50'000, 1));
+        TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+        TEST_ASSERT(writer.close(true));
+    }
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(path));
+    TEST_ASSERT((reader.terminal_gap_offsets() == std::vector<uint64_t>{12}));
+    TEST_ASSERT(reader.read_window(0, 12));
+    reader.close();
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(path, 50'000, 1));
+        writer.enable_completion_trailer();
+        TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+        TEST_ASSERT(writer.close());
+    }
+    TEST_ASSERT(reader.open_file(path));
+    TEST_ASSERT(reader.terminal_gap_offsets().empty());
+    reader.close();
+    std::ofstream(path, std::ios::binary | std::ios::app).put('x');
+    TEST_ASSERT(!reader.open_file(path));
+    TEST_ASSERT(reader.total_blocks() == 0);
+}
+
 // 1. Indexacao de arquivo unico
 void test_indexing_single_file() {
     const std::filesystem::path file_path = test::temp_directory() / "test_idx_single.lsrec";
@@ -394,6 +452,8 @@ void test_ram_ceiling_under_large_replay() {
 
 int main() {
     std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
+    run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
+    run_test("test_indexed_payload_crc", test_indexed_payload_crc);
     run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
     run_test("test_indexing_single_file", test_indexing_single_file);
     run_test("test_random_seek_latency", test_random_seek_latency);

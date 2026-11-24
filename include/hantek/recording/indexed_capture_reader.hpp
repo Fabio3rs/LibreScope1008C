@@ -45,6 +45,9 @@ struct BlockIndexEntry {
     uint32_t points_per_channel{0};   ///< Amostras por canal neste bloco
     uint32_t payload_bytes{0};        ///< Tamanho do payload de dados
     uint8_t channel_mask{0};          ///< Máscara de canais ativos
+    uint32_t block_crc32{};
+    uint8_t trailing_adc_words{};
+    uint8_t physical_scan_width{};
     uint8_t flags{0};                 ///< Flags de bloco (BlockFlags)
     std::array<float, 8> min_volts{}; ///< Mipmap preliminar: mínimo por canal para zoom rápido
     std::array<float, 8> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
@@ -59,6 +62,7 @@ struct IndexedSegment {
     uint64_t total_samples_per_channel{0};
     size_t first_entry_idx{0};
     size_t entry_count{0};
+    bool terminal_gap{false};
 };
 
 /// Leitor indexado de alto desempenho com seek O(log N), cache LRU e suporte a datasets > RAM
@@ -106,6 +110,7 @@ public:
     /// Máscara de canais ativos
     [[nodiscard]] uint8_t channel_mask() const noexcept;
     [[nodiscard]] uint8_t channel_mask(uint64_t start, uint64_t count) const noexcept;
+    [[nodiscard]] std::vector<uint64_t> terminal_gap_offsets() const;
 
     /// Timestamp inicial da sessão (ns)
     [[nodiscard]] uint64_t start_timestamp_ns() const noexcept;

@@ -109,6 +109,10 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         case TimeReference::SampleIndex: os << "SampleIndex\n"; break;
     }
     os << "# Units: Volts\n";
+    for (const auto offset : reader.terminal_gap_offsets()) {
+        if (offset > start_sample && offset - start_sample <= total_samples)
+            os << "# TerminalGapAtSampleIndex: " << offset << '\n';
+    }
     os << "# ActiveChannels: ";
     bool first_ch = true;
     for (size_t ch = 0; ch < 8; ++ch) {

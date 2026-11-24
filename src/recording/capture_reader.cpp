@@ -239,7 +239,8 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
     }
 }
 
-std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples) {
+std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples,
+                                                               BlockHeader* decoded_header) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -389,6 +390,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     }
     expected_seq_ = b_hdr.seq_id + 1;
     if (flags) *flags = b_hdr.flags;
+    if (decoded_header) *decoded_header = b_hdr;
     total_samples_per_channel_ += b_hdr.points_per_channel;
     ++valid_blocks_read_;
     return {};

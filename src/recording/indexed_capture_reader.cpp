@@ -9,6 +9,19 @@
 
 namespace hantek::recording {
 
+namespace {
+
+core::DeviceError indexed_read_error(ReadError error) {
+    switch (error) {
+    case ReadError::FileNotFound: return core::DeviceError::DeviceNotFound;
+    case ReadError::InvalidMagic:
+    case ReadError::CorruptedHeader: return core::DeviceError::InvalidParameter;
+    default: return core::DeviceError::IoError;
+    }
+}
+
+} // namespace
+
 std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
     if (offset >= sample_count || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0)
         return std::nullopt;
@@ -116,6 +129,16 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
     return mask;
 }
 
+std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
+    std::lock_guard lock(mutex_);
+    std::vector<uint64_t> offsets;
+    for (const auto& segment : segments_) {
+        if (segment.terminal_gap)
+            offsets.push_back(segment.start_global_sample + segment.total_samples_per_channel);
+    }
+    return offsets;
+}
+
 uint64_t IndexedCaptureReader::start_timestamp_ns() const noexcept {
     std::lock_guard lock(mutex_);
     if (entries_.empty()) return 0;
@@ -143,7 +166,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(const std
 
     uint64_t running_sample_offset = 0;
     auto res = index_segment_file(file_path, 0, running_sample_offset);
-    if (!res) return res;
+    if (!res) {
+        close();
+        return res;
+    }
 
     is_open_ = true;
     return {};
@@ -171,7 +197,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
             seg_path = manifest_path.parent_path() / segs_array[i]["file_name"].string_value();
         }
         auto res = index_segment_file(seg_path, i, running_sample_offset);
-        if (!res) return res;
+        if (!res) {
+            close();
+            return res;
+        }
     }
 
     is_open_ = true;
@@ -183,43 +212,32 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     size_t segment_idx,
     uint64_t& running_sample_offset
 ) {
-    std::ifstream is(path, std::ios::binary);
-    if (!is.good()) return std::unexpected(core::DeviceError::DeviceNotFound);
+    CaptureReader reader;
+    if (const auto opened = reader.open(path); !opened)
+        return std::unexpected(indexed_read_error(opened.error()));
 
-    CaptureFileHeader header{};
-    is.read(reinterpret_cast<char*>(&header), sizeof(header));
-    if (is.gcount() != sizeof(header)) return std::unexpected(core::DeviceError::IoError);
-
-    if (std::memcmp(header.magic.data(), CAPTURE_FILE_MAGIC.data(), 7) != 0 &&
-        std::memcmp(header.magic.data(), CAPTURE_FILE_MAGIC_V2.data(), 7) != 0) {
-        return std::unexpected(core::DeviceError::InvalidParameter);
-    }
-
+    const auto& header = reader.header();
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
-    const bool is_raw = (header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16));
-    const size_t sample_bytes = is_raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
-
-    std::vector<uint8_t> payload_buf;
-
-    while (is.good()) {
-        const uint64_t block_file_offset = static_cast<uint64_t>(is.tellg());
+    core::SampleBatch batch;
+    bool terminal_gap = false;
+    for (;;) {
+        const auto offset = reader.file_.tellg();
+        if (offset < 0) return std::unexpected(core::DeviceError::IoError);
         BlockHeader b_hdr{};
-        is.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
-        if (is.gcount() != sizeof(b_hdr)) break;
-
-        if (b_hdr.sync_marker != BLOCK_SYNC_MARKER) {
-            if (std::memcmp(&b_hdr, CAPTURE_TRAILER_MAGIC.data(), 7) == 0) {
-                // Trailer de conclusão alcançado com sucesso
+        const auto decoded = reader.decode_next_block(&batch, nullptr, true, &b_hdr);
+        if (!decoded) {
+            if (decoded.error() == ReadError::SequenceGap) {
+                terminal_gap = true;
                 break;
             }
-            // Bloco inválido ou fim de dados
-            break;
+            if (decoded.error() == ReadError::EndOfFile) break;
+            return std::unexpected(indexed_read_error(decoded.error()));
         }
 
         BlockIndexEntry entry{};
         entry.segment_index = segment_idx;
-        entry.file_offset = block_file_offset;
+        entry.file_offset = static_cast<uint64_t>(offset);
         entry.seq_id = b_hdr.seq_id;
         entry.timestamp_ns = b_hdr.timestamp_ns;
         entry.global_sample_offset = running_sample_offset;
@@ -228,47 +246,41 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.channel_mask = b_hdr.channel_mask;
         entry.flags = b_hdr.flags;
 
-        // Pré-calcula envelope min/max para o índice/mipmap
-        for (size_t ch = 0; ch < 8; ++ch) {
-            entry.min_volts[ch] = 0.0f;
-            entry.max_volts[ch] = 0.0f;
-        }
-
-        if (b_hdr.payload_bytes > 0 && b_hdr.points_per_channel > 0) {
-            payload_buf.resize(b_hdr.payload_bytes);
-            is.read(reinterpret_cast<char*>(payload_buf.data()), b_hdr.payload_bytes);
-            if (static_cast<uint32_t>(is.gcount()) != b_hdr.payload_bytes) break;
-
-            const size_t ch_stride = b_hdr.points_per_channel * sample_bytes;
-            const uint8_t* src = payload_buf.data();
-            for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(b_hdr.channel_mask & (1u << ch))) continue;
-                float mn = std::numeric_limits<float>::max();
-                float mx = -std::numeric_limits<float>::max();
-
-                if (is_raw) {
-                    const auto transform = capture_raw_transform(header, ch);
-                    const auto* raw_ptr = reinterpret_cast<const core::RawSample*>(src);
-                    for (size_t i = 0; i < b_hdr.points_per_channel; ++i) {
-                        const float v = transform.raw_to_physical(raw_ptr[i]);
-                        mn = std::min(mn, v);
-                        mx = std::max(mx, v);
-                    }
-                } else {
-                    const auto* flt_ptr = reinterpret_cast<const float*>(src);
-                    for (size_t i = 0; i < b_hdr.points_per_channel; ++i) {
-                        mn = std::min(mn, flt_ptr[i]);
-                        mx = std::max(mx, flt_ptr[i]);
-                    }
+        entry.block_crc32 = b_hdr.block_crc32;
+        entry.trailing_adc_words = b_hdr.trailing_adc_words;
+        entry.physical_scan_width = b_hdr.physical_scan_width;
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+            const auto& raw = batch.raw_channels[ch];
+            const auto& volts = batch.channels[ch];
+            if (!raw.empty()) {
+                const auto [min, max] = std::minmax_element(raw.begin(), raw.end());
+                entry.min_volts[ch] = batch.transforms[ch].raw_to_physical(*min);
+                entry.max_volts[ch] = batch.transforms[ch].raw_to_physical(*max);
+            } else if (!volts.empty()) {
+                float min = std::numeric_limits<float>::infinity();
+                float max = -min;
+                for (const auto value : volts) {
+                    min = std::min(min, value);
+                    max = std::max(max, value);
                 }
-                entry.min_volts[ch] = (mn <= mx) ? mn : 0.0f;
-                entry.max_volts[ch] = (mn <= mx) ? mx : 0.0f;
-                src += ch_stride;
+                if (min <= max) {
+                    entry.min_volts[ch] = min;
+                    entry.max_volts[ch] = max;
+                }
             }
         }
 
-        running_sample_offset += b_hdr.points_per_channel;
+        if (entry.points_per_channel > std::numeric_limits<uint64_t>::max() - running_sample_offset)
+            return std::unexpected(core::DeviceError::IoError);
+        running_sample_offset += entry.points_per_channel;
         entries_.push_back(entry);
+    }
+
+    if (const auto& trailer = reader.completion_trailer(); trailer) {
+        if (trailer->total_blocks != entries_.size() - first_entry_idx ||
+            trailer->total_samples_per_channel != running_sample_offset - start_sample ||
+            reader.file_.peek() != std::ifstream::traits_type::eof() || reader.file_.bad())
+            return std::unexpected(core::DeviceError::IoError);
     }
 
     IndexedSegment seg;
@@ -279,6 +291,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.total_samples_per_channel = running_sample_offset - start_sample;
     seg.first_entry_idx = first_entry_idx;
     seg.entry_count = entries_.size() - first_entry_idx;
+    seg.terminal_gap = terminal_gap;
 
     segments_.push_back(std::move(seg));
     return {};
@@ -333,50 +346,29 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
     const auto& seg = segments_[entry.segment_index];
 
-    std::ifstream is(seg.path, std::ios::binary);
-    if (!is.good()) return std::unexpected(core::DeviceError::IoError);
-
-    is.seekg(entry.file_offset, std::ios::beg);
-    BlockHeader b_hdr{};
-    is.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
-    if (is.gcount() != sizeof(b_hdr) || b_hdr.sync_marker != BLOCK_SYNC_MARKER) {
+    CaptureReader reader;
+    if (const auto opened = reader.open(seg.path); !opened)
+        return std::unexpected(indexed_read_error(opened.error()));
+    if (reader.header().header_crc32 != seg.header.header_crc32 ||
+        !reader.file_.seekg(static_cast<std::streamoff>(entry.file_offset)))
         return std::unexpected(core::DeviceError::IoError);
-    }
-
-    std::vector<uint8_t> payload(b_hdr.payload_bytes);
-    is.read(reinterpret_cast<char*>(payload.data()), b_hdr.payload_bytes);
-    if (static_cast<uint32_t>(is.gcount()) != b_hdr.payload_bytes) {
-        return std::unexpected(core::DeviceError::IoError);
-    }
 
     core::SampleBatch batch;
-    batch.sequence_id = b_hdr.seq_id;
-    batch.timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
-    batch.host_timestamp_ns = b_hdr.timestamp_ns;
+    BlockHeader header{};
+    const auto decoded = reader.decode_next_block(&batch, nullptr, true, &header);
+    if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
+    if (header.seq_id != entry.seq_id || header.timestamp_ns != entry.timestamp_ns ||
+        header.points_per_channel != entry.points_per_channel || header.payload_bytes != entry.payload_bytes ||
+        header.channel_mask != entry.channel_mask || header.flags != entry.flags ||
+        header.block_crc32 != entry.block_crc32 || header.trailing_adc_words != entry.trailing_adc_words ||
+        header.physical_scan_width != entry.physical_scan_width)
+        return std::unexpected(core::DeviceError::IoError);
+
     batch.source = core::SignalSource::RecordingReplay;
     batch.time_quality = core::TimeQuality::Unknown;
-
-    const auto& h = seg.header;
-    const bool is_raw = (h.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16));
-    const size_t sample_bytes = is_raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
-    const size_t ch_stride = b_hdr.points_per_channel * sample_bytes;
-    const uint8_t* src = payload.data();
-
-    batch.sample_rate_hz = (h.reserved_flags & HAS_CHANNEL_RATE) ? h.channel_rate_hz : h.sample_rate_hz;
-
-    for (size_t ch = 0; ch < 8; ++ch) {
-        if (!(b_hdr.channel_mask & (1u << ch))) continue;
-        if (is_raw) {
-            batch.raw_channels[ch].resize(b_hdr.points_per_channel);
-            std::memcpy(batch.raw_channels[ch].data(), src, ch_stride);
-            const auto transform = capture_raw_transform(h, ch);
-            batch.transforms[ch] = transform;
-            core::convert_adc_to_physical(batch.raw_channels[ch], transform, batch.channels[ch]);
-        } else {
-            batch.channels[ch].resize(b_hdr.points_per_channel);
-            std::memcpy(batch.channels[ch].data(), src, ch_stride);
-        }
-        src += ch_stride;
+    for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+        if (!batch.raw_channels[ch].empty())
+            core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
     }
 
     return batch;
