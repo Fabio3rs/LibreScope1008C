@@ -1,7 +1,13 @@
 #include <windows.h>
 #include <setupapi.h>
+#include <newdev.h>
+#include <cfgmgr32.h>
+#include <initguid.h>
+#include <devpkey.h>
+#include <tlhelp32.h>
 
 #include <iostream>
+#include <bit>
 #include <string>
 #include <string_view>
 
@@ -26,13 +32,38 @@ struct DeviceSet {
     }
 };
 
+bool acquisition_idle() {
+    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    PROCESSENTRY32W process{};
+    process.dwSize = sizeof(process);
+    bool idle = false;
+    if (Process32FirstW(snapshot, &process)) {
+        do {
+            const std::wstring_view name(process.szExeFile);
+            if (_wcsicmp(name.data(), L"Scope.exe") == 0 ||
+                _wcsicmp(name.data(), L"librescope_acqd.exe") == 0 ||
+                _wcsicmp(name.data(), L"hantek_cli.exe") == 0 ||
+                _wcsicmp(name.data(), L"hantek_gui.exe") == 0 ||
+                _wcsicmp(name.data(), L"hantek_quick.exe") == 0) {
+                CloseHandle(snapshot);
+                return false;
+            }
+        } while (Process32NextW(snapshot, &process));
+        idle = GetLastError() == ERROR_NO_MORE_FILES;
+    }
+    CloseHandle(snapshot);
+    return idle;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 4 || std::string_view(argv[1]) != "--dry-run" ||
+    const bool apply = argc == 4 && std::string_view(argv[1]) == "--apply";
+    if (argc != 4 || (!apply && std::string_view(argv[1]) != "--dry-run") ||
         _strnicmp(argv[2], "USB\\VID_0783&PID_5725\\", sizeof("USB\\VID_0783&PID_5725\\") - 1) != 0 ||
         !published_inf(argv[3])) {
-        std::cerr << "Usage: librescope_driver --dry-run <Hantek USB instance ID> <oemN.inf>\n";
+        std::cerr << "Usage: librescope_driver <--dry-run|--apply> <Hantek USB instance ID> <oemN.inf>\n";
         return 2;
     }
 
@@ -42,6 +73,11 @@ int main(int argc, char** argv) {
     device.cbSize = sizeof(device);
     if (!SetupDiOpenDeviceInfoA(devices.handle, argv[2], nullptr, 0, &device))
         return windows_error("Open specified device");
+    ULONG status{}, problem{};
+    if (CM_Get_DevNode_Status(&status, &problem, device.DevInst, 0) != CR_SUCCESS) {
+        std::cerr << "The specified Hantek instance is not present\n";
+        return 1;
+    }
 
     SP_DEVINSTALL_PARAMS_A options{};
     options.cbSize = sizeof(options);
@@ -67,4 +103,49 @@ int main(int argc, char** argv) {
     if (!SetupDiEnumDriverInfoA(devices.handle, &device, SPDIT_COMPATDRIVER, 0, &candidate))
         return windows_error("Find compatible driver in specified INF");
     std::cout << argv[2] << " -> " << argv[3] << " (" << candidate.ProviderName << ")\n";
+    if (!apply) return 0;
+    if (!acquisition_idle()) {
+        std::cerr << "Close Scope.exe, LibreScope and its acquisition service before switching driver\n";
+        return 1;
+    }
+    BOOL reboot = FALSE;
+    const auto library = LoadLibraryExW(L"newdev.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!library) return windows_error("Load Windows device installer");
+    const auto install = std::bit_cast<decltype(&DiInstallDevice)>(GetProcAddress(library, "DiInstallDevice"));
+    if (!install) {
+        const int result = windows_error("Resolve DiInstallDevice");
+        FreeLibrary(library);
+        return result;
+    }
+    if (!install(nullptr, devices.handle, &device, &candidate, 0, &reboot)) {
+        const int result = windows_error("Install driver on specified device (run as Administrator)");
+        FreeLibrary(library);
+        return result;
+    }
+    FreeLibrary(library);
+    if (reboot) {
+        std::cout << "Restart required before verifying the driver association\n";
+        return 3;
+    }
+
+    DeviceSet updated;
+    SP_DEVINFO_DATA updated_device{};
+    updated_device.cbSize = sizeof(updated_device);
+    if (updated.handle == INVALID_HANDLE_VALUE ||
+        !SetupDiOpenDeviceInfoA(updated.handle, argv[2], nullptr, 0, &updated_device))
+        return windows_error("Reopen device to verify driver");
+    wchar_t installed[MAX_PATH]{};
+    DEVPROPTYPE type{};
+    if (!SetupDiGetDevicePropertyW(updated.handle, &updated_device, &DEVPKEY_Device_DriverInfPath,
+                                  &type, reinterpret_cast<PBYTE>(installed), sizeof(installed), nullptr, 0))
+        return windows_error("Read associated INF");
+    const std::string_view inf(argv[3]);
+    const std::wstring expected(inf.begin(), inf.end());
+    if (type != DEVPROP_TYPE_STRING || _wcsicmp(installed, expected.c_str()) != 0 ||
+        CM_Get_DevNode_Status(&status, &problem, updated_device.DevInst, 0) != CR_SUCCESS ||
+        problem != 0 || !(status & DN_STARTED)) {
+        std::cerr << "Driver association or device startup could not be verified\n";
+        return 1;
+    }
+    std::cout << "Driver association verified\n";
 }
