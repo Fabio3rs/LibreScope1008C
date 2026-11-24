@@ -18,7 +18,8 @@ enum class DeviceError {
     NotSupported,
     HardwareFault,
     IoError,
-    InvalidAdcData
+    InvalidAdcData,
+    OperationCancelled
 };
 
 [[nodiscard]] constexpr std::string_view to_string(DeviceError err) noexcept {
@@ -36,6 +37,7 @@ enum class DeviceError {
         case DeviceError::HardwareFault: return "Hardware fault or unexpected response";
         case DeviceError::IoError: return "I/O error";
         case DeviceError::InvalidAdcData: return "Invalid ADC data in triggered capture";
+        case DeviceError::OperationCancelled: return "Operation cancelled";
     }
     return "Unknown device error";
 }

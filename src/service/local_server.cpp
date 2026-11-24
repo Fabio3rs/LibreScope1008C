@@ -129,6 +129,12 @@ struct Session {
             reply["sequence_gaps"] = std::to_string(diagnostics.sequence_gaps);
             reply["flagged_overruns"] = std::to_string(diagnostics.flagged_overruns);
             reply["unpublished_usb_bytes"] = std::to_string(diagnostics.unpublished_usb_bytes);
+            reply["preview_dropped_frames"] = std::to_string(diagnostics.preview_dropped_frames);
+            reply["in_flight_bytes"] = std::to_string(diagnostics.in_flight_bytes);
+            reply["queue_capacity"] = static_cast<int>(diagnostics.queue_capacity);
+            if (!diagnostics.overflow_policy.empty()) {
+                reply["overflow_policy"] = diagnostics.overflow_policy;
+            }
             if (state == "error" || state == "finished") {
                 reply["writer_accepted_blocks"] = std::to_string(diagnostics.writer_accepted_blocks);
                 reply["unconfirmed_blocks"] = std::to_string(diagnostics.writer_accepted_blocks - preview.blocks.load());

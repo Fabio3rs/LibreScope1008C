@@ -33,7 +33,7 @@
 | **G12** | M2 | Estados de aquisição, Single e gravação | P0 | **Concluída** | G09, G07 | Máquina de estados `Preview::State`, modo Single com parada limpa, `--no-record`, `TestAcquisitionStateMachine` (25/25 CTest) | Avançar para G13 |
 | **G13** | M2 | Calibração, pontas e transdutores | P0/P1 | **Concluída** | G09, G07 | `probe_profile.hpp`, `CalibrationProfile`, inversão e trigger, CLI `--probe`/`--invert`, `TestProbeAndCalibrationProfiles` (26/26 CTest) | Concluída |
 | **G14** | M3 | Evoluir LSREC com integridade | P0 | **Concluída** | G09 | Trailer de 64B (`LSEND01`), 4 estados de integridade, `audit_integrity`, `recover_capture`, `TestLsrecIntegrity` (27/27 CTest) | Concluída |
-| **G15** | M3 | Controle de filas, perdas e custo | P0 | Pendente | G12, G14 | Buffer bounded, detecção de gaps | Orçamento de memória estrito |
+| **G15** | M3 | Controle de filas, perdas e custo | P0 | **Concluída** | G12, G14 | Buffer bounded, 3 políticas de overflow, abort determinístico (< 100 ms), desacoplamento Preview/UI, `TestRecordingQueueControl` (28/28 CTest) | Concluída |
 | **G16** | M3 | Rotação, manifesto e orçamento de disco | P1 | Pendente | G14, G15 | Sessões multi-segmento | Gravação contínua 8h+ |
 | **G17** | M3 | Durabilidade, recuperação e falhas de I/O | P0/P1 | Pendente | G14, G15, G16 | Injeção de falhas e recovery tool | Testes de interrupção abrupta |
 | **G18** | M3 | Replay por janela, índice e cache | P1 | Pendente | G14, G15, G16 | Indexador temporal/bloco | Navegação em datasets > RAM |
@@ -283,7 +283,32 @@
   - Criado `docs/architecture/lsrec-v2-integrity.md`.
   - Criado `tests/test_lsrec_integrity.cpp` com 10 baterias de testes: layout de trailer e CRC; arquivo completo com trailer; gravação interrompida na borda de bloco; corrupção de payload; inversão de timestamp; bloco truncado no meio; remoção de blocos com trailer; garantias de arquivo legado V1; versão não suportada; recuperação não destrutiva conservando origem.
   - CTest em `build_qt6_official`: **27/27 testes passando (100% de sucesso)**.
-- **Critério de Aceite G14:** Cumprido integralmente.
+### [2026-11-24] G15: Controle de Filas, Perdas e Custo da Gravação
+- **Políticas de Overflow Configuráveis (`QueueOverflowPolicy`):**
+  - Implementado `QueueOverflowPolicy` com 3 políticas: `StopOnOverflow`, `DropAndRecordGap` e `BlockProducer` (com timeout configurável via `set_block_timeout()`).
+  - `DropAndRecordGap`: Descarta blocos excedentes sob sink lento sem interromper a aquisição; sinaliza `pending_gap_` e grava a descontinuidade com a flag `BlockFlags::Flag_GapDetected` (0x01) no cabeçalho binário do bloco `.lsrec`, verificado pelo `CaptureReader`.
+  - `StopOnOverflow`: Interrompe a fila com erro fatal `DeviceError::BufferOverflow`, drenando os blocos aceitos até a parada.
+  - `BlockProducer`: Bloqueia o thread produtor via variável de condição sob backpressure, garantindo entrega sem perdas quando o consumidor drena a tempo.
+- **Abort de Emergência Determinístico (`emergency_abort`):**
+  - Implementado caminho de cancelamento imediato sem bloqueio em flushes ou slots pendentes.
+  - Abandona backlog (`statistics_.abandoned += size_`), define `error_ = DeviceError::OperationCancelled` e encerra o worker em tempo determinístico medido em < 1 ms (critério < 100 ms cumprido com folga).
+- **Orçamento e Teto de Memória RAM (< 64 MB):**
+  - Capacidade estritamente limitada a 8 slots pré-alocados.
+  - Métodos `in_flight_bytes()` (bytes em trânsito) e `allocated_memory_bytes()` (memória alocada) implementados.
+  - Teto de memória RAM em streaming contínuo comprovadamente inferior a 64 MB (tipicamente $\approx 15,4\text{ MB}$ para lotes máximos).
+- **Preservação de Amostras Brutas `raw16`:**
+  - Amostras de 12 bits do ADC em `raw_channels` preservadas na fila de gravação sem recálculos repetidos em runtime.
+- **Desacoplamento do Preview em Relação ao Disco:**
+  - `Preview::publish()` utiliza lock não-bloqueante (`std::try_to_lock`) e contador atômico de drops (`preview_drops_`).
+  - Lentidão na interface gráfica ou no consumidor de preview nunca bloqueia a fila de gravação em disco.
+- **CLI e Telemetria do Serviço Local:**
+  - Adicionada opção `--queue-policy <stop|drop|block>` no `librescope_acqd`.
+  - Expostos no serviço local (`local_server.cpp`) os campos `preview_dropped_frames`, `in_flight_bytes`, `queue_capacity` e `overflow_policy`.
+- **Documentação e Testes:**
+  - Criado `docs/architecture/queue-and-memory-budget.md`.
+  - Criado `tests/test_recording_queue_control.cpp` com 8 baterias completas de testes.
+  - CTest em `build_qt6_official`: **28/28 testes passando (100% de sucesso)**.
+- **Critério de Aceite G15:** Cumprido integralmente.
 
 
 

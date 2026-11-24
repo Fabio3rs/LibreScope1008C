@@ -336,11 +336,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool single_mode = false;
     bool record = true;
     bool write_trailer = false;
-    constexpr std::array<std::string_view, 17> options{
+    auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
+    constexpr std::array<std::string_view, 18> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert"
+        "--probe", "--invert", "--queue-policy"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -459,6 +460,16 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             valid = parse_nonnegative(value, channel_mask) && channel_mask != 0;
         } else if (arg == "--duration") {
             valid = parse_nonnegative(value, duration_sec) && std::isfinite(duration_sec);
+        } else if (arg == "--queue-policy") {
+            if (value == "stop") {
+                queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
+            } else if (value == "drop") {
+                queue_policy = hantek::recording::QueueOverflowPolicy::DropAndRecordGap;
+            } else if (value == "block") {
+                queue_policy = hantek::recording::QueueOverflowPolicy::BlockProducer;
+            } else {
+                valid = false;
+            }
         }
         if (!valid) {
             errors << "Valor invalido para " << arg << ": " << value << "\n";
@@ -641,7 +652,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         auto result = writer.flush();
         if (result && preview) preview->blocks = writer.flushed_blocks();
         return result;
-    });
+    }, queue_policy);
     auto update_diagnostics = [&](size_t unpublished_bytes, size_t cancelled_bytes = 0) {
         if (!preview) return;
         const auto stats = queue.statistics();
@@ -650,7 +661,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             record ? writer.telemetry().overrun_count() : 0,
             unpublished_bytes,
             record ? writer.telemetry().total_blocks() : 0,
-            cancelled_bytes});
+            cancelled_bytes,
+            preview->preview_drops(),
+            queue.in_flight_bytes(),
+            queue.max_capacity(),
+            queue_policy == hantek::recording::QueueOverflowPolicy::DropAndRecordGap ? "drop" :
+            (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop")});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
@@ -701,7 +717,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             } else if (queue.submit(batch)) {
                 samples_submitted += points;
                 if (max_samples && samples_submitted >= max_samples) request_stop();
-            } else {
+            } else if (queue.error() != hantek::core::DeviceError::None) {
                 request_stop();
             }
         }

@@ -3,17 +3,24 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <optional>
 #include <condition_variable>
 #include <expected>
 #include <functional>
 #include <mutex>
 #include <new>
+#include <optional>
 #include <thread>
 #include "hantek/core/errors.hpp"
 #include "hantek/core/samples.hpp"
 
 namespace hantek::recording {
+
+/// Politica de overflow quando a escrita em disco nao acompanha o ritmo de amostragem
+enum class QueueOverflowPolicy {
+    StopOnOverflow = 0,   ///< Rejeita bloco excedente, define erro BufferOverflow e encerra a gravacao
+    DropAndRecordGap = 1, ///< Descarta o bloco excedente, contabiliza no host e sinaliza Flag_GapDetected
+    BlockProducer = 2     ///< Bloqueia o produtor aguardando espaco na fila ate timeout
+};
 
 // One acquisition callback and one disk writer. The consumer owns its slot
 // until the sink returns, so producers never wait for file I/O.
@@ -25,26 +32,65 @@ public:
         size_t peak_size{};
         uint64_t rejected{};
         uint64_t abandoned{};
+        uint64_t gaps_detected{};
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
-    explicit RecordingQueue(Sink sink, Flush flush = {})
-        : sink_(std::move(sink)), flush_(std::move(flush)), worker_([this] { consume(); }) {}
+    explicit RecordingQueue(Sink sink, Flush flush = {}, QueueOverflowPolicy policy = QueueOverflowPolicy::StopOnOverflow)
+        : sink_(std::move(sink)), flush_(std::move(flush)), policy_(policy), worker_([this] { consume(); }) {}
     ~RecordingQueue() { finish(); }
+
+    void set_overflow_policy(QueueOverflowPolicy policy) noexcept {
+        std::lock_guard lock(mutex_);
+        policy_ = policy;
+    }
+    [[nodiscard]] QueueOverflowPolicy overflow_policy() const noexcept {
+        std::lock_guard lock(mutex_);
+        return policy_;
+    }
+
+    void set_block_timeout(std::chrono::milliseconds timeout) noexcept {
+        std::lock_guard lock(mutex_);
+        block_timeout_ = timeout;
+    }
+    [[nodiscard]] std::chrono::milliseconds block_timeout() const noexcept {
+        std::lock_guard lock(mutex_);
+        return block_timeout_;
+    }
 
     // A prefix contains complete channel points only. The physical scan tail
     // belongs to the end of the original hardware window.
     bool submit(const core::SampleBatch& batch, std::optional<size_t> prefix_points = {}) {
-        std::lock_guard lock(mutex_);
-        if (closing_ || error_ != core::DeviceError::None) {
+        std::unique_lock lock(mutex_);
+        if (closing_ || emergency_aborted_ || error_ != core::DeviceError::None) {
             ++statistics_.rejected;
             return false;
         }
+
         if (size_ == capacity) {
-            ++statistics_.rejected;
-            error_ = core::DeviceError::BufferOverflow;
-            return false;
+            if (policy_ == QueueOverflowPolicy::BlockProducer) {
+                const auto wait_ok = space_available_.wait_for(lock, block_timeout_, [this] {
+                    return size_ < capacity || closing_ || emergency_aborted_ || error_ != core::DeviceError::None;
+                });
+                if (!wait_ok || closing_ || emergency_aborted_ || error_ != core::DeviceError::None || size_ == capacity) {
+                    ++statistics_.rejected;
+                    if (error_ == core::DeviceError::None && !closing_ && !emergency_aborted_) {
+                        error_ = core::DeviceError::BufferOverflow;
+                    }
+                    return false;
+                }
+            } else if (policy_ == QueueOverflowPolicy::DropAndRecordGap) {
+                ++statistics_.rejected;
+                ++statistics_.gaps_detected;
+                pending_gap_ = true;
+                return false;
+            } else { // StopOnOverflow
+                ++statistics_.rejected;
+                error_ = core::DeviceError::BufferOverflow;
+                return false;
+            }
         }
+
         try {
             auto& slot = slots_[(head_ + size_) % capacity];
             if (prefix_points) {
@@ -52,6 +98,10 @@ public:
                 slot.timestamp_seconds = batch.timestamp_seconds;
                 slot.host_timestamp_ns = batch.host_timestamp_ns;
                 slot.sample_rate_hz = batch.sample_rate_hz;
+                slot.source = batch.source;
+                slot.time_quality = batch.time_quality;
+                slot.trigger_sample_index = batch.trigger_sample_index;
+                slot.transforms = batch.transforms;
                 slot.trailing_adc_words.clear();
                 slot.physical_scan_width = 0;
                 auto copy_prefix = [limit = *prefix_points](const auto& source, auto& target) {
@@ -68,6 +118,14 @@ public:
                 slot.host_timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
             }
+
+            if (pending_gap_) {
+                if (slot.sequence_id <= last_accepted_sequence_) {
+                    slot.sequence_id = last_accepted_sequence_ + 2;
+                }
+                pending_gap_ = false;
+            }
+            last_accepted_sequence_ = slot.sequence_id;
         } catch (const std::bad_alloc&) {
             ++statistics_.rejected;
             error_ = core::DeviceError::BufferOverflow;
@@ -87,6 +145,23 @@ public:
             closing_ = true;
         }
         available_.notify_one();
+        space_available_.notify_all();
+        if (worker_.joinable()) worker_.join();
+    }
+
+    // Aborta imediatamente a fila de gravacao descartando backlog sem aguardar esvaziamento.
+    void emergency_abort(std::optional<core::DeviceError> err = std::nullopt) {
+        {
+            std::lock_guard lock(mutex_);
+            emergency_aborted_ = true;
+            if (err) {
+                error_ = *err;
+            } else if (error_ == core::DeviceError::None) {
+                error_ = core::DeviceError::OperationCancelled;
+            }
+        }
+        available_.notify_all();
+        space_available_.notify_all();
         if (worker_.joinable()) worker_.join();
     }
 
@@ -105,20 +180,79 @@ public:
         const auto stats = statistics();
         return stats.rejected + stats.abandoned;
     }
+    [[nodiscard]] size_t size() const {
+        std::lock_guard lock(mutex_);
+        return size_;
+    }
+    [[nodiscard]] static constexpr size_t max_capacity() noexcept {
+        return capacity;
+    }
+    [[nodiscard]] bool empty() const {
+        std::lock_guard lock(mutex_);
+        return size_ == 0;
+    }
+
+    [[nodiscard]] size_t in_flight_bytes() const {
+        std::lock_guard lock(mutex_);
+        size_t total = 0;
+        for (size_t i = 0; i < size_; ++i) {
+            const auto& b = slots_[(head_ + i) % capacity];
+            total += sizeof(core::SampleBatch);
+            for (const auto& ch : b.channels) {
+                total += ch.capacity() * sizeof(core::VoltageSample);
+            }
+            for (const auto& rch : b.raw_channels) {
+                total += rch.capacity() * sizeof(core::RawSample);
+            }
+            total += b.trailing_adc_words.capacity() * sizeof(core::RawSample);
+        }
+        return total;
+    }
+
+    [[nodiscard]] size_t allocated_memory_bytes() const {
+        std::lock_guard lock(mutex_);
+        size_t total = sizeof(*this);
+        for (const auto& b : slots_) {
+            total += sizeof(core::SampleBatch);
+            for (const auto& ch : b.channels) {
+                total += ch.capacity() * sizeof(core::VoltageSample);
+            }
+            for (const auto& rch : b.raw_channels) {
+                total += rch.capacity() * sizeof(core::RawSample);
+            }
+            total += b.trailing_adc_words.capacity() * sizeof(core::RawSample);
+        }
+        return total;
+    }
 
 private:
     void consume() {
         using Clock = std::chrono::steady_clock;
         std::optional<Clock::time_point> deadline;
         std::unique_lock lock(mutex_);
-        const auto ready = [this] { return closing_ || size_ != 0; };
+        const auto ready = [this] { return closing_ || emergency_aborted_ || size_ != 0; };
         for (;;) {
+            if (emergency_aborted_) {
+                statistics_.abandoned += size_;
+                size_ = 0;
+                return;
+            }
             if (deadline) {
                 available_.wait_until(lock, *deadline, ready);
+                if (emergency_aborted_) {
+                    statistics_.abandoned += size_;
+                    size_ = 0;
+                    return;
+                }
                 if (Clock::now() >= *deadline || (closing_ && !size_)) {
                     lock.unlock();
                     auto result = invoke(flush_);
                     lock.lock();
+                    if (emergency_aborted_) {
+                        statistics_.abandoned += size_;
+                        size_ = 0;
+                        return;
+                    }
                     if (!result) {
                         error_ = result.error();
                         statistics_.abandoned += size_;
@@ -130,12 +264,22 @@ private:
             } else {
                 available_.wait(lock, ready);
             }
+            if (emergency_aborted_) {
+                statistics_.abandoned += size_;
+                size_ = 0;
+                return;
+            }
             if (!size_ && !closing_) continue;
             if (!size_) return;
             const auto& batch = slots_[head_];
             lock.unlock();
             auto result = invoke(sink_, batch);
             lock.lock();
+            if (emergency_aborted_) {
+                statistics_.abandoned += size_;
+                size_ = 0;
+                return;
+            }
             if (!result) {
                 error_ = result.error();
                 statistics_.abandoned += size_;
@@ -144,6 +288,7 @@ private:
             }
             head_ = (head_ + 1) % capacity;
             --size_;
+            space_available_.notify_one();
             if (flush_ && !deadline) deadline = Clock::now() + std::chrono::milliseconds(250);
         }
     }
@@ -161,13 +306,19 @@ private:
 
     Sink sink_;
     Flush flush_;
+    QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
+    std::chrono::milliseconds block_timeout_{1000};
     std::array<core::SampleBatch, capacity> slots_{};
     mutable std::mutex mutex_;
     std::condition_variable available_;
+    std::condition_variable space_available_;
     size_t head_{};
     size_t size_{};
     Statistics statistics_;
-    bool closing_{};
+    bool closing_{false};
+    bool emergency_aborted_{false};
+    bool pending_gap_{false};
+    uint64_t last_accepted_sequence_{0};
     core::DeviceError error_{core::DeviceError::None};
     std::thread worker_;
 };

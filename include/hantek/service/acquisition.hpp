@@ -35,6 +35,10 @@ struct RecordingDiagnostics {
     size_t unpublished_usb_bytes{};
     uint64_t writer_accepted_blocks{};
     size_t cancelled_window_bytes{};
+    uint64_t preview_dropped_frames{};
+    size_t in_flight_bytes{};
+    size_t queue_capacity{};
+    std::string overflow_policy{};
 };
 
 // A display consumer may miss a frame. Recording always receives the full batch.
@@ -44,9 +48,15 @@ public:
     static constexpr size_t measurement_points = 4000;
     void publish(const core::SampleBatch& batch, const std::array<core::ChannelConfig, 8>& config) {
         const auto now = std::chrono::steady_clock::now();
-        if (now < next_) return;
+        if (now < next_) {
+            preview_drops_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
         std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock) return;
+        if (!lock) {
+            preview_drops_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
         next_ = now + std::chrono::milliseconds(100);
         latest_.sequence_id = batch.sequence_id;
         latest_.timestamp_seconds = batch.timestamp_seconds;
@@ -121,10 +131,15 @@ public:
         diagnostics_ = {};
         gaps_ = {};
         next_ = {};
+        preview_drops_.store(0, std::memory_order_relaxed);
         state.store(State::Ready);
         is_single.store(false);
         single_acquisitions_completed.store(0);
         ++revision_;
+    }
+
+    [[nodiscard]] uint64_t preview_drops() const noexcept {
+        return preview_drops_.load(std::memory_order_relaxed);
     }
 
     std::atomic_bool recording{false};
@@ -170,6 +185,7 @@ private:
     core::SampleBatch latest_;
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};
+    std::atomic_uint64_t preview_drops_{0};
 };
 
 int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,

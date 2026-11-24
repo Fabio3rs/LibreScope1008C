@@ -414,6 +414,11 @@ target_link_libraries(test_lsrec_integrity PRIVATE hantek_core hantek_recording)
 add_test(NAME TestLsrecIntegrity COMMAND test_lsrec_integrity WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestLsrecIntegrity PROPERTIES TIMEOUT 15)
 
+add_executable(test_recording_queue_control tests/test_recording_queue_control.cpp)
+target_link_libraries(test_recording_queue_control PRIVATE hantek_core hantek_recording)
+add_test(NAME TestRecordingQueueControl COMMAND test_recording_queue_control WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestRecordingQueueControl PROPERTIES TIMEOUT 15)
+
 if (TARGET Qt6::Gui AND TARGET Qt6::Network AND TARGET Qt6::Concurrent)
     add_executable(test_measurement_corrections tests/test_measurement_corrections.cpp
         include/hantek/presentation/oscilloscope_controller.hpp
