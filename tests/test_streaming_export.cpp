@@ -145,6 +145,45 @@ void test_export_mixed_segment_layout() {
     }
 }
 
+void test_export_preserves_existing_paths() {
+    const auto directory = test::temp_directory();
+    const auto source = directory / "protected_export_source.lsrec";
+    const auto destination = directory / "protected_export_destination";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 1000, 1));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+    TEST_ASSERT(writer.close());
+    std::ofstream(destination, std::ios::binary) << "existing output";
+    auto read_bytes = [](const std::filesystem::path& path) {
+        std::ifstream input(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input), {});
+    };
+    const auto original = read_bytes(source);
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    StreamingExporter exporter;
+    ExportOptions options;
+    for (const auto format : {ExportFileFormat::Csv, ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
+        options.format = format;
+        TEST_ASSERT(!exporter.export_to_file(reader, destination, options));
+        TEST_ASSERT(read_bytes(destination) == "existing output");
+        TEST_ASSERT(!exporter.export_to_file(reader, directory / "." / source.filename(), options));
+        TEST_ASSERT(read_bytes(source) == original);
+    }
+
+    const auto race = directory / "export_racing_destination";
+    options.format = ExportFileFormat::Csv;
+    const auto failed = exporter.export_to_file(reader, race, options, [&](const ExportProgress&) {
+        std::ofstream(race, std::ios::binary) << "created during export";
+        return true;
+    });
+    TEST_ASSERT(!failed);
+    TEST_ASSERT(read_bytes(race) == "created during export");
+    for (const auto& entry : std::filesystem::directory_iterator(directory))
+        TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-export-"));
+
+}
+
 void test_csv_export_counts_and_values() {
     const std::filesystem::path src_path = test::temp_directory() / "test_exp_src.lsrec";
     const std::filesystem::path csv_path = test::temp_directory() / "test_exp_out.csv";
@@ -560,6 +599,7 @@ void test_large_streaming_bounded_memory() {
 
 int main() {
     std::cout << "=== TestStreamingExport (G19) ===\n";
+    run_test("test_export_preserves_existing_paths", test_export_preserves_existing_paths);
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);

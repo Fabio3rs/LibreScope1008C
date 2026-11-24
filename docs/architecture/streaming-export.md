@@ -19,6 +19,12 @@ Os principais requisitos do subsistema são:
 
 ---
 
+## Publicação do destino
+
+O exportador grava em um diretório temporário irmão do destino e publica o arquivo sem substituir um caminho existente. Isso protege a captura de entrada quando o caminho indicado para saída é um alias dela, inclusive se um concorrente criar a saída durante a exportação. A publicação usa a movimentação sem substituição no Windows e um link físico nas demais plataformas. Neste último caso, o sistema de arquivos precisa oferecer links físicos.
+
+Com `keep_partial_on_error`, um conteúdo parcial pode ser publicado sob as mesmas regras de exclusividade. O retorno da exportação continua indicando falha ou cancelamento.
+
 ## Tempo e canais em sessões com múltiplos blocos
 
 O CSV usa spans alinhados aos blocos gravados. Cada span identifica posição na janela e no bloco, segmento, taxa efetiva, máscara e início de lacuna. A coluna `Gap` marca a primeira amostra após uma descontinuidade registrada, mesmo quando ela está no meio de um lote de exportação. Os canais presentes na região definem as colunas e os trechos sem amostras deixam os respectivos campos vazios.

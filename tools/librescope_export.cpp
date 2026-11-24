@@ -22,7 +22,7 @@ void print_usage(const char* prog) {
     std::cout << "LibreScope1008C Streaming Exporter (G19)\n"
               << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
               << "Opcoes:\n"
-              << "  -o, --output <caminho>     Arquivo de saida (obrigatorio)\n"
+              << "  -o, --output <caminho>     Novo arquivo de saida (obrigatorio)\n"
               << "  -f, --format <formato>     Formato: csv (padrao), tsv (legado Scope.exe), amr\n"
               << "  --channels <lista>         Canais separados por virgula (ex: 1,2,3) ou 'all' (padrao: all)\n"
               << "  --time-ref <ref>           Referencia temporal: relative (padrao), absolute, sample\n"
