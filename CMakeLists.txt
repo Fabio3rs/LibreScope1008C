@@ -618,6 +618,18 @@ endif()
 # ==============================================================================
 include(GNUInstallDirs)
 
+set(librescope_license_dir "${CMAKE_INSTALL_DATADIR}/librescope/licenses")
+install(FILES LICENSE DESTINATION "${librescope_license_dir}")
+install(FILES vendor/json11/LICENSE.txt DESTINATION "${librescope_license_dir}" RENAME json11-LICENSE.txt)
+if (MINGW AND usb_runtime_files)
+    get_filename_component(mingw_root "${compiler_bin}" DIRECTORY)
+    foreach(component gcc winpthreads)
+        if (IS_DIRECTORY "${mingw_root}/licenses/${component}")
+            install(DIRECTORY "${mingw_root}/licenses/${component}" DESTINATION "${librescope_license_dir}/mingw")
+        endif()
+    endforeach()
+endif()
+
 # Instalação dos executáveis
 install(TARGETS
     hantek_cli
