@@ -123,8 +123,30 @@ void test_usb_device_mock_diagnostics() {
     dev.close();
 }
 
+void test_arm_version_rejects_malformed_reply() {
+    for (const auto& reply : {std::vector<uint8_t>{1}, std::vector<uint8_t>{1, 9, 0}}) {
+        auto mock = std::make_unique<protocol::MockTransport>();
+        auto* transport = mock.get();
+        for (const uint8_t ack : {0xB0, 0xF3, 0xA0, 0xAA, 0xA3, 0xA2})
+            transport->queue_response({ack});
+        transport->queue_response(reply);
+
+        backends::UsbDevice device(std::move(mock));
+        TEST_ASSERT(device.open());
+        const auto version = device.read_arm_version();
+        TEST_ASSERT(!version && version.error() == core::DeviceError::CommunicationFailed);
+        TEST_ASSERT(transport->recorded_writes.back() == std::vector<uint8_t>{0xE9});
+        const auto writes = transport->recorded_writes.size();
+        TEST_ASSERT(!device.is_connected());
+        const auto next = device.read_cal_temperature();
+        TEST_ASSERT(!next && next.error() == core::DeviceError::InvalidState);
+        TEST_ASSERT(transport->recorded_writes.size() == writes);
+    }
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - UsbDevice Mock Backend Tests ===\n";
+    run_test("ARM version rejects malformed replies", test_arm_version_rejects_malformed_reply);
 
     run_test("UsbDevice Mock Lifecycle and Protocol Handshake", test_usb_device_mock_lifecycle);
     run_test("UsbDevice Mock Diagnostics (Temperature and ARM Version)", test_usb_device_mock_diagnostics);
