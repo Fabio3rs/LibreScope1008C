@@ -224,6 +224,7 @@ MathResult MathProcessor::compute(
                     break;
             }
         }
+        result.samples.resize(samples_a.size(), std::numeric_limits<float>::quiet_NaN());
     } else {
         // Alinhamento temporal com interpolação linear de B no grid temporal de A
         const size_t len = samples_a.size();

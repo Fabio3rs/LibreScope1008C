@@ -240,6 +240,12 @@ void test_math_temporal_resampling_and_alignment() {
     TEST_ASSERT(std::isnan(gapped.samples[1]) && std::isnan(gapped.samples[2]) && std::isnan(gapped.samples[3]));
     TEST_ASSERT(!MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
         y, 1000.0, PhysicalUnit::Volts, std::numeric_limits<double>::quiet_NaN()).valid);
+
+    const auto short_b = MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
+        y, 2000.0, PhysicalUnit::Volts);
+    TEST_ASSERT(short_b.valid && short_b.samples.size() == x.size());
+    TEST_ASSERT(short_b.samples[0] == 3.0f && short_b.samples[2] == 5.0f);
+    TEST_ASSERT(std::isnan(short_b.samples[3]) && std::isnan(short_b.samples[4]));
 }
 
 // 9. Cálculo das 20 medições automáticas sobre a série matemática derivada
