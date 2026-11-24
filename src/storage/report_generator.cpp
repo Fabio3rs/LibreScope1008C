@@ -707,7 +707,7 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     out << std::fixed << std::setprecision(6);
     for (size_t i = s_start; i < s_end; ++i) {
         double t = static_cast<double>(i) * dt;
-        out << t;
+        out << std::setprecision(9) << t << std::setprecision(6);
         for (const auto* ch : active_chs) {
             out << sep;
             if (i < ch->samples.size() && std::isfinite(ch->samples[i])) {

@@ -372,7 +372,7 @@ void test_data_table_exports() {
     std::getline(csv_in, line);
     assert(line == "Time_s,CH1_V,CH2_V");
     std::getline(csv_in, line);
-    assert(line.find("0.000000,") != std::string::npos);
+    assert(line.starts_with("0.000000000,"));
     csv_in.close();
 
     // 2. Exportação XLS / DOC / TSV compatível com Scope.exe
@@ -417,10 +417,23 @@ void test_data_table_exports() {
     std::getline(gaps, line);
     std::getline(gaps, line);
     std::getline(gaps, line);
-    assert(line == "0.000010,,");
+    assert(line == "0.000010000,,");
     std::getline(gaps, line);
     assert(line.back() == ',' && line.find(",,") == std::string::npos);
     gaps.close();
+
+    data.sample_rate_hz = 2'400'000.0;
+    const auto fast_path = test_dir + "/fast.csv";
+    assert(storage::ReportGenerator::export_data_table(fast_path, data, "csv"));
+    std::ifstream fast(fast_path);
+    std::getline(fast, line);
+    std::getline(fast, line);
+    assert(line.starts_with("0.000000000,"));
+    std::getline(fast, line);
+    assert(line.starts_with("0.000000417,"));
+    std::getline(fast, line);
+    assert(line.starts_with("0.000000833,"));
+    fast.close();
 
     std::filesystem::remove_all(test_dir);
     std::cout << " -> OK" << std::endl;
