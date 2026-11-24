@@ -154,6 +154,8 @@ Execução única do binário preexistente `build_qt6_official/benchmark_pipelin
 
 ## C10 — Janela de análise via IPC
 
+- Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
+
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `0c91ae7`. Build completo e 53/53 testes offscreen em 26,63 s com três testes em paralelo. O serviço em Roll simulado entregou 4.000 amostras idênticas bit a bit às do histórico e do LSREC, com preview de 512 pontos e metadados temporais do primeiro bloco. Os smokes validaram a transição para relógio desconhecido em FFT, MATH, X–Y, cursores de canal e REF, diagnóstico automotivo e recorte de relatórios. A exportação integral sem relógio usa índice amostral. Logs em `.work/timing-full-build.log` e `.work/timing-full-ctest.log`. A suíte headless Linux instrumentada da mesma revisão foi iniciada em QEMU.
 
 - TestLocalService solicitou pelo IPC real quatro previews separados por 180 ms, com amostras de análise, medições e coordenadas. O simulador gravou mais blocos que o número de consultas durante o intervalo, sem descartes ou lacunas de sequência. O teste também verifica o trailer e os contadores finais. Windows, aquisição simulada.
