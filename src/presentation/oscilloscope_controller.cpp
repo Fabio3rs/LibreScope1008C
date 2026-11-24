@@ -2491,9 +2491,16 @@ void OscilloscopeController::captureReference(int source_channel) {
     }
 }
 
-bool OscilloscopeController::loadReferenceRfc(const QString& path) {
+double OscilloscopeController::ref_sample_rate() const {
+    std::lock_guard lock(ref_mutex_);
+    return latest_ref_.sample_rate_hz;
+}
+
+bool OscilloscopeController::loadReferenceRfc(const QString& path, double sample_rate) {
     const QUrl url(path);
-    auto res = dsp::ReferenceManager::load_rfc_file(QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath());
+    auto res = dsp::ReferenceManager::load_rfc_file(
+        QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(),
+        core::VoltageRange::Range_20V, sample_rate);
     if (!res) {
         return false;
     }

@@ -240,6 +240,10 @@ void test_oscilloscope_controller_reference_lifecycle() {
     controller.set_cursor_mode(4); // Tracking
     controller.set_cursor_source(9); // REF
     controller.setCursor1Position(0.005, 0.0);
+    assert(controller.ref_sample_rate() == 0.0);
+    assert(controller.cursor_volt1_readout() == "---");
+    assert(controller.loadReferenceRfc(rfc_url.toString(QUrl::FullyEncoded), 100'000.0));
+    assert(controller.ref_sample_rate() == 100'000.0);
     assert(controller.cursor_volt1_readout().contains("3.3"));
 
     std::cout << "  -> PASSED" << std::endl;

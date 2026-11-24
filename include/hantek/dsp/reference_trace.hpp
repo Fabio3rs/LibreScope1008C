@@ -52,7 +52,7 @@ public:
     [[nodiscard]] static std::expected<ReferenceTrace, std::string> load_rfc_file(
         const std::filesystem::path& filepath,
         core::VoltageRange fallback_range = core::VoltageRange::Range_20V,
-        double fallback_sample_rate = 100'000.0);
+        double fallback_sample_rate = 0.0);
 
     /**
      * @brief Salva a curva de referência no formato binário .rfc

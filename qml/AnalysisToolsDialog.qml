@@ -524,6 +524,17 @@ Dialog {
                         }
                     }
 
+                    RowLayout {
+                        Label { text: "Taxa de importação RFC (Sa/s):"; color: ScopeTheme.textSecondary }
+                        TextField {
+                            id: rfcSampleRate
+                            Layout.minimumHeight: 44
+                            placeholderText: "Desconhecida"
+                            inputMethodHints: Qt.ImhDigitsOnly
+                            validator: IntValidator { bottom: 1; top: 100000000 }
+                        }
+                    }
+
                     Rectangle {
                         Layout.fillWidth: true
                         height: 90
@@ -557,6 +568,14 @@ Dialog {
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
                             }
+                            Text {
+                                visible: scopeController && scopeController.refValid
+                                text: scopeController && scopeController.refSampleRate > 0
+                                      ? scopeController.refSampleRate.toLocaleString(Qt.locale(), 'f', 0) + " Sa/s"
+                                      : "Taxa de amostragem desconhecida"
+                                color: ScopeTheme.textSecondary
+                                font.pixelSize: 10
+                            }
                         }
                     }
                 }
@@ -570,7 +589,8 @@ Dialog {
         nameFilters: ["Arquivos de Referência (*.rfc)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
-                scopeController.loadReferenceRfc(selectedFile.toString())
+                scopeController.loadReferenceRfc(selectedFile.toString(),
+                    rfcSampleRate.acceptableInput ? Number.fromLocaleString(Qt.locale(), rfcSampleRate.text) : 0)
             }
         }
     }

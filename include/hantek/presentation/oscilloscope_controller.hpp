@@ -139,6 +139,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString refName READ ref_name NOTIFY referenceChanged)
     Q_PROPERTY(QString refSourceDescription READ ref_source_description NOTIFY referenceChanged)
     Q_PROPERTY(int refSampleCount READ ref_sample_count NOTIFY referenceChanged)
+    Q_PROPERTY(double refSampleRate READ ref_sample_rate NOTIFY referenceChanged)
     Q_PROPERTY(double refVoltDiv READ ref_volt_div WRITE set_ref_volt_div NOTIFY referenceChanged)
     Q_PROPERTY(double refOffsetVolts READ ref_offset_volts WRITE set_ref_offset_volts NOTIFY referenceChanged)
     Q_PROPERTY(QString refUnit READ ref_unit NOTIFY referenceChanged)
@@ -287,7 +288,7 @@ public:
 
     // Métodos Q_INVOKABLE para Curvas de Referência (G25)
     Q_INVOKABLE void captureReference(int source_channel);
-    Q_INVOKABLE bool loadReferenceRfc(const QString& path);
+    Q_INVOKABLE bool loadReferenceRfc(const QString& path, double sample_rate = 0.0);
     Q_INVOKABLE bool saveReferenceRfc(const QString& path);
     Q_INVOKABLE bool loadReferenceAmr(const QString& path, int channel);
     Q_INVOKABLE void clearReference();
@@ -452,6 +453,7 @@ public:
     [[nodiscard]] QString ref_name() const;
     [[nodiscard]] QString ref_source_description() const;
     [[nodiscard]] int ref_sample_count() const;
+    [[nodiscard]] double ref_sample_rate() const;
     [[nodiscard]] double ref_volt_div() const;
     void set_ref_volt_div(double vd);
     [[nodiscard]] double ref_offset_volts() const;
