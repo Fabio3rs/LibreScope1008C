@@ -209,6 +209,37 @@ void test_export_preserves_existing_paths() {
 
 }
 
+void test_export_nonfinite_samples() {
+    const auto directory = test::temp_directory();
+    const auto source = directory / "nonfinite.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 1000, 1));
+    auto batch = make_batch(0, 4, 1);
+    batch.channels[0] = {1.0f, std::numeric_limits<float>::infinity(),
+                         std::numeric_limits<float>::quiet_NaN(), 4.0f};
+    TEST_ASSERT(writer.write_batch(batch) && writer.close());
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    StreamingExporter exporter;
+    ExportOptions options;
+    options.time_reference = TimeReference::SampleIndex;
+    const auto csv = directory / "nonfinite.csv";
+    TEST_ASSERT(exporter.export_to_file(reader, csv, options));
+    std::ifstream input(csv);
+    std::vector<std::string> rows;
+    for (std::string line; std::getline(input, line);) {
+        if (!line.empty() && line.front() >= '0' && line.front() <= '3') rows.push_back(line);
+    }
+    TEST_ASSERT((rows == std::vector<std::string>{"0,1.00000,0", "1,,0", "2,,0", "3,4.00000,0"}));
+    for (const auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
+        options.format = format;
+        const auto dest = directory / (format == ExportFileFormat::LegacyTsv ? "nonfinite.txt" : "nonfinite.amr");
+        const auto exported = exporter.export_to_file(reader, dest, options);
+        TEST_ASSERT(!exported && exported.error() == core::DeviceError::NotSupported);
+        TEST_ASSERT(!std::filesystem::exists(dest));
+    }
+}
+
 void test_csv_export_counts_and_values() {
     const std::filesystem::path src_path = test::temp_directory() / "test_exp_src.lsrec";
     const std::filesystem::path csv_path = test::temp_directory() / "test_exp_out.csv";
@@ -625,6 +656,7 @@ void test_large_streaming_bounded_memory() {
 int main() {
     std::cout << "=== TestStreamingExport (G19) ===\n";
     run_test("test_export_preserves_existing_paths", test_export_preserves_existing_paths);
+    run_test("test_export_nonfinite_samples", test_export_nonfinite_samples);
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);

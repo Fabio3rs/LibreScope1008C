@@ -194,7 +194,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 for (size_t ch = 0; ch < 8; ++ch) {
                     if (!(effective_mask & (1u << ch))) continue;
                     os << ',';
-                    if (span.channel_mask & (1u << ch)) os << batch.channels[ch][i];
+                    if ((span.channel_mask & (1u << ch)) && std::isfinite(batch.channels[ch][i]))
+                        os << batch.channels[ch][i];
                 }
                 if (options.include_gap_column) os << ',' << (offset == 0 && span.gap_before ? 1 : 0);
                 os << '\n';
@@ -332,24 +333,25 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
 
         const auto& batch = *batch_res;
 
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+            if (!(effective_mask & (1u << ch))) continue;
+            const auto& samples = batch.channels[ch];
+            if (samples.size() != take || !std::ranges::all_of(samples, [](float value) {
+                    return std::isfinite(value);
+                })) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::NotSupported);
+            }
+        }
         for (uint64_t i = 0; i < take; ++i) {
             if (is_single_channel) {
-                float val = 0.0f;
-                if (single_ch_idx >= 0 && single_ch_idx < static_cast<int>(batch.channels.size())
-                    && i < batch.channels[single_ch_idx].size()) {
-                    val = batch.channels[single_ch_idx][i];
-                }
-                os << val << "\n";
+                os << batch.channels[single_ch_idx][i] << "\n";
             } else {
                 bool first = true;
                 for (size_t ch = 0; ch < 8; ++ch) {
                     if (!(effective_mask & (1u << ch))) continue;
                     if (!first) os << "\t";
-                    float val = 0.0f;
-                    if (ch < batch.channels.size() && i < batch.channels[ch].size()) {
-                        val = batch.channels[ch][i];
-                    }
-                    os << val;
+                    os << batch.channels[ch][i];
                     first = false;
                 }
                 os << "\n";
@@ -490,22 +492,17 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
             }
 
             const auto& batch = *batch_res;
-            if (ch < batch.channels.size()) {
-                const auto& ch_vec = batch.channels[ch];
-                const size_t write_sz = std::min<size_t>(take, ch_vec.size());
-                if (write_sz > 0) {
-                    fs.write(reinterpret_cast<const char*>(ch_vec.data()), write_sz * sizeof(float));
-                    for (size_t s = 0; s < write_sz; ++s) {
-                        const double v = ch_vec[s];
-                        scales[i].max_voltage = std::max(scales[i].max_voltage, v);
-                        scales[i].min_voltage = std::min(scales[i].min_voltage, v);
-                    }
-                }
-            } else {
-                std::vector<float> zeros(take, 0.0f);
-                fs.write(reinterpret_cast<const char*>(zeros.data()), zeros.size() * sizeof(float));
-                scales[i].max_voltage = std::max(scales[i].max_voltage, 0.0);
-                scales[i].min_voltage = std::min(scales[i].min_voltage, 0.0);
+            const auto& samples = batch.channels[ch];
+            if (samples.size() != take || !std::ranges::all_of(samples, [](float value) {
+                    return std::isfinite(value);
+                })) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::NotSupported);
+            }
+            fs.write(reinterpret_cast<const char*>(samples.data()), samples.size() * sizeof(float));
+            for (const double value : samples) {
+                scales[i].max_voltage = std::max(scales[i].max_voltage, value);
+                scales[i].min_voltage = std::min(scales[i].min_voltage, value);
             }
 
             if (!fs.good()) {
