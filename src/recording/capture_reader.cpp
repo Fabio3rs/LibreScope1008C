@@ -493,7 +493,9 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
             if (blocks_count == 0) {
                 initial_sequence = batch.sequence_id;
                 expected_sequence = initial_sequence;
+                report.first_verified_sequence = batch.sequence_id;
             }
+            report.last_verified_sequence = batch.sequence_id;
             ++blocks_count;
             if (batch.host_timestamp_ns) {
                 if (previous_timestamp_ns && *batch.host_timestamp_ns < *previous_timestamp_ns) {

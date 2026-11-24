@@ -99,6 +99,9 @@ with tempfile.TemporaryDirectory() as root:
             assert segment[field] == original_manifest[field]
         assert int(segment["file_start_timestamp_ns"]) > 0
     assert [s["first_sequence"] for s in rebuilt["segments"]] == ["0", "2"]
+    assert [s["first_verified_sequence"] for s in rebuilt["segments"]] == ["0", "2"]
+    assert [s["last_verified_sequence"] for s in rebuilt["segments"]] == ["0", "2"]
+    assert rebuilt["segments"][1]["sequence_discontinuity_before"]
     assert rebuilt["segments"][0]["integrity"] == "Complete"
     assert rebuilt["segments"][1]["integrity"] == "InterruptedRecoverable"
     assert rebuilt["segments"][1]["missing_segments_before"] == 1

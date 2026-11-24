@@ -47,6 +47,7 @@ static int rebuild_manifest(const std::filesystem::path& base) {
     Json::array segments;
     uint64_t blocks = 0, samples = 0;
     uint64_t expected_index = 1;
+    std::optional<uint64_t> preceding_sequence;
     for (const auto& [index, path] : paths) {
         Json::object segment{{"index", static_cast<double>(index)},
                              {"file_name", utf8_path(path.filename())}};
@@ -63,6 +64,7 @@ static int rebuild_manifest(const std::filesystem::path& base) {
         }
         CaptureReader reader;
         if (const auto opened = reader.open(path); !opened) {
+            preceding_sequence.reset();
             segment["integrity"] = "Unreadable";
             segment["diagnostic"] = std::string(to_string(opened.error()));
         } else {
@@ -71,6 +73,15 @@ static int rebuild_manifest(const std::filesystem::path& base) {
             segment["total_blocks"] = std::to_string(report.total_blocks_found);
             segment["total_samples_per_channel"] = std::to_string(report.total_samples_per_channel);
             segment["gaps"] = std::to_string(report.gaps_detected);
+            if (report.first_verified_sequence) {
+                const auto first = *report.first_verified_sequence;
+                segment["first_verified_sequence"] = std::to_string(first);
+                if (preceding_sequence && first != *preceding_sequence + 1)
+                    segment["sequence_discontinuity_before"] = true;
+            }
+            if (report.last_verified_sequence)
+                segment["last_verified_sequence"] = std::to_string(*report.last_verified_sequence);
+            preceding_sequence = report.last_verified_sequence;
             const auto& header = reader.header();
             segment["capture_version"] = static_cast<double>(header.version);
             segment["channel_mask"] = static_cast<int>(header.active_channels_mask);
