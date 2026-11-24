@@ -52,7 +52,12 @@ Caso prefira configuração gráfica:
 5. Escolha o driver alvo `WinUSB` e clique em `Replace Driver`.
 
 ## 5. Ferramenta de Diagnóstico Multi-Camada (`librescope_doctor`)
-A ferramenta autônoma `librescope_doctor` inspeciona a integridade de todas as camadas e fornece instruções imediatas:
+A ferramenta `librescope_doctor` enumera o Hantek sem abrir a interface por padrão.
+Para verificar a abertura e o acesso exclusivo à interface USB, encerre outras
+sessões de aquisição e execute `librescope_doctor --claim --json`. O modo
+`--claim` retorna 1 se o dispositivo estiver ausente ou se a abertura ou o
+acesso exclusivo falhar. O resultado cobre o transporte até a reivindicação
+da interface.
 
 ```bash
 # Execução direta

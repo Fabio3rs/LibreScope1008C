@@ -55,9 +55,15 @@ std::string get_env_var(const char* name) {
 
 int main(int argc, char* argv[]) {
     bool json_mode = false;
+    bool claim_mode = false;
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--json") {
             json_mode = true;
+        } else if (std::string(argv[i]) == "--claim") {
+            claim_mode = true;
+        } else {
+            std::cerr << "Uso: librescope_doctor [--json] [--claim]\n";
+            return 2;
         }
     }
 
@@ -142,11 +148,12 @@ int main(int argc, char* argv[]) {
             if (matched_devices.empty()) {
                 results.push_back({
                     "Hardware Detection",
-                    "WARN",
+                    claim_mode ? "FAIL" : "WARN",
                     "Nenhum osciloscopio Hantek 1008C conectado no momento (VID: 0x0783, PID: 0x5725 / 0x1008)",
                     "Conecte o dispositivo a uma porta USB 2.0/3.0 alimentada. Modo de simulacao e replay continuam 100% funcionais."
                 });
-                warn_count++;
+                if (claim_mode) ++error_count;
+                else ++warn_count;
             } else if (matched_devices.size() > 1) {
                 results.push_back({
                     "Hardware Detection",
@@ -167,7 +174,7 @@ int main(int argc, char* argv[]) {
             // -----------------------------------------------------------------
             // Camada 4 & 5: Permissoes, Driver e Concorrencia
             // -----------------------------------------------------------------
-            if (!matched_devices.empty()) {
+            if (claim_mode && !matched_devices.empty()) {
                 libusb_device* dev = matched_devices[0];
                 libusb_device_handle* handle = nullptr;
                 int open_rc = libusb_open(dev, &handle);
@@ -187,11 +194,11 @@ int main(int argc, char* argv[]) {
                 } else if (open_rc == LIBUSB_ERROR_NOT_SUPPORTED) {
                     results.push_back({
                         "USB Driver Configuration",
-                        "WARN",
+                        "FAIL",
                         "Dispositivo presente, mas vinculado a driver proprietario ou incompativel com libusb (LIBUSB_ERROR_NOT_SUPPORTED)",
                         "No Windows: associe o driver padrao WinUSB executando 'installer/windows/install_driver_win.ps1' ou via Zadig (selecione WinUSB para VID 0783 PID 5725)."
                     });
-                    warn_count++;
+                    error_count++;
                 } else if (open_rc == LIBUSB_ERROR_BUSY) {
                     results.push_back({
                         "Device Concurrency",
@@ -208,34 +215,34 @@ int main(int argc, char* argv[]) {
                         ""
                     });
 
-                    // Camada 6: Protocol Handshake
+                    // Claim verifies exclusive access to the interface.
                     int claim_rc = libusb_claim_interface(handle, 0);
                     if (claim_rc == 0) {
                         results.push_back({
-                            "Interface Protocol",
+                            "Interface Claim",
                             "OK",
-                            "Interface USB #0 reivindicada com sucesso. Endpoints 0x81 (IN) e 0x02 (OUT) prontos.",
+                            "Interface USB #0 reivindicada com sucesso.",
                             ""
                         });
                         libusb_release_interface(handle, 0);
                     } else {
                         results.push_back({
-                            "Interface Protocol",
-                            "WARN",
+                            "Interface Claim",
+                            "FAIL",
                             "Falha ao reivindicar interface #0: " + std::string(libusb_error_name(claim_rc)),
                             "Verifique se algum modulo de kernel reivindicou a interface exclusiva."
                         });
-                        warn_count++;
+                        error_count++;
                     }
                     libusb_close(handle);
                 } else {
                     results.push_back({
                         "Device Open",
-                        "WARN",
+                        "FAIL",
                         "Status ao abrir dispositivo: " + std::string(libusb_error_name(open_rc)),
                         "Verifique a conexao fisica do cabo USB."
                     });
-                    warn_count++;
+                    error_count++;
                 }
             }
 
@@ -250,6 +257,7 @@ int main(int argc, char* argv[]) {
     if (json_mode) {
         std::cout << "{\n"
                   << "  \"tool\": \"librescope_doctor\",\n"
+                  << "  \"usb_mode\": \"" << (claim_mode ? "claim" : "enumerate") << "\",\n"
                   << "  \"platform\": \"" << detect_platform() << "\",\n"
                   << "  \"errors\": " << error_count << ",\n"
                   << "  \"warnings\": " << warn_count << ",\n"

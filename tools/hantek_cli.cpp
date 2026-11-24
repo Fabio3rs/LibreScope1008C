@@ -36,7 +36,7 @@ void print_help(const char* prog_name) {
               << "  --gen-suspend <segundos> Pausa o trafego USB no host para comprovar reproducao autonoma (padrao: 2.0)\n"
               << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n\n"
               << "Opcoes de Diagnostico e Portabilidade (G38):\n"
-              << "  --doctor                 Executa diagnostico de 6 camadas (host, driver, udev/WinUSB, hardware, protocolo)\n"
+              << "  --doctor                 Executa diagnostico passivo do ambiente e enumera o Hantek\n"
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
