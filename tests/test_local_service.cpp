@@ -295,6 +295,8 @@ int main(int argc, char** argv) {
             const auto segment = spans[index].toObject();
             require(segment["sequence"].toString().toULongLong() == first + index - 1 &&
                     segment["total_points"] == "4000" &&
+                    segment["boundary_before"] == (index == 1 ? "unavailable_before" : "triggered_window") &&
+                    segment["configuration_segment"].isDouble() && segment["source"].isDouble() &&
                     QByteArray::fromBase64(segment["analysis_f32le"].toString().toLatin1()).size() == 16000,
                     "history did not return an independently timed complete block");
         }

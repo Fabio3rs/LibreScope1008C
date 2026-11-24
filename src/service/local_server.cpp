@@ -55,6 +55,8 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     Json::object reply{{"sequence", std::to_string(batch.sequence_id)}, {"offset", static_cast<double>(start)}, {"total_points", std::to_string(count)},
         {"sample_rate_hz", batch.sample_rate_hz}, {"time", batch.timestamp_seconds},
         {"time_quality", static_cast<int>(batch.time_quality)}, {"unit", static_cast<int>(batch.transforms[ch].unit)},
+        {"source", static_cast<int>(batch.source)},
+        {"configuration_segment", static_cast<double>(batch.configuration_segment_id)},
         {"gap_before", batch.has_discontinuity}};
     if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);
     if (batch.gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch.gap_duration_ns);
@@ -93,6 +95,7 @@ struct Session {
     bool record_enabled{true};
     Preview preview;
     size_t history_budget{AcquisitionHistory::default_budget};
+    bool history_triggered = false;
     std::atomic_bool done{false};
     // Written by the worker, read only after it has joined.
     std::string worker_error;
@@ -266,11 +269,27 @@ struct Session {
             const auto range = preview.history.read_range(capture, id, static_cast<size_t>(count));
             if (!range) return error("invalid history generation or sequence range");
             Json::array spans;
+            const core::SampleBatch* previous = nullptr;
             for (size_t index = 0; index < range->size(); ++index) {
                 const auto& block = (*range)[index];
-                if (block && block->sample_count(ch)) spans.emplace_back(history_page(*block, ch, 0));
-                else spans.emplace_back(Json::object{{"sequence", std::to_string(id + index)},
-                    {"unavailable", block ? "channel_absent" : "not_retained"}});
+                if (!block || !block->sample_count(ch)) {
+                    spans.emplace_back(Json::object{{"sequence", std::to_string(id + index)},
+                        {"unavailable", block ? "channel_absent" : "not_retained"}});
+                    previous = nullptr;
+                    continue;
+                }
+                auto span = history_page(*block, ch, 0);
+                const char* boundary = "continuity_unverified";
+                if (block->has_discontinuity) boundary = "acquisition_gap";
+                else if (!previous) boundary = index == 0 ? "range_start" : "unavailable_before";
+                else if (block->configuration_segment_id != previous->configuration_segment_id ||
+                         block->sample_rate_hz != previous->sample_rate_hz ||
+                         block->transforms[ch].unit != previous->transforms[ch].unit ||
+                         block->source != previous->source) boundary = "configuration_change";
+                else if (history_triggered) boundary = "triggered_window";
+                span["boundary_before"] = boundary;
+                spans.emplace_back(std::move(span));
+                previous = &*block;
             }
             return Json::object{{"ok", true}, {"generation", generation}, {"spans", std::move(spans)}};
         }
@@ -750,6 +769,7 @@ struct Session {
             if (inv.bool_value()) args.insert(args.end(), {"--invert", channel});
 
         preview.reset();
+        history_triggered = mode == "triggered";
         preview.history.reset(history_budget);
         preview.blocks = 0;
         preview.recording = record_enabled;
