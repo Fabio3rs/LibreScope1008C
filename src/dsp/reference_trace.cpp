@@ -72,6 +72,9 @@ std::expected<void, std::string> ReferenceManager::save_rfc_file(
     if (ref.samples.empty()) {
         return std::unexpected("Curva de referência vazia");
     }
+    if (!std::ranges::all_of(ref.samples, [](float sample) { return std::isfinite(sample); })) {
+        return std::unexpected("O formato RFC não preserva lacunas na curva de referência");
+    }
 
     storage::RfcWaveform rfc;
     rfc.num_points = static_cast<uint32_t>(std::min(ref.samples.size(), storage::RfcWaveform::kMaxPoints));
