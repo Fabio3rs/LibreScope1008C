@@ -384,7 +384,17 @@ int main(int argc, char** argv) {
         }
         QJsonObject tone{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "roll"},
                          {"rate", 3}, {"channels", 1}, {"storage", "volts"}, {"sim_ch1_hz", 1000}};
-        require(request(tone)["ok"].toBool(), "could not select a 1 kHz simulator Roll signal");
+        auto triggeredSingle = tone;
+        triggeredSingle["mode"] = "triggered";
+        triggeredSingle["single"] = true;
+        require(request(triggeredSingle)["single"].toBool(), "could not configure simulated Single");
+        auto invalidSingle = tone;
+        invalidSingle["single"] = true;
+        require(!request(invalidSingle)["ok"].toBool() && op("status")["single"].toBool(),
+                "rejected Roll Single request changed the confirmed state");
+        const auto configuredRoll = request(tone);
+        require(configuredRoll["ok"].toBool() && !configuredRoll["single"].toBool(),
+                "Roll configuration retained the previous Single setting");
         require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
                 "Single silently changed the continuous configuration");
         require(op("start")["ok"].toBool(), "could not start simulator Roll");

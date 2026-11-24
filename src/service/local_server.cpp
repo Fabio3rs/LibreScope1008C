@@ -639,7 +639,10 @@ struct Session {
             if ((d == "usb" && !protocol::supports_usb_rate(acquisition_mode, code)) ||
                 (d == "sim" && (m == "scan" || code == core::SampleRateCode::Rate_Roll)))
                 return error("unsupported rate or mode for selected device");
-            if (request["single"].bool_value() && acquisition_mode != core::AcquisitionMode::Triggered)
+            const auto& single = request["single"];
+            if (request.object_items().contains("single") && !single.is_bool())
+                return error("single must be a boolean");
+            if (single.bool_value() && acquisition_mode != core::AcquisitionMode::Triggered)
                 return error("Single requires Triggered acquisition");
             const auto selected_mask = has_mask ? static_cast<uint8_t>(mask) : static_cast<uint8_t>((1u << static_cast<int>(c)) - 1);
             const auto source = request["trigger_channel"].number_value();
@@ -733,8 +736,10 @@ struct Session {
             if (request.object_items().contains("record")) {
                 record_enabled = request["record"].bool_value();
             }
-            if (request.object_items().contains("single")) {
-                single_mode = request["single"].bool_value();
+            if (acquisition_mode != core::AcquisitionMode::Triggered) {
+                single_mode = false;
+            } else if (single.is_bool()) {
+                single_mode = single.bool_value();
             } else if (t == "single") {
                 single_mode = true;
             }
