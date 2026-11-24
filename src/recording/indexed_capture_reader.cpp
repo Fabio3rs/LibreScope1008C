@@ -361,8 +361,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                     max = std::max(max, value);
                 }
                 const auto transform = capture_raw_transform(header, ch);
-                entry.min_volts[ch] = transform.raw_to_physical(min);
-                entry.max_volts[ch] = transform.raw_to_physical(max);
+                const auto first = transform.raw_to_physical(min);
+                const auto last = transform.raw_to_physical(max);
+                entry.min_volts[ch] = std::min(first, last);
+                entry.max_volts[ch] = std::max(first, last);
             } else {
                 float min = std::numeric_limits<float>::infinity();
                 float max = -min;
@@ -370,13 +372,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                     float value{};
                     std::memcpy(&value, cursor, sizeof(value));
                     cursor += sizeof(value);
+                    if (!std::isfinite(value)) continue;
                     min = std::min(min, value);
                     max = std::max(max, value);
                 }
-                if (min <= max) {
-                    entry.min_volts[ch] = min;
-                    entry.max_volts[ch] = max;
-                }
+                entry.min_volts[ch] = min <= max ? min : std::numeric_limits<float>::quiet_NaN();
+                entry.max_volts[ch] = min <= max ? max : std::numeric_limits<float>::quiet_NaN();
             }
         }
 

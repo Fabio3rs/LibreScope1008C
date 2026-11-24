@@ -386,7 +386,15 @@ void test_session_envelope_overview_zero_load() {
         CaptureWriter writer;
         TEST_ASSERT(writer.open(file_path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
         for (uint64_t i = 0; i < 30; ++i) {
-            TEST_ASSERT(writer.write_batch(make_batch(i, 500, 0x01)).has_value());
+            auto batch = make_batch(i, 500, 0x01);
+            if (i == 0) {
+                batch.channels[0].assign(500, 2.0f);
+                batch.channels[0][0] = std::numeric_limits<float>::infinity();
+                batch.channels[0][1] = -std::numeric_limits<float>::infinity();
+            } else if (i == 1) {
+                batch.channels[0].assign(500, std::numeric_limits<float>::quiet_NaN());
+            }
+            TEST_ASSERT(writer.write_batch(batch).has_value());
         }
         TEST_ASSERT(writer.close().has_value());
     }
@@ -403,7 +411,9 @@ void test_session_envelope_overview_zero_load() {
     TEST_ASSERT(reader.cache_misses() == 0);
     TEST_ASSERT(reader.cache_hits() == 0);
 
-    for (size_t i = 0; i < 30; ++i) {
+    TEST_ASSERT(min_v[0] == 2.0f && max_v[0] == 2.0f);
+    TEST_ASSERT(std::isnan(min_v[1]) && std::isnan(max_v[1]));
+    for (size_t i = 2; i < 30; ++i) {
         TEST_ASSERT(min_v[i] <= max_v[i]);
     }
 
