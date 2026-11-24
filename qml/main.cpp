@@ -9,6 +9,7 @@
 #include "hantek/presentation/generator_controller.hpp"
 #include "qml/waveform_scenegraph_item.hpp"
 #include "qml/generator_scenegraph_item.hpp"
+#include "qml/interface_preferences.hpp"
 
 using namespace hantek;
 
@@ -77,6 +78,9 @@ int main(int argc, char* argv[]) {
 
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl;
+
+    QSettings preferences;
+    qml::bind_interface_preferences(scope_ctrl, preferences);
 
     QQmlApplicationEngine engine;
 

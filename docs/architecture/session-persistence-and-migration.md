@@ -57,6 +57,8 @@ A função `SessionDocument::from_json_string` foi desenhada para nunca lançar 
 
 ## 5. Sincronização Bidirecional com o Serviço e Interface
 
+O aplicativo Qt Quick guarda tema, estilo e intensidade da grade, visibilidade da grade e dos painéis e idioma nas preferências do usuário do Qt. Esses valores são carregados antes da janela principal. Configurações de aquisição, referências e gerador continuam no documento de sessão.
+
 Ao chamar `OscilloscopeController::restoreSession(filePath)` ou `OscilloscopeController::resetToDefaults()`:
 1. Todos os membros de apresentação (`channels_`, `timebase_index_`, `trigger_*`, `fft_*`, `math_*`, `xy_*`, `latest_cursors_`, `latest_ref_`, `theme_`, `grid_style_`, `language_`) são atualizados atomicamente.
 2. Sinais Qt Quick são disparados (`channelConfigChanged`, `timebaseIndexChanged`, `triggerConfigChanged`, `fftResultUpdated`, `mathConfigChanged`, `xyConfigChanged`, `cursorConfigChanged`, `referenceChanged`, `generatorPatternChanged`, `generatorStateChanged`, `preferencesChanged`, `sessionFileChanged`, `sessionWarningsChanged`), mantendo a UI em QML sincronizada em tempo real.

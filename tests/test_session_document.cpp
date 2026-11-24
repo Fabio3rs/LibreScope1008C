@@ -14,6 +14,7 @@
 #include <QUrl>
 #include "hantek/storage/session_document.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "qml/interface_preferences.hpp"
 
 using namespace hantek;
 
@@ -441,6 +442,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
 
     QCoreApplication app(argc, argv);
     presentation::OscilloscopeController ctrl;
+    QTemporaryDir preferences_dir;
+    assert(preferences_dir.isValid());
+    const auto preferences_path = preferences_dir.filePath("preferences.ini");
 
     // 1. Modificar configurações do controlador
     ctrl.setChannelVoltDiv(0, 5.0);
@@ -466,6 +470,21 @@ void test_controller_session_integration(int argc, char* argv[]) {
     ctrl.set_grid_style("cross");
     ctrl.set_grid_intensity(0.5);
     ctrl.set_language("en-US");
+    {
+        QSettings preferences(preferences_path, QSettings::IniFormat);
+        qml::bind_interface_preferences(ctrl, preferences);
+        ctrl.set_show_grid(false);
+        preferences.sync();
+        assert(preferences.status() == QSettings::NoError);
+    }
+    {
+        presentation::OscilloscopeController fresh;
+        QSettings preferences(preferences_path, QSettings::IniFormat);
+        qml::bind_interface_preferences(fresh, preferences);
+        assert(fresh.theme() == "light");
+        assert(fresh.language() == "en-US");
+        assert(!fresh.show_grid());
+    }
 
     // Configurar gerador e iniciar temporariamente
     ctrl.applyGeneratorPreset("ckp60_2");
