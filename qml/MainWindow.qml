@@ -1142,11 +1142,12 @@ ApplicationWindow {
         id: fileDialog
         title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
-        nameFilters: ["Capturas (*.lsrec *.amr)", "Todos os Arquivos (*.*)"]
+        nameFilters: ["Capturas e sessões (*.lsrec *.amr *.json)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
                 var file = selectedFile.toString()
                 if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
+                else if (file.toLowerCase().endsWith(".json")) scopeController.loadReplayManifest(file)
                 else scopeController.loadAmrFile(file)
             }
         }

@@ -19,6 +19,7 @@
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/dsp/fft_processor.hpp"
 #include "hantek/dsp/math_channel.hpp"
 #include "hantek/dsp/xy_plot.hpp"
@@ -181,12 +182,13 @@ public:
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
     QString replay_position() const { return replay_position_; }
-    bool can_export_replay() const { return mode_ == 1 && bool(replay_reader_); }
+    bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
     bool replay_export_busy() const { return bool(replay_export_cancel_); }
     QString replay_export_status() const { return replay_export_status_; }
     QString gap_neighbor_action() const;
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
+    Q_INVOKABLE bool loadReplayManifest(const QString& path);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
 
@@ -498,7 +500,12 @@ private:
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
     bool apply_confirmed_preset(const QString& presetId);
     void advance_replay();
+    void begin_replay(const QString& path, uint8_t mask);
+    void cancel_replay_index();
     std::shared_ptr<recording::CaptureReader> replay_reader_;
+    std::shared_ptr<recording::IndexedCaptureReader> replay_index_;
+    std::shared_ptr<std::atomic<bool>> replay_index_cancel_;
+    size_t replay_block_ = 0;
     std::stop_source replay_stop_;
     QString replay_position_, replay_path_;
     QString replay_export_status_;

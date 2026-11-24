@@ -99,14 +99,22 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
 
 OscilloscopeController::~OscilloscopeController() {
     replay_stop_.request_stop();
+    cancel_replay_index();
+    cancelReplayExport();
     if (mode_ == 2) detach_service();
     else stop();
 }
 
 void OscilloscopeController::start() {
-    if (mode_ == 1 && replay_reader_) {
+    if (replay_index_cancel_) return;
+    if (can_export_replay()) {
         if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
-        if (replay_eof_ && !loadLsrecFile(replay_path_)) return;
+        if (replay_eof_) {
+            if (replay_index_) {
+                replay_block_ = 0;
+                replay_eof_ = false;
+            } else if (!loadLsrecFile(replay_path_)) return;
+        }
         is_running_ = true;
         timer_->start(100);
         emit runningChanged(true);
@@ -503,7 +511,7 @@ void OscilloscopeController::single() {
         service_request({{"op", "arm_single"}});
         return;
     }
-    if (replay_reader_) {
+    if (can_export_replay()) {
         stop();
         if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
         else advance_replay();
@@ -538,7 +546,9 @@ void OscilloscopeController::set_mode(int mode) {
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
     replay_stop_.request_stop();
+    cancel_replay_index();
     replay_reader_.reset();
+    replay_index_.reset();
     gap_neighbor_.reset();
     replay_position_.clear();
     emit replayPositionChanged();
@@ -895,9 +905,61 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     }
     if (mode_ != 1) set_mode(1);
     else stop();
+    cancel_replay_index();
+    replay_index_.reset();
+    replay_reader_ = std::move(reader);
+    begin_replay(local, replay_reader_->header().active_channels_mask);
+    return true;
+}
+
+void OscilloscopeController::cancel_replay_index() {
+    if (replay_index_cancel_) replay_index_cancel_->store(true);
+    replay_index_cancel_.reset();
+}
+
+bool OscilloscopeController::loadReplayManifest(const QString& path) {
+    const QUrl url(path);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : path;
+    if (local.isEmpty()) return false;
+    if (mode_ != 1) set_mode(1);
+    else stop();
+    cancel_replay_index();
+    const auto cancel = std::make_shared<std::atomic<bool>>(false);
+    replay_index_cancel_ = cancel;
+    replay_position_ = tr("Indexando sessão");
+    emit replayPositionChanged();
+    const auto index = std::make_shared<recording::IndexedCaptureReader>();
+    auto* watcher = new QFutureWatcher<core::DeviceError>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, index, cancel, local] {
+        const auto error = watcher->result();
+        watcher->deleteLater();
+        if (cancel != replay_index_cancel_) return;
+        replay_index_cancel_.reset();
+        if (error != core::DeviceError::None) {
+            replay_position_ = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(error).data()));
+            emit replayPositionChanged();
+            return;
+        }
+        stop();
+        replay_reader_.reset();
+        replay_index_ = index;
+        begin_replay(local, index->channel_mask());
+    });
+    watcher->setFuture(QtConcurrent::run([index, cancel, source = QFileInfo(local).filesystemFilePath()] {
+        const auto opened = index->open_session(source, cancel.get());
+        return opened ? core::DeviceError::None : opened.error();
+    }));
+    return true;
+}
+
+void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
     replay_stop_.request_stop();
     replay_stop_ = std::stop_source{};
-    replay_reader_ = std::move(reader);
+    replay_block_ = 0;
+    if (!replay_export_busy()) {
+        replay_export_status_.clear();
+        emit replayExportChanged();
+    }
     replay_path_ = local;
     replay_pending_ = replay_eof_ = false;
     gap_neighbor_.reset();
@@ -907,7 +969,7 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     current_amr_file_ = QFileInfo(local).fileName();
     emit currentAmrFileChanged(current_amr_file_);
     for (int ch = 0; ch < 8; ++ch) {
-        channels_[ch].active = (replay_reader_->header().active_channels_mask & (1 << ch)) != 0;
+        channels_[ch].active = (mask & (1 << ch)) != 0;
         emit channelConfigChanged(ch);
     }
     refresh_replay_analysis();
@@ -915,7 +977,6 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     emit dataUpdated();
     emit measurementsUpdated();
     advance_replay();
-    return true;
 }
 
 QString OscilloscopeController::gap_neighbor_action() const {
@@ -942,7 +1003,7 @@ void OscilloscopeController::showGapNeighbor() {
 }
 
 void OscilloscopeController::advance_replay() {
-    if (!replay_reader_ || replay_pending_ || replay_eof_) return;
+    if (!can_export_replay() || replay_index_cancel_ || replay_pending_ || replay_eof_) return;
     if (gap_neighbor_) {
         gap_neighbor_.reset();
         emit replayPositionChanged();
@@ -951,14 +1012,17 @@ void OscilloscopeController::advance_replay() {
         std::expected<core::SampleBatch, recording::ReadError> batch;
         std::array<core::ChannelStatistics, 8> stats{};
         QString gap;
+        QString error;
     };
     const auto reader = replay_reader_;
+    const auto index = replay_index_;
+    const auto block = replay_block_;
     replay_pending_ = true;
     auto* watcher = new QFutureWatcher<std::shared_ptr<Frame>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, reader] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, reader, index] {
         const auto frame = watcher->result();
         watcher->deleteLater();
-        if (reader != replay_reader_) return;
+        if (reader != replay_reader_ || index != replay_index_) return;
         replay_pending_ = false;
         if (!frame->gap.isEmpty()) {
             std::lock_guard lock(data_mutex_);
@@ -970,7 +1034,8 @@ void OscilloscopeController::advance_replay() {
         if (frame->batch) {
             auto& batch = *frame->batch;
             replay_position_ = tr("Bloco %1").arg(batch.sequence_id);
-            if (recording::has_extended_capture_header(reader->header().version) &&
+            if (index) ++replay_block_;
+            if (reader && recording::has_extended_capture_header(reader->header().version) &&
                 reader->header().sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16) &&
                 !(reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES))
                 replay_position_ += tr(" (escala nominal presumida ±20 V)");
@@ -988,15 +1053,28 @@ void OscilloscopeController::advance_replay() {
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
         if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
+        if (!frame->error.isEmpty()) replay_position_ = frame->error;
         refresh_automotive_analysis(latest_batch_);
         refresh_replay_analysis();
         emit replayPositionChanged();
         emit dataUpdated();
         emit measurementsUpdated();
     });
-    watcher->setFuture(QtConcurrent::run([reader, stop = replay_stop_.get_token()] {
+    watcher->setFuture(QtConcurrent::run([reader, index, block, stop = replay_stop_.get_token()] {
         auto frame = std::make_shared<Frame>();
-        frame->batch = reader->read_next_recovering([&](const recording::CaptureGap& gap) {
+        if (index) {
+            frame->batch = std::unexpected(recording::ReadError::EndOfFile);
+            if (block < index->total_blocks()) {
+                const auto& entry = index->index_entry(block);
+                if (entry.gap_before) frame->gap = tr("Lacuna antes da sequência %1").arg(entry.seq_id);
+                auto batch = index->read_block(block);
+                if (batch) frame->batch = std::move(*batch);
+                else frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
+            } else if (const auto gaps = index->terminal_gap_offsets();
+                       !gaps.empty() && gaps.back() == index->total_samples_per_channel()) {
+                frame->gap = tr("Lacuna no fim da sessão");
+            }
+        } else frame->batch = reader->read_next_recovering([&](const recording::CaptureGap& gap) {
             QString cause;
             using recording::ReadError;
             switch (gap.reason) {
@@ -1049,7 +1127,9 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     if (mode_ == 2) detach_service();
     else stop();
     replay_stop_.request_stop();
+    cancel_replay_index();
     replay_reader_.reset();
+    replay_index_.reset();
     gap_neighbor_.reset();
     replay_position_.clear();
     emit replayPositionChanged();
@@ -1251,7 +1331,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
     });
     watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_] {
         recording::IndexedCaptureReader reader;
-        const auto opened = reader.open_file(source, cancel.get());
+        const auto opened = source.extension() == ".json" ? reader.open_session(source, cancel.get())
+                                                           : reader.open_file(source, cancel.get());
         if (!opened) return opened.error();
         if (cancel->load()) return core::DeviceError::OperationCancelled;
         recording::StreamingExporter exporter;
@@ -1426,7 +1507,7 @@ double OscilloscopeController::getChannelTimeSpan(int ch) const {
 }
 
 void OscilloscopeController::on_timer_tick() {
-    if (replay_reader_) { advance_replay(); return; }
+    if (can_export_replay()) { advance_replay(); return; }
     if (mode_ == 2) { service_request({{"op", "latest"}}); return; }
     core::SampleBatch batch;
     {

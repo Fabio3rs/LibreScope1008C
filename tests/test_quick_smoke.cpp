@@ -914,6 +914,29 @@ int main(int argc, char* argv[]) {
 
     std::cout << "OK (800x480, 1024x600, 1280x720, 1920x1080 e Cursores)\n" << std::flush;
 
+    const auto manifestPath = gapDir.filePath(QStringLiteral("sessao.json"));
+    for (const auto sequence : {0, 2}) {
+        const auto name = QStringLiteral("segmento%1.lsrec").arg(sequence);
+        block.sequence_id = sequence;
+        if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(), 1000, 1,
+                         recording::SampleStorageFormat::Float32_Volts, 0, sequence) ||
+            !writer.write_batch(block) || !writer.close()) return 1;
+    }
+    QFile manifest(manifestPath);
+    if (!manifest.open(QIODevice::WriteOnly) ||
+        manifest.write(R"({"segments":[{"file_name":"segmento0.lsrec"},{"file_name":"segmento2.lsrec","missing_segments_before":1}]})") < 0)
+        return 1;
+    manifest.close();
+    if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
+        !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; })) return 1;
+    scope_ctrl.single();
+    if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
+            return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return 1;
+    const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
+    if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        !QFileInfo::exists(sessionCsv)) return 1;
+
     scope_ctrl.stop();
     std::cout << "\nAll Qt Quick Scene Graph Visual Smoke Tests Passed Successfully!\n" << std::flush;
     return 0;
