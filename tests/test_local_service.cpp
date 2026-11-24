@@ -8,7 +8,6 @@
 #include <QtEndian>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QJsonArray>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProcess>
@@ -16,6 +15,7 @@
 #include <QThread>
 #include <QUuid>
 #include <iostream>
+#include <bit>
 #include <stdexcept>
 
 void require(bool value, const char* detail) {
@@ -209,6 +209,23 @@ int main(int argc, char** argv) {
             require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
             require(!data.contains("measurements"), "plain preview computed unsolicited measurements");
             require(!data.contains("analysis_f32le"), "plain preview sent unsolicited analysis samples");
+            require(!data.contains("preview_sample_indices"), "plain preview sent unsolicited coordinates");
+            const auto positioned = request({{"v", 1}, {"op", "latest"}, {"include_preview_positions", true},
+                                              {"include_analysis_samples", true}});
+            const auto indexes = positioned["preview_sample_indices"].toArray()[1].toArray();
+            const auto trace = positioned["latest"].toArray()[1].toArray();
+            const auto full = QByteArray::fromBase64(positioned["analysis_f32le"].toArray()[1].toString().toLatin1());
+            const auto points = positioned["preview_source_points"].toArray()[1].toInt();
+            require(indexes.size() == 512 && indexes.size() == trace.size() &&
+                    points > 512 && full.size() == points * 4, "invalid positioned preview shape");
+            int previous = -1;
+            for (qsizetype i = 0; i < indexes.size(); ++i) {
+                const int sample = indexes[i].toInt(-1);
+                require(sample >= 0 && sample >= previous && sample < points, "preview coordinates not ordered");
+                const auto bits = qFromLittleEndian<quint32>(full.constData() + sample * 4);
+                require(trace[i].toDouble() == std::bit_cast<float>(bits), "preview coordinate did not locate its sample");
+                previous = sample;
+            }
             require(poll([&] { return gui.fft_valid() &&
                 std::abs(gui.fft_peak_frequency() - 100.0) <= gui.fft_frequency_step() &&
                 gui.math_valid() && gui.get_math_data_copy().size() > 512; }),

@@ -53,6 +53,8 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 
 A client can add `"include_analysis_samples":true` to `latest`. The reply then includes `analysis_f32le`, eight Base64 strings containing uniform IEEE float32 little-endian windows at `sample_rate_hz`, and `analysis_units`, eight numeric `PhysicalUnit` codes. Each channel has up to 4,000 samples from one published acquisition block. The preview and analysis windows share the same sequence and revision. An unchanged revision omits both payloads. Ordinary preview clients pay no analysis payload cost.
 
+Add `"include_preview_positions":true` to receive `preview_sample_indices` and `preview_source_points`. For each channel, the index array aligns with `latest` and gives the zero-based position of each displayed extremum in the published source window. Indices are nondecreasing and can repeat when the minimum and maximum come from the same sample. To place extrema in time, divide each index by `sample_rate_hz`.
+
 The Qt client uses the bounded `latest` envelope for display and the uniform window for measurements, FFT, math, X–Y and tracking cursors. A service that omits the analysis fields can still supply its legacy measurements. Analysis requiring uniform samples stays unavailable in that mode. This interface carries one acquisition block at a time.
 
 In service mode, selecting an automotive preset queues a `configure` request. The viewer updates the preset name, channel controls and associated procedure after the reply confirms the requested settings. If the daemon rejects the request during acquisition, the prior preset and its controls remain selected. The reply acknowledges the daemon configuration. USB acquisition applies that configuration when it starts.

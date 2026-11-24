@@ -302,7 +302,8 @@ struct Session {
             const bool latest = op == "latest";
             const bool measure = !latest || request["include_measurements"].bool_value();
             const bool analysis = latest && request["include_analysis_samples"].bool_value();
-            const auto [revision, snapshot] = preview.read(measure || analysis ? 0 : Preview::display_points,
+            const bool positions = latest && request["include_preview_positions"].bool_value();
+            const auto [revision, snapshot] = preview.read(measure || analysis || positions ? 0 : Preview::display_points,
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
             auto reply = status();
             reply["preview_revision"] = revision;
@@ -311,12 +312,23 @@ struct Session {
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;
             reply["sample_rate_hz"] = batch.sample_rate_hz;
-            Json::array traces, measurements;
+            Json::array traces, measurements, trace_positions, source_points;
             for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
                 if (latest) {
                     Json::array samples;
                     const auto& channel = batch.channels[ch];
-                    if (channel.size() <= Preview::display_points) {
+                    if (positions) {
+                        std::vector<float> decimated;
+                        std::vector<size_t> offsets;
+                        dsp::decimate_min_max_envelope(channel, Preview::display_points, decimated, &offsets);
+                        samples.reserve(decimated.size());
+                        for (float v : decimated) samples.emplace_back(v);
+                        Json::array indexes;
+                        indexes.reserve(offsets.size());
+                        for (const auto offset : offsets) indexes.emplace_back(static_cast<double>(offset));
+                        trace_positions.emplace_back(std::move(indexes));
+                        source_points.emplace_back(static_cast<double>(channel.size()));
+                    } else if (channel.size() <= Preview::display_points) {
                         samples.reserve(channel.size());
                         for (float v : channel) samples.emplace_back(v);
                     } else {
@@ -347,6 +359,10 @@ struct Session {
                     reply["display_sample_rate_hz"] = dsp::decimated_sample_rate(max_orig, batch.sample_rate_hz, max_disp);
                 }
                 reply["latest"] = std::move(traces);
+                if (positions) {
+                    reply["preview_sample_indices"] = std::move(trace_positions);
+                    reply["preview_source_points"] = std::move(source_points);
+                }
             }
             if (analysis) {
                 Json::array windows;
