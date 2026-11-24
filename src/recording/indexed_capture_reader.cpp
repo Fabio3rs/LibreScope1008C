@@ -201,7 +201,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
         const auto& name = segs_array[i]["file_name"].string_value();
         if (!name.empty() && (seg_path.empty() || !std::filesystem::exists(seg_path)))
             seg_path = manifest_path.parent_path() / std::filesystem::u8path(name);
-        auto res = index_segment_file(seg_path, i, running_sample_offset);
+        const bool gap = segs_array[i]["missing_segments_before"].number_value() > 0 ||
+                         segs_array[i]["sequence_discontinuity_before"].bool_value();
+        auto res = index_segment_file(seg_path, i, running_sample_offset, gap);
         if (!res) {
             close();
             return res;
@@ -216,7 +218,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(const 
 std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const std::filesystem::path& path,
     size_t segment_idx,
-    uint64_t& running_sample_offset
+    uint64_t& running_sample_offset,
+    bool gap_before_segment
 ) {
     CaptureReader reader;
     if (const auto opened = reader.open(path); !opened)
@@ -264,7 +267,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.channel_mask = b_hdr.channel_mask;
         entry.flags = b_hdr.flags;
         constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
-        entry.gap_before = pending_terminal_gap || (expected && *expected != entry.seq_id) || (entry.flags & gap_flags);
+        entry.gap_before = gap_before_segment || pending_terminal_gap ||
+                           (expected && *expected != entry.seq_id) || (entry.flags & gap_flags);
+        gap_before_segment = false;
         pending_terminal_gap = false;
         expected = entry.seq_id + 1;
 
@@ -318,7 +323,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.total_samples_per_channel = running_sample_offset - start_sample;
     seg.first_entry_idx = first_entry_idx;
     seg.entry_count = entries_.size() - first_entry_idx;
-    seg.terminal_gap = terminal_gap;
+    seg.terminal_gap = terminal_gap || gap_before_segment;
 
     segments_.push_back(std::move(seg));
     return {};

@@ -174,7 +174,8 @@ private:
     [[nodiscard]] std::expected<void, core::DeviceError> index_segment_file(
         const std::filesystem::path& path,
         size_t segment_idx,
-        uint64_t& running_sample_offset
+        uint64_t& running_sample_offset,
+        bool gap_before_segment = false
     );
 
     [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexEntry& entry);

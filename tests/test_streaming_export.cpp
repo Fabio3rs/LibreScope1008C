@@ -113,18 +113,19 @@ void test_export_mixed_segment_layout() {
         const std::u8string_view first_utf8(first_name);
         output << R"({"segments":[{"file_name":")"
                << std::string(first_utf8.begin(), first_utf8.end())
-               << R"("},{"file_name":"mixed_b.lsrec"}]})";
+               << R"("},{"file_name":"mixed_b.lsrec","missing_segments_before":1}]})";
     }
     for (int segment = 0; segment < 2; ++segment) {
         const uint8_t mask = segment == 0 ? 1 : 2;
         const auto rate = segment == 0 ? 1000.0 : 2000.0;
         CaptureWriter writer;
-        TEST_ASSERT(writer.open(directory / (segment == 0 ? first_name : u8"mixed_b.lsrec"), rate, mask));
+        TEST_ASSERT(writer.open(directory / (segment == 0 ? first_name : u8"mixed_b.lsrec"),
+                                rate, mask, SampleStorageFormat::Float32_Volts, 0, segment));
         auto batch = make_batch(segment, 2, mask);
         batch.host_timestamp_ns = segment == 0 ? 2'000'000'000ULL : 1'000'000'000ULL;
         batch.channels[segment].assign(2, 1.0f + segment);
         TEST_ASSERT(writer.write_batch(batch));
-        TEST_ASSERT(writer.close(segment == 0));
+        TEST_ASSERT(writer.close());
     }
     IndexedCaptureReader reader;
     TEST_ASSERT(reader.open_session(manifest));
