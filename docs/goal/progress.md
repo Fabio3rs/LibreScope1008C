@@ -22,9 +22,9 @@
 | **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Concluída |
 | **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | **Concluída** | G01 | `docs/parity/feature-matrix.md` gerado; manifesto SHA-256 em `binary-inventory.md` | Concluída |
 | **G03** | M0 | Revalidar referências e procedência | P1 | **Concluída** | G01 | `compatibility-matrix.md` revalidado com SHAs fixos e comparativo detalhado | Concluída |
-| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | **Concluída** | G02 | Scripts em `tools/reverse_engineering/ghidra/`, exportação verificada | Avançar para G05 |
-| **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | Em execução | G02, G04 | Sinais de teste analíticos e capturas | Definir casos de teste analíticos |
-| **G06** | M1 | Especificar formatos legados e configurações | P1 | Pendente | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
+| **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | **Concluída** | G02 | Scripts em `tools/reverse_engineering/ghidra/`, exportação verificada | Concluída |
+| **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | **Concluída** | G02, G04 | Suíte `TestBehaviorCorpus`, geradores e `behavior-corpus.md` | Avançar para G06 |
+| **G06** | M1 | Especificar formatos legados e configurações | P1 | Em execução | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | Pendente | G02, G04, G05 | EEPROM, A6, C6, comandos A0..E9 | Mapear tabelas de calibração |
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | Pendente | G02, G04, G05 | B7, B8, B9, BB, BF, EA, SQU | Documentar protocolo do gerador |
 | **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | Pendente | G01, G02 | Tipos `core::SampleBatch`, `PhysicalQuantity` | Contrato unificado de dados |
@@ -106,6 +106,13 @@
   - `tools/reverse_engineering/ghidra/README.md`: Instruções completas de execução e mapeamento de RVAs investigadas.
 - **Execução e Validação:** Analisado `MeasDll.dll` com sucesso (222 funções exportadas, JSON gerado e conferido via script de integridade).
 - **Critério de Aceite G04:** Cumprido integralmente.
+
+### [2026-11-23] G05: Corpus de Comportamento e Comparação Diferencial
+- **Corpus Analítico:** Desenvolvido gerador analítico `tests/fixtures/corpus_signals.hpp` cobrindo DC puro, senoides coerentes, rampas monotônicas crescentes/decrescentes, trem de pulsos PWM (20% e 80%), formas de onda com saturação/clipping e séries curtas/incompletas.
+- **Suíte de Testes:** Implementado `tests/test_behavior_corpus.cpp` e integrado ao CTest (`TestBehaviorCorpus`), 100% aprovado.
+- **Documentação e Tolerâncias:** Registrado `docs/reverse-engineering/behavior-corpus.md` com tolerâncias físicas declaradas, comparativo detalhado com `MeasDll.dll` e decisões de compatibilidade.
+- **Critério de Aceite G05:** Cumprido integralmente.
+
 
 
 

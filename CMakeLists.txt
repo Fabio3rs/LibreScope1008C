@@ -272,6 +272,10 @@ add_executable(test_dsp_bin tests/test_dsp.cpp)
 target_link_libraries(test_dsp_bin PRIVATE hantek_core)
 add_test(NAME TestDSP COMMAND test_dsp_bin WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
+add_executable(test_behavior_corpus tests/test_behavior_corpus.cpp)
+target_link_libraries(test_behavior_corpus PRIVATE hantek_core)
+add_test(NAME TestBehaviorCorpus COMMAND test_behavior_corpus WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_executable(test_usb tests/test_usb_device.cpp)
 target_link_libraries(test_usb PRIVATE hantek_core hantek_usb)
 add_test(NAME TestUsbDevice COMMAND test_usb WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
