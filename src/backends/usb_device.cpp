@@ -793,10 +793,11 @@ std::expected<double, DeviceError> UsbDevice::read_temperature() {
 std::expected<protocol::ArmVersion, DeviceError> UsbDevice::read_arm_version() {
     std::lock_guard io(io_mutex_);
     if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
-    std::array<uint8_t, 2> reply{};
-    auto n = exchange(protocol::encode_get_arm_version(), reply, reply.size());
+    std::array<uint8_t, 64> reply{};
+    auto n = exchange(protocol::encode_get_arm_version(), reply, 2);
     if (!n) return std::unexpected(n.error());
-    auto result = protocol::decode_arm_version_response(reply);
+    auto result = protocol::decode_arm_version_response(std::span(reply).first(*n));
+    if (!result) note_error(result.error());
     if (result) firmware_version_ = std::to_string(result->major) + "." + std::to_string(result->minor);
     return result;
 }

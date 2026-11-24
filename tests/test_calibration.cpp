@@ -222,6 +222,8 @@ void test_temperature_and_arm_version() {
     std::array<uint8_t, 2> arm_resp = {1, 9};
     auto arm = decode_arm_version_response(arm_resp);
     TEST_ASSERT(arm.has_value() && arm->major == 1 && arm->minor == 9);
+    TEST_ASSERT(!decode_arm_version_response(std::array<uint8_t, 1>{1}));
+    TEST_ASSERT(!decode_arm_version_response(std::array<uint8_t, 3>{1, 9, 0}));
 
     // Resposta real de E5 (Calibration Temperature Word 1764 = 0x06E4)
     std::array<uint8_t, 2> cal_temp_resp = {0xE4, 0x06};

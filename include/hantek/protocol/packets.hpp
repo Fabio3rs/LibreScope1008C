@@ -282,7 +282,7 @@ struct ArmVersion {
 };
 
 [[nodiscard]] inline std::expected<ArmVersion, core::DeviceError> decode_arm_version_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 2) {
+    if (resp.size() != 2) {
         return std::unexpected(core::DeviceError::CommunicationFailed);
     }
     return ArmVersion{.major = resp[0], .minor = resp[1]};
