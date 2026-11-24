@@ -679,12 +679,6 @@ if (TARGET librescope_driver)
         DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/windows)
 endif()
 
-# Instalação de presets e recursos
-install(DIRECTORY Hantek1008C/Auto/wfm/
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/Hantek1008C/Auto/wfm
-    FILES_MATCHING PATTERN "*.amr"
-)
-
 # Instalação de regras udev e scripts no Linux
 if (UNIX AND NOT APPLE)
     install(FILES udev/99-hantek1008c.rules DESTINATION /lib/udev/rules.d)
