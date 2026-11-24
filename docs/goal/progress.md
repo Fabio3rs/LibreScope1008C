@@ -19,9 +19,9 @@
 
 | ID | Marco | Título | Prioridade | Estado | Dependências | Commit / Evidência | Próximo Passo |
 |---|---|---|---|---|---|---|---|
-| **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Avançar para G02 |
-| **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | Em execução | G01 | `Hantek1008C/`, `Hantek1008_Manual.pdf` | Construir `docs/parity/feature-matrix.md` e inventário completo |
-| **G03** | M0 | Revalidar referências e procedência | P1 | Pendente | G01 | `hantek-1008c`, `hantek1008py`, libsigrok, PulseView | Comparar tabelas e SHAs |
+| **G01** | M0 | Reconciliar o checkout e a validação | P0 | **Concluída** | Nenhuma | 18/18 testes CTest passando; baseline validado em `0f7873b` | Concluída |
+| **G02** | M0 | Inventariar aplicativo original e escopo de paridade | P0 | **Concluída** | G01 | `docs/parity/feature-matrix.md` gerado; manifesto SHA-256 em `binary-inventory.md` | Avançar para G03 |
+| **G03** | M0 | Revalidar referências e procedência | P1 | Em execução | G01 | `hantek-1008c`, `hantek1008py`, libsigrok, PulseView | Comparar tabelas e SHAs |
 | **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | Pendente | G02 | Ghidra Headless, `tools/reverse_engineering/ghidra/` | Criar scripts headless |
 | **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | Pendente | G02, G04 | Sinais de teste analíticos e capturas | Definir casos de teste analíticos |
 | **G06** | M1 | Especificar formatos legados e configurações | P1 | Pendente | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
@@ -75,3 +75,19 @@
   3. Disparo Single ainda não integrado no daemon de serviço USB.
   4. Formato de gravação LSREC pronto para receber marcadores de integridade e trailer de fechamento.
 - **Critério de Aceite G01:** Cumprido integralmente.
+
+### [2026-11-23] G02: Inventário do Aplicativo Original e Matriz de Paridade
+- **Inventário:** Mapeamento completo dos executáveis (`Scope.exe`, `UNWISE.EXE`), DLLs (`HTNTLVDll.dll`, `MeasDll.dll`, `HTFFTDll.dll`, `HTDisplayDll.dll`, etc.), drivers Win10/Others, catálogo automotivo (87 arquivos `.amr`), padrões do gerador (`.squ`), configurações (`Default.set`) e localização (`Lan_English.lug`, `Lan_German.lug`, `Lan_Chinese.lug`).
+- **Manifesto Criptográfico:** Gerado SHA-256 e tamanhos em `docs/reverse-engineering/binary-inventory.md`.
+- **Matriz de Paridade:** Criado `docs/parity/feature-matrix.md` com 60 identificadores de comportamento, agrupados por:
+  - Aquisição e Hardware (PAR-ACQ-01 a 17)
+  - Medições Paramétricas (PAR-DSP-01 a 20)
+  - FFT, Matemática, X-Y e Cursores (PAR-TOOL-01 a 11)
+  - Datalogging e Formatos (PAR-REC-01 a 09)
+  - Aplicações Automotivas (PAR-AUTO-01 a 08)
+  - Gerador Digital (PAR-GEN-01 a 07)
+  - Interface Desktop e Toque (PAR-UI-01 a 06)
+  - Desempenho e Sistema (PAR-SYS-01 a 06)
+- **Subtarefas identificadas:** `G12.1` vinculada para Autoset; confirmação de hardware DC-only e formato SQU 2926 bytes (46 bytes header + 2880 bytes buffer para 1440 pontos).
+- **Critério de Aceite G02:** Cumprido integralmente.
+
