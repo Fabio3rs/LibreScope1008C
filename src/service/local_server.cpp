@@ -78,14 +78,28 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     return reply;
 }
 
+bool contiguous_sample_batches(const core::SampleBatch& before, const core::SampleBatch& after,
+                               size_t channel) {
+    if (before.source != after.source || after.has_discontinuity ||
+        before.configuration_segment_id != after.configuration_segment_id ||
+        before.sample_rate_hz != after.sample_rate_hz || !after.is_sample_rate_valid() ||
+        before.transforms[channel].unit != after.transforms[channel].unit ||
+        !before.trailing_adc_words.empty()) {
+        return false;
+    }
+    if (after.sequence_id != before.sequence_id + 1) {
+        return false;
+    }
+    if (after.source == core::SignalSource::Simulated) {
+        return std::abs((after.timestamp_seconds - before.timestamp_seconds) * after.sample_rate_hz -
+                        static_cast<double>(before.sample_count(channel))) < 0.25;
+    }
+    return true;
+}
+
 bool contiguous_simulated_samples(const core::SampleBatch& before, const core::SampleBatch& after,
                                   size_t channel) {
-    return after.source == core::SignalSource::Simulated && before.source == after.source &&
-           !after.has_discontinuity && before.configuration_segment_id == after.configuration_segment_id &&
-           before.sample_rate_hz == after.sample_rate_hz && after.is_sample_rate_valid() &&
-           before.transforms[channel].unit == after.transforms[channel].unit && before.trailing_adc_words.empty() &&
-           std::abs((after.timestamp_seconds - before.timestamp_seconds) * after.sample_rate_hz -
-                    static_cast<double>(before.sample_count(channel))) < 0.25;
+    return contiguous_sample_batches(before, after, channel);
 }
 
 struct Session {
@@ -417,7 +431,7 @@ struct Session {
                 double analysis_time = batch.timestamp_seconds;
                 const auto analysis_generation = preview.history.generation();
                 std::array<std::vector<float>, 8> combined;
-                if (!history_triggered && requested_blocks > 1 && batch.source == core::SignalSource::Simulated) {
+                if (!history_triggered && requested_blocks > 1) {
                     const auto back = std::min(batch.sequence_id, static_cast<uint64_t>(requested_blocks - 1));
                     const auto history = preview.history.read_range(analysis_generation,
                                                                    batch.sequence_id - back, back + 1);
