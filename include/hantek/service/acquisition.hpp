@@ -53,6 +53,8 @@ public:
     static constexpr size_t default_budget = 16 * 1024 * 1024;
     static constexpr size_t max_query_blocks = 64; // Increased from 4 to 64 for extended DSP windows
 
+    explicit AcquisitionHistory(size_t budget = default_budget) : budget_(budget) {}
+
     struct Status {
         size_t budget{}, bytes{}, peak_bytes{}, blocks{};
         size_t spare_pool_blocks{};

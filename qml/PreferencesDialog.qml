@@ -209,6 +209,45 @@ Dialog {
                     onToggled: { if (scopeController) scopeController.showMeasurements = checked }
                 }
             }
+
+            Rectangle { Layout.fillWidth: true; height: 1; color: ScopeTheme.border }
+
+            // Seção 4: Memória e Histórico Contínuo em RAM (C06/C14)
+            Text {
+                text: "4. Memória e Histórico em RAM (Buffer Pool)"
+                color: ScopeTheme.borderHighlight
+                font.bold: true
+                font.pixelSize: 12
+            }
+
+            GridLayout {
+                columns: root.width > 560 ? 4 : 2
+                columnSpacing: 8
+                rowSpacing: 6
+                Layout.fillWidth: true
+
+                Label { text: "Orçamento de RAM:"; color: ScopeTheme.textSecondary }
+                TouchComboBox {
+                    id: historyBudgetCombo
+                    objectName: "historyBudgetCombo"
+                    readonly property var budgets: [16 * 1024 * 1024, 32 * 1024 * 1024, 64 * 1024 * 1024, 128 * 1024 * 1024, 256 * 1024 * 1024, 512 * 1024 * 1024]
+                    model: ["16 MiB", "32 MiB", "64 MiB", "128 MiB", "256 MiB", "512 MiB"]
+                    currentIndex: scopeController ? Math.max(0, budgets.indexOf(scopeController.historyBudgetBytes)) : 1
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    onActivated: (idx) => {
+                        if (scopeController) scopeController.historyBudgetBytes = budgets[idx]
+                    }
+                }
+
+                Label { text: "Uso em Tempo Real:"; color: ScopeTheme.textSecondary }
+                Label {
+                    color: ScopeTheme.textPrimary
+                    font.family: "Monospace"
+                    text: scopeController ? ((scopeController.historyUsedBytes / 1048576).toFixed(1) + " MiB (" +
+                                             scopeController.historyBlocksCount + " blocos)") : "0.0 MiB"
+                }
+            }
         }
     }
 }

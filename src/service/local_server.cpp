@@ -213,6 +213,12 @@ struct Session {
             {"single", single_mode},
             {"capture_generation", std::to_string(preview.history.generation())},
             {"blocks", std::to_string(preview.blocks.load())},
+            {"history_bytes", std::to_string(preview.history.status().bytes)},
+            {"history_peak_bytes", std::to_string(preview.history.status().peak_bytes)},
+            {"history_budget_bytes", std::to_string(history_budget)},
+            {"history_blocks", std::to_string(preview.history.status().blocks)},
+            {"history_spare_pool_blocks", std::to_string(preview.history.status().spare_pool_blocks)},
+            {"history_duration_sec", preview.history.status().retained_duration_sec},
             {"error", last_error}
         };
         if (!trigger.empty()) {
@@ -489,6 +495,11 @@ struct Session {
                 reply["analysis_time"] = analysis_time;
             }
             if (measure) reply["measurements"] = std::move(measurements);
+            const auto h_status = preview.history.status();
+            reply["history_bytes"] = std::to_string(h_status.bytes);
+            reply["history_budget_bytes"] = std::to_string(history_budget);
+            reply["history_blocks"] = std::to_string(h_status.blocks);
+            reply["history_duration_sec"] = h_status.retained_duration_sec;
             return reply;
         }
         if (op == "stop") {

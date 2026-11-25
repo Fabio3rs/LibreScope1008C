@@ -827,6 +827,22 @@ ApplicationWindow {
                         wrapMode: scopeController && scopeController.replayPosition ? Text.Wrap : Text.NoWrap
                         elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
                     }
+
+                    Label {
+                        id: historyTelemetryLabel
+                        objectName: "historyTelemetryLabel"
+                        visible: scopeController && scopeController.historyBlocksCount > 0
+                        color: ScopeTheme.textSecondary
+                        font.pixelSize: 11
+                        font.family: "Monospace"
+                        text: {
+                            if (!scopeController || scopeController.historyBlocksCount === 0) return ""
+                            const usedMiB = (scopeController.historyUsedBytes / (1024 * 1024)).toFixed(1)
+                            const budgetMiB = Math.round(scopeController.historyBudgetBytes / (1024 * 1024))
+                            const dur = scopeController.historyDurationSec.toFixed(1)
+                            return "RAM: " + usedMiB + "/" + budgetMiB + " MiB (" + scopeController.historyBlocksCount + " blk, " + dur + "s) | DSP: " + scopeController.analysisWindowPoints + " pts"
+                        }
+                    }
                     TouchButton {
                         visible: scopeController && scopeController.canExportReplay
                         text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"

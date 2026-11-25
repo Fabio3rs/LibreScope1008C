@@ -29,6 +29,7 @@
 #include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/storage/session_document.hpp"
 #include "hantek/storage/report_generator.hpp"
+#include "hantek/service/acquisition.hpp"
 
 namespace hantek::presentation {
 
@@ -47,6 +48,11 @@ class OscilloscopeController : public QObject {
 
     Q_PROPERTY(QString acquisitionState READ acquisition_state NOTIFY acquisitionStateChanged)
     Q_PROPERTY(bool isRecording READ is_recording NOTIFY recordingChanged)
+    Q_PROPERTY(qint64 historyBudgetBytes READ history_budget_bytes WRITE set_history_budget_bytes NOTIFY historyTelemetryChanged)
+    Q_PROPERTY(qint64 historyUsedBytes READ history_used_bytes NOTIFY historyTelemetryChanged)
+    Q_PROPERTY(int historyBlocksCount READ history_blocks_count NOTIFY historyTelemetryChanged)
+    Q_PROPERTY(double historyDurationSec READ history_duration_sec NOTIFY historyTelemetryChanged)
+    Q_PROPERTY(int analysisWindowPoints READ analysis_window_points NOTIFY historyTelemetryChanged)
     Q_PROPERTY(QString serviceStatus READ service_status NOTIFY serviceChanged)
     Q_PROPERTY(QString serviceDevice READ service_device NOTIFY serviceChanged)
     Q_PROPERTY(int serviceChannelMask READ service_channel_mask NOTIFY serviceChanged)
@@ -232,6 +238,12 @@ public:
 
     [[nodiscard]] QString acquisition_state() const { return acquisition_state_; }
     [[nodiscard]] bool is_recording() const { return is_recording_; }
+    [[nodiscard]] qint64 history_budget_bytes() const noexcept { return history_budget_bytes_; }
+    void set_history_budget_bytes(qint64 bytes);
+    [[nodiscard]] qint64 history_used_bytes() const noexcept { return history_used_bytes_; }
+    [[nodiscard]] int history_blocks_count() const noexcept { return history_blocks_count_; }
+    [[nodiscard]] double history_duration_sec() const noexcept { return history_duration_sec_; }
+    [[nodiscard]] int analysis_window_points() const noexcept { return analysis_window_points_; }
     Q_INVOKABLE void cancelAcquisition();
 
     // Métodos invocáveis a partir do QML
@@ -503,6 +515,7 @@ signals:
     void measurementsUpdated();
     void acquisitionStateChanged(const QString& state);
     void recordingChanged(bool recording);
+    void historyTelemetryChanged();
     void fftEnabledChanged(bool enabled);
     void fftChannelChanged(int ch);
     void fftWindowChanged(int win);
@@ -666,6 +679,14 @@ private:
     QString language_{"pt-BR"};
     QString current_session_file_{};
     QStringList session_warnings_{};
+
+    // Telemetria de Histórico e Memória em RAM (C06/C14)
+    qint64 history_budget_bytes_{32 * 1024 * 1024};
+    qint64 history_used_bytes_{0};
+    int history_blocks_count_{0};
+    double history_duration_sec_{0.0};
+    int analysis_window_points_{512};
+    service::AcquisitionHistory local_history_{32 * 1024 * 1024};
 };
 
 } // namespace hantek::presentation

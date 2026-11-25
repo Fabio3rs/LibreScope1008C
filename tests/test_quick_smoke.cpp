@@ -239,6 +239,12 @@ int main(int argc, char* argv[]) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
     }
+    auto* telemetryLabel = window->findChild<QObject*>("historyTelemetryLabel");
+    if (!telemetryLabel || !telemetryLabel->property("visible").toBool() ||
+        !telemetryLabel->property("text").toString().contains("RAM:")) {
+        std::cerr << "FAIL: historyTelemetryLabel missing or empty text\n";
+        return 1;
+    }
     QImage grabEight = window->grabWindow();
     if (!grabEight.isNull()) {
         QString eight_latest = "docs/screenshots/QtQuick-EightChannels-Latest.png";
@@ -543,6 +549,13 @@ int main(int argc, char* argv[]) {
         scope_ctrl.set_grid_intensity(0.37);
         if (!intensity || std::abs(intensity->property("value").toDouble() - 0.37) > 1e-6) return 1;
         scope_ctrl.set_grid_intensity(oldIntensity);
+        auto* budgetCombo = prefDialog->findChild<QObject*>("historyBudgetCombo");
+        if (budgetCombo) {
+            const auto oldBudget = scope_ctrl.history_budget_bytes();
+            scope_ctrl.set_history_budget_bytes(64 * 1024 * 1024);
+            if (scope_ctrl.history_budget_bytes() != 64 * 1024 * 1024) return 1;
+            scope_ctrl.set_history_budget_bytes(oldBudget);
+        }
         QMetaObject::invokeMethod(prefDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
     }
