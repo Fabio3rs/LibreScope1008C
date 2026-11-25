@@ -115,7 +115,10 @@ FftResult FftProcessor::compute(
     if (n < 16 || (n & (n - 1)) != 0) {
         n = next_power_of_two(slice.size());
         if (n < 256) n = 256;
-        if (n > 4096) n = 4096;
+        if (n > 65536) n = 65536;
+    } else {
+        if (n < 16) n = 16;
+        if (n > 65536) n = 65536;
     }
 
     // Calcula estágios log2
@@ -148,18 +151,20 @@ FftResult FftProcessor::compute(
         }
     }
 
-    // Borboletas Cooley-Tukey (Decimation In Time)
+    // Borboletas Cooley-Tukey (Decimation In Time) com tabela de twiddles por estágio (sem drift)
     for (size_t len = 2; len <= n; len <<= 1) {
-        double angle = -2.0 * std::numbers::pi / static_cast<double>(len);
-        std::complex<double> wlen(std::cos(angle), std::sin(angle));
+        const size_t half_len = len >> 1;
+        std::vector<std::complex<double>> twiddles(half_len);
+        for (size_t j = 0; j < half_len; ++j) {
+            const double a = -2.0 * std::numbers::pi * static_cast<double>(j) / static_cast<double>(len);
+            twiddles[j] = std::complex<double>(std::cos(a), std::sin(a));
+        }
         for (size_t i = 0; i < n; i += len) {
-            std::complex<double> w_factor(1.0, 0.0);
-            for (size_t j = 0; j < len / 2; ++j) {
-                std::complex<double> u = buffer[i + j];
-                std::complex<double> v = buffer[i + j + len / 2] * w_factor;
+            for (size_t j = 0; j < half_len; ++j) {
+                const std::complex<double> u = buffer[i + j];
+                const std::complex<double> v = buffer[i + j + half_len] * twiddles[j];
                 buffer[i + j] = u + v;
-                buffer[i + j + len / 2] = u - v;
-                w_factor *= wlen;
+                buffer[i + j + half_len] = u - v;
             }
         }
     }
@@ -200,6 +205,9 @@ FftResult FftProcessor::compute(
             } else {
                 mag = 20.0 * std::log10(mag_rms);
             }
+        } else if (scale == FftScaleType::LinearRms) {
+            // Escala linear RMS (V_rms = V_peak / sqrt(2) para componentes AC)
+            mag = edge_bin ? mag : (mag / std::numbers::sqrt2);
         }
 
         result.magnitudes[k] = mag;

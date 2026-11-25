@@ -134,41 +134,125 @@ public:
     }
 
     /**
-     * @brief CalRiseTime reconstruído de MeasDll.dll: 0x100013C0
-     * Mede o tempo de transição de 10% a 90% da amplitude.
+     * @brief CalRiseTime reconstruído de MeasDll.dll: 0x100013C0 com interpolação linear contínua
+     * Mede o tempo médio de transição de 10% a 90% da amplitude, seguro contra NaN e transições largas.
      */
     static std::optional<double> calculate_rise_time(
         std::span<const float> samples,
         double dt
     ) {
         if (samples.size() < 4 || dt <= 0.0) return std::nullopt;
-        float vmin = *std::min_element(samples.begin(), samples.end());
-        float vmax = *std::max_element(samples.begin(), samples.end());
-        float vpp = vmax - vmin;
-        if (vpp < 0.1f) return std::nullopt;
+        float vmin = std::numeric_limits<float>::infinity();
+        float vmax = -std::numeric_limits<float>::infinity();
+        size_t finite_count = 0;
+        for (float v : samples) {
+            if (!std::isfinite(v)) continue;
+            ++finite_count;
+            if (v < vmin) vmin = v;
+            if (v > vmax) vmax = v;
+        }
+        if (finite_count < 4) return std::nullopt;
+        const double vpp = static_cast<double>(vmax) - static_cast<double>(vmin);
+        if (vpp < 0.02) return std::nullopt;
 
-        float low_thresh = vmin + vpp * 0.10f;
-        float high_thresh = vmin + vpp * 0.90f;
+        const double low_thresh = static_cast<double>(vmin) + vpp * 0.10;
+        const double high_thresh = static_cast<double>(vmin) + vpp * 0.90;
 
-        size_t t_10 = 0;
-        size_t t_90 = 0;
-        bool found_10 = false;
-        bool found_90 = false;
+        double sum_rise = 0.0;
+        size_t count_rise = 0;
+        double rise_start = -1.0;
 
         for (size_t i = 1; i < samples.size(); ++i) {
-            if (!found_10 && samples[i - 1] <= low_thresh && samples[i] > low_thresh) {
-                t_10 = i;
-                found_10 = true;
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) {
+                rise_start = -1.0;
+                continue;
             }
-            if (found_10 && !found_90 && samples[i - 1] <= high_thresh && samples[i] >= high_thresh) {
-                t_90 = i;
-                found_90 = true;
-                break;
+            const double prev = samples[i - 1];
+            const double curr = samples[i];
+            const auto crossing = [&](double level) {
+                return static_cast<double>(i - 1) + (level - prev) / (curr - prev);
+            };
+
+            if (curr > prev) {
+                if (prev <= low_thresh && curr > low_thresh) {
+                    rise_start = crossing(low_thresh);
+                }
+                if (rise_start >= 0.0 && prev < high_thresh && curr >= high_thresh) {
+                    sum_rise += (crossing(high_thresh) - rise_start) * dt;
+                    ++count_rise;
+                    rise_start = -1.0;
+                }
+            } else if (curr < prev) {
+                if (curr <= low_thresh) {
+                    rise_start = -1.0;
+                }
             }
         }
 
-        if (found_10 && found_90 && t_90 > t_10) {
-            return static_cast<double>(t_90 - t_10) * dt;
+        if (count_rise > 0) {
+            return sum_rise / static_cast<double>(count_rise);
+        }
+        return std::nullopt;
+    }
+
+    /**
+     * @brief Mede o tempo médio de descida (Fall Time) de 90% a 10% da amplitude
+     * com interpolação linear contínua, seguro contra NaN e transições largas.
+     */
+    static std::optional<double> calculate_fall_time(
+        std::span<const float> samples,
+        double dt
+    ) {
+        if (samples.size() < 4 || dt <= 0.0) return std::nullopt;
+        float vmin = std::numeric_limits<float>::infinity();
+        float vmax = -std::numeric_limits<float>::infinity();
+        size_t finite_count = 0;
+        for (float v : samples) {
+            if (!std::isfinite(v)) continue;
+            ++finite_count;
+            if (v < vmin) vmin = v;
+            if (v > vmax) vmax = v;
+        }
+        if (finite_count < 4) return std::nullopt;
+        const double vpp = static_cast<double>(vmax) - static_cast<double>(vmin);
+        if (vpp < 0.02) return std::nullopt;
+
+        const double low_thresh = static_cast<double>(vmin) + vpp * 0.10;
+        const double high_thresh = static_cast<double>(vmin) + vpp * 0.90;
+
+        double sum_fall = 0.0;
+        size_t count_fall = 0;
+        double fall_start = -1.0;
+
+        for (size_t i = 1; i < samples.size(); ++i) {
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) {
+                fall_start = -1.0;
+                continue;
+            }
+            const double prev = samples[i - 1];
+            const double curr = samples[i];
+            const auto crossing = [&](double level) {
+                return static_cast<double>(i - 1) + (level - prev) / (curr - prev);
+            };
+
+            if (curr < prev) {
+                if (prev >= high_thresh && curr < high_thresh) {
+                    fall_start = crossing(high_thresh);
+                }
+                if (fall_start >= 0.0 && prev > low_thresh && curr <= low_thresh) {
+                    sum_fall += (crossing(low_thresh) - fall_start) * dt;
+                    ++count_fall;
+                    fall_start = -1.0;
+                }
+            } else if (curr > prev) {
+                if (curr >= high_thresh) {
+                    fall_start = -1.0;
+                }
+            }
+        }
+
+        if (count_fall > 0) {
+            return sum_fall / static_cast<double>(count_fall);
         }
         return std::nullopt;
     }
@@ -182,54 +266,47 @@ public:
             return std::nullopt;
         }
 
-        float min_v = *std::min_element(samples.begin(), samples.end());
-        float max_v = *std::max_element(samples.begin(), samples.end());
-        float vpp = max_v - min_v;
-        if (vpp < 0.1f) {
+        float min_v = std::numeric_limits<float>::infinity();
+        float max_v = -std::numeric_limits<float>::infinity();
+        size_t finite_count = 0;
+        for (float v : samples) {
+            if (!std::isfinite(v)) continue;
+            ++finite_count;
+            if (v < min_v) min_v = v;
+            if (v > max_v) max_v = v;
+        }
+        if (finite_count < 4) return std::nullopt;
+        const double vpp = static_cast<double>(max_v) - static_cast<double>(min_v);
+        if (vpp < 0.02) {
             return std::nullopt; // Sinal muito fraco ou DC
         }
 
-        const float threshold = min_v + vpp * 0.5f;
+        const double threshold = static_cast<double>(min_v) + vpp * 0.5;
         const double dt = 1.0 / sample_rate_hz;
 
-        // Localiza primeira borda de subida
-        size_t start_idx = 0;
-        bool found_start = false;
+        double start_idx = -1.0;
+        double fall_idx = -1.0;
+        double next_rise_idx = -1.0;
+
         for (size_t i = 1; i < samples.size(); ++i) {
-            if (samples[i - 1] <= threshold && samples[i] > threshold) {
-                start_idx = i;
-                found_start = true;
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) continue;
+            const double prev = samples[i - 1];
+            const double curr = samples[i];
+            const auto crossing = [&](double lvl) {
+                return static_cast<double>(i - 1) + (lvl - prev) / (curr - prev);
+            };
+
+            if (start_idx < 0.0 && prev <= threshold && curr > threshold) {
+                start_idx = crossing(threshold);
+            } else if (start_idx >= 0.0 && fall_idx < 0.0 && prev >= threshold && curr < threshold) {
+                fall_idx = crossing(threshold);
+            } else if (fall_idx >= 0.0 && next_rise_idx < 0.0 && prev <= threshold && curr > threshold) {
+                next_rise_idx = crossing(threshold);
                 break;
             }
         }
 
-        if (!found_start) return std::nullopt;
-
-        // Mede tempo em nível alto até a borda de descida
-        size_t fall_idx = 0;
-        bool found_fall = false;
-        for (size_t i = start_idx; i < samples.size(); ++i) {
-            if (samples[i - 1] >= threshold && samples[i] < threshold) {
-                fall_idx = i;
-                found_fall = true;
-                break;
-            }
-        }
-
-        if (!found_fall) return std::nullopt;
-
-        // Mede tempo em nível baixo até a próxima borda de subida
-        size_t next_rise_idx = 0;
-        bool found_next_rise = false;
-        for (size_t i = fall_idx; i < samples.size(); ++i) {
-            if (samples[i - 1] <= threshold && samples[i] > threshold) {
-                next_rise_idx = i;
-                found_next_rise = true;
-                break;
-            }
-        }
-
-        if (!found_next_rise) return std::nullopt;
+        if (start_idx < 0.0 || fall_idx < 0.0 || next_rise_idx < 0.0) return std::nullopt;
 
         PulseMeasurements m{};
         m.positive_width_sec = static_cast<float>((fall_idx - start_idx) * dt);

@@ -61,7 +61,7 @@ struct FftSessionConfig {
     bool enabled{false};
     int channel{0};                  ///< Canal fonte (0..7)
     int window{1};                   ///< 0=Rectangular, 1=Hanning, 2=Hamming, 3=Blackman, 4=Bartlett, 5=Flattop
-    int scale{1};                    ///< 0=Linear, 1=Decibels
+    int scale{1};                    ///< 0=Linear, 1=Decibels, 2=DecibelsRms, 3=LinearRms
     int size{1024};                  ///< Tamanho do buffer (256, 512, 1024, 2048, 4096)
 
     [[nodiscard]] json11::Json to_json() const;

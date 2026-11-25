@@ -156,7 +156,8 @@ MathResult MathProcessor::compute(
     if (op == MathOperator::Invert) {
         result.samples.resize(samples_a.size());
         for (size_t i = 0; i < samples_a.size(); ++i) {
-            result.samples[i] = -samples_a[i];
+            const float v = -samples_a[i];
+            result.samples[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
         }
         result.status = MathStatus::Success;
         result.valid = true;
@@ -170,7 +171,12 @@ MathResult MathProcessor::compute(
         div_zero |= zero;
         if (zero || !std::isfinite(numerator) || !std::isfinite(denominator))
             return std::numeric_limits<float>::quiet_NaN();
-        return numerator / denominator;
+        const float res = numerator / denominator;
+        if (!std::isfinite(res)) {
+            div_zero = true;
+            return std::numeric_limits<float>::quiet_NaN();
+        }
+        return res;
     };
     const bool fast_aligned = rate_a == rate_b && time_offset_b == 0.0;
 
@@ -184,13 +190,22 @@ MathResult MathProcessor::compute(
         if (scale_a == 1.0f && scale_b == 1.0f) {
             switch (op) {
                 case MathOperator::Add:
-                    for (size_t i = 0; i < len; ++i) r[i] = a[i] + b[i];
+                    for (size_t i = 0; i < len; ++i) {
+                        const float v = a[i] + b[i];
+                        r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                    }
                     break;
                 case MathOperator::Subtract:
-                    for (size_t i = 0; i < len; ++i) r[i] = a[i] - b[i];
+                    for (size_t i = 0; i < len; ++i) {
+                        const float v = a[i] - b[i];
+                        r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                    }
                     break;
                 case MathOperator::Multiply:
-                    for (size_t i = 0; i < len; ++i) r[i] = a[i] * b[i];
+                    for (size_t i = 0; i < len; ++i) {
+                        const float v = a[i] * b[i];
+                        r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                    }
                     break;
                 case MathOperator::Divide:
                     for (size_t i = 0; i < len; ++i) r[i] = divide(a[i], b[i]);
@@ -201,13 +216,22 @@ MathResult MathProcessor::compute(
         } else {
             switch (op) {
                 case MathOperator::Add:
-                    for (size_t i = 0; i < len; ++i) r[i] = a[i] * scale_a + b[i] * scale_b;
+                    for (size_t i = 0; i < len; ++i) {
+                        const float v = a[i] * scale_a + b[i] * scale_b;
+                        r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                    }
                     break;
                 case MathOperator::Subtract:
-                    for (size_t i = 0; i < len; ++i) r[i] = a[i] * scale_a - b[i] * scale_b;
+                    for (size_t i = 0; i < len; ++i) {
+                        const float v = a[i] * scale_a - b[i] * scale_b;
+                        r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                    }
                     break;
                 case MathOperator::Multiply:
-                    for (size_t i = 0; i < len; ++i) r[i] = (a[i] * scale_a) * (b[i] * scale_b);
+                    for (size_t i = 0; i < len; ++i) {
+                        const float v = (a[i] * scale_a) * (b[i] * scale_b);
+                        r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                    }
                     break;
                 case MathOperator::Divide:
                     for (size_t i = 0; i < len; ++i) r[i] = divide(a[i] * scale_a, b[i] * scale_b);
@@ -269,7 +293,7 @@ MathResult MathProcessor::compute(
                 default:
                     break;
             }
-            result.samples[i] = vr;
+            result.samples[i] = std::isfinite(vr) ? vr : std::numeric_limits<float>::quiet_NaN();
         }
     }
 
@@ -312,13 +336,22 @@ MathResult MathProcessor::compute_scalar(
 
     switch (op) {
         case MathOperator::Add:
-            for (size_t i = 0; i < len; ++i) r[i] = a[i] + scalar_b;
+            for (size_t i = 0; i < len; ++i) {
+                const float v = a[i] + scalar_b;
+                r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+            }
             break;
         case MathOperator::Subtract:
-            for (size_t i = 0; i < len; ++i) r[i] = a[i] - scalar_b;
+            for (size_t i = 0; i < len; ++i) {
+                const float v = a[i] - scalar_b;
+                r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+            }
             break;
         case MathOperator::Multiply:
-            for (size_t i = 0; i < len; ++i) r[i] = a[i] * scalar_b;
+            for (size_t i = 0; i < len; ++i) {
+                const float v = a[i] * scalar_b;
+                r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+            }
             break;
         case MathOperator::Divide:
             if (std::abs(scalar_b) < 1e-7f) {
@@ -326,12 +359,17 @@ MathResult MathProcessor::compute_scalar(
                 for (size_t i = 0; i < len; ++i) r[i] = std::numeric_limits<float>::quiet_NaN();
             } else {
                 const float inv_b = 1.0f / scalar_b;
-                for (size_t i = 0; i < len; ++i)
-                    r[i] = std::isfinite(a[i]) ? a[i] * inv_b : std::numeric_limits<float>::quiet_NaN();
+                for (size_t i = 0; i < len; ++i) {
+                    const float v = a[i] * inv_b;
+                    r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+                }
             }
             break;
         case MathOperator::Invert:
-            for (size_t i = 0; i < len; ++i) r[i] = -a[i];
+            for (size_t i = 0; i < len; ++i) {
+                const float v = -a[i];
+                r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
+            }
             break;
         default:
             break;

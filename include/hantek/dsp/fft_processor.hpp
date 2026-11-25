@@ -21,7 +21,8 @@ enum class FftWindowType {
 enum class FftScaleType {
     Linear      = 0, ///< Escala linear em Volts de pico (V_peak)
     Decibels    = 1, ///< Escala logarítmica original do HTFFTDll (20 * log10(V_peak); senoide 1 Vpk = 0.0 dB)
-    DecibelsRms = 2  ///< Escala dBV padrão referenciada a 1 V RMS (20 * log10(V_rms); senoide 1 Vpk = -3.01 dBV)
+    DecibelsRms = 2, ///< Escala dBV padrão referenciada a 1 V RMS (20 * log10(V_rms); senoide 1 Vpk = -3.01 dBV)
+    LinearRms   = 3  ///< Escala linear em Volts RMS (V_rms; senoide 1 Vpk = 0.7071 V RMS)
 };
 
 /// Resultado do cálculo da FFT

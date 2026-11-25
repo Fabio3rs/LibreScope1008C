@@ -23,7 +23,7 @@ enum class MathOperator : uint8_t {
     switch (op) {
         case MathOperator::Add:      return "A + B";
         case MathOperator::Subtract: return "A - B";
-        case MathOperator::Multiply: return "A - B";
+        case MathOperator::Multiply: return "A * B";
         case MathOperator::Divide:   return "A / B";
         case MathOperator::Invert:   return "-A";
     }

@@ -148,7 +148,7 @@ Dialog {
                         Label { text: "Escala:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             objectName: "fftScaleSelector"
-                            model: ["Pico (V)", "Pico (dB re 1 V)", "RMS (dBV)"]
+                            model: ["Pico (V)", "Pico (dB re 1 V)", "RMS (dBV)", "RMS (V)"]
                             currentIndex: scopeController ? scopeController.fftScale : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
@@ -157,8 +157,8 @@ Dialog {
 
                         Label { text: "Tamanho:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
-                            readonly property var sizes: [256, 512, 1024, 2048, 4096]
-                            model: ["256 pts", "512 pts", "1024 pts", "2048 pts", "4096 pts"]
+                            readonly property var sizes: [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
+                            model: ["256 pts", "512 pts", "1024 pts", "2048 pts", "4096 pts", "8192 pts", "16384 pts", "32768 pts", "65536 pts"]
                             currentIndex: scopeController ? sizes.indexOf(scopeController.fftSize) : 2
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
@@ -189,7 +189,8 @@ Dialog {
                                       ? ("Pico: " + scopeController.fftPeakFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz @ " +
                                          scopeController.fftPeakMagnitude.toLocaleString(Qt.locale(), 'f', 3) +
                                          (scopeController.fftScale === 2 ? " dBV" :
-                                          scopeController.fftScale === 1 ? " dB re 1 V" : " V"))
+                                          scopeController.fftScale === 1 ? " dB re 1 V" :
+                                          scopeController.fftScale === 3 ? " V RMS" : " V"))
                                       : "Aguardando sinal para cálculo de FFT..."
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
@@ -215,7 +216,8 @@ Dialog {
                         property color gridColor: ScopeTheme.border
                         property color labelColor: ScopeTheme.textSecondary
                         property string unit: scopeController && scopeController.fftScale === 2 ? "dBV" :
-                                              scopeController && scopeController.fftScale === 1 ? "dB re 1 V" : "V"
+                                              scopeController && scopeController.fftScale === 1 ? "dB re 1 V" :
+                                              scopeController && scopeController.fftScale === 3 ? "V RMS" : "V"
                         onVisibleChanged: if (visible) requestPaint()
                         onTraceColorChanged: requestPaint()
                         onGridColorChanged: requestPaint()

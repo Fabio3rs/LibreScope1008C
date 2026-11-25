@@ -262,6 +262,13 @@ void test_triangle_long_transition_times() {
     TEST_ASSERT_NEAR(stats.rise_time_sec, 0.004f, 0.000001f);
     TEST_ASSERT_NEAR(stats.fall_time_sec, 0.004f, 0.000001f);
 
+    auto rise_direct = SignalProcessor::calculate_rise_time(signal, 1.0 / rate);
+    auto fall_direct = SignalProcessor::calculate_fall_time(signal, 1.0 / rate);
+    TEST_ASSERT(rise_direct.has_value());
+    TEST_ASSERT(fall_direct.has_value());
+    TEST_ASSERT_NEAR(*rise_direct, 0.004, 0.000001);
+    TEST_ASSERT_NEAR(*fall_direct, 0.004, 0.000001);
+
     const auto single_rise = SignalProcessor::calculate_all_measurements(
         std::span<const float>(signal).first(501), rate);
     TEST_ASSERT(single_rise.rise_valid && !single_rise.fall_valid);

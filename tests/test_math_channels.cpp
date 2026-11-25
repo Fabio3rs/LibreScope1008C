@@ -355,6 +355,58 @@ void test_oscilloscope_controller_math_integration() {
     TEST_ASSERT(controller.getMathMeasurement("vmean") == "---");
 }
 
+// 11. Unidades derivadas adicionais (V * V -> V², V / V -> adimensional) e representação em string
+void test_math_derived_units_volts_squared_and_ratio() {
+    TEST_ASSERT(to_string(MathOperator::Multiply) == "A * B");
+
+    constexpr double rate = 1'000.0;
+    std::vector<float> a = { 3.0f, 4.0f, 5.0f };
+    std::vector<float> b = { 2.0f, 2.0f, 2.0f };
+
+    // V * V -> V² (VoltsSquared)
+    auto res_v2 = MathProcessor::compute(MathOperator::Multiply, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(res_v2.valid);
+    TEST_ASSERT(res_v2.unit == PhysicalUnit::VoltsSquared);
+    TEST_ASSERT(core::to_string(res_v2.unit) == "V²");
+    TEST_ASSERT_NEAR(res_v2.samples[0], 6.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res_v2.samples[1], 8.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res_v2.samples[2], 10.0f, 1e-4f);
+
+    // V / V -> Unitless (razão adimensional)
+    auto res_ratio = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(res_ratio.valid);
+    TEST_ASSERT(res_ratio.unit == PhysicalUnit::Unitless);
+    TEST_ASSERT_NEAR(res_ratio.samples[0], 1.5f, 1e-4f);
+    TEST_ASSERT_NEAR(res_ratio.samples[1], 2.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res_ratio.samples[2], 2.5f, 1e-4f);
+}
+
+// 12. Proteção matemática contra overflow, singularidades e propagação de Inf
+void test_math_nan_inf_protection() {
+    constexpr double rate = 10'000.0;
+    std::vector<float> a = { 1e38f, std::numeric_limits<float>::infinity(), 5.0f, 10.0f };
+    std::vector<float> b = { 1e38f, 2.0f, 0.0f, -0.0f };
+
+    // Multiplicação com overflow e Inf
+    auto res_mul = MathProcessor::compute(MathOperator::Multiply, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(res_mul.valid);
+    TEST_ASSERT(std::isnan(res_mul.samples[0])); // 1e38 * 1e38 overflows float -> NaN protegido
+    TEST_ASSERT(std::isnan(res_mul.samples[1])); // Inf * 2.0 -> NaN protegido
+    TEST_ASSERT_NEAR(res_mul.samples[2], 0.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res_mul.samples[3], 0.0f, 1e-4f);
+
+    // Divisão com singularidades e zeros
+    auto res_div = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
+    TEST_ASSERT(res_div.valid);
+    TEST_ASSERT(res_div.division_by_zero_occurred);
+    TEST_ASSERT(std::isnan(res_div.samples[2])); // 5 / 0 -> NaN
+    TEST_ASSERT(std::isnan(res_div.samples[3])); // 10 / -0 -> NaN
+
+    // Verifica que as estatísticas foram calculadas sem quebrar ou conter Inf
+    TEST_ASSERT(res_mul.statistics.valid);
+    TEST_ASSERT(std::isfinite(res_mul.statistics.mean_volts));
+}
+
 int main() {
     std::cout << "=== TestMathChannels (G22) ===\n";
     run_test("test_math_addition_subtraction_same_units", test_math_addition_subtraction_same_units);
@@ -367,6 +419,8 @@ int main() {
     run_test("test_math_temporal_resampling_and_alignment", test_math_temporal_resampling_and_alignment);
     run_test("test_math_twenty_measurements_on_derived_series", test_math_twenty_measurements_on_derived_series);
     run_test("test_oscilloscope_controller_math_integration", test_oscilloscope_controller_math_integration);
+    run_test("test_math_derived_units_volts_squared_and_ratio", test_math_derived_units_volts_squared_and_ratio);
+    run_test("test_math_nan_inf_protection", test_math_nan_inf_protection);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;

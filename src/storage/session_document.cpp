@@ -343,11 +343,12 @@ FftSessionConfig FftSessionConfig::from_json(
     }
     if (json["scale"].is_number()) {
         int sc = json["scale"].int_value();
-        f.scale = (sc == 0 || sc == 1) ? sc : 1;
+        f.scale = (sc >= 0 && sc <= 3) ? sc : 1;
     }
     if (json["size"].is_number()) {
         int sz = json["size"].int_value();
-        if (sz == 256 || sz == 512 || sz == 1024 || sz == 2048 || sz == 4096) {
+        if (sz == 256 || sz == 512 || sz == 1024 || sz == 2048 || sz == 4096 ||
+            sz == 8192 || sz == 16384 || sz == 32768 || sz == 65536) {
             f.size = sz;
         } else {
             warnings.push_back("FFT: Tamanho inválido (" + std::to_string(sz) + "); ajustado para 1024.");

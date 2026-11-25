@@ -1830,7 +1830,7 @@ void OscilloscopeController::set_fft_window(int win) {
 }
 
 void OscilloscopeController::set_fft_scale(int sc) {
-    if (fft_scale_ != sc && sc >= 0 && sc <= 2) {
+    if (fft_scale_ != sc && sc >= 0 && sc <= 3) {
         fft_scale_ = sc;
         emit fftScaleChanged(sc);
         trigger_fft_calculation();
@@ -1838,7 +1838,7 @@ void OscilloscopeController::set_fft_scale(int sc) {
 }
 
 void OscilloscopeController::set_fft_size(int sz) {
-    if (fft_size_ != sz && sz >= 256 && sz <= 4096) {
+    if (fft_size_ != sz && sz >= 256 && sz <= 65536) {
         fft_size_ = sz;
         emit fftSizeChanged(sz);
         trigger_fft_calculation();
@@ -1959,7 +1959,7 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     }
 
     const auto win = static_cast<dsp::FftWindowType>(std::clamp(fft_window_, 0, 5));
-    const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 2));
+    const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 3));
     const auto configuration = fft_configuration_revision_;
     fft_pending_ = true;
     auto* watcher = new QFutureWatcher<dsp::FftResult>(this);

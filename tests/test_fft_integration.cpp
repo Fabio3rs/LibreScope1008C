@@ -133,6 +133,7 @@ void test_fft_scales_linear_db_dbrms() {
     auto res_lin = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Linear, 1024);
     auto res_db = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::Decibels, 1024);
     auto res_dbv = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::DecibelsRms, 1024);
+    auto res_lin_rms = FftProcessor::compute(sine, rate, FftWindowType::Hanning, FftScaleType::LinearRms, 1024);
 
     // 1. Linear: Pico de ~1.0 V
     TEST_ASSERT_NEAR(res_lin.peak_magnitude, 1.0, 0.05);
@@ -142,6 +143,9 @@ void test_fft_scales_linear_db_dbrms() {
 
     // 3. DecibelsRms (dBV padrão: 20*log10(V_rms)): Senoide de 1Vpk (0.707 Vrms) = -3.01 dBV
     TEST_ASSERT_NEAR(res_dbv.peak_magnitude, -3.01, 0.5);
+
+    // 4. LinearRms (V RMS): Senoide de 1Vpk (0.7071 Vrms)
+    TEST_ASSERT_NEAR(res_lin_rms.peak_magnitude, 1.0 / std::numbers::sqrt2, 0.05);
 }
 
 // 4. Detecção de harmônicos em onda quadrada (f0, 3*f0, 5*f0)
@@ -358,6 +362,23 @@ void test_fft_padding_nyquist_and_gaps() {
     TEST_ASSERT(!FftProcessor::compute(samples, std::numeric_limits<double>::infinity()).valid);
 }
 
+void test_fft_large_sizes_and_twiddle_stability() {
+    constexpr double rate = 200'000.0;
+    constexpr double freq = 12500.0; // Coherent bin in powers of 2
+    for (size_t sz : { 4096, 8192, 16384, 32768, 65536 }) {
+        std::vector<float> sine(sz);
+        for (size_t i = 0; i < sz; ++i) {
+            const double t = static_cast<double>(i) / rate;
+            sine[i] = static_cast<float>(2.0 * std::sin(2.0 * std::numbers::pi * freq * t));
+        }
+        auto res = FftProcessor::compute(sine, rate, FftWindowType::Rectangular, FftScaleType::Linear, sz);
+        TEST_ASSERT(res.valid);
+        TEST_ASSERT(res.magnitudes.size() == (sz / 2 + 1));
+        TEST_ASSERT_NEAR(res.peak_frequency, freq, res.frequency_step);
+        TEST_ASSERT_NEAR(res.peak_magnitude, 2.0, 0.001);
+    }
+}
+
 int main() {
     std::cout << "=== TestFftIntegration (G21) ===\n";
     run_test("test_fft_sine_peak_frequency_accuracy", test_fft_sine_peak_frequency_accuracy);
@@ -367,6 +388,7 @@ int main() {
     run_test("test_fft_phase_sine_vs_cosine", test_fft_phase_sine_vs_cosine);
     run_test("test_fft_region_selection", test_fft_region_selection);
     run_test("test_fft_padding_nyquist_and_gaps", test_fft_padding_nyquist_and_gaps);
+    run_test("test_fft_large_sizes_and_twiddle_stability", test_fft_large_sizes_and_twiddle_stability);
     run_test("test_fft_insufficient_samples_and_unknown_rate", test_fft_insufficient_samples_and_unknown_rate);
     run_test("test_oscilloscope_controller_async_fft_integration", test_oscilloscope_controller_async_fft_integration);
 
