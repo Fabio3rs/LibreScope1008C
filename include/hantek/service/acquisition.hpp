@@ -3,6 +3,7 @@
 
 #include "hantek/core/device.hpp"
 #include "hantek/core/samples.hpp"
+#include "hantek/core/block_pool.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/dsp/decimation.hpp"
 #include <atomic>
@@ -46,17 +47,25 @@ struct RecordingDiagnostics {
 };
 
 // Copies are bounded to one acquired block per read. Consumers never pin slots.
+// Features reusable memory pool and configurable host RAM retention budget (C06).
 class AcquisitionHistory {
 public:
     static constexpr size_t default_budget = 16 * 1024 * 1024;
+    static constexpr size_t max_query_blocks = 64; // Increased from 4 to 64 for extended DSP windows
+
     struct Status {
         size_t budget{}, bytes{}, peak_bytes{}, blocks{};
+        size_t spare_pool_blocks{};
         uint64_t evicted{}, missed{}, generation{};
+        double retained_duration_sec{0.0};
         std::optional<uint64_t> first, last;
     };
 
     void reset(size_t budget) {
         std::lock_guard lock(mutex_);
+        for (auto& b : blocks_) {
+            pool_.recycle(std::move(b));
+        }
         blocks_.clear();
         bytes_ = peak_bytes_ = evicted_ = 0;
         missed_.store(0, std::memory_order_relaxed);
@@ -69,24 +78,23 @@ public:
     }
 
     void publish(const core::SampleBatch& batch) {
-        std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock) {
-            missed_.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
+        std::lock_guard lock(mutex_);
         if (!budget_) return;
         const auto incoming = block_bytes(batch, false);
         if (incoming > budget_) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        core::SampleBatch slot;
-        if (!blocks_.empty() && incoming > budget_ - bytes_) {
+
+        // Evict expired blocks to stay within budget, recycling buffers
+        while (!blocks_.empty() && incoming > budget_ - bytes_) {
             bytes_ -= block_bytes(blocks_.front(), true);
-            slot = std::move(blocks_.front());
+            pool_.recycle(std::move(blocks_.front()));
             blocks_.pop_front();
             ++evicted_;
         }
+
+        core::SampleBatch slot = pool_.acquire();
         try {
             slot = batch;
         } catch (const std::bad_alloc&) {
@@ -95,11 +103,13 @@ public:
         }
         const auto used = block_bytes(slot, true);
         if (used > budget_) {
+            pool_.recycle(std::move(slot));
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        while (used > budget_ - bytes_) {
+        while (used > budget_ - bytes_ && !blocks_.empty()) {
             bytes_ -= block_bytes(blocks_.front(), true);
+            pool_.recycle(std::move(blocks_.front()));
             blocks_.pop_front();
             ++evicted_;
         }
@@ -115,16 +125,21 @@ public:
 
     [[nodiscard]] Status status() const {
         std::lock_guard lock(mutex_);
-        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), evicted_,
-                      missed_.load(std::memory_order_relaxed), generation(), {}, {}};
+        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), pool_.spare_count(),
+                      evicted_, missed_.load(std::memory_order_relaxed), generation(), 0.0, {}, {}};
         if (!blocks_.empty()) {
             result.first = blocks_.front().sequence_id;
             result.last = blocks_.back().sequence_id;
+            const double t0 = blocks_.front().timestamp_seconds;
+            const double t1 = blocks_.back().timestamp_seconds;
+            const double rate = blocks_.back().sample_rate_hz;
+            const size_t last_pts = blocks_.back().max_voltage_sample_count();
+            const double dt_last = (rate > 0.0) ? static_cast<double>(last_pts) / rate : 0.0;
+            result.retained_duration_sec = std::max(0.0, (t1 - t0) + dt_last);
         }
         return result;
     }
 
-    static constexpr size_t max_query_blocks = 4;
     using BlockRange = std::vector<std::optional<core::SampleBatch>>;
 
     [[nodiscard]] std::optional<BlockRange> read_range(uint64_t generation, uint64_t first, size_t count) const {
@@ -140,6 +155,43 @@ public:
         return result;
     }
 
+    [[nodiscard]] std::vector<float> read_continuous_channel_span(uint64_t generation, uint64_t first_seq,
+                                                                  size_t count, size_t channel,
+                                                                  bool& is_continuous) const {
+        is_continuous = true;
+        if (count == 0 || count > max_query_blocks || count - 1 > UINT64_MAX - first_seq) {
+            is_continuous = false;
+            return {};
+        }
+        std::lock_guard lock(mutex_);
+        if (generation != this->generation()) {
+            is_continuous = false;
+            return {};
+        }
+        std::vector<float> samples;
+        auto it = std::ranges::lower_bound(blocks_, first_seq, {}, &core::SampleBatch::sequence_id);
+        const core::SampleBatch* prev = nullptr;
+        for (size_t i = 0; i < count; ++i) {
+            if (it == blocks_.end() || it->sequence_id != first_seq + i) {
+                is_continuous = false;
+                break;
+            }
+            if (channel >= it->channels.size()) {
+                is_continuous = false;
+                break;
+            }
+            if (it->has_discontinuity || (prev && (it->sample_rate_hz != prev->sample_rate_hz ||
+                                                   it->configuration_segment_id != prev->configuration_segment_id))) {
+                is_continuous = false;
+            }
+            const auto& ch_data = it->channels[channel];
+            samples.insert(samples.end(), ch_data.begin(), ch_data.end());
+            prev = &(*it);
+            ++it;
+        }
+        return samples;
+    }
+
 private:
     static size_t block_bytes(const core::SampleBatch& batch, bool capacity) {
         size_t total = sizeof(batch) + batch.session_id.capacity() + 1;
@@ -151,6 +203,7 @@ private:
         return total + size(batch.trailing_adc_words);
     }
     mutable std::mutex mutex_;
+    core::SampleBatchPool pool_;
     std::deque<core::SampleBatch> blocks_;
     size_t budget_{0}, bytes_{0}, peak_bytes_{0};
     uint64_t evicted_{0};
@@ -163,7 +216,7 @@ class Preview {
 public:
     AcquisitionHistory history;
     static constexpr size_t display_points = 512;
-    static constexpr size_t measurement_points = 4000;
+    static constexpr size_t measurement_points = 65536; // Expanded from 4000 to 65536 for deep DSP (C06/C10)
     void publish(const core::SampleBatch& batch, const std::array<core::ChannelConfig, 8>& config) {
         const auto now = std::chrono::steady_clock::now();
         if (now < next_) {

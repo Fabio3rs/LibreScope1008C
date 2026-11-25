@@ -481,6 +481,11 @@ target_link_libraries(test_preview_envelope PRIVATE hantek_core hantek_recording
 add_test(NAME TestPreviewEnvelope COMMAND test_preview_envelope WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestPreviewEnvelope PROPERTIES TIMEOUT 15)
 
+add_executable(test_block_pool tests/test_block_pool.cpp)
+target_link_libraries(test_block_pool PRIVATE hantek_core hantek_recording librescope_local_server)
+add_test(NAME TestBlockPool COMMAND test_block_pool WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestBlockPool PROPERTIES TIMEOUT 15)
+
 add_executable(test_acquisition_state_machine
     tests/test_acquisition_state_machine.cpp
     tools/librescope_acqd.cpp

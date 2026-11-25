@@ -240,8 +240,10 @@ struct Session {
             return Json::object{{"ok", true}, {"budget_bytes", std::to_string(h.budget)},
                 {"configured_budget_bytes", std::to_string(history_budget)}, {"bytes", std::to_string(h.bytes)},
                 {"peak_bytes", std::to_string(h.peak_bytes)}, {"blocks", std::to_string(h.blocks)},
+                {"spare_pool_blocks", std::to_string(h.spare_pool_blocks)},
                 {"evicted", std::to_string(h.evicted)}, {"missed", std::to_string(h.missed)},
                 {"generation", std::to_string(h.generation)},
+                {"duration_seconds", h.retained_duration_sec},
                 {"first_sequence", h.first ? Json(std::to_string(*h.first)) : Json()},
                 {"last_sequence", h.last ? Json(std::to_string(*h.last)) : Json()}};
         }
@@ -277,7 +279,7 @@ struct Session {
 
             const double count = request["blocks"].number_value();
             if (!(count >= 1 && count <= AcquisitionHistory::max_query_blocks) || std::floor(count) != count)
-                return error("history_range requires an integer block count from 1 to 4");
+                return error("history_range requires an integer block count from 1 to " + std::to_string(AcquisitionHistory::max_query_blocks));
             const auto range = preview.history.read_range(capture, id, static_cast<size_t>(count));
             if (!range) return error("invalid history generation or sequence range");
             Json::array spans;
@@ -340,7 +342,7 @@ struct Session {
             if (!desired.is_null() && (!analysis || !desired.is_number() ||
                 !(requested_blocks >= 1 && requested_blocks <= AcquisitionHistory::max_query_blocks) ||
                 std::floor(requested_blocks) != requested_blocks))
-                return error("analysis_blocks requires analysis samples and an integer from 1 to 4");
+                return error("analysis_blocks requires analysis samples and an integer from 1 to " + std::to_string(AcquisitionHistory::max_query_blocks));
             const bool positions = latest && request["include_preview_positions"].bool_value();
             const auto [revision, snapshot] = preview.read(measure || analysis || positions ? 0 : Preview::display_points,
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});

@@ -1,0 +1,190 @@
+#include "hantek/core/block_pool.hpp"
+#include "hantek/service/acquisition.hpp"
+#include <iostream>
+#include <cassert>
+#include <thread>
+#include <atomic>
+#include <vector>
+
+namespace {
+
+void test_sample_batch_pool_basic() {
+    hantek::core::SampleBatchPool pool(16, 2000);
+    assert(pool.spare_count() == 0);
+    assert(pool.recycled_hits() == 0);
+    assert(pool.fresh_allocations() == 0);
+
+    // 1. Acquire from empty pool
+    auto batch1 = pool.acquire();
+    assert(pool.fresh_allocations() == 1);
+
+    // Populate some data with capacity
+    batch1.sequence_id = 42;
+    batch1.channels[0].reserve(2000);
+    batch1.channels[0].assign(1000, 1.23f);
+    batch1.raw_channels[0].reserve(2000);
+    batch1.raw_channels[0].assign(1000, 2048);
+
+    // 2. Recycle into pool
+    pool.recycle(std::move(batch1));
+    assert(pool.spare_count() == 1);
+
+    // 3. Acquire again - should reuse recycled instance
+    auto batch2 = pool.acquire();
+    assert(pool.spare_count() == 0);
+    assert(pool.recycled_hits() == 1);
+    assert(pool.fresh_allocations() == 1); // No new allocation
+    assert(batch2.sequence_id == 0); // Metadata cleared
+    assert(batch2.channels[0].empty()); // Samples cleared
+    assert(batch2.channels[0].capacity() >= 2000); // Capacity retained
+
+    std::cout << "[PASS] test_sample_batch_pool_basic\n";
+}
+
+void test_acquisition_history_budget_and_pool() {
+    hantek::service::AcquisitionHistory history;
+
+    // Configure 512 KiB budget for fast rollover testing
+    constexpr size_t test_budget = 512 * 1024;
+    history.reset(test_budget);
+
+    auto status0 = history.status();
+    assert(status0.budget == test_budget);
+    assert(status0.bytes == 0);
+    assert(status0.blocks == 0);
+    assert(status0.evicted == 0);
+    assert(status0.missed == 0);
+    (void)status0;
+
+    // Create 100 sample batches of 1000 samples across 8 channels
+    constexpr size_t num_blocks = 100;
+    for (uint64_t seq = 0; seq < num_blocks; ++seq) {
+        hantek::core::SampleBatch b;
+        b.sequence_id = seq;
+        b.sample_rate_hz = 100000.0;
+        b.timestamp_seconds = static_cast<double>(seq) * 0.01;
+        for (size_t ch = 0; ch < 8; ++ch) {
+            b.channels[ch].assign(1000, static_cast<float>(seq + ch));
+        }
+        history.publish(b);
+
+        auto s = history.status();
+        assert(s.bytes <= test_budget);
+        assert(s.peak_bytes <= test_budget);
+        (void)s;
+    }
+
+    auto final_status = history.status();
+    assert(final_status.evicted > 0);
+    assert(final_status.missed == 0);
+    assert(final_status.first.has_value());
+    assert(final_status.last.has_value());
+    assert(*final_status.last == num_blocks - 1);
+    assert(*final_status.first > 0);
+    assert(final_status.retained_duration_sec > 0.0);
+
+    // Verify reading range of multiple blocks up to max_query_blocks (64)
+    const uint64_t first_available = *final_status.first;
+    const size_t available_count = static_cast<size_t>(*final_status.last - first_available + 1);
+    const size_t query_count = std::min<size_t>(available_count, 16);
+
+    auto range = history.read_range(final_status.generation, first_available, query_count);
+    assert(range.has_value());
+    assert(range->size() == query_count);
+    for (size_t i = 0; i < query_count; ++i) {
+        assert((*range)[i].has_value());
+        assert((*range)[i]->sequence_id == first_available + i);
+    }
+
+    // Verify continuous channel span query
+    bool continuous = false;
+    auto span = history.read_continuous_channel_span(final_status.generation, first_available,
+                                                    query_count, 0, continuous);
+    assert(continuous);
+    assert(span.size() == query_count * 1000);
+
+    std::cout << "[PASS] test_acquisition_history_budget_and_pool\n";
+}
+
+void test_acquisition_history_concurrency() {
+    hantek::service::AcquisitionHistory history;
+    constexpr size_t test_budget = 4 * 1024 * 1024; // 4 MiB
+    history.reset(test_budget);
+
+    std::atomic_bool stop_flag{false};
+    std::atomic<uint64_t> published_count{0};
+    std::atomic<uint64_t> read_success_count{0};
+
+    // Producer thread
+    std::thread producer([&] {
+        for (uint64_t seq = 0; seq < 3000; ++seq) {
+            hantek::core::SampleBatch b;
+            b.sequence_id = seq;
+            b.sample_rate_hz = 200000.0;
+            b.timestamp_seconds = static_cast<double>(seq) * 0.005;
+            for (size_t ch = 0; ch < 4; ++ch) {
+                b.channels[ch].assign(500, static_cast<float>(seq));
+            }
+            history.publish(b);
+            published_count.fetch_add(1, std::memory_order_relaxed);
+            if (seq % 100 == 0) {
+                std::this_thread::yield();
+            }
+        }
+        stop_flag.store(true);
+    });
+
+    // Consumer thread 1: reading ranges
+    std::thread consumer1([&] {
+        while (!stop_flag.load(std::memory_order_relaxed)) {
+            auto s = history.status();
+            if (s.first && s.last && *s.last >= *s.first) {
+                uint64_t start = *s.first;
+                size_t count = std::min<size_t>(static_cast<size_t>(*s.last - start + 1), 8);
+                if (count > 0) {
+                    auto r = history.read_range(s.generation, start, count);
+                    if (r) read_success_count.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            std::this_thread::yield();
+        }
+    });
+
+    // Consumer thread 2: reading continuous spans
+    std::thread consumer2([&] {
+        while (!stop_flag.load(std::memory_order_relaxed)) {
+            auto s = history.status();
+            if (s.last && *s.last > 2) {
+                bool continuous = false;
+                auto data = history.read_continuous_channel_span(s.generation, *s.last - 2, 2, 0, continuous);
+                if (!data.empty()) {
+                    read_success_count.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+            std::this_thread::yield();
+        }
+    });
+
+    producer.join();
+    consumer1.join();
+    consumer2.join();
+
+    auto final_status = history.status();
+    assert(final_status.missed == 0); // Must be zero dropped batches under concurrent load!
+    assert(published_count.load() == 3000);
+    assert(read_success_count.load() > 0);
+    (void)final_status;
+
+    std::cout << "[PASS] test_acquisition_history_concurrency (zero missed blocks under load)\n";
+}
+
+} // namespace
+
+int main() {
+    std::cout << "Running test_block_pool (C06)...\n";
+    test_sample_batch_pool_basic();
+    test_acquisition_history_budget_and_pool();
+    test_acquisition_history_concurrency();
+    std::cout << "All C06 block pool and continuous history tests passed!\n";
+    return 0;
+}
