@@ -165,6 +165,11 @@ if(WIN32)
     add_executable(librescope_driver tools/librescope_driver.cpp)
     target_link_libraries(librescope_driver PRIVATE setupapi cfgmgr32)
 endif()
+# Differential probe for the installed vendor MeasDll.dll (PE32). It loads the
+# DLL at run time from a path given by the user and is never installed.
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+    add_executable(vendor_meas_probe tools/vendor_meas_probe.cpp)
+endif()
 
 add_library(librescope_local_server STATIC src/service/local_server.cpp vendor/json11/json11.cpp)
 target_link_libraries(librescope_local_server PRIVATE hantek_core hantek_usb)

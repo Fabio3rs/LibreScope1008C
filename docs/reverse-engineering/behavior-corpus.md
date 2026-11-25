@@ -16,6 +16,27 @@ Este documento estabelece o corpus formal de sinais de teste para validação cr
 | **CORP-CLIP-01** | Senoide saturada por clipping nos limites $\pm 2.50\text{ V}$ | $V_{\text{max}} = +2.50\text{ V}$<br>$V_{\text{min}} = -2.50\text{ V}$<br>$V_{\text{pp}} = 5.00\text{ V}$ | Exibe $V_{\text{max}}$ truncado na saturação de tela. | $V_{\text{max}} = +2.500\text{ V}$<br>$V_{\text{min}} = -2.500\text{ V}$<br>$V_{\text{pp}} = 5.000\text{ V}$<br>Freq = $1000.0\text{ Hz}$ | $\pm 5\text{ mV}$ | Paridade mantida. Saturação do ADC sinalizada nas estatísticas de integridade. |
 | **CORP-FEW-01** | Conjunto insuficiente de amostras ($N=3$: $1.0\text{ V}, 3.0\text{ V}, 2.0\text{ V}$) | $V_{\text{max}} = 3.0\text{ V}$, $V_{\text{min}} = 1.0\text{ V}$<br>Período / Freq: Indefinidos | Comportamento indefinido ou crash em rotinas que dividem por zero. | $V_{\text{max}} = 3.0\text{ V}$, $V_{\text{min}} = 1.0\text{ V}$<br>Freq = 0.0 Hz<br>Pulse = nullopt | Exato | Tratamento defensivo C++23 com `std::optional` impede NaN, divisão por zero ou exceção. |
 
+### Observação direta da MeasDll
+
+As linhas acima comparam LibreScope com o comportamento esperado do original. Em 25/11/2026 o original foi executado de fato: `tools/vendor_meas_probe.cpp`, compilado para x86 com GCC 16.2 (`C:\mingw32_msvcrt_posix`), carregou a `MeasDll.dll` instalada (SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`) e chamou `PreMeas`, `CalMaxVolt`, `CalTopVolt`, `CalVpp`, `CalAverage`, `FindPeriod` e `CalFrequency` com contagens int16 sintéticas. Escala usada: 1 V/div e divisor 8000, logo 1 contagem = 1 mV. Saída completa em `.work/vendor-meas/result.jsonl` (local, não versionada).
+
+| Caso | Esperado analítico | Observado na MeasDll | LibreScope | Explicação |
+| --- | --- | --- | --- | --- |
+| Rampa crescente −1000…999 | mín −1,000 V; Vpp 1,999 V | `min5` = 32767 ×5; mín +32,767 V; **Vpp −31,768 V** | mín −1,000 V (`test_pre_meas_increasing_ramp_minimum_defect_fixed`) | Toda amostra supera `max5[0]` e nunca chega ao ramo de mínimos. |
+| Rampa decrescente 999…−1000 | mín −1,000 V; base −0,996 V | mín −1,000 V; **base +32,767 V** (`min5[1..4]` = 32767) | correto | Só a primeira amostra abaixo de todos os máximos entra em `min5[0]`; as demais posições ficam no sentinela. |
+| Mínimo global entre as cinco primeiras amostras (−2000, depois senoide ±500) | mín −2,000 V; Vpp 2,5 V | **mín −0,5 V; Vpp 1,0 V** | mín −2,000 V (`test_pre_meas_early_minimum`) | A amostra −2000 supera o valor inicial −32767 de `max5` e ocupa uma posição de máximo, depois é sobrescrita. Classe de defeito não registrada antes. |
+| Senoide com período de 100 amostras a 100 kSa/s | 1000,0 Hz | 1000,0 Hz | 1000,0 Hz | Período múltiplo de 2. |
+| Período de 101 amostras | 990,10 Hz | **980,39 Hz (−0,98%)** | dentro de 0,1% (`test_frequency_non_integer_period`) | `FindPeriod` mede um único período e examina uma amostra a cada duas. |
+| Período de 37 amostras | 2702,70 Hz | **2631,58 Hz (−2,6%)** | dentro de 0,1% | Mesma quantização de duas amostras. |
+| Quadrada 1 kHz, 300/−100 contagens a 200 kSa/s | 1000 Hz; média 100 | 1000 Hz; média 100 | correto | Sem divergência. |
+
+Reprodução, no Windows com o aplicativo original instalado:
+
+```bash
+C:/mingw32_msvcrt_posix/bin/g++ -std=c++23 -O2 -static -o vendor_meas_probe.exe tools/vendor_meas_probe.cpp
+vendor_meas_probe.exe "C:/Program Files (x86)/Hantek1008C/MeasDll.dll"
+```
+
 ---
 
 ## 2. Execução Automatizada

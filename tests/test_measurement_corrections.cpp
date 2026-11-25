@@ -2,6 +2,7 @@
 #include <vector>
 #include <cmath>
 #include <cassert>
+#include <numbers>
 #include "hantek/dsp/measurements.hpp"
 #include "hantek/automotive/ignition_analyzer.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
@@ -65,6 +66,35 @@ void test_pre_meas_increasing_ramp_minimum_defect_fixed() {
     double vpp = SignalProcessor::calculate_calibrated_vpp(pt.max_peak(), pt.min_trough(), 1.0, 4095);
     TEST_ASSERT(vpp > 0.0);
     TEST_ASSERT_NEAR(vpp, (8.0 / 4095.0) * 90.0, 1e-4);
+}
+
+// Observed in the vendor MeasDll.dll (SHA-256 b082bf76...) with
+// tools/vendor_meas_probe.cpp: when the global minimum is among the first
+// five samples, it is stored in a maximum slot (initialised to -32767) and
+// later overwritten, so the DLL reports min -500 instead of -2000.
+void test_pre_meas_early_minimum() {
+    std::vector<int16_t> samples = {-2000, 0, 0, 0, 0};
+    for (int i = 0; i < 2000; ++i)
+        samples.push_back(static_cast<int16_t>(std::lround(500 * std::sin(2 * std::numbers::pi * i / 100.0))));
+    const auto pt = SignalProcessor::pre_meas(samples);
+    TEST_ASSERT(pt.min_trough() == -2000);
+    TEST_ASSERT(pt.max_peak() == 500);
+}
+
+// The vendor FindPeriod measures one period sampling every second point, so a
+// 101-sample period reads 980.4 Hz (-1.0%) and a 37-sample period 2631.6 Hz
+// (-2.6%). The LibreScope estimate must stay within 0.1%.
+void test_frequency_non_integer_period() {
+    constexpr double rate = 100'000.0;
+    for (const double period : {101.0, 37.0, 100.5}) {
+        std::vector<float> samples(4000);
+        for (size_t i = 0; i < samples.size(); ++i)
+            samples[i] = static_cast<float>(std::sin(2 * std::numbers::pi * static_cast<double>(i) / period));
+        const auto st = SignalProcessor::calculate_all_measurements(samples, rate);
+        const double expected = rate / period;
+        TEST_ASSERT(st.freq_valid);
+        TEST_ASSERT_NEAR(st.estimated_freq_hz, expected, expected * 1e-3);
+    }
 }
 
 void test_pre_meas_decreasing_ramp() {
@@ -197,6 +227,8 @@ int main() {
     std::cout << "=== Hantek 1008C - Measurement Calculations & Ignition Corrections (G10) ===\n";
 
     run_test("PreMeas increasing ramp minimum bug reproduction & fix", test_pre_meas_increasing_ramp_minimum_defect_fixed);
+    run_test("PreMeas minimum inside the first five samples", test_pre_meas_early_minimum);
+    run_test("Frequency with non-integer sample period", test_frequency_non_integer_period);
     run_test("PreMeas decreasing ramp validation", test_pre_meas_decreasing_ramp);
     run_test("PreMeas constant and small series resilience", test_pre_meas_constant_and_small_series);
     run_test("PreMeas saturated series boundaries", test_pre_meas_saturated_series);

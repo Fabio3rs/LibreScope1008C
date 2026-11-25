@@ -38,27 +38,44 @@ int16_t __stdcall dsoCaptureFinish(uint32_t dev_index);
 int16_t __stdcall dsoHTMiniReadNormalData(uint32_t dev_index, void* p_channel_descriptors);
 ```
 
-### 1.2. `MeasDll.dll` (Exportações Cdecl)
+### 1.2. `MeasDll.dll` (exportações `__stdcall`, amostras em contagens int16)
+
+Verificado no Ghidra em 25/11/2026 sobre `MeasDll.dll` SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`, base `0x10000000`. A convenção é `__stdcall`, comprovada pelas instruções `RET n` de cada export. A versão anterior desta seção descrevia `cdecl` e funções que recebiam o buffer inteiro; isso não corresponde ao binário. As funções de nível operam sobre os vetores de cinco extremos preenchidos por `PreMeas`, não sobre as amostras.
 
 ```c
-// Calcula a média aritmética das amostras
-double __cdecl CalAverage(const void* sample_buffer, uint32_t count);
+// 0x10001240, RET 0x10. Inicializa max5 com 0x8001 e min5 com 0x7fff.
+// Cada amostra é comparada em cascata com max5[0..4]; somente se não superar
+// nenhuma posição passa a ser candidata a min5[0..4]. Não há deslocamento:
+// cada posição é sobrescrita. max5[0] é o máximo global; min5 pode ficar com o
+// sentinela 32767 (rampa crescente) ou perder um mínimo que ocorra enquanto
+// max5 ainda contém o valor inicial (primeiras amostras).
+void __stdcall PreMeas(int16_t max5[5], int16_t min5[5], const int16_t* data, int32_t count);
 
-// Calcula tensão de pico a pico (Vpp)
-double __cdecl CalVpp(const void* sample_buffer, uint32_t count);
+// 0x10001800, RET 0x10. CalMaxVolt e CalMinVolt são o mesmo endereço:
+// extreme[0] * volts_per_div * 8 / divisor. O chamador passa max5 ou min5.
+double __stdcall CalMaxVolt(const int16_t* extreme, double volts_per_div, int16_t divisor);
 
-// Calcula tensão máxima absoluta
-double __cdecl CalMaxVolt(const void* sample_buffer, uint32_t count);
+// 0x10001870, RET 0x10. CalTopVolt e CalBaseVolt são o mesmo endereço e usam extreme[4].
+double __stdcall CalTopVolt(const int16_t* extreme, double volts_per_div, int16_t divisor);
 
-// Calcula tensão mínima absoluta
-double __cdecl CalMinVolt(const void* sample_buffer, uint32_t count);
+// 0x10001830, RET 0x14. volts_per_div * 8 / divisor * (max5[0] - min5[0]).
+double __stdcall CalVpp(const int16_t* max5, const int16_t* min5, double volts_per_div, int16_t divisor);
 
-// Calcula frequência fundamental
-double __cdecl CalFrequency(const void* sample_buffer, uint32_t count, double sample_rate);
+// 0x10001040, RET 0x08. Soma int64 das contagens dividida por count.
+double __stdcall CalAverage(const int16_t* data, uint32_t count);
 
-// Medição especializada de cabo de vela de ignição secundária automotiva
-int32_t __cdecl AMCalSecondaryIgnitionPlugLead(const void* sample_buffer, uint32_t count, void* out_results);
+// 0x10001140. Limiar (max5[4] + min5[4]) / 2 com histerese de 6 contagens,
+// examinando somente uma amostra a cada duas a partir do índice 1. Registra
+// subida, descida e a subida seguinte em edges[0..2]; zera tudo se não achar
+// o terceiro cruzamento.
+void __stdcall FindPeriod(uint32_t edges[3], const int16_t* max5, const int16_t* min5,
+                          const int16_t* data, uint32_t count);
+
+// 0x10001300, RET 0x0C. 1 / ((edges[2] - edges[0]) * sample_interval); -1 se inválido.
+double __stdcall CalFrequency(const uint32_t edges[3], double sample_interval);
 ```
+
+Resultados diferenciais reais da DLL estão em `behavior-corpus.md`, seção «Observação direta da MeasDll». `AMCalSecondaryIgnitionPlugLead` (0x10001D00) ainda não teve a assinatura verificada.
 
 ## 2. Estrutura em Memória da Forma de Onda (`HantekWaveform`)
 
