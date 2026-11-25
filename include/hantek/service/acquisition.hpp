@@ -3,13 +3,14 @@
 
 #include "hantek/core/device.hpp"
 #include "hantek/core/samples.hpp"
-#include "hantek/core/block_pool.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/dsp/decimation.hpp"
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <deque>
+#include <memory>
+#include <vector>
 #include <new>
 #include <type_traits>
 #include <optional>
@@ -46,12 +47,15 @@ struct RecordingDiagnostics {
     std::string overflow_policy{};
 };
 
-// Copies are bounded to one acquired block per read. Consumers never pin slots.
-// Features reusable memory pool and configurable host RAM retention budget (C06).
+// Retained blocks are immutable once published and shared by pointer. Readers
+// take references under the lock and copy samples after releasing it, so the
+// acquisition thread only waits for pointer bookkeeping, never for a reader
+// copy. Evicted blocks that no reader holds are kept as spare buffers.
 class AcquisitionHistory {
 public:
     static constexpr size_t default_budget = 16 * 1024 * 1024;
-    static constexpr size_t max_query_blocks = 64; // Increased from 4 to 64 for extended DSP windows
+    static constexpr size_t max_query_blocks = 64;
+    static constexpr size_t max_spare_blocks = 8;
 
     explicit AcquisitionHistory(size_t budget = default_budget) : budget_(budget) {}
 
@@ -63,12 +67,15 @@ public:
         std::optional<uint64_t> first, last;
     };
 
+    // A new generation can change channel geometry, so spare buffers sized for
+    // the previous session are released instead of being reused. They are
+    // destroyed after the lock is released.
     void reset(size_t budget) {
+        std::deque<std::shared_ptr<core::SampleBatch>> released;
+        std::vector<std::shared_ptr<core::SampleBatch>> spares;
         std::lock_guard lock(mutex_);
-        for (auto& b : blocks_) {
-            pool_.recycle(std::move(b));
-        }
-        blocks_.clear();
+        released.swap(blocks_);
+        spares.swap(spares_);
         bytes_ = peak_bytes_ = evicted_ = 0;
         missed_.store(0, std::memory_order_relaxed);
         budget_ = budget;
@@ -80,41 +87,36 @@ public:
     }
 
     void publish(const core::SampleBatch& batch) {
-        std::lock_guard lock(mutex_);
-        if (!budget_) return;
-        const auto incoming = block_bytes(batch, false);
-        if (incoming > budget_) {
-            missed_.fetch_add(1, std::memory_order_relaxed);
-            return;
+        std::shared_ptr<core::SampleBatch> slot;
+        uint64_t publish_generation{};
+        {
+            std::lock_guard lock(mutex_);
+            if (!budget_) return;
+            if (block_bytes(batch, false) > budget_) {
+                missed_.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            publish_generation = generation();
+            if (!spares_.empty()) {
+                slot = std::move(spares_.back());
+                spares_.pop_back();
+            }
         }
-
-        // Evict expired blocks to stay within budget, recycling buffers
-        while (!blocks_.empty() && incoming > budget_ - bytes_) {
-            bytes_ -= block_bytes(blocks_.front(), true);
-            pool_.recycle(std::move(blocks_.front()));
-            blocks_.pop_front();
-            ++evicted_;
-        }
-
-        core::SampleBatch slot = pool_.acquire();
         try {
-            slot = batch;
+            if (!slot) slot = std::make_shared<core::SampleBatch>();
+            copy_fitted(*slot, batch);
         } catch (const std::bad_alloc&) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        const auto used = block_bytes(slot, true);
+        const auto used = block_bytes(*slot, true);
+        std::lock_guard lock(mutex_);
+        if (publish_generation != generation()) return;
         if (used > budget_) {
-            pool_.recycle(std::move(slot));
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        while (used > budget_ - bytes_ && !blocks_.empty()) {
-            bytes_ -= block_bytes(blocks_.front(), true);
-            pool_.recycle(std::move(blocks_.front()));
-            blocks_.pop_front();
-            ++evicted_;
-        }
+        while (!blocks_.empty() && used > budget_ - bytes_) evict_front();
         try {
             blocks_.push_back(std::move(slot));
         } catch (const std::bad_alloc&) {
@@ -127,74 +129,99 @@ public:
 
     [[nodiscard]] Status status() const {
         std::lock_guard lock(mutex_);
-        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), pool_.spare_count(),
+        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), spares_.size(),
                       evicted_, missed_.load(std::memory_order_relaxed), generation(), 0.0, {}, {}};
         if (!blocks_.empty()) {
-            result.first = blocks_.front().sequence_id;
-            result.last = blocks_.back().sequence_id;
-            const double t0 = blocks_.front().timestamp_seconds;
-            const double t1 = blocks_.back().timestamp_seconds;
-            const double rate = blocks_.back().sample_rate_hz;
-            const size_t last_pts = blocks_.back().max_voltage_sample_count();
+            const auto& front = *blocks_.front();
+            const auto& back = *blocks_.back();
+            result.first = front.sequence_id;
+            result.last = back.sequence_id;
+            const double rate = back.sample_rate_hz;
+            const size_t last_pts = back.max_voltage_sample_count();
             const double dt_last = (rate > 0.0) ? static_cast<double>(last_pts) / rate : 0.0;
-            result.retained_duration_sec = std::max(0.0, (t1 - t0) + dt_last);
+            result.retained_duration_sec = std::max(0.0, (back.timestamp_seconds - front.timestamp_seconds) + dt_last);
         }
         return result;
     }
 
     using BlockRange = std::vector<std::optional<core::SampleBatch>>;
+    using SharedBlocks = std::vector<std::shared_ptr<const core::SampleBatch>>;
 
-    [[nodiscard]] std::optional<BlockRange> read_range(uint64_t generation, uint64_t first, size_t count) const {
+    // Blocks absent from the history are null. The pointers stay valid after
+    // eviction; the history never mutates a block that a reader can see.
+    [[nodiscard]] std::optional<SharedBlocks> share_range(uint64_t generation, uint64_t first, size_t count) const {
         if (count == 0 || count > max_query_blocks || count - 1 > UINT64_MAX - first)
             return std::nullopt;
+        SharedBlocks result(count);
         std::lock_guard lock(mutex_);
         if (generation != this->generation()) return std::nullopt;
-        BlockRange result(count);
-        auto it = std::ranges::lower_bound(blocks_, first, {}, &core::SampleBatch::sequence_id);
+        auto it = std::ranges::lower_bound(blocks_, first, {}, sequence_of);
         for (size_t index = 0; index < count && it != blocks_.end(); ++index) {
-            if (it->sequence_id == first + index) result[index] = *it++;
+            if ((*it)->sequence_id == first + index) result[index] = *it++;
         }
+        return result;
+    }
+
+    [[nodiscard]] std::optional<BlockRange> read_range(uint64_t generation, uint64_t first, size_t count) const {
+        auto shared = share_range(generation, first, count);
+        if (!shared) return std::nullopt;
+        BlockRange result(shared->size());
+        for (size_t index = 0; index < shared->size(); ++index)
+            if ((*shared)[index]) result[index] = *(*shared)[index];
         return result;
     }
 
     [[nodiscard]] std::vector<float> read_continuous_channel_span(uint64_t generation, uint64_t first_seq,
                                                                   size_t count, size_t channel,
                                                                   bool& is_continuous) const {
+        is_continuous = false;
+        if (channel >= 8) return {};
+        auto shared = share_range(generation, first_seq, count);
+        if (!shared) return {};
         is_continuous = true;
-        if (count == 0 || count > max_query_blocks || count - 1 > UINT64_MAX - first_seq) {
-            is_continuous = false;
-            return {};
-        }
-        std::lock_guard lock(mutex_);
-        if (generation != this->generation()) {
-            is_continuous = false;
-            return {};
-        }
         std::vector<float> samples;
-        auto it = std::ranges::lower_bound(blocks_, first_seq, {}, &core::SampleBatch::sequence_id);
         const core::SampleBatch* prev = nullptr;
-        for (size_t i = 0; i < count; ++i) {
-            if (it == blocks_.end() || it->sequence_id != first_seq + i) {
+        for (const auto& block : *shared) {
+            if (!block) {
                 is_continuous = false;
                 break;
             }
-            if (channel >= it->channels.size()) {
+            // A gap flag on the first block describes data before the span.
+            if (prev && (block->has_discontinuity || block->sample_rate_hz != prev->sample_rate_hz ||
+                         block->configuration_segment_id != prev->configuration_segment_id))
                 is_continuous = false;
-                break;
-            }
-            if (it->has_discontinuity || (prev && (it->sample_rate_hz != prev->sample_rate_hz ||
-                                                   it->configuration_segment_id != prev->configuration_segment_id))) {
-                is_continuous = false;
-            }
-            const auto& ch_data = it->channels[channel];
-            samples.insert(samples.end(), ch_data.begin(), ch_data.end());
-            prev = &(*it);
-            ++it;
+            const auto& data = block->channels[channel];
+            samples.insert(samples.end(), data.begin(), data.end());
+            prev = block.get();
         }
         return samples;
     }
 
 private:
+    static uint64_t sequence_of(const std::shared_ptr<core::SampleBatch>& block) noexcept {
+        return block->sequence_id;
+    }
+
+    // Reuse spare capacity, but release buffers far larger than the new block
+    // so a previous wide configuration cannot inflate the accounted bytes.
+    static void copy_fitted(core::SampleBatch& slot, const core::SampleBatch& batch) {
+        slot = batch;
+        const auto fit = [](auto& data) {
+            if (data.capacity() > data.size() + data.size() / 4 + 64) data.shrink_to_fit();
+        };
+        for (auto& channel : slot.channels) fit(channel);
+        for (auto& channel : slot.raw_channels) fit(channel);
+        fit(slot.trailing_adc_words);
+    }
+
+    void evict_front() {
+        bytes_ -= block_bytes(*blocks_.front(), true);
+        if (blocks_.front().use_count() == 1 && spares_.size() < max_spare_blocks)
+            spares_.push_back(std::move(blocks_.front()));
+        blocks_.pop_front();
+        ++evicted_;
+    }
+
     static size_t block_bytes(const core::SampleBatch& batch, bool capacity) {
         size_t total = sizeof(batch) + batch.session_id.capacity() + 1;
         auto size = [capacity](const auto& data) {
@@ -205,8 +232,8 @@ private:
         return total + size(batch.trailing_adc_words);
     }
     mutable std::mutex mutex_;
-    core::SampleBatchPool pool_;
-    std::deque<core::SampleBatch> blocks_;
+    std::deque<std::shared_ptr<core::SampleBatch>> blocks_;
+    std::vector<std::shared_ptr<core::SampleBatch>> spares_;
     size_t budget_{0}, bytes_{0}, peak_bytes_{0};
     uint64_t evicted_{0};
     std::atomic<uint64_t> generation_{0};

@@ -287,7 +287,7 @@ struct Session {
                 if ((!offset.is_null() && !offset.is_number()) ||
                     !(start >= 0 && start <= std::numeric_limits<uint32_t>::max()) || std::floor(start) != start)
                     return error("history_block offset must be a nonnegative integer");
-                const auto range = preview.history.read_range(capture, id, 1);
+                const auto range = preview.history.share_range(capture, id, 1);
                 if (!range || !range->front()) return error("history block no longer available");
                 const auto& batch = *range->front();
                 if (start >= batch.sample_count(ch)) return error("history channel or offset outside block");
@@ -300,7 +300,7 @@ struct Session {
             const double count = request["blocks"].number_value();
             if (!(count >= 1 && count <= AcquisitionHistory::max_query_blocks) || std::floor(count) != count)
                 return error("history_range requires an integer block count from 1 to " + std::to_string(AcquisitionHistory::max_query_blocks));
-            const auto range = preview.history.read_range(capture, id, static_cast<size_t>(count));
+            const auto range = preview.history.share_range(capture, id, static_cast<size_t>(count));
             if (!range) return error("invalid history generation or sequence range");
             Json::array spans;
             const core::SampleBatch* previous = nullptr;
@@ -439,7 +439,7 @@ struct Session {
                 std::array<std::vector<float>, 8> combined;
                 if (!history_triggered && requested_blocks > 1) {
                     const auto back = std::min(batch.sequence_id, static_cast<uint64_t>(requested_blocks - 1));
-                    const auto history = preview.history.read_range(analysis_generation,
+                    const auto history = preview.history.share_range(analysis_generation,
                                                                    batch.sequence_id - back, back + 1);
                     if (history && history->back()) {
                         auto begin = history->size() - 1;

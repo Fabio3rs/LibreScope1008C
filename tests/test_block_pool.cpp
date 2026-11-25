@@ -180,8 +180,55 @@ void test_acquisition_history_concurrency() {
 
 } // namespace
 
+hantek::core::SampleBatch history_block(uint64_t sequence, size_t channels, size_t points) {
+    hantek::core::SampleBatch batch;
+    batch.sequence_id = sequence;
+    batch.sample_rate_hz = 100'000.0;
+    batch.timestamp_seconds = static_cast<double>(sequence) * static_cast<double>(points) / batch.sample_rate_hz;
+    for (size_t ch = 0; ch < channels; ++ch) batch.channels[ch].assign(points, static_cast<float>(sequence));
+    return batch;
+}
+
+// Recycled buffers from a wide configuration must not inflate the accounting
+// of later narrow blocks and shrink the retained history.
+void test_history_spare_capacity_does_not_inflate_budget() {
+    hantek::service::AcquisitionHistory history;
+    constexpr size_t budget = 256 * 1024;
+    history.reset(budget);
+    for (uint64_t seq = 0; seq < 64; ++seq) history.publish(history_block(seq, 8, 4000));
+    const auto wide = history.status();
+    assert(wide.evicted > 0 && wide.spare_pool_blocks > 0);
+    for (uint64_t seq = 64; seq < 164; ++seq) history.publish(history_block(seq, 1, 1000));
+    const auto narrow = history.status();
+    const size_t narrow_bytes = sizeof(hantek::core::SampleBatch) + 1 + 1000 * sizeof(float);
+    assert(narrow.bytes <= budget);
+    // At least 90% of the budget is used by narrow blocks at their real size.
+    assert(narrow.blocks >= (budget / narrow_bytes) * 9 / 10);
+    assert(*narrow.last == 163 && *narrow.last - *narrow.first + 1 == narrow.blocks);
+    std::cout << "[PASS] test_history_spare_capacity_does_not_inflate_budget (" << narrow.blocks << " blocks)\n";
+}
+
+// A reader that holds a block keeps it intact while the producer evicts and
+// reuses other buffers.
+void test_history_shared_block_survives_eviction() {
+    hantek::service::AcquisitionHistory history;
+    history.reset(64 * 1024);
+    history.publish(history_block(0, 1, 1000));
+    const auto held = history.share_range(history.generation(), 0, 1);
+    assert(held && (*held)[0]);
+    for (uint64_t seq = 1; seq < 200; ++seq) history.publish(history_block(seq, 1, 1000));
+    assert(history.status().first > 0);
+    const auto& block = *(*held)[0];
+    assert(block.sequence_id == 0 && block.channels[0].size() == 1000 && block.channels[0][999] == 0.0f);
+    const auto stale = history.share_range(history.generation() - 1, 0, 1);
+    assert(!stale);
+    std::cout << "[PASS] test_history_shared_block_survives_eviction\n";
+}
+
 int main() {
     std::cout << "Running test_block_pool (C06)...\n";
+    test_history_spare_capacity_does_not_inflate_budget();
+    test_history_shared_block_survives_eviction();
     test_sample_batch_pool_basic();
     test_acquisition_history_budget_and_pool();
     test_acquisition_history_concurrency();

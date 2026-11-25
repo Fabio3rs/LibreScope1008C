@@ -439,6 +439,21 @@ int main(int argc, char** argv) {
         const auto rollAnalysis = request({{"v", 1}, {"op", "latest"}, {"include_analysis_samples", true},
                                            {"analysis_blocks", 4}});
         const auto rollSamples = QByteArray::fromBase64(rollAnalysis["analysis_f32le"].toArray()[0].toString().toLatin1());
+        if (!(rollAnalysis["analysis_blocks"].toInt() == 4 && rollSamples.size() == 16000 &&
+              rollAnalysis["analysis_time"].toDouble() < rollAnalysis["time"].toDouble() &&
+              rollAnalysis["latest"].toArray()[0].toArray().size() == 512))
+            std::cerr << "roll analysis: blocks=" << rollAnalysis["analysis_blocks"].toInt()
+                      << " bytes=" << rollSamples.size() << " analysis_time=" << rollAnalysis["analysis_time"].toDouble()
+                      << " time=" << rollAnalysis["time"].toDouble()
+                      << " preview=" << rollAnalysis["latest"].toArray()[0].toArray().size()
+                      << " seq=" << rollAnalysis["sequence"].toString().toStdString()
+                      << " first=" << rollHistory["first_sequence"].toString().toStdString()
+                      << " last=" << rollHistory["last_sequence"].toString().toStdString()
+                      << " history=" << QJsonDocument(request({{"v", 1}, {"op", "history_range"},
+                             {"generation", rollHistory["generation"]},
+                             {"sequence", QString::number(rollAnalysis["sequence"].toString().toULongLong() - 3)},
+                             {"channel", 1}, {"blocks", 4}})).toJson(QJsonDocument::Compact).left(1500).toStdString()
+                      << '\n';
         require(rollAnalysis["analysis_blocks"].toInt() == 4 && rollSamples.size() == 16000 &&
                 rollAnalysis["analysis_time"].toDouble() < rollAnalysis["time"].toDouble() &&
                 rollAnalysis["latest"].toArray()[0].toArray().size() == 512,
