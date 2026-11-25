@@ -416,8 +416,8 @@ endif()
 
 add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
 set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
-if (ENABLE_SANITIZERS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    # Full Debug ASan/UBSan pipeline took 346 s under QEMU TCG.
+if (ENABLE_SANITIZERS)
+    # Full Debug ASan/UBSan pipeline requires extended timeout under instrumentation.
     set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 600)
 endif()
 
