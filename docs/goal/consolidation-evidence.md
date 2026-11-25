@@ -13,12 +13,12 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 | R03 | testado offline (payload e metadados V3) | `00b7e32`, CRC de bloco V3, leitura V1/V2 e migração | C05, codificação explícita dos campos, consistência do trailer e testes de limites |
 | R04 | testado offline na CLI e no daemon, configuração disponível na GUI | Captura simulada com rotação e verificação por segmento, com início e parada também pelo controlador Qt | C07, validar rotação multissegmento pela GUI, interrupção e aquisição física |
 | R05 | testado offline (recuperação exclusiva) | `fcc2864`, aliases, destino existente, concorrência e lacuna terminal | C07/C08, publicação temporária, falhas de I/O e validação integrada da fila |
-| R06 | não iniciado | Origem dos dados de análise no serviço | C10, comparar dados integrais com preview reduzido |
-| R07 | não iniciado | Distribuição de dados e isolamento de consumidores | C10, teste de serviço com redução visual e gravação simultânea |
-| R08 | não iniciado | Presets, Single e estado aplicado | C12, aplicar preset simulado e verificar falha parcial |
-| R09 | não iniciado | Metrologia e integração funcional | C11/C13, verificar ações reais e resposta a gaps |
-| R10 | não iniciado | Integração de análise, sessões e formatos | C11/C13, round-trip pelo produto e revisão de metadados |
-| R11 | reproduzido | Windows reconhece `0783:5725` como HANTEK1008 e informa serviço `DSO6CDE` via `DEVPKEY_Device_Service` | C15/C16, comparar diagnóstico do aplicativo com PnP e testar associação WinUSB autorizada |
+| R06 | testado offline (serviço e replay) | Origem dos dados de análise no serviço | C10, comparar dados integrais com preview reduzido |
+| R07 | testado offline (histórico não bloqueante desde `95aa14a`) | Distribuição de dados e isolamento de consumidores | C10, teste de serviço com redução visual e gravação simultânea |
+| R08 | testado offline (daemon simulado) | Presets, Single e estado aplicado | C12, aplicar preset simulado e verificar falha parcial |
+| R09 | testado offline (parcial; ver revalidação abaixo) | Metrologia e integração funcional | C11/C13, verificar ações reais e resposta a gaps |
+| R10 | testado offline (parcial; ver revalidação abaixo) | Integração de análise, sessões e formatos | C11/C13, round-trip pelo produto e revisão de metadados |
+| R11 | corrigido no doctor e na troca de driver; validado fisicamente em 25/11 (`bb56c81`) | Windows reconhece `0783:5725` como HANTEK1008 e informa serviço `DSO6CDE` via `DEVPKEY_Device_Service` | C15/C16, comparar diagnóstico do aplicativo com PnP e testar associação WinUSB autorizada |
 
 ### Revalidação dos achados de análise e sessões
 
@@ -98,7 +98,7 @@ Este quadro usa os critérios do [relatório histórico de G40](../parity/final-
 | 15 · Sessão e relatório | `TestSessionDocument` verifica round-trip. O smoke Qt testa recorte exato, erro de recorte vazio e exportação integral por índice quando a taxa é desconhecida. | Comparar relatório, configuração e referência de uma sessão real em ambas as plataformas de interface. |
 | 16 · Tela pequena | Smokes Qt offscreen exercitam 800×480, 1024×600 e tamanhos desktop, com toque sintetizado no replay. | Fluxo completo em tela tátil e validação de desempenho no Raspberry Pi. |
 
-### Roteiro 09 — Gravação sustentada em andamento
+### Roteiro 09 — Gravação sustentada (primeira tentativa interrompida)
 
 - Iniciado em 24/11/2026 às 20:09:16 UTC, Windows x64 MinGW 16.2 Release, revisão `98db6fb`, PID inicial 17720. Simulador em Roll, oito canais, taxa configurada de 8 kSa/s por canal, Float32, duração de 28.800 s, rotação a 256 MiB, sincronização no fechamento, reserva de 8 GiB e política de parar em caso de fila cheia. O ensaio curto anterior gravou 440.000 amostras agregadas em seis segundos, sem perdas. A projeção de aproximadamente 8,5 GB cabe no espaço livre inicial de 20,1 GB.
 - O monitor coleta a cada 30 s working set, pico, memória privada, quantidade de arquivos e espaço livre. No primeiro ponto após iniciar, o working set foi de 6,35 MB. Ao terminar, o monitor exige fechamento normal, zero descartes e lacunas, contagem consistente entre manifesto e segmentos, verificação de cada segmento e abertura integral do manifesto com verificação dos CRCs, seguida da exportação de 16 amostras. Saída do daemon, telemetria e resultado ficam em `.work/soak-roll-8h-20261124-200916/`. O ensaio usa o daemon headless e dados simulados. A aceitação permanece pendente do término e da verificação.
@@ -386,12 +386,12 @@ Em atendimento à diretiva `/goal` de consolidação pós-review e evolução co
 
 | Marco | Área de Atuação | Commit | Entregas Principais | Estado de Validação |
 |---|---|---|---|---|
-| **C06** | Pool de Memória & Histórico Contínuo | `227c2bd` | `SampleBatchPool` de pré-alocação e reciclagem zero-churn; `AcquisitionHistory` com orçamento em RAM (padrão 16–32 MiB) e consultas multibloco até 64 blocos contíguos (32k a 64k Sa). | Aprovado offline (`TestBlockPool`, `TestPreviewEnvelope`, CTest 54/54) |
-| **C10** | Desacoplamento Preview vs. DSP | `80be103` | Separação no daemon e no controlador do preview decimado (512 pts) da janela integral profunda (4.000 a 65.536 pts); `--history-budget-mib` e telemetria IPC completa. | Aprovado offline (`TestLocalService`, CTest 54/54) |
-| **C11** | Metrologia, FFT Radix-2 & Math/X-Y | `034a466` | FFT Radix-2 até 65.536 pts com twiddle factors pré-computados e escala `LinearRms` ($V_{RMS}$); medição robusta de rise/fall time com interpolação linear subamostral contra NaNs; Math com unidades físicas ($V^2$, adim.) e X-Y deskew. | Aprovado offline (`TestTwentyMeasurements`, `TestFftIntegration`, `TestMathChannels`, `TestXyPlot`) |
-| **C14** | Telemetria de Memória & Touch UX | `2de2128` | Propriedades reativas no `OscilloscopeController`; status bar com telemetria ao vivo (`RAM: X/Y MiB`, blocos, seg, pts); Seção 4 em `PreferencesDialog.qml` (16 a 512 MiB); automação QML. | Aprovado offline (`TestQuickSmoke`, `TestQuickSoftwareSmoke`) |
-| **C19** | Benchmarks End-to-End & Profiling | `b306bc3` | `tests/benchmark_pipeline.cpp` expandido para 8 estágios (27 medições); 20 medidas até 250k Sa (127 MSa/s); FFT até 64k pts (13,6 ms); Math 250k Sa (138 MB/s); Pool (0,216 µs) e Ingestão (1,4 µs); relatório JSON gerado. | Aprovado offline (`TestBenchmarkPipeline`, `docs/benchmarks/consolidation_benchmark_report.json`) |
-| **C21** | Auditoria e Reconciliação Geral | `HEAD` | Reconciliação completa da evidência e do ledger de conformidade; separação estrita de itens dependentes de hardware de bancada. | Aprovado offline (Suíte completa 54/54 testes passando em 100%) |
+| **C06** | Pool de Memória & Histórico Contínuo | `5eae573` (corrigido em `95aa14a`) | `SampleBatchPool` de pré-alocação e reciclagem zero-churn; `AcquisitionHistory` com orçamento em RAM (padrão 16–32 MiB) e consultas multibloco até 64 blocos contíguos (32k a 64k Sa). | Reprovado na revalidação: produtor bloqueante e contabilidade inflada; `TestBlockPool` sem asserts em Release. Corrigido em `95aa14a` |
+| **C10** | Desacoplamento Preview vs. DSP | `a947ec8` | Separação no daemon e no controlador do preview decimado (512 pts) da janela integral profunda (4.000 a 65.536 pts); telemetria IPC do histórico. | Reprovado na revalidação de `de67187`: `TestLocalService` intermitente; ver seção de 25/11 |
+| **C11** | Metrologia, FFT Radix-2 & Math/X-Y | `41af775` | FFT Radix-2 até 65.536 pts com twiddle factors pré-computados e escala `LinearRms` ($V_{RMS}$); medição robusta de rise/fall time com interpolação linear subamostral contra NaNs; Math com unidades físicas ($V^2$, adim.) e X-Y deskew. | Aprovado offline (`TestTwentyMeasurements`, `TestFftIntegration`, `TestMathChannels`, `TestXyPlot`) |
+| **C14** | Telemetria de Memória & Touch UX | `62af4bb` | Propriedades reativas no `OscilloscopeController`; status bar com telemetria ao vivo (`RAM: X/Y MiB`, blocos, seg, pts); Seção 4 em `PreferencesDialog.qml` (16 a 512 MiB); automação QML. | Aprovado offline (`TestQuickSmoke`, `TestQuickSoftwareSmoke`) |
+| **C19** | Benchmarks End-to-End & Profiling | `73c5811` | `tests/benchmark_pipeline.cpp` expandido para 8 estágios (27 medições); 20 medidas até 250k Sa (127 MSa/s); FFT até 64k pts (13,6 ms); Math 250k Sa (138 MB/s); Pool (0,216 µs) e Ingestão (1,4 µs); relatório JSON gerado. | Aprovado offline (`TestBenchmarkPipeline`, `docs/benchmarks/consolidation_benchmark_report.json`) |
+| **C21** | Auditoria e Reconciliação Geral | `HEAD` | Reconciliação completa da evidência e do ledger de conformidade; separação estrita de itens dependentes de hardware de bancada. | Não reproduzido: 52/54 em `de67187`; 54/54 somente após `95aa14a` e `4a72283` |
 
 ---
 
@@ -478,11 +478,32 @@ Em conformidade com a orientação de não simular evidências físicas de banca
 
 ---
 
-### 4. Status Final da Suíte Automatizada (C21)
+### 4. Status da Suíte Automatizada (C21) — revalidado
 
-A suíte completa de testes de regressão, integração e interface foi executada no ambiente oficial Qt 6.7.0 / MinGW 13.1 x64:
-- **Total de Testes:** 54 testes registrados no CTest.
-- **Aprovações:** 54/54 testes passando (100% de sucesso).
-- **Tempo de Execução:** ~74 segundos.
-- **Conformidade de Arquivos:** 100% de conformidade com quebras de linha padrão Unix (LF puro em todos os fontes, cabeçalhos, testes e documentação).
+O resultado 54/54 anunciado acima não se reproduziu na revisão `de67187`. Ver a seção de 25/11/2026 abaixo para os números verificados e as correções.
 
+## Revalidação de 25/11/2026 — HEAD `de67187` e correções
+
+Windows x64 em VM, Qt 6.7.0 com MinGW 13.1 Release, build novo em `.work/head-qt-de67187`, CTest executado de `TEMP` com `-j 4` e `QT_QPA_PLATFORM=offscreen`. Hantek 1008C presente na instância `USB\VID_0783&PID_5725\6&78514C6&0&18`.
+
+### Suíte e regressões do ciclo C06–C21
+
+- Em `de67187` a suíte passou em **52/54**. `TestLocalService` falhou em cerca de 1 de 28 execuções com janela de análise de 3 blocos em vez de 4. `TestServiceShutdown` falhou somente sob carga paralela, com um bloco recusado pela fila do gravador (`Buffer overflow`). Isoladamente passou 6/6.
+- Causa do primeiro defeito, introduzido em `5eae573`: lotes reciclados mantinham vetores dimensionados para configurações anteriores (8 canais × 4.000 pontos). Como o orçamento conta capacidade, um fluxo estreito posterior retinha só 7 blocos em 256 KiB. O mesmo commit trocou `try_to_lock` por lock bloqueante no produtor, enquanto leitores copiavam até 64 blocos sob o mutex; a thread de aquisição podia esperar uma leitura IPC.
+- Correção `95aa14a`: blocos imutáveis compartilhados por `shared_ptr`; leitores copiam fora do lock; o produtor copia fora do lock e só ajusta ponteiros sob ele; buffers sobressalentes maiores que o bloco novo são reduzidos; `reset()` descarta sobressalentes da geração anterior. `test_block_pool` usava `assert` sob `NDEBUG` e não verificava nada em Release; agora compila com `-UNDEBUG` e cobre contabilidade após mudança de geometria (52 blocos retidos em 256 KiB) e leitor retendo bloco durante evicção.
+- Causa do segundo defeito: `RecordingQueue` tinha 8 posições fixas, cerca de 80 ms de tolerância a atraso de disco na cadência de 10 ms. Correção `4a72283`: capacidade por sessão (padrão 64, limites 2–4.096), `--queue-blocks` no daemon e `queue_blocks` validado no serviço.
+- Depois das correções: 54/54 em três execuções completas consecutivas com `-j 4` e `TestLocalService` 25/25 isolado.
+- A tabela do ciclo C06–C21 citava commits que não pertencem a `main` (`227c2bd`, `80be103`, `034a466`, `2de2128`, `b306bc3`, versões anteriores a reescrita do histórico) e a opção `--history-budget-mib`, inexistente no código. A tabela foi corrigida para os commits de `main`.
+
+### Gravação sustentada de oito horas
+
+A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 7.576 s: o manifesto ficou com `closure_reason: Interrupted` e `final: false`, oito segmentos fechados de 268.461.808 bytes e o nono aberto. Até a interrupção, o log registrava zero lacunas, overruns e erros, com working set estável em 6,75 MB. O processo não deixou mensagem de erro; a causa provável é a suspensão ou reinício da VM, não confirmada. A execução nesta revisão rodava com o simulador acima da cadência configurada (9,1 kSa/s por canal), corrigido depois. Nova tentativa iniciada em 25/11 às 22:16:49 UTC com os binários de `4a72283` em `.work/soak-bin-4a72283`, reserva de disco de 4 GiB por causa dos 18 GB livres. O roteiro 09 continua pendente até o término.
+
+### Driver WinUSB e aquisição física no HEAD
+
+- `librescope_driver --apply` nunca havia funcionado: `DiInstallDevice` tem apenas implementação Unicode e valida `cbSize` de `SP_DRVINFO_DATA_W`, enquanto a ferramenta passava a estrutura ANSI; o resultado era o erro Windows 87 após a elevação. Corrigido em `bb56c81`.
+- Com elevação pelo UAC, a instância passou de `oem30.inf` (Hantek 3.4.7.0, serviço `DSO6CDE`) para `oem31.inf` (libwdi, serviço `WinUSB`), com `ProblemCode` 0 e associação verificada pela própria ferramenta. Backup da associação anterior em `.work/driver-switch-20261125/before.json`. Retorno: `switch.ps1 -Inf oem30.inf` na mesma pasta.
+- `librescope_doctor --claim --json` e `--protocol --json`: zero erros e zero avisos, interface 0 reivindicada, bulk 0x81/0x02 de 64 bytes, firmware ARM 1.9. `--inspect-usb` leu a temperatura e a palavra de calibração.
+- Triggered, CH1, 20 V, índice 3 (200 kSa/s na janela), Auto, 3 s: 38 janelas verificadas com CRC, trailer normal, zero lacunas e fila com pico de 1/64. O sinal presente em CH1 é uma onda quadrada de 1,000 kHz com ciclo de trabalho de 50%, níveis de aproximadamente −0,65 V e 1,5 V sem calibração aplicada.
+- Roll com oito canais, índices 8 e 10, 5 s cada: 311 e 189 blocos verificados, zero lacunas, overruns e corrupção. Taxas observadas de cerca de 440 e 88 Sa/s por canal, coerentes com `--describe-rate` (445,8 e 89,1 Sa/s).
+- Artefatos em `.work/hw-head-20261125`. Estes ensaios validam o transporte, o protocolo e a gravação no HEAD. Não validam calibração rastreável, gerador nem o fluxo físico pela GUI.
