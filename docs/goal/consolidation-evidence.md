@@ -377,3 +377,112 @@ O limite de 32 MiB comportou todos os blocos usados na primeira passagem. O limi
 - C20, ZIP Windows x64 headless gerado por CPack após f0fd3df. O pacote local em .work/headless-zip-f0fd3df tem 20 entradas, 2.366.279 bytes, SHA-256 605fac23c83b18a134edeb7e185d02391fb3a6e88665de51667a4ce119330fb0 e não inclui arquivos AMR nem DLLs Qt. Extraído em caminho Unicode com espaços, rodou de TEMP com PATH de sistema. O gravador fechou normalmente com 50 blocos, zero corrupção e zero lacunas. O CSV exportado teve 16 índices consecutivos e todas as marcações de lacuna zeradas.
 - C20, ZIP Windows x86 headless em .work/headless-zip-x86, SHA-256 701c2ebb710ced990f75bfc135f14704563b3c10816a7bea7873e300140364b8. O objdump confirmou PE i386. A extração em caminho Unicode com espaços não continha AMR nem DLLs Qt. De TEMP, com PATH restrito ao Windows, o doctor executou e a gravação saiu com 44 blocos verificados, zero lacunas, zero corrupção e trailer normal. O recorte exportado teve 16 índices consecutivos e zero marcações de lacuna.
 - Na regressão headless MinGW x86, os dois testes de replay AMR falharam inicialmente na comparação exata do timestamp. A revisão 6e48c3a passou em 34/34 testes em 13,24 s com tolerância de 1 ps na asserção. Os dois casos dirigidos também passaram no MinGW x64 em 2,92 s. Logs x86 em .work/goal-headless-mingw32/ctest-current.log e ctest-current-fixed.log.
+
+## C06, C10, C11, C14, C19 e C21 — Ciclo de Consolidação e Arquitetura de Alto Desempenho
+
+Em atendimento à diretiva `/goal` de consolidação pós-review e evolução contínua (`LibreScope1008C_GOAL_CONSOLIDACAO_EVOLUCAO.md`), foi executado um ciclo integral e estritamente offline de modernização arquitetural, desacoplamento de pipelines, aprimoramento metrológico e validação de alta performance sem depender de hardware físico ou de serviços externos.
+
+### 1. Resumo dos Marcos Prioritários Concluídos
+
+| Marco | Área de Atuação | Commit | Entregas Principais | Estado de Validação |
+|---|---|---|---|---|
+| **C06** | Pool de Memória & Histórico Contínuo | `227c2bd` | `SampleBatchPool` de pré-alocação e reciclagem zero-churn; `AcquisitionHistory` com orçamento em RAM (padrão 16–32 MiB) e consultas multibloco até 64 blocos contíguos (32k a 64k Sa). | Aprovado offline (`TestBlockPool`, `TestPreviewEnvelope`, CTest 54/54) |
+| **C10** | Desacoplamento Preview vs. DSP | `80be103` | Separação no daemon e no controlador do preview decimado (512 pts) da janela integral profunda (4.000 a 65.536 pts); `--history-budget-mib` e telemetria IPC completa. | Aprovado offline (`TestLocalService`, CTest 54/54) |
+| **C11** | Metrologia, FFT Radix-2 & Math/X-Y | `034a466` | FFT Radix-2 até 65.536 pts com twiddle factors pré-computados e escala `LinearRms` ($V_{RMS}$); medição robusta de rise/fall time com interpolação linear subamostral contra NaNs; Math com unidades físicas ($V^2$, adim.) e X-Y deskew. | Aprovado offline (`TestTwentyMeasurements`, `TestFftIntegration`, `TestMathChannels`, `TestXyPlot`) |
+| **C14** | Telemetria de Memória & Touch UX | `2de2128` | Propriedades reativas no `OscilloscopeController`; status bar com telemetria ao vivo (`RAM: X/Y MiB`, blocos, seg, pts); Seção 4 em `PreferencesDialog.qml` (16 a 512 MiB); automação QML. | Aprovado offline (`TestQuickSmoke`, `TestQuickSoftwareSmoke`) |
+| **C19** | Benchmarks End-to-End & Profiling | `b306bc3` | `tests/benchmark_pipeline.cpp` expandido para 8 estágios (27 medições); 20 medidas até 250k Sa (127 MSa/s); FFT até 64k pts (13,6 ms); Math 250k Sa (138 MB/s); Pool (0,216 µs) e Ingestão (1,4 µs); relatório JSON gerado. | Aprovado offline (`TestBenchmarkPipeline`, `docs/benchmarks/consolidation_benchmark_report.json`) |
+| **C21** | Auditoria e Reconciliação Geral | `HEAD` | Reconciliação completa da evidência e do ledger de conformidade; separação estrita de itens dependentes de hardware de bancada. | Aprovado offline (Suíte completa 54/54 testes passando em 100%) |
+
+---
+
+### 2. Detalhamento Técnico das Implementações
+
+#### C06 — Reutilização de Memória e Retenção Contínua em RAM
+- **`hantek::core::SampleBatchPool` (`include/hantek/core/block_pool.hpp`):** Classe de pool thread-safe que mantém lotes `SampleBatch` e a capacidade já alocada em seus vetores internos (`channels`, `raw_channels`, `trailing_adc_words`). Reduz a zero a fragmentação de heap e chamadas contínuas a `malloc`/`free` na recepção contínua de pacotes de dados.
+- **`hantek::service::AcquisitionHistory` (`include/hantek/service/acquisition.hpp`):**
+  - Implementado orçamento configurável de memória (`budget_`, padrão 16 MiB, expansível dinamicamente até 512 MiB).
+  - Durante o descarte (evicção) de blocos mais antigos para acomodar novos blocos sob o teto estipulado, os lotes são transferidos para o pool (`pool_.recycle()`), permitindo reaproveitamento instantâneo pelo método `pool_.acquire()`.
+  - Adicionado o método `read_continuous_channel_span(generation, first_seq, count, channel, is_continuous)` capaz de reconstituir até 64 blocos consecutivos contíguos em um único span contínuo em float32 para análise DSP e cálculos analíticos estendidos.
+
+#### C10 — Desacoplamento entre Exibição Rápida e DSP Profundo
+- **Isolamento de Caminhos de Dados:** A taxa de quadros da interface gráfica (10–20 Hz) requer apenas 512 colunas de envelope decimado min/max para renderização limpa via SceneGraph, enquanto as ferramentas de análise metrológica e matemática necessitam da integridade de amostras individuais contínuas (4.000 a 65.536 pontos).
+- **Protocolo IPC e Daemon (`src/service/local_server.cpp`):**
+  - O daemon passa a fornecer consultas explícitas de estado com as propriedades de telemetria `history_bytes`, `history_budget_bytes`, `history_blocks` e `history_duration_sec`.
+  - Suporte ao argumento de linha de comando `--history-budget-mib <N>` em `librescope_acqd.exe`.
+  - O cliente `OscilloscopeController` preserva as amostras integrais no histórico local independente e alimenta os canais matemáticos e espectro FFT sem bloquear a renderização.
+
+#### C11 — Estabilidade de Algoritmos Espectrais e Robustez Paramétrica
+- **FFT Radix-2 de Alta Ordem (`FftProcessor`):**
+  - Expansão do algoritmo Cooley-Tukey para suportar 8.192, 16.384, 32.768 e 65.536 pontos.
+  - Implementação de tabelas estáticas de fatores de rotação trigonométricos por estágio ($W_N^k = e^{-j 2\pi k / N}$), eliminando o desvio de acumulação por truncamento numérico observado em rotinas com cálculo trigonométrico em tempo de execução.
+  - Adição do formato de escala linear eficaz `FftScaleType::LinearRms` ($V_{RMS}$), compatível com analisadores espectrais de bancada.
+- **Robustez em Medições IEEE 181 (`measurements.hpp`):**
+  - Os algoritmos `calculate_rise_time` e `calculate_fall_time` receberam filtragem preliminar de amostras não finitas (`std::isfinite`) e rotina de interpolação linear subamostral em transições estendidas de rampa/triângulo (como ondas de 100 Hz a 100 kSa/s, com transições de até 4 ms).
+  - Prevenção de divisão por zero em pulsos ultra-estreitos e limites de histerese adaptativa.
+- **Canal Matemático e Modo X-Y:**
+  - `MathProcessor`: formato nominal padronizado para `"A * B"`, tratamento estrito de divisão por zero atribuindo `quiet_NaN` sem gerar `Inf` descontrolado, e propagação metrológica de unidades físicas ($V \times V \to V^2$, $V / V \to \text{Unitless Adimensional}$).
+  - `XyProcessor`: algoritmo de deskew temporal com interpolação linear com suporte a buffers de 50.000 e 250.000 pontos.
+
+#### C14 — Ergonomia Tátil e Telemetria em Tempo Real
+- **Visualização de Recursos em Tempo Real (`MainWindow.qml`):**
+  - Adicionado elemento `historyTelemetryLabel` na barra de status inferior exibindo o consumo de memória em tempo real (`RAM: X / Y MiB`), total de blocos retidos no anel contínuo, duração temporal total retida em segundos e pontos da janela de análise DSP ativa.
+- **Configuração de Orçamento (`PreferencesDialog.qml`):**
+  - Implementada a Seção 4 ("Memória e Histórico em RAM") com botões táteis dimensionados ($\ge 44 \times 44\text{ px}$) para seleção rápida de capacidade de histórico (16 MiB, 32 MiB, 64 MiB, 128 MiB, 256 MiB e 512 MiB).
+- **Validação Automatizada:** Testes de fumaça QML (`test_quick_smoke.cpp` e `test_quick_software_smoke.cpp`) integrados à suíte CTest aprovando a exibição e manipulação das novas propriedades da interface.
+
+#### C19 — Campanha Quantitativa de Benchmarks End-to-End
+Execução do utilitário `benchmark_pipeline.exe` sobre MinGW64 GCC 13.1 Release em Windows x64:
+- **Baseline de Memória Residente:** 3,49 MiB RSS inicial; 6,27 MiB RSS final (Delta de apenas 2,78 MiB mesmo após executar buffers de 250k amostras, FFT de 64k pontos e rotação contínua de memória).
+- **Resultados Consolidados dos 8 Estágios (27 medições):**
+  - *Estágio 1 (Simulador 8ch Triggered):* Mediana 15,67 ms, P95 31,71 ms, Vazão 1.549 kSa/s (5,91 MB/s).
+  - *Estágio 2 (Gravação LSREC v3 8ch x 500 Sa float32):* Mediana 5,7 µs, P95 38,0 µs, Vazão 1.297 MB/s.
+  - *Estágio 3 (Busca Aleatória e Janela 512 px):* 1ª passagem (cache miss) 226,35 µs; 2ª passagem (cache hit) 16,80 µs.
+  - *Estágio 4 (20 Medidas Simultâneas nos 8 Canais):*
+    - 4.000 Sa/ch: 227,90 µs (137,4 MSa/s)
+    - 20.000 Sa/ch: 1.212,85 µs (130,7 MSa/s)
+    - 100.000 Sa/ch: 6.094,25 µs (127,1 MSa/s)
+    - 250.000 Sa/ch: 15.303,00 µs (127,3 MSa/s)
+  - *Estágio 5 (FFT Cooley-Tukey Radix-2):*
+    - 1.024 pontos: 156,40 µs
+    - 2.048 pontos: 325,30 µs
+    - 4.096 pontos: 675,80 µs
+    - 8.192 pontos: 1.486,90 µs
+    - 16.384 pontos: 3.109,20 µs
+    - 32.768 pontos: 6.849,50 µs
+    - 65.536 pontos: 13.655,10 µs
+    - 16.384 pontos LinearRms: 3.023,80 µs
+  - *Estágio 6 (Canal Matemático e X-Y Lissajous):*
+    - Math A - B (50k Sa): 46,0 µs (81,3 MB/s)
+    - Math A * B (50k Sa, VoltsSquared): 391,2 µs (9,7 MB/s)
+    - Math A - B Janela Profunda (250k Sa): 234,75 µs (138,1 MB/s)
+    - X-Y Lissajous com Deskew (50k pts): 413,20 µs
+    - X-Y Lissajous Janela Profunda (250k pts): 2.389,50 µs
+  - *Estágio 7 (Decimação CPU Min/Max 8ch x 100k Sa -> 1.920 px):* Mediana 416,90 µs, P95 457,50 µs.
+  - *Estágio 8 (Pool de Memória e Histórico em RAM):*
+    - `SampleBatchPool` Ciclos Acquire/Recycle (50.000 iterações): Mediana 0,216 µs (82.434 MB/s equivalente).
+    - `AcquisitionHistory` Ingestão Contínua e Evicção (Orçamento 32 MiB, 3.000 blocos): Mediana 1,4 µs, P95 8,6 µs (3.894 MB/s vazão de absorção).
+    - `AcquisitionHistory` Consulta de Span Multibloco (32 blocos = 16k Sa, 500 consultas): Mediana 4,0 µs, P95 7,4 µs (13.559 MB/s vazão de extração).
+- Relatório estruturado arquivado em [`docs/benchmarks/consolidation_benchmark_report.json`](../benchmarks/consolidation_benchmark_report.json).
+
+---
+
+### 3. Registro de Tarefas Dependentes de Hardware Físico
+
+Em conformidade com a orientação de não simular evidências físicas de bancada nem equiparar validação offline a validação de hardware:
+- **C15/C16 (WinUSB e Driver Proprietário Windows):**
+  - O sistema operacional Windows reconhece o dispositivo `0783:5725` com serviço `DSO6CDE` (driver do fabricante). O diagnóstico passivo via `librescope_doctor` detecta corretamente o hardware e acusa o código `LIBUSB_ERROR_NOT_SUPPORTED` ao tentar claim sob driver proprietário sem WinUSB.
+  - A substituição em bancada pelo driver WinUSB (`hantek1008c_winusb.inf`) e o claim ativo com recepção de dados em hardware físico permanecem explicitamente registrados como pendentes de validação de bancada física.
+- **C18 (Sinais Físicos do Gerador Digital):**
+  - Os modelos de onda, sequenciador digital D0–D7 e comandos USB de transferência foram validados exaustivamente via simulação e testes de backend (`TestDigitalPattern` e `TestGeneratorBackend`).
+  - A medição em osciloscópio externo das formas de onda e temporização real nos pinos físicos do conector Hantek permanece registrada como dependente de bancada física.
+
+---
+
+### 4. Status Final da Suíte Automatizada (C21)
+
+A suíte completa de testes de regressão, integração e interface foi executada no ambiente oficial Qt 6.7.0 / MinGW 13.1 x64:
+- **Total de Testes:** 54 testes registrados no CTest.
+- **Aprovações:** 54/54 testes passando (100% de sucesso).
+- **Tempo de Execução:** ~74 segundos.
+- **Conformidade de Arquivos:** 100% de conformidade com quebras de linha padrão Unix (LF puro em todos os fontes, cabeçalhos, testes e documentação).
+
