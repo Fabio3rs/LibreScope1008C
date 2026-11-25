@@ -590,7 +590,7 @@ void test_bounded_queue_preserves_accepted_blocks() {
     TEST_ASSERT(queue.submit(batch));
     entered.get_future().wait();
     bool accepted = true;
-    for (size_t i = 1; i < RecordingQueue::capacity; ++i) {
+    for (size_t i = 1; i < queue.capacity(); ++i) {
         batch.sequence_id = i;
         accepted &= queue.submit(batch);
     }
@@ -598,11 +598,11 @@ void test_bounded_queue_preserves_accepted_blocks() {
     release.set_value();
     queue.finish();
     TEST_ASSERT(accepted && !overflow_accepted);
-    TEST_ASSERT(queue.peak_size() == RecordingQueue::capacity);
+    TEST_ASSERT(queue.peak_size() == queue.capacity());
     TEST_ASSERT(queue.dropped() == 1);
     TEST_ASSERT(queue.statistics().rejected == 1 && queue.statistics().abandoned == 0);
     TEST_ASSERT(queue.error() == core::DeviceError::BufferOverflow);
-    TEST_ASSERT(written.size() == RecordingQueue::capacity);
+    TEST_ASSERT(written.size() == queue.capacity());
     for (size_t i = 0; i < written.size(); ++i) TEST_ASSERT(written[i] == i);
 }
 

@@ -4,6 +4,7 @@
 #include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
+#include "hantek/recording/recording_queue.hpp"
 #include "local_transport.hpp"
 #include "vendor/json11/json11.hpp"
 #include <cmath>
@@ -795,6 +796,7 @@ struct Session {
         uint64_t rotate_bytes = 0;
         uint64_t rotate_seconds = 0;
         uint64_t disk_reserve_bytes = 0;
+        uint64_t queue_blocks = 0;
         const bool has_disk_reserve = request.object_items().contains("disk_reserve_bytes");
         const bool recording = record.is_bool() ? record.bool_value() : record_enabled;
         const auto read_recording_limit = [&](const char* name, uint64_t& limit, double minimum) {
@@ -812,6 +814,10 @@ struct Session {
             return error("rotation limits require recording and positive integer values");
         if (!read_recording_limit("disk_reserve_bytes", disk_reserve_bytes, 0))
             return error("disk_reserve_bytes requires recording and nonnegative integer bytes");
+        if (!read_recording_limit("queue_blocks", queue_blocks,
+                                  static_cast<double>(recording::RecordingQueue::min_capacity)) ||
+            queue_blocks > recording::RecordingQueue::max_capacity_limit)
+            return error("queue_blocks requires recording and an integer between 2 and 4096");
         const auto& sync = request["sync_on_close"];
         if (request.object_items().contains("sync_on_close") &&
             (!sync.is_bool() || (sync.bool_value() && !recording)))
@@ -827,11 +833,13 @@ struct Session {
         }
         record_enabled = recording;
         return start_worker(rotate_bytes, rotate_seconds,
-                            has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt, sync.bool_value());
+                            has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt, sync.bool_value(),
+                            queue_blocks);
     }
 
     Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
-                              std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false) {
+                              std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false,
+                              uint64_t queue_blocks = 0) {
         if (idle_device_) {
             idle_device_->close();
             idle_device_.reset();
@@ -865,6 +873,7 @@ struct Session {
             if (disk_reserve_bytes)
                 args.insert(args.end(), {"--disk-reserve-bytes", std::to_string(*disk_reserve_bytes)});
             if (sync_on_close) args.push_back("--sync-on-close");
+            if (queue_blocks) args.insert(args.end(), {"--queue-blocks", std::to_string(queue_blocks)});
         } else {
             args.push_back("--no-record");
         }

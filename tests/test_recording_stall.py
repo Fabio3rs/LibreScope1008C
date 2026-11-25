@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as root:
         reader.start()
         result = subprocess.run([daemon, "--device", "sim", "--channel-mask", "255", "--rate", "3",
                                  "--output", address, "--overwrite", "--duration", str(duration),
-                                 "--queue-policy", "drop"], capture_output=True, timeout=24 if resume else 12)
+                                 "--queue-policy", "drop", "--queue-blocks", "8"], capture_output=True, timeout=24 if resume else 12)
         reader.join(timeout=3)
         if reader.is_alive() or errors:
             raise RuntimeError(f"Stalled pipe did not drain: {errors}")

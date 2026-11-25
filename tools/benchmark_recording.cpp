@@ -93,7 +93,7 @@ int main(int argc, char** argv) {
                      std::nullopt, recording::CaptureCreation::Exclusive)) return 1;
     // At most capacity batches can be resident. A failed submit stops the
     // producer before an arrival timestamp for a live slot can be reused.
-    std::array<Clock::time_point, recording::RecordingQueue::capacity + 1> arrivals{};
+    std::vector<Clock::time_point> arrivals(recording::RecordingQueue::default_capacity + 1);
     std::vector<double> latency_ms;
     latency_ms.reserve(duration * 60);
     recording::RecordingQueue queue([&](const core::SampleBatch& b) {

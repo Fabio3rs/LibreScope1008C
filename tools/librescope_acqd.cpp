@@ -300,6 +300,7 @@ void print_help(const char* prog) {
               << "  --rotate-bytes N          Rotaciona entre blocos apos atingir N bytes de dados\n"
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
+              << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 64)\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
               << "  --sim-ch1-hz HZ           Frequencia da senoide CH1 no simulador\n"
               << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
@@ -352,11 +353,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::optional<uint64_t> disk_reserve_bytes;
     std::optional<float> sim_ch1_hz;
     auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
-    constexpr std::array<std::string_view, 22> options{
+    uint64_t queue_blocks = hantek::recording::RecordingQueue::default_capacity;
+    constexpr std::array<std::string_view, 23> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert", "--queue-policy", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
+        "--probe", "--invert", "--queue-policy", "--queue-blocks", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -492,6 +494,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             float hz = 0;
             valid = parse_number(value, hz) && std::isfinite(hz) && hz > 0;
             if (valid) sim_ch1_hz = hz;
+        } else if (arg == "--queue-blocks") {
+            valid = parse_nonnegative(value, queue_blocks) &&
+                    queue_blocks >= hantek::recording::RecordingQueue::min_capacity &&
+                    queue_blocks <= hantek::recording::RecordingQueue::max_capacity_limit;
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
@@ -721,7 +727,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         auto result = rotating ? rotated.flush() : writer.flush();
         if (result && preview) preview->blocks = flushed_blocks();
         return result;
-    }, queue_policy);
+    }, queue_policy, static_cast<size_t>(queue_blocks));
     auto update_diagnostics = [&](size_t unpublished_bytes, size_t cancelled_bytes = 0) {
         if (!preview) return;
         const auto stats = queue.statistics();
@@ -922,7 +928,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     device->close();
     queue.finish();
-    std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity << "\n";
+    std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity() << "\n";
     if (record) {
         if (terminal_usb_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
         if (terminal_queue_gap) std::cout << "[LACUNA] Fila de gravacao descartou o fim da captura\n";

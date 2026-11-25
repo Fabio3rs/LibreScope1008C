@@ -42,6 +42,8 @@ with tempfile.TemporaryDirectory() as temp:
     ] + [
         ("--channels", value) for value in ("0", "9", "-2", "2foo", "1.5")
     ] + [
+        ("--queue-blocks", value) for value in ("0", "1", "4097", "-8", "8x", "")
+    ] + [
         ("--rate", "-1"), ("--rate", "1000"), ("--rate", "2x"),
         ("--range", "1=2.5V"), ("--device", "usb", "--range", "0=20V"),
         ("--trigger-level", "0"), ("--device", "usb", "--trigger-level", "nan"),

@@ -90,11 +90,11 @@ void test_policy_stop_on_overflow() {
     TEST_ASSERT(queue.overflow_policy() == QueueOverflowPolicy::StopOnOverflow);
 
     // Preenche a capacidade exata (8 blocos)
-    for (size_t i = 0; i < RecordingQueue::capacity; ++i) {
+    for (size_t i = 0; i < queue.capacity(); ++i) {
         bool ok = queue.submit(make_batch(i));
         TEST_ASSERT(ok);
     }
-    TEST_ASSERT(queue.size() == RecordingQueue::capacity);
+    TEST_ASSERT(queue.size() == queue.capacity());
 
     // O 9º bloco deve ser rejeitado e definir erro BufferOverflow
     bool overflow_ok = queue.submit(make_batch(100));
@@ -109,8 +109,8 @@ void test_policy_stop_on_overflow() {
     hold_sink.store(false);
     queue.finish();
 
-    TEST_ASSERT(received_seqs.size() == RecordingQueue::capacity);
-    for (size_t i = 0; i < RecordingQueue::capacity; ++i) {
+    TEST_ASSERT(received_seqs.size() == queue.capacity());
+    for (size_t i = 0; i < queue.capacity(); ++i) {
         TEST_ASSERT(received_seqs[i] == i);
     }
 }
@@ -133,12 +133,12 @@ void test_policy_drop_and_record_gap_with_capture_file() {
         return writer.write_batch(b);
     }, [&]() {
         return writer.flush();
-    }, QueueOverflowPolicy::DropAndRecordGap);
+    }, QueueOverflowPolicy::DropAndRecordGap, 8);
 
     TEST_ASSERT(queue.overflow_policy() == QueueOverflowPolicy::DropAndRecordGap);
 
     // 1. Enche a fila de 8 blocos (0..7) enquanto o sink esta pausado
-    for (uint64_t i = 0; i < RecordingQueue::capacity; ++i) {
+    for (uint64_t i = 0; i < queue.capacity(); ++i) {
         TEST_ASSERT(queue.submit(make_batch(i)));
     }
 
@@ -232,7 +232,7 @@ void test_policy_block_producer_timeout() {
     TEST_ASSERT(queue.block_timeout() == std::chrono::milliseconds(40));
 
     // Preenche capacidade
-    for (size_t i = 0; i < RecordingQueue::capacity; ++i) {
+    for (size_t i = 0; i < queue.capacity(); ++i) {
         TEST_ASSERT(queue.submit(make_batch(i)));
     }
 
@@ -263,7 +263,7 @@ void test_emergency_abort_deterministic_time() {
     }, {});
 
     // Enche toda a capacidade
-    for (size_t i = 0; i < RecordingQueue::capacity; ++i) {
+    for (size_t i = 0; i < queue.capacity(); ++i) {
         queue.submit(make_batch(i));
     }
 
@@ -405,6 +405,35 @@ void test_preview_decoupling_under_heavy_load() {
 
 } // namespace
 
+
+// 9. Capacidade escolhida por sessao: limites aplicados e ocupacao exata
+void test_runtime_capacity() {
+    const auto never = [](const core::SampleBatch&) -> std::expected<void, core::DeviceError> { return {}; };
+    {
+        RecordingQueue tiny(never, {}, QueueOverflowPolicy::StopOnOverflow, 0);
+        TEST_ASSERT(tiny.capacity() == RecordingQueue::min_capacity);
+        RecordingQueue huge(never, {}, QueueOverflowPolicy::StopOnOverflow, 1'000'000);
+        TEST_ASSERT(huge.capacity() == RecordingQueue::max_capacity_limit);
+        RecordingQueue standard(never);
+        TEST_ASSERT(standard.capacity() == RecordingQueue::default_capacity);
+    }
+    std::atomic<bool> hold{true};
+    std::vector<uint64_t> received;
+    RecordingQueue queue([&](const core::SampleBatch& b) -> std::expected<void, core::DeviceError> {
+        while (hold.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        received.push_back(b.sequence_id);
+        return {};
+    }, {}, QueueOverflowPolicy::StopOnOverflow, 3);
+    TEST_ASSERT(queue.capacity() == 3);
+    // The consumer may already hold the first slot; the queue still counts it.
+    for (uint64_t i = 0; i < 3; ++i) TEST_ASSERT(queue.submit(make_batch(i)));
+    TEST_ASSERT(!queue.submit(make_batch(3)));
+    TEST_ASSERT(queue.error() == core::DeviceError::BufferOverflow);
+    hold.store(false);
+    queue.finish();
+    TEST_ASSERT((received == std::vector<uint64_t>{0, 1, 2}));
+}
+
 int main() {
     std::cout << "=== TestRecordingQueueControl (G15) ===\n";
     run_test("test_policy_stop_on_overflow", test_policy_stop_on_overflow);
@@ -415,6 +444,7 @@ int main() {
     run_test("test_memory_and_in_flight_accounting", test_memory_and_in_flight_accounting);
     run_test("test_raw16_preservation_in_queue", test_raw16_preservation_in_queue);
     run_test("test_preview_decoupling_under_heavy_load", test_preview_decoupling_under_heavy_load);
+    run_test("test_runtime_capacity", test_runtime_capacity);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;

@@ -10,6 +10,7 @@
 #include <new>
 #include <optional>
 #include <thread>
+#include <vector>
 #include "hantek/core/errors.hpp"
 #include "hantek/core/samples.hpp"
 
@@ -24,10 +25,15 @@ enum class QueueOverflowPolicy {
 
 // One acquisition callback and one disk writer. The consumer owns its slot
 // until the sink returns, so producers never wait for file I/O.
+// Capacity is chosen per session: it bounds how long the writer may stall
+// (capacity x block duration) before the overflow policy applies. Slots are
+// allocated once and their sample vectors keep their capacity across reuse.
 class RecordingQueue {
 public:
     using Sink = std::function<std::expected<void, core::DeviceError>(const core::SampleBatch&)>;
-    static constexpr size_t capacity = 8;
+    static constexpr size_t default_capacity = 64;
+    static constexpr size_t min_capacity = 2;
+    static constexpr size_t max_capacity_limit = 4096;
     struct Statistics {
         size_t peak_size{};
         uint64_t rejected{};
@@ -36,8 +42,10 @@ public:
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
-    explicit RecordingQueue(Sink sink, Flush flush = {}, QueueOverflowPolicy policy = QueueOverflowPolicy::StopOnOverflow)
-        : sink_(std::move(sink)), flush_(std::move(flush)), policy_(policy), worker_([this] { consume(); }) {}
+    explicit RecordingQueue(Sink sink, Flush flush = {}, QueueOverflowPolicy policy = QueueOverflowPolicy::StopOnOverflow,
+                            size_t capacity = default_capacity)
+        : sink_(std::move(sink)), flush_(std::move(flush)), policy_(policy),
+          slots_(std::clamp(capacity, min_capacity, max_capacity_limit)), worker_([this] { consume(); }) {}
     ~RecordingQueue() { finish(); }
 
     void set_overflow_policy(QueueOverflowPolicy policy) noexcept {
@@ -67,12 +75,12 @@ public:
             return false;
         }
 
-        if (size_ == capacity) {
+        if (size_ == slots_.size()) {
             if (policy_ == QueueOverflowPolicy::BlockProducer) {
                 const auto wait_ok = space_available_.wait_for(lock, block_timeout_, [this] {
-                    return size_ < capacity || closing_ || emergency_aborted_ || error_ != core::DeviceError::None;
+                    return size_ < slots_.size() || closing_ || emergency_aborted_ || error_ != core::DeviceError::None;
                 });
-                if (!wait_ok || closing_ || emergency_aborted_ || error_ != core::DeviceError::None || size_ == capacity) {
+                if (!wait_ok || closing_ || emergency_aborted_ || error_ != core::DeviceError::None || size_ == slots_.size()) {
                     ++statistics_.rejected;
                     if (error_ == core::DeviceError::None && !closing_ && !emergency_aborted_) {
                         error_ = core::DeviceError::BufferOverflow;
@@ -92,7 +100,7 @@ public:
         }
 
         try {
-            auto& slot = slots_[(head_ + size_) % capacity];
+            auto& slot = slots_[(head_ + size_) % slots_.size()];
             if (prefix_points) {
                 slot.sequence_id = batch.sequence_id;
                 slot.timestamp_seconds = batch.timestamp_seconds;
@@ -184,9 +192,8 @@ public:
         std::lock_guard lock(mutex_);
         return size_;
     }
-    [[nodiscard]] static constexpr size_t max_capacity() noexcept {
-        return capacity;
-    }
+    [[nodiscard]] size_t capacity() const noexcept { return slots_.size(); }
+    [[nodiscard]] size_t max_capacity() const noexcept { return slots_.size(); }
     [[nodiscard]] bool empty() const {
         std::lock_guard lock(mutex_);
         return size_ == 0;
@@ -196,7 +203,7 @@ public:
         std::lock_guard lock(mutex_);
         size_t total = 0;
         for (size_t i = 0; i < size_; ++i) {
-            const auto& b = slots_[(head_ + i) % capacity];
+            const auto& b = slots_[(head_ + i) % slots_.size()];
             total += sizeof(core::SampleBatch);
             for (const auto& ch : b.channels) {
                 total += ch.capacity() * sizeof(core::VoltageSample);
@@ -286,7 +293,7 @@ private:
                 size_ = 0;
                 return;
             }
-            head_ = (head_ + 1) % capacity;
+            head_ = (head_ + 1) % slots_.size();
             --size_;
             space_available_.notify_one();
             if (flush_ && !deadline) deadline = Clock::now() + std::chrono::milliseconds(250);
@@ -308,7 +315,7 @@ private:
     Flush flush_;
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     std::chrono::milliseconds block_timeout_{1000};
-    std::array<core::SampleBatch, capacity> slots_{};
+    std::vector<core::SampleBatch> slots_;
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::condition_variable space_available_;
