@@ -802,6 +802,7 @@ ApplicationWindow {
                 radius: 3
 
                 RowLayout {
+                    id: diagnosticBannerRow
                     anchors.fill: parent
                     anchors.leftMargin: 8
                     anchors.rightMargin: 8
@@ -824,6 +825,9 @@ ApplicationWindow {
                         font.family: "Monospace"
                         font.pixelSize: 11
                         Layout.fillWidth: true
+                        // The diagnostic and gap description must stay readable when
+                        // the banner is narrow; secondary telemetry gives way first.
+                        Layout.minimumWidth: Math.min(implicitWidth, 160)
                         wrapMode: scopeController && scopeController.replayPosition ? Text.Wrap : Text.NoWrap
                         elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
                     }
@@ -831,7 +835,10 @@ ApplicationWindow {
                     Label {
                         id: historyTelemetryLabel
                         objectName: "historyTelemetryLabel"
-                        visible: scopeController && scopeController.historyBlocksCount > 0
+                        visible: scopeController && scopeController.historyBlocksCount > 0 &&
+                                 diagnosticBannerRow.width >= 760
+                        Layout.maximumWidth: Math.max(0, diagnosticBannerRow.width * 0.35)
+                        elide: Text.ElideRight
                         color: ScopeTheme.textSecondary
                         font.pixelSize: 11
                         font.family: "Monospace"

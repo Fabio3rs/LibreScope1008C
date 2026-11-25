@@ -1,0 +1,76 @@
+// Differential probe for the vendor HTFFTDll.dll (Windows x86 only).
+//
+// dsoHTFFT at 0x10001350 is __stdcall (RET 0x14), verified in Ghidra:
+//   int16 dsoHTFFT(const double* input, uint32 n, uint32 window,
+//                  double* magnitudes /* n/2 */, int16 decibels);
+// Window codes (FUN_100010c0): 0 rectangular, 1 Hann, 2 Hamming,
+// 3 Blackman, 4 "Bartlett", 5 "flat top". The DLL is loaded from the path
+// given by the user and never redistributed.
+//
+// Output: one JSON object per line with the full magnitude spectrum.
+
+#include <windows.h>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <numbers>
+#include <string>
+#include <vector>
+
+namespace {
+using FftFn = int16_t(__stdcall*)(const double* input, uint32_t n, uint32_t window, double* magnitudes,
+                                  int16_t decibels);
+
+struct Signal {
+    std::string name;
+    std::vector<double> samples;
+};
+
+std::vector<Signal> signals(uint32_t n) {
+    std::vector<Signal> result;
+    const auto tone = [n](double bin, double amplitude, double offset) {
+        std::vector<double> s(n);
+        for (uint32_t i = 0; i < n; ++i)
+            s[i] = offset + amplitude * std::sin(2 * std::numbers::pi * bin * i / n);
+        return s;
+    };
+    result.push_back({"sine_1vpk_bin64", tone(64.0, 1.0, 0.0)});
+    result.push_back({"sine_1vpk_bin64_5", tone(64.5, 1.0, 0.0)});
+    result.push_back({"dc_1v", tone(0.0, 0.0, 1.0)});
+    return result;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc != 2) {
+        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll>\n");
+        return 2;
+    }
+    const HMODULE module = LoadLibraryExA(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!module) {
+        std::fprintf(stderr, "LoadLibrary failed: %lu\n", GetLastError());
+        return 1;
+    }
+    const auto fft = reinterpret_cast<FftFn>(reinterpret_cast<void*>(GetProcAddress(module, "dsoHTFFT")));
+    if (!fft) {
+        std::fprintf(stderr, "missing export dsoHTFFT\n");
+        return 1;
+    }
+    constexpr uint32_t n = 1024;
+    for (const auto& signal : signals(n)) {
+        for (uint32_t window = 0; window <= 5; ++window) {
+            for (int16_t decibels = 0; decibels <= 1; ++decibels) {
+                std::vector<double> magnitudes(n / 2, std::nan(""));
+                const auto status = fft(signal.samples.data(), n, window, magnitudes.data(), decibels);
+                std::printf("{\"signal\":\"%s\",\"n\":%u,\"window\":%u,\"decibels\":%d,\"status\":%d,\"magnitudes\":[",
+                            signal.name.c_str(), n, window, decibels, status);
+                for (size_t k = 0; k < magnitudes.size(); ++k)
+                    std::printf(k ? ",%.12g" : "%.12g", magnitudes[k]);
+                std::printf("]}\n");
+            }
+        }
+    }
+    FreeLibrary(module);
+    return 0;
+}
