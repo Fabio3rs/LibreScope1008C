@@ -25,6 +25,7 @@
 
 #include "hantek/core/types.hpp"
 #include "hantek/core/samples.hpp"
+#include "hantek/core/block_pool.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -34,6 +35,7 @@
 #include "hantek/dsp/fft_processor.hpp"
 #include "hantek/dsp/math_channel.hpp"
 #include "hantek/dsp/xy_plot.hpp"
+#include "hantek/service/acquisition.hpp"
 #include "tests/temp_directory.hpp"
 
 namespace {
@@ -142,6 +144,7 @@ int main(int argc, char** argv) {
     bool raw_samples = false;
     constexpr size_t mib = 1024 * 1024;
     std::optional<size_t> replay_cache_limit;
+    size_t history_budget_bytes = 32 * mib;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--sync-on-close" && !sync_on_close) {
@@ -166,14 +169,24 @@ int main(int argc, char** argv) {
                 return 2;
             }
             replay_cache_limit = count * mib;
+        } else if (arg == "--history-budget-mib" && i + 1 < argc) {
+            const std::string_view value = argv[++i];
+            size_t count = 0;
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
+            if (error != std::errc{} || end != value.data() + value.size() ||
+                count > std::numeric_limits<size_t>::max() / mib) {
+                std::cerr << "Orcamento de historico invalido: " << value << '\n';
+                return 2;
+            }
+            history_budget_bytes = count * mib;
         } else {
             std::cerr << "Uso: benchmark_pipeline [--channels 1|8] [--raw16] [--sync-on-close] "
-                         "[--replay-cache-mib N | --no-replay-cache] [--json arquivo.json]\n";
+                         "[--replay-cache-mib N | --no-replay-cache] [--history-budget-mib N] [--json arquivo.json]\n";
             return 2;
         }
     }
     std::cout << "========================================================================================\n"
-              << " Hantek 1008C Native - End-to-End Pipeline Performance Benchmark (G36)\n"
+              << " Hantek 1008C Native - End-to-End Pipeline Performance Benchmark (G36/C19)\n"
               << "========================================================================================\n";
 
     const size_t initial_rss = get_current_rss_bytes();
@@ -187,13 +200,14 @@ int main(int argc, char** argv) {
     uint64_t replay_cache_hits = 0;
     uint64_t replay_cache_misses = 0;
     size_t replay_cache_bytes = 0;
+    hantek::service::AcquisitionHistory::Status history_final_status{};
     const size_t cache_limit = replay_cache_limit.value_or(
         hantek::recording::IndexedCaptureReader::default_cache_memory_bytes);
 
     // -------------------------------------------------------------------------
     // 1. Ingestão e Conversão de Pacotes (SimulatedDevice)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 1/7] Ingestao de Lotes Simulados ... " << std::flush;
+    std::cout << "[BENCH 1/8] Ingestao de Lotes Simulados ... " << std::flush;
     {
         hantek::backends::SimulatedDevice sim;
         if (!sim.open().has_value()) {
@@ -245,7 +259,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // 2. Gravação de sessão LSREC com CRC32.
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 2/7] Gravacao de Captura LSREC v3 (CaptureWriter) ... " << std::flush;
+    std::cout << "[BENCH 2/8] Gravacao de Captura LSREC v3 (CaptureWriter) ... " << std::flush;
     const auto bench_lsrec = test::temp_directory() / "capture.lsrec";
     {
         hantek::recording::CaptureWriter writer;
@@ -312,7 +326,7 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // 3. Leitura Indexada e Acesso Aleatório (IndexedCaptureReader)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 3/7] Leitura Indexada e Busca Aleatoria (IndexedCaptureReader) ... " << std::flush;
+    std::cout << "[BENCH 3/8] Leitura Indexada e Busca Aleatoria (IndexedCaptureReader) ... " << std::flush;
     {
         hantek::recording::IndexedCaptureReader reader;
         reader.set_cache_memory_limit(cache_limit);
@@ -358,16 +372,16 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // 4. Medições Automáticas Completas (20 Medidas Simultâneas nos 8 Canais)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 4/7] 20 Medidas Fisicas nos 8 Canais (SignalProcessor)\n" << std::flush;
+    std::cout << "[BENCH 4/8] 20 Medidas Fisicas nos 8 Canais (SignalProcessor)\n" << std::flush;
     {
-        const size_t window_sizes[] = {4000, 20000, 100000};
+        const size_t window_sizes[] = {4000, 20000, 100000, 250000};
         for (size_t ws : window_sizes) {
             std::vector<std::vector<float>> channels(8);
             for (size_t ch = 0; ch < 8; ++ch) {
                 channels[ch] = generate_synthetic_signal(ws, 100.0f * (ch + 1));
             }
 
-            const size_t iterations = 100;
+            const size_t iterations = (ws >= 250000) ? 25 : 100;
             std::vector<double> times_us;
             times_us.reserve(iterations);
 
@@ -393,13 +407,13 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // 5. Transformada Rápida de Fourier (FftProcessor Cooley-Tukey Radix-2)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 5/7] Espectro FFT Cooley-Tukey Radix-2 (FftProcessor) ... " << std::flush;
+    std::cout << "[BENCH 5/8] Espectro FFT Cooley-Tukey Radix-2 (FftProcessor) ... " << std::flush;
     {
-        const size_t fft_sizes[] = {1024, 2048, 4096};
-        auto raw_signal = generate_synthetic_signal(8192, 2500.0f);
+        const size_t fft_sizes[] = {1024, 2048, 4096, 8192, 16384, 32768, 65536};
+        auto raw_signal = generate_synthetic_signal(65536, 2500.0f);
 
         for (size_t n : fft_sizes) {
-            const size_t iterations = 200;
+            const size_t iterations = (n >= 32768) ? 25 : ((n >= 8192) ? 50 : 100);
             std::vector<double> times_us;
             times_us.reserve(iterations);
 
@@ -419,19 +433,42 @@ int main(int argc, char** argv) {
             auto stats = BenchmarkStats::compute(name, times_us);
             results.push_back(stats);
         }
-        std::cout << "OK (1024 pts: " << results[results.size() - 3].median_us << " us, 4096 pts: "
+
+        // Teste de escala linear RMS (V RMS C11) em 16384 pontos
+        {
+            const size_t n = 16384;
+            const size_t iterations = 50;
+            std::vector<double> times_us;
+            times_us.reserve(iterations);
+            for (size_t it = 0; it < iterations; ++it) {
+                auto t0 = std::chrono::steady_clock::now();
+                auto res = hantek::dsp::FftProcessor::compute(
+                    raw_signal, 200000.0, hantek::dsp::FftWindowType::Hanning,
+                    hantek::dsp::FftScaleType::LinearRms, n);
+                auto t1 = std::chrono::steady_clock::now();
+                if (res.valid) {
+                    times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                }
+            }
+            results.push_back(BenchmarkStats::compute("FFT Radix-2 LinearRms (16384 points)", times_us));
+        }
+
+        std::cout << "OK (1024 pts: " << results[results.size() - 8].median_us << " us, 65536 pts: "
+                  << results[results.size() - 2].median_us << " us, 16k RMS: "
                   << results.back().median_us << " us)\n";
     }
 
     // -------------------------------------------------------------------------
     // 6. Canal Matemático e Curva Paramétrica X-Y (Lissajous)
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 6/7] Canal Matematico e Plano X-Y (Math & XyProcessor) ... " << std::flush;
+    std::cout << "[BENCH 6/8] Canal Matematico e Plano X-Y (Math & XyProcessor) ... " << std::flush;
     {
         auto sig_a = generate_synthetic_signal(50000, 1000.0f);
         auto sig_b = generate_synthetic_signal(50000, 1000.0f);
+        auto deep_a = generate_synthetic_signal(250000, 1000.0f);
+        auto deep_b = generate_synthetic_signal(250000, 1000.0f);
 
-        // Math A - B
+        // Math A - B (50k Sa)
         {
             const size_t iterations = 100;
             std::vector<double> times_us;
@@ -447,10 +484,48 @@ int main(int argc, char** argv) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
                 }
             }
-            results.push_back(BenchmarkStats::compute("Math Channel A - B (50k Sa)", times_us));
+            results.push_back(BenchmarkStats::compute("Math Channel A - B (50k Sa)", times_us, 50000 * sizeof(float) * 2, 50000 * iterations));
         }
 
-        // X-Y Lissajous com Deskew Temporal
+        // Math A * B (50k Sa, VoltsSquared C11)
+        {
+            const size_t iterations = 100;
+            std::vector<double> times_us;
+            times_us.reserve(iterations);
+            for (size_t it = 0; it < iterations; ++it) {
+                auto t0 = std::chrono::steady_clock::now();
+                auto res = hantek::dsp::MathProcessor::compute(
+                    hantek::dsp::MathOperator::Multiply,
+                    sig_a, 200000.0, hantek::core::PhysicalUnit::Volts,
+                    sig_b, 200000.0, hantek::core::PhysicalUnit::Volts);
+                auto t1 = std::chrono::steady_clock::now();
+                if (res.valid) {
+                    times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                }
+            }
+            results.push_back(BenchmarkStats::compute("Math Channel A * B (50k Sa)", times_us, 50000 * sizeof(float) * 2, 50000 * iterations));
+        }
+
+        // Math A - B Deep Window (250k Sa)
+        {
+            const size_t iterations = 50;
+            std::vector<double> times_us;
+            times_us.reserve(iterations);
+            for (size_t it = 0; it < iterations; ++it) {
+                auto t0 = std::chrono::steady_clock::now();
+                auto res = hantek::dsp::MathProcessor::compute(
+                    hantek::dsp::MathOperator::Subtract,
+                    deep_a, 200000.0, hantek::core::PhysicalUnit::Volts,
+                    deep_b, 200000.0, hantek::core::PhysicalUnit::Volts);
+                auto t1 = std::chrono::steady_clock::now();
+                if (res.valid) {
+                    times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                }
+            }
+            results.push_back(BenchmarkStats::compute("Math Channel A - B Deep Window (250k Sa)", times_us, 250000 * sizeof(float) * 2, 250000 * iterations));
+        }
+
+        // X-Y Lissajous com Deskew Temporal (50k points)
         {
             const size_t iterations = 100;
             std::vector<double> times_us;
@@ -468,14 +543,35 @@ int main(int argc, char** argv) {
             }
             results.push_back(BenchmarkStats::compute("X-Y Lissajous with Deskew (50k points)", times_us));
         }
-        std::cout << "OK (Math: " << results[results.size() - 2].median_us << " us, X-Y: "
-                  << results.back().median_us << " us)\n";
+
+        // X-Y Lissajous Deep Window (250k points)
+        {
+            const size_t iterations = 25;
+            std::vector<double> times_us;
+            times_us.reserve(iterations);
+            for (size_t it = 0; it < iterations; ++it) {
+                auto t0 = std::chrono::steady_clock::now();
+                auto res = hantek::dsp::XyProcessor::compute(
+                    deep_a, 200000.0, hantek::core::PhysicalUnit::Volts,
+                    deep_b, 200000.0, hantek::core::PhysicalUnit::Volts,
+                    0.00005); // 50 us deskew
+                auto t1 = std::chrono::steady_clock::now();
+                if (res.valid) {
+                    times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                }
+            }
+            results.push_back(BenchmarkStats::compute("X-Y Lissajous Deep Window (250k points)", times_us));
+        }
+        std::cout << "OK (Math 50k: " << results[results.size() - 5].median_us
+                  << " us, Math 250k: " << results[results.size() - 3].median_us
+                  << " us, X-Y 50k: " << results[results.size() - 2].median_us
+                  << " us, X-Y 250k: " << results.back().median_us << " us)\n";
     }
 
     // -------------------------------------------------------------------------
     // 7. Decimação min/max em CPU (8 canais).
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 7/7] Decimacao min/max em CPU (8ch x 100k Sa) ... " << std::flush;
+    std::cout << "[BENCH 7/8] Decimacao min/max em CPU (8ch x 100k Sa) ... " << std::flush;
     {
         const size_t num_samples = 100000;
         const size_t target_pixels = 1920; // 1080p
@@ -519,6 +615,105 @@ int main(int argc, char** argv) {
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us)\n";
     }
 
+    // -------------------------------------------------------------------------
+    // 8. Pool de Memória e Histórico Contínuo em RAM (SampleBatchPool & AcquisitionHistory)
+    // -------------------------------------------------------------------------
+    std::cout << "[BENCH 8/8] Pool de Memoria e Historico Continuo em RAM ... " << std::flush;
+    {
+        // 8.1 Benchmark de SampleBatchPool: 50.000 ciclos de acquire e recycle
+        {
+            hantek::core::SampleBatchPool pool(256, 1000);
+            const size_t iterations = 50000;
+            std::vector<double> times_us;
+            times_us.reserve(1000);
+
+            constexpr size_t step = 50;
+            size_t total_recycled_bytes = 0;
+            for (size_t i = 0; i < iterations; i += step) {
+                auto t0 = std::chrono::steady_clock::now();
+                for (size_t s = 0; s < step; ++s) {
+                    auto batch = pool.acquire();
+                    batch.sequence_id = i + s;
+                    batch.channels[0].resize(500, 1.23f);
+                    batch.channels[1].resize(500, -2.34f);
+                    total_recycled_bytes += 1000 * sizeof(float);
+                    pool.recycle(std::move(batch));
+                }
+                auto t1 = std::chrono::steady_clock::now();
+                times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count() / step);
+            }
+            auto stats = BenchmarkStats::compute("SampleBatchPool Acquire/Recycle (2ch x 500 Sa)", times_us, total_recycled_bytes);
+            results.push_back(stats);
+        }
+
+        // 8.2 Benchmark de Ingestão e Retenção no AcquisitionHistory (C06/C10)
+        {
+            hantek::service::AcquisitionHistory history(history_budget_bytes);
+            const size_t num_batches = 3000;
+            const size_t samples_per_ch = 500;
+            std::vector<double> push_times_us;
+            push_times_us.reserve(num_batches);
+            size_t total_history_bytes = 0;
+
+            hantek::core::SampleBatch sample_batch{};
+            sample_batch.sample_rate_hz = 200000.0;
+            for (size_t ch = 0; ch < 8; ++ch) {
+                sample_batch.channels[ch] = generate_synthetic_signal(samples_per_ch, 500.0f + ch * 100.0f);
+            }
+
+            for (size_t i = 0; i < num_batches; ++i) {
+                sample_batch.sequence_id = i;
+                sample_batch.timestamp_seconds = static_cast<double>(i) * (samples_per_ch / 200000.0);
+                auto t0 = std::chrono::steady_clock::now();
+                history.publish(sample_batch);
+                auto t1 = std::chrono::steady_clock::now();
+                push_times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                total_history_bytes += 8 * samples_per_ch * sizeof(float);
+            }
+
+            auto stats = BenchmarkStats::compute("AcquisitionHistory Streaming Ingestion & Eviction (" +
+                                                 std::to_string(history_budget_bytes / mib) + " MiB Budget)",
+                                                 push_times_us, total_history_bytes, num_batches * samples_per_ch * 8);
+            results.push_back(stats);
+
+            history_final_status = history.status();
+
+            // 8.3 Benchmark de Leitura de Janela Contínua (Multi-Block Span Query)
+            const size_t query_iterations = 500;
+            const size_t span_blocks = 32; // 32 blocos = 16.000 amostras
+            std::vector<double> query_times_us;
+            query_times_us.reserve(query_iterations);
+            size_t total_queried_samples = 0;
+
+            const uint64_t gen = history.generation();
+            const uint64_t first_seq = history_final_status.first.value_or(0);
+            const uint64_t last_seq = history_final_status.last.value_or(0);
+            const uint64_t valid_range = (last_seq > first_seq + span_blocks) ? (last_seq - first_seq - span_blocks) : 1;
+
+            for (size_t q = 0; q < query_iterations; ++q) {
+                uint64_t query_first = first_seq + ((q * 37) % valid_range);
+                bool is_continuous = false;
+                auto t0 = std::chrono::steady_clock::now();
+                auto span = history.read_continuous_channel_span(gen, query_first, span_blocks, 0, is_continuous);
+                auto t1 = std::chrono::steady_clock::now();
+                if (!span.empty() && is_continuous) {
+                    query_times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+                    total_queried_samples += span.size();
+                }
+            }
+
+            if (!query_times_us.empty()) {
+                auto q_stats = BenchmarkStats::compute(
+                    "AcquisitionHistory Multi-Block Span Query (32 blocks = 16k Sa)",
+                    query_times_us, total_queried_samples * sizeof(float), total_queried_samples);
+                results.push_back(q_stats);
+            }
+        }
+        std::cout << "OK (Pool: " << results[results.size() - 3].median_us
+                  << " us, History Push: " << results[results.size() - 2].median_us
+                  << " us, Span Query: " << results.back().median_us << " us)\n";
+    }
+
     const size_t final_rss = get_current_rss_bytes();
     std::cout << "\n Final Process RSS Memory: " << (final_rss / (1024.0 * 1024.0)) << " MB "
               << "(Delta: " << ((static_cast<double>(final_rss) - initial_rss) / (1024.0 * 1024.0)) << " MB)\n\n";
@@ -526,16 +721,16 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // Tabela Sumária de Resultados
     // -------------------------------------------------------------------------
-    std::cout << "========================================================================================================\n"
+    std::cout << "========================================================================================================================\n"
               << std::left
-              << std::setw(52) << "Operacao de Pipeline"
+              << std::setw(72) << "Operacao de Pipeline"
               << std::setw(12) << "Mediana"
               << std::setw(12) << "P95"
               << std::setw(12) << "P99"
               << std::setw(12) << "Desv. Pad."
               << std::setw(14) << "Vazao"
               << "\n"
-              << std::string(104, '-') << "\n";
+              << std::string(124, '-') << "\n";
 
     for (const auto& s : results) {
         std::string rate_str = "-";
@@ -546,7 +741,7 @@ int main(int argc, char** argv) {
         }
 
         std::cout << std::left
-                  << std::setw(52) << s.name
+                  << std::setw(72) << s.name
                   << std::setw(12) << (std::to_string(s.median_us).substr(0, 6) + " us")
                   << std::setw(12) << (std::to_string(s.p95_us).substr(0, 6) + " us")
                   << std::setw(12) << (std::to_string(s.p99_us).substr(0, 6) + " us")
@@ -554,7 +749,7 @@ int main(int argc, char** argv) {
                   << std::setw(14) << rate_str
                   << "\n";
     }
-    std::cout << "========================================================================================================\n\n";
+    std::cout << "========================================================================================================================\n\n";
 
     // -------------------------------------------------------------------------
     // Exportação opcional do relatório estruturado em JSON.
@@ -568,7 +763,7 @@ int main(int argc, char** argv) {
         const auto now = std::time(nullptr);
         json_out << "{\n"
                  << "  \"timestamp\": \"" << std::put_time(std::gmtime(&now), "%Y-%m-%dT%H:%M:%SZ") << "\",\n"
-                 << "  \"task\": \"G36\",\n"
+                 << "  \"task\": \"G36/C19\",\n"
                  << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
                  << "  \"capture_channels\": " << channel_count << ",\n"
                  << "  \"capture_format\": \"" << sample_format << "\",\n"
@@ -577,6 +772,10 @@ int main(int argc, char** argv) {
                  << "  \"replay_cache_hits\": " << replay_cache_hits << ",\n"
                  << "  \"replay_cache_misses\": " << replay_cache_misses << ",\n"
                  << "  \"replay_cache_bytes\": " << replay_cache_bytes << ",\n"
+                 << "  \"history_budget_bytes\": " << history_budget_bytes << ",\n"
+                 << "  \"history_blocks_retained\": " << history_final_status.blocks << ",\n"
+                 << "  \"history_evicted_blocks\": " << history_final_status.evicted << ",\n"
+                 << "  \"history_duration_sec\": " << history_final_status.retained_duration_sec << ",\n"
                  << "  \"environment\": {\n"
                  << "    \"compiler\": \"" LIBRESCOPE_BENCH_COMPILER "\",\n"
                  << "    \"build_type\": \"" LIBRESCOPE_BENCH_CONFIG "\",\n"
@@ -624,6 +823,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::cout << "\nAll G36 performance benchmark pipelines executed successfully!\n";
+    std::cout << "\nAll G36/C19 performance benchmark pipelines executed successfully!\n";
     return 0;
 }
