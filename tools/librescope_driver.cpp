@@ -119,11 +119,15 @@ int main(int argc, char** argv) {
         return windows_error("Set driver selection options");
     if (!SetupDiBuildDriverInfoList(devices.handle, &device, SPDIT_COMPATDRIVER))
         return windows_error("Build compatible driver list");
-    SP_DRVINFO_DATA_A candidate{};
+    // DiInstallDevice exists only as a Unicode entry point and validates
+    // cbSize against SP_DRVINFO_DATA_W; the ANSI structure fails with error 87.
+    SP_DRVINFO_DATA_W candidate{};
     candidate.cbSize = sizeof(candidate);
-    if (!SetupDiEnumDriverInfoA(devices.handle, &device, SPDIT_COMPATDRIVER, 0, &candidate))
+    if (!SetupDiEnumDriverInfoW(devices.handle, &device, SPDIT_COMPATDRIVER, 0, &candidate))
         return windows_error("Find compatible driver in specified INF");
-    std::cout << argv[2] << " -> " << argv[3] << " (" << candidate.ProviderName << ")\n";
+    char provider[LINE_LEN * 4]{};
+    WideCharToMultiByte(CP_UTF8, 0, candidate.ProviderName, -1, provider, sizeof(provider), nullptr, nullptr);
+    std::cout << argv[2] << " -> " << argv[3] << " (" << provider << ")\n";
     if (!apply) return 0;
     if (!acquisition_idle()) {
         std::cerr << "Close Scope.exe, LibreScope and its acquisition service before switching driver\n";
@@ -132,7 +136,8 @@ int main(int argc, char** argv) {
     BOOL reboot = FALSE;
     const auto library = LoadLibraryExW(L"newdev.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!library) return windows_error("Load Windows device installer");
-    const auto install = std::bit_cast<decltype(&DiInstallDevice)>(GetProcAddress(library, "DiInstallDevice"));
+    using InstallDevice = BOOL(WINAPI*)(HWND, HDEVINFO, PSP_DEVINFO_DATA, PSP_DRVINFO_DATA_W, DWORD, PBOOL);
+    const auto install = std::bit_cast<InstallDevice>(GetProcAddress(library, "DiInstallDevice"));
     if (!install) {
         const int result = windows_error("Resolve DiInstallDevice");
         FreeLibrary(library);
