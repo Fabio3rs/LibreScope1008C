@@ -25,6 +25,15 @@ function(run_checked)
     endif()
 endfunction()
 
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    set(udev_dir "${prefix}/${DATADIR}/librescope/udev")
+    if(NOT EXISTS "${udev_dir}/99-hantek1008c.rules" OR NOT EXISTS "${udev_dir}/install_udev.sh")
+        message(FATAL_ERROR "Installed udev rule and helper are missing from ${udev_dir}")
+    endif()
+    run_checked(test -x "${udev_dir}/install_udev.sh")
+    run_checked(bash -n "${udev_dir}/install_udev.sh")
+endif()
+
 execute_process(COMMAND "${bin}/hantek_cli${EXE_SUFFIX}" --doctor --json
     WORKING_DIRECTORY "${work}" RESULT_VARIABLE doctor_result
     OUTPUT_VARIABLE doctor_json ERROR_VARIABLE doctor_error)

@@ -23,6 +23,9 @@ Para permitir que usuários comuns acessem o osciloscópio sem necessidade de ex
 ```bash
 sudo bash udev/install_udev.sh
 ```
+
+Na instalação pelo CMake, execute o mesmo script no prefixo instalado, por exemplo `sudo bash /usr/local/share/librescope/udev/install_udev.sh`. O pacote instala a regra ao lado do script em `${CMAKE_INSTALL_DATADIR}/librescope/udev`, e o script aplica a regra ao sistema com privilégios administrativos.
+
 O script executa automaticamente:
 1. Cópia da regra para `/etc/udev/rules.d/99-hantek1008c.rules`
 2. Recarregamento das regras com `udevadm control --reload-rules && udevadm trigger`

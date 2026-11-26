@@ -638,6 +638,7 @@ if ((WIN32 AND usb_runtime_files) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME ${installed_smoke_test}
         COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG>
             -DBINDIR=${CMAKE_INSTALL_BINDIR}
+            -DDATADIR=${CMAKE_INSTALL_DATADIR}
             -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_installed_headless.cmake)
     set_tests_properties(${installed_smoke_test} PROPERTIES TIMEOUT 180)
