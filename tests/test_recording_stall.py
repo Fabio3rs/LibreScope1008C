@@ -76,9 +76,11 @@ with tempfile.TemporaryDirectory() as root:
         if not gaps or any(gap["resumed_sequence"] is None or gap["expected_sequence"] is None for gap in gaps):
             raise RuntimeError(f"Expected readable data after a queue gap: {events!r}")
         missing = [int(gap["resumed_sequence"]) - int(gap["expected_sequence"]) for gap in gaps]
+        if [gap["missing_sequence_count"] for gap in gaps] != [str(count) for count in missing]:
+            raise RuntimeError(f"Gap report did not preserve the sequence counts: {gaps!r}")
         if min(missing) <= 0 or sum(missing) != int(counters[1]):
             raise RuntimeError(f"Recorded gap lengths {missing} disagree with {int(counters[1])} queue rejections")
-    elif len(gaps) != 1 or gaps[0]["resumed_sequence"] is not None:
+    elif len(gaps) != 1 or gaps[0]["resumed_sequence"] is not None or gaps[0]["missing_sequence_count"] is not None:
         raise RuntimeError(f"Expected exactly one terminal gap: {events!r}")
     if int(events[-1]["gap_regions"]) != len(gaps) or int(events[-1]["readable_blocks"]) == 0:
         raise RuntimeError(f"Expected a readable capture with accounted gaps: {events!r}")
