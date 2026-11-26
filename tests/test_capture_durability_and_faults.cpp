@@ -141,6 +141,17 @@ void test_fault_truncation_mid_payload() {
     TEST_ASSERT(rec_res.has_value());
     TEST_ASSERT(rec_res->success);
     TEST_ASSERT(rec_res->valid_blocks_recovered == 5);
+    TEST_ASSERT(rec_res->gaps_detected == 1);
+    TEST_ASSERT(read_file_bytes(original) == bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(recovered));
+    const auto audit = reader.audit_integrity();
+    TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps);
+    // The terminal gap marker occupies the footer instead of a completion trailer.
+    TEST_ASSERT(!audit.has_completion_trailer && !audit.is_truncated);
+    TEST_ASSERT(audit.total_blocks_found == 5 && audit.gaps_detected == 1);
+    reader.close();
 
     safe_remove(original);
     safe_remove(recovered);
