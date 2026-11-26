@@ -142,11 +142,12 @@ void test_raw_transform_extension() {
     channel.inverted = 1;
     channel.unit = static_cast<uint8_t>(core::PhysicalUnit::Amperes);
     CaptureWriter writer;
-    TEST_ASSERT(writer.open(path, 50'000, 4, SampleStorageFormat::RawAdc12_Int16,
+    TEST_ASSERT(writer.open(path, 50'000, 5, SampleStorageFormat::RawAdc12_Int16,
                             50'000, 0, CaptureCreation::Exclusive, {}, false, extension));
     writer.enable_completion_trailer(true);
     auto batch = make_batch(0, 2, 4);
     batch.channels[2].clear();
+    batch.raw_channels[0] = {2048, 2098};
     batch.raw_channels[2] = {2048, 2548};
     TEST_ASSERT(writer.write_batch(batch));
     TEST_ASSERT(writer.close());
@@ -162,12 +163,16 @@ void test_raw_transform_extension() {
     TEST_ASSERT(indexed.open_file(path));
     const auto window = indexed.read_window(0, 2);
     TEST_ASSERT(window && window->channels[2].size() == 2);
+    TEST_ASSERT(window->transforms[2].unit == core::PhysicalUnit::Amperes);
+    const auto envelope = indexed.read_window(0, 2, 1);
+    TEST_ASSERT(envelope && envelope->transforms[2].unit == core::PhysicalUnit::Amperes);
     TEST_ASSERT(std::abs(window->channels[2][1] + 12.75f) < 1e-5f);
     TEST_ASSERT(std::abs(indexed.index_entry(0).min_volts[2] + 12.75f) < 1e-5f);
     TEST_ASSERT(std::abs(indexed.index_entry(0).max_volts[2] + 0.25f) < 1e-5f);
 
     const auto csv = test::temp_directory() / "v4_transform.csv";
     ExportOptions options;
+    options.channel_mask = 4;
     options.time_reference = TimeReference::SampleIndex;
     StreamingExporter exporter;
     TEST_ASSERT(exporter.export_to_file(indexed, csv, options));
@@ -186,8 +191,8 @@ void test_raw_transform_extension() {
         TEST_ASSERT(!result && result.error() == core::DeviceError::NotSupported);
     }
     const auto volts = test::temp_directory() / "v4_transform_volts.lsrec";
-    TEST_ASSERT(writer.open(volts, 50'000, 4));
-    TEST_ASSERT(writer.write_batch(make_batch(1, 2, 4)));
+    TEST_ASSERT(writer.open(volts, 50'000, 5));
+    TEST_ASSERT(writer.write_batch(make_batch(1, 2, 5)));
     TEST_ASSERT(writer.close());
     const auto manifest = test::temp_directory() / "v4_transform_session.json";
     {
@@ -196,11 +201,19 @@ void test_raw_transform_extension() {
         TEST_ASSERT(output.good());
     }
     TEST_ASSERT(indexed.open_session(manifest));
+    std::vector<CaptureWindowSpan> spans;
+    const auto mixed_window = indexed.read_window(0, 4, 0, &spans);
+    TEST_ASSERT(!mixed_window && mixed_window.error() == core::DeviceError::NotSupported && spans.empty());
     options.format = ExportFileFormat::Csv;
     const auto mixed = test::temp_directory() / "v4_transform_mixed.csv";
     const auto result = exporter.export_to_file(indexed, mixed, options);
     TEST_ASSERT(!result && result.error() == core::DeviceError::NotSupported);
     TEST_ASSERT(!std::filesystem::exists(mixed));
+    options.channel_mask = 1;
+    const auto stable_csv = test::temp_directory() / "v4_transform_stable.csv";
+    const auto stable_channel = exporter.export_to_file(indexed, stable_csv, options);
+    TEST_ASSERT(stable_channel && stable_channel->samples_written_per_channel == 4);
+    options.channel_mask = 4;
     options.sample_count = 2;
     TEST_ASSERT(exporter.export_to_file(indexed, mixed, options));
 

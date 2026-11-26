@@ -632,11 +632,12 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     uint64_t start_sample,
     uint64_t count,
     size_t max_display_points,
-    std::vector<CaptureWindowSpan>* spans
+    std::vector<CaptureWindowSpan>* spans,
+    uint8_t channel_mask
 ) {
     std::lock_guard lock(mutex_);
     if (spans) spans->clear();
-    if (entries_.empty() || count == 0 || (spans && max_display_points) ||
+    if (entries_.empty() || count == 0 || channel_mask == 0 || (spans && max_display_points) ||
         count > std::numeric_limits<uint64_t>::max() - start_sample) return std::unexpected(core::DeviceError::InvalidParameter);
 
     auto start_block_opt = seek_by_sample_index(start_sample);
@@ -697,7 +698,6 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             const CaptureWindowSpan span{samples_collected, take, slice_begin, entry.timestamp_ns,
                                          entry.segment_index, batch.sample_rate_hz, entry.channel_mask,
                                          slice_begin == 0 && entry.gap_before};
-            if (spans) spans->push_back(span);
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
@@ -705,9 +705,16 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                     result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
             }
             for (size_t ch = 0; ch < 8; ++ch) {
+                if (!(channel_mask & (1u << ch))) continue;
                 auto& channel = result.channels[ch];
                 const auto& source = batch.channels[ch];
                 if (!source.empty()) {
+                    const auto unit = batch.transforms[ch].unit;
+                    if (!channel.empty() && result.transforms[ch].unit != unit) {
+                        if (spans) spans->clear();
+                        return std::unexpected(core::DeviceError::NotSupported);
+                    }
+                    result.transforms[ch].unit = unit;
                     channel.resize(samples_collected, std::numeric_limits<float>::quiet_NaN());
                     channel.insert(channel.end(), source.begin() + slice_begin, source.begin() + slice_end);
                 } else if (!channel.empty()) {
@@ -720,6 +727,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                     channel[samples_collected] = std::numeric_limits<float>::quiet_NaN();
                 }
             }
+            if (spans) spans->push_back(span);
             samples_collected += take;
         }
         ++curr_block;

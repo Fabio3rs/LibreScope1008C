@@ -189,7 +189,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         const uint64_t current_sample = start_sample + samples_written;
         const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written);
 
-        auto batch_res = reader.read_window(current_sample, take, 0, &spans);
+        auto batch_res = reader.read_window(current_sample, take, 0, &spans, effective_mask);
         if (!batch_res) {
             cleanup_on_abort();
             return std::unexpected(batch_res.error());
@@ -349,7 +349,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         const uint64_t current_sample = start_sample + samples_written;
         const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written);
 
-        auto batch_res = reader.read_window(current_sample, take, 0, &spans);
+        auto batch_res = reader.read_window(current_sample, take, 0, &spans, effective_mask);
         if (!batch_res) {
             cleanup_on_abort();
             return std::unexpected(batch_res.error());
@@ -509,7 +509,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
             const uint64_t current_sample = start_sample + samples_written_this_ch;
             const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written_this_ch);
 
-            auto batch_res = reader.read_window(current_sample, take, 0, &spans);
+            auto batch_res = reader.read_window(current_sample, take, 0, &spans, effective_mask);
             if (!batch_res) {
                 cleanup_on_abort();
                 return std::unexpected(batch_res.error());

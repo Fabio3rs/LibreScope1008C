@@ -156,12 +156,14 @@ public:
      * Monta o lote concatenando blocos necessários a partir do disco/cache com decimação opcional.
      * Solicite spans com max_display_points == 0 para obter as fronteiras.
      * Canais que faltam em parte da janela são preenchidos com NaN nessas posições.
+     * Retorna NotSupported se a unidade física de um canal selecionado mudar na janela.
      */
     [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_window(
         uint64_t start_sample,
         uint64_t count,
         size_t max_display_points = 0,
-        std::vector<CaptureWindowSpan>* spans = nullptr
+        std::vector<CaptureWindowSpan>* spans = nullptr,
+        uint8_t channel_mask = 0xFF
     );
 
     /// Obtém os metadados do índice de um bloco sem carregar amostras da memória
