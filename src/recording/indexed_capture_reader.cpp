@@ -365,13 +365,45 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     }
     bool terminal_gap = false;
     uint64_t offset = header.header_size;
-    const bool retain_payload = envelope_mode_ != EnvelopeMode::Skip;
     auto* segment_crc = expected_crc ? &file_crc : nullptr;
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    BlockEnvelope envelope{};
+    CaptureReader::PayloadVisitor visit_payload;
+    if (envelope_mode_ != EnvelopeMode::Skip) {
+        const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
+        visit_payload = [&, sample_bytes](const BlockHeader& block, size_t offset, std::span<const uint8_t> chunk) {
+            const size_t channel_bytes = block.points_per_channel * sample_bytes;
+            size_t channel_start = 0;
+            for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
+                if (!(header.active_channels_mask & (1u << ch))) continue;
+                const size_t begin = std::max(channel_start, offset);
+                channel_start += channel_bytes;
+                const size_t end = std::min(channel_start, offset + chunk.size());
+                for (size_t pos = begin; pos < end; pos += sample_bytes) {
+                    float value;
+                    if (raw) {
+                        core::RawSample code;
+                        std::memcpy(&code, chunk.data() + pos - offset, sizeof(code));
+                        value = code;
+                    } else {
+                        std::memcpy(&value, chunk.data() + pos - offset, sizeof(value));
+                        if (!std::isfinite(value)) continue;
+                    }
+                    envelope.min_volts[ch] = std::min(envelope.min_volts[ch], value);
+                    envelope.max_volts[ch] = std::max(envelope.max_volts[ch], value);
+                }
+            }
+        };
+    }
     for (;;) {
         if (cancel && cancel->load(std::memory_order_relaxed))
             return std::unexpected(core::DeviceError::OperationCancelled);
         BlockHeader b_hdr{};
-        const auto decoded = reader.decode_next_block(nullptr, nullptr, retain_payload, &b_hdr, segment_crc);
+        if (visit_payload) {
+            envelope.min_volts.fill(infinity);
+            envelope.max_volts.fill(-infinity);
+        }
+        const auto decoded = reader.decode_next_block(nullptr, nullptr, false, &b_hdr, segment_crc, visit_payload);
         if (!decoded) {
             if (decoded.error() == ReadError::SequenceGap) {
                 if (expected_crc) accumulate_crc(USB_GAP_TRAILER);
@@ -403,42 +435,17 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.trailing_adc_words = b_hdr.trailing_adc_words;
         entry.physical_scan_width = b_hdr.physical_scan_width;
         if (envelope_mode_ != EnvelopeMode::Skip) {
-            BlockEnvelope envelope{};
-            const auto* cursor = reader.payload_buffer_.data();
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
-                if (!(header.active_channels_mask & (1u << ch))) {
-                    envelope.min_volts[ch] = std::numeric_limits<float>::quiet_NaN();
-                    envelope.max_volts[ch] = std::numeric_limits<float>::quiet_NaN();
-                    continue;
-                }
-                if (raw) {
-                    auto min = std::numeric_limits<core::RawSample>::max();
-                    core::RawSample max = 0;
-                    for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
-                        core::RawSample value{};
-                        std::memcpy(&value, cursor, sizeof(value));
-                        cursor += sizeof(value);
-                        min = std::min(min, value);
-                        max = std::max(max, value);
-                    }
+                auto& minimum = envelope.min_volts[ch];
+                auto& maximum = envelope.max_volts[ch];
+                if (minimum > maximum) {
+                    minimum = maximum = std::numeric_limits<float>::quiet_NaN();
+                } else if (raw) {
                     const auto transform = reader.raw_transform(ch);
-                    const auto first = transform.raw_to_physical(min);
-                    const auto last = transform.raw_to_physical(max);
-                    envelope.min_volts[ch] = std::min(first, last);
-                    envelope.max_volts[ch] = std::max(first, last);
-                } else {
-                    float min = std::numeric_limits<float>::infinity();
-                    float max = -min;
-                    for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
-                        float value{};
-                        std::memcpy(&value, cursor, sizeof(value));
-                        cursor += sizeof(value);
-                        if (!std::isfinite(value)) continue;
-                        min = std::min(min, value);
-                        max = std::max(max, value);
-                    }
-                    envelope.min_volts[ch] = min <= max ? min : std::numeric_limits<float>::quiet_NaN();
-                    envelope.max_volts[ch] = min <= max ? max : std::numeric_limits<float>::quiet_NaN();
+                    const float first = transform.raw_to_physical(static_cast<core::RawSample>(minimum));
+                    const float last = transform.raw_to_physical(static_cast<core::RawSample>(maximum));
+                    minimum = std::min(first, last);
+                    maximum = std::max(first, last);
                 }
             }
             const auto merge = [](BlockEnvelope& group, const BlockEnvelope& next) {

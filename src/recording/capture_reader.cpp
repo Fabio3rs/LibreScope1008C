@@ -290,7 +290,8 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
 }
 
 std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples,
-                                                               BlockHeader* decoded_header, uint32_t* file_crc) {
+                                                               BlockHeader* decoded_header, uint32_t* file_crc,
+                                                               const PayloadVisitor& visit_payload) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -365,9 +366,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     // Recovering replay skips flagged blocks after checking their payload and CRC.
     // Strict block reads still expose the samples for callers inspecting those blocks.
     const bool copy_samples = output && include_samples && !(flags && (b_hdr.flags & acquisition_error_flags));
-    // The index builds envelopes directly from the validated payload.
-    const bool index_payload = include_samples && decoded_header && !output;
-    const auto buffer_size = (copy_samples || index_payload) ? payload_size : std::min(payload_size, verification_chunk);
+    const auto buffer_size = copy_samples ? payload_size : std::min(payload_size, verification_chunk);
     if (buffer_size > verification_chunk && buffer_size > payload_buffer_.capacity()) {
         // A plausible corrupt header can request the full 50 MiB limit in a tiny file.
         // Check the open stream before growing the replay buffer beyond one chunk.
@@ -407,6 +406,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         // Chunk boundaries and the start of the ADC tail are both word aligned.
         for (size_t high = std::max(adc_offset, offset) - offset + 1; high < length; high += 2)
             invalid_adc |= chunk[high] > 0x0f;
+        if (visit_payload) visit_payload(b_hdr, offset, chunk);
         offset += length;
     }
     if (actual_crc != b_hdr.block_crc32) {

@@ -854,6 +854,8 @@ A indexação sem overview também passou a acumular o CRC integral do segmento 
 
 Em `bc571f1`, os testes de integridade LSREC, replay indexado e exportação também passaram com ASan e UBSan no WSL2, com interrupção em diagnóstico.
 
+A indexação com overview passou a calcular os extremos por canal durante a leitura em trechos de até 64 KiB, excluindo palavras ADC da varredura parcial. Só publica os extremos após validar o bloco. Um probe WSL2 Release abriu o manifesto com CRC integral da fixture de 48 MiB e conferiu os extremos dos oito canais sob teto de 24 MiB. Os testes de integridade, replay e exportação passaram. A entrega das amostras de um bloco para zoom ainda materializa o payload. Probe em `/tmp/ls-audit-large-block-ywcvm48u/overview-probe.cpp`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.

@@ -126,8 +126,10 @@ private:
     std::expected<BlockHeader, ReadError> recover_next_block(
         const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop,
         core::SampleBatch* output, bool include_samples);
+    using PayloadVisitor = std::function<void(const BlockHeader&, size_t, std::span<const uint8_t>)>;
     std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true,
-                                                    BlockHeader* decoded_header = nullptr, uint32_t* file_crc = nullptr);
+                                                    BlockHeader* decoded_header = nullptr, uint32_t* file_crc = nullptr,
+                                                    const PayloadVisitor& visit_payload = {});
     bool find_next_marker(std::streamoff start, std::stop_token stop);
     std::vector<char> read_buffer_;
     std::ifstream file_;
