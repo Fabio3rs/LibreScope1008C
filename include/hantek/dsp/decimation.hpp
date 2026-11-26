@@ -128,14 +128,19 @@ inline double decimated_sample_rate(
 }
 
 /**
- * @brief Decimates an entire SampleBatch to at most target_points per channel,
- * adjusting the effective sample rate so that the time span is identically preserved.
+ * @brief Reduces the physical channels for display and preserves the source rate.
+ * Min/max points are not uniformly spaced. Use the envelope source indices
+ * when the consumer needs their original horizontal coordinates.
  */
 inline core::SampleBatch decimate_sample_batch(
     const core::SampleBatch& batch,
     size_t target_points)
 {
-    core::SampleBatch out = batch;
+    core::SampleBatch out;
+    out.copy_metadata_from(batch);
+    out.raw_channels = batch.raw_channels;
+    out.trailing_adc_words = batch.trailing_adc_words;
+    out.physical_scan_width = batch.physical_scan_width;
     size_t max_orig = 0;
     size_t max_dec = 0;
 
@@ -150,7 +155,6 @@ inline core::SampleBatch decimate_sample_batch(
         max_dec = std::max(max_dec, out.channels[ch].size());
     }
 
-    out.sample_rate_hz = batch.sample_rate_hz;
     if (batch.trigger_sample_index.has_value() && max_orig > 1 && max_dec > 1) {
         const double ratio = static_cast<double>(max_dec - 1) / static_cast<double>(max_orig - 1);
         out.trigger_sample_index = static_cast<size_t>(std::round(*batch.trigger_sample_index * ratio));
