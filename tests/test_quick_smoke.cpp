@@ -912,6 +912,32 @@ int main(int argc, char* argv[]) {
     QTemporaryDir gapDir;
     const auto gapFile = gapDir.filePath("gap.lsrec");
     recording::CaptureWriter writer;
+    const auto currentFile = gapDir.filePath("current.lsrec");
+    {
+        recording::CaptureTransformExtension transform{};
+        transform.channels[0].unit = static_cast<uint8_t>(core::PhysicalUnit::Amperes);
+        transform.channels[0].v_per_lsb = 0.01f;
+        core::SampleBatch current;
+        current.sample_rate_hz = 1000;
+        current.raw_channels[0] = {2048, 2148, 2048, 2148};
+        if (!writer.open(QFileInfo(currentFile).filesystemFilePath(), 1000, 1,
+                         recording::SampleStorageFormat::RawAdc12_Int16, 1000, 0,
+                         recording::CaptureCreation::Exclusive, {}, false, transform) ||
+            !writer.write_batch(current) || !writer.close()) return smoke_failure(__LINE__);
+        if (!scope_ctrl.loadLsrecFile(currentFile)) return smoke_failure(__LINE__);
+        if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
+            scope_ctrl.getChannelUnit(0) != "A" ||
+            scope_ctrl.getMeasurement(0, "vmax") != "1,00 A") {
+            std::cerr << "Current replay position=" << scope_ctrl.replay_position().toStdString()
+                      << " unit=" << scope_ctrl.getChannelUnit(0).toStdString()
+                      << " vmax=" << scope_ctrl.getMeasurement(0, "vmax").toStdString() << '\n';
+            return smoke_failure(__LINE__);
+        }
+        const auto live_profile = scope_ctrl.getChannelCalibrationProfile(0);
+        scope_ctrl.setChannelCustomProbe(0, "Live voltage probe", 1.0, "V", 0.0);
+        if (scope_ctrl.getMeasurement(0, "vmax") != "1,00 A" ||
+            !scope_ctrl.applyChannelCalibrationProfile(0, live_profile)) return smoke_failure(__LINE__);
+    }
     core::SampleBatch block{};
     scope_ctrl.set_math_channel_a(0);
     scope_ctrl.set_math_operator(0);
@@ -932,7 +958,8 @@ int main(int argc, char* argv[]) {
     block.sequence_id = 2;
     make_tone(3.0f, 32);
     if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.loadLsrecFile(gapFile)) return smoke_failure(__LINE__);
-    if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position() == "Bloco 0"; })) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position() == "Bloco 0"; }) ||
+        scope_ctrl.getChannelUnit(0) != "V") return smoke_failure(__LINE__);
     const auto csvPath = gapDir.filePath(QStringLiteral("janela % # \u6ce2.csv"));
     if (!scope_ctrl.exportCsv(QUrl::fromLocalFile(csvPath).toString(QUrl::FullyEncoded))) return smoke_failure(__LINE__);
     QFile csv(csvPath);

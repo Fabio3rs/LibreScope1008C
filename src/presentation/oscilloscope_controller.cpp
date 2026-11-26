@@ -785,7 +785,7 @@ void OscilloscopeController::setChannelProbe(int ch, const QString& probeName) {
     channels_[ch].profile.probe = spec;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
             latest_batch_.transforms[ch].unit = spec.unit;
         }
@@ -805,7 +805,7 @@ void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
     channels_[ch].profile.inverted = inverted;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].inverted = inverted;
         }
     }
@@ -815,7 +815,12 @@ void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
 
 QString OscilloscopeController::getChannelUnit(int ch) const {
     if (ch >= 0 && ch < 8) {
-        return QString::fromUtf8(core::to_string(channels_[ch].profile.probe.unit).data());
+        std::lock_guard lock(data_mutex_);
+        const auto unit = latest_batch_.source == core::SignalSource::RecordingReplay &&
+                          latest_batch_.has_voltage_samples(ch)
+            ? latest_batch_.transforms[ch].unit : channels_[ch].profile.probe.unit;
+        const auto symbol = core::to_string(unit);
+        return QString::fromUtf8(symbol.data(), symbol.size());
     }
     return "V";
 }
@@ -840,7 +845,7 @@ void OscilloscopeController::tareChannel(int ch) {
     channels_[ch].profile.user_zero_offset -= current_mean;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].cal_offset -= current_mean;
         }
     }
@@ -866,7 +871,7 @@ bool OscilloscopeController::applyChannelCalibrationProfile(int ch, const QJsonO
     channels_[ch].probe_type = parsed->probe.type;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch] = parsed->to_transform();
         }
     }
@@ -890,7 +895,7 @@ void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, 
     channels_[ch].probe_type = calibration::ProbeType::Custom;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (ch >= 0 && static_cast<size_t>(ch) < latest_batch_.transforms.size()) {
+        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
             latest_batch_.transforms[ch].unit = spec.unit;
             latest_batch_.transforms[ch].cal_offset = static_cast<float>(userOffset);
@@ -1228,7 +1233,8 @@ void OscilloscopeController::advance_replay() {
             if (index) ++replay_block_;
             if (reader && recording::has_extended_capture_header(reader->header().version) &&
                 reader->header().sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16) &&
-                !(reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES))
+                !(reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES) &&
+                !reader->transform_extension())
                 replay_position_ += tr(" (escala nominal presumida ±20 V)");
             stats_ = frame->stats;
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
@@ -1292,7 +1298,7 @@ void OscilloscopeController::advance_replay() {
         if (frame->batch) {
             auto& batch = *frame->batch;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!batch.raw_channels[ch].empty()) {
+                if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty()) {
                     core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
                 }
                 frame->stats[ch] = batch.calculate_statistics(ch);
@@ -1435,7 +1441,7 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
                     // Atualizar escala e unidade do canal no lote sob mutex
                     {
                         std::lock_guard<std::mutex> lock(data_mutex_);
-                        if (i < latest_batch_.transforms.size()) {
+                        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
                             latest_batch_.transforms[i].probe_attenuation = channels_[i].profile.probe.scale_factor;
                             latest_batch_.transforms[i].unit = channels_[i].profile.probe.unit;
                         }

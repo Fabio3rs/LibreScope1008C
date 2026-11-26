@@ -658,3 +658,8 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 
 - Nenhuma publicação foi recusada. Os dois leitores completaram de 310.343 a 376.282 consultas por processo, sem consultas inválidas. A retenção final foi de 16.773.440 bytes em todos os perfis. O pico de RSS de cada processo, incluindo ambos os perfis, ficou entre 20.668 e 20.792 KiB. O aumento de P95/P99 caracteriza a contenção nesse ensaio sintético. O cenário combinado com gravação e DSP e o perfil Raspberry Pi ainda exigem medições próprias. Fonte local em `.work/history-contention-probe.cpp`.
 - A/B alternado em três pares de processos, `3e9b0aa` e `3bfe013`, com o mesmo probe. Com dois leitores, o P95 passou de 59,8–60,4 µs para 59,8–61,8 µs e o P99 de 116,3–123,5 µs para 110,9–146,6 µs. Todas as rodadas tiveram zero recusas e a mesma retenção final. A amostra não demonstra ganho de latência. A mudança remove o crescimento do contêiner de reservas sob o mutex.
+
+### C03 — Unidade física no replay e na exportação
+
+- Os testes de exportação e replay indexado passaram no WSL2 em `bc8aa5d`. O fixture raw V4 exporta `CH3_A`, preserva os valores convertidos e rejeita uma seleção que atravessa a mudança de unidade do mesmo canal. Um recorte com unidade constante segue exportável.
+- Os dois testes Qt Quick passaram em sequência no WSL2. O replay raw V4 exibe o máximo de 1,00 A após mudar a ponta ativa para tensão. Ao abrir uma captura Float32 legada, a unidade volta a volts. Uma execução anterior em paralelo falhou no botão de zoom por toque, antes do novo cenário de replay. Essa rodada usou arquivos sintéticos.
