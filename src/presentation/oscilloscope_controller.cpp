@@ -153,6 +153,7 @@ void OscilloscopeController::start() {
     }
     if (!sim_device_) return;
     if (!sim_device_->is_acquiring()) {
+        sync_synthetic_channels();
         (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
     }
     is_running_ = true;
@@ -623,6 +624,7 @@ void OscilloscopeController::single() {
         return;
     }
     if (sim_device_) {
+        sync_synthetic_channels();
         sim_device_->set_single_shot(true);
         (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
         is_running_ = true;
@@ -755,8 +757,17 @@ void OscilloscopeController::setChannelActive(int ch, bool active) {
     }
     if (ch >= 0 && ch < 8 && channels_[ch].active != active) {
         channels_[ch].active = active;
+        sync_synthetic_channels();
         emit channelConfigChanged(ch);
     }
+}
+
+void OscilloscopeController::sync_synthetic_channels() {
+    if (mode_ != 0 || !sim_device_) return;
+    uint8_t mask = 0;
+    for (size_t ch = 0; ch < channels_.size(); ++ch)
+        if (channels_[ch].active) mask |= 1u << ch;
+    sim_device_->set_enabled_channels(mask);
 }
 
 double OscilloscopeController::getChannelVoltDiv(int ch) const {
@@ -3616,6 +3627,8 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         emit channelConfigChanged(static_cast<int>(ch));
     }
 
+    sync_synthetic_channels();
+
     // 2. Base de tempo e Trigger
     set_timebase_index(doc.acquisition.timebase_index);
     set_trigger_channel(doc.trigger.channel);
@@ -3764,6 +3777,7 @@ void OscilloscopeController::resetToDefaults() {
         emit channelConfigChanged(static_cast<int>(ch));
     }
 
+    sync_synthetic_channels();
     set_timebase_index(default_doc.acquisition.timebase_index);
     set_trigger_channel(default_doc.trigger.channel);
     set_trigger_slope(default_doc.trigger.slope);

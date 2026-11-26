@@ -186,10 +186,10 @@ int main(int argc, char* argv[]) {
         };
         window->resize(800, 480);
         scope_ctrl.set_mode(0);
-        for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < 2);
+        for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, true);
         scope_ctrl.start();
         QTest::qWait(1000);
-        for (int ch = 0; ch < 2; ++ch)
+        for (int ch = 0; ch < 8; ++ch)
             if (scope_ctrl.get_channel_data_copy(ch).empty()) return smoke_failure(__LINE__);
         const auto times = std::make_shared<FrameTimes>();
         times->swaps.reserve(600);
@@ -218,7 +218,7 @@ int main(int argc, char* argv[]) {
         std::cout << "Frame swaps: " << swaps.size() << ", FPS: " << intervals.size() / seconds
                   << ", interval P50/P95/P99 (ms): " << percentile(0.5) << " / " << percentile(0.95)
                   << " / " << percentile(0.99) << ", window: " << window->width() << "x" << window->height()
-                  << ", synthetic channels: 2\n";
+                  << ", synthetic channels: 8\n";
         return 0;
     }
 

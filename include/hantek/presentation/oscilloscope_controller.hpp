@@ -669,6 +669,7 @@ private:
     QTimer* service_reply_timer_{nullptr};
     void fail_service_connection(const QString& reason);
     void clear_service_samples();
+    void sync_synthetic_channels();
 
     // Preferências e Gerenciamento de Sessão (G32)
     QString theme_{"dark"};

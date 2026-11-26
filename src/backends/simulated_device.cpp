@@ -74,6 +74,12 @@ std::expected<void, core::DeviceError> SimulatedDevice::configure_sample_rate(co
     return {};
 }
 
+void SimulatedDevice::set_enabled_channels(uint8_t mask) {
+    std::lock_guard lock(config_mutex_);
+    for (size_t ch = 0; ch < channels_config_.size(); ++ch)
+        channels_config_[ch].enabled = (mask & (1u << ch)) != 0;
+}
+
 std::expected<void, core::DeviceError> SimulatedDevice::configure_trigger(const core::TriggerConfig& trigger) {
     if (trigger.channel >= 8) {
         return std::unexpected(core::DeviceError::InvalidParameter);

@@ -686,6 +686,8 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 
 O executável de smoke Qt Quick aceita `--benchmark-frames`. Ele carrega a interface QML, verifica dados nos dois canais do simulador local e mede cinco segundos de sinais `frameSwapped` após um segundo de aquecimento. No WSL2 x86-64, Qt 6.4.2 Release, Xvfb/XCB, 800×480, uma rodada OpenGL apresentou 38,19 swaps/s e intervalos P50/P95/P99 de 31,75/34,34/35,19 ms. A rodada Qt Software apresentou 52,34 swaps/s e 22,30/33,22/33,62 ms. Os intervalos medem a cadência de apresentação observada pelo Qt, incluindo atualizações de interface. O ensaio não mede tempo de GPU, latência de interação ou FPS em tela física.
 
+Na rodada seguinte, a seleção de canais na GUI passou a configurar a máscara do simulador local. O benchmark exigiu amostras nos oito canais antes de medir. No mesmo perfil de janela virtual, OpenGL apresentou 37,63 swaps/s e P50/P95/P99 de 32,17/34,45/40,07 ms. Qt Software apresentou 61,57 swaps/s e 12,71/24,49/34,10 ms. Foi uma execução por backend. Os dois smokes Qt Quick e `TestLocalService` passaram.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |

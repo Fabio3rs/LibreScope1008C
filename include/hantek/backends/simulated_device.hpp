@@ -41,6 +41,7 @@ public:
     [[nodiscard]] std::expected<core::DeviceInfo, core::DeviceError> get_device_info() const override;
 
     std::expected<void, core::DeviceError> configure_channel(uint8_t ch, const core::ChannelConfig& config) override;
+    void set_enabled_channels(uint8_t mask);
     std::expected<void, core::DeviceError> configure_sample_rate(core::SampleRateCode rate) override;
     std::expected<void, core::DeviceError> configure_trigger(const core::TriggerConfig& trigger) override;
 
