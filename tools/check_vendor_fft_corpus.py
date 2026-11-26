@@ -41,10 +41,10 @@ def reference_linear(n, vendor=False):
     return magnitudes
 
 
-def check(path):
+def check(path, n):
     expected = set(itertools.product(SIGNALS, range(6), range(2)))
-    reference = reference_linear(1024)
-    vendor_reference = reference_linear(1024, vendor=True)
+    reference = reference_linear(n)
+    vendor_reference = reference_linear(n, vendor=True)
     seen = set()
     spectra = {}
     with path.open(encoding="utf-8") as corpus:
@@ -53,9 +53,9 @@ def check(path):
             key = row["signal"], row["window"], row["decibels"]
             vendor = row["magnitudes"]
             local = row["librescope_magnitudes"]
-            if (key not in expected or key in seen or row["n"] != 1024 or
+            if (key not in expected or key in seen or row["n"] != n or
                     row["status"] != 1 or row["librescope_valid"] is not True or
-                    len(vendor) != 512 or len(local) != 513 or
+                    len(vendor) != n // 2 or len(local) != n // 2 + 1 or
                     row["vendor_nonfinite"] or row["librescope_nonfinite"] or
                     not all(value is not None and math.isfinite(value) for value in itertools.chain(vendor, local))):
                 raise ValueError(f"Incomplete or invalid spectrum for {key}")
@@ -81,7 +81,7 @@ def check(path):
                     raise ValueError(f"Unexpected DC normalization for {key}")
             if signal == "dc_1v" and window == 4 and not decibels:
                 # A linear ramp has this magnitude response regardless of its direction.
-                ramp = [2] + [2 / (1023 * math.sin(math.pi * k / 1024)) for k in range(1, 512)]
+                ramp = [2] + [2 / ((n - 1) * math.sin(math.pi * k / n)) for k in range(1, n // 2)]
                 if max(abs(a - b) for a, b in zip(vendor, ramp)) > TOLERANCE:
                     raise ValueError(f"Vendor Bartlett response no longer matches a ramp for {key}")
     if seen != expected:
@@ -102,10 +102,10 @@ def check(path):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: check_vendor_fft_corpus.py <differential.jsonl>")
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("256", "1024", "2048")):
+        sys.exit("Usage: check_vendor_fft_corpus.py <differential.jsonl> [256|1024|2048]")
     try:
-        check(Path(sys.argv[1]))
+        check(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) == 3 else 1024)
     except (ValueError, OSError, KeyError, TypeError) as error:
         sys.exit(str(error))
     print("36 pairs checked against direct DFT references for LibreScope and the vendor.")

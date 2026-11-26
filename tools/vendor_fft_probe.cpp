@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "hantek/dsp/fft_processor.hpp"
 
@@ -57,8 +58,9 @@ size_t print_magnitudes(std::span<const double> magnitudes) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll>\n");
+    const std::string_view size = argc == 3 ? argv[2] : "1024";
+    if (argc < 2 || argc > 3 || (size != "256" && size != "1024" && size != "2048")) {
+        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll> [256|1024|2048]\n");
         return 2;
     }
     const HMODULE module = LoadLibraryExA(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
@@ -72,7 +74,7 @@ int main(int argc, char** argv) {
         FreeLibrary(module);
         return 1;
     }
-    constexpr uint32_t n = 1024;
+    const uint32_t n = size == "256" ? 256 : (size == "2048" ? 2048 : 1024);
     bool complete = true;
     for (const auto& signal : signals(n)) {
         const std::vector<float> samples(signal.samples.begin(), signal.samples.end());

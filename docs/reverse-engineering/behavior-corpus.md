@@ -59,6 +59,8 @@ Na execução MinGW x86 Release, as 36 chamadas originais retornaram 1 e todos o
 
 O rebuild de `1acd179` com MinGW x86 Release e a mesma DLL reproduziu o SHA-256 acima em `.work/vendor-fft/differential-1acd179.jsonl`. O verificador com DFT direta aprovou a nova execução.
 
+O probe e o verificador aceitam um tamanho opcional `256`, `1024` ou `2048`. Com a mesma DLL, os 108 pares passaram nas tolerâncias documentadas. Os resultados estão em `.work/vendor-fft/differential-n*.jsonl`. A nova execução de N=1.024 teve magnitudes do LibreScope idênticas às anteriores. Na DLL, a maior diferença linear foi de 3,85 × 10⁻¹⁵ V e a maior diferença em dB foi de 0,000218 dB, em um bin próximo de −199 dB.
+
 | Entrada e escala | DLL | LibreScope |
 | --- | --- | --- |
 | Senoide 1 V pico no bin 64, linear, janelas retangular, Hann, Hamming e Blackman | Pico no bin 64 | Mesmo pico e diferença absoluta menor que 1 µV em todos os 512 bins comuns |
