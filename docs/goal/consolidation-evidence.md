@@ -143,6 +143,8 @@ Este quadro usa os critérios do [relatório histórico de G40](../parity/final-
 
 Em `f18ffef`, Windows x64 com MinGW 13.1 e Qt 6.7 Release, build incremental e `ctest -j 3` com Qt offscreen passaram 54/54 em 36,90 s. Inclui recuperação simulada pelo IPC, cursores no replay, integridade LSREC, rotação e instalação headless. Logs `.work/windows-f18ffef-build.log` e `.work/windows-f18ffef-ctest.log`.
 
+Os binários Windows e WSL2 da rodada retornaram os mesmos objetos JSON e códigos de saída para `--audit` e `--scan-gaps` em dois segmentos físicos V4: segmento 12 íntegro da fila 1.024 e segmento 5 com lacuna terminal da tentativa inicial. A exportação das últimas 256 linhas do segmento 12 também coincidiu nos tempos absolutos estimados com nove casas, nos 2.048 valores dos oito canais e nas marcas de lacuna. CSVs em `.work/export-platform-11x8ajdk`.
+
 Commit `9034c47`, Windows x64 em VM AMD EPYC-Milan, GCC MinGW 13.1, libusb 1.0.30. Builds Ninja novos em `.work/c01-win64-headless` (Debug) e `.work/c01-win64-gui` (Release, Qt 6.7.0). CTest invocado de `$env:TEMP` com `-j 4 --output-on-failure`.
 
 - Antes da correção, o executável da fila reportou 7/8 a partir de `$env:TEMP`, com falha de abertura da captura. O build novo também reproduziu erro de link em `TestAcquisitionStateMachine` por falta de `service::serve`.
