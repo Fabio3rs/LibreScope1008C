@@ -209,6 +209,23 @@ void test_preview_class_whole_window() {
     TEST_ASSERT(snap_full->channels[0].size() == 4000);
     TEST_ASSERT_NEAR(snap_full->channels[0][3999], 7.7f, 1e-5f);
     TEST_ASSERT_NEAR(snap_full->sample_rate_hz, 50000.0, 1e-9);
+
+    const auto [shared_rev, retained] = preview.share("");
+    TEST_ASSERT(retained && shared_rev == rev2);
+    TEST_ASSERT(preview.share("").second == retained);
+    TEST_ASSERT(!preview.share(shared_rev).second);
+    std::this_thread::sleep_for(std::chrono::milliseconds(101));
+    batch.sequence_id = 43;
+    batch.channels[0].assign(2, -1.0f);
+    preview.publish(batch, configs);
+    const auto next = preview.share(shared_rev).second;
+    TEST_ASSERT(next && next->sequence_id == 43 && next->channels[0] == batch.channels[0]);
+    TEST_ASSERT(retained->sequence_id == 42 && retained->channels[0].size() == 4000);
+    TEST_ASSERT_NEAR(retained->channels[0].back(), 7.7f, 1e-5f);
+    preview.begin_usb_recovery(44);
+    const auto emptied = preview.share("").second;
+    TEST_ASSERT(emptied && !emptied->max_voltage_sample_count());
+    TEST_ASSERT(next->sequence_id == 43 && next->channels[0] == batch.channels[0]);
 }
 
 void test_missing_samples_break_reduced_trace() {

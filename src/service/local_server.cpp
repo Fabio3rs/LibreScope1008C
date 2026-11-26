@@ -363,7 +363,7 @@ struct Session {
                 std::floor(target_points) != target_points))
                 return error("analysis_points requires analysis samples and an integer from 1 to " + std::to_string(Preview::measurement_points));
             const bool positions = latest && request["include_preview_positions"].bool_value();
-            const auto [revision, snapshot] = preview.read(measure || analysis || positions ? 0 : Preview::display_points,
+            const auto [revision, snapshot] = preview.share(
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
             auto reply = status();
             reply["preview_revision"] = revision;

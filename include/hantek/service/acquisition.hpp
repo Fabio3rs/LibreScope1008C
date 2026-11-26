@@ -337,36 +337,43 @@ public:
             return;
         }
         next_ = now + std::chrono::milliseconds(100);
-        latest_.copy_metadata_from(batch);
-        if (latest_.trigger_sample_index && *latest_.trigger_sample_index >= measurement_points)
-            latest_.trigger_sample_index.reset();
+        // A reader holding the old revision owns an immutable view.
+        if (latest_.use_count() != 1) latest_ = std::make_shared<core::SampleBatch>();
+        auto& latest = *latest_;
+        latest.copy_metadata_from(batch);
+        if (latest.trigger_sample_index && *latest.trigger_sample_index >= measurement_points)
+            latest.trigger_sample_index.reset();
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             if (config[ch].probe_attenuation != 1.0f) {
-                latest_.transforms[ch].probe_attenuation = config[ch].probe_attenuation;
+                latest.transforms[ch].probe_attenuation = config[ch].probe_attenuation;
             }
             const auto& source = batch.channels[ch];
             if (source.empty() && !batch.raw_channels[ch].empty()) {
                 const auto counts = std::span(batch.raw_channels[ch]);
                 core::convert_adc_to_volts(counts.first(std::min(counts.size(), measurement_points)),
-                                           config[ch], latest_.channels[ch]);
+                                           config[ch], latest.channels[ch]);
                 if (batch.transforms[ch].inverted)
-                    for (auto& volts : latest_.channels[ch]) volts = -volts;
+                    for (auto& volts : latest.channels[ch]) volts = -volts;
                 continue;
             }
             const auto points = std::min(source.size(), measurement_points);
-            latest_.channels[ch].assign(source.begin(), source.begin() + points);
+            latest.channels[ch].assign(source.begin(), source.begin() + points);
         }
         ++revision_;
     }
 
     std::pair<std::string, std::optional<core::SampleBatch>> read(size_t limit, std::string_view known) const {
+        auto [revision, snapshot] = share(known);
+        if (!snapshot) return {std::move(revision), std::nullopt};
+        if (limit == 0) return {std::move(revision), *snapshot};
+        return {std::move(revision), dsp::decimate_sample_batch(*snapshot, limit)};
+    }
+
+    std::pair<std::string, std::shared_ptr<const core::SampleBatch>> share(std::string_view known) const {
         std::lock_guard lock(mutex_);
         auto revision = std::to_string(revision_);
-        if (revision == known) return {std::move(revision), std::nullopt};
-        if (limit == 0) {
-            return {std::move(revision), latest_};
-        }
-        return {std::move(revision), dsp::decimate_sample_batch(latest_, limit)};
+        if (revision == known) return {std::move(revision), {}};
+        return {std::move(revision), latest_};
     }
 
     enum class State {
@@ -404,7 +411,7 @@ public:
 
     void reset() {
         std::lock_guard lock(mutex_);
-        latest_ = {};
+        latest_ = std::make_shared<core::SampleBatch>();
         diagnostics_ = {};
         gaps_ = {};
         next_ = {};
@@ -431,7 +438,7 @@ public:
     void begin_usb_recovery(uint64_t expected) {
         std::lock_guard lock(mutex_);
         gaps_.pending = expected;
-        latest_ = {};
+        latest_ = std::make_shared<core::SampleBatch>();
         next_ = {};
         ++revision_;
     }
@@ -460,7 +467,7 @@ private:
     mutable std::mutex mutex_;
     RecordingDiagnostics diagnostics_;
     GapStatus gaps_;
-    core::SampleBatch latest_;
+    std::shared_ptr<core::SampleBatch> latest_ = std::make_shared<core::SampleBatch>();
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};
     std::atomic_uint64_t preview_drops_{0};
