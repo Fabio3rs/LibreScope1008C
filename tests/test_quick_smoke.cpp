@@ -182,6 +182,7 @@ int main(int argc, char* argv[]) {
     if (framesBench >= 0) {
         const auto channelArg = args.value(framesBench + 1, QStringLiteral("8"));
         const bool analysis = channelArg == "service-dsp";
+        constexpr int fftPoints = 16384;
         const bool service = channelArg == "service" || analysis;
         if (!service && channelArg != "1" && channelArg != "8") return smoke_failure(__LINE__);
         const int channelCount = service ? 8 : channelArg.toInt();
@@ -195,7 +196,7 @@ int main(int argc, char* argv[]) {
             scope_ctrl.set_mode(2);
             if (analysis) {
                 scope_ctrl.set_fft_channel(0);
-                scope_ctrl.set_fft_size(16384);
+                scope_ctrl.set_fft_size(fftPoints);
                 scope_ctrl.set_fft_enabled(true);
                 scope_ctrl.set_math_channel_a(0);
                 scope_ctrl.set_math_channel_b(1);
@@ -214,9 +215,14 @@ int main(int argc, char* argv[]) {
                 const bool hasSamples = !scope_ctrl.get_channel_data_copy(ch).empty();
                 if (hasSamples != (ch < channelCount)) return false;
             }
-            return !analysis || (scope_ctrl.fft_valid() && scope_ctrl.math_valid());
+            return !analysis || (scope_ctrl.fft_valid() && scope_ctrl.math_valid() &&
+                std::llround(scope_ctrl.fft_window_duration() * scope_ctrl.get_sample_rate()) == fftPoints &&
+                scope_ctrl.get_math_data_copy().size() >= fftPoints);
         })) return smoke_failure(__LINE__);
         QTest::qWait(1000);
+        if (analysis)
+            std::cout << "FFT input samples: " << fftPoints
+                      << ", MATH samples: " << scope_ctrl.get_math_data_copy().size() << '\n';
         const auto times = std::make_shared<FrameTimes>();
         times->swaps.reserve(600);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {

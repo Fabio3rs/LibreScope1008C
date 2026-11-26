@@ -701,6 +701,8 @@ O modo opcional `--benchmark-touch` mede da liberação de um toque sintetizado 
 
 Com `--benchmark-frames service-dsp --benchmark-touch`, no perfil Roll de oito canais, gravação e FFT/MATH ativos, os 12 toques por backend deram P50/P95 de 13,51/21,47 ms em OpenGL e 17,17/24,28 ms em Qt Software. Os 195 blocos foram auditados com trailer normal, zero lacunas, zero recusas e pico de fila de um bloco. A medição do layout por toque foi feita após a fase de contagem de frames, na mesma sessão ativa. Artefatos em `/tmp/ls-touch-dsp-logasoa7`.
 
+O benchmark DSP passou a aguardar a janela completa de 16.384 amostras de entrada da FFT, confirmada pela duração da janela e pela taxa do canal. Na rodada OpenGL, MATH recebeu 17.000 amostras, o P95 entre apresentações foi de 173,80 ms e 66 blocos foram auditados sem lacunas ou descartes. Artefatos em `/tmp/ls-deep-dsp-ybc4lsl2`.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |
