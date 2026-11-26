@@ -38,6 +38,8 @@ Em `7bbf8b3`, a mesma configuração Windows passou **54/54** em 51,68 s. A roda
 
 Em `f63a554`, o rebuild Qt Release no WSL2 e a suíte completa passaram com 53/53 testes em 45,08 s, incluindo instalação headless e os smokes Quick. A primeira execução herdou de WSLg um XDG_RUNTIME_DIR pertencente a outro UID e falhou em TestLocalService e TestGeneratorBackend. A execução completa com diretório privado criado por mktemp passou. Log no WSL2 em `/tmp/librescope-f63a554-ctest.log`.
 
+Em `fe581df`, o rebuild headless Debug com ASan/UBSan no WSL2 passou na suíte completa, 34/34 testes em 43,48 s. O build usou `ENABLE_SANITIZERS=ON` e `LIBRESCOPE_BUILD_GUI=OFF`. Os testes incluíram instalação, integridade LSREC, replay indexado, exportação e recuperação após interrupção. Log no WSL2 em `/tmp/librescope-fe581df-asan-ubsan.log`.
+
 ## Achados R01–R11
 
 | ID | Estado inicial | Evidência ou hipótese a conferir | Próximo teste |
