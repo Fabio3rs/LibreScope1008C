@@ -710,6 +710,8 @@ O benchmark DSP passou a aguardar a janela completa de 16.384 amostras de entrad
 
 Uma rodada adicional com o mesmo perfil mediu CPU e memória da GUI por `getrusage`, incluindo início e aquecimento. Em OpenGL sob Xvfb, a GUI usou 4,74 s de CPU em 8,03 s e teve pico de RSS de 214.008 KiB. Em Qt Software, usou 0,93 s em 6,86 s e 79.008 KiB. O daemon consumiu 0,33 s e 0,27 s de CPU nas respectivas fases, com pico acumulado de 14.712 KiB ao final da segunda. Os 122 blocos passaram na auditoria sem lacunas ou descartes. Os valores não incluem CPU ou RSS do Xvfb e não medem uso de GPU. Artefatos em `/tmp/ls-dsp-resource-dze_xdwb`.
 
+Um A/B em Qt Software comparou o polling de 150 ms com um candidato de 100 ms durante aquisição. Em duas rodadas alternadas por versão, com gravação e janelas completas de FFT/MATH, 100 ms elevou a cadência de 13,44–13,48 para 16,11–16,51 swaps/s, mas aumentou o P95 do intervalo entre apresentações de 155,58–157,40 para 187,22–188,17 ms. A CPU do daemon subiu de 4,02–4,04% para 4,37–4,64% de um núcleo. A gravação teve 233 blocos auditados, zero lacunas ou descartes. A alteração foi descartada pelo aumento da cauda e do custo. Logs em `/tmp/librescope-poll-ab.bCgitB`.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |
