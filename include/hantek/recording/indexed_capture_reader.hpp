@@ -114,6 +114,8 @@ public:
 
     /// Taxa agregada de amostragem em Hz
     [[nodiscard]] double sample_rate_hz() const noexcept;
+    /// Taxa declarada para o bloco da amostra selecionada, ou zero fora da captura.
+    [[nodiscard]] double sample_rate_hz_at(uint64_t sample_index) const noexcept;
 
     /// Máscara de canais ativos
     [[nodiscard]] uint8_t channel_mask() const noexcept;

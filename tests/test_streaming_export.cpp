@@ -50,7 +50,7 @@ void safe_remove(const std::filesystem::path& path) {
     std::filesystem::remove(path, ec);
 }
 
-core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_mask = 0xFF, bool mark_gap = false) {
+core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_mask = 0xFF) {
     core::SampleBatch b;
     b.sequence_id = seq;
     b.timestamp_seconds = static_cast<double>(seq) * 0.01;
@@ -261,6 +261,15 @@ void test_export_mixed_segment_layout() {
         const auto unsupported = exporter.export_to_file(reader, legacy, options);
         TEST_ASSERT(!unsupported && unsupported.error() == core::DeviceError::NotSupported);
         TEST_ASSERT(!std::filesystem::exists(legacy));
+        options.start_sample = 3;
+        const auto cropped = exporter.export_to_file(reader, legacy, options);
+        TEST_ASSERT(cropped && cropped->samples_written_per_channel == 1 && cropped->active_channels_count == 1);
+        if (format == ExportFileFormat::LegacyTsv) {
+            std::ifstream exported(legacy);
+            const std::string contents((std::istreambuf_iterator<char>(exported)), {});
+            TEST_ASSERT(contents.find("#CLOCK=0.000500000\n") != std::string::npos);
+        }
+        options.start_sample = 0;
     }
 }
 

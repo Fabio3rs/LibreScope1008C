@@ -121,11 +121,17 @@ uint64_t IndexedCaptureReader::total_samples_per_channel() const noexcept {
 double IndexedCaptureReader::sample_rate_hz() const noexcept {
     std::lock_guard lock(mutex_);
     if (segments_.empty()) return 0.0;
-    const auto& h = segments_.front().header;
-    if ((h.reserved_flags & HAS_CHANNEL_RATE) && h.channel_rate_hz > 0.0) {
-        return h.channel_rate_hz;
-    }
-    return h.sample_rate_hz;
+    return segment_sample_rate(segments_.front().header);
+}
+
+double IndexedCaptureReader::sample_rate_hz_at(uint64_t sample_index) const noexcept {
+    std::lock_guard lock(mutex_);
+    const auto block = seek_by_sample_index(sample_index);
+    if (!block) return 0.0;
+    const auto& entry = entries_[*block];
+    if (sample_index < entry.global_sample_offset ||
+        sample_index - entry.global_sample_offset >= entry.points_per_channel) return 0.0;
+    return segment_sample_rate(segments_[entry.segment_index].header);
 }
 
 uint8_t IndexedCaptureReader::channel_mask() const noexcept {

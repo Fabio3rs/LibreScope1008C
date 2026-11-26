@@ -299,8 +299,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         }
     };
 
-    const double rate_hz = reader.sample_rate_hz();
-    const double dt = (rate_hz > 0.0) ? (1.0 / rate_hz) : 1e-6;
+    const double rate_hz = reader.sample_rate_hz_at(start_sample);
+    const double dt = 1.0 / rate_hz;
 
     size_t active_ch_count = 0;
     int single_ch_idx = -1;
@@ -493,7 +493,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
     const size_t chunk_limit = std::max<size_t>(256, options.chunk_samples);
     uint64_t total_channel_work = static_cast<uint64_t>(num_channels) * num_points;
     uint64_t channel_work_done = 0;
-    const double rate_hz = reader.sample_rate_hz();
+    const double rate_hz = reader.sample_rate_hz_at(start_sample);
     std::vector<CaptureWindowSpan> spans;
 
     for (size_t i = 0; i < active_channels.size(); ++i) {
@@ -509,7 +509,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
             const uint64_t current_sample = start_sample + samples_written_this_ch;
             const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written_this_ch);
 
-            auto batch_res = reader.read_window(current_sample, take, 0, &spans, effective_mask);
+            auto batch_res = reader.read_window(current_sample, take, 0, &spans, static_cast<uint8_t>(1u << ch));
             if (!batch_res) {
                 cleanup_on_abort();
                 return std::unexpected(batch_res.error());
