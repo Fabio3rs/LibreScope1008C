@@ -593,6 +593,8 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 ### C01/C14/C20 — Build limpo Qt no WSL2
 
+- A suíte headless Debug de `90ade8e` passou 34/34 em 29,35 s no WSL2 com ASan/UBSan e `ctest -j 3`. A execução cobre as mudanças de diagnóstico da fila e rotação, falhas de gravação, lacuna terminal e recuperação. Logs `head-90ade8e-build.log` e `head-90ade8e-ctest.log` em `/tmp/librescope-san-wsl2.eonWvG`. Na mesma rodada, a auditoria dos segmentos USB 13 e 14 confirmou CRC dos arquivos via zlib, sequência contínua, trailer normal e zero lacunas ou corrupção. O prefixo USB fechado soma 612.224 blocos e 1.859.633 amostras por canal.
+
 - Rebuild incremental da revisão `e19aeb9` no WSL2. Qt Release com Xvfb e `ctest -j 3` passou 53/53 em 28,14 s. Headless Debug com ASan/UBSan e `ctest -j 2` passou 34/34 em 43,68 s. As duas árvores mantêm `head-e19aeb9-build.log` e `head-e19aeb9-ctest.log`. Inclui a regressão de timestamps do CSV e o smoke de cursor no replay.
 
 - Base `81f6e27`, Ubuntu 24.04 WSL2 x86-64, GCC 13.3 Release e Qt 6.4.2. Build completo com Ninja em `/tmp/librescope-qt-wsl2.fS9rKc`, executado como UID 65534. Primeira execução: 51/53. O `XDG_RUNTIME_DIR` herdado do WSLg pertencia a outro UID e impediu o IPC em `TestLocalService` e `TestGeneratorBackend`.
