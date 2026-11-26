@@ -31,23 +31,35 @@ Json::object error(std::string detail) {
 std::string encode_analysis_samples(std::span<const float> samples) {
     constexpr std::string_view alphabet =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string result;
-    result.reserve((samples.size_bytes() + 2) / 3 * 4);
-    uint32_t bits = 0;
-    int available = 0;
-    for (float sample : samples) {
-        const auto word = std::bit_cast<uint32_t>(sample);
-        for (int shift = 0; shift < 32; shift += 8) {
-            bits = (bits << 8) | ((word >> shift) & 0xff);
-            available += 8;
-            while (available >= 6) {
-                available -= 6;
-                result.push_back(alphabet[(bits >> available) & 63]);
-            }
+    const auto bytes = std::as_bytes(samples);
+    const auto byte_at = [&](size_t index) -> uint32_t {
+        if constexpr (std::endian::native == std::endian::little) {
+            return std::to_integer<uint32_t>(bytes[index]);
+        } else {
+            const auto word = std::bit_cast<uint32_t>(samples[index / 4]);
+            return (word >> (8 * (index % 4))) & 0xffu;
         }
+    };
+    const auto groups = bytes.size() / 3;
+    const auto tail = bytes.size() % 3;
+    std::string result((groups + (tail != 0)) * 4, '=');
+    for (size_t group = 0; group < groups; ++group) {
+        const auto input = group * 3;
+        const auto output = group * 4;
+        const auto word = (byte_at(input) << 16) | (byte_at(input + 1) << 8) | byte_at(input + 2);
+        result[output] = alphabet[word >> 18];
+        result[output + 1] = alphabet[(word >> 12) & 63];
+        result[output + 2] = alphabet[(word >> 6) & 63];
+        result[output + 3] = alphabet[word & 63];
     }
-    if (available) result.push_back(alphabet[(bits << (6 - available)) & 63]);
-    while (result.size() % 4) result.push_back('=');
+    if (tail) {
+        const auto input = groups * 3;
+        const auto output = groups * 4;
+        const auto word = (byte_at(input) << 8) | (tail == 2 ? byte_at(input + 1) : 0);
+        result[output] = alphabet[word >> 10];
+        result[output + 1] = alphabet[(word >> 4) & 63];
+        if (tail == 2) result[output + 2] = alphabet[(word << 2) & 63];
+    }
     return result;
 }
 
