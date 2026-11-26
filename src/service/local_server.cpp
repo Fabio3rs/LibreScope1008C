@@ -492,6 +492,9 @@ struct Session {
                             analysis_time_quality = (*history)[begin]->time_quality;
                             analysis_host_time = (*history)[begin]->host_timestamp_ns;
                             analysis_time = (*history)[begin]->timestamp_seconds;
+                            for (size_t ch = 0; ch < combined.size(); ++ch)
+                                if (!(*history)[begin]->channels[ch].empty())
+                                    combined[ch].reserve(points);
                             for (size_t i = begin; i < history->size(); ++i) {
                                 const auto& block = *(*history)[i];
                                 for (size_t ch = 0; ch < combined.size(); ++ch)
