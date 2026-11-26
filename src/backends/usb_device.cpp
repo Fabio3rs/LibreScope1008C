@@ -700,6 +700,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
 
 UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t sequence,
         AcquisitionMode mode, std::chrono::steady_clock::time_point start) {
+    const auto arrival = std::chrono::steady_clock::now();
     core::SampleBatch batch{};
     std::array<uint8_t, 8> active_indices{};
     size_t active_count = 0;
@@ -737,7 +738,9 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
         batch.time_quality = core::TimeQuality::HostMonotonic;
     }
     batch.sequence_id = sequence;
-    batch.timestamp_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    batch.timestamp_seconds = std::chrono::duration<double>(arrival - start).count();
+    batch.host_arrival_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        arrival.time_since_epoch()).count();
     for (uint8_t ch : active) {
         batch.transforms[ch] = core::ChannelTransform::from_config(config[ch]);
         if (samples_ == Samples::RawOnly) continue;

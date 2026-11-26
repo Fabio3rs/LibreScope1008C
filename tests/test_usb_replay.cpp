@@ -273,6 +273,8 @@ void test_batch47_triggered_waveform_replay() {
     TEST_ASSERT(tr_ptr->complete());
     TEST_ASSERT(received_batch.raw_channels[0].front() == 0x07d7);
     TEST_ASSERT(received_batch.trailing_adc_words.empty());
+    TEST_ASSERT(received_batch.host_arrival_ns.has_value());
+    TEST_ASSERT(!received_batch.host_timestamp_ns.has_value());
     // Verificações rigorosas da forma de onda Batch 47
     for (int c = 0; c < 8; ++c) {
         TEST_ASSERT(received_batch.channels[c].size() == 500);

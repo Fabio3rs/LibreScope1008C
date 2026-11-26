@@ -75,6 +75,7 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);
     if (batch.gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch.gap_duration_ns);
     if (batch.host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch.host_timestamp_ns);
+    if (batch.host_arrival_ns) reply["host_arrival_ns"] = std::to_string(*batch.host_arrival_ns);
     const auto& volts = batch.channels[ch];
     if (start < volts.size())
         reply["analysis_f32le"] = encode_analysis_samples(std::span(volts).subspan(start, std::min(page_points, volts.size() - start)));
