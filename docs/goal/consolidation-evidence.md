@@ -761,6 +761,8 @@ Na mesma rodada, a auditoria USB dos segmentos 15–17 confirmou CRC, trailer no
 
 ### C05 — Lacunas registradas e estado de integridade
 
+- A indexação sequencial passou a avançar o offset a partir do cabeçalho e do tamanho validado de cada bloco. Em dois pares alternados, abrir um segmento simulado de 256 MiB via manifesto no DrvFs e exportar as oito últimas amostras levou 10,30–10,38 s antes e 10,17–10,23 s depois. Os quatro CSVs foram idênticos. A diferença é pequena para esse volume e número de rodadas. O CRC integral continua sendo calculado junto com a indexação, em uma única leitura do arquivo. `TestLsrecIntegrity`, `TestIndexedCaptureReplay` e `TestStreamingExport` passaram. Resultados em `/tmp/librescope-index-offset.X63pgO`.
+
 - No A/B seguinte de `--scan-gaps`, reaproveitar a posição inicial do bloco evitou uma segunda consulta ao stream no caminho comum. Com protocolo alternado de 30 execuções por binário após quatro aquecimentos, as medianas passaram de 29,19 para 19,30 ms no segmento íntegro e de 17,10 para 12,30 ms no segmento com lacuna terminal. A saída JSONL, incluindo os offsets, foi idêntica. Resultados em `/tmp/librescope-scan-ab.27459J/offset-timings.json`.
 
 - A/B de `469bfe3` e `ba00419` no WSL2 x86-64, GCC 13.3 Release, CLI `--audit`, sobre o mesmo segmento USB de 46.067 blocos copiado para o filesystem Linux. Foram 24 execuções por binário com ordem alternada após quatro aquecimentos. O JSON foi idêntico em todas. A mediana de parede passou de 9,20 para 7,18 ms, e a mediana de CPU de 8,94 para 6,96 ms. O tempo inclui a inicialização da CLI e representa o arquivo em cache. Resultados em `/tmp/tmp.iNenrtLyzO/audit-timing.json`.

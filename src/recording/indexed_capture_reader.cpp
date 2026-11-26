@@ -351,11 +351,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         pending_terminal_gap |= it->terminal_gap;
     }
     bool terminal_gap = false;
+    uint64_t offset = header.header_size;
     for (;;) {
         if (cancel && cancel->load(std::memory_order_relaxed))
             return std::unexpected(core::DeviceError::OperationCancelled);
-        const auto offset = reader.file_.tellg();
-        if (offset < 0) return std::unexpected(core::DeviceError::IoError);
         BlockHeader b_hdr{};
         const auto decoded = reader.decode_next_block(nullptr, nullptr, true, &b_hdr);
         if (!decoded) {
@@ -377,7 +376,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 
         BlockIndexEntry entry{};
         entry.segment_index = segment_idx;
-        entry.file_offset = static_cast<uint64_t>(offset);
+        entry.file_offset = offset;
         entry.seq_id = b_hdr.seq_id;
         entry.timestamp_ns = b_hdr.timestamp_ns;
         entry.global_sample_offset = running_sample_offset;
@@ -431,6 +430,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 
         if (entry.points_per_channel > std::numeric_limits<uint64_t>::max() - running_sample_offset)
             return std::unexpected(core::DeviceError::IoError);
+        const uint64_t block_bytes = sizeof(BlockHeader) + static_cast<uint64_t>(b_hdr.payload_bytes);
+        if (block_bytes > std::numeric_limits<uint64_t>::max() - offset)
+            return std::unexpected(core::DeviceError::IoError);
+        offset += block_bytes;
         running_sample_offset += entry.points_per_channel;
         entries_.push_back(entry);
     }
