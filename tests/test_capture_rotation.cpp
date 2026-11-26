@@ -12,6 +12,7 @@
 #include "hantek/core/samples.hpp"
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -118,6 +119,33 @@ void test_rotation_by_size() {
 }
 
 // 2. Rotacao por tempo decorrido
+void test_rotation_preserves_raw_transforms() {
+    const auto base = test::temp_directory() / "v4-rotated.lsrec";
+    CaptureTransformExtension transforms{};
+    transforms.channels[0].probe_attenuation = 10;
+    transforms.channels[0].inverted = 1;
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    RotatingCaptureWriter writer;
+    TEST_ASSERT(writer.open(base, 50'000, 1, SampleStorageFormat::RawAdc12_Int16,
+                            50'000, 0, CaptureCreation::Exclusive, {}, policy, transforms));
+    for (uint64_t i = 0; i < 3; ++i)
+        TEST_ASSERT(writer.write_batch(make_batch(i, 200, 1)));
+    TEST_ASSERT(writer.close());
+    const auto segments = writer.segments();
+    TEST_ASSERT(segments.size() == 3);
+    for (const auto& segment : segments) {
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(segment.file_path));
+        TEST_ASSERT(reader.header().version == CAPTURE_FORMAT_VERSION_4);
+        TEST_ASSERT(std::abs(reader.raw_transform(0).raw_to_physical(2548) + 50.0f) < 1e-5f);
+        TEST_ASSERT(reader.audit_integrity().status == CaptureIntegrityStatus::Complete);
+    }
+    IndexedCaptureReader indexed;
+    TEST_ASSERT(indexed.open_session(writer.manifest_path()));
+    TEST_ASSERT(indexed.total_samples_per_channel() == 600);
+}
+
 void test_rotation_by_duration() {
     const std::filesystem::path base = test::temp_directory() / "test_rot_time.lsrec";
 
@@ -470,6 +498,7 @@ int main() {
     run_test("test_manifest_replacement_failure_keeps_checkpoint", test_manifest_replacement_failure_keeps_checkpoint);
 #endif
     run_test("test_rotation_by_size", test_rotation_by_size);
+    run_test("test_rotation_preserves_raw_transforms", test_rotation_preserves_raw_transforms);
     run_test("test_rotation_by_duration", test_rotation_by_duration);
     run_test("test_manifest_generation_and_validation", test_manifest_generation_and_validation);
     run_test("test_low_disk_space_clean_stop", test_low_disk_space_clean_stop);

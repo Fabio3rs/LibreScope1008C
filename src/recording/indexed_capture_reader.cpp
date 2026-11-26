@@ -303,7 +303,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     const auto accumulate_crc = [&](const auto& record) {
         file_crc = Crc32::calculate({reinterpret_cast<const uint8_t*>(&record), sizeof(record)}, ~file_crc);
     };
-    if (expected_crc) accumulate_crc(header);
+    if (expected_crc) {
+        accumulate_crc(header);
+        if (reader.transform_extension()) accumulate_crc(*reader.transform_extension());
+    }
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
     const bool raw = has_extended_capture_header(header.version) &&

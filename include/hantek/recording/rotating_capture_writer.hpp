@@ -72,7 +72,8 @@ public:
         std::optional<uint64_t> first_sequence = std::nullopt,
         CaptureCreation creation = CaptureCreation::Replace,
         std::optional<ChannelRanges> ranges = std::nullopt,
-        RotationPolicy policy = {}
+        RotationPolicy policy = {},
+        std::optional<CaptureTransformExtension> transforms = std::nullopt
     );
 
     /// Escreve um lote de amostras; rotaciona automaticamente se atingir limite de tamanho/tempo
@@ -130,6 +131,7 @@ private:
     SampleStorageFormat format_{SampleStorageFormat::Float32_Volts};
     CaptureCreation creation_{CaptureCreation::Replace};
     std::optional<ChannelRanges> ranges_;
+    std::optional<CaptureTransformExtension> transforms_;
     RotationPolicy policy_;
 
     CaptureWriter current_writer_;

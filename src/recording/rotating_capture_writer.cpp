@@ -35,6 +35,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     format_ = other.format_;
     creation_ = other.creation_;
     ranges_ = other.ranges_;
+    transforms_ = other.transforms_;
     policy_ = other.policy_;
     current_writer_ = std::move(other.current_writer_);
     current_segment_path_ = std::move(other.current_segment_path_);
@@ -71,6 +72,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     format_ = other.format_;
     creation_ = other.creation_;
     ranges_ = other.ranges_;
+    transforms_ = other.transforms_;
     policy_ = other.policy_;
     current_writer_ = std::move(other.current_writer_);
     current_segment_path_ = std::move(other.current_segment_path_);
@@ -140,7 +142,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
         next_seq,
         creation_,
         ranges_,
-        true
+        true,
+        transforms_
     );
     if (!res) return res;
 
@@ -194,7 +197,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     std::optional<uint64_t> first_sequence,
     CaptureCreation creation,
     std::optional<ChannelRanges> ranges,
-    RotationPolicy policy
+    RotationPolicy policy,
+    std::optional<CaptureTransformExtension> transforms
 ) {
     std::lock_guard lock(mutex_);
     if (is_open_) {
@@ -208,6 +212,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     format_ = format;
     creation_ = creation;
     ranges_ = ranges;
+    transforms_ = std::move(transforms);
     policy_ = policy;
 
     manifest_path_ = base_path_;

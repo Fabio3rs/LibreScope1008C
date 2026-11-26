@@ -119,8 +119,8 @@ int inspect_capture(const std::filesystem::path& path) {
         {"channel_mask", h.active_channels_mask}, {"channels", h.channel_count},
         {"start_timestamp_ns", std::to_string(h.start_timestamp_ns)}, {"sample_rate_hz", h.sample_rate_hz},
         {"channel_rate_hz", nullptr}, {"channel_ranges", nullptr}, {"first_sequence", nullptr}};
-    if (raw) result["raw_conversion"] = (h.reserved_flags & HAS_CHANNEL_RANGES)
-        ? "nominal_channel_ranges" : "legacy_nominal_20v";
+    if (raw) result["raw_conversion"] = reader.transform_extension() ? "stored_channel_transforms" :
+        (h.reserved_flags & HAS_CHANNEL_RANGES) ? "nominal_channel_ranges" : "legacy_nominal_20v";
     if (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) result["channel_rate_hz"] = double(h.channel_rate_hz);
     if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) result["first_sequence"] = std::to_string(h.first_sequence);
     if (extended && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
@@ -333,6 +333,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     bool count_specified = false;
     uint8_t channel_mask = 0;
     std::array<hantek::core::ChannelConfig, 8> channel_settings{};
+    std::array<hantek::core::PhysicalUnit, 8> probe_units{};
     uint8_t ranges_specified = 0;
     uint8_t inverted_channels_mask = 0;
     std::string acq_mode_str = "triggered";
@@ -430,6 +431,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 if (auto ptype = hantek::calibration::probe_type_from_string(probe_str)) {
                     const auto spec = hantek::calibration::get_standard_probe(*ptype);
                     channel_settings[ch].probe_attenuation = spec.scale_factor;
+                    probe_units[ch] = spec.unit;
                 } else valid = false;
             }
         } else if (arg == "--invert") {
@@ -636,10 +638,20 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     // 2. Configura canais e taxa
     std::optional<hantek::recording::ChannelRanges> ranges;
     if (device_type == "usb") ranges.emplace();
+    std::optional<hantek::recording::CaptureTransformExtension> transforms;
+    if (storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16) transforms.emplace();
     for (int ch = 0; ch < 8; ++ch) {
         auto& cfg = channel_settings[ch];
         cfg.enabled = (channel_mask & (1u << ch)) != 0;
         if (ranges && cfg.enabled) (*ranges)[ch] = static_cast<uint8_t>(cfg.range);
+        if (transforms && cfg.enabled) {
+            auto& saved = transforms->channels[ch];
+            saved.v_per_lsb = static_cast<float>(hantek::core::volts_per_lsb(cfg.range));
+            saved.cal_offset = cfg.offset_volts;
+            saved.probe_attenuation = cfg.probe_attenuation;
+            saved.unit = static_cast<uint8_t>(probe_units[ch]);
+            saved.inverted = (inverted_channels_mask & (1u << ch)) != 0;
+        }
         cfg.name = "CH" + std::to_string(ch + 1);
         if (auto configured = device->configure_channel(static_cast<uint8_t>(ch), cfg); !configured) {
             errors << "CH" << ch + 1 << ": " << to_string(configured.error()) << "\n";
@@ -706,8 +718,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     const auto capture_path = argument_path(output_path);
     if (record) {
         auto wr_open = rotating ?
-            rotated.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges, rotation) :
-            writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges);
+            rotated.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges, rotation, transforms) :
+            writer.open(capture_path, sample_rate, channel_mask, storage, channel_rate, 0, creation, ranges, false, transforms);
         if (!wr_open) {
             errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                    << ": " << to_string(wr_open.error()) << "\n";
