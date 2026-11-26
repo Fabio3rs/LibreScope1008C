@@ -689,6 +689,8 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 
 ### C04 — Qualidade temporal no replay LSREC
 
+- `TestIndexedCaptureReplay` verificou uma janela iniciada dentro de um bloco e atravessando duas lacunas. O CSV conserva as duas marcas e os timestamps estimados inclusive quando a segunda marca coincide com o início de um lote de exportação. Os dois smokes Qt Quick no WSL2 verificaram que, ao alternar por toque entre os blocos vizinhos de uma lacuna, o cursor acompanha o valor do bloco exibido e sinaliza 256 ms como fora do bloco de 256 amostras a 1 kSa/s. FFT e MATH também usam o bloco exibido nesse cenário.
+
 - Os leitores sequencial e indexado usam a taxa do cabeçalho para análise intrabloco e a classificam como inferida. O cabeçalho disponível não identifica o relógio que determinou a taxa. O teste indexado confirma essa classificação em ambos os leitores e numa janela de um único bloco. Janelas com mais de um bloco ou envelope decimado não declaram um eixo uniforme no lote agregado. Ao atravessar uma lacuna, a janela propaga a marca de descontinuidade.
 
 ### C05 — Lacunas registradas e estado de integridade

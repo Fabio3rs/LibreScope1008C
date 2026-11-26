@@ -1050,6 +1050,14 @@ int main(int argc, char* argv[]) {
                       << " font=" << captureStatus->property("font").value<QFont>().family().toStdString() << '\n';
         return smoke_failure(__LINE__);
     }
+    const auto savedCursorMode = scope_ctrl.cursor_mode();
+    const auto savedCursorSource = scope_ctrl.cursor_source();
+    const auto savedCursor1Time = scope_ctrl.cursor1_time();
+    const auto savedCursor2Time = scope_ctrl.cursor2_time();
+    scope_ctrl.set_cursor_source(0);
+    scope_ctrl.set_cursor_mode(4);
+    scope_ctrl.set_cursor1_time(0.0);
+    scope_ctrl.set_cursor2_time(0.256);
     for (const auto sequence : {0, 2}) {
         // Let the banner finish its layout before locating the button, and
         // space the taps: Qt 6.4 merges a second zero-duration tap at the
@@ -1092,11 +1100,18 @@ int main(int argc, char* argv[]) {
         const auto math = scope_ctrl.get_math_data_copy();
         const double expected = sequence == 0 ? 2.0 : 4.0;
         if (!scope_ctrl.math_valid() || math.size() != 256 || math.front() != expected) return smoke_failure(__LINE__);
+        const auto expectedCursor = sequence == 0 ? QStringLiteral("1.000 V") : QStringLiteral("3.000 V");
+        if (scope_ctrl.cursor_volt1_readout() != expectedCursor ||
+            scope_ctrl.cursor_volt2_readout() != QStringLiteral("---")) return smoke_failure(__LINE__);
         const auto frequency = sequence == 0 ? 62.5 : 125.0;
         if (!QTest::qWaitFor([&] {
             return scope_ctrl.fft_valid() && std::abs(scope_ctrl.fft_peak_frequency() - frequency) < 3.91;
         })) return smoke_failure(__LINE__);
     }
+    scope_ctrl.set_cursor_mode(savedCursorMode);
+    scope_ctrl.set_cursor_source(savedCursorSource);
+    scope_ctrl.set_cursor1_time(savedCursor1Time);
+    scope_ctrl.set_cursor2_time(savedCursor2Time);
     if (!analysisDialog || !QMetaObject::invokeMethod(analysisDialog, "open")) return smoke_failure(__LINE__);
     auto* spectrum = analysisDialog->findChild<QQuickItem*>("fftSpectrum");
     if (!spectrum || !QTest::qWaitFor([&] {
