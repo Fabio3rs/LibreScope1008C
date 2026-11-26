@@ -63,7 +63,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         ch_rate,
         first_seq,
         CaptureCreation::Exclusive,
-        ranges
+        ranges,
+        false,
+        reader.transform_extension()
     );
     if (!wr_res) {
         return std::unexpected(wr_res.error());

@@ -5,6 +5,17 @@ namespace hantek::recording {
 
 core::ChannelTransform CaptureReader::raw_transform(size_t channel) const noexcept {
     core::ChannelTransform transform;
+    if (transform_extension_ && channel < transform_extension_->channels.size()) {
+        const auto& stored = transform_extension_->channels[channel];
+        transform.v_per_lsb = stored.v_per_lsb;
+        transform.cal_gain = stored.cal_gain;
+        transform.cal_zero = stored.cal_zero;
+        transform.cal_offset = stored.cal_offset;
+        transform.probe_attenuation = stored.probe_attenuation;
+        transform.unit = static_cast<core::PhysicalUnit>(stored.unit);
+        transform.inverted = stored.inverted != 0;
+        return transform;
+    }
     if (channel < header_.channel_ranges.size() && has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES)) {
         transform.v_per_lsb = static_cast<float>(
@@ -44,6 +55,7 @@ CaptureReader::CaptureReader(CaptureReader&& other) noexcept
     : file_(std::move(other.file_))
     , path_(std::move(other.path_))
     , header_(other.header_)
+    , transform_extension_(other.transform_extension_)
     , is_open_(other.is_open_)
     , expected_seq_(other.expected_seq_)
     , valid_blocks_read_(other.valid_blocks_read_)
@@ -64,6 +76,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
         file_ = std::move(other.file_);
         path_ = std::move(other.path_);
         header_ = other.header_;
+        transform_extension_ = other.transform_extension_;
         is_open_ = other.is_open_;
         expected_seq_ = other.expected_seq_;
         valid_blocks_read_ = other.valid_blocks_read_;
@@ -81,6 +94,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
 
 std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& file_path) {
     close();
+    transform_extension_.reset();
     path_ = file_path;
 
     file_.open(path_, std::ios::binary | std::ios::in);
@@ -98,7 +112,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
 
     // 1. Valida Magic
     if (header_.magic != CAPTURE_FILE_MAGIC && header_.magic != CAPTURE_FILE_MAGIC_V2 &&
-        header_.magic != CAPTURE_FILE_MAGIC_V3) {
+        header_.magic != CAPTURE_FILE_MAGIC_V3 && header_.magic != CAPTURE_FILE_MAGIC_V4) {
         close();
         return std::unexpected(ReadError::InvalidMagic);
     }
@@ -109,7 +123,8 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
         sizeof(CaptureFileHeader) - sizeof(uint32_t)
     );
     uint32_t expected_crc = Crc32::calculate(header_span);
-    const bool supported_version = (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
+    const bool v4 = header_.version == CAPTURE_FORMAT_VERSION_4 && header_.magic == CAPTURE_FILE_MAGIC_V4;
+    const bool supported_version = v4 || (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
                                    (header_.version == CAPTURE_FORMAT_VERSION_2 && header_.magic == CAPTURE_FILE_MAGIC_V2) ||
                                    (header_.version == CAPTURE_FORMAT_VERSION_3 && header_.magic == CAPTURE_FILE_MAGIC_V3);
     const bool invalid_channel_rate = has_extended_capture_header(header_.version) &&
@@ -118,12 +133,24 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     const bool invalid_ranges = has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES) && !valid_channel_ranges(header_.active_channels_mask, header_.channel_ranges);
     if (invalid_ranges || invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
-        header_.header_size != sizeof(header_) || header_.active_channels_mask == 0 ||
+        header_.header_size != sizeof(header_) + (v4 ? sizeof(CaptureTransformExtension) : 0) || header_.active_channels_mask == 0 ||
         header_.channel_count != std::popcount(header_.active_channels_mask) ||
         !std::isfinite(header_.sample_rate_hz) || header_.sample_rate_hz <= 0 ||
         header_.sample_format > static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16)) {
         close();
         return std::unexpected(ReadError::CorruptedHeader);
+    }
+
+    if (v4) {
+        CaptureTransformExtension extension;
+        file_.read(reinterpret_cast<char*>(&extension), sizeof(extension));
+        const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&extension), offsetof(CaptureTransformExtension, crc32));
+        if (!file_ || header_.sample_format != static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16) ||
+            Crc32::calculate(bytes) != extension.crc32 || !std::ranges::all_of(extension.channels, valid_capture_transform)) {
+            close();
+            return std::unexpected(ReadError::CorruptedHeader);
+        }
+        transform_extension_ = extension;
     }
 
     is_open_ = true;
@@ -453,6 +480,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     if (header_.version == CAPTURE_FORMAT_VERSION) {
         report.demonstrated_guarantees = "Versao 1 (legada): CRC32 por bloco e cabecalho; sem trailer de conclusao";
+    } else if (header_.version == CAPTURE_FORMAT_VERSION_4) {
+        report.demonstrated_guarantees = "Versao 4: CRC32 do cabecalho, transformacoes, blocos e suporte a trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_3) {
         report.demonstrated_guarantees = "Versao 3: CRC32 do cabecalho e payload de cada bloco, suporte a trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_2) {

@@ -74,6 +74,7 @@ public:
 
     /// Obtém cabeçalho do arquivo validado
     [[nodiscard]] const CaptureFileHeader& header() const noexcept { return header_; }
+    [[nodiscard]] const std::optional<CaptureTransformExtension>& transform_extension() const noexcept { return transform_extension_; }
 
     // The sequential and indexed readers use the same conversion for raw16.
     // Older captures fall back to nominal 20 V when they omit the range.
@@ -125,6 +126,7 @@ private:
     std::ifstream file_;
     std::filesystem::path path_;
     CaptureFileHeader header_{};
+    std::optional<CaptureTransformExtension> transform_extension_;
     bool is_open_{false};
     uint64_t expected_seq_{0};
     uint64_t valid_blocks_read_{0};

@@ -60,6 +60,7 @@ struct IndexedSegment {
     size_t index{0};
     std::filesystem::path path;
     CaptureFileHeader header{};
+    uint32_t transform_crc32{};
     uint64_t start_global_sample{0};
     uint64_t total_samples_per_channel{0};
     size_t first_entry_idx{0};

@@ -10,6 +10,8 @@
 #include <bit>
 #include <limits>
 #include <span>
+#include <cmath>
+#include "hantek/core/types.hpp"
 
 namespace hantek::recording {
 
@@ -33,9 +35,11 @@ inline constexpr uint32_t CAPTURE_FORMAT_VERSION_3 = 3;
 inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V3 = {
     'L', 'S', 'R', 'E', 'C', '0', '3', '\0'
 };
+inline constexpr uint32_t CAPTURE_FORMAT_VERSION_4 = 4;
+inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V4{'L','S','R','E','C','0','4',0};
 
 constexpr bool has_extended_capture_header(uint32_t version) noexcept {
-    return version == CAPTURE_FORMAT_VERSION_2 || version == CAPTURE_FORMAT_VERSION_3;
+    return version == CAPTURE_FORMAT_VERSION_2 || version == CAPTURE_FORMAT_VERSION_3 || version == CAPTURE_FORMAT_VERSION_4;
 }
 
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
@@ -142,6 +146,33 @@ struct CaptureFileHeader {
 };
 static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");
 
+struct CaptureChannelTransform {
+    float v_per_lsb{0.010f};
+    float cal_gain{1.0f};
+    float cal_zero{2048.0f};
+    float cal_offset{};
+    float probe_attenuation{1.0f};
+    uint8_t unit{};
+    uint8_t inverted{};
+    uint16_t reserved{};
+};
+static_assert(sizeof(CaptureChannelTransform) == 24);
+
+// V4 appends this extension to the fixed header. The CRC covers all eight
+// channel records, in physical channel order.
+struct CaptureTransformExtension {
+    std::array<CaptureChannelTransform, 8> channels;
+    uint32_t crc32{};
+};
+static_assert(sizeof(CaptureTransformExtension) == 196);
+
+inline bool valid_capture_transform(const CaptureChannelTransform& channel) noexcept {
+    return std::isfinite(channel.v_per_lsb) && channel.v_per_lsb > 0 &&
+        std::isfinite(channel.cal_gain) && channel.cal_gain > 0 && std::isfinite(channel.cal_zero) &&
+        std::isfinite(channel.cal_offset) && std::isfinite(channel.probe_attenuation) && channel.probe_attenuation > 0 &&
+        channel.unit <= static_cast<uint8_t>(core::PhysicalUnit::VoltsSquared) && channel.inverted <= 1 && !channel.reserved;
+}
+
 /// Cabeçalho de bloco append-only (36 bytes exatos)
 struct BlockHeader {
     uint32_t sync_marker{BLOCK_SYNC_MARKER}; ///< 0xAA55BEEF
@@ -237,7 +268,7 @@ private:
 // bytes of the packed little-endian block header, excluding its CRC field.
 inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noexcept {
     static_assert(offsetof(BlockHeader, block_crc32) == 32);
-    if (version != CAPTURE_FORMAT_VERSION_3) return 0xffffffffu;
+    if (version != CAPTURE_FORMAT_VERSION_3 && version != CAPTURE_FORMAT_VERSION_4) return 0xffffffffu;
     return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
                               offsetof(BlockHeader, block_crc32)});
 }

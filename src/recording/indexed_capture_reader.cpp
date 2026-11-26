@@ -411,6 +411,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.index = segment_idx;
     seg.path = path;
     seg.header = header;
+    if (reader.transform_extension()) seg.transform_crc32 = reader.transform_extension()->crc32;
     seg.start_global_sample = start_sample;
     seg.total_samples_per_channel = running_sample_offset - start_sample;
     seg.first_entry_idx = first_entry_idx;
@@ -529,6 +530,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     if (const auto opened = reader.open(seg.path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
     if (reader.header().header_crc32 != seg.header.header_crc32 ||
+        (reader.transform_extension() ? reader.transform_extension()->crc32 : 0) != seg.transform_crc32 ||
         !reader.file_.seekg(static_cast<std::streamoff>(entry.file_offset)))
         return std::unexpected(core::DeviceError::IoError);
 

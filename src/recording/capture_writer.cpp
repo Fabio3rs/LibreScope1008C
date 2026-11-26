@@ -74,7 +74,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     std::optional<uint64_t> first_sequence,
     CaptureCreation creation,
     std::optional<ChannelRanges> ranges,
-    bool track_file_checksum
+    bool track_file_checksum,
+    std::optional<CaptureTransformExtension> transforms
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
@@ -82,6 +83,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     }
 
     if (channel_mask == 0 || (ranges && !valid_channel_ranges(channel_mask, *ranges)) ||
+        (transforms && (format != SampleStorageFormat::RawAdc12_Int16 ||
+                        !std::ranges::all_of(transforms->channels, valid_capture_transform))) ||
         !std::isfinite(channel_rate_hz) || channel_rate_hz < 0 ||
         !std::isfinite(sample_rate) || sample_rate <= 0 ||
         (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
@@ -110,8 +113,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
 
     // Preenche cabeçalho
     header_ = CaptureFileHeader{};
-    header_.magic = CAPTURE_FILE_MAGIC_V3;
-    header_.version = CAPTURE_FORMAT_VERSION_3;
+    header_.magic = transforms ? CAPTURE_FILE_MAGIC_V4 : CAPTURE_FILE_MAGIC_V3;
+    header_.version = transforms ? CAPTURE_FORMAT_VERSION_4 : CAPTURE_FORMAT_VERSION_3;
     if (channel_rate_hz > 0) {
         header_.reserved_flags = HAS_CHANNEL_RATE;
         header_.channel_rate_hz = channel_rate_hz;
@@ -121,6 +124,11 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         header_.first_sequence = *first_sequence;
     }
     header_.header_size = sizeof(CaptureFileHeader);
+    if (transforms) {
+        header_.header_size += sizeof(CaptureTransformExtension);
+        const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*transforms), offsetof(CaptureTransformExtension, crc32));
+        transforms->crc32 = Crc32::calculate(bytes);
+    }
     if (ranges) {
         header_.reserved_flags |= HAS_CHANNEL_RANGES;
         header_.channel_ranges = *ranges;
@@ -150,6 +158,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     file_crc32_ = 0;
     file_bytes_ = 0;
     if (!write_bytes(&header_, sizeof(header_)) ||
+        (transforms && !write_bytes(&*transforms, sizeof(*transforms))) ||
         std::fflush(file_) != 0 || std::ferror(file_)) {
         std::fclose(std::exchange(file_, nullptr));
         return std::unexpected(core::DeviceError::IoError);

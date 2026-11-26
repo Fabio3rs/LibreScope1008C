@@ -13,6 +13,7 @@
 #include "hantek/recording/capture_format.hpp"
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
@@ -127,6 +128,65 @@ void test_raw_ranges_in_index_and_window() {
         }
     }
     TEST_ASSERT(found_sparse_values);
+}
+
+void test_raw_transform_extension() {
+    const auto path = test::temp_directory() / "v4_transform.lsrec";
+    CaptureTransformExtension extension{};
+    auto& channel = extension.channels[2];
+    channel.v_per_lsb = 0.00125f;
+    channel.cal_gain = 2.0f;
+    channel.cal_zero = 2048;
+    channel.cal_offset = 0.25f;
+    channel.probe_attenuation = 10;
+    channel.inverted = 1;
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, 4, SampleStorageFormat::RawAdc12_Int16,
+                            50'000, 0, CaptureCreation::Exclusive, {}, false, extension));
+    writer.enable_completion_trailer(true);
+    auto batch = make_batch(0, 2, 4);
+    batch.channels[2].clear();
+    batch.raw_channels[2] = {2048, 2548};
+    TEST_ASSERT(writer.write_batch(batch));
+    TEST_ASSERT(writer.close());
+
+    CaptureReader sequential;
+    TEST_ASSERT(sequential.open(path));
+    TEST_ASSERT(sequential.header().version == CAPTURE_FORMAT_VERSION_4);
+    auto decoded = sequential.read_next_block();
+    TEST_ASSERT(decoded && decoded->raw_channels[2] == batch.raw_channels[2]);
+    TEST_ASSERT(std::abs(decoded->transforms[2].raw_to_physical(2548) + 12.75f) < 1e-5f);
+    TEST_ASSERT(sequential.audit_integrity().status == CaptureIntegrityStatus::Complete);
+    IndexedCaptureReader indexed;
+    TEST_ASSERT(indexed.open_file(path));
+    const auto window = indexed.read_window(0, 2);
+    TEST_ASSERT(window && window->channels[2].size() == 2);
+    TEST_ASSERT(std::abs(window->channels[2][1] + 12.75f) < 1e-5f);
+    TEST_ASSERT(std::abs(indexed.index_entry(0).min_volts[2] + 12.75f) < 1e-5f);
+    TEST_ASSERT(std::abs(indexed.index_entry(0).max_volts[2] + 0.25f) < 1e-5f);
+
+    const auto csv = test::temp_directory() / "v4_transform.csv";
+    ExportOptions options;
+    options.time_reference = TimeReference::SampleIndex;
+    StreamingExporter exporter;
+    TEST_ASSERT(exporter.export_to_file(indexed, csv, options));
+    std::ifstream exported(csv);
+    bool found = false;
+    for (std::string line; std::getline(exported, line);)
+        found |= line == "1,-12.75000,0";
+    TEST_ASSERT(found);
+
+    const auto recovered = test::temp_directory() / "v4_transform_recovered.lsrec";
+    TEST_ASSERT(recover_capture(path, recovered));
+    TEST_ASSERT(sequential.open(recovered) && sequential.transform_extension());
+    TEST_ASSERT(std::abs(sequential.raw_transform(2).raw_to_physical(2548) + 12.75f) < 1e-5f);
+
+    sequential.close();
+    std::fstream corrupted(recovered, std::ios::binary | std::ios::in | std::ios::out);
+    corrupted.seekp(sizeof(CaptureFileHeader));
+    corrupted.put('x');
+    corrupted.close();
+    TEST_ASSERT(!sequential.open(recovered));
 }
 
 void test_indexed_payload_crc() {
@@ -608,6 +668,7 @@ int main() {
     run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
     run_test("test_indexed_payload_crc", test_indexed_payload_crc);
     run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
+    run_test("test_raw_transform_extension", test_raw_transform_extension);
     run_test("test_indexing_single_file", test_indexing_single_file);
     run_test("test_random_seek_latency", test_random_seek_latency);
     run_test("test_lru_cache_hit_and_eviction", test_lru_cache_hit_and_eviction);
