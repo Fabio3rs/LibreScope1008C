@@ -82,6 +82,7 @@ struct RecordingDiagnostics {
     uint64_t max_flush_ns{};
     uint64_t max_queue_wait_ns{};
     uint64_t max_rotation_ns{};
+    size_t occupied_queue_blocks{};
 };
 
 // Retained blocks are immutable once published and shared by pointer. Readers

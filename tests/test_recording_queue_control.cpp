@@ -96,6 +96,7 @@ void test_policy_stop_on_overflow() {
         TEST_ASSERT(ok);
     }
     TEST_ASSERT(queue.size() == queue.capacity());
+    TEST_ASSERT(queue.statistics().occupied_slots == queue.capacity());
 
     // O 9º bloco deve ser rejeitado e definir erro BufferOverflow
     bool overflow_ok = queue.submit(make_batch(100));
@@ -285,6 +286,7 @@ void test_emergency_abort_deterministic_time() {
     std::cout << "[TEMPO ABORT: " << elapsed_ms << " ms] ";
     TEST_ASSERT(elapsed_ms < 100);
     TEST_ASSERT(queue.size() == 0);
+    TEST_ASSERT(queue.statistics().occupied_slots == 0);
     TEST_ASSERT(queue.in_flight_bytes() == 0);
     TEST_ASSERT(queue.statistics().abandoned > 0);
     TEST_ASSERT(queue.error() == core::DeviceError::OperationCancelled);

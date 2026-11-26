@@ -42,6 +42,7 @@ public:
         uint64_t max_write_ns{};
         uint64_t max_flush_ns{};
         uint64_t max_queue_wait_ns{};
+        size_t occupied_slots{};
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
@@ -182,7 +183,9 @@ public:
     }
     [[nodiscard]] Statistics statistics() const {
         std::lock_guard lock(mutex_);
-        return statistics_;
+        auto snapshot = statistics_;
+        snapshot.occupied_slots = size_;
+        return snapshot;
     }
     [[nodiscard]] size_t peak_size() const {
         return statistics().peak_size;
