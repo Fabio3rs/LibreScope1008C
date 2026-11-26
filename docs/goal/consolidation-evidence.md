@@ -40,6 +40,8 @@ Em `f63a554`, o rebuild Qt Release no WSL2 e a suíte completa passaram com 53/5
 
 Em `fe581df`, o rebuild headless Debug com ASan/UBSan no WSL2 passou na suíte completa, 34/34 testes em 43,48 s. O build usou `ENABLE_SANITIZERS=ON` e `LIBRESCOPE_BUILD_GUI=OFF`. Os testes incluíram instalação, integridade LSREC, replay indexado, exportação e recuperação após interrupção. Log no WSL2 em `/tmp/librescope-fe581df-asan-ubsan.log`.
 
+Em `c795dce`, o build Windows x64 MinGW GCC 13.1 / Qt 6.7 Release e a suíte completa passaram, 54/54 em 49,81 s com dois testes em paralelo. Inclui o índice de replay compacto, navegação no overview e instalação. Logs em `.work/windows-c795dce-build.log` e `.work/windows-c795dce-ctest.log`.
+
 ## Achados R01–R11
 
 | ID | Estado inicial | Evidência ou hipótese a conferir | Próximo teste |
