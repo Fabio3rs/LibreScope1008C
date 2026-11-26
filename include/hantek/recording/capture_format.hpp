@@ -11,7 +11,7 @@
 #include <limits>
 #include <span>
 #include <cmath>
-#include "hantek/core/types.hpp"
+#include "hantek/core/samples.hpp"
 
 namespace hantek::recording {
 
@@ -157,6 +157,13 @@ struct CaptureChannelTransform {
     uint8_t unit{};
     uint8_t inverted{};
     uint16_t reserved{};
+
+    [[nodiscard]] constexpr core::ChannelTransform to_transform() const noexcept {
+        return {.unit = static_cast<core::PhysicalUnit>(unit),
+                .probe_attenuation = probe_attenuation, .cal_gain = cal_gain,
+                .cal_zero = cal_zero, .v_per_lsb = v_per_lsb, .cal_offset = cal_offset,
+                .inverted = inverted != 0};
+    }
 };
 static_assert(sizeof(CaptureChannelTransform) == 24);
 
@@ -169,10 +176,14 @@ struct CaptureTransformExtension {
 static_assert(sizeof(CaptureTransformExtension) == 196);
 
 inline bool valid_capture_transform(const CaptureChannelTransform& channel) noexcept {
-    return std::isfinite(channel.v_per_lsb) && channel.v_per_lsb > 0 &&
+    if (!(std::isfinite(channel.v_per_lsb) && channel.v_per_lsb > 0 &&
         std::isfinite(channel.cal_gain) && channel.cal_gain > 0 && std::isfinite(channel.cal_zero) &&
         std::isfinite(channel.cal_offset) && std::isfinite(channel.probe_attenuation) && channel.probe_attenuation > 0 &&
-        channel.unit <= static_cast<uint8_t>(core::PhysicalUnit::VoltsSquared) && channel.inverted <= 1 && !channel.reserved;
+        channel.unit <= static_cast<uint8_t>(core::PhysicalUnit::VoltsSquared) && channel.inverted <= 1 && !channel.reserved))
+        return false;
+    // Coefficients can be individually finite and still overflow together.
+    const auto transform = channel.to_transform();
+    return std::isfinite(transform.raw_to_physical(0)) && std::isfinite(transform.raw_to_physical(4095));
 }
 
 /// Cabeçalho de bloco append-only (36 bytes exatos)

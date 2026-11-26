@@ -4,18 +4,9 @@
 namespace hantek::recording {
 
 core::ChannelTransform CaptureReader::raw_transform(size_t channel) const noexcept {
+    if (transform_extension_ && channel < transform_extension_->channels.size())
+        return transform_extension_->channels[channel].to_transform();
     core::ChannelTransform transform;
-    if (transform_extension_ && channel < transform_extension_->channels.size()) {
-        const auto& stored = transform_extension_->channels[channel];
-        transform.v_per_lsb = stored.v_per_lsb;
-        transform.cal_gain = stored.cal_gain;
-        transform.cal_zero = stored.cal_zero;
-        transform.cal_offset = stored.cal_offset;
-        transform.probe_attenuation = stored.probe_attenuation;
-        transform.unit = static_cast<core::PhysicalUnit>(stored.unit);
-        transform.inverted = stored.inverted != 0;
-        return transform;
-    }
     if (channel < header_.channel_ranges.size() && has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES)) {
         transform.v_per_lsb = static_cast<float>(

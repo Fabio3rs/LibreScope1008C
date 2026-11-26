@@ -693,6 +693,29 @@ void check_integrity_across_byte_boundaries(bool raw) {
                         "single-bit change at byte " + std::to_string(offset));
         changed[offset] ^= 1;
     }
+    if (raw) {
+        constexpr float largest = std::numeric_limits<float>::max();
+        const std::array invalid_channels{
+            CaptureChannelTransform{.v_per_lsb = largest, .cal_gain = 2.0f},
+            CaptureChannelTransform{.cal_zero = std::numeric_limits<float>::quiet_NaN()},
+            CaptureChannelTransform{.probe_attenuation = 0.0f},
+            CaptureChannelTransform{.unit = 255},
+            CaptureChannelTransform{.inverted = 2},
+            CaptureChannelTransform{.reserved = 1}
+        };
+        for (size_t i = 0; i < invalid_channels.size(); ++i) {
+            extension->channels[0] = invalid_channels[i];
+            const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*extension),
+                                         offsetof(CaptureTransformExtension, crc32));
+            extension->crc32 = Crc32::calculate(bytes);
+            std::memcpy(changed.data() + sizeof(CaptureFileHeader), &*extension, sizeof(*extension));
+            check_candidate(changed, 0, false, false, "invalid transform with valid CRC " + std::to_string(i));
+            const auto opened = writer.open(recovered, 100'000.0, 0x0F, format, 0, {}, CaptureCreation::Exclusive,
+                                            {}, false, extension);
+            TEST_ASSERT(!opened && opened.error() == core::DeviceError::InvalidParameter);
+            TEST_ASSERT(!std::filesystem::exists(recovered));
+        }
+    }
     safe_remove(candidate);
     safe_remove(original);
 }
