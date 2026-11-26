@@ -1199,24 +1199,59 @@ int main(int argc, char* argv[]) {
 
     auto* panelToggle = window->findChild<QQuickItem*>("channelPanelToggle");
     const auto expandedWidth = wave->width();
-    const auto tapPanelToggle = [&] {
-        if (!panelToggle || !panelToggle->isVisible() || panelToggle->width() < 44 || panelToggle->height() < 44)
+    const auto tapChannelControl = [&](QQuickItem* control) {
+        if (!control || !control->isVisible() || control->width() < 44 || control->height() < 44)
             return false;
-        const auto rect = panelToggle->mapRectToScene(panelToggle->boundingRect());
+        const auto rect = control->mapRectToScene(control->boundingRect());
         if (!QRectF(QPointF{}, QSizeF(window->size())).contains(rect)) return false;
         const auto position = rect.center().toPoint();
         QTest::touchEvent(window, touchscreen).press(0, position, window);
-        const bool pressed = QTest::qWaitFor([&] { return panelToggle->property("pressed").toBool(); }, 500);
+        const bool pressed = QTest::qWaitFor([&] { return control->property("pressed").toBool(); }, 500);
         QTest::touchEvent(window, touchscreen).release(0, position, window);
         return pressed;
     };
-    if (!tapPanelToggle() || !QTest::qWaitFor([&] {
+    if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
         return window->property("channelPanelCollapsed").toBool() && wave->width() > expandedWidth;
     })) return smoke_failure(__LINE__);
     if (!window->grabWindow().save("docs/screenshots/QtQuick-1024x600-Collapsed.png")) return smoke_failure(__LINE__);
-    if (!tapPanelToggle() || !QTest::qWaitFor([&] {
+    if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
         return !window->property("channelPanelCollapsed").toBool() && wave->width() == expandedWidth;
     })) return smoke_failure(__LINE__);
+
+    panel->setProperty("contentY", 0.0);
+    const auto findChannelControl = [panel](const QString& name) -> QQuickItem* {
+        QList<QQuickItem*> pending{panel};
+        while (!pending.empty()) {
+            auto* item = pending.takeLast();
+            if (item->objectName() == name) return item;
+            pending.append(item->childItems());
+        }
+        return nullptr;
+    };
+    auto* scaleSelector = findChannelControl("channelScale0");
+    if (!scaleSelector) return smoke_failure(__LINE__);
+    auto* scaleText = scaleSelector->property("contentItem").value<QQuickItem*>();
+    if (!scaleText) return smoke_failure(__LINE__);
+    const auto priorScale = scope_ctrl.getChannelVoltDiv(0);
+    scope_ctrl.setChannelVoltDiv(0, 0.1);
+    if (!QTest::qWaitFor([&] {
+        return scaleSelector->property("displayText").toString() == "100 mV" &&
+               !scaleText->property("truncated").toBool();
+    })) {
+        std::cerr << "Scale at 1024x600: " << scaleSelector->property("displayText").toString().toStdString()
+                  << ", selector width=" << scaleSelector->width()
+                  << ", text width=" << scaleText->width()
+                  << ", truncated=" << scaleText->property("truncated").toBool() << '\n';
+        return smoke_failure(__LINE__);
+    }
+    scope_ctrl.setChannelVoltDiv(0, 12.0);
+    if (scaleSelector->property("displayText").toString() != "12 V") return smoke_failure(__LINE__);
+    scope_ctrl.setChannelVoltDiv(0, priorScale);
+    const auto priorOffset = scope_ctrl.getChannelOffset(0);
+    if (!tapChannelControl(findChannelControl("increaseChannelOffset0")) ||
+        !QTest::qWaitFor([&] { return scope_ctrl.getChannelOffset(0) == priorOffset + 0.5; }) ||
+        !tapChannelControl(findChannelControl("decreaseChannelOffset0")) ||
+        !QTest::qWaitFor([&] { return scope_ctrl.getChannelOffset(0) == priorOffset; })) return smoke_failure(__LINE__);
 
     // Resolução 1280x720 (Desktop HD)
     window->resize(1280, 720);

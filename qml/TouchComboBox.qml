@@ -47,13 +47,15 @@ ComboBox {
         }
 
         onPaint: {
-            context.reset()
-            context.moveTo(0, 0)
-            context.lineTo(width, 0)
-            context.lineTo(width / 2, height)
-            context.closePath()
-            context.fillStyle = control.pressed ? ScopeTheme.borderHighlight : ScopeTheme.textSecondary
-            context.fill()
+            var painter = getContext("2d")
+            if (!painter) return
+            painter.reset()
+            painter.moveTo(0, 0)
+            painter.lineTo(width, 0)
+            painter.lineTo(width / 2, height)
+            painter.closePath()
+            painter.fillStyle = control.pressed ? ScopeTheme.borderHighlight : ScopeTheme.textSecondary
+            painter.fill()
         }
     }
 

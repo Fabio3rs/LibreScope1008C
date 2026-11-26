@@ -1049,7 +1049,7 @@ ApplicationWindow {
         // 3. Barra Lateral Direita: Controles dos Canais Analógicos
         Rectangle {
             id: channelPanelContainer
-            Layout.preferredWidth: appWindow.channelPanelCollapsed ? 60 : 220
+            Layout.preferredWidth: appWindow.channelPanelCollapsed ? 60 : 264
             Layout.fillHeight: true
             color: ScopeTheme.surfaceDark
             border.color: ScopeTheme.border
@@ -1115,7 +1115,9 @@ ApplicationWindow {
                             Connections {
                                 target: scopeController
                                 function onChannelConfigChanged(ch) {
-                                    if (ch === index) channelToggle.checked = scopeController.isChannelActive(ch)
+                                    if (ch !== index) return
+                                    channelToggle.checked = scopeController.isChannelActive(ch)
+                                    scaleSelector.syncScale()
                                 }
                             }
                             CheckBox {
@@ -1123,6 +1125,8 @@ ApplicationWindow {
                                 enabled: scopeController && (scopeController.mode !== 2 ||
                                     (scopeController.serviceChannelMask & (1 << index)) !== 0)
                                 Layout.minimumHeight: 44
+                                leftPadding: 2
+                                rightPadding: 0
                                 text: (appWindow.channelPanelCollapsed ? "" : "CH") + (index + 1)
                                 Accessible.name: "CH" + (index + 1)
                                 checked: scopeController ? scopeController.isChannelActive(index) : false
@@ -1133,14 +1137,29 @@ ApplicationWindow {
                             }
 
                             TouchComboBox {
+                                id: scaleSelector
+                                objectName: "channelScale" + index
+                                readonly property var divisions: [0.1, 0.5, 1.0, 2.0, 5.0]
+                                property real effectiveScale: 1.0
+                                function syncScale() {
+                                    if (!scopeController) return
+                                    effectiveScale = scopeController.getChannelVoltDiv(index)
+                                    currentIndex = divisions.indexOf(effectiveScale)
+                                }
                                 visible: !appWindow.channelPanelCollapsed
+                                Layout.minimumWidth: 88
                                 Layout.minimumHeight: 44
-                                model: ["100 mV", "500 mV", "1.0 V", "2.0 V", "5.0 V"]
-                                currentIndex: 2 // 1.0 V por padrão
+                                leftPadding: 0
+                                rightPadding: 0
+                                model: ["100 mV", "500 mV", "1 V", "2 V", "5 V"]
+                                displayText: currentIndex >= 0 ? currentText :
+                                    (effectiveScale < 1
+                                     ? (effectiveScale * 1000).toLocaleString(Qt.locale(), 'g', 3) + " mV"
+                                     : effectiveScale.toLocaleString(Qt.locale(), 'g', 3) + " V")
+                                Component.onCompleted: syncScale()
                                 Layout.fillWidth: true
                                 onActivated: (comboIdx) => {
-                                    var divs = [0.1, 0.5, 1.0, 2.0, 5.0]
-                                    if (scopeController) scopeController.setChannelVoltDiv(index, divs[comboIdx])
+                                    if (scopeController) scopeController.setChannelVoltDiv(index, divisions[comboIdx])
                                 }
                             }
 
@@ -1148,8 +1167,7 @@ ApplicationWindow {
                                 visible: !appWindow.channelPanelCollapsed
                                 spacing: 2
                                 TouchIconButton {
-                                    implicitWidth: 24
-                                    implicitHeight: 38
+                                    objectName: "increaseChannelOffset" + index
                                     iconText: "▲"
                                     iconPixelSize: 10
                                     padding: 0
@@ -1159,8 +1177,7 @@ ApplicationWindow {
                                     }
                                 }
                                 TouchIconButton {
-                                    implicitWidth: 24
-                                    implicitHeight: 38
+                                    objectName: "decreaseChannelOffset" + index
                                     iconText: "▼"
                                     iconPixelSize: 10
                                     padding: 0
