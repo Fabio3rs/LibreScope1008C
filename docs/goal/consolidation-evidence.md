@@ -704,6 +704,8 @@ Com `--benchmark-frames service-dsp --benchmark-touch`, no perfil Roll de oito c
 
 O benchmark DSP passou a aguardar a janela completa de 16.384 amostras de entrada da FFT, confirmada pela duração da janela e pela taxa do canal. Na rodada OpenGL, MATH recebeu 17.000 amostras, o P95 entre apresentações foi de 173,80 ms e 66 blocos foram auditados sem lacunas ou descartes. Artefatos em `/tmp/ls-deep-dsp-ybc4lsl2`.
 
+Uma rodada adicional com o mesmo perfil mediu CPU e memória da GUI por `getrusage`, incluindo início e aquecimento. Em OpenGL sob Xvfb, a GUI usou 4,74 s de CPU em 8,03 s e teve pico de RSS de 214.008 KiB. Em Qt Software, usou 0,93 s em 6,86 s e 79.008 KiB. O daemon consumiu 0,33 s e 0,27 s de CPU nas respectivas fases, com pico acumulado de 14.712 KiB ao final da segunda. Os 122 blocos passaram na auditoria sem lacunas ou descartes. Os valores não incluem CPU ou RSS do Xvfb e não medem uso de GPU. Artefatos em `/tmp/ls-dsp-resource-dze_xdwb`.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |
