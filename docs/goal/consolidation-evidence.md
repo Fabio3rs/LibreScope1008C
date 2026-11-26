@@ -141,6 +141,8 @@ Este quadro usa os critérios do [relatório histórico de G40](../parity/final-
 
 ## C01 — Baseline Windows
 
+Em `116fcee`, o build headless Windows x86 MinGW 16.2 Release passou 3/3 testes direcionados de integridade, recuperação e replay indexado. Os resultados JSON e os códigos de saída de `--audit` e `--scan-gaps` coincidiram com o WSL2 x86-64 no segmento USB 24 íntegro e no segmento 5 da tentativa inicial, com lacuna terminal. Log de build em `.work/windows-x86-116fcee-build.log`. A comparação usou segmentos individuais, sem exercitar offsets acima de 4 GiB.
+
 Em `f18ffef`, Windows x64 com MinGW 13.1 e Qt 6.7 Release, build incremental e `ctest -j 3` com Qt offscreen passaram 54/54 em 36,90 s. Inclui recuperação simulada pelo IPC, cursores no replay, integridade LSREC, rotação e instalação headless. Logs `.work/windows-f18ffef-build.log` e `.work/windows-f18ffef-ctest.log`.
 
 Os binários Windows e WSL2 da rodada retornaram os mesmos objetos JSON e códigos de saída para `--audit` e `--scan-gaps` em dois segmentos físicos V4: segmento 12 íntegro da fila 1.024 e segmento 5 com lacuna terminal da tentativa inicial. A exportação das últimas 256 linhas do segmento 12 também coincidiu nos tempos absolutos estimados com nove casas, nos 2.048 valores dos oito canais e nas marcas de lacuna. CSVs em `.work/export-platform-11x8ajdk`.
