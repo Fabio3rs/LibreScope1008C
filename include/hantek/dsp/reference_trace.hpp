@@ -21,6 +21,14 @@ struct ReferenceAcquisition {
     double channel_skew_ns;
 };
 
+struct ReferenceTiming {
+    core::TimeQuality quality{core::TimeQuality::Unknown};
+    // Original host-domain block stamp. Its epoch is unrelated to the REF display axis.
+    std::optional<uint64_t> host_timestamp_ns;
+    bool gap_before{false};
+    std::optional<uint64_t> gap_duration_ns;
+};
+
 struct ReferenceTrace {
     std::string name{"REF"};
     std::string source_description;
@@ -33,6 +41,7 @@ struct ReferenceTrace {
     float probe_attenuation{1.0f};
     // Descreve a conversão aplicada às amostras físicas durante a aquisição.
     std::optional<ReferenceAcquisition> acquisition;
+    std::optional<ReferenceTiming> timing;
 
     // Parâmetros de apresentação visual (desacoplados dos dados físicos)
     bool visible{true};

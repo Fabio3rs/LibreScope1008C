@@ -118,6 +118,7 @@ struct ReferenceSessionConfig {
     int nominal_range{3};
     double probe_attenuation{1.0};
     std::optional<dsp::ReferenceAcquisition> acquisition;
+    std::optional<dsp::ReferenceTiming> timing;
     std::vector<float> samples;
 
     [[nodiscard]] json11::Json to_json() const;

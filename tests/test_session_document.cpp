@@ -575,6 +575,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     reference_session.reference.enabled = true;
     reference_session.reference.sample_rate_hz = 2000.0;
     reference_session.reference.unit = "bar";
+    reference_session.reference.timing = dsp::ReferenceTiming{
+        core::TimeQuality::InterpolatedOrInferred, 9'007'199'254'740'993ULL, true, 123'456ULL
+    };
     reference_session.reference.acquisition = dsp::ReferenceAcquisition{
         1.25f, 2044.0f, 0.01f, -0.5f, true, 800.0
     };
@@ -630,6 +633,10 @@ void verify_restored_session(const QString& session_url, const QString& referenc
         QFileInfo(saved_path).filesystemFilePath());
     assert(result.success && saved && saved->reference.acquisition);
     assert(saved->reference.unit == "bar");
+    assert(saved->reference.timing);
+    assert(saved->reference.timing->quality == core::TimeQuality::InterpolatedOrInferred);
+    assert(saved->reference.timing->host_timestamp_ns == 9'007'199'254'740'993ULL);
+    assert(saved->reference.timing->gap_before && saved->reference.timing->gap_duration_ns == 123'456ULL);
     const auto& metadata = *saved->reference.acquisition;
     assert(metadata.cal_gain == 1.25f);
     assert(metadata.cal_zero == 2044.0f);

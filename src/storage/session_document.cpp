@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <charconv>
 
 namespace hantek::storage {
 
@@ -505,6 +506,16 @@ json11::Json ReferenceSessionConfig::to_json() const {
             {"channel_skew_ns", acquisition->channel_skew_ns}
         };
     }
+    if (timing) {
+        json11::Json::object fields{
+            {"quality", static_cast<int>(timing->quality)}, {"gap_before", timing->gap_before}
+        };
+        if (timing->host_timestamp_ns)
+            fields["host_timestamp_ns"] = std::to_string(*timing->host_timestamp_ns);
+        if (timing->gap_duration_ns)
+            fields["gap_duration_ns"] = std::to_string(*timing->gap_duration_ns);
+        reference["timing"] = std::move(fields);
+    }
     return reference;
 }
 
@@ -553,6 +564,35 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
             };
         } else {
             warnings.emplace_back("Metadados de aquisição da referência inválidos.");
+        }
+    }
+
+    const auto& timing = json["timing"];
+    if (!timing.is_null()) {
+        dsp::ReferenceTiming metadata;
+        const auto parse_ns = [](const json11::Json& field, std::optional<uint64_t>& output) {
+            if (field.is_null()) return true;
+            if (!field.is_string()) return false;
+            const auto& text = field.string_value();
+            uint64_t value{};
+            const auto end = text.data() + text.size();
+            const auto [ptr, error] = std::from_chars(text.data(), end, value);
+            if (error != std::errc{} || ptr != end) return false;
+            output = value;
+            return true;
+        };
+        const auto quality = timing["quality"].number_value();
+        metadata.gap_before = timing["gap_before"].bool_value();
+        if (timing["quality"].is_number() && quality >= 0 &&
+            quality <= static_cast<int>(core::TimeQuality::Unknown) && std::floor(quality) == quality &&
+            timing["gap_before"].is_bool() &&
+            parse_ns(timing["host_timestamp_ns"], metadata.host_timestamp_ns) &&
+            parse_ns(timing["gap_duration_ns"], metadata.gap_duration_ns) &&
+            (!metadata.gap_duration_ns || metadata.gap_before)) {
+            metadata.quality = static_cast<core::TimeQuality>(quality);
+            r.timing = metadata;
+        } else {
+            warnings.emplace_back("Metadados temporais da referência inválidos.");
         }
     }
 

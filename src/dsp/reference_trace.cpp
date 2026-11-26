@@ -42,6 +42,11 @@ ReferenceTrace ReferenceManager::capture_from_channel(
             transform.cal_gain, transform.cal_zero, transform.v_per_lsb,
             transform.cal_offset, transform.inverted, batch.channel_skew_ns[channel_index]
         };
+        ref.timing = ReferenceTiming{
+            batch.time_quality, batch.host_timestamp_ns, batch.has_discontinuity,
+            batch.has_discontinuity && batch.gap_duration_ns
+                ? std::optional{batch.gap_duration_ns} : std::nullopt
+        };
     }
 
     ref.statistics = SignalProcessor::calculate_all_measurements(ref.samples, ref.sample_rate_hz);

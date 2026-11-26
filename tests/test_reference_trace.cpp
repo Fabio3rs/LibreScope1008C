@@ -19,6 +19,8 @@ void test_capture_reference_from_channel() {
     core::SampleBatch batch;
     batch.sample_rate_hz = 100'000.0;
     batch.source = core::SignalSource::RecordingReplay;
+    batch.host_timestamp_ns = 9'007'199'254'740'993ULL;
+    batch.has_discontinuity = true;
     batch.channels[0].resize(2000);
 
     // 1 kHz senoide, 4V peak-to-peak (amplitude 2V)
@@ -37,6 +39,8 @@ void test_capture_reference_from_channel() {
     assert(!ref.empty());
     assert(ref.sample_rate_hz == 100'000.0);
     assert(ref.unit == core::PhysicalUnit::Volts);
+    assert(ref.timing && ref.timing->host_timestamp_ns == batch.host_timestamp_ns);
+    assert(ref.timing->gap_before && !ref.timing->gap_duration_ns);
     if (ref.source_description != "Captura de CH1 (RecordingReplay)")
         throw std::runtime_error("Reference lost replay provenance");
 

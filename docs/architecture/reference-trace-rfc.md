@@ -23,6 +23,8 @@ O LibreScope lê o cabeçalho little-endian e calcula a tensão em volts a parti
 
 A exportação converte mV e kV para volts e arredonda os valores para contagens ADC na faixa selecionada. O fator de ponta já está incorporado nas amostras físicas. A exportação recusa valores fora da faixa, lacunas e grandezas diferentes de tensão. Para preservar a unidade original, a taxa, os dados da aquisição e as lacunas, salve a sessão LibreScope com a curva de referência.
 
+A sessão guarda a qualidade temporal da referência capturada, o timestamp original do bloco no domínio do host quando disponível e a indicação de lacuna antes do bloco. A duração da lacuna só é registrada quando conhecida. Os campos em nanossegundos são strings decimais para preservar os 64 bits. O eixo da curva de referência continua relativo ao início da própria curva.
+
 ## 3. Desacoplamento e Independência da REF
 1. **Independência de Taxa e Base de Tempo:** A captura estática isola o vetor de amostras e metadados (`sample_rate_hz`, `unit`, `statistics`). Mudanças de base de tempo ou taxa na aquisição ao vivo não afetam a curva de referência.
 2. **Apresentação Independente:** O ganho vertical (`refVoltDiv`) e o offset (`refOffsetVolts`) são configuráveis independentemente do canal original da captura.

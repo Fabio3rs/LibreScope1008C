@@ -2603,6 +2603,9 @@ void OscilloscopeController::captureReference(int source_channel) {
         batch_copy.source = latest_batch_.source;
         batch_copy.sample_rate_hz = latest_batch_.sample_rate_hz;
         batch_copy.time_quality = latest_batch_.time_quality;
+        batch_copy.host_timestamp_ns = latest_batch_.host_timestamp_ns;
+        batch_copy.has_discontinuity = latest_batch_.has_discontinuity;
+        batch_copy.gap_duration_ns = latest_batch_.gap_duration_ns;
         batch_copy.channel_skew_ns[source_channel] = latest_batch_.channel_skew_ns[source_channel];
         batch_copy.channels[source_channel] = latest_batch_.channels[source_channel];
         transform = latest_batch_.transforms[source_channel];
@@ -3544,6 +3547,7 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
         doc.reference.nominal_range = static_cast<int>(latest_ref_.nominal_range);
         doc.reference.probe_attenuation = latest_ref_.probe_attenuation;
         doc.reference.acquisition = latest_ref_.acquisition;
+        doc.reference.timing = latest_ref_.timing;
         doc.reference.samples = latest_ref_.samples;
         doc.reference.sample_rate_hz = latest_ref_.sample_rate_hz;
     }
@@ -3664,6 +3668,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             latest_ref_.nominal_range = static_cast<core::VoltageRange>(doc.reference.nominal_range);
             latest_ref_.probe_attenuation = static_cast<float>(doc.reference.probe_attenuation);
             latest_ref_.acquisition = doc.reference.acquisition;
+            latest_ref_.timing = doc.reference.timing;
             latest_ref_.samples = doc.reference.samples;
             latest_ref_.sample_rate_hz = doc.reference.sample_rate_hz;
             latest_ref_.statistics = dsp::SignalProcessor::calculate_all_measurements(
