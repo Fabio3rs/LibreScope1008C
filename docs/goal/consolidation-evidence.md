@@ -268,6 +268,8 @@ A GUI passou a agregar pares de envelopes ao atingir 512 grupos, preservando mí
 
 Os metadados do índice passaram a usar 48 bytes por bloco no Windows x64, mantendo offsets, sequência e timestamps de 64 bits. A máscara vem do cabeçalho validado do segmento e o tamanho do payload é determinado pelo layout validado. No mesmo snapshot USB, a GUI abriu sob teto de 128 MiB e completou 128 buscas em ordem pseudoaleatória. Pico de 129.687.552 bytes de memória privada comprometida, primeiro bloco em 491,07 ms e P50/P95 das buscas de 1,36/14,00 ms. Os três testes direcionados de GUI, replay e exportação passaram no Windows Release. Logs `gui-compact-128.log` e `gui-compact-192.log` no diretório do ensaio Windows.
 
+Em `0765261`, os três testes de gravação, replay indexado e exportação passaram no WSL2 headless Debug com ASan/UBSan e interrupção em diagnóstico. A rodada incluiu o replay V1, layouts raw16 e Float32, e a regressão de extremos e lacunas na compactação do overview.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
