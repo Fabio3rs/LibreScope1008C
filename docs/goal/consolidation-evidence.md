@@ -2,7 +2,37 @@
 
 Base local conferida: `c23a3f76d069d36a6673a1b226d8b828040d2269`. G40 está reaberta. A matriz abaixo é o estado inicial da revalidação. As referências da tabela G registram pistas históricas; cada teste precisa ser vinculado ao código e ao ambiente que realmente executou antes de avançar para `testado offline`, `integrado`, `validado fisicamente` ou `aceito`.
 
-O relatório de review citado no plano ainda não foi localizado no checkout. Os achados abaixo são os transcritos no plano e têm reprodução ou inspeção indicadas por linha. A consulta ao run remoto por URL retornou 404. Os números de CTest, metas de FPS, duração de gravação e resultados de bancada da [auditoria anterior](../parity/final-parity-audit-report.md) permanecem referências históricas pendentes de reprodução e atribuição a logs.
+O relatório de review citado no plano ainda não foi localizado no checkout. Os achados abaixo são os transcritos no plano e têm reprodução ou inspeção indicadas por linha. A consulta inicial ao run remoto por URL retornou 404. Os números de CTest, metas de FPS, duração de gravação e resultados de bancada da [auditoria anterior](../parity/final-parity-audit-report.md) pertencem à rodada histórica. Os identificadores R do review posterior a `de67187` têm outra numeração.
+
+## Estado do aceite em 26/11/2026
+
+Revisão de código `791a8c2`. Os testes e ensaios abaixo identificam suas próprias bases. G40 continua reaberta.
+
+| Critério | Evidência já disponível | Validação restante |
+| --- | --- | --- |
+| C01 · Baseline | Windows Qt 6.7 Release 54/54 em `791a8c2`. A correção udev `459018d` passou em instalação sem privilégios. WSL2 Qt 6.4.2 Release 53/53 e headless Debug ASan/UBSan 34/34 em `81f6e27`. | Revalidar a matriz de CI Linux nativa na revisão final. |
+| C02 · Matriz | Inventário, evidências por commit e 16 roteiros de G40 registrados abaixo. | Atualizar cada cenário com a revisão final e conferir a procedência das referências restantes. |
+| C03 · Conversão | Conversão nominal raw16, máscaras esparsas e leitura indexada/CSV exercitadas. | Comparar todas as transformações e metadados entre os leitores e exportadores nas combinações do plano. |
+| C04 · Tempo e gaps | `5549bae` rejeita a junção por sequência em replay com salto de 4,99 s. `791a8c2` separa o tempo de chegada USB da continuidade de amostragem. | Validar cursor e DSP sobre janelas com lacunas e rastrear a proveniência temporal em todos os leitores. |
+| C05 · LSREC | CRC de bloco e trailer V3, compatibilidade histórica e regressão de 328 truncamentos e 264 inversões de bit em `7b181bc`. | Expandir as propriedades para outros layouts e comparar auditoria sequencial, índice e recuperação para cada classe. |
+| C06 · RAM | `4cfea30` inclui reservas e referências dos leitores no total retido. Teste cobre orçamento de 1 MiB e publicação após liberar uma referência. | Medir RSS, alocações e P95/P99 sob gravação, consulta e DSP concorrentes, inclusive no perfil Pi. |
+| C07 · Gravação | Fila configurável, trailer, rotação, reserva de disco e ensaios físicos curtos em Windows e WSL2. Terceira tentativa de oito horas em andamento. | Verificar duração integral e segmentos. Exercitar os casos restantes de falha e rotação pelo fluxo da GUI. |
+| C08 · Recuperação | Recuperação exclusiva, falhas de I/O simuladas e lacunas identificáveis. `586b174` reproduz bloqueio com fila cheia e gravação ordenada após liberação. | Completar os ensaios de recuperação com aquisição física nas falhas previstas no plano. |
+| C09 · Replay | Sessão de 256 MiB navegada sob teto de 128 MiB por processo no Windows e exportada no Linux com RAM menor que a sessão. | Repetir no perfil Pi e fechar a compatibilidade legada declarada, incluindo arquivos com lacunas. |
+| C10 · Janela profunda | `7a93a9a` entrega 65.000 amostras contíguas à GUI via IPC, com preview de 512 pontos. | Medir vazão de oito canais e isolamento da gravação. Roll físico permanece limitado a blocos independentes enquanto faltar prova de continuidade. |
+| C11 · DSP | FFT, MATH, medidas, cursores e X–Y têm regressões. `843405f` corrige diagnóstico de overflow de divisão. `9303e73` reutiliza a preparação da FFT. | Validar as operações de ponta a ponta sobre janelas com lacunas e sinais físicos conhecidos. |
+| C12 · Presets e Single | Daemon simulado e controlador confirmam aplicação, rejeição e Single por armamento. | Exercitar rearme, cancelamento e presets em bancada e validar a análise automotiva com sinais reais. |
+| C13 · Sessões e REF | Round-trip de referências e sessões, caminhos Unicode e seleção de exportação. | Conferir o relatório e as referências de uma sessão real em Windows e Linux e fechar o suporte aos formatos legados declarados. |
+| C14 · GUI e touch | Smokes Quick nos dois sistemas, navegação de gaps a 800×480 e orçamento de RAM confirmado pelo daemon em `90460f3`. | Validar a interação e a latência em tela tátil física, incluindo o perfil Raspberry Pi. |
+| C15 · Doctor | Handshake, claim USB e ARM 1.9 registrados no Windows e WSL2. O WSL2 também reproduziu a falha de permissão. | Validar aplicação automática da regra udev após reconexão em ambiente com o serviço ativo. |
+| C16 · Driver | A troca para WinUSB por `DiInstallDevice` Unicode foi comprovada com diagnóstico e captura. | Encerrar o roteiro com retorno ao driver original, reconhecimento pelo Scope.exe e associação final registrada. |
+| C17 · Engenharia reversa | ABI e probes x86 da FFT e MeasDll, inventário de binários e comparação parcial com tolerâncias. | Completar a reprodução diferencial para os formatos e casos restantes do plano. |
+| C18 · Bancada e gerador | Captura Triggered/Roll em Windows e WSL2. Modelo do gerador e comandos exercitados em backend de teste. | Calibração rastreável, fluxo físico completo pela GUI e medição elétrica de D0–D7 para G31. |
+| C19 · Desempenho | Fórmulas corrigidas em `39c5573`, relatório de 27 casos verificado e A/B da FFT em `9303e73`. | Repetir medições com carga de produto e perfil Pi, incluindo a campanha sustentada e comparações de otimizações ainda candidatas. |
+| C20 · Distribuição | Windows headless x64/x86 extraídos em caminho Unicode e Linux WSL2 instalado sem privilégios. | Validar distribuição ARM/Pi e executar smoke de instalação na revisão candidata final. |
+| C21 · G40 | Roteiros reabertos e evidências offline, integradas e físicas listadas por cenário. | Cruzar os critérios numerados com a revisão candidata final e fechar somente com a evidência correspondente. |
+
+O build Windows usou GCC 13.1 e Qt 6.7.0. O CTest completo em `build_qt6_official` passou em 24,92 s. Logs locais em `.work/goal-windows-current-build.log` e `.work/goal-windows-current-ctest.log`.
 
 ## Achados R01–R11
 
