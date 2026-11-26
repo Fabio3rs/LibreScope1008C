@@ -337,13 +337,9 @@ public:
             return;
         }
         next_ = now + std::chrono::milliseconds(100);
-        latest_.sequence_id = batch.sequence_id;
-        latest_.timestamp_seconds = batch.timestamp_seconds;
-        latest_.sample_rate_hz = batch.sample_rate_hz;
-        latest_.source = batch.source;
-        latest_.time_quality = batch.time_quality;
-        latest_.trigger_sample_index = batch.trigger_sample_index;
-        latest_.transforms = batch.transforms;
+        latest_.copy_metadata_from(batch);
+        if (latest_.trigger_sample_index && *latest_.trigger_sample_index >= measurement_points)
+            latest_.trigger_sample_index.reset();
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             if (config[ch].probe_attenuation != 1.0f) {
                 latest_.transforms[ch].probe_attenuation = config[ch].probe_attenuation;

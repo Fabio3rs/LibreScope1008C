@@ -102,22 +102,9 @@ public:
         try {
             auto& slot = slots_[(head_ + size_) % slots_.size()];
             if (prefix_points) {
-                slot.sequence_id = batch.sequence_id;
-                slot.session_id = batch.session_id;
-                slot.configuration_segment_id = batch.configuration_segment_id;
-                slot.timestamp_seconds = batch.timestamp_seconds;
-                slot.host_timestamp_ns = batch.host_timestamp_ns;
-                slot.host_arrival_ns = batch.host_arrival_ns;
-                slot.utc_anchor_ns = batch.utc_anchor_ns;
-                slot.sample_rate_hz = batch.sample_rate_hz;
-                slot.source = batch.source;
-                slot.time_quality = batch.time_quality;
-                slot.trigger_sample_index = batch.trigger_sample_index && *batch.trigger_sample_index < *prefix_points
-                    ? batch.trigger_sample_index : std::nullopt;
-                slot.channel_skew_ns = batch.channel_skew_ns;
-                slot.has_discontinuity = batch.has_discontinuity;
-                slot.gap_duration_ns = batch.gap_duration_ns;
-                slot.transforms = batch.transforms;
+                slot.copy_metadata_from(batch);
+                if (slot.trigger_sample_index && *slot.trigger_sample_index >= *prefix_points)
+                    slot.trigger_sample_index.reset();
                 slot.trailing_adc_words.clear();
                 slot.physical_scan_width = 0;
                 auto copy_prefix = [limit = *prefix_points](const auto& source, auto& target) {

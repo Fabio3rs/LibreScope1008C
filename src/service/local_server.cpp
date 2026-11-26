@@ -432,6 +432,7 @@ struct Session {
                 size_t analysis_blocks = 1;
                 uint64_t analysis_first_sequence = batch.sequence_id;
                 bool analysis_gap_before = batch.has_discontinuity;
+                uint64_t analysis_gap_duration_ns = batch.gap_duration_ns;
                 auto analysis_time_quality = batch.time_quality;
                 auto analysis_host_time = batch.host_timestamp_ns;
                 double analysis_time = batch.timestamp_seconds;
@@ -468,6 +469,7 @@ struct Session {
                         if (analysis_blocks > 1) {
                             analysis_first_sequence = (*history)[begin]->sequence_id;
                             analysis_gap_before = (*history)[begin]->has_discontinuity;
+                            analysis_gap_duration_ns = (*history)[begin]->gap_duration_ns;
                             analysis_time_quality = (*history)[begin]->time_quality;
                             analysis_host_time = (*history)[begin]->host_timestamp_ns;
                             analysis_time = (*history)[begin]->timestamp_seconds;
@@ -490,6 +492,8 @@ struct Session {
                 reply["analysis_first_sequence"] = std::to_string(analysis_first_sequence);
                 reply["analysis_configuration_segment"] = std::to_string(batch.configuration_segment_id);
                 reply["analysis_gap_before"] = analysis_gap_before;
+                if (analysis_gap_before && analysis_gap_duration_ns)
+                    reply["analysis_gap_duration_ns"] = std::to_string(analysis_gap_duration_ns);
                 reply["analysis_time_quality"] = static_cast<int>(analysis_time_quality);
                 if (analysis_host_time) reply["analysis_host_time_ns"] = std::to_string(*analysis_host_time);
                 reply["analysis_time"] = analysis_time;

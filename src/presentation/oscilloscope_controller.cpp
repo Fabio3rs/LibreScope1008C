@@ -533,6 +533,8 @@ void OscilloscopeController::service_reply() {
                     batch.sequence_id = firstSequence;
                 batch.configuration_segment_id = reply.value("analysis_configuration_segment").toString().toULongLong();
                 batch.has_discontinuity = reply.value("analysis_gap_before").toBool();
+                if (batch.has_discontinuity)
+                    batch.gap_duration_ns = reply.value("analysis_gap_duration_ns").toString().toULongLong();
                 for (int ch = 0; ch < 8; ++ch) {
                     const int unit = units[ch].toInt(-1);
                     if (!analysis[ch].isString() || unit < 0 ||
@@ -2597,21 +2599,14 @@ void OscilloscopeController::captureReference(int source_channel) {
     }
 
     core::SampleBatch batch_copy;
-    core::ChannelTransform transform;
     {
         std::lock_guard lock(data_mutex_);
-        batch_copy.source = latest_batch_.source;
-        batch_copy.sample_rate_hz = latest_batch_.sample_rate_hz;
-        batch_copy.time_quality = latest_batch_.time_quality;
-        batch_copy.host_timestamp_ns = latest_batch_.host_timestamp_ns;
-        batch_copy.has_discontinuity = latest_batch_.has_discontinuity;
-        batch_copy.gap_duration_ns = latest_batch_.gap_duration_ns;
-        batch_copy.channel_skew_ns[source_channel] = latest_batch_.channel_skew_ns[source_channel];
+        batch_copy.copy_metadata_from(latest_batch_);
         batch_copy.channels[source_channel] = latest_batch_.channels[source_channel];
-        transform = latest_batch_.transforms[source_channel];
     }
 
-    auto ref = dsp::ReferenceManager::capture_from_channel(source_channel, batch_copy, transform, "REF");
+    auto ref = dsp::ReferenceManager::capture_from_channel(
+        source_channel, batch_copy, batch_copy.transforms[source_channel], "REF");
     if (ref.empty()) {
         set_ref_file_error("O canal selecionado ainda não tem amostras para capturar.");
         return;

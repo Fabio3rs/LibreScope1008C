@@ -134,6 +134,25 @@ struct SampleBatch {
     std::vector<RawSample> trailing_adc_words;
     uint8_t physical_scan_width{0};
 
+    // Copy provenance when constructing a slice without copying sample buffers or scan tails.
+    void copy_metadata_from(const SampleBatch& source_batch) {
+        sequence_id = source_batch.sequence_id;
+        session_id = source_batch.session_id;
+        source = source_batch.source;
+        configuration_segment_id = source_batch.configuration_segment_id;
+        timestamp_seconds = source_batch.timestamp_seconds;
+        sample_rate_hz = source_batch.sample_rate_hz;
+        time_quality = source_batch.time_quality;
+        utc_anchor_ns = source_batch.utc_anchor_ns;
+        host_timestamp_ns = source_batch.host_timestamp_ns;
+        host_arrival_ns = source_batch.host_arrival_ns;
+        trigger_sample_index = source_batch.trigger_sample_index;
+        channel_skew_ns = source_batch.channel_skew_ns;
+        has_discontinuity = source_batch.has_discontinuity;
+        gap_duration_ns = source_batch.gap_duration_ns;
+        transforms = source_batch.transforms;
+    }
+
     [[nodiscard]] bool is_sample_rate_valid() const noexcept {
         return std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 && time_quality != TimeQuality::Unknown;
     }

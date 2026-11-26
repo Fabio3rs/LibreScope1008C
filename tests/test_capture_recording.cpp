@@ -762,10 +762,19 @@ void test_preview_usb_recovery() {
     TEST_ASSERT(preview.gap_status().pending == 6);
 
     batch.sequence_id = 7;
+    batch.session_id = "resumed";
+    batch.configuration_segment_id = 12;
+    batch.host_timestamp_ns = 9'007'199'254'740'993ULL;
+    batch.host_arrival_ns = 2000;
+    batch.has_discontinuity = true;
+    batch.gap_duration_ns = 150;
     preview.mark_gap(6, 7);
     preview.publish(batch, config);
     const auto resumed = preview.read(2, gap_revision).second;
     TEST_ASSERT(resumed && resumed->sequence_id == 7 && resumed->channels[0] == batch.channels[0]);
+    TEST_ASSERT(resumed->session_id == batch.session_id && resumed->configuration_segment_id == 12);
+    TEST_ASSERT(resumed->host_timestamp_ns == batch.host_timestamp_ns && resumed->host_arrival_ns == 2000);
+    TEST_ASSERT(resumed->has_discontinuity && resumed->gap_duration_ns == 150);
     const auto status = preview.gap_status();
     TEST_ASSERT(!status.pending && status.last && status.last->first == 6 && status.last->second == 7);
 }
