@@ -720,6 +720,13 @@ else()
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Fabio Rossini Sluzala <fabio3rs@gmail.com>")
     set(CPACK_DEBIAN_PACKAGE_SECTION "electronics")
     set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
+    if(CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
+       CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+        set(CPACK_SYSTEM_NAME "Linux-arm64")
+        if(NOT DEFINED CPACK_DEBIAN_PACKAGE_ARCHITECTURE)
+            set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "arm64")
+        endif()
+    endif()
 endif()
 
 include(CPack)

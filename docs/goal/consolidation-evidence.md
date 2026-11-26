@@ -29,7 +29,7 @@ Revisão de código `791a8c2`. Os testes e ensaios abaixo identificam suas próp
 | C17 · Engenharia reversa | ABI e probes x86 da FFT e MeasDll, inventário de binários e comparação parcial com tolerâncias. | Completar a reprodução diferencial para os formatos e casos restantes do plano. |
 | C18 · Bancada e gerador | Captura Triggered/Roll em Windows e WSL2. Modelo do gerador e comandos exercitados em backend de teste. | Calibração rastreável, fluxo físico completo pela GUI e medição elétrica de D0–D7 para G31. |
 | C19 · Desempenho | Fórmulas corrigidas em `39c5573`, relatório de 27 casos verificado e A/B da FFT em `9303e73`. | Repetir medições com carga de produto e perfil Pi, incluindo a campanha sustentada e comparações de otimizações ainda candidatas. |
-| C20 · Distribuição | Windows headless x64/x86 extraídos em caminho Unicode e Linux WSL2 instalado sem privilégios. | Validar distribuição ARM/Pi e executar smoke de instalação na revisão candidata final. |
+| C20 · Distribuição | Windows headless x64/x86 extraídos em caminho Unicode, Linux WSL2 instalado sem privilégios e pacote ARM64 headless executado no QEMU. | Validar o pacote na distribuição alvo do Pi e executar smoke na revisão candidata final. |
 | C21 · G40 | Roteiros reabertos e evidências offline, integradas e físicas listadas por cenário. | Cruzar os critérios numerados com a revisão candidata final e fechar somente com a evidência correspondente. |
 
 O build Windows usou GCC 13.1 e Qt 6.7.0. O CTest completo em `build_qt6_official` passou em 24,92 s. Logs locais em `.work/goal-windows-current-build.log` e `.work/goal-windows-current-ctest.log`.
@@ -608,6 +608,12 @@ No mesmo WSL2, Hantek ARM 1.9, trigger Auto e CH1 na saída de calibração. Uma
 No índice 3, 285 intervalos entre bordas ascendentes de CH1, calculados dentro das janelas, mediram 200 amostras com um canal e 25 com oito canais. As duas configurações correspondem a 1 kHz com a taxa nominal. No índice 0, nenhuma janela forneceu duas bordas ascendentes pelo limiar usado. A captura confirma a entrega de janelas naquele índice, e a aferição do clock de 2,4 MSa/s exige uma referência com mais ciclos por janela. Artefatos em `/tmp/librescope-triggered-rate-9ywohwy7`.
 
 A análise das bordas opostas, com limiar no ponto médio entre mínimo e máximo do CH1 e sem cruzar janelas, encontrou no índice 0 exatamente 1.200 amostras em cada um dos 17 intervalos altos e dos 17 baixos com um canal. Com oito canais, os mesmos 34 intervalos tiveram 150 amostras cada. As contagens são compatíveis com meio período de 500 µs do sinal interno e com as taxas nominais de 2,4 MSa/s e 300 kSa/s, respectivamente. A referência interna permite essa comparação de escalas, sem aferição independente do clock nem conclusão sobre a ocorrência intermitente de pulsos curtos registrada em outros ensaios. Probe local em `.work/measure-triggered-width.py`.
+
+### C20 — Pacote headless ARM64 emulado
+
+- Código em `4095052` com a correção de arquitetura CPack, GCC 13.3 cruzado em WSL2 Ubuntu 24.04, libusb ARM64 1.0.27, Release e GUI desativada. O CPack anterior etiquetava o `.deb` como `amd64` apesar do ELF AArch64. Após a correção, `dpkg-deb -f` informa `arm64`, os nomes do `.deb` e do TGZ têm sufixo `Linux-arm64` e o `librescope_acqd` extraído é idêntico nos dois pacotes.
+- QEMU user mode executou os binários do `.deb` como usuário sem privilégios. O doctor inicializou libusb, com aviso de aparelho ausente no ensaio. O daemon gravou 4.000 amostras simuladas com CRC e trailer e o exportador gerou CSV de dez amostras. Seis testes ARM64 passaram, incluindo `TestDSP`, `TestSampleContract`, `TestBlockPool`, `TestLsrecIntegrity`, `TestIndexedCaptureReplay` e `TestStreamingExport`.
+- Pacotes e smoke em `/tmp/librescope-arm64-verify.PRTvvf`, configuração local em `.work/aarch64-wsl2.cmake`. Os binários deste ensaio usam símbolos de glibc 2.38 e libstdc++ `GLIBCXX_3.4.32`. Para outra distribuição, use o sysroot dela ou compile nativamente. A execução em Raspberry Pi físico, o USB e a interface gráfica ARM continuam por validar.
 
 ### C10/C19 — IPC de análise profunda com oito canais
 

@@ -39,33 +39,20 @@ sudo apt install -y \
 
 O osciloscópio Hantek 1008C utiliza os identificadores USB oficiais **VID `0783`** e **PID `5725`**. Para permitir acesso sem privilégios de root (`sudo`):
 
-1. Copie a [regra USB do projeto](../../udev/99-hantek1008c.rules):
-   ```bash
-   sudo cp udev/99-hantek1008c.rules /etc/udev/rules.d/
-   ```
-2. Recarregue as regras do udev:
-   ```bash
-   sudo udevadm control --reload-rules
-   sudo udevadm trigger
-   ```
-3. Garanta que o usuário atual pertença ao grupo `plugdev`:
-   ```bash
-   sudo usermod -aG plugdev $USER
-   ```
+Execute `sudo bash udev/install_udev.sh` a partir do checkout. Para uma instalação padrão em `/usr/local`, o script empacotado fica em `/usr/local/share/librescope/udev/install_udev.sh`. Ele cria o grupo `plugdev`, instala a regra e inclui o usuário que invocou o `sudo` no grupo. Inicie uma nova sessão para aplicar a associação ao grupo e reconecte o equipamento.
 
 ---
 
 ## 4. Compilação no Raspberry Pi
 
 ```bash
-mkdir build_rpi && cd build_rpi
-cmake .. -GNinja \
+cmake -S . -B build_rpi -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_CXX_STANDARD=23 \
-    -DHANTEK_BUILD_QUICK=ON \
-    -DHANTEK_BUILD_WIDGETS=OFF
-ninja
+    -DLIBRESCOPE_BUILD_GUI=ON
+cmake --build build_rpi
 ```
+
+Para uma instalação headless, configure com `-DLIBRESCOPE_BUILD_GUI=OFF`.
 
 ---
 
