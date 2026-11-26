@@ -12,12 +12,6 @@
 
 namespace hantek::recording {
 
-// Physical conversion for LSREC raw16. Without a stored range, use the
-// legacy nominal 20 V interpretation. No calibration or probe metadata is
-// inferred here. Pass a physical channel index in [0, 7].
-[[nodiscard]] core::ChannelTransform capture_raw_transform(
-    const CaptureFileHeader& header, size_t channel) noexcept;
-
 enum class ReadError {
     FileNotFound,
     FileTooSmall,
@@ -80,6 +74,10 @@ public:
 
     /// Obtém cabeçalho do arquivo validado
     [[nodiscard]] const CaptureFileHeader& header() const noexcept { return header_; }
+
+    // The sequential and indexed readers use the same conversion for raw16.
+    // Older captures fall back to nominal 20 V when they omit the range.
+    [[nodiscard]] core::ChannelTransform raw_transform(size_t channel) const noexcept;
 
     /**
      * @brief Lê o próximo bloco de amostras do arquivo de forma resiliente

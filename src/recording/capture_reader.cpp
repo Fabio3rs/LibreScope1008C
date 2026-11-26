@@ -3,11 +3,12 @@
 
 namespace hantek::recording {
 
-core::ChannelTransform capture_raw_transform(const CaptureFileHeader& header, size_t channel) noexcept {
+core::ChannelTransform CaptureReader::raw_transform(size_t channel) const noexcept {
     core::ChannelTransform transform;
-    if (has_extended_capture_header(header.version) && (header.reserved_flags & HAS_CHANNEL_RANGES)) {
+    if (channel < header_.channel_ranges.size() && has_extended_capture_header(header_.version) &&
+        (header_.reserved_flags & HAS_CHANNEL_RANGES)) {
         transform.v_per_lsb = static_cast<float>(
-            core::volts_per_lsb(static_cast<core::VoltageRange>(header.channel_ranges[channel])));
+            core::volts_per_lsb(static_cast<core::VoltageRange>(header_.channel_ranges[channel])));
     }
     return transform;
 }
@@ -377,7 +378,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             const size_t copy_bytes = static_cast<size_t>(b_hdr.points_per_channel) * sample_bytes;
             if (raw) {
                 auto& samples = output->raw_channels[ch];
-                output->transforms[ch] = capture_raw_transform(header_, ch);
+                output->transforms[ch] = raw_transform(ch);
                 samples.resize(b_hdr.points_per_channel);
                 std::memcpy(samples.data(), src, copy_bytes);
             } else {
@@ -463,7 +464,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     }
 
     file_.clear();
-    file_.seekg(sizeof(CaptureFileHeader), std::ios::beg);
+    file_.seekg(header_.header_size, std::ios::beg);
     if (!file_.good()) {
         report.status = CaptureIntegrityStatus::Corrupted;
         report.diagnostic_message = "Falha ao posicionar no inicio dos blocos";

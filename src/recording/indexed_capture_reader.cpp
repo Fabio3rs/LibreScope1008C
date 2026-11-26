@@ -377,7 +377,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                     min = std::min(min, value);
                     max = std::max(max, value);
                 }
-                const auto transform = capture_raw_transform(header, ch);
+                const auto transform = reader.raw_transform(ch);
                 const auto first = transform.raw_to_physical(min);
                 const auto last = transform.raw_to_physical(max);
                 entry.min_volts[ch] = std::min(first, last);
