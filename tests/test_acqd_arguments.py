@@ -19,6 +19,15 @@ with tempfile.TemporaryDirectory() as temp:
     directory = Path(temp)
     sentinel = directory / "protected.lsrec"
     sentinel.write_bytes(b"keep existing recording")
+    waveforms = []
+    for name, opts in (("normal", ()), ("inverted", ("--invert", "1"))):
+        capture = directory / f"{name}-volts.lsrec"
+        result = run(directory, "--device", "sim", "--channels", "1", "--samples", "16",
+                     "--output", str(capture), "--verify", *opts)
+        assert result.returncode == 0, result.stderr
+        waveforms.append(struct.unpack_from("<16f", capture.read_bytes(), 64 + 36))
+        capture.unlink()
+    assert any(waveforms[0]) and waveforms[1] == tuple(-value for value in waveforms[0])
     for args, index, per_channel, aggregate in [
         (("--device", "usb", "--rate", "0", "--channel-mask", "31"), 0, 400000,
          {"window_aggregate_samples_per_second": 2400000}),

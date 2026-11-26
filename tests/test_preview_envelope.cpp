@@ -229,6 +229,21 @@ void test_missing_samples_break_reduced_trace() {
     TEST_ASSERT(output[7] == 5.0f && positions[7] == 22);
 }
 
+void test_raw_preview_applies_inversion_after_conversion() {
+    hantek::service::Preview preview;
+    hantek::core::SampleBatch batch;
+    batch.raw_channels[2] = {2048, 2548};
+    batch.transforms[2].inverted = true;
+    std::array<hantek::core::ChannelConfig, 8> configs{};
+    configs[2].range = hantek::core::VoltageRange::Range_2V5;
+    configs[2].probe_attenuation = 10.0f;
+    preview.publish(batch, configs);
+    auto [revision, result] = preview.read(0, "");
+    TEST_ASSERT(result && result->channels[2].size() == 2);
+    TEST_ASSERT_NEAR(result->channels[2][1], -6.25f, 1e-6f);
+    TEST_ASSERT(batch.raw_channels[2][1] == 2548);
+}
+
 int main() {
     std::cout << "=== TestPreviewEnvelope (G11) ===\n";
     run_test("test_impulse_preservation_across_all_positions", test_impulse_preservation_across_all_positions);
@@ -238,6 +253,7 @@ int main() {
     run_test("test_decimate_sample_batch", test_decimate_sample_batch);
     run_test("test_preview_class_whole_window", test_preview_class_whole_window);
     run_test("test_missing_samples_break_reduced_trace", test_missing_samples_break_reduced_trace);
+    run_test("test_raw_preview_applies_inversion_after_conversion", test_raw_preview_applies_inversion_after_conversion);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
     return (passed_tests == total_tests) ? 0 : 1;

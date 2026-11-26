@@ -353,6 +353,8 @@ public:
                 const auto counts = std::span(batch.raw_channels[ch]);
                 core::convert_adc_to_volts(counts.first(std::min(counts.size(), measurement_points)),
                                            config[ch], latest_.channels[ch]);
+                if (batch.transforms[ch].inverted)
+                    for (auto& volts : latest_.channels[ch]) volts = -volts;
                 continue;
             }
             const auto points = std::min(source.size(), measurement_points);
