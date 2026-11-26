@@ -276,6 +276,19 @@ void test_fault_multiple_corrupted_blocks_interleaved() {
     TEST_ASSERT(rec_res.has_value());
     TEST_ASSERT(rec_res->valid_blocks_recovered == 8);
     TEST_ASSERT(rec_res->corrupted_blocks_discarded >= 2);
+    TEST_ASSERT(rec_res->gaps_detected == 2);
+    TEST_ASSERT(read_file_bytes(original) == bytes);
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(recovered));
+    for (const uint64_t sequence : {0, 2, 3, 5, 6, 7, 8, 9}) {
+        const auto block = reader.read_next_block();
+        TEST_ASSERT(block && block->sequence_id == sequence);
+        TEST_ASSERT(block->has_discontinuity == (sequence == 2 || sequence == 5));
+    }
+    const auto end = reader.read_next_block();
+    TEST_ASSERT(!end && end.error() == ReadError::EndOfFile);
+    reader.close();
 
     safe_remove(original);
     safe_remove(recovered);
