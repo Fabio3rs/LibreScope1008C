@@ -1057,7 +1057,8 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
     replay_index_cancel_ = cancel;
     replay_position_ = tr("Indexando sessão");
     emit replayPositionChanged();
-    const auto index = std::make_shared<recording::IndexedCaptureReader>();
+    const auto index = std::make_shared<recording::IndexedCaptureReader>(
+        recording::IndexedCaptureReader::EnvelopeMode::Overview);
     struct Overview {
         core::DeviceError error = core::DeviceError::None;
         int channel = 0;

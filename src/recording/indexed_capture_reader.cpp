@@ -61,6 +61,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
     envelope_mode_ = other.envelope_mode_;
+    overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
     envelopes_ = std::move(other.envelopes_);
     timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
@@ -80,6 +81,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
     envelope_mode_ = other.envelope_mode_;
+    overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
     envelopes_ = std::move(other.envelopes_);
     timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
@@ -98,6 +100,7 @@ void IndexedCaptureReader::close() {
     segments_.clear();
     entries_.clear();
     envelopes_.clear();
+    overview_blocks_per_envelope_ = 1;
     timestamp_order_.clear();
     lru_list_.clear();
     lru_map_.clear();
@@ -399,11 +402,15 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.block_crc32 = b_hdr.block_crc32;
         entry.trailing_adc_words = b_hdr.trailing_adc_words;
         entry.physical_scan_width = b_hdr.physical_scan_width;
-        if (envelope_mode_ == EnvelopeMode::Build) {
+        if (envelope_mode_ != EnvelopeMode::Skip) {
             BlockEnvelope envelope{};
             const auto* cursor = reader.payload_buffer_.data();
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
-                if (!(entry.channel_mask & (1u << ch))) continue;
+                if (!(entry.channel_mask & (1u << ch))) {
+                    envelope.min_volts[ch] = std::numeric_limits<float>::quiet_NaN();
+                    envelope.max_volts[ch] = std::numeric_limits<float>::quiet_NaN();
+                    continue;
+                }
                 if (raw) {
                     auto min = std::numeric_limits<core::RawSample>::max();
                     core::RawSample max = 0;
@@ -434,7 +441,29 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                     envelope.max_volts[ch] = min <= max ? max : std::numeric_limits<float>::quiet_NaN();
                 }
             }
-            envelopes_.push_back(envelope);
+            const auto merge = [](BlockEnvelope& group, const BlockEnvelope& next) {
+                for (size_t ch = 0; ch < group.min_volts.size(); ++ch) {
+                    group.min_volts[ch] = std::fmin(group.min_volts[ch], next.min_volts[ch]);
+                    group.max_volts[ch] = std::fmax(group.max_volts[ch], next.max_volts[ch]);
+                }
+            };
+            if (envelope_mode_ == EnvelopeMode::Overview &&
+                envelopes_.size() == overview_envelope_limit &&
+                entries_.size() % overview_blocks_per_envelope_ == 0) {
+                for (size_t i = 0; i < overview_envelope_limit / 2; ++i) {
+                    const auto left = envelopes_[2 * i];
+                    const auto right = envelopes_[2 * i + 1];
+                    envelopes_[i] = left;
+                    merge(envelopes_[i], right);
+                }
+                envelopes_.resize(overview_envelope_limit / 2);
+                overview_blocks_per_envelope_ *= 2;
+            }
+            if (envelope_mode_ == EnvelopeMode::Build ||
+                entries_.size() % overview_blocks_per_envelope_ == 0)
+                envelopes_.push_back(envelope);
+            else
+                merge(envelopes_.back(), envelope);
         }
 
         if (entry.points_per_channel > std::numeric_limits<uint64_t>::max() - running_sample_offset)
@@ -533,7 +562,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
 
 BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
     std::lock_guard lock(mutex_);
-    return {entries_.at(block_index), envelopes_.empty() ? BlockEnvelope{} : envelopes_.at(block_index)};
+    return {entries_.at(block_index), envelope_mode_ == EnvelopeMode::Build ? envelopes_.at(block_index) : BlockEnvelope{}};
 }
 
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
@@ -547,21 +576,26 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         return;
     }
     const size_t ch = std::min(channel, size_t{7});
-    const auto bins = max_bins ? std::min(max_bins, entries_.size()) : entries_.size();
+    const size_t group_width = overview_blocks_per_envelope_;
+    const auto bins = max_bins ? std::min(max_bins, envelopes_.size()) : envelopes_.size();
     if (gaps) gaps->assign(bins, false);
     if (!bins) return;
     out_min.reserve(bins);
     out_max.reserve(bins);
-    const size_t blocks_per_bin = entries_.size() / bins;
-    const size_t remainder = entries_.size() % bins;
+    const size_t blocks_per_bin = envelopes_.size() / bins;
+    const size_t remainder = envelopes_.size() % bins;
     size_t begin = 0;
     for (size_t bin = 0; bin < bins; ++bin) {
         const size_t end = begin + blocks_per_bin + (bin < remainder);
         float minimum = std::numeric_limits<float>::infinity();
         float maximum = -minimum;
         for (size_t i = begin; i < end; ++i) {
-            if (gaps && entries_[i].gap_before) (*gaps)[bin] = true;
-            if (!(entries_[i].channel_mask & (1u << ch))) continue;
+            if (gaps && !(*gaps)[bin]) {
+                const size_t first = i * group_width;
+                const size_t count = std::min(group_width, entries_.size() - first);
+                for (size_t block = first; block < first + count; ++block)
+                    if (entries_[block].gap_before) { (*gaps)[bin] = true; break; }
+            }
             minimum = std::min(minimum, envelopes_[i].min_volts[ch]);
             maximum = std::max(maximum, envelopes_[i].max_volts[ch]);
         }

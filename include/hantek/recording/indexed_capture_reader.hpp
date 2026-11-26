@@ -83,7 +83,7 @@ public:
     static constexpr size_t default_cache_blocks = 32;          ///< ~32 blocos em cache
     static constexpr size_t default_cache_memory_bytes = 32 * 1024 * 1024; ///< Teto de 32 MB
 
-    enum class EnvelopeMode { Build, Skip };
+    enum class EnvelopeMode { Build, Overview, Skip };
     explicit IndexedCaptureReader(EnvelopeMode mode = EnvelopeMode::Build);
     ~IndexedCaptureReader();
 
@@ -213,6 +213,8 @@ private:
     std::vector<IndexedSegment> segments_;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
     std::deque<BlockIndexMetadata> entries_;
+    static constexpr size_t overview_envelope_limit = 512;
+    size_t overview_blocks_per_envelope_ = 1;
     EnvelopeMode envelope_mode_ = EnvelopeMode::Build;
     std::deque<BlockEnvelope> envelopes_;
     // Only needed when host timestamps regress in file order.
