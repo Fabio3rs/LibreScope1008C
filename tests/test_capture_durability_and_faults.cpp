@@ -266,22 +266,23 @@ void test_fault_multiple_corrupted_blocks_interleaved() {
     create_test_file(original, 10, false);
     auto bytes = read_file_bytes(original);
 
-    // Corrompe CRC dos blocos 1 e 4
+    // Corrompe CRC dos dois primeiros blocos e de um bloco intermediário.
     // Bloco 1 CRC offset: 64 + 3236*1 + 32 (últimos 4 bytes do BlockHeader)
+    bytes[64 + 32] ^= 0xFF;
     bytes[64 + 3236 * 1 + 32] ^= 0xFF;
     bytes[64 + 3236 * 4 + 32] ^= 0xFF;
     write_file_bytes(original, bytes);
 
     auto rec_res = recover_capture(original, recovered);
     TEST_ASSERT(rec_res.has_value());
-    TEST_ASSERT(rec_res->valid_blocks_recovered == 8);
-    TEST_ASSERT(rec_res->corrupted_blocks_discarded >= 2);
+    TEST_ASSERT(rec_res->valid_blocks_recovered == 7);
+    TEST_ASSERT(rec_res->corrupted_blocks_discarded >= 3);
     TEST_ASSERT(rec_res->gaps_detected == 2);
     TEST_ASSERT(read_file_bytes(original) == bytes);
 
     CaptureReader reader;
     TEST_ASSERT(reader.open(recovered));
-    for (const uint64_t sequence : {0, 2, 3, 5, 6, 7, 8, 9}) {
+    for (const uint64_t sequence : {2, 3, 5, 6, 7, 8, 9}) {
         const auto block = reader.read_next_block();
         TEST_ASSERT(block && block->sequence_id == sequence);
         TEST_ASSERT(block->has_discontinuity == (sequence == 2 || sequence == 5));
