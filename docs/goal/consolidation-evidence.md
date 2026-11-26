@@ -292,6 +292,8 @@ Em `c1b0431`, `TestIndexedCaptureReplay` passou no WSL2 headless Debug com ASan 
 
 Na primeira rodada física interrompida, o exportador Windows x64 preservou a lacuna terminal após as últimas 16 amostras dos oito canais. O CSV direto do segmento 5 registrou `TerminalGapAtSampleIndex: 79244`; pelo manifesto, o mesmo recorte registrou o índice global 610532. Os 128 valores coincidiram e ambas as exportações contabilizaram uma lacuna. O AMR recusou a seleção terminal e orientou a usar CSV, sem publicar destino. Artefatos em `.work/usb-terminal-export-7073f9be-e704-4ea7-90d5-4e9806820f0c`.
 
+O WSL2 recuperou o segmento físico interrompido para outro destino e conferiu que o SHA-256 da origem permaneceu igual. Recuperou 26.191 blocos e 79.244 amostras por canal, sem descartar blocos por corrupção. A auditoria classificou o destino como RecordedGaps, com lacuna terminal e sem trailer de conclusão. O CSV recuperado manteve o índice terminal 79244 e as últimas 16 linhas coincidiram com a exportação direta no Windows. Artefatos em `/tmp/ls-physical-recover.Xa8tCr`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
