@@ -16,6 +16,7 @@
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
+#include "hantek/recording/streaming_exporter.hpp"
 #include "hantek/backends/simulated_device.hpp"
 
 using namespace hantek;
@@ -513,6 +514,20 @@ void test_legacy_raw_label_and_invalid_file_headers() {
         TEST_ASSERT(indexed.open_file(path));
         const auto window = indexed.read_window(0, batch.channels[0].size());
         TEST_ASSERT(window && window->channels[0] == batch.channels[0]);
+
+        const auto csv = test::temp_directory() / "legacy_v1.csv";
+        ExportOptions options;
+        options.time_reference = TimeReference::SampleIndex;
+        options.include_gap_column = false;
+        const auto exported = StreamingExporter{}.export_to_file(indexed, csv, options);
+        TEST_ASSERT(exported && exported->samples_written_per_channel == 2);
+        std::ifstream input(csv);
+        std::string row;
+        while (std::getline(input, row) && row.starts_with('#')) {}
+        TEST_ASSERT(row == "SampleIndex,CH1_V");
+        TEST_ASSERT(std::getline(input, row) && row == "0,0.25000");
+        TEST_ASSERT(std::getline(input, row) && row == "1,-1.75000");
+        TEST_ASSERT(!std::getline(input, row));
     }
     const auto migrated = test::temp_directory() / "migrated_v1.lsrec";
     const auto recovery = recover_capture(path, migrated);
