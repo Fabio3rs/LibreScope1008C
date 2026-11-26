@@ -235,6 +235,59 @@ void test_raw_transform_extension() {
     TEST_ASSERT(!sequential.open(recovered));
 }
 
+void test_window_crosses_multiple_recorded_gaps() {
+    const auto path = test::temp_directory() / "window_multiple_gaps.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, 1));
+    for (uint64_t seq = 0; seq < 4; ++seq) {
+        auto batch = make_batch(seq, 128, 1);
+        batch.has_discontinuity = seq == 1 || seq == 3;
+        TEST_ASSERT(writer.write_batch(batch));
+    }
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(path));
+    std::vector<CaptureWindowSpan> spans;
+    const auto data = reader.read_window(126, 260, 0, &spans, 1);
+    TEST_ASSERT(data && data->has_discontinuity);
+    TEST_ASSERT(data->time_quality == core::TimeQuality::Unknown);
+    TEST_ASSERT(data->channels[0].size() == 260);
+    TEST_ASSERT(spans.size() == 4);
+    TEST_ASSERT(spans[0].block_offset == 126 && spans[0].sample_count == 2);
+    TEST_ASSERT(!spans[0].gap_before && !spans[2].gap_before);
+    TEST_ASSERT(spans[1].gap_before && spans[1].window_offset == 2);
+    TEST_ASSERT(spans[3].gap_before && spans[3].window_offset == 258);
+    TEST_ASSERT(data->host_timestamp_ns == 1'002'520'000ULL);
+    TEST_ASSERT(spans[3].estimated_host_time_ns(1) == 1'030'020'000ULL);
+
+    const auto display = reader.read_window(126, 260, 260, nullptr, 1);
+    TEST_ASSERT(display && display->channels[0].size() == 260);
+    for (size_t sample = 0; sample < 260; ++sample) {
+        if (sample == 2 || sample == 258) {
+            TEST_ASSERT(std::isfinite(data->channels[0][sample]));
+            TEST_ASSERT(std::isnan(display->channels[0][sample]));
+        } else {
+            TEST_ASSERT(display->channels[0][sample] == data->channels[0][sample]);
+        }
+    }
+
+    const auto csv = test::temp_directory() / "window_multiple_gaps.csv";
+    ExportOptions options;
+    options.time_reference = TimeReference::AbsoluteTimestamp;
+    options.start_sample = 126;
+    options.sample_count = 260;
+    options.chunk_samples = 258;
+    const auto exported = StreamingExporter{}.export_to_file(reader, csv, options);
+    TEST_ASSERT(exported && exported->gaps_recorded == 2);
+    std::ifstream input(csv);
+    std::vector<std::string> gap_times;
+    for (std::string line; std::getline(input, line);) {
+        if (line.ends_with(",1")) gap_times.push_back(line.substr(0, line.find(',')));
+    }
+    TEST_ASSERT((gap_times == std::vector<std::string>{"1.010000000", "1.030000000"}));
+}
+
 void test_recovery_preserves_explicit_gaps() {
     const auto source = test::temp_directory() / "explicit_gaps.lsrec";
     const auto output = test::temp_directory() / "recovered_explicit_gaps.lsrec";
@@ -761,6 +814,7 @@ int main() {
     run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
     run_test("test_indexed_payload_crc", test_indexed_payload_crc);
     run_test("test_recovery_preserves_explicit_gaps", test_recovery_preserves_explicit_gaps);
+    run_test("test_window_crosses_multiple_recorded_gaps", test_window_crosses_multiple_recorded_gaps);
     run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
     run_test("test_raw_transform_extension", test_raw_transform_extension);
     run_test("test_indexing_single_file", test_indexing_single_file);
