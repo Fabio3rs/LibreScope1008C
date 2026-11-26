@@ -16,15 +16,6 @@ namespace hantek::core {
 using RawSample = uint16_t;      // Amostra crua do ADC de 12 bits (0..4095)
 using VoltageSample = float;     // Amostra convertida em Volts
 
-inline void convert_adc_to_volts(std::span<const RawSample> counts, const ChannelConfig& config,
-                                 std::vector<VoltageSample>& volts) {
-    const auto gain = static_cast<float>(volts_per_lsb(config.range)) * config.probe_attenuation;
-    volts.clear();
-    volts.reserve(counts.size());
-    for (auto count : counts)
-        volts.push_back((static_cast<float>(count) - 2048.0f) * gain + config.offset_volts);
-}
-
 // Representação de transformação rastreável (G09): separa ganho/offset de calibração,
 // fator de ponta/transdutor e parâmetros de exibição na interface visual.
 struct ChannelTransform {
@@ -40,6 +31,14 @@ struct ChannelTransform {
     float display_offset_div{0.0f}; // Posição vertical da grade em divisões
     float display_v_per_div{1.0f};  // Escala visual da grade (V/div)
     float display_time_offset_s{0.0f}; // Posição horizontal / pan
+
+    [[nodiscard]] static constexpr ChannelTransform from_config(const ChannelConfig& config) noexcept {
+        ChannelTransform transform;
+        transform.v_per_lsb = static_cast<float>(volts_per_lsb(config.range));
+        transform.probe_attenuation = config.probe_attenuation;
+        transform.cal_offset = config.offset_volts;
+        return transform;
+    }
 
     // Conversão física pura (ADC raw -> grandeza física):
     [[nodiscard]] constexpr float raw_to_physical(RawSample raw) const noexcept {

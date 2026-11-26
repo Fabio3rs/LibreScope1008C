@@ -277,6 +277,11 @@ void test_batch47_triggered_waveform_replay() {
     for (int c = 0; c < 8; ++c) {
         TEST_ASSERT(received_batch.channels[c].size() == 500);
         TEST_ASSERT(received_batch.raw_channels[c].size() == 500);
+        const auto& transform = received_batch.transforms[c];
+        TEST_ASSERT(transform.v_per_lsb ==
+                    static_cast<float>(core::volts_per_lsb(core::VoltageRange::Range_20V)));
+        TEST_ASSERT(received_batch.channels[c].front() ==
+                    transform.raw_to_physical(received_batch.raw_channels[c].front()));
     }
 
     TEST_ASSERT(received_batch.sample_rate_hz == 100'000.0);

@@ -188,8 +188,7 @@ void test_preview_class_whole_window() {
     batch.channels[0].assign(4000, 0.0f);
     batch.channels[0][3999] = 7.7f; // Pulso no último ponto
 
-    std::array<hantek::core::ChannelConfig, 8> configs{};
-    preview.publish(batch, configs);
+    preview.publish(batch);
 
     // Leitura com limite de 512 pontos (display)
     auto [rev1, snap_display] = preview.read(512, "");
@@ -217,7 +216,7 @@ void test_preview_class_whole_window() {
     std::this_thread::sleep_for(std::chrono::milliseconds(101));
     batch.sequence_id = 43;
     batch.channels[0].assign(2, -1.0f);
-    preview.publish(batch, configs);
+    preview.publish(batch);
     const auto next = preview.share(shared_rev).second;
     TEST_ASSERT(next && next->sequence_id == 43 && next->channels[0] == batch.channels[0]);
     TEST_ASSERT(retained->sequence_id == 42 && retained->channels[0].size() == 4000);
@@ -251,13 +250,18 @@ void test_raw_preview_applies_inversion_after_conversion() {
     hantek::core::SampleBatch batch;
     batch.raw_channels[2] = {2048, 2548};
     batch.transforms[2].inverted = true;
-    std::array<hantek::core::ChannelConfig, 8> configs{};
-    configs[2].range = hantek::core::VoltageRange::Range_2V5;
-    configs[2].probe_attenuation = 10.0f;
-    preview.publish(batch, configs);
+    batch.transforms[2].unit = hantek::core::PhysicalUnit::Amperes;
+    batch.transforms[2].v_per_lsb = 0.00125f;
+    batch.transforms[2].cal_gain = 2.0f;
+    batch.transforms[2].cal_zero = 2040.0f;
+    batch.transforms[2].cal_offset = 0.5f;
+    batch.transforms[2].probe_attenuation = 10.0f;
+    preview.publish(batch);
     auto [revision, result] = preview.read(0, "");
     TEST_ASSERT(result && result->channels[2].size() == 2);
-    TEST_ASSERT_NEAR(result->channels[2][1], -6.25f, 1e-6f);
+    TEST_ASSERT(result->transforms[2].unit == hantek::core::PhysicalUnit::Amperes);
+    TEST_ASSERT_NEAR(result->channels[2][0], -0.7f, 1e-6f);
+    TEST_ASSERT_NEAR(result->channels[2][1], -13.2f, 1e-6f);
     TEST_ASSERT(batch.raw_channels[2][1] == 2548);
 }
 

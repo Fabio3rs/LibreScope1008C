@@ -373,11 +373,6 @@ void test_preview_decoupling_under_heavy_load() {
     service::Preview preview;
     preview.reset();
 
-    std::array<core::ChannelConfig, 8> configs{};
-    for (size_t ch = 0; ch < 8; ++ch) {
-        configs[ch].range = core::VoltageRange::Range_20V;
-    }
-
     // Thread de UI lenta que consulta preview segurando ou lendo periodicamente
     std::jthread slow_ui([&](std::stop_token stop) {
         while (!stop.stop_requested()) {
@@ -395,7 +390,7 @@ void test_preview_decoupling_under_heavy_load() {
     // Produtor rapido de aquisicao disparando 30 blocos
     for (uint64_t i = 0; i < 30; ++i) {
         auto batch = make_batch(i, 500, 0x03);
-        preview.publish(batch, configs);
+        preview.publish(batch);
         TEST_ASSERT(queue.submit(batch));
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }

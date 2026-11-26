@@ -339,7 +339,7 @@ public:
     AcquisitionHistory history;
     static constexpr size_t display_points = 512;
     static constexpr size_t measurement_points = 65536; // Expanded from 4000 to 65536 for deep DSP (C06/C10)
-    void publish(const core::SampleBatch& batch, const std::array<core::ChannelConfig, 8>& config) {
+    void publish(const core::SampleBatch& batch) {
         const auto now = std::chrono::steady_clock::now();
         if (now < next_) {
             preview_drops_.fetch_add(1, std::memory_order_relaxed);
@@ -358,16 +358,11 @@ public:
         if (latest.trigger_sample_index && *latest.trigger_sample_index >= measurement_points)
             latest.trigger_sample_index.reset();
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-            if (config[ch].probe_attenuation != 1.0f) {
-                latest.transforms[ch].probe_attenuation = config[ch].probe_attenuation;
-            }
             const auto& source = batch.channels[ch];
             if (source.empty() && !batch.raw_channels[ch].empty()) {
                 const auto counts = std::span(batch.raw_channels[ch]);
-                core::convert_adc_to_volts(counts.first(std::min(counts.size(), measurement_points)),
-                                           config[ch], latest.channels[ch]);
-                if (batch.transforms[ch].inverted)
-                    for (auto& volts : latest.channels[ch]) volts = -volts;
+                core::convert_adc_to_physical(counts.first(std::min(counts.size(), measurement_points)),
+                                              batch.transforms[ch], latest.channels[ch]);
                 continue;
             }
             const auto points = std::min(source.size(), measurement_points);

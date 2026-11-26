@@ -753,9 +753,10 @@ void test_raw_preview() {
     config[7].offset_volts = 0.5f;
     config[7].probe_attenuation = 10;
     core::SampleBatch batch{};
+    batch.transforms[7] = core::ChannelTransform::from_config(config[7]);
     batch.raw_channels[7].assign(service::Preview::measurement_points + 1, 2128);
     batch.raw_channels[7].front() = 1968;
-    preview.publish(batch, config);
+    preview.publish(batch);
     auto snapshot = preview.read(service::Preview::measurement_points + 1, {}).second;
     TEST_ASSERT(snapshot && snapshot->channels[0].empty());
     TEST_ASSERT(snapshot->channels[7].size() == service::Preview::measurement_points);
@@ -765,11 +766,10 @@ void test_raw_preview() {
 
 void test_preview_usb_recovery() {
     service::Preview preview;
-    const std::array<core::ChannelConfig, 8> config{};
     core::SampleBatch batch{};
     batch.sequence_id = 5;
     batch.channels[0] = {1, 2};
-    preview.publish(batch, config);
+    preview.publish(batch);
     const auto [previous_revision, previous] = preview.read(2, {});
     TEST_ASSERT(previous && previous->sequence_id == 5);
 
@@ -786,7 +786,7 @@ void test_preview_usb_recovery() {
     batch.has_discontinuity = true;
     batch.gap_duration_ns = 150;
     preview.mark_gap(6, 7);
-    preview.publish(batch, config);
+    preview.publish(batch);
     const auto resumed = preview.read(2, gap_revision).second;
     TEST_ASSERT(resumed && resumed->sequence_id == 7 && resumed->channels[0] == batch.channels[0]);
     TEST_ASSERT(resumed->session_id == batch.session_id && resumed->configuration_segment_id == 12);

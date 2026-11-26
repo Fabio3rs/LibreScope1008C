@@ -738,11 +738,11 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     }
     batch.sequence_id = sequence;
     batch.timestamp_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    if (samples_ != Samples::RawOnly) {
-        for (uint8_t ch : active) {
-            core::convert_adc_to_volts(batch.raw_channels[ch], config[ch], batch.channels[ch]);
-            if (samples_ == Samples::VoltsOnly) batch.raw_channels[ch].clear();
-        }
+    for (uint8_t ch : active) {
+        batch.transforms[ch] = core::ChannelTransform::from_config(config[ch]);
+        if (samples_ == Samples::RawOnly) continue;
+        core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
+        if (samples_ == Samples::VoltsOnly) batch.raw_channels[ch].clear();
     }
     DataCallback callback;
     {

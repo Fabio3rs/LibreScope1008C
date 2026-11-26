@@ -646,9 +646,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (ranges && cfg.enabled) (*ranges)[ch] = static_cast<uint8_t>(cfg.range);
         if (transforms && cfg.enabled) {
             auto& saved = transforms->channels[ch];
-            saved.v_per_lsb = static_cast<float>(hantek::core::volts_per_lsb(cfg.range));
-            saved.cal_offset = cfg.offset_volts;
-            saved.probe_attenuation = cfg.probe_attenuation;
+            const auto nominal = hantek::core::ChannelTransform::from_config(cfg);
+            saved.v_per_lsb = nominal.v_per_lsb;
+            saved.cal_offset = nominal.cal_offset;
+            saved.probe_attenuation = nominal.probe_attenuation;
             saved.unit = static_cast<uint8_t>(probe_units[ch]);
             saved.inverted = (inverted_channels_mask & (1u << ch)) != 0;
         }
@@ -814,14 +815,20 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (preview) {
             auto processed_batch = inverted ? std::move(*inverted) : input;
             processed_batch.has_discontinuity |= sequence_gap;
-            for (size_t ch = 0; ch < 8; ++ch) {
-                if (channel_settings[ch].probe_attenuation != 1.0f) {
-                    processed_batch.transforms[ch].probe_attenuation = channel_settings[ch].probe_attenuation;
+            if (device_type == "usb") {
+                for (size_t ch = 0; ch < processed_batch.channels.size(); ++ch) {
+                    auto& physical = processed_batch.channels[ch];
+                    const auto& raw = processed_batch.raw_channels[ch];
+                    if (physical.empty() && raw.empty()) continue;
+                    auto& transform = processed_batch.transforms[ch];
+                    transform.unit = probe_units[ch];
+                    if (physical.empty())
+                        hantek::core::convert_adc_to_physical(raw, transform, physical);
                 }
             }
             preview->history.publish(processed_batch);
             preview->set_state(Preview::State::Acquiring);
-            preview->publish(processed_batch, channel_settings);
+            preview->publish(processed_batch);
         }
         if (single_mode) {
             if (preview) {
