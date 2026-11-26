@@ -693,6 +693,8 @@ No Windows x64, MinGW 13.1 e Qt 6.7 Release, a revisão `9f920b9` executou o mes
 
 No WSL2/Xvfb, `--benchmark-frames [1|8]` conferiu a presença de amostras somente nos canais selecionados. Duas rodadas por configuração, na ordem 1–8–8–1, deram P95 de 33,53–33,98 ms para um canal e 34,48–34,54 ms para oito no OpenGL. No Qt Software, o P95 ficou em 33,23–33,28 ms e 24,23–24,59 ms, respectivamente. O número de swaps em Software cresceu de 50,28–50,63/s para 61,35–62,16/s. A cadência depende dos pedidos de atualização e não mede o custo de renderizar um frame isolado.
 
+Com `--benchmark-frames service`, o smoke se conecta ao endpoint indicado por `LIBRESCOPE_ENDPOINT` e exige uma gravação ativa com oito canais e amostras visíveis antes de medir. No WSL2/Xvfb em 800×480, com simulador Roll de 8 kSa/s por canal, gravação Float32 e histórico de 8 MiB, uma rodada por backend registrou 11,46 swaps/s e P95 de 159,81 ms em OpenGL, e 13,49 swaps/s e P95 de 142,65 ms em Qt Software. A cadência inclui o polling do IPC a cada 150 ms e as atualizações da interface. O daemon gravou 113 blocos com pico de fila de um bloco, zero recusas ou lacunas e trailer normal auditado. Logs e captura em `/tmp/ls-gui-daemon-blruupta`. O ensaio não habilitou FFT ou MATH na interface.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |

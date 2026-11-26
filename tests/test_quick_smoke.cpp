@@ -181,21 +181,32 @@ int main(int argc, char* argv[]) {
     const auto framesBench = args.indexOf("--benchmark-frames");
     if (framesBench >= 0) {
         const auto channelArg = args.value(framesBench + 1, QStringLiteral("8"));
-        if (channelArg != "1" && channelArg != "8") return smoke_failure(__LINE__);
-        const int channelCount = channelArg.toInt();
+        const bool service = channelArg == "service";
+        if (!service && channelArg != "1" && channelArg != "8") return smoke_failure(__LINE__);
+        const int channelCount = service ? 8 : channelArg.toInt();
         using Clock = std::chrono::steady_clock;
         struct FrameTimes {
             std::mutex mutex;
             std::vector<Clock::time_point> swaps;
         };
         window->resize(800, 480);
-        scope_ctrl.set_mode(0);
-        for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < channelCount);
-        scope_ctrl.start();
+        if (service) {
+            scope_ctrl.set_mode(2);
+        } else {
+            scope_ctrl.set_mode(0);
+            for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < channelCount);
+            scope_ctrl.start();
+        }
+        if (!QTest::qWaitFor([&] {
+            if (service && (scope_ctrl.service_status() != "recording" || scope_ctrl.service_channel_mask() != 255))
+                return false;
+            for (int ch = 0; ch < 8; ++ch) {
+                const bool hasSamples = !scope_ctrl.get_channel_data_copy(ch).empty();
+                if (hasSamples != (ch < channelCount)) return false;
+            }
+            return true;
+        })) return smoke_failure(__LINE__);
         QTest::qWait(1000);
-        for (int ch = 0; ch < 8; ++ch)
-            if (scope_ctrl.get_channel_data_copy(ch).empty() == (ch < channelCount))
-                return smoke_failure(__LINE__);
         const auto times = std::make_shared<FrameTimes>();
         times->swaps.reserve(600);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
@@ -205,7 +216,7 @@ int main(int argc, char* argv[]) {
         }, Qt::DirectConnection);
         QTest::qWait(5000);
         QObject::disconnect(connection);
-        scope_ctrl.stop();
+        if (!service) scope_ctrl.stop();
         std::vector<Clock::time_point> swaps;
         {
             std::lock_guard lock(times->mutex);
@@ -223,7 +234,8 @@ int main(int argc, char* argv[]) {
         std::cout << "Frame swaps: " << swaps.size() << ", FPS: " << intervals.size() / seconds
                   << ", interval P50/P95/P99 (ms): " << percentile(0.5) << " / " << percentile(0.95)
                   << " / " << percentile(0.99) << ", window: " << window->width() << "x" << window->height()
-                  << ", synthetic channels: " << channelCount << '\n';
+                  << ", source: " << (service ? "recording service" : "local simulator")
+                  << ", channels: " << channelCount << '\n';
         return 0;
     }
 
