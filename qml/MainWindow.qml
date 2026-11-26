@@ -1049,17 +1049,47 @@ ApplicationWindow {
         // 3. Barra Lateral Direita: Controles dos Canais Analógicos
         Rectangle {
             id: channelPanelContainer
-            Layout.preferredWidth: appWindow.channelPanelCollapsed ? 42 : 220
+            Layout.preferredWidth: appWindow.channelPanelCollapsed ? 60 : 220
             Layout.fillHeight: true
             color: ScopeTheme.surfaceDark
             border.color: ScopeTheme.border
             radius: 3
             visible: scopeController ? scopeController.showSidebar : true
 
+            RowLayout {
+                id: channelPanelHeader
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 6
+                Text {
+                    visible: !appWindow.channelPanelCollapsed
+                    text: I18n.tr("canais_analogicos", "Canais Analógicos")
+                    color: ScopeTheme.textPrimary
+                    font.bold: true
+                    font.pixelSize: 12
+                    Layout.fillWidth: true
+                }
+                TouchIconButton {
+                    objectName: "channelPanelToggle"
+                    Layout.minimumWidth: 44
+                    Layout.minimumHeight: 44
+                    Layout.alignment: Qt.AlignHCenter
+                    iconText: appWindow.channelPanelCollapsed ? "◀" : "▶"
+                    iconPixelSize: 16
+                    padding: 0
+                    Accessible.name: appWindow.channelPanelCollapsed ? "Expandir painel de canais" : "Recolher painel de canais"
+                    onClicked: appWindow.channelPanelCollapsed = !appWindow.channelPanelCollapsed
+                }
+            }
+
             Flickable {
                 id: channelPanel
                 objectName: "channelPanel"
-                anchors.fill: parent
+                anchors.top: channelPanelHeader.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
                 anchors.margins: 6
                 clip: true
                 contentWidth: width
@@ -1070,26 +1100,6 @@ ApplicationWindow {
                     id: channelControls
                     width: channelPanel.width - 6
                     spacing: 6
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text {
-                            text: appWindow.channelPanelCollapsed ? "CH" : I18n.tr("canais_analogicos", "Canais Analógicos")
-                            color: ScopeTheme.textPrimary
-                            font.bold: true
-                            font.pixelSize: 12
-                            Layout.fillWidth: true
-                        }
-                        TouchIconButton {
-                            implicitWidth: 32
-                            implicitHeight: 28
-                            iconText: appWindow.channelPanelCollapsed ? "◀" : "▶"
-                            iconPixelSize: 11
-                            padding: 0
-                            Accessible.name: appWindow.channelPanelCollapsed ? "Expandir painel de canais" : "Recolher painel de canais"
-                            onClicked: appWindow.channelPanelCollapsed = !appWindow.channelPanelCollapsed
-                        }
-                    }
 
                     Rectangle { Layout.fillWidth: true; height: 1; color: ScopeTheme.border }
 
@@ -1113,7 +1123,8 @@ ApplicationWindow {
                                 enabled: scopeController && (scopeController.mode !== 2 ||
                                     (scopeController.serviceChannelMask & (1 << index)) !== 0)
                                 Layout.minimumHeight: 44
-                                text: "CH" + (index + 1)
+                                text: (appWindow.channelPanelCollapsed ? "" : "CH") + (index + 1)
+                                Accessible.name: "CH" + (index + 1)
                                 checked: scopeController ? scopeController.isChannelActive(index) : false
                                 palette.windowText: scopeController ? scopeController.getChannelColor(index) : "white"
                                 onToggled: {
@@ -1163,7 +1174,8 @@ ApplicationWindow {
                     }
 
                     Text {
-                        visible: scopeController && (scopeController.mode !== 2 || scopeController.triggerChannel >= 0)
+                        visible: !appWindow.channelPanelCollapsed && scopeController &&
+                                 (scopeController.mode !== 2 || scopeController.triggerChannel >= 0)
                         text: scopeController && scopeController.mode === 2
                             ? "Disparo CH" + (scopeController.triggerChannel + 1) + " · " + scopeController.triggerLevel.toLocaleString(Qt.locale(), 'g', 6) + " V " + (scopeController.triggerSlope ? "↘" : "↗")
                             : "Disparo"
@@ -1174,7 +1186,7 @@ ApplicationWindow {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: scopeController && scopeController.mode !== 2
+                        visible: !appWindow.channelPanelCollapsed && scopeController && scopeController.mode !== 2
                         TouchComboBox {
                             Layout.minimumHeight: 44
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]

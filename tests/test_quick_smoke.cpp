@@ -1195,13 +1195,28 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: 1024x600 resize failed\n";
         return smoke_failure(__LINE__);
     }
-    window->grabWindow().save("docs/screenshots/QtQuick-1024x600.png");
+    if (!window->grabWindow().save("docs/screenshots/QtQuick-1024x600.png")) return smoke_failure(__LINE__);
 
-    // Teste de Painel Lateral Recolhido (Touch Drawer / Collapsible)
-    window->setProperty("channelPanelCollapsed", true);
-    for (int i = 0; i < 4; ++i) app.processEvents();
-    window->grabWindow().save("docs/screenshots/QtQuick-1024x600-Collapsed.png");
-    window->setProperty("channelPanelCollapsed", false);
+    auto* panelToggle = window->findChild<QQuickItem*>("channelPanelToggle");
+    const auto expandedWidth = wave->width();
+    const auto tapPanelToggle = [&] {
+        if (!panelToggle || !panelToggle->isVisible() || panelToggle->width() < 44 || panelToggle->height() < 44)
+            return false;
+        const auto rect = panelToggle->mapRectToScene(panelToggle->boundingRect());
+        if (!QRectF(QPointF{}, QSizeF(window->size())).contains(rect)) return false;
+        const auto position = rect.center().toPoint();
+        QTest::touchEvent(window, touchscreen).press(0, position, window);
+        const bool pressed = QTest::qWaitFor([&] { return panelToggle->property("pressed").toBool(); }, 500);
+        QTest::touchEvent(window, touchscreen).release(0, position, window);
+        return pressed;
+    };
+    if (!tapPanelToggle() || !QTest::qWaitFor([&] {
+        return window->property("channelPanelCollapsed").toBool() && wave->width() > expandedWidth;
+    })) return smoke_failure(__LINE__);
+    if (!window->grabWindow().save("docs/screenshots/QtQuick-1024x600-Collapsed.png")) return smoke_failure(__LINE__);
+    if (!tapPanelToggle() || !QTest::qWaitFor([&] {
+        return !window->property("channelPanelCollapsed").toBool() && wave->width() == expandedWidth;
+    })) return smoke_failure(__LINE__);
 
     // Resolução 1280x720 (Desktop HD)
     window->resize(1280, 720);
