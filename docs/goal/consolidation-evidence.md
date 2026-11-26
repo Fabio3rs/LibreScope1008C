@@ -684,6 +684,17 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 
 ### C06/C19 — Publicação sob contenção
 
+Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
+
+| Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |
+| --- | ---: | ---: | ---: |
+| Windows, 1 | 108,4 | 11,93 | 616,4 / 13,2 |
+| Windows, 8 | 440,0 | 25,16 | 596,9 / 54,0 |
+| WSL2, 1 | 90,5 | 2,26 | 101,0 / 12,7 |
+| WSL2, 8 | 318,3 | 13,17 | 175,4 / 70,2 |
+
+Foi uma execução por perfil, com filesystem e compilador distintos e as duas gravações sustentadas concorrentes. O benchmark registra working set corrente no Windows e pico de RSS no WSL2. Artefatos em `.work/c19-win-{1,8}.json` e `.work/c19-wsl-{1,8}.json`.
+
 - Base `3e9b0aa`, WSL2 x86-64, GCC 13.3 `-O3`, histórico de 16 MiB. Três processos independentes executaram cada perfil, após aquecimento de 1.200 lotes. Cada perfil mediu 20.000 publicações de lotes de oito canais × 500 floats, sem pausas de aquisição. No perfil concorrente, dois leitores fizeram cópias contínuas de janelas de 32 blocos de CH1.
 
 | Leitores | P50 por rodada | P95 por rodada | P99 por rodada |
