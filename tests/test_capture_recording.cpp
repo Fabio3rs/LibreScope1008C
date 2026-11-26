@@ -624,6 +624,7 @@ void test_queue_propagates_disk_failure() {
     TEST_ASSERT(queue.error() == core::DeviceError::IoError);
     TEST_ASSERT(queue.statistics().rejected == 1 && queue.statistics().abandoned == 3);
     TEST_ASSERT(queue.dropped() == 4);
+    TEST_ASSERT(queue.in_flight_bytes() == 0);
 }
 
 void test_idle_queue_flush() {

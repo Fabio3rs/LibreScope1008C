@@ -140,6 +140,8 @@ public:
             return false;
         }
         entry.enqueued_at = std::chrono::steady_clock::now();
+        entry.bytes_in_flight = retained_slot_bytes(entry);
+        in_flight_bytes_ += entry.bytes_in_flight;
         ++size_;
         statistics_.peak_size = std::max(statistics_.peak_size, size_);
         available_.notify_one();
@@ -202,39 +204,41 @@ public:
 
     [[nodiscard]] size_t in_flight_bytes() const {
         std::lock_guard lock(mutex_);
-        size_t total = 0;
-        for (size_t i = 0; i < size_; ++i) {
-            const auto& b = slots_[(head_ + i) % slots_.size()].batch;
-            total += sizeof(Slot);
-            for (const auto& ch : b.channels) {
-                total += ch.capacity() * sizeof(core::VoltageSample);
-            }
-            for (const auto& rch : b.raw_channels) {
-                total += rch.capacity() * sizeof(core::RawSample);
-            }
-            total += b.trailing_adc_words.capacity() * sizeof(core::RawSample);
-        }
-        return total;
+        return in_flight_bytes_;
     }
 
     [[nodiscard]] size_t allocated_memory_bytes() const {
         std::lock_guard lock(mutex_);
         size_t total = sizeof(*this);
         for (const auto& slot : slots_) {
-            const auto& b = slot.batch;
-            total += sizeof(Slot);
-            for (const auto& ch : b.channels) {
-                total += ch.capacity() * sizeof(core::VoltageSample);
-            }
-            for (const auto& rch : b.raw_channels) {
-                total += rch.capacity() * sizeof(core::RawSample);
-            }
-            total += b.trailing_adc_words.capacity() * sizeof(core::RawSample);
+            total += retained_slot_bytes(slot);
         }
         return total;
     }
 
 private:
+    struct Slot {
+        core::SampleBatch batch;
+        std::chrono::steady_clock::time_point enqueued_at;
+        size_t bytes_in_flight{};
+    };
+
+    static size_t retained_slot_bytes(const Slot& slot) noexcept {
+        const auto& batch = slot.batch;
+        size_t bytes = sizeof(Slot) + batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
+        for (const auto& channel : batch.channels)
+            bytes += channel.capacity() * sizeof(core::VoltageSample);
+        for (const auto& channel : batch.raw_channels)
+            bytes += channel.capacity() * sizeof(core::RawSample);
+        return bytes;
+    }
+
+    void abandon_pending() noexcept {
+        statistics_.abandoned += size_;
+        size_ = 0;
+        in_flight_bytes_ = 0;
+    }
+
     void consume() {
         using Clock = std::chrono::steady_clock;
         std::optional<Clock::time_point> deadline;
@@ -242,15 +246,13 @@ private:
         const auto ready = [this] { return closing_ || emergency_aborted_ || size_ != 0; };
         for (;;) {
             if (emergency_aborted_) {
-                statistics_.abandoned += size_;
-                size_ = 0;
+                abandon_pending();
                 return;
             }
             if (deadline) {
                 available_.wait_until(lock, *deadline, ready);
                 if (emergency_aborted_) {
-                    statistics_.abandoned += size_;
-                    size_ = 0;
+                    abandon_pending();
                     return;
                 }
                 if (Clock::now() >= *deadline || (closing_ && !size_)) {
@@ -261,14 +263,12 @@ private:
                     lock.lock();
                     statistics_.max_flush_ns = std::max(statistics_.max_flush_ns, elapsed);
                     if (emergency_aborted_) {
-                        statistics_.abandoned += size_;
-                        size_ = 0;
+                        abandon_pending();
                         return;
                     }
                     if (!result) {
                         error_ = result.error();
-                        statistics_.abandoned += size_;
-                        size_ = 0;
+                        abandon_pending();
                         return;
                     }
                     deadline.reset();
@@ -277,8 +277,7 @@ private:
                 available_.wait(lock, ready);
             }
             if (emergency_aborted_) {
-                statistics_.abandoned += size_;
-                size_ = 0;
+                abandon_pending();
                 return;
             }
             if (!size_ && !closing_) continue;
@@ -294,16 +293,15 @@ private:
             statistics_.max_write_ns = std::max(statistics_.max_write_ns, elapsed);
             statistics_.max_queue_wait_ns = std::max(statistics_.max_queue_wait_ns, wait_ns);
             if (emergency_aborted_) {
-                statistics_.abandoned += size_;
-                size_ = 0;
+                abandon_pending();
                 return;
             }
             if (!result) {
                 error_ = result.error();
-                statistics_.abandoned += size_;
-                size_ = 0;
+                abandon_pending();
                 return;
             }
+            in_flight_bytes_ -= slot.bytes_in_flight;
             head_ = (head_ + 1) % slots_.size();
             --size_;
             space_available_.notify_one();
@@ -331,16 +329,13 @@ private:
     Flush flush_;
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     std::chrono::milliseconds block_timeout_{1000};
-    struct Slot {
-        core::SampleBatch batch;
-        std::chrono::steady_clock::time_point enqueued_at;
-    };
     std::vector<Slot> slots_;
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::condition_variable space_available_;
     size_t head_{};
     size_t size_{};
+    size_t in_flight_bytes_{};
     Statistics statistics_;
     bool closing_{false};
     bool emergency_aborted_{false};

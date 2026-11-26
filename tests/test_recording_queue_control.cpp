@@ -285,6 +285,7 @@ void test_emergency_abort_deterministic_time() {
     std::cout << "[TEMPO ABORT: " << elapsed_ms << " ms] ";
     TEST_ASSERT(elapsed_ms < 100);
     TEST_ASSERT(queue.size() == 0);
+    TEST_ASSERT(queue.in_flight_bytes() == 0);
     TEST_ASSERT(queue.statistics().abandoned > 0);
     TEST_ASSERT(queue.error() == core::DeviceError::OperationCancelled);
 
