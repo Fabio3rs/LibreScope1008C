@@ -79,6 +79,8 @@ void test_roundtrip_serialization() {
     auto doc = storage::SessionDocument::create_default();
     doc.session_name = "Diagnóstico Injeção e Ignição 4 Cil";
     doc.notes = "Gravação com sensor de rotação CKP e primário de bobina";
+    constexpr char escapedNotes[] = " | A\tB\n\"C\"\\D\0E\xe2\x80\xa8" "F\xe2\x80\xa9" "G";
+    doc.notes.append(escapedNotes, sizeof(escapedNotes) - 1);
 
     // Personalizar aquisição
     doc.acquisition.device = "usb";
@@ -167,6 +169,7 @@ void test_roundtrip_serialization() {
     // Serializar para JSON
     std::string json_str = doc.to_json_string(true);
     assert(!json_str.empty());
+    assert(json_str.find(" | A\\tB\\n\\\"C\\\"\\\\D\\u0000E\\u2028F\\u2029G") != std::string::npos);
 
     // Desserializar
     auto [opt_restored, res] = storage::SessionDocument::from_json_string(json_str);
