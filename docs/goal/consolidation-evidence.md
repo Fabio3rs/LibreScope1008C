@@ -590,3 +590,14 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 | Intervalo de 200 ms | 26 | 2.847.070 bytes | 40,45 / 44,68 ms | 655 em 6,54 s | 1 |
 
 - As três capturas mantiveram cerca de 100 blocos/s, com zero rejeições, lacunas ou overruns e trailer LSREC normal. A latência inclui transporte e parsing JSON no cliente, com uma execução por perfil. Não cobre renderização Qt, percentis de uma campanha longa nem vazão física do Hantek. Dados em `/tmp/librescope-deep-ipc-4bo7m_y5/summary.json` e probe em `.work/probe-wsl2-deep-ipc.py`.
+
+### C06/C19 — Publicação sob contenção
+
+- Base `3e9b0aa`, WSL2 x86-64, GCC 13.3 `-O3`, histórico de 16 MiB. Três processos independentes executaram cada perfil, após aquecimento de 1.200 lotes. Cada perfil mediu 20.000 publicações de lotes de oito canais × 500 floats, sem pausas de aquisição. No perfil concorrente, dois leitores fizeram cópias contínuas de janelas de 32 blocos de CH1.
+
+| Leitores | P50 por rodada | P95 por rodada | P99 por rodada |
+| ---: | ---: | ---: | ---: |
+| 0 | 6,7–7,4 µs | 8,3–10,5 µs | 47,8–49,3 µs |
+| 2 | 7,9 µs | 59,9–60,5 µs | 109,7–122,4 µs |
+
+- Nenhuma publicação foi recusada. Os dois leitores completaram de 310.343 a 376.282 consultas por processo, sem consultas inválidas. A retenção final foi de 16.773.440 bytes em todos os perfis. O pico de RSS de cada processo, incluindo ambos os perfis, ficou entre 20.668 e 20.792 KiB. O aumento de P95/P99 caracteriza a contenção nesse ensaio sintético. O cenário combinado com gravação e DSP e o perfil Raspberry Pi ainda exigem medições próprias. Fonte local em `.work/history-contention-probe.cpp`.
