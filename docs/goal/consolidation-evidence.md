@@ -19,7 +19,7 @@ Revisão de código `791a8c2`. Os testes e ensaios abaixo identificam suas próp
 | C07 · Gravação | Fila configurável, trailer, rotação, reserva de disco e ensaios físicos curtos em Windows e WSL2. Terceira tentativa de oito horas em andamento. | Verificar duração integral e segmentos. Exercitar os casos restantes de falha e rotação pelo fluxo da GUI. |
 | C08 · Recuperação | Recuperação exclusiva, falhas de I/O simuladas e lacunas identificáveis. `586b174` reproduz bloqueio com fila cheia e gravação ordenada após liberação. | Completar os ensaios de recuperação com aquisição física nas falhas previstas no plano. |
 | C09 · Replay | Sessão de 256 MiB navegada sob teto de 128 MiB por processo no Windows e exportada no Linux com RAM menor que a sessão. | Repetir no perfil Pi e fechar a compatibilidade legada declarada, incluindo arquivos com lacunas. |
-| C10 · Janela profunda | `7a93a9a` entrega 65.000 amostras contíguas à GUI via IPC, com preview de 512 pontos. | Medir vazão de oito canais e isolamento da gravação. Roll físico permanece limitado a blocos independentes enquanto faltar prova de continuidade. |
+| C10 · Janela profunda | `7a93a9a` entrega 65.000 amostras contíguas à GUI via IPC, com preview de 512 pontos. Ensaio WSL2 mediu oito canais e gravou em paralelo sem perdas registradas. | Repetir sob carga prolongada e medir latência da GUI. Roll físico permanece limitado a blocos independentes enquanto faltar prova de continuidade. |
 | C11 · DSP | FFT, MATH, medidas, cursores e X–Y têm regressões. `843405f` corrige diagnóstico de overflow de divisão. `9303e73` reutiliza a preparação da FFT. | Validar as operações de ponta a ponta sobre janelas com lacunas e sinais físicos conhecidos. |
 | C12 · Presets e Single | Daemon simulado e controlador confirmam aplicação, rejeição e Single por armamento. | Exercitar rearme, cancelamento e presets em bancada e validar a análise automotiva com sinais reais. |
 | C13 · Sessões e REF | Round-trip de referências e sessões, caminhos Unicode e seleção de exportação. | Conferir o relatório e as referências de uma sessão real em Windows e Linux e fechar o suporte aos formatos legados declarados. |
@@ -562,6 +562,7 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 - Iniciada em 26/11/2026 às 14:57:48 (UTC−03), base `9303e73`, Ubuntu 24.04 WSL2 x86-64, GCC 13.3 Release headless. Simulador Roll, oito canais a 8 kSa/s por canal, Float32, duração de 28.800 s, segmentos de 256 MiB, sincronização no fechamento e parada por fila cheia. Saída em `.work/soak-roll-wsl2-8h-20261126-145748`, no disco C: via DrvFs. Espaço livre inicial de 16,14 GB e reserva de 4 GiB.
 - O processo de gravação e o monitor foram confirmados ativos. O monitor registra RSS, pico, volume produzido e espaço livre a cada 30 s. Ao término, exige duração integral e trailer normal, confere sequências e contagens do manifesto, verifica CRC por bloco e CRC32 de cada segmento com zlib e exporta uma amostra do manifesto. Aceite pendente de `result.json` e conferência dos artefatos.
+- Aos 1.050 s, o primeiro segmento de 268.461.808 bytes tinha fechado normalmente e o segundo estava aberto. A CLI verificou os 8.380 blocos, sequências de 0 a 8.379 e zero lacunas ou corrupção. Uma segunda leitura com zlib confirmou CRC32 `d5c326af`. O gravador seguia ativo, com RSS de 7.348.224 bytes e 15,31 GB livres no disco.
 
 ### C01/C14/C20 — Build limpo Qt no WSL2
 
@@ -577,3 +578,15 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 - Roll USB/IP no WSL2, CH1, índice 10, três segundos, consultado pelo IPC real. Em `7b181bc`, a tolerância de um quarto de amostra classificou como contíguas duas fronteiras do histórico e uma resposta de análise uniu dois blocos. Os tempos provinham da chegada no host. O LSREC teve 428 blocos, zero lacunas registradas e fechamento normal.
 - Roll e Scan agora identificam essa referência como `HostMonotonic`, sem usar a coincidência da cadência de chegada para certificar continuidade de amostragem. No ensaio repetido houve desvios de aproximadamente −0,57 a +1,09 amostras nas fronteiras observadas. O histórico marcou as fronteiras como `continuity_unverified`, a análise retornou um bloco e a gravação encerrou com 423 blocos íntegros, zero lacunas registradas e trailer normal. Artefatos WSL2 em `/tmp/librescope-roll-clock-14us8gu8` e `/tmp/librescope-roll-clock-k7hd_63x`.
+
+### C10/C19 — IPC de análise profunda com oito canais
+
+- Base `791a8c2`, daemon Qt 6.4.2 Release no WSL2, socket Unix, cliente Python sem privilégios. Simulador Roll no índice 3, oito canais Float32, histórico de 8 MiB, gravação habilitada. Após 1,5 s de aquecimento, o cliente solicitou `latest` com `analysis_blocks=128`, `analysis_points=65536`, posições do preview e medidas, incluída a revisão da última resposta. Conferiu todas as contagens após decodificar base64. A janela se manteve entre 62.000 e 65.536 pontos por canal e o preview manteve 512 por canal.
+
+| Cadência de consulta | Respostas profundas | Maior resposta | Mediana / máximo da chamada | Blocos gravados | Pico da fila |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sem consultas de análise | 0 | — | — | 651 em 6,50 s | 1 |
+| Intervalo de 500 ms | 10 | 2.847.096 bytes | 42,65 / 55,49 ms | 605 em 6,04 s | 1 |
+| Intervalo de 200 ms | 26 | 2.847.070 bytes | 40,45 / 44,68 ms | 655 em 6,54 s | 1 |
+
+- As três capturas mantiveram cerca de 100 blocos/s, com zero rejeições, lacunas ou overruns e trailer LSREC normal. A latência inclui transporte e parsing JSON no cliente, com uma execução por perfil. Não cobre renderização Qt, percentis de uma campanha longa nem vazão física do Hantek. Dados em `/tmp/librescope-deep-ipc-4bo7m_y5/summary.json` e probe em `.work/probe-wsl2-deep-ipc.py`.
