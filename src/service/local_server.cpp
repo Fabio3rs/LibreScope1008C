@@ -79,30 +79,6 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     return reply;
 }
 
-bool contiguous_sample_batches(const core::SampleBatch& before, const core::SampleBatch& after,
-                               size_t channel) {
-    if (before.source != after.source || after.has_discontinuity ||
-        before.configuration_segment_id != after.configuration_segment_id ||
-        before.sample_rate_hz != after.sample_rate_hz || !after.is_sample_rate_valid() ||
-        before.transforms[channel].unit != after.transforms[channel].unit ||
-        !before.trailing_adc_words.empty()) {
-        return false;
-    }
-    if (after.sequence_id != before.sequence_id + 1) {
-        return false;
-    }
-    if (after.source == core::SignalSource::Simulated) {
-        return std::abs((after.timestamp_seconds - before.timestamp_seconds) * after.sample_rate_hz -
-                        static_cast<double>(before.sample_count(channel))) < 0.25;
-    }
-    return true;
-}
-
-bool contiguous_simulated_samples(const core::SampleBatch& before, const core::SampleBatch& after,
-                                  size_t channel) {
-    return contiguous_sample_batches(before, after, channel);
-}
-
 struct Session {
     std::filesystem::path directory;
     std::string device{"sim"}, storage{"volts"}, mode{"triggered"}, trigger, trigger_edge;
@@ -322,7 +298,7 @@ struct Session {
                          block->transforms[ch].unit != previous->transforms[ch].unit ||
                          block->source != previous->source) boundary = "configuration_change";
                 else if (history_triggered) boundary = "triggered_window";
-                else if (contiguous_simulated_samples(*previous, *block, ch))
+                else if (contiguous_sample_batches(*previous, *block, ch))
                     boundary = "contiguous";
                 span["boundary_before"] = boundary;
                 spans.emplace_back(std::move(span));
@@ -455,7 +431,7 @@ struct Session {
                                 const auto n = before.channels[ch].size();
                                 previous_points = std::max(previous_points, n);
                                 if ((n != 0) != !after.channels[ch].empty() ||
-                                    (n && !contiguous_simulated_samples(before, after, ch))) {
+                                    (n && !contiguous_sample_batches(before, after, ch))) {
                                     continuous = false;
                                     break;
                                 }

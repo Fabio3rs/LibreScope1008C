@@ -225,10 +225,32 @@ void test_history_shared_block_survives_eviction() {
     std::cout << "[PASS] test_history_shared_block_survives_eviction\n";
 }
 
+void test_history_requires_temporal_continuity() {
+    using namespace hantek;
+    auto before = history_block(10, 1, 10);
+    before.source = core::SignalSource::RecordingReplay;
+    before.session_id = "recording-a";
+    before.sample_rate_hz = 1000;
+    before.timestamp_seconds = 0;
+    auto after = before;
+    after.sequence_id = 11;
+    after.timestamp_seconds = 0.01;
+    assert(service::contiguous_sample_batches(before, after, 0));
+    after.timestamp_seconds = 5;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    after.timestamp_seconds = 0.01;
+    after.session_id = "recording-b";
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    after.session_id = before.session_id;
+    after.time_quality = core::TimeQuality::HostMonotonic;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+}
+
 int main() {
     std::cout << "Running test_block_pool (C06)...\n";
     test_history_spare_capacity_does_not_inflate_budget();
     test_history_shared_block_survives_eviction();
+    test_history_requires_temporal_continuity();
     test_sample_batch_pool_basic();
     test_acquisition_history_budget_and_pool();
     test_acquisition_history_concurrency();

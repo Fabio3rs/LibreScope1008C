@@ -32,6 +32,26 @@ inline std::filesystem::path argument_path(std::string_view text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
+[[nodiscard]] inline bool contiguous_sample_batches(const core::SampleBatch& before, const core::SampleBatch& after,
+                               size_t channel) {
+    if (before.source != after.source || before.session_id != after.session_id ||
+        before.utc_anchor_ns != after.utc_anchor_ns || before.time_quality != after.time_quality ||
+        after.has_discontinuity || after.gap_duration_ns != 0 ||
+        before.trigger_sample_index || after.trigger_sample_index ||
+        before.configuration_segment_id != after.configuration_segment_id ||
+        before.sample_rate_hz != after.sample_rate_hz || !after.is_sample_rate_valid() ||
+        before.transforms[channel].unit != after.transforms[channel].unit ||
+        !before.trailing_adc_words.empty()) {
+        return false;
+    }
+    if (after.sequence_id <= before.sequence_id || after.sequence_id - before.sequence_id != 1 ||
+        after.timestamp_seconds <= before.timestamp_seconds) {
+        return false;
+    }
+    return std::abs((after.timestamp_seconds - before.timestamp_seconds) * after.sample_rate_hz -
+                    static_cast<double>(before.sample_count(channel))) < 0.25;
+}
+
 struct RecordingDiagnostics {
     size_t peak_queue_blocks{};
     uint64_t rejected_blocks{};
