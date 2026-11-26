@@ -737,6 +737,8 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: kiosk control unavailable in compact layout\n";
         return smoke_failure(__LINE__);
     }
+    const auto compactSize = window->size();
+    const auto compactZoomRect = zoomIn->mapRectToScene(zoomIn->boundingRect());
     const auto tapKioskToggle = [&] {
         const auto center = kioskToggle->mapToScene(
             QPointF(kioskToggle->width() / 2, kioskToggle->height() / 2)).toPoint();
@@ -749,11 +751,15 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     tapKioskToggle();
-    if (!QTest::qWaitFor([&] { return window->visibility() == QWindow::Windowed; })) {
-        std::cerr << "FAIL: touch did not exit kiosk mode\n";
+    // Windowed visibility can change before the compositor restores the compact geometry.
+    if (!QTest::qWaitFor([&] {
+        return window->visibility() == QWindow::Windowed && window->isExposed() &&
+            window->size() == compactSize && zoomIn->isVisible() &&
+            zoomIn->mapRectToScene(zoomIn->boundingRect()) == compactZoomRect;
+    })) {
+        std::cerr << "FAIL: touch did not restore the exposed compact layout\n";
         return smoke_failure(__LINE__);
     }
-    const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
     const auto initialZoom = wave->property("zoom").toDouble();
     // Compare only the interior of the frozen waveform, excluding controls.
     const auto interior = wave->mapRectToScene(wave->boundingRect()).adjusted(32, 12, -110, -12);
@@ -763,11 +769,12 @@ int main(int argc, char* argv[]) {
         return image.copy(QRectF(interior.topLeft() * dpr, interior.size() * dpr).toAlignedRect());
     };
     const auto beforeZoom = traceImage();
+    const auto center = zoomIn->mapToScene(zoomIn->boundingRect().center()).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, center, window);
+    const bool zoomPressed = QTest::qWaitFor([&] { return zoomIn->property("pressed").toBool(); }, 500);
     QTest::touchEvent(window, touchscreen).release(0, center, window);
-    app.processEvents();
-    if (wave->property("zoom").toDouble() <= initialZoom) {
-        std::cerr << "FAIL: touchscreen zoom button\n";
+    if (!zoomPressed || !QTest::qWaitFor([&] { return wave->property("zoom").toDouble() > initialZoom; })) {
+        std::cerr << "FAIL: touchscreen zoom button (press delivered=" << zoomPressed << ")\n";
         return smoke_failure(__LINE__);
     }
     const auto afterZoom = traceImage();
