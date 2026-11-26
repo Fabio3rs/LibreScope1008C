@@ -511,6 +511,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     uint64_t blocks_count = 0;
     std::optional<uint64_t> previous_timestamp_ns;
     bool timestamp_anomaly = false;
+    bool unmarked_sequence_gap = false;
+    uint64_t acquisition_only_gaps = 0;
 
     trailer_.reset();
     is_truncated_ = false;
@@ -524,8 +526,17 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     for (;;) {
         core::SampleBatch batch;
-        auto res = decode_next_block(&batch, nullptr, false);
+        const auto expected_sequence = expected_seq_;
+        const bool sequence_known = blocks_count > 0 ||
+            (has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_FIRST_SEQUENCE));
+        uint8_t flags{};
+        auto res = decode_next_block(&batch, &flags, false);
         if (res.has_value()) {
+            const bool sequence_jump = sequence_known && batch.sequence_id != expected_sequence;
+            const bool marked_gap = flags & Flag_GapDetected;
+            const bool acquisition_error = flags & acquisition_error_flags;
+            unmarked_sequence_gap |= sequence_jump && !marked_gap && !acquisition_error;
+            acquisition_only_gaps += acquisition_error && !marked_gap && !sequence_jump;
             if (blocks_count == 0) {
                 report.first_verified_sequence = batch.sequence_id;
                 report.first_verified_timestamp_ns = batch.host_timestamp_ns;
@@ -547,7 +558,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         } else {
             report.status = CaptureIntegrityStatus::Corrupted;
             report.corrupted_blocks_count = corrupted_blocks_;
-            report.gaps_detected = gaps_detected_;
+            report.gaps_detected = gaps_detected_ + acquisition_only_gaps;
             report.is_truncated = is_truncated_;
             report.total_blocks_found = blocks_count;
             report.total_samples_per_channel = total_samples_per_channel_;
@@ -558,7 +569,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     report.total_blocks_found = blocks_count;
     report.total_samples_per_channel = total_samples_per_channel_;
-    report.gaps_detected = gaps_detected_;
+    report.gaps_detected = gaps_detected_ + acquisition_only_gaps;
     report.corrupted_blocks_count = corrupted_blocks_;
     report.is_truncated = is_truncated_;
     if (trailer_) {
@@ -575,15 +586,22 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         return report;
     }
 
-    if (gaps_detected_ > 0) {
+    if (unmarked_sequence_gap) {
         report.status = CaptureIntegrityStatus::Corrupted;
-        report.diagnostic_message = "Descontinuidade de sequencia (blocos removidos ou perdidos)";
+        report.diagnostic_message = "Descontinuidade de sequencia sem marca de lacuna";
         return report;
     }
 
     if (corrupted_blocks_ > 0) {
         report.status = CaptureIntegrityStatus::Corrupted;
         report.diagnostic_message = "Blocos corrompidos detectados";
+        return report;
+    }
+
+    if (report.gaps_detected > 0) {
+        report.status = CaptureIntegrityStatus::RecordedGaps;
+        report.diagnostic_message = "Blocos verificados com lacunas registradas";
+        if (!report.has_completion_trailer) report.diagnostic_message += " e sem trailer de conclusao";
         return report;
     }
 

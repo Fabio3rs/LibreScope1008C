@@ -86,8 +86,7 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
                 bool playable = report.total_blocks_found != 0;
                 if (playable && report.status != CaptureIntegrityStatus::Complete &&
                     report.status != CaptureIntegrityStatus::InterruptedRecoverable) {
-                    // The integrity audit also flags known gaps. Replay accepts those
-                    // when every stored block and the file ending still validate.
+                    // Ask the replay reader whether any usable blocks remain.
                     IndexedCaptureReader probe;
                     playable = probe.open_file(path).has_value();
                 }
@@ -215,6 +214,7 @@ int main(int argc, char** argv) {
                   << "Motivo de Encerramento: " << (report.closure_reason ? std::string(to_string(*report.closure_reason)) : "Nenhum (Interrompido)") << "\n"
                   << "Blocos Validados: " << report.total_blocks_found << "\n"
                   << "Blocos Corrompidos/Truncados: " << report.corrupted_blocks_count << "\n"
+                  << "Lacunas Detectadas: " << report.gaps_detected << "\n"
                   << "Amostras por Canal: " << report.total_samples_per_channel << "\n"
                   << "Diagnostico: " << report.diagnostic_message << "\n"
                   << "Garantias: " << report.demonstrated_guarantees << "\n\n";

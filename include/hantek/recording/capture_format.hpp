@@ -83,7 +83,8 @@ enum class CaptureIntegrityStatus {
     Complete,               ///< Íntegro com encerramento formal verificado
     InterruptedRecoverable, ///< Interrompido sem trailer de encerramento, mas com blocos íntegros recuperáveis
     Corrupted,              ///< Corrupção de CRC, truncamento de bloco no meio ou anomalia estrutural
-    UnsupportedVersion      ///< Mágica desconhecida ou versão superior não suportada
+    UnsupportedVersion,     ///< Mágica desconhecida ou versão superior não suportada
+    RecordedGaps            ///< Blocos verificáveis com perdas sinalizadas na gravação
 };
 
 constexpr std::string_view to_string(CaptureIntegrityStatus status) noexcept {
@@ -92,6 +93,7 @@ constexpr std::string_view to_string(CaptureIntegrityStatus status) noexcept {
     case CaptureIntegrityStatus::InterruptedRecoverable: return "InterruptedRecoverable";
     case CaptureIntegrityStatus::Corrupted: return "Corrupted";
     case CaptureIntegrityStatus::UnsupportedVersion: return "UnsupportedVersion";
+    case CaptureIntegrityStatus::RecordedGaps: return "RecordedGaps";
     }
     return "Unknown";
 }

@@ -669,3 +669,7 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 ### C04 — Qualidade temporal no replay LSREC
 
 - Os leitores sequencial e indexado usam a taxa do cabeçalho para análise intrabloco e a classificam como inferida. O cabeçalho disponível não identifica o relógio que determinou a taxa. O teste indexado confirma essa classificação em ambos os leitores e numa janela de um único bloco. Janelas com mais de um bloco ou envelope decimado não declaram um eixo uniforme no lote agregado. Ao atravessar uma lacuna, a janela propaga a marca de descontinuidade.
+
+### C05 — Lacunas registradas e estado de integridade
+
+- O gravador conserva as marcas explícitas de lacuna ao recuperar um LSREC. O auditor usa `RecordedGaps` quando verifica os blocos e encontra lacunas ou erros de aquisição registrados. Um salto de sequência sem marca continua sendo classificado como corrupção. A presença do trailer é informada separadamente, e o código de saída da auditoria continua sinalizando capturas com lacunas.

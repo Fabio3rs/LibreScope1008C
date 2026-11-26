@@ -572,6 +572,7 @@ void test_audit_counts_each_gap_once_on_repeat() {
     for (int attempt = 0; attempt < 2; ++attempt) {
         const auto report = reader.audit_integrity();
         TEST_ASSERT(report.gaps_detected == 2 && report.total_blocks_found == 2);
+        TEST_ASSERT(report.status == CaptureIntegrityStatus::RecordedGaps);
         TEST_ASSERT(reader.acquisition_errors().overruns == 1);
     }
     reader.close();
@@ -581,9 +582,17 @@ void test_audit_counts_each_gap_once_on_repeat() {
     TEST_ASSERT(writer.close(false, ClosureReason::DiskSpaceLow, true));
     TEST_ASSERT(reader.open(path));
     const auto report = reader.audit_integrity();
-    TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted && report.gaps_detected == 1);
+    TEST_ASSERT(report.status == CaptureIntegrityStatus::RecordedGaps && report.gaps_detected == 1);
     TEST_ASSERT(report.has_completion_trailer && report.closure_reason == ClosureReason::DiskSpaceLow);
     TEST_ASSERT(report.trailer_total_blocks == 2);
+    reader.close();
+    TEST_ASSERT(writer.open(path, 100'000, 0x0F));
+    TEST_ASSERT(writer.write_batch(make_test_batch(0, 1'000'000'000ULL), Flag_HardwareError));
+    TEST_ASSERT(writer.close(false, ClosureReason::Normal, true));
+    TEST_ASSERT(reader.open(path));
+    const auto failed_acquisition = reader.audit_integrity();
+    TEST_ASSERT(failed_acquisition.status == CaptureIntegrityStatus::RecordedGaps);
+    TEST_ASSERT(failed_acquisition.gaps_detected == 1 && failed_acquisition.has_completion_trailer);
 }
 
 void test_audit_detects_evicted_first_block() {
