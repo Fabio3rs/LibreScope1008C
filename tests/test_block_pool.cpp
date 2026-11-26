@@ -272,12 +272,31 @@ void test_history_requires_temporal_continuity() {
     assert(!service::contiguous_sample_batches(before, after, 0));
 }
 
+void test_history_does_not_return_a_flattened_gap() {
+    hantek::service::AcquisitionHistory history;
+    auto first = history_block(10, 1, 10);
+    first.has_discontinuity = true;
+    auto second = history_block(11, 1, 10);
+    auto third = history_block(12, 1, 10);
+    third.timestamp_seconds += 5.0;
+    history.publish(first);
+    history.publish(second);
+    history.publish(third);
+    bool continuous = false;
+    const auto generation = history.generation();
+    assert(history.read_continuous_channel_span(generation, 10, 2, 0, continuous).size() == 20 && continuous);
+    assert(history.read_continuous_channel_span(generation, 10, 3, 0, continuous).empty() && !continuous);
+    assert(history.read_continuous_channel_span(generation, 10, 1, 1, continuous).empty() && !continuous);
+    assert(history.read_continuous_channel_span(generation, 9, 2, 0, continuous).empty() && !continuous);
+}
+
 int main() {
     std::cout << "Running test_block_pool (C06)...\n";
     test_history_spare_capacity_does_not_inflate_budget();
     test_history_shared_block_survives_eviction();
     test_history_budget_includes_pinned_blocks();
     test_history_requires_temporal_continuity();
+    test_history_does_not_return_a_flattened_gap();
     test_sample_batch_pool_basic();
     test_acquisition_history_budget_and_pool();
     test_acquisition_history_concurrency();

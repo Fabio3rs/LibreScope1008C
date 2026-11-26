@@ -235,21 +235,22 @@ public:
         if (channel >= 8) return {};
         auto shared = share_range(generation, first_seq, count);
         if (!shared) return {};
-        is_continuous = true;
-        std::vector<float> samples;
+        size_t points = 0;
         const core::SampleBatch* prev = nullptr;
         for (const auto& block : *shared) {
-            if (!block) {
-                is_continuous = false;
-                break;
-            }
+            if (!block || block->channels[channel].empty()) return {};
             // A gap flag on the first block describes data before the span.
-            if (prev && !contiguous_sample_batches(*prev, *block, channel))
-                is_continuous = false;
-            const auto& data = block->channels[channel];
-            samples.insert(samples.end(), data.begin(), data.end());
+            if (prev && !contiguous_sample_batches(*prev, *block, channel)) return {};
+            points += block->channels[channel].size();
             prev = block.get();
         }
+        std::vector<float> samples;
+        samples.reserve(points);
+        for (const auto& block : *shared) {
+            const auto& data = block->channels[channel];
+            samples.insert(samples.end(), data.begin(), data.end());
+        }
+        is_continuous = true;
         return samples;
     }
 
