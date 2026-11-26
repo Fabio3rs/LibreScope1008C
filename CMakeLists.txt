@@ -692,7 +692,7 @@ endif()
 
 # Instalação de regras udev e scripts no Linux
 if (UNIX AND NOT APPLE)
-    install(FILES udev/99-hantek1008c.rules DESTINATION /lib/udev/rules.d)
+    install(FILES udev/99-hantek1008c.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/udev)
     install(PROGRAMS udev/install_udev.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/udev)
 endif()
 
