@@ -919,6 +919,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         if (record) {
             const auto stats = queue.statistics();
             std::cout << " | Fila pico: " << stats.peak_size << "/" << queue.capacity()
+                      << " | Fila recusados: " << stats.rejected
+                      << " | Fila abandonados: " << stats.abandoned
                       << " | Espera max ns: " << stats.max_queue_wait_ns
                       << " | Gravacao max ns: " << stats.max_write_ns
                       << " | Flush max ns: " << stats.max_flush_ns;

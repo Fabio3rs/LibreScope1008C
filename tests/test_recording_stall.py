@@ -62,6 +62,11 @@ with tempfile.TemporaryDirectory() as root:
     counters = re.search(rb"Blocos recusados pela fila: (\d+), abandonados na fila: (\d+)", result.stdout)
     if not counters or int(counters[1]) == 0 or int(counters[2]) != 0:
         raise RuntimeError(f"Stall did not induce a queue rejection: {result.stdout!r}")
+    if resume:
+        progress = re.findall(rb"Fila pico: (\d+)/8 \| Fila recusados: (\d+) \| Fila abandonados: (\d+)", result.stdout)
+        if not any(int(peak) == 8 and int(rejected) > 0 and int(abandoned) == 0
+                   for peak, rejected, abandoned in progress):
+            raise RuntimeError(f"Live status did not report the queue saturation: {result.stdout!r}")
     inspection_timeout = 30 if resume else 8
     scan = subprocess.run([daemon, "--scan-gaps", capture], capture_output=True, check=True,
                           timeout=inspection_timeout)
