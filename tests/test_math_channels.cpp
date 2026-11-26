@@ -4,6 +4,7 @@
 #include <numbers>
 #include <cassert>
 #include <string>
+#include <stdexcept>
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QTimer>
@@ -22,18 +23,13 @@ static int passed_tests = 0;
 
 #define TEST_ASSERT(cond) do { \
     if (!(cond)) { \
-        std::cerr << "FAILED: Assertion failed: " #cond " at line " << __LINE__ << std::endl; \
-        return; \
+        throw std::runtime_error("Assertion failed: " #cond " at line " + std::to_string(__LINE__)); \
     } \
 } while(0)
 
 #define TEST_ASSERT_NEAR(val, target, tol) do { \
-    double diff = std::abs((val) - (target)); \
-    if (diff > (tol)) { \
-        std::cerr << "FAILED: Assertion failed: |" #val " - " #target "| = " << diff \
-                  << " > " << (tol) << " at line " << __LINE__ << std::endl; \
-        return; \
-    } \
+    const double diff = std::abs(static_cast<double>(val) - static_cast<double>(target)); \
+    TEST_ASSERT(std::isfinite(diff) && diff <= (tol)); \
 } while(0)
 
 template <typename Func>
@@ -407,6 +403,23 @@ void test_math_nan_inf_protection() {
     TEST_ASSERT(std::isfinite(res_mul.statistics.mean_volts));
 }
 
+void test_division_overflow_status() {
+    const std::vector<float> input{std::numeric_limits<float>::max(), 1.0f};
+    const std::vector<float> denominator{0.5f, 0.5f};
+    const auto aligned = MathProcessor::compute(MathOperator::Divide, input, 1000, PhysicalUnit::Volts,
+                                                denominator, 1000, PhysicalUnit::Volts);
+    const auto interpolated = MathProcessor::compute(MathOperator::Divide, input, 2000, PhysicalUnit::Volts,
+                                                     denominator, 1000, PhysicalUnit::Volts);
+    const auto scalar = MathProcessor::compute_scalar(MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.5f);
+    for (const auto* result : {&aligned, &interpolated, &scalar}) {
+        TEST_ASSERT(result->valid && result->samples.size() == 2);
+        TEST_ASSERT(result->division_overflow_occurred && !result->division_by_zero_occurred);
+        TEST_ASSERT(result->status == MathStatus::DivisionOverflowWarning && !result->error_message.empty());
+        TEST_ASSERT(std::isnan(result->samples[0]));
+        TEST_ASSERT_NEAR(result->samples[1], 2.0, 1e-6);
+    }
+}
+
 int main() {
     std::cout << "=== TestMathChannels (G22) ===\n";
     run_test("test_math_addition_subtraction_same_units", test_math_addition_subtraction_same_units);
@@ -421,6 +434,7 @@ int main() {
     run_test("test_oscilloscope_controller_math_integration", test_oscilloscope_controller_math_integration);
     run_test("test_math_derived_units_volts_squared_and_ratio", test_math_derived_units_volts_squared_and_ratio);
     run_test("test_math_nan_inf_protection", test_math_nan_inf_protection);
+    run_test("test_division_overflow_status", test_division_overflow_status);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;

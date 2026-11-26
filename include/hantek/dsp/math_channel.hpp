@@ -35,7 +35,8 @@ enum class MathStatus : uint8_t {
     EmptyInput,
     IncompatibleUnits,
     ZeroDivisionWarning,
-    InvalidRateOrTiming
+    InvalidRateOrTiming,
+    DivisionOverflowWarning
 };
 
 [[nodiscard]] constexpr std::string_view to_string(MathStatus status) noexcept {
@@ -45,6 +46,7 @@ enum class MathStatus : uint8_t {
         case MathStatus::IncompatibleUnits:   return "Incompatible physical units";
         case MathStatus::ZeroDivisionWarning: return "Zero division warning";
         case MathStatus::InvalidRateOrTiming: return "Invalid sample rate or timing";
+        case MathStatus::DivisionOverflowWarning: return "Division overflow warning";
     }
     return "Unknown status";
 }
@@ -57,6 +59,7 @@ struct MathResult {
     std::string error_message;
     bool valid{false};
     bool division_by_zero_occurred{false};
+    bool division_overflow_occurred{false};
     core::ChannelStatistics statistics{};
 };
 

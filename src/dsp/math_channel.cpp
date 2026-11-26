@@ -114,6 +114,36 @@ MathProcessor::derive_unit(MathOperator op, core::PhysicalUnit unit_a, core::Phy
     return {unit_a, ""};
 }
 
+namespace {
+
+float divide_sample(float numerator, float denominator, MathResult& result) {
+    constexpr auto invalid = std::numeric_limits<float>::quiet_NaN();
+    if (std::isfinite(denominator) && std::abs(denominator) < 1e-7f) {
+        result.division_by_zero_occurred = true;
+        return invalid;
+    }
+    if (!std::isfinite(numerator) || !std::isfinite(denominator)) return invalid;
+    const float quotient = numerator / denominator;
+    if (std::isfinite(quotient)) return quotient;
+    result.division_overflow_occurred = true;
+    return invalid;
+}
+
+void report_division_status(MathResult& result) {
+    result.status = MathStatus::Success;
+    if (result.division_by_zero_occurred) {
+        result.status = MathStatus::ZeroDivisionWarning;
+        result.error_message = result.division_overflow_occurred
+            ? "Divisão por zero e overflow detectados"
+            : "Divisão por zero detectada em uma ou mais amostras";
+    } else if (result.division_overflow_occurred) {
+        result.status = MathStatus::DivisionOverflowWarning;
+        result.error_message = "Overflow detectado em uma ou mais divisões";
+    }
+}
+
+} // namespace
+
 MathResult MathProcessor::compute(
     MathOperator op,
     std::span<const float> samples_a,
@@ -165,19 +195,6 @@ MathResult MathProcessor::compute(
         return result;
     }
 
-    bool div_zero = false;
-    const auto divide = [&div_zero](float numerator, float denominator) {
-        const bool zero = std::isfinite(denominator) && std::abs(denominator) < 1e-7f;
-        div_zero |= zero;
-        if (zero || !std::isfinite(numerator) || !std::isfinite(denominator))
-            return std::numeric_limits<float>::quiet_NaN();
-        const float res = numerator / denominator;
-        if (!std::isfinite(res)) {
-            div_zero = true;
-            return std::numeric_limits<float>::quiet_NaN();
-        }
-        return res;
-    };
     const bool fast_aligned = rate_a == rate_b && time_offset_b == 0.0;
 
     if (fast_aligned) {
@@ -208,7 +225,7 @@ MathResult MathProcessor::compute(
                     }
                     break;
                 case MathOperator::Divide:
-                    for (size_t i = 0; i < len; ++i) r[i] = divide(a[i], b[i]);
+                    for (size_t i = 0; i < len; ++i) r[i] = divide_sample(a[i], b[i], result);
                     break;
                 default:
                     break;
@@ -234,7 +251,7 @@ MathResult MathProcessor::compute(
                     }
                     break;
                 case MathOperator::Divide:
-                    for (size_t i = 0; i < len; ++i) r[i] = divide(a[i] * scale_a, b[i] * scale_b);
+                    for (size_t i = 0; i < len; ++i) r[i] = divide_sample(a[i] * scale_a, b[i] * scale_b, result);
                     break;
                 default:
                     break;
@@ -288,7 +305,7 @@ MathResult MathProcessor::compute(
                     vr = va * vb;
                     break;
                 case MathOperator::Divide:
-                    vr = divide(va, vb);
+                    vr = divide_sample(va, vb, result);
                     break;
                 default:
                     break;
@@ -297,13 +314,7 @@ MathResult MathProcessor::compute(
         }
     }
 
-    if (div_zero) {
-        result.division_by_zero_occurred = true;
-        result.status = MathStatus::ZeroDivisionWarning;
-        result.error_message = "Divisão por zero detectada em uma ou mais amostras";
-    } else {
-        result.status = MathStatus::Success;
-    }
+    report_division_status(result);
 
     result.valid = true;
     result.statistics = SignalProcessor::calculate_all_measurements(result.samples, result.sample_rate_hz);
@@ -328,7 +339,6 @@ MathResult MathProcessor::compute_scalar(
     result.sample_rate_hz = rate_a;
     result.unit = unit_a;
     result.samples.resize(samples_a.size());
-    bool div_zero = false;
 
     const size_t len = samples_a.size();
     float* r = result.samples.data();
@@ -354,16 +364,7 @@ MathResult MathProcessor::compute_scalar(
             }
             break;
         case MathOperator::Divide:
-            if (std::abs(scalar_b) < 1e-7f) {
-                div_zero = true;
-                for (size_t i = 0; i < len; ++i) r[i] = std::numeric_limits<float>::quiet_NaN();
-            } else {
-                const float inv_b = 1.0f / scalar_b;
-                for (size_t i = 0; i < len; ++i) {
-                    const float v = a[i] * inv_b;
-                    r[i] = std::isfinite(v) ? v : std::numeric_limits<float>::quiet_NaN();
-                }
-            }
+            for (size_t i = 0; i < len; ++i) r[i] = divide_sample(a[i], scalar_b, result);
             break;
         case MathOperator::Invert:
             for (size_t i = 0; i < len; ++i) {
@@ -375,13 +376,7 @@ MathResult MathProcessor::compute_scalar(
             break;
     }
 
-    if (div_zero) {
-        result.division_by_zero_occurred = true;
-        result.status = MathStatus::ZeroDivisionWarning;
-        result.error_message = "Divisão por zero por escalar";
-    } else {
-        result.status = MathStatus::Success;
-    }
+    report_division_status(result);
 
     result.valid = true;
     result.statistics = SignalProcessor::calculate_all_measurements(result.samples, result.sample_rate_hz);
