@@ -18,7 +18,7 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     report.input_path = input_path;
     report.output_path = output_path;
 
-    CaptureReader reader;
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     auto open_res = reader.open(input_path);
     if (!open_res) {
         report.success = false;
