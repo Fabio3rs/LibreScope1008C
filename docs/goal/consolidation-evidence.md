@@ -586,6 +586,7 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 ### C03 — Inversão e fator de ponta em captura física Float32
 
 - WSL2, `c436e13`, Hantek ARM 1.9, CH1 na saída de calibração, modo Triggered índice 3. Três capturas de 2 s executadas sem privilégios, com valores Float32 verificados por CRC e reabertos pelo exportador. Os percentis 10 e 90 no CSV foram −0,57/1,41 V com o perfil padrão, −1,41/0,57 V com `--invert 1` e −5,70/14,10 V com `--probe 1=10X`. São fatores e polaridade do software aplicados ao sinal interno, sem aferição física da ponta. A transformação completa ainda precisa de representação para replay raw16. Artefatos em `/tmp/librescope-inversion-usb-xrh4f82n`.
+- Sob `--probe 1=10X --invert 1`, Captura V3 raw16 exportou percentis −0,55/1,42 V, e Float32 exportou −14,20/5,50 V no mesmo sinal. Ambas preservaram a estrutura e o CRC. A diferença confirma que o replay raw16 do V3 só tem a faixa nominal por canal, sem a transformação solicitada. `--inspect-file` agora distingue `raw_conversion=nominal_channel_ranges` de `legacy_nominal_20v`, usado quando a faixa falta no cabeçalho. Essa inspeção torna a limitação explícita. Para fechar C03, o formato e o caminho de recuperação precisam preservar e restaurar os parâmetros físicos com validação e compatibilidade para V1–V3. Artefatos em `/tmp/librescope-raw-transform-ak9ynprw`.
 
 ### C18/C19 — Taxas de Roll físico via USB/IP
 

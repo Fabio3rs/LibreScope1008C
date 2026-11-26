@@ -119,6 +119,8 @@ int inspect_capture(const std::filesystem::path& path) {
         {"channel_mask", h.active_channels_mask}, {"channels", h.channel_count},
         {"start_timestamp_ns", std::to_string(h.start_timestamp_ns)}, {"sample_rate_hz", h.sample_rate_hz},
         {"channel_rate_hz", nullptr}, {"channel_ranges", nullptr}, {"first_sequence", nullptr}};
+    if (raw) result["raw_conversion"] = (h.reserved_flags & HAS_CHANNEL_RANGES)
+        ? "nominal_channel_ranges" : "legacy_nominal_20v";
     if (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) result["channel_rate_hz"] = double(h.channel_rate_hz);
     if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) result["first_sequence"] = std::to_string(h.first_sequence);
     if (extended && (h.reserved_flags & HAS_CHANNEL_RANGES)) {

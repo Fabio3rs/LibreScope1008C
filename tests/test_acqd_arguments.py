@@ -207,7 +207,19 @@ with tempfile.TemporaryDirectory() as temp:
     metadata = json.loads(inspected.stdout)
     assert metadata["channel_rate_hz"] > 0 and metadata["channel_mask"] == 255
     assert metadata["storage"] == "volts" and metadata["channel_ranges"] is None
+    assert "raw_conversion" not in metadata
     assert metadata["first_sequence"] == "0" and int(metadata["start_timestamp_ns"]) > 2**53
+    raw_header = bytearray(original[:64])
+    raw_header[33] = 1
+    raw_path = directory / "raw-header.lsrec"
+    for has_ranges, conversion in ((False, "legacy_nominal_20v"), (True, "nominal_channel_ranges")):
+        if has_ranges:
+            raw_header[35] |= 4
+            raw_header[52:60] = bytes([3] * 8)
+        raw_header[60:] = struct.pack("<I", zlib.crc32(raw_header[:60]))
+        raw_path.write_bytes(raw_header)
+        raw_info = json.loads(run(directory, "--inspect-file", str(raw_path)).stdout)
+        assert raw_info["storage"] == "raw" and raw_info["raw_conversion"] == conversion
     legacy_header = bytearray(original[:64])
     legacy_header[6] = ord("1")
     struct.pack_into("<I", legacy_header, 8, 1)
