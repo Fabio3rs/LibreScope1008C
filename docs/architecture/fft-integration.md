@@ -2,14 +2,14 @@
 
 ## 1. Visão Geral e Requisitos
 
-A tarefa **G21** entrega a integração completa da análise espectral por Transformada Rápida de Fourier (**FFT**) no LibreScope1008C, provendo paridade estrita e superioridade técnica em relação ao módulo original `HTFFTDll.dll` do software proprietário da Hantek.
+A análise espectral por Transformada Rápida de Fourier (**FFT**) do LibreScope1008C oferece seis janelas e escalas de amplitude de pico e RMS. As diferenças de normalização, janelamento e tratamento de bins nulos em relação à `HTFFTDll.dll` foram medidas no [corpus diferencial](../reverse-engineering/behavior-corpus.md#3-comparação-fft-com-a-htfftdll).
 
 Os requisitos centrais atendidos compreendem:
 1. **Processamento Assíncrono Desacoplado:** O cálculo da FFT é executado em thread dedicada em segundo plano (`QtConcurrent::run`), garantindo que transformadas de até 4096 pontos não bloqueiem nem degradem a taxa de quadros (60 FPS) da interface gráfica Qt Quick.
 2. **Funções de Janelamento (Windowing):** Implementação e seleção dinâmica de 6 janelas padronizadas: Retangular, Hanning (Hann), Hamming, Blackman, Flat-Top e Bartlett (Triangular).
 3. **Escalas de Magnitude:** Suporte a 3 formatos de visualização espectral:
    - **Linear:** Magnitude física absoluta em volts ($V_{\text{pk}}$) calibrada na frequência de interesse.
-   - **Decibels (dB):** Escala logarítmica relativa a $1\,\text{V}$ pico ($20 \log_{10}(V_{\text{pk}})$), compatível com o binário `HTFFTDll.dll`.
+   - **Decibels (dB):** Escala logarítmica relativa a $1\,\text{V}$ pico ($20 \log_{10}(V_{\text{pk}})$). Magnitudes de até $10^{-12}\,\text{V}$ recebem o valor de exibição de −120 dB.
    - **Decibels RMS (dBV RMS):** Escala logarítmica referenciada a $1\,\text{V}_{\text{rms}}$ ($20 \log_{10}(V_{\text{rms}})$), onde $V_{\text{rms}} = V_{\text{pk}} / \sqrt{2}$ para componentes AC.
 4. **Espectro de Frequência e Fase:** Extração simultânea de magnitude e fase angular ($-\pi$ a $+\pi$ radianos) em cada compartimento (*frequency bin*), permitindo análise de defasagem entre harmônicos.
 5. **Seleção de Região Arbitrária:** Capacidade de selecionar fatias ou janelas temporais (`start_offset`, `count`) dentro do buffer de captura, permitindo focar a análise FFT em eventos transientes específicos.

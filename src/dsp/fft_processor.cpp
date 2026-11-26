@@ -93,7 +93,7 @@ std::vector<double> FftProcessor::generate_window(size_t n, FftWindowType type) 
         break;
 
     case FftWindowType::Bartlett:
-        // HTFFTDll: Triangular window
+        // Symmetric Bartlett window. The vendor window at code 4 is a descending ramp.
         for (size_t i = 0; i < n / 2; ++i) {
             w[i] = (2.0 * static_cast<double>(i)) / n_minus_1;
         }
@@ -103,7 +103,7 @@ std::vector<double> FftProcessor::generate_window(size_t n, FftWindowType type) 
         break;
 
     case FftWindowType::Flattop:
-        // HTFFTDll formula: flat-top response for accurate peak measurement
+        // Five-term flat-top window. The measured vendor coefficients differ.
         for (size_t i = 0; i < n; ++i) {
             double x = static_cast<double>(i) * dVar1;
             w[i] = 0.5 * (1.0 - 1.93 * std::cos(x) + 1.29 * std::cos(2.0 * x)
@@ -195,7 +195,7 @@ FftResult FftProcessor::compute(
     result.window_duration = static_cast<double>(copy_len) / sample_rate;
     result.nyquist_frequency = sample_rate * 0.5;
 
-    // Normalizador de escala do HTFFTDll: SQRT(Re^2 + Im^2) / (window_sum * 0.5)
+    // Escala unilateral de pico. DC e Nyquist têm peso unitário.
     const double norm = 1.0 / (window_sum * 0.5);
 
     double max_mag = -1e9;
@@ -209,7 +209,7 @@ FftResult FftProcessor::compute(
         }
 
         if (scale == FftScaleType::Decibels) {
-            // HTFFTDll: 20 * log10(magnitude_peak)
+            // Referência de 1 V pico, com valor de exibição definido para bins quase nulos.
             if (mag <= 1e-12) {
                 mag = -120.0;
             } else {
