@@ -39,7 +39,7 @@ void print_usage(const char* prog) {
               << "  --start <amostra>          Indice da amostra inicial (padrao: 0)\n"
               << "  --count <qtd>              Quantidade de amostras a exportar (padrao: ate o final)\n"
               << "  --chunk <tamanho>          Tamanho do lote de streaming (padrao: 4096)\n"
-              << "  --replay-cache-mib <N>    Limite de cache dos blocos (padrao: 32, 0 desativa)\n"
+              << "  --replay-cache-mib <N>    Limite de cache dos blocos (padrao: 0, desativado)\n"
               << "  --precision <digitos>      Precisao decimal das voltagens (padrao: 5)\n"
               << "  --keep-partial             Preserva arquivo parcial em caso de cancelamento\n"
               << "  -h, --help                 Exibe esta ajuda\n";
@@ -57,7 +57,7 @@ static int run_export(int argc, char* argv[]) {
     std::filesystem::path output_path;
     hantek::recording::ExportOptions options;
     constexpr size_t mib = 1024 * 1024;
-    size_t cache_limit = hantek::recording::IndexedCaptureReader::default_cache_memory_bytes;
+    size_t cache_limit = 0;
 
     const auto bad_argument = [](std::string_view name) {
         std::cerr << "Erro: argumento ausente ou invalido para " << name << ".\n";

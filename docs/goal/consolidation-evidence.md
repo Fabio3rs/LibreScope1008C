@@ -252,6 +252,8 @@ A exportação integral das 4.117.748 amostras por canal do mesmo snapshot USB c
 
 O leitor indexado agora reutiliza o arquivo aberto dentro de cada janela e só reposiciona o stream quando o próximo bloco não é adjacente. Mantém a validação do cabeçalho por abertura e do CRC e metadados por bloco. No WSL2, completou a exportação integral do mesmo snapshot diretamente do DrvFs em 23 s sob 128 MiB de espaço virtual e com cache de replay desligado. O CSV coincidiu byte a byte com o resultado sobre o filesystem Linux. Os testes de replay indexado e exportação passaram. Artefatos em `/tmp/ls-drvfs-stream.BfBLZY`.
 
+Um par de exportações integrais do mesmo snapshot via DrvFs comparou cache de 32 MiB com cache desligado. Os picos foram 141.968 e 94.432 KiB, os tempos foram 24,92 e 24,25 s e os hashes dos CSVs coincidiram. O exportador CLI agora deixa o cache desligado por padrão e mantém `--replay-cache-mib` para configuração explícita. Uma execução integral com os novos padrões passou sob o limite de espaço virtual de 128 MiB e produziu o mesmo CSV. Artefatos em `/tmp/ls-cache-ab-iu7ao9iu` e `/tmp/ls-cache-default.boULbO`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
