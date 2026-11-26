@@ -581,6 +581,19 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 - Roll USB/IP no WSL2, CH1, índice 10, três segundos, consultado pelo IPC real. Em `7b181bc`, a tolerância de um quarto de amostra classificou como contíguas duas fronteiras do histórico e uma resposta de análise uniu dois blocos. Os tempos provinham da chegada no host. O LSREC teve 428 blocos, zero lacunas registradas e fechamento normal.
 - Roll e Scan agora identificam essa referência como `HostMonotonic`, sem usar a coincidência da cadência de chegada para certificar continuidade de amostragem. No ensaio repetido houve desvios de aproximadamente −0,57 a +1,09 amostras nas fronteiras observadas. O histórico marcou as fronteiras como `continuity_unverified`, a análise retornou um bloco e a gravação encerrou com 423 blocos íntegros, zero lacunas registradas e trailer normal. Artefatos WSL2 em `/tmp/librescope-roll-clock-14us8gu8` e `/tmp/librescope-roll-clock-k7hd_63x`.
 
+### C18/C19 — Taxas de Roll físico via USB/IP
+
+No WSL2 x86-64, daemon Release com a temporização de `791a8c2`, Hantek ARM 1.9 e acesso por `plugdev`. Uma gravação de cinco segundos por configuração. A taxa gravada divide as amostras verificadas na captura pela duração solicitada. O tempo de parede do processo, que inclui inicialização e verificação, ficou entre 5,23 e 5,24 s por execução.
+
+| Canais ativos | Índice | Taxa nominal (Sa/s por canal) | Taxa gravada (Sa/s por canal) | Blocos |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 10 | 401,0 | 397,8 | 751 |
+| 8 | 10 | 89,1 | 88,2 | 195 |
+| 1 | 8 | 2.006,0 | 1.983,2 | 717 |
+| 8 | 8 | 445,8 | 441,0 | 768 |
+
+As quatro capturas tiveram CRC válido, trailer normal e zero lacunas registradas. As taxas gravadas ficaram até 1,2% abaixo das nominais. Isso mede a entrega de amostras ao gravador em Roll, sem calibrar o oscilador do ADC ou medir o limite do modo Triggered. Artefatos em `/tmp/librescope-roll-rate-ydgdhsq3` e probe em `.work/measure-wsl2-physical-roll.py`.
+
 ### C10/C19 — IPC de análise profunda com oito canais
 
 - Base `791a8c2`, daemon Qt 6.4.2 Release no WSL2, socket Unix, cliente Python sem privilégios. Simulador Roll no índice 3, oito canais Float32, histórico de 8 MiB, gravação habilitada. Após 1,5 s de aquecimento, o cliente solicitou `latest` com `analysis_blocks=128`, `analysis_points=65536`, posições do preview e medidas, incluída a revisão da última resposta. Conferiu todas as contagens após decodificar base64. A janela se manteve entre 62.000 e 65.536 pontos por canal e o preview manteve 512 por canal.
