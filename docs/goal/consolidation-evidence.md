@@ -697,6 +697,10 @@ Foi uma execução por perfil, com filesystem e compilador distintos e as duas g
 
 Na rodada raw16 de oito canais, o benchmark escreveu 1.000 blocos por execução. No Windows, o P95 de escrita por bloco foi 74,8 µs sem sync e 88,3 µs com sync no fechamento. Os fechamentos individuais levaram 0,123 ms e 26,97 ms. No WSL2, o P95 foi 95,3 µs e 59,9 µs, com fechamentos de 0,036 ms e 35,18 ms. A sincronização ocorre após os blocos, e o P95 de escrita reflete a variação entre rodadas. Houve um fechamento por configuração, portanto esses dados não estimam percentis de fechamento. Logs e JSONs em `.work/c19-raw-{win,wsl}-{off,on}.*`.
 
+No WSL2, 12 pares alternados do mesmo perfil raw16 produziram mediana de fechamento de 0,030 ms sem sync (0,025–0,096 ms) e 34,28 ms com sync (30,54–38,83 ms). Os dois ensaios prolongados continuaram em execução. Esse perfil usou o filesystem temporário Linux. Os resultados não representam o custo de rotação em DrvFs nem a cauda de uma execução de oito horas. JSONs e logs em `/tmp/librescope-raw-close.JFcWi3`.
+
+Na mesma rodada, a auditoria USB dos segmentos 15–17 confirmou CRC, trailer normal, sequência contínua e zero lacunas ou corrupção. O prefixo fechado soma 742.835 blocos e 2.258.123 amostras por canal.
+
 - Base `3e9b0aa`, WSL2 x86-64, GCC 13.3 `-O3`, histórico de 16 MiB. Três processos independentes executaram cada perfil, após aquecimento de 1.200 lotes. Cada perfil mediu 20.000 publicações de lotes de oito canais × 500 floats, sem pausas de aquisição. No perfil concorrente, dois leitores fizeram cópias contínuas de janelas de 32 blocos de CH1.
 
 | Leitores | P50 por rodada | P95 por rodada | P99 por rodada |
