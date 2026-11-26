@@ -234,9 +234,9 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
                                                (header_.reserved_flags & HAS_FIRST_SEQUENCE));
     const auto expected = known ? std::optional(expected_seq_) : std::nullopt;
     std::optional<ReadError> reason;
+    auto offset = begin;
     for (;;) {
         if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
-        const auto offset = file_.tellg();
         BlockHeader block{};
         auto result = decode_next_block(output, nullptr, include_samples, &block);
         if (result && !(block.flags & acquisition_error_flags)) {
@@ -252,6 +252,8 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
         if (result) {
             if (!reason) reason = ReadError::AcquisitionError;
             if (output) *output = {};
+            offset = file_.tellg();
+            if (offset < 0) return std::unexpected(ReadError::IoError);
             continue;
         }
         if (result.error() == ReadError::IoError) return std::unexpected(result.error());
@@ -263,7 +265,11 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
         if (result.error() != ReadError::EndOfFile) {
             if (!reason) reason = result.error();
             if (!first_read_error_) first_read_error_ = result.error();
-            if (find_next_marker(static_cast<std::streamoff>(offset) + 1, stop)) continue;
+            if (find_next_marker(static_cast<std::streamoff>(offset) + 1, stop)) {
+                offset = file_.tellg();
+                if (offset < 0) return std::unexpected(ReadError::IoError);
+                continue;
+            }
             if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
             if (file_.bad() || !file_.eof()) return std::unexpected(ReadError::IoError);
         }

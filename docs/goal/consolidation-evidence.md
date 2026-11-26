@@ -704,6 +704,8 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 
 ### C05 — Lacunas registradas e estado de integridade
 
+- No A/B seguinte de `--scan-gaps`, reaproveitar a posição inicial do bloco evitou uma segunda consulta ao stream no caminho comum. Com protocolo alternado de 30 execuções por binário após quatro aquecimentos, as medianas passaram de 29,19 para 19,30 ms no segmento íntegro e de 17,10 para 12,30 ms no segmento com lacuna terminal. A saída JSONL, incluindo os offsets, foi idêntica. Resultados em `/tmp/librescope-scan-ab.27459J/offset-timings.json`.
+
 - A/B de `469bfe3` e `ba00419` no WSL2 x86-64, GCC 13.3 Release, CLI `--audit`, sobre o mesmo segmento USB de 46.067 blocos copiado para o filesystem Linux. Foram 24 execuções por binário com ordem alternada após quatro aquecimentos. O JSON foi idêntico em todas. A mediana de parede passou de 9,20 para 7,18 ms, e a mediana de CPU de 8,94 para 6,96 ms. O tempo inclui a inicialização da CLI e representa o arquivo em cache. Resultados em `/tmp/tmp.iNenrtLyzO/audit-timing.json`.
 - A/B de `ba00419` e `a0fc528` para `--scan-gaps` no WSL2 x86-64, GCC Release, com 30 execuções por binário em ordem alternada após quatro aquecimentos. Com arquivos no filesystem Linux em cache, a mediana de parede passou de 32,33 para 29,41 ms no segmento de 46.067 blocos íntegros e de 19,83 para 18,07 ms no de 26.191 blocos com lacuna terminal. A saída JSONL foi idêntica byte a byte em todas as execuções. Resultados em `/tmp/librescope-scan-ab.27459J/timings.json`.
 
