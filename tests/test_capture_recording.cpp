@@ -794,6 +794,9 @@ void test_preview_usb_recovery() {
     TEST_ASSERT(resumed->has_discontinuity && resumed->gap_duration_ns == 150);
     const auto status = preview.gap_status();
     TEST_ASSERT(!status.pending && status.last && status.last->first == 6 && status.last->second == 7);
+    TEST_ASSERT(status.last_host_recovery_ns.has_value());
+    preview.mark_gap(8, 9);
+    TEST_ASSERT(!preview.gap_status().last_host_recovery_ns);
 }
 
 int main() {

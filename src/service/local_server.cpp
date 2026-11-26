@@ -227,11 +227,14 @@ struct Session {
         const auto gaps = preview.gap_status();
         if (gaps.pending) {
             result["gap_pending_sequence"] = std::to_string(*gaps.pending);
-            if (preview.recording) result["recovering_usb"] = true;
+            if (state == "recording" || state == "acquiring" || state == "armed")
+                result["recovering_usb"] = true;
         }
         if (const auto& gap = gaps.last) {
             result["gap_expected_sequence"] = std::to_string(gap->first);
             result["gap_resumed_sequence"] = std::to_string(gap->second);
+            if (gaps.last_host_recovery_ns)
+                result["gap_host_recovery_ns"] = std::to_string(*gaps.last_host_recovery_ns);
         }
         result["generator_running"] = generator_running;
         result["generator_configured"] = generator_configured;

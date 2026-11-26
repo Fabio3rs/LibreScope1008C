@@ -423,6 +423,7 @@ public:
         latest_ = std::make_shared<core::SampleBatch>();
         diagnostics_ = {};
         gaps_ = {};
+        recovery_started_.reset();
         next_ = {};
         preview_drops_.store(0, std::memory_order_relaxed);
         state.store(State::Ready);
@@ -441,11 +442,14 @@ public:
     struct GapStatus {
         std::optional<uint64_t> pending;
         std::optional<std::pair<uint64_t, uint64_t>> last;
+        std::optional<uint64_t> last_host_recovery_ns;
     };
 
     // Called after joining the producer, before starting a new USB session.
     void begin_usb_recovery(uint64_t expected) {
         std::lock_guard lock(mutex_);
+        if (!gaps_.pending || *gaps_.pending != expected)
+            recovery_started_ = std::chrono::steady_clock::now();
         gaps_.pending = expected;
         latest_ = std::make_shared<core::SampleBatch>();
         next_ = {};
@@ -455,6 +459,13 @@ public:
     void mark_gap(uint64_t expected, uint64_t resumed) {
         std::lock_guard lock(mutex_);
         gaps_.last = std::pair{expected, resumed};
+        gaps_.last_host_recovery_ns.reset();
+        if (gaps_.pending == expected && recovery_started_) {
+            const auto elapsed = std::chrono::steady_clock::now() - *recovery_started_;
+            gaps_.last_host_recovery_ns =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count();
+        }
+        recovery_started_.reset();
         gaps_.pending.reset();
     }
     GapStatus gap_status() const {
@@ -476,6 +487,7 @@ private:
     mutable std::mutex mutex_;
     RecordingDiagnostics diagnostics_;
     GapStatus gaps_;
+    std::optional<std::chrono::steady_clock::time_point> recovery_started_;
     std::shared_ptr<core::SampleBatch> latest_ = std::make_shared<core::SampleBatch>();
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};
