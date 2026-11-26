@@ -50,3 +50,18 @@ Comando de reprodução:
 ```bash
 ctest -R TestBehaviorCorpus --output-on-failure
 ```
+
+## 3. Comparação FFT com a HTFFTDll
+
+No Windows x86, compile o target CMake `vendor_fft_probe` e execute-o com o caminho absoluto da `HTFFTDll.dll`. A [DLL do ensaio](binary-inventory.md) corresponde ao SHA-256 `C9CA173DBD06B65F73617AF9B6DAF23F7ACA332CB7C854293A7DFF44C7FB8075`. O ponto de entrada `dsoHTFFT` está em `0x10001350` na imagem analisada. O JSONL registra as magnitudes da DLL e do `FftProcessor` para três sinais, seis janelas e duas escalas, sempre com N=1.024. Valores não finitos são `null`, com contadores separados. Um código de saída diferente de zero sinaliza falha de execução ou resultado incompleto. Diferenças numéricas permanecem nos dados para inspeção.
+
+Na execução MinGW x86 Release, as 36 chamadas originais retornaram 1 e todos os bins eram finitos. A DLL devolveu 512 bins, e o LibreScope devolveu 513, incluindo Nyquist. O JSONL local `.work/vendor-fft/differential.jsonl` tem SHA-256 `cdf4985abc2a9859333b8de1990015b91a3e6d48802f2ec510ce0573973c2de3`.
+
+| Entrada e escala | DLL | LibreScope |
+| --- | --- | --- |
+| Senoide 1 V pico no bin 64, linear, janelas retangular, Hann, Hamming e Blackman | Pico no bin 64 | Mesmo pico e diferença absoluta menor que 1 µV em todos os 512 bins comuns |
+| DC 1 V, retangular, linear | Bin DC de 2 V | Bin DC de 1 V, conforme a entrada constante |
+| DC 1 V, retangular, dB | Bin DC de 6,0206 dB | Bin DC de 0 dB |
+| Senoide de 1 V pico no bin 64,5, linear, Bartlett | Pico no bin 64, 0,75634 V | Pico no bin 65, 0,81092 V |
+
+Os dois casos de DC foram conferidos contra os valores da tabela com tolerância absoluta de `1e-6` nas respectivas escalas. As janelas Bartlett e Flattop também apresentaram diferenças nos bins vizinhos aos picos. Próximo da faixa nula, o piso de −120 dB do LibreScope e o tratamento da DLL produzem diferenças grandes, por isso uma tolerância única para todos os bins em dB seria inadequada.

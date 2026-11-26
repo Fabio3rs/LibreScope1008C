@@ -7,7 +7,7 @@
 // 3 Blackman, 4 "Bartlett", 5 "flat top". The DLL is loaded from the path
 // given by the user and never redistributed.
 //
-// Output: one JSON object per line with the full magnitude spectrum.
+// Output: one JSON object per line with both magnitude spectra.
 
 #include <windows.h>
 
@@ -17,6 +17,7 @@
 #include <numbers>
 #include <string>
 #include <vector>
+#include "hantek/dsp/fft_processor.hpp"
 
 namespace {
 using FftFn = int16_t(__stdcall*)(const double* input, uint32_t n, uint32_t window, double* magnitudes,
@@ -40,6 +41,19 @@ std::vector<Signal> signals(uint32_t n) {
     result.push_back({"dc_1v", tone(0.0, 0.0, 1.0)});
     return result;
 }
+
+size_t print_magnitudes(std::span<const double> magnitudes) {
+    size_t invalid = 0;
+    for (size_t k = 0; k < magnitudes.size(); ++k) {
+        if (k) std::putchar(',');
+        if (std::isfinite(magnitudes[k])) std::printf("%.17g", magnitudes[k]);
+        else {
+            std::fputs("null", stdout);
+            ++invalid;
+        }
+    }
+    return invalid;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -55,22 +69,31 @@ int main(int argc, char** argv) {
     const auto fft = reinterpret_cast<FftFn>(reinterpret_cast<void*>(GetProcAddress(module, "dsoHTFFT")));
     if (!fft) {
         std::fprintf(stderr, "missing export dsoHTFFT\n");
+        FreeLibrary(module);
         return 1;
     }
     constexpr uint32_t n = 1024;
+    bool complete = true;
     for (const auto& signal : signals(n)) {
+        const std::vector<float> samples(signal.samples.begin(), signal.samples.end());
         for (uint32_t window = 0; window <= 5; ++window) {
             for (int16_t decibels = 0; decibels <= 1; ++decibels) {
                 std::vector<double> magnitudes(n / 2, std::nan(""));
                 const auto status = fft(signal.samples.data(), n, window, magnitudes.data(), decibels);
+                using namespace hantek::dsp;
+                const auto result = FftProcessor::compute(samples, n, static_cast<FftWindowType>(window),
+                    decibels ? FftScaleType::Decibels : FftScaleType::Linear, n);
                 std::printf("{\"signal\":\"%s\",\"n\":%u,\"window\":%u,\"decibels\":%d,\"status\":%d,\"magnitudes\":[",
                             signal.name.c_str(), n, window, decibels, status);
-                for (size_t k = 0; k < magnitudes.size(); ++k)
-                    std::printf(k ? ",%.12g" : "%.12g", magnitudes[k]);
-                std::printf("]}\n");
+                const auto invalid = print_magnitudes(magnitudes);
+                std::printf("],\"vendor_nonfinite\":%zu,\"librescope_valid\":%s,\"librescope_magnitudes\":[",
+                            invalid, result.valid ? "true" : "false");
+                const auto invalid_local = print_magnitudes(result.magnitudes);
+                std::printf("],\"librescope_nonfinite\":%zu}\n", invalid_local);
+                complete &= status == 1 && invalid == 0 && result.valid && invalid_local == 0;
             }
         }
     }
     FreeLibrary(module);
-    return 0;
+    return complete && !std::ferror(stdout) ? 0 : 1;
 }
