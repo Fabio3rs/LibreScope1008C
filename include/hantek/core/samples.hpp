@@ -411,14 +411,25 @@ struct SampleBatch {
                 const double end = cycle_edges.back();
                 if (end > start) {
                     double cycle_sum_sq = 0.0;
-                    for (size_t i = static_cast<size_t>(start); static_cast<double>(i) < end; ++i) {
-                        const double left = std::max(start, static_cast<double>(i));
-                        const double right = std::min(end, static_cast<double>(i + 1));
+                    const auto partial_energy = [&](size_t i, double left, double right) {
                         const double a = std::lerp(double(s[i]), double(s[i + 1]), left - i);
                         const double b = std::lerp(double(s[i]), double(s[i + 1]), right - i);
-                        // Integral of the square of the linear segment.
-                        cycle_sum_sq += (right - left) * (a * a + a * b + b * b) / 3.0;
+                        return (right - left) * (a * a + a * b + b * b) / 3.0;
+                    };
+                    size_t i = static_cast<size_t>(start);
+                    if (start > static_cast<double>(i)) {
+                        cycle_sum_sq += partial_energy(i, start, std::min(end, static_cast<double>(i + 1)));
+                        ++i;
                     }
+                    // Interior intervals have unit width and exact sample endpoints.
+                    const auto final_full = static_cast<size_t>(end);
+                    for (; i < final_full; ++i) {
+                        const double a = s[i];
+                        const double b = s[i + 1];
+                        cycle_sum_sq += (a * a + a * b + b * b) / 3.0;
+                    }
+                    if (static_cast<double>(i) < end)
+                        cycle_sum_sq += partial_energy(i, static_cast<double>(i), end);
                     stats.cycle_rms_volts = static_cast<float>(std::sqrt(cycle_sum_sq / (end - start)));
                     stats.cycle_rms_valid = true;
                 }

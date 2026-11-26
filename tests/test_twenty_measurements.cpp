@@ -232,6 +232,13 @@ void test_cycle_rms_integrates_linear_segments() {
     const auto stats = SignalProcessor::calculate_all_measurements(signal, 4000.0);
     TEST_ASSERT(stats.cycle_rms_valid);
     TEST_ASSERT_NEAR(stats.cycle_rms_volts, std::sqrt(0.25f + 1.0f / 3.0f), 1e-6f);
+
+    signal.clear();
+    for (int i = 0; i < 10; ++i) signal.insert(signal.end(), {-1.0f, -0.25f, 1.0f, 0.75f});
+    signal.insert(signal.end(), {std::numeric_limits<float>::quiet_NaN(), 10.0f});
+    const auto fractional = SignalProcessor::calculate_all_measurements(signal, 4000.0);
+    TEST_ASSERT(fractional.cycle_rms_valid);
+    TEST_ASSERT_NEAR(fractional.cycle_rms_volts, std::sqrt(7.0f / 16.0f), 1e-6f);
 }
 
 void test_pulse_width_uses_interpolated_midpoint() {
