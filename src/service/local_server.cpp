@@ -346,6 +346,8 @@ struct Session {
             reply["preview_dropped_frames"] = std::to_string(diagnostics.preview_dropped_frames);
             reply["in_flight_bytes"] = std::to_string(diagnostics.in_flight_bytes);
             reply["queue_capacity"] = static_cast<int>(diagnostics.queue_capacity);
+            reply["max_write_ns"] = std::to_string(diagnostics.max_write_ns);
+            reply["max_flush_ns"] = std::to_string(diagnostics.max_flush_ns);
             if (!diagnostics.overflow_policy.empty()) {
                 reply["overflow_policy"] = diagnostics.overflow_policy;
             }

@@ -279,7 +279,9 @@ int main(int argc, char** argv) {
         }
         auto written = op("recording")["blocks"].toString().toULongLong();
         require(poll([&] { const auto r = op("recording"); return r["state"] == "recording" &&
-            r["peak_queue_blocks"].toInt() >= 1 && r["dropped_blocks"] == "0"; }),
+            r["peak_queue_blocks"].toInt() >= 1 && r["dropped_blocks"] == "0" &&
+            r["max_write_ns"].toString().toULongLong() > 0 &&
+            r["max_flush_ns"].toString().toULongLong() > 0; }),
             "recording diagnostics were unavailable during acquisition");
         require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
             r["blocks"].toString().toULongLong() > written && r["blocks"].toString().toULongLong() >= 4; }), "GUI destruction interrupted recording");

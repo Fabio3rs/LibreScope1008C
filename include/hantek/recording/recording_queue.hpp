@@ -39,6 +39,8 @@ public:
         uint64_t rejected{};
         uint64_t abandoned{};
         uint64_t gaps_detected{};
+        uint64_t max_write_ns{};
+        uint64_t max_flush_ns{};
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
@@ -249,8 +251,11 @@ private:
                 }
                 if (Clock::now() >= *deadline || (closing_ && !size_)) {
                     lock.unlock();
+                    const auto started = Clock::now();
                     auto result = invoke(flush_);
+                    const auto elapsed = elapsed_ns(started);
                     lock.lock();
+                    statistics_.max_flush_ns = std::max(statistics_.max_flush_ns, elapsed);
                     if (emergency_aborted_) {
                         statistics_.abandoned += size_;
                         size_ = 0;
@@ -276,8 +281,11 @@ private:
             if (!size_) return;
             const auto& batch = slots_[head_];
             lock.unlock();
+            const auto started = Clock::now();
             auto result = invoke(sink_, batch);
+            const auto elapsed = elapsed_ns(started);
             lock.lock();
+            statistics_.max_write_ns = std::max(statistics_.max_write_ns, elapsed);
             if (emergency_aborted_) {
                 statistics_.abandoned += size_;
                 size_ = 0;
@@ -294,6 +302,11 @@ private:
             space_available_.notify_one();
             if (flush_ && !deadline) deadline = Clock::now() + std::chrono::milliseconds(250);
         }
+    }
+
+    static uint64_t elapsed_ns(std::chrono::steady_clock::time_point started) noexcept {
+        return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - started).count());
     }
 
     template<class Callback, class... Args>

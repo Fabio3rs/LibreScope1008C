@@ -756,7 +756,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             queue.in_flight_bytes(),
             queue.max_capacity(),
             queue_policy == hantek::recording::QueueOverflowPolicy::DropAndRecordGap ? "drop" :
-            (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop")});
+            (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop"),
+            stats.max_write_ns, stats.max_flush_ns});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
@@ -944,6 +945,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     device->close();
     queue.finish();
     std::cout << "Pico de ocupacao da fila: " << queue.peak_size() << "/" << queue.capacity() << "\n";
+    const auto queue_timings = queue.statistics();
+    std::cout << "Maior tempo no gravador (ns): " << queue_timings.max_write_ns
+              << ", maior flush da fila (ns): " << queue_timings.max_flush_ns << "\n";
     if (record) {
         if (terminal_usb_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
         if (terminal_queue_gap) std::cout << "[LACUNA] Fila de gravacao descartou o fim da captura\n";

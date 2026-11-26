@@ -627,11 +627,14 @@ void test_queue_propagates_disk_failure() {
 }
 
 void test_idle_queue_flush() {
+    constexpr auto delay = std::chrono::milliseconds(20);
     std::promise<void> flushed;
     unsigned flushes = 0;
-    RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+    RecordingQueue queue([delay](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        std::this_thread::sleep_for(delay);
         return {};
     }, [&]() -> std::expected<void, core::DeviceError> {
+        std::this_thread::sleep_for(delay);
         if (++flushes == 1) flushed.set_value();
         return {};
     });
@@ -639,6 +642,10 @@ void test_idle_queue_flush() {
     TEST_ASSERT(flushed.get_future().wait_for(std::chrono::seconds(3)) == std::future_status::ready);
     queue.finish();
     TEST_ASSERT(flushes == 1);
+    const auto timings = queue.statistics();
+    const auto expected_ns = static_cast<uint64_t>(std::chrono::nanoseconds(delay).count());
+    TEST_ASSERT(timings.max_write_ns >= expected_ns);
+    TEST_ASSERT(timings.max_flush_ns >= expected_ns);
 
     RecordingQueue failing([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
         return {};
