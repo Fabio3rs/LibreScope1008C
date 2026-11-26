@@ -39,14 +39,12 @@ struct CaptureWindowSpan {
 };
 
 struct BlockIndexMetadata {
-    size_t segment_index{0};          ///< Índice do segmento na sessão (0-based)
     uint64_t file_offset{0};          ///< Deslocamento do bloco no arquivo em bytes
     uint64_t seq_id{0};               ///< Número de sequência do bloco
     uint64_t timestamp_ns{0};         ///< Timestamp do bloco em nanossegundos
     uint64_t global_sample_offset{0}; ///< Índice global acumulado da 1ª amostra do bloco no canal
+    uint32_t segment_index{0};
     uint32_t points_per_channel{0};   ///< Amostras por canal neste bloco
-    uint32_t payload_bytes{0};        ///< Tamanho do payload de dados
-    uint8_t channel_mask{0};          ///< Máscara de canais ativos
     uint32_t block_crc32{};
     uint8_t trailing_adc_words{};
     uint8_t physical_scan_width{};
@@ -59,7 +57,10 @@ struct BlockEnvelope {
     std::array<float, 8> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
 };
 
-struct BlockIndexEntry : BlockIndexMetadata, BlockEnvelope {};
+struct BlockIndexEntry : BlockIndexMetadata, BlockEnvelope {
+    uint32_t payload_bytes{};
+    uint8_t channel_mask{};
+};
 
 /// Informações consolidadas de um segmento da sessão indexada
 struct IndexedSegment {

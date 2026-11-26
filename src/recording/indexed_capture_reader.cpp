@@ -154,7 +154,7 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
         const auto& entry = entries_[i];
         if (entry.global_sample_offset >= start && entry.global_sample_offset - start >= count) break;
         if (entry.points_per_channel && entry.global_sample_offset + entry.points_per_channel > start)
-            mask |= entry.channel_mask;
+            mask |= segments_[entry.segment_index].header.active_channels_mask;
     }
     return mask;
 }
@@ -171,7 +171,7 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
         const auto& entry = entries_[i];
         if (entry.global_sample_offset >= start && entry.global_sample_offset - start >= count) break;
         if (!entry.points_per_channel || entry.global_sample_offset + entry.points_per_channel <= start) continue;
-        const auto selected = entry.channel_mask & mask;
+        const auto selected = segments_[entry.segment_index].header.active_channels_mask & mask;
         const auto& segment_units = segments_[entry.segment_index].channel_units;
         for (size_t ch = 0; ch < units.size(); ++ch) {
             const auto bit = static_cast<uint8_t>(1u << ch);
@@ -330,6 +330,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 ) {
     if (cancel && cancel->load(std::memory_order_relaxed))
         return std::unexpected(core::DeviceError::OperationCancelled);
+    if (segment_idx > std::numeric_limits<uint32_t>::max())
+        return std::unexpected(core::DeviceError::InvalidParameter);
     CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     if (const auto opened = reader.open(path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
@@ -383,14 +385,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         }
 
         BlockIndexMetadata entry{};
-        entry.segment_index = segment_idx;
+        entry.segment_index = static_cast<uint32_t>(segment_idx);
         entry.file_offset = offset;
         entry.seq_id = b_hdr.seq_id;
         entry.timestamp_ns = b_hdr.timestamp_ns;
         entry.global_sample_offset = running_sample_offset;
         entry.points_per_channel = b_hdr.points_per_channel;
-        entry.payload_bytes = b_hdr.payload_bytes;
-        entry.channel_mask = b_hdr.channel_mask;
         entry.flags = b_hdr.flags;
         constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
         entry.gap_before = gap_before_segment || pending_terminal_gap ||
@@ -406,7 +406,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             BlockEnvelope envelope{};
             const auto* cursor = reader.payload_buffer_.data();
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
-                if (!(entry.channel_mask & (1u << ch))) {
+                if (!(header.active_channels_mask & (1u << ch))) {
                     envelope.min_volts[ch] = std::numeric_limits<float>::quiet_NaN();
                     envelope.max_volts[ch] = std::numeric_limits<float>::quiet_NaN();
                     continue;
@@ -562,7 +562,15 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
 
 BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
     std::lock_guard lock(mutex_);
-    return {entries_.at(block_index), envelope_mode_ == EnvelopeMode::Build ? envelopes_.at(block_index) : BlockEnvelope{}};
+    const auto& entry = entries_.at(block_index);
+    const auto& header = segments_[entry.segment_index].header;
+    const bool raw = has_extended_capture_header(header.version) &&
+                     header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    const auto payload_bytes = entry.points_per_channel * header.channel_count *
+                               (raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample)) +
+                               (has_extended_capture_header(header.version) ? entry.trailing_adc_words : 0) * sizeof(core::RawSample);
+    return {entry, envelope_mode_ == EnvelopeMode::Build ? envelopes_.at(block_index) : BlockEnvelope{},
+            static_cast<uint32_t>(payload_bytes), header.active_channels_mask};
 }
 
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
@@ -636,13 +644,12 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     const auto decoded = reader.decode_next_block(&batch, nullptr, true, &header);
     if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
     if (header.seq_id != entry.seq_id || header.timestamp_ns != entry.timestamp_ns ||
-        header.points_per_channel != entry.points_per_channel || header.payload_bytes != entry.payload_bytes ||
-        header.channel_mask != entry.channel_mask || header.flags != entry.flags ||
+        header.points_per_channel != entry.points_per_channel || header.flags != entry.flags ||
         header.block_crc32 != entry.block_crc32 || header.trailing_adc_words != entry.trailing_adc_words ||
         header.physical_scan_width != entry.physical_scan_width)
         return std::unexpected(core::DeviceError::IoError);
 
-    cursor.next_offset = entry.file_offset + sizeof(BlockHeader) + entry.payload_bytes;
+    cursor.next_offset = entry.file_offset + sizeof(BlockHeader) + header.payload_bytes;
     batch.has_discontinuity = entry.gap_before;
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         if (!batch.raw_channels[ch].empty())
@@ -765,7 +772,8 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
         if (slice_end > slice_begin) {
             const size_t take = slice_end - slice_begin;
             const CaptureWindowSpan span{samples_collected, take, slice_begin, entry.timestamp_ns,
-                                         entry.segment_index, batch.sample_rate_hz, entry.channel_mask,
+                                         entry.segment_index, batch.sample_rate_hz,
+                                         segments_[entry.segment_index].header.active_channels_mask,
                                          slice_begin == 0 && entry.gap_before};
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
