@@ -516,31 +516,29 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     first_read_error_.reset();
 
     for (;;) {
-        core::SampleBatch batch;
         const auto expected_sequence = expected_seq_;
         const bool sequence_known = blocks_count > 0 ||
             (has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_FIRST_SEQUENCE));
-        uint8_t flags{};
-        auto res = decode_next_block(&batch, &flags, false);
+        BlockHeader block{};
+        auto res = decode_next_block(nullptr, nullptr, false, &block);
         if (res.has_value()) {
-            const bool sequence_jump = sequence_known && batch.sequence_id != expected_sequence;
-            const bool marked_gap = flags & Flag_GapDetected;
-            const bool acquisition_error = flags & acquisition_error_flags;
+            const uint64_t sequence = block.seq_id;
+            const uint64_t timestamp_ns = block.timestamp_ns;
+            const bool sequence_jump = sequence_known && sequence != expected_sequence;
+            const bool marked_gap = block.flags & Flag_GapDetected;
+            const bool acquisition_error = block.flags & acquisition_error_flags;
             unmarked_sequence_gap |= sequence_jump && !marked_gap && !acquisition_error;
             acquisition_only_gaps += acquisition_error && !marked_gap && !sequence_jump;
             if (blocks_count == 0) {
-                report.first_verified_sequence = batch.sequence_id;
-                report.first_verified_timestamp_ns = batch.host_timestamp_ns;
+                report.first_verified_sequence = sequence;
+                report.first_verified_timestamp_ns = timestamp_ns;
             }
-            report.last_verified_sequence = batch.sequence_id;
-            report.last_verified_timestamp_ns = batch.host_timestamp_ns;
+            report.last_verified_sequence = sequence;
+            report.last_verified_timestamp_ns = timestamp_ns;
             ++blocks_count;
-            if (batch.host_timestamp_ns) {
-                if (previous_timestamp_ns && *batch.host_timestamp_ns < *previous_timestamp_ns) {
-                    timestamp_anomaly = true;
-                }
-                previous_timestamp_ns = batch.host_timestamp_ns;
-            }
+            if (previous_timestamp_ns && timestamp_ns < *previous_timestamp_ns)
+                timestamp_anomaly = true;
+            previous_timestamp_ns = timestamp_ns;
             continue;
         }
 
