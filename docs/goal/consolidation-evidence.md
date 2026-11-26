@@ -290,6 +290,8 @@ O índice passou a guardar números de sequência de 64 bits no início de cada 
 
 Em `c1b0431`, `TestIndexedCaptureReplay` passou no WSL2 headless Debug com ASan e UBSan, incluindo a recuperação da sequência de 64 bits após uma lacuna.
 
+Na primeira rodada física interrompida, o exportador Windows x64 preservou a lacuna terminal após as últimas 16 amostras dos oito canais. O CSV direto do segmento 5 registrou `TerminalGapAtSampleIndex: 79244`; pelo manifesto, o mesmo recorte registrou o índice global 610532. Os 128 valores coincidiram e ambas as exportações contabilizaram uma lacuna. O AMR recusou a seleção terminal e orientou a usar CSV, sem publicar destino. Artefatos em `.work/usb-terminal-export-7073f9be-e704-4ea7-90d5-4e9806820f0c`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
