@@ -63,6 +63,18 @@ if(NOT csv_hash STREQUAL csv_uncached_hash)
     message(FATAL_ERROR "Cache limit changed the installed export output")
 endif()
 
+set(csv_clipped "${work}/exportação parcial.csv")
+execute_process(COMMAND "${bin}/librescope_export${EXE_SUFFIX}" "${capture}" -o "${csv_clipped}" --count 4001
+    WORKING_DIRECTORY "${work}" RESULT_VARIABLE clipped_result
+    OUTPUT_VARIABLE clipped_output ERROR_VARIABLE clipped_error)
+if(NOT clipped_result STREQUAL "0" OR NOT clipped_error MATCHES "solicitadas 4001 amostras por canal, mas apenas 4000")
+    message(FATAL_ERROR "Installed exporter did not report the shortened range: ${clipped_result}\n${clipped_output}\n${clipped_error}")
+endif()
+file(SHA256 "${csv_clipped}" csv_clipped_hash)
+if(NOT csv_clipped_hash STREQUAL csv_hash)
+    message(FATAL_ERROR "Clipping the requested count changed the available samples or metadata")
+endif()
+
 set(recovered "${work}/recuperação 測試.lsrec")
 set(recovered_csv "${work}/recuperação 測試.csv")
 file(SHA256 "${capture}" capture_hash)
