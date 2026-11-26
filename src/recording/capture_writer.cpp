@@ -265,7 +265,9 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     }
 
     uint8_t flags = extra_flags;
-    if ((telemetry_.total_blocks() || (header_.reserved_flags & HAS_FIRST_SEQUENCE)) && batch.sequence_id != expected_seq_) {
+    if (batch.has_discontinuity ||
+        ((telemetry_.total_blocks() || (header_.reserved_flags & HAS_FIRST_SEQUENCE)) &&
+         batch.sequence_id != expected_seq_)) {
         flags |= Flag_GapDetected;
     }
 

@@ -235,6 +235,39 @@ void test_raw_transform_extension() {
     TEST_ASSERT(!sequential.open(recovered));
 }
 
+void test_recovery_preserves_explicit_gaps() {
+    const auto source = test::temp_directory() / "explicit_gaps.lsrec";
+    const auto output = test::temp_directory() / "recovered_explicit_gaps.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 50'000, 1));
+    writer.enable_completion_trailer(true);
+    TEST_ASSERT(writer.write_batch(make_batch(0, 2, 1), Flag_GapDetected));
+    auto middle = make_batch(1, 2, 1);
+    middle.has_discontinuity = true;
+    TEST_ASSERT(writer.write_batch(middle));
+    TEST_ASSERT(writer.write_batch(make_batch(2, 2, 1)));
+    TEST_ASSERT(writer.close(true));
+
+    const auto recovered = recover_capture(source, output);
+    TEST_ASSERT(recovered && recovered->success && recovered->gaps_detected == 3);
+    TEST_ASSERT(recovered->valid_blocks_recovered == 3 && recovered->corrupted_blocks_discarded == 0);
+
+    IndexedCaptureReader indexed;
+    TEST_ASSERT(indexed.open_file(output));
+    TEST_ASSERT(indexed.index_entry(0).gap_before && indexed.index_entry(1).gap_before);
+    TEST_ASSERT(!indexed.index_entry(2).gap_before);
+    TEST_ASSERT((indexed.terminal_gap_offsets() == std::vector<uint64_t>{6}));
+
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(output));
+    const auto first = reader.read_next_block();
+    const auto second = reader.read_next_block();
+    const auto third = reader.read_next_block();
+    TEST_ASSERT(first && first->sequence_id == 0 && first->has_discontinuity);
+    TEST_ASSERT(second && second->sequence_id == 1 && second->has_discontinuity);
+    TEST_ASSERT(third && third->sequence_id == 2 && !third->has_discontinuity);
+}
+
 void test_indexed_payload_crc() {
     const auto path = test::temp_directory() / "indexed_crc.lsrec";
     CaptureWriter writer;
@@ -714,6 +747,7 @@ int main() {
     std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
     run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
     run_test("test_indexed_payload_crc", test_indexed_payload_crc);
+    run_test("test_recovery_preserves_explicit_gaps", test_recovery_preserves_explicit_gaps);
     run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
     run_test("test_raw_transform_extension", test_raw_transform_extension);
     run_test("test_indexing_single_file", test_indexing_single_file);
