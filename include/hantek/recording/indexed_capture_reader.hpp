@@ -40,7 +40,6 @@ struct CaptureWindowSpan {
 
 struct BlockIndexMetadata {
     uint64_t file_offset{0};          ///< Deslocamento do bloco no arquivo em bytes
-    uint64_t seq_id{0};               ///< Número de sequência do bloco
     uint64_t timestamp_ns{0};         ///< Timestamp do bloco em nanossegundos
     uint64_t global_sample_offset{0}; ///< Índice global acumulado da 1ª amostra do bloco no canal
     uint32_t segment_index{0};
@@ -58,6 +57,7 @@ struct BlockEnvelope {
 };
 
 struct BlockIndexEntry : BlockIndexMetadata, BlockEnvelope {
+    uint64_t seq_id{0};               ///< Número de sequência do bloco
     uint32_t payload_bytes{};
     uint8_t channel_mask{};
 };
@@ -208,13 +208,19 @@ private:
     );
 
     struct DiskCursor;
-    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexMetadata& entry, DiskCursor& cursor);
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(size_t block_index, DiskCursor& cursor);
+    [[nodiscard]] uint64_t sequence_at(size_t block_index) const;
 
     mutable std::recursive_mutex mutex_;
     bool is_open_{false};
     std::vector<IndexedSegment> segments_;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
     std::deque<BlockIndexMetadata> entries_;
+    struct SequenceRun {
+        size_t first_block;
+        uint64_t first_sequence;
+    };
+    std::deque<SequenceRun> sequence_runs_;
     static constexpr size_t overview_envelope_limit = 512;
     size_t overview_blocks_per_envelope_ = 1;
     EnvelopeMode envelope_mode_ = EnvelopeMode::Build;

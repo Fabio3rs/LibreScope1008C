@@ -60,6 +60,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    sequence_runs_ = std::move(other.sequence_runs_);
     envelope_mode_ = other.envelope_mode_;
     overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
     envelopes_ = std::move(other.envelopes_);
@@ -80,6 +81,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    sequence_runs_ = std::move(other.sequence_runs_);
     envelope_mode_ = other.envelope_mode_;
     overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
     envelopes_ = std::move(other.envelopes_);
@@ -99,6 +101,7 @@ void IndexedCaptureReader::close() {
     is_open_ = false;
     segments_.clear();
     entries_.clear();
+    sequence_runs_.clear();
     envelopes_.clear();
     overview_blocks_per_envelope_ = 1;
     timestamp_order_.clear();
@@ -353,7 +356,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     if (has_extended_capture_header(header.version) && (header.reserved_flags & HAS_FIRST_SEQUENCE))
         expected = static_cast<uint64_t>(header.first_sequence);
     else if (!entries_.empty())
-        expected = entries_.back().seq_id + 1;
+        expected = sequence_at(entries_.size() - 1) + 1;
 
     bool pending_terminal_gap = false;
     for (auto it = segments_.rbegin(); it != segments_.rend() &&
@@ -387,17 +390,16 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         BlockIndexMetadata entry{};
         entry.segment_index = static_cast<uint32_t>(segment_idx);
         entry.file_offset = offset;
-        entry.seq_id = b_hdr.seq_id;
         entry.timestamp_ns = b_hdr.timestamp_ns;
         entry.global_sample_offset = running_sample_offset;
         entry.points_per_channel = b_hdr.points_per_channel;
         entry.flags = b_hdr.flags;
         constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
         entry.gap_before = gap_before_segment || pending_terminal_gap ||
-                           (expected && *expected != entry.seq_id) || (entry.flags & gap_flags);
+                           (expected && *expected != b_hdr.seq_id) || (entry.flags & gap_flags);
         gap_before_segment = false;
         pending_terminal_gap = false;
-        expected = entry.seq_id + 1;
+        expected = b_hdr.seq_id + 1;
 
         entry.block_crc32 = b_hdr.block_crc32;
         entry.trailing_adc_words = b_hdr.trailing_adc_words;
@@ -473,6 +475,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             return std::unexpected(core::DeviceError::IoError);
         offset += block_bytes;
         running_sample_offset += entry.points_per_channel;
+        if (sequence_runs_.empty() ||
+            sequence_runs_.back().first_sequence + (entries_.size() - sequence_runs_.back().first_block) != b_hdr.seq_id)
+            sequence_runs_.push_back({entries_.size(), b_hdr.seq_id});
         entries_.push_back(entry);
     }
 
@@ -560,6 +565,12 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
     return static_cast<size_t>(std::distance(entries_.begin(), block - 1));
 }
 
+uint64_t IndexedCaptureReader::sequence_at(size_t block_index) const {
+    const auto next = std::ranges::upper_bound(sequence_runs_, block_index, {}, &SequenceRun::first_block);
+    const auto& run = *std::prev(next);
+    return run.first_sequence + (block_index - run.first_block);
+}
+
 BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
     std::lock_guard lock(mutex_);
     const auto& entry = entries_.at(block_index);
@@ -570,7 +581,7 @@ BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
                                (raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample)) +
                                (has_extended_capture_header(header.version) ? entry.trailing_adc_words : 0) * sizeof(core::RawSample);
     return {entry, envelope_mode_ == EnvelopeMode::Build ? envelopes_.at(block_index) : BlockEnvelope{},
-            static_cast<uint32_t>(payload_bytes), header.active_channels_mask};
+            sequence_at(block_index), static_cast<uint32_t>(payload_bytes), header.active_channels_mask};
 }
 
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
@@ -633,7 +644,8 @@ struct IndexedCaptureReader::DiskCursor {
 };
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(
-    const BlockIndexMetadata& entry, DiskCursor& cursor) {
+    size_t block_index, DiskCursor& cursor) {
+    const auto& entry = entries_[block_index];
     if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
     const auto& seg = segments_[entry.segment_index];
     auto& reader = cursor.reader;
@@ -654,7 +666,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     BlockHeader header{};
     const auto decoded = reader.decode_next_block(&batch, nullptr, true, &header);
     if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
-    if (header.seq_id != entry.seq_id || header.timestamp_ns != entry.timestamp_ns ||
+    if (header.seq_id != sequence_at(block_index) || header.timestamp_ns != entry.timestamp_ns ||
         header.points_per_channel != entry.points_per_channel || header.flags != entry.flags ||
         header.block_crc32 != entry.block_crc32 || header.trailing_adc_words != entry.trailing_adc_words ||
         header.physical_scan_width != entry.physical_scan_width)
@@ -685,7 +697,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     // Cache Miss -> Leitura em disco
     ++cache_misses_;
     DiskCursor cursor;
-    auto disk_res = read_block_from_disk(entries_[block_index], cursor);
+    auto disk_res = read_block_from_disk(block_index, cursor);
     if (!disk_res) return disk_res;
 
     // Mede tamanho em bytes do lote para o cache
@@ -753,7 +765,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             block = &it->second->batch;
         } else {
             ++cache_misses_;
-            auto disk_res = read_block_from_disk(entry, cursor);
+            auto disk_res = read_block_from_disk(curr_block, cursor);
             if (!disk_res) return disk_res;
             const auto batch_bytes = cached_batch_bytes(*disk_res);
             if (batch_bytes > cache_limit_bytes_) {

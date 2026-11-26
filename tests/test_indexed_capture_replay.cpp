@@ -702,12 +702,15 @@ void test_windowed_read_and_decimation() {
 
     IndexedCaptureReader overview(IndexedCaptureReader::EnvelopeMode::Overview);
     TEST_ASSERT(overview.open_file(file_path));
+    TEST_ASSERT(overview.index_entry(3).seq_id == 3 && overview.index_entry(4).seq_id == 5);
+    const auto after_gap = overview.read_block(4);
+    TEST_ASSERT(after_gap && after_gap->sequence_id == 5 && after_gap->has_discontinuity);
     std::vector<float> grouped_minimum, grouped_maximum;
     overview.get_session_envelope(0, grouped_minimum, grouped_maximum, 5, &gaps);
     TEST_ASSERT((gaps == std::vector<bool>{false, true, false, false, false}));
     TEST_ASSERT(grouped_minimum == minimum);
     TEST_ASSERT(grouped_maximum == maximum);
-    TEST_ASSERT(overview.cache_misses() == 0);
+    TEST_ASSERT(overview.cache_misses() == 1);
 
     auto win_res = reader.read_window(1200, 2500, 512);
     TEST_ASSERT(win_res.has_value());
