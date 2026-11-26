@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <optional>
 #include <string>
 #include <vector>
@@ -108,6 +109,9 @@ public:
 
     /// Índice do segmento atualmente ativo (1-based)
     [[nodiscard]] size_t current_segment_index() const noexcept;
+    [[nodiscard]] uint64_t max_rotation_ns() const noexcept {
+        return max_rotation_ns_.load(std::memory_order_relaxed);
+    }
 
     /// Injeta provedor customizado de espaço em disco para testes
     void set_disk_space_provider(DiskSpaceProvider provider) {
@@ -137,6 +141,7 @@ private:
     CaptureWriter current_writer_;
     std::filesystem::path current_segment_path_;
     size_t current_segment_index_{0};
+    std::atomic_uint64_t max_rotation_ns_{0};
     uint64_t current_segment_first_seq_{0};
     uint64_t current_segment_last_seq_{0};
     uint64_t current_segment_start_ns_{0};

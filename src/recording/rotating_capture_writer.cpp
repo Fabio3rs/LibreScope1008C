@@ -40,6 +40,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     current_writer_ = std::move(other.current_writer_);
     current_segment_path_ = std::move(other.current_segment_path_);
     current_segment_index_ = other.current_segment_index_;
+    max_rotation_ns_.store(other.max_rotation_ns(), std::memory_order_relaxed);
     current_segment_first_seq_ = other.current_segment_first_seq_;
     current_segment_last_seq_ = other.current_segment_last_seq_;
     current_segment_start_ns_ = other.current_segment_start_ns_;
@@ -77,6 +78,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     current_writer_ = std::move(other.current_writer_);
     current_segment_path_ = std::move(other.current_segment_path_);
     current_segment_index_ = other.current_segment_index_;
+    max_rotation_ns_.store(other.max_rotation_ns(), std::memory_order_relaxed);
     current_segment_first_seq_ = other.current_segment_first_seq_;
     current_segment_last_seq_ = other.current_segment_last_seq_;
     current_segment_start_ns_ = other.current_segment_start_ns_;
@@ -225,6 +227,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     }
 
     current_segment_index_ = 0;
+    max_rotation_ns_.store(0, std::memory_order_relaxed);
     global_total_blocks_ = 0;
     global_total_samples_per_channel_ = 0;
     completed_segments_.clear();
@@ -275,6 +278,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
 
     if (should_rotate) {
+        const auto rotation_start = std::chrono::steady_clock::now();
         auto close_res = close_current_segment(ClosureReason::Normal);
         if (!close_res) {
             is_open_ = false;
@@ -294,6 +298,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
                 return checkpoint;
             return start_res;
         }
+        const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - rotation_start).count());
+        max_rotation_ns_.store(std::max(max_rotation_ns(), elapsed), std::memory_order_relaxed);
     }
 
     // 3. Gravação do lote

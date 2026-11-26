@@ -924,6 +924,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                       << " | Espera max ns: " << stats.max_queue_wait_ns
                       << " | Gravacao max ns: " << stats.max_write_ns
                       << " | Flush max ns: " << stats.max_flush_ns;
+            if (rotating) std::cout << " | Rotacao max ns: " << rotated.max_rotation_ns();
         }
         std::cout << std::flush;
     }
@@ -966,6 +967,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     std::cout << "Maior tempo no gravador (ns): " << queue_timings.max_write_ns
               << ", maior flush da fila (ns): " << queue_timings.max_flush_ns
               << ", maior espera na fila (ns): " << queue_timings.max_queue_wait_ns << "\n";
+    if (rotating) std::cout << "Maior rotacao concluida (ns): " << rotated.max_rotation_ns() << "\n";
     if (record) {
         if (terminal_usb_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
         if (terminal_queue_gap) std::cout << "[LACUNA] Fila de gravacao descartou o fim da captura\n";

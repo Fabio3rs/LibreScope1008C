@@ -89,6 +89,7 @@ void test_rotation_by_size() {
     RotatingCaptureWriter writer;
     auto res = writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy);
     TEST_ASSERT(res.has_value());
+    TEST_ASSERT(writer.max_rotation_ns() == 0);
 
     // 15 blocos com 200 amostras em 8 canais (~6.4 KB por bloco)
     for (uint64_t i = 0; i < 15; ++i) {
@@ -101,6 +102,7 @@ void test_rotation_by_size() {
 
     auto segs = writer.segments();
     TEST_ASSERT(segs.size() > 1);
+    TEST_ASSERT(writer.max_rotation_ns() > 0);
     TEST_ASSERT(writer.total_blocks() == 15);
     TEST_ASSERT(writer.total_samples_per_channel() == 15 * 200);
 
