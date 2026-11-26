@@ -704,6 +704,8 @@ O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `X
 
 ### C05 — Lacunas registradas e estado de integridade
 
+- A/B de `469bfe3` e `ba00419` no WSL2 x86-64, GCC 13.3 Release, CLI `--audit`, sobre o mesmo segmento USB de 46.067 blocos copiado para o filesystem Linux. Foram 24 execuções por binário com ordem alternada após quatro aquecimentos. O JSON foi idêntico em todas. A mediana de parede passou de 9,20 para 7,18 ms, e a mediana de CPU de 8,94 para 6,96 ms. O tempo inclui a inicialização da CLI e representa o arquivo em cache. Resultados em `/tmp/tmp.iNenrtLyzO/audit-timing.json`.
+
 - O gravador conserva as marcas explícitas de lacuna ao recuperar um LSREC. O auditor usa `RecordedGaps` quando verifica os blocos e encontra lacunas ou erros de aquisição registrados. Um salto de sequência sem marca continua sendo classificado como corrupção. A presença do trailer é informada separadamente, e o código de saída da auditoria continua sinalizando capturas com lacunas.
 - A campanha raw16 V4 adiciona 460 truncamentos e 460 inversões de um bit a uma captura de quatro canais. A auditoria e o índice rejeitaram cortes parciais e alterações de cabeçalho, extensão, blocos e trailer. O índice manteve acessíveis os prefixos cortados exatamente na fronteira de um bloco. A recuperação recusou publicar um arquivo para cada cabeçalho inválido. `TestLsrecIntegrity` passou no Windows Release em 8,87 s e no WSL2 com ASan/UBSan em 1,57 s.
 
