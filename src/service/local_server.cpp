@@ -392,6 +392,13 @@ struct Session {
             reply["time"] = batch.timestamp_seconds;
             reply["sample_rate_hz"] = batch.sample_rate_hz;
             reply["signal_source"] = static_cast<int>(batch.source);
+            if (batch.host_arrival_ns) {
+                reply["host_arrival_ns"] = std::to_string(*batch.host_arrival_ns);
+                const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                if (now >= 0 && static_cast<uint64_t>(now) >= *batch.host_arrival_ns)
+                    reply["host_arrival_age_ns"] = std::to_string(static_cast<uint64_t>(now) - *batch.host_arrival_ns);
+            }
             Json::array traces, measurements, trace_positions, source_points;
             for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
                 if (latest) {
