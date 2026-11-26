@@ -260,6 +260,8 @@ No Windows x64, a revisão `7fcfbd5` compilou com MinGW GCC 13.1 em Release e pa
 
 O exportador Windows x64 Release exportou as 4.117.748 amostras por canal do snapshot USB com os 31 segmentos no NTFS e cache padrão desligado. A execução levou 23,50 s e teve pico observado de working set de 100.585.472 bytes. O SHA-256 do CSV coincidiu com a exportação integral no WSL2. O ensaio Windows mediu o pico sem impor limite de processo. Artefatos em `.work/win-full-replay-a2e249ea-d310-41b2-9188-55d4d143ce60`.
 
+A repetição da exportação integral no Windows usou o Job Object de `.work/replay-memory-limit/limit.exe`, com teto de 128 MiB de memória privada comprometida aplicado antes da partida. O processo completou em 21,55 s, com pico de 99.401.728 bytes e SHA-256 idêntico ao ensaio sem teto. Os arquivos `limited.log` e `limited.csv` estão no mesmo diretório do ensaio Windows anterior.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
