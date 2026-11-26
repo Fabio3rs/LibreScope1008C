@@ -532,3 +532,8 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 - Iniciada em 26/11/2026 às 14:57:48 (UTC−03), base `9303e73`, Ubuntu 24.04 WSL2 x86-64, GCC 13.3 Release headless. Simulador Roll, oito canais a 8 kSa/s por canal, Float32, duração de 28.800 s, segmentos de 256 MiB, sincronização no fechamento e parada por fila cheia. Saída em `.work/soak-roll-wsl2-8h-20261126-145748`, no disco C: via DrvFs. Espaço livre inicial de 16,14 GB e reserva de 4 GiB.
 - O processo de gravação e o monitor foram confirmados ativos. O monitor registra RSS, pico, volume produzido e espaço livre a cada 30 s. Ao término, exige duração integral e trailer normal, confere sequências e contagens do manifesto, verifica CRC por bloco e CRC32 de cada segmento com zlib e exporta uma amostra do manifesto. Aceite pendente de `result.json` e conferência dos artefatos.
+
+### C01/C14/C20 — Build limpo Qt no WSL2
+
+- Base `81f6e27`, Ubuntu 24.04 WSL2 x86-64, GCC 13.3 Release e Qt 6.4.2. Build completo com Ninja em `/tmp/librescope-qt-wsl2.fS9rKc`, executado como UID 65534. Primeira execução: 51/53. O `XDG_RUNTIME_DIR` herdado do WSLg pertencia a outro UID e impediu o IPC em `TestLocalService` e `TestGeneratorBackend`.
+- Com `XDG_RUNTIME_DIR` privado criado por `mktemp -d` e `xvfb-run --auto-servernum ctest --test-dir /tmp/librescope-qt-wsl2.fS9rKc --output-on-failure -j 4`, passaram 53/53 em 20,57 s. Inclui instalação Linux sem privilégio, os dois smokes Qt Quick, configuração de RAM e janela profunda pelo IPC e teste do backend do gerador. A configuração Linux nativa da CI e o Raspberry Pi têm aceites próprios.
