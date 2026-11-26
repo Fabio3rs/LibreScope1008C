@@ -521,3 +521,9 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 - O IPC `history` informa `retained_bytes` para as capacidades dos blocos ativos, reservas e blocos ainda referenciados por leitores após evicção ou reset. O campo `bytes` continua medindo o histórico ativo. A cópia em preparação do produtor e os resultados que consumidores copiam para uso próprio ficam fora da retenção.
 - Se um reset reduzir o orçamento abaixo do que os leitores ainda mantêm, os blocos compartilhados continuam válidos. Uma publicação que excederia o orçamento é contabilizada em `missed`; a admissão retoma quando houver espaço.
 - `TestBlockPool` repete três publicações de 250.000 floats com orçamento de 1 MiB. Verifica a retenção total e a recusa/retomada de publicação enquanto um leitor mantém um bloco de geração anterior. CTest WSL2 Release headless: 34/34. RSS e latência sob contenção continuam com aceite separado.
+
+### C11/C19 — Reutilização da preparação da FFT
+
+- Cada thread mantém o plano Radix-2 mais recente, com permutação e coeficientes de cada estágio, e a última janela, indexada por tipo e número real de amostras. No tamanho máximo, as três tabelas somam aproximadamente 2 MiB por thread x64, além dos buffers transitórios.
+- A/B sintético no mesmo build Windows x64 MinGW 13.1 Release, com uma rodada por versão. Na FFT Hann de 1.024 pontos, a mediana caiu de 168,20 para 111,85 µs. Em 65.536 pontos, caiu de 14,59 para 9,73 ms e o P95 passou de 16,69 para 10,99 ms. Relatórios locais em `.work/fft-plan-before.json` e `.work/fft-plan-after.json`. O ensaio mede chamadas repetidas e inclui a preparação inicial em cada mudança de tamanho.
+- `TestFftIntegration` passou, incluindo troca de tamanho, tipo e comprimento de janela, zero-padding e retorno à configuração inicial com magnitudes e fases idênticas. O ensaio não mede latência da GUI nem desempenho no Raspberry Pi.

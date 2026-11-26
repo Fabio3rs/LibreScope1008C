@@ -379,6 +379,25 @@ void test_fft_large_sizes_and_twiddle_stability() {
     }
 }
 
+void test_fft_plan_and_window_reconfiguration() {
+    std::vector<float> samples(1024);
+    for (size_t i = 0; i < samples.size(); ++i)
+        samples[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * i / 64.0));
+    const auto hanning = [&](size_t count) {
+        return FftProcessor::compute(samples, 8192.0, FftWindowType::Hanning, FftScaleType::Linear, 1024, 0, count);
+    };
+    const auto initial = hanning(1024);
+    const auto shorter = hanning(512);
+    const auto different_window = FftProcessor::compute(samples, 8192.0, FftWindowType::Rectangular,
+                                                         FftScaleType::Linear, 1024, 0, 512);
+    const auto different_size = FftProcessor::compute(samples, 8192.0, FftWindowType::Hanning, FftScaleType::Linear, 2048);
+    const auto restored = hanning(1024);
+    TEST_ASSERT(initial.valid && shorter.valid && different_window.valid && different_size.valid && restored.valid);
+    TEST_ASSERT(shorter.magnitudes != different_window.magnitudes && shorter.window_duration == 0.0625);
+    TEST_ASSERT(different_size.magnitudes.size() == 1025);
+    TEST_ASSERT(restored.magnitudes == initial.magnitudes && restored.phases == initial.phases);
+}
+
 int main() {
     std::cout << "=== TestFftIntegration (G21) ===\n";
     run_test("test_fft_sine_peak_frequency_accuracy", test_fft_sine_peak_frequency_accuracy);
@@ -389,6 +408,7 @@ int main() {
     run_test("test_fft_region_selection", test_fft_region_selection);
     run_test("test_fft_padding_nyquist_and_gaps", test_fft_padding_nyquist_and_gaps);
     run_test("test_fft_large_sizes_and_twiddle_stability", test_fft_large_sizes_and_twiddle_stability);
+    run_test("test_fft_plan_and_window_reconfiguration", test_fft_plan_and_window_reconfiguration);
     run_test("test_fft_insufficient_samples_and_unknown_rate", test_fft_insufficient_samples_and_unknown_rate);
     run_test("test_oscilloscope_controller_async_fft_integration", test_oscilloscope_controller_async_fft_integration);
 

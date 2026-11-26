@@ -2,6 +2,8 @@
 #include <cmath>
 #include <numbers>
 #include <algorithm>
+#include <numeric>
+#include <utility>
 
 namespace hantek::dsp {
 
@@ -25,6 +27,32 @@ size_t next_power_of_two(size_t n) {
         p <<= 1;
     }
     return p;
+}
+
+struct Radix2Plan {
+    std::vector<size_t> reversed;
+    std::vector<std::complex<double>> twiddles;
+};
+
+const Radix2Plan& radix2_plan(size_t n) {
+    thread_local Radix2Plan plan;
+    if (plan.reversed.size() == n) return plan;
+
+    Radix2Plan next;
+    next.reversed.resize(n);
+    next.twiddles.resize(n - 1);
+    int stages = 0;
+    for (size_t temp = n; temp > 1; temp >>= 1) ++stages;
+    for (size_t i = 0; i < n; ++i) next.reversed[i] = reverse_bits(i, stages);
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const size_t half = len / 2;
+        for (size_t j = 0; j < half; ++j) {
+            const double angle = -2.0 * std::numbers::pi * static_cast<double>(j) / static_cast<double>(len);
+            next.twiddles[half - 1 + j] = {std::cos(angle), std::sin(angle)};
+        }
+    }
+    plan = std::move(next);
+    return plan;
 }
 
 } // namespace
@@ -121,44 +149,34 @@ FftResult FftProcessor::compute(
         if (n > 65536) n = 65536;
     }
 
-    // Calcula estágios log2
-    int stages = 0;
-    for (size_t temp = n; temp > 1; temp >>= 1) {
-        stages++;
-    }
-
-    // Gerar janela e calcular a soma da janela para normalização
     const auto copy_len = std::min(slice.size(), n);
-    auto w = generate_window(copy_len, window);
-    double window_sum = 0.0;
-    for (double val : w) {
-        window_sum += val;
+    // Each worker keeps only its last plan and window, without shared locks.
+    const auto& plan = radix2_plan(n);
+    struct WindowCoefficients {
+        std::vector<double> values;
+        FftWindowType type{};
+        double sum{};
+    };
+    thread_local WindowCoefficients coefficients;
+    if (coefficients.values.size() != copy_len || coefficients.type != window) {
+        coefficients.values = generate_window(copy_len, window);
+        coefficients.type = window;
+        const double sum = std::accumulate(coefficients.values.begin(), coefficients.values.end(), 0.0);
+        coefficients.sum = sum > 0.0 ? sum : 1.0;
     }
-    if (window_sum <= 0.0) window_sum = 1.0;
+    const double window_sum = coefficients.sum;
 
     // Preencher buffer complexo com janela aplicada
     std::vector<std::complex<double>> buffer(n, std::complex<double>(0.0, 0.0));
     for (size_t i = 0; i < copy_len; ++i) {
         if (!std::isfinite(slice[i])) return result;
-        buffer[i] = std::complex<double>(static_cast<double>(slice[i]) * w[i], 0.0);
-    }
-
-    // Reordenação de bits (Bit-reversal)
-    for (size_t i = 0; i < n; ++i) {
-        size_t j = reverse_bits(i, stages);
-        if (j > i) {
-            std::swap(buffer[i], buffer[j]);
-        }
+        buffer[plan.reversed[i]] = {static_cast<double>(slice[i]) * coefficients.values[i], 0.0};
     }
 
     // Borboletas Cooley-Tukey (Decimation In Time) com tabela de twiddles por estágio (sem drift)
     for (size_t len = 2; len <= n; len <<= 1) {
         const size_t half_len = len >> 1;
-        std::vector<std::complex<double>> twiddles(half_len);
-        for (size_t j = 0; j < half_len; ++j) {
-            const double a = -2.0 * std::numbers::pi * static_cast<double>(j) / static_cast<double>(len);
-            twiddles[j] = std::complex<double>(std::cos(a), std::sin(a));
-        }
+        const auto* twiddles = plan.twiddles.data() + (half_len - 1);
         for (size_t i = 0; i < n; i += len) {
             for (size_t j = 0; j < half_len; ++j) {
                 const std::complex<double> u = buffer[i + j];
