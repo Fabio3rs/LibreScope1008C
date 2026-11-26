@@ -359,7 +359,11 @@ void OscilloscopeController::service_reply() {
         else if (reply.contains("gap_expected_sequence"))
             gap = tr("Lacuna: esperada sequência %1, retomada em %2").arg(reply.value("gap_expected_sequence").toString(),
                 reply.value("gap_resumed_sequence").toString());
-        if (gap != replay_position_) { replay_position_ = gap; emit replayPositionChanged(); }
+        if (gap != replay_position_) {
+            if (reply.contains("gap_pending_sequence")) clear_service_samples();
+            replay_position_ = gap;
+            emit replayPositionChanged();
+        }
         if (reply.contains("history_bytes")) {
             history_used_bytes_ = reply.value("history_retained_bytes").toString(reply.value("history_bytes").toString()).toLongLong();
             history_budget_bytes_ = reply.value("history_budget_bytes").toString().toLongLong();

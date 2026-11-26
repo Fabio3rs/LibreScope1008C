@@ -706,6 +706,12 @@ int main(int argc, char** argv) {
                     "viewer requested duplicate measurements alongside analysis samples");
             QJsonObject status{{"v", 1}, {"ok", true}, {"state", "idle"}, {"device", "sim"},
                                {"mode", "triggered"}, {"storage", "volts"}, {"rate", 3}, {"channel_mask", mask}};
+            if (mask == 1) {
+                QJsonArray traces{QJsonArray{1.0, 2.0}};
+                for (int ch = 1; ch < 8; ++ch) traces.append(QJsonArray{});
+                status["latest"] = traces;
+                status["preview_revision"] = "1";
+            }
             peer->write(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
             peer->flush();
             require(poll([&] { return waiting.service_channel_mask() == mask; }), "viewer did not refresh remote settings");
@@ -723,8 +729,21 @@ int main(int argc, char** argv) {
                 "timed-out configuration was reported as confirmed");
         require(!stalled->canReadLine(), "a queued start was sent after timeout");
         waiting.start(); // Reconnect for status; never replay the abandoned commands.
-        connectPeer(1);
+        auto* recoveryPeer = connectPeer(1);
         require(waiting.current_preset_name() == prior, "reconnect unexpectedly confirmed the abandoned preset");
+        require(waiting.get_channel_data_copy(0) == std::vector<float>{1.0f, 2.0f},
+                "recovery peer did not publish its initial waveform");
+        waiting.start();
+        require(poll([&] { return recoveryPeer->canReadLine(); }), "missing start request");
+        require(QJsonDocument::fromJson(recoveryPeer->readLine()).object()["op"] == "start",
+                "unexpected request before USB recovery");
+        const QJsonObject recovery{{"v", 1}, {"ok", true}, {"state", "acquiring"}, {"device", "usb"},
+                                   {"channel_mask", 1}, {"recovering_usb", true}, {"gap_pending_sequence", "2"}};
+        recoveryPeer->write(QJsonDocument(recovery).toJson(QJsonDocument::Compact) + '\n');
+        recoveryPeer->flush();
+        require(poll([&] { return waiting.replay_position().contains("Aguardando dados do USB") &&
+                                  waiting.get_channel_data_copy(0).empty(); }),
+                "USB recovery status kept a stale waveform");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;
