@@ -70,6 +70,11 @@ def check(path):
                 vendor_dc, local_dc = (20 * math.log10(2), 0) if decibels else (2, 1)
                 if abs(vendor[0] - vendor_dc) > TOLERANCE or abs(local[0] - local_dc) > TOLERANCE:
                     raise ValueError(f"Unexpected DC normalization for {key}")
+            if signal == "dc_1v" and window == 4 and not decibels:
+                # A linear ramp has this magnitude response regardless of its direction.
+                ramp = [2] + [2 / (1023 * math.sin(math.pi * k / 1024)) for k in range(1, 512)]
+                if max(abs(a - b) for a, b in zip(vendor, ramp)) > TOLERANCE:
+                    raise ValueError(f"Vendor Bartlett response no longer matches a ramp for {key}")
     if seen != expected:
         raise ValueError(f"Missing spectra: {sorted(expected - seen)}")
 
@@ -81,4 +86,4 @@ if __name__ == "__main__":
         check(Path(sys.argv[1]))
     except (ValueError, OSError, KeyError, TypeError) as error:
         sys.exit(str(error))
-    print("36 spectra checked, including four matched tones and two DC normalization cases.")
+    print("36 spectra checked, including matched tones, DC normalization and the vendor Bartlett response.")
