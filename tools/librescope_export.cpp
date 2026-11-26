@@ -1,4 +1,6 @@
 #include <iostream>
+#include <cstdio>
+#include <new>
 #include <string>
 #include <vector>
 #include <filesystem>
@@ -47,7 +49,7 @@ void print_usage(const char* prog) {
 
 } // namespace
 
-static int run_export(int argc, char* argv[]) {
+static int run_export(int argc, char* argv[]) try {
     if (argc < 2) {
         print_usage(argv[0]);
         return 1;
@@ -210,6 +212,9 @@ static int run_export(int argc, char* argv[]) {
               << "  Lacunas (gaps):    " << sum.gaps_recorded << "\n";
 
     return 0;
+} catch (const std::bad_alloc&) {
+    std::fputs("[FALHA] Memoria insuficiente para exportar a sessao.\n", stderr);
+    return 3;
 }
 
 #ifdef _WIN32
