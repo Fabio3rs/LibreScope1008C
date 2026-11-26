@@ -73,8 +73,8 @@ static QPainterSimStats benchmark_qpainter_path(const std::vector<float>& sample
     std::sort(frame_times_us.begin(), frame_times_us.end());
     double sum = std::accumulate(frame_times_us.begin(), frame_times_us.end(), 0.0);
     double avg = sum / frame_times_us.size();
-    double p95 = frame_times_us[static_cast<size_t>(frame_times_us.size() * 0.95)];
-    double p99 = frame_times_us[static_cast<size_t>(frame_times_us.size() * 0.99)];
+    double p95 = frame_times_us[static_cast<size_t>(std::ceil(frame_times_us.size() * 0.95)) - 1];
+    double p99 = frame_times_us[static_cast<size_t>(std::ceil(frame_times_us.size() * 0.99)) - 1];
 
     return QPainterSimStats{
         .avg_time_us = avg,
@@ -138,8 +138,8 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
     std::sort(frame_times_us.begin(), frame_times_us.end());
     double sum = std::accumulate(frame_times_us.begin(), frame_times_us.end(), 0.0);
     double avg = sum / frame_times_us.size();
-    double p95 = frame_times_us[static_cast<size_t>(frame_times_us.size() * 0.95)];
-    double p99 = frame_times_us[static_cast<size_t>(frame_times_us.size() * 0.99)];
+    double p95 = frame_times_us[static_cast<size_t>(std::ceil(frame_times_us.size() * 0.95)) - 1];
+    double p99 = frame_times_us[static_cast<size_t>(std::ceil(frame_times_us.size() * 0.99)) - 1];
 
     return SceneGraphSimStats{
         .avg_time_us = avg,
