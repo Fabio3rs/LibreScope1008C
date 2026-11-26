@@ -93,7 +93,7 @@ public:
 private:
     friend class RotatingCaptureWriter;
     bool write_bytes(const void* data, size_t size);
-    static constexpr size_t stream_buffer_bytes = 64 * 1024;
+    static constexpr size_t stream_buffer_bytes = 256 * 1024;
     std::unique_ptr<char[]> stream_buffer_;
     std::FILE* file_{};
     bool track_file_checksum_ = false;
