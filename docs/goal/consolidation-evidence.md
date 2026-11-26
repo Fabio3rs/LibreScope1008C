@@ -507,3 +507,10 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 - Triggered, CH1, 20 V, índice 3 (200 kSa/s na janela), Auto, 3 s: 38 janelas verificadas com CRC, trailer normal, zero lacunas e fila com pico de 1/64. O sinal presente em CH1 é uma onda quadrada de 1,000 kHz com ciclo de trabalho de 50%, níveis de aproximadamente −0,65 V e 1,5 V sem calibração aplicada.
 - Roll com oito canais, índices 8 e 10, 5 s cada: 311 e 189 blocos verificados, zero lacunas, overruns e corrupção. Taxas observadas de cerca de 440 e 88 Sa/s por canal, coerentes com `--describe-rate` (445,8 e 89,1 Sa/s).
 - Artefatos em `.work/hw-head-20261125`. Estes ensaios validam o transporte, o protocolo e a gravação no HEAD. Não validam calibração rastreável, gerador nem o fluxo físico pela GUI.
+
+### Aquisição física no WSL2
+
+- Base `459018d`, Ubuntu 24.04 x86-64 (`llvmup-wsl2`), GCC 13.3, libusb 1.0.27 e usbipd-win 5.3.0. O filtro USBPcap exigiu compartilhamento com `bind --force`. Com `kmod` instalado, `vhci_hcd` carregou e `lsusb -d 0783:5725` confirmou o dispositivo anexado.
+- `librescope_doctor --protocol` como `root` abriu o dispositivo, reivindicou a interface 0 e leu ARM 1.9 com zero erros e avisos. Antes de aplicar a regra udev, o usuário `nobody` enumerou e leu descritores, mas recebeu `LIBUSB_ERROR_ACCESS` ao abrir.
+- Captura física headless como `root`: Triggered, CH1, 20 V padrão, índice 3, Auto, 3 s, 10 blocos e 40.000 amostras. Roll, oito canais, índice 10, 5 s, 209 blocos e 441 amostras por canal. A auditoria LSREC V3 verificou CRC, trailer normal, zero gaps e zero blocos corrompidos nos dois arquivos. Artefatos locais no WSL2 em `/tmp/librescope-usb-wsl2.9AHqVp`.
+- O resultado cobre USB/IP e gravação curta no Linux x86-64. O acesso por usuário autorizado sem privilégios, o Linux nativo e o Raspberry Pi ainda precisam de validação própria.
