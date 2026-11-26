@@ -278,6 +278,8 @@ Um protótipo que capturava `std::bad_alloc` no worker da GUI não recuperou o p
 
 A CLI em `610e7d5` passou a relatar `std::bad_alloc` como erro de exportação. No WSL2 com teto de 100 MiB de espaço virtual e cache explícito de 32 MiB, o snapshot USB de 31 segmentos atingiu a restrição após exportar 49.152 amostras. A ferramenta retornou código 3, informou memória insuficiente e removeu o estágio temporário sem publicar CSV. `TestStreamingExport` passou. Log em `/tmp/ls-export-oom.GrcFgC/log`.
 
+No snapshot USB de 37 segmentos, a CLI WSL2 exportou 4.914.740 amostras por canal diretamente de DrvFs em cerca de 27 s sob teto de 128 MiB de espaço virtual e configurações padrão de cache. Uma leitura independente conferiu os índices consecutivos, dez campos por linha e coluna de lacunas zerada em todas as linhas. O CSV de 399.432.961 bytes tem SHA-256 `e3d0b6b314c7afbf96b8391972221b13886eb9ca5809535c230eecbad5e181b0`. Artefatos em `/tmp/ls-export-usb37.n9neHc`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
