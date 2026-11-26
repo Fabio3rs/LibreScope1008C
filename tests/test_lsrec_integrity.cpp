@@ -608,6 +608,59 @@ void test_audit_detects_evicted_first_block() {
     TEST_ASSERT(report.first_verified_sequence == 11 && report.last_verified_sequence == 11);
 }
 
+void test_v3_integrity_across_byte_boundaries() {
+    const auto original = test::temp_directory() / "v3_byte_boundary_original.lsrec";
+    const auto candidate = test::temp_directory() / "v3_byte_boundary_candidate.lsrec";
+    constexpr size_t points = 4;
+    constexpr size_t block_count = 2;
+    constexpr size_t block_bytes = sizeof(BlockHeader) + points * 4 * sizeof(float);
+    auto check_candidate = [&](const std::vector<uint8_t>& bytes, size_t complete_blocks, const std::string& context) {
+        write_entire_file(candidate, bytes);
+        CaptureReader reader;
+        if (!reader.open(candidate)) {
+            if (bytes.size() >= sizeof(CaptureFileHeader))
+                throw std::runtime_error(context + ": valid file header was rejected");
+            return;
+        }
+        const auto report = reader.audit_integrity();
+        if (report.status == CaptureIntegrityStatus::Complete || report.total_blocks_found > complete_blocks)
+            throw std::runtime_error(context + ": audit accepted more data than the file can verify");
+    };
+
+    safe_remove(original);
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(original, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    writer.enable_completion_trailer(true);
+    for (size_t i = 0; i < block_count; ++i)
+        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1'000'000'000ULL + i * 10'000'000ULL, points)));
+    writer.close(false, ClosureReason::Normal, true);
+    const auto valid = read_entire_file(original);
+    TEST_ASSERT(valid.size() == sizeof(CaptureFileHeader) + block_count * block_bytes + sizeof(CaptureCompletionTrailer));
+    {
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(original));
+        const auto report = reader.audit_integrity();
+        TEST_ASSERT(report.status == CaptureIntegrityStatus::Complete && report.total_blocks_found == block_count);
+    }
+
+    for (size_t cut = 0; cut < valid.size(); ++cut) {
+        const size_t complete = cut < sizeof(CaptureFileHeader) ? 0 :
+            std::min(block_count, (cut - sizeof(CaptureFileHeader)) / block_bytes);
+        check_candidate({valid.begin(), valid.begin() + cut}, complete, "truncation at byte " + std::to_string(cut));
+    }
+
+    auto changed = valid;
+    // The V3 file header has structural validation. The block headers,
+    // payloads and completion trailer are covered by checksums.
+    for (size_t offset = sizeof(CaptureFileHeader); offset < changed.size(); ++offset) {
+        changed[offset] ^= 1;
+        check_candidate(changed, block_count, "single-bit change at byte " + std::to_string(offset));
+        changed[offset] ^= 1;
+    }
+    safe_remove(candidate);
+    safe_remove(original);
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
@@ -623,6 +676,7 @@ int main() {
     run_test("test_corrupted_payload_detection", test_corrupted_payload_detection);
     run_test("test_timestamp_inversion_detection", test_timestamp_inversion_detection);
     run_test("test_truncated_block_detection", test_truncated_block_detection);
+    run_test("test_v3_integrity_across_byte_boundaries", test_v3_integrity_across_byte_boundaries);
     run_test("test_removed_blocks_detection", test_removed_blocks_detection);
     run_test("test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees);
     run_test("test_unsupported_version_detection", test_unsupported_version_detection);
