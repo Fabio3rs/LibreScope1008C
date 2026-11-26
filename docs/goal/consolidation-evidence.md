@@ -272,6 +272,8 @@ Em `0765261`, os três testes de gravação, replay indexado e exportação pass
 
 Em `3c4d7d2`, o snapshot USB de 37 segmentos e 1.637.898 blocos atingiu o teto de 128 MiB no Windows antes do primeiro bloco. Sob 160 MiB, completou 128 buscas, com primeiro bloco em 519,33 ms, P50/P95 de 1,40/22,84 ms e pico de memória privada comprometida de 143.589.376 bytes. O resultado do snapshot de 31 segmentos continua válido para aquele tamanho. Logs e snapshot em `.work/gui-latest-c1dc2b79-b276-4f64-a6ab-fe01316a156e`.
 
+Em `3c4d7d2`, a navegação no overview passou a usar o primeiro bloco do grupo exibido ou o bloco que sinaliza a lacuna. O caso de regressão coloca a lacuna no interior do grupo 128, no bloco de índice 513, após duas compactações. O smoke de toque no overview passou em Windows Release e o replay indexado passou também no WSL2 com ASan/UBSan.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
