@@ -41,6 +41,7 @@ public:
         uint64_t gaps_detected{};
         uint64_t max_write_ns{};
         uint64_t max_flush_ns{};
+        uint64_t max_queue_wait_ns{};
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
@@ -101,8 +102,9 @@ public:
             }
         }
 
+        auto& entry = slots_[(head_ + size_) % slots_.size()];
         try {
-            auto& slot = slots_[(head_ + size_) % slots_.size()];
+            auto& slot = entry.batch;
             if (prefix_points) {
                 slot.copy_metadata_from(batch);
                 if (slot.trigger_sample_index && *slot.trigger_sample_index >= *prefix_points)
@@ -137,6 +139,7 @@ public:
             error_ = core::DeviceError::BufferOverflow;
             return false;
         }
+        entry.enqueued_at = std::chrono::steady_clock::now();
         ++size_;
         statistics_.peak_size = std::max(statistics_.peak_size, size_);
         available_.notify_one();
@@ -201,8 +204,8 @@ public:
         std::lock_guard lock(mutex_);
         size_t total = 0;
         for (size_t i = 0; i < size_; ++i) {
-            const auto& b = slots_[(head_ + i) % slots_.size()];
-            total += sizeof(core::SampleBatch);
+            const auto& b = slots_[(head_ + i) % slots_.size()].batch;
+            total += sizeof(Slot);
             for (const auto& ch : b.channels) {
                 total += ch.capacity() * sizeof(core::VoltageSample);
             }
@@ -217,8 +220,9 @@ public:
     [[nodiscard]] size_t allocated_memory_bytes() const {
         std::lock_guard lock(mutex_);
         size_t total = sizeof(*this);
-        for (const auto& b : slots_) {
-            total += sizeof(core::SampleBatch);
+        for (const auto& slot : slots_) {
+            const auto& b = slot.batch;
+            total += sizeof(Slot);
             for (const auto& ch : b.channels) {
                 total += ch.capacity() * sizeof(core::VoltageSample);
             }
@@ -279,13 +283,16 @@ private:
             }
             if (!size_ && !closing_) continue;
             if (!size_) return;
-            const auto& batch = slots_[head_];
+            const auto& slot = slots_[head_];
             lock.unlock();
             const auto started = Clock::now();
-            auto result = invoke(sink_, batch);
+            const auto wait_ns = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                started - slot.enqueued_at).count());
+            auto result = invoke(sink_, slot.batch);
             const auto elapsed = elapsed_ns(started);
             lock.lock();
             statistics_.max_write_ns = std::max(statistics_.max_write_ns, elapsed);
+            statistics_.max_queue_wait_ns = std::max(statistics_.max_queue_wait_ns, wait_ns);
             if (emergency_aborted_) {
                 statistics_.abandoned += size_;
                 size_ = 0;
@@ -324,7 +331,11 @@ private:
     Flush flush_;
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     std::chrono::milliseconds block_timeout_{1000};
-    std::vector<core::SampleBatch> slots_;
+    struct Slot {
+        core::SampleBatch batch;
+        std::chrono::steady_clock::time_point enqueued_at;
+    };
+    std::vector<Slot> slots_;
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::condition_variable space_available_;

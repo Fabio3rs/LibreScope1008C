@@ -629,8 +629,12 @@ void test_queue_propagates_disk_failure() {
 void test_idle_queue_flush() {
     constexpr auto delay = std::chrono::milliseconds(20);
     std::promise<void> flushed;
+    std::promise<void> release;
+    auto gate = release.get_future();
     unsigned flushes = 0;
-    RecordingQueue queue([delay](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+    unsigned writes = 0;
+    RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        if (++writes == 1) gate.wait();
         std::this_thread::sleep_for(delay);
         return {};
     }, [&]() -> std::expected<void, core::DeviceError> {
@@ -638,7 +642,11 @@ void test_idle_queue_flush() {
         if (++flushes == 1) flushed.set_value();
         return {};
     });
-    TEST_ASSERT(queue.submit({}));
+    const bool first = queue.submit({});
+    const bool second = queue.submit({});
+    std::this_thread::sleep_for(delay);
+    release.set_value();
+    TEST_ASSERT(first && second);
     TEST_ASSERT(flushed.get_future().wait_for(std::chrono::seconds(3)) == std::future_status::ready);
     queue.finish();
     TEST_ASSERT(flushes == 1);
@@ -646,6 +654,7 @@ void test_idle_queue_flush() {
     const auto expected_ns = static_cast<uint64_t>(std::chrono::nanoseconds(delay).count());
     TEST_ASSERT(timings.max_write_ns >= expected_ns);
     TEST_ASSERT(timings.max_flush_ns >= expected_ns);
+    TEST_ASSERT(timings.max_queue_wait_ns >= expected_ns);
 
     RecordingQueue failing([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
         return {};

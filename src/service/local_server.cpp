@@ -348,6 +348,7 @@ struct Session {
             reply["queue_capacity"] = static_cast<int>(diagnostics.queue_capacity);
             reply["max_write_ns"] = std::to_string(diagnostics.max_write_ns);
             reply["max_flush_ns"] = std::to_string(diagnostics.max_flush_ns);
+            reply["max_queue_wait_ns"] = std::to_string(diagnostics.max_queue_wait_ns);
             if (!diagnostics.overflow_policy.empty()) {
                 reply["overflow_policy"] = diagnostics.overflow_policy;
             }

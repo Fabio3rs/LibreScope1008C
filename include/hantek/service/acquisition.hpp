@@ -69,6 +69,7 @@ struct RecordingDiagnostics {
     std::string overflow_policy{};
     uint64_t max_write_ns{};
     uint64_t max_flush_ns{};
+    uint64_t max_queue_wait_ns{};
 };
 
 // Retained blocks are immutable once published and shared by pointer. Readers
