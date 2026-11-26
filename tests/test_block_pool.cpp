@@ -197,11 +197,12 @@ void test_history_spare_capacity_does_not_inflate_budget() {
     history.reset(budget);
     for (uint64_t seq = 0; seq < 64; ++seq) history.publish(history_block(seq, 8, 4000));
     const auto wide = history.status();
-    assert(wide.evicted > 0 && wide.spare_pool_blocks > 0);
+    assert(wide.evicted > 0 && wide.retained_bytes <= budget);
     for (uint64_t seq = 64; seq < 164; ++seq) history.publish(history_block(seq, 1, 1000));
     const auto narrow = history.status();
     const size_t narrow_bytes = sizeof(hantek::core::SampleBatch) + 1 + 1000 * sizeof(float);
     assert(narrow.bytes <= budget);
+    assert(narrow.retained_bytes <= budget);
     // At least 90% of the budget is used by narrow blocks at their real size.
     assert(narrow.blocks >= (budget / narrow_bytes) * 9 / 10);
     assert(*narrow.last == 163 && *narrow.last - *narrow.first + 1 == narrow.blocks);
@@ -223,6 +224,28 @@ void test_history_shared_block_survives_eviction() {
     const auto stale = history.share_range(history.generation() - 1, 0, 1);
     assert(!stale);
     std::cout << "[PASS] test_history_shared_block_survives_eviction\n";
+}
+
+void test_history_budget_includes_pinned_blocks() {
+    using hantek::service::AcquisitionHistory;
+    constexpr size_t budget = 1024 * 1024;
+    AcquisitionHistory history(budget);
+    for (uint64_t seq = 0; seq < 3; ++seq) {
+        history.publish(history_block(seq, 1, 250'000));
+        const auto status = history.status();
+        assert(status.blocks == 1 && status.last == seq);
+        assert(status.retained_bytes >= status.bytes && status.retained_bytes <= budget);
+    }
+    auto held = history.share_range(history.generation(), 2, 1);
+    assert(held && (*held)[0]);
+    history.reset(budget);
+    assert(history.status().bytes == 0 && history.status().retained_bytes >= 1'000'000);
+    history.publish(history_block(3, 1, 250'000));
+    assert(history.status().blocks == 0 && history.status().missed == 1);
+    held.reset();
+    assert(history.status().retained_bytes == 0);
+    history.publish(history_block(4, 1, 250'000));
+    assert(history.status().last == 4 && history.status().retained_bytes <= budget);
 }
 
 void test_history_requires_temporal_continuity() {
@@ -250,6 +273,7 @@ int main() {
     std::cout << "Running test_block_pool (C06)...\n";
     test_history_spare_capacity_does_not_inflate_budget();
     test_history_shared_block_survives_eviction();
+    test_history_budget_includes_pinned_blocks();
     test_history_requires_temporal_continuity();
     test_sample_batch_pool_basic();
     test_acquisition_history_budget_and_pool();

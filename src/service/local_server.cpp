@@ -236,6 +236,7 @@ struct Session {
             const auto h = preview.history.status();
             return Json::object{{"ok", true}, {"budget_bytes", std::to_string(h.budget)},
                 {"configured_budget_bytes", std::to_string(history_budget)}, {"bytes", std::to_string(h.bytes)},
+                {"retained_bytes", std::to_string(h.retained_bytes)},
                 {"peak_bytes", std::to_string(h.peak_bytes)}, {"blocks", std::to_string(h.blocks)},
                 {"spare_pool_blocks", std::to_string(h.spare_pool_blocks)},
                 {"evicted", std::to_string(h.evicted)}, {"missed", std::to_string(h.missed)},
