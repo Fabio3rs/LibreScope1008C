@@ -159,8 +159,8 @@ void test_policy_drop_and_record_gap_with_capture_file() {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     TEST_ASSERT(queue.empty());
 
-    // 4. Submete novos blocos (16..19) que serao aceitos apos o gap
-    for (uint64_t i = 16; i < 20; ++i) {
+    // The source numbers only accepted blocks. The queue still knows it lost samples.
+    for (uint64_t i = 8; i < 12; ++i) {
         TEST_ASSERT(queue.submit(make_batch(i)));
     }
 
@@ -178,7 +178,8 @@ void test_policy_drop_and_record_gap_with_capture_file() {
 
     // Total de blocos escritos no arquivo: 8 iniciais + 4 finais = 12 blocos
     TEST_ASSERT(batches.size() == 12);
-    TEST_ASSERT(reader.gaps_detected() > 0);
+    TEST_ASSERT(reader.gaps_detected() == 1);
+    TEST_ASSERT(batches[8].sequence_id == 8 && batches[8].has_discontinuity);
     TEST_ASSERT(queue.statistics().rejected == 8);
 
     reader.close();

@@ -114,7 +114,7 @@ struct SampleBatch {
     double sample_rate_hz{0.0};
     TimeQuality time_quality{TimeQuality::HardwareClock};
     uint64_t utc_anchor_ns{0};                     // Âncora UTC absoluta (nanossegundos desde Unix epoch)
-    std::optional<uint64_t> host_timestamp_ns{};   // Relógio monotônico do host (steady_clock) ao enfileirar/gravar
+    std::optional<uint64_t> host_timestamp_ns{};   // Carimbo de bloco no domínio do host. A época depende da origem.
     std::optional<uint64_t> host_arrival_ns{};     // Instante de chegada no host via USB (com jitter de driver)
 
     // Trigger e alinhamento temporal entre canais

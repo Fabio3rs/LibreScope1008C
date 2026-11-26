@@ -657,8 +657,10 @@ void test_queued_host_timestamp() {
     TEST_ASSERT(writer.open(path, 1000, 1));
     std::promise<void> release;
     auto gate = release.get_future().share();
+    core::SampleBatch saved_prefix;
     RecordingQueue queue([&](const core::SampleBatch& batch) {
         gate.wait();
+        if (batch.sequence_id == 1) saved_prefix = batch;
         return writer.write_batch(batch);
     });
     const auto now_ns = []() -> uint64_t {
@@ -671,19 +673,32 @@ void test_queued_host_timestamp() {
     const bool submitted = queue.submit(batch);
     const auto after = now_ns();
     batch.sequence_id = 1;
+    batch.session_id = "queued-prefix";
+    batch.configuration_segment_id = 3;
     batch.host_timestamp_ns = 1234567890123456789ULL;
+    batch.host_arrival_ns = 7654321;
+    batch.utc_anchor_ns = 987654321;
+    batch.trigger_sample_index = 1;
+    batch.channel_skew_ns[0] = 125.0;
+    batch.has_discontinuity = true;
+    batch.gap_duration_ns = 4000;
     const bool submitted_prefix = queue.submit(batch, 1);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     release.set_value();
     queue.finish();
     TEST_ASSERT(submitted && submitted_prefix && writer.close());
+    TEST_ASSERT(saved_prefix.session_id == batch.session_id && saved_prefix.configuration_segment_id == 3);
+    TEST_ASSERT(saved_prefix.host_arrival_ns == batch.host_arrival_ns && saved_prefix.utc_anchor_ns == batch.utc_anchor_ns);
+    TEST_ASSERT(!saved_prefix.trigger_sample_index && saved_prefix.channel_skew_ns == batch.channel_skew_ns);
+    TEST_ASSERT(saved_prefix.has_discontinuity && saved_prefix.gap_duration_ns == batch.gap_duration_ns);
     CaptureReader reader;
     TEST_ASSERT(reader.open(path));
     const auto first = reader.read_next_block();
     TEST_ASSERT(first && first->host_timestamp_ns && *first->host_timestamp_ns >= before &&
                 *first->host_timestamp_ns <= after);
     const auto second = reader.read_next_block();
-    TEST_ASSERT(second && second->host_timestamp_ns == batch.host_timestamp_ns && second->sample_count(0) == 1);
+    TEST_ASSERT(second && second->host_timestamp_ns == batch.host_timestamp_ns && second->sample_count(0) == 1 &&
+                second->has_discontinuity);
     reader.close();
     std::filesystem::remove(path);
 }
