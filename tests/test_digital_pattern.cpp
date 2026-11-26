@@ -145,16 +145,34 @@ void test_squ_serialization_and_roundtrip() {
     std::cout << "  -> PASSED: SQU 2926 bytes format round-trip bit-for-bit identical" << std::endl;
 }
 
-void test_real_squ_files_loading(const std::filesystem::path& fixture_dir) {
-    for (const auto* name : {"scope-default-40-positions.squ", "scope-edited-100-positions.squ",
-                             "scope-edited-300-positions.squ"}) {
-        const auto pattern = DigitalPatternModel::load_squ_file(fixture_dir / name);
+void test_archived_squ_files_loading(const std::filesystem::path& fixture_dir) {
+    struct Fixture {
+        const char* name;
+        size_t positions;
+        bool synthetic;
+    };
+    const Fixture fixtures[] = {
+        {"scope-default-40-positions.squ", 40, false},
+        {"scope-edited-100-positions.squ", 100, false},
+        {"scope-edited-300-positions.squ", 300, false},
+        {"synthetic-63-positions.squ", 63, true},
+        {"synthetic-1440-positions.squ", 1440, true},
+    };
+    for (const auto& fixture : fixtures) {
+        const auto pattern = DigitalPatternModel::load_squ_file(fixture_dir / fixture.name);
         if (!pattern) {
             throw std::runtime_error(pattern.error());
         }
-        assert(pattern->point_count() >= 1 && pattern->point_count() <= 1440);
+        assert(pattern->point_count() == fixture.positions);
         assert(pattern->step_us() >= 1.0);
-        assert(pattern->track_count() >= 3 && pattern->track_count() <= 16);
+        assert(pattern->track_count() == 8);
+        if (fixture.synthetic) {
+            assert(pattern->step_us() == 100.0);
+            for (size_t i = 0; i < fixture.positions; ++i) {
+                const auto expected = static_cast<uint16_t>((73 * i + 19 * (i / 256)) & 0xff);
+                assert(pattern->words()[i] == expected);
+            }
+        }
     }
 }
 
@@ -386,7 +404,7 @@ int main(int argc, char* argv[]) {
         test_model_creation_and_editing();
         test_timing_and_conversions();
         test_squ_serialization_and_roundtrip();
-        test_real_squ_files_loading(QFileInfo(app.arguments().at(1)).filesystemFilePath());
+        test_archived_squ_files_loading(QFileInfo(app.arguments().at(1)).filesystemFilePath());
         test_ckp_60_2_and_cmp_preset();
         test_ckp_36_1_preset();
         test_stepper_motor_preset();
