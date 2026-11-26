@@ -695,6 +695,8 @@ Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --chann
 
 Foi uma execução por perfil, com filesystem e compilador distintos e as duas gravações sustentadas concorrentes. O benchmark registra working set corrente no Windows e pico de RSS no WSL2. Artefatos em `.work/c19-win-{1,8}.json` e `.work/c19-wsl-{1,8}.json`.
 
+Na rodada raw16 de oito canais, o benchmark escreveu 1.000 blocos por execução. No Windows, o P95 de escrita por bloco foi 74,8 µs sem sync e 88,3 µs com sync no fechamento. Os fechamentos individuais levaram 0,123 ms e 26,97 ms. No WSL2, o P95 foi 95,3 µs e 59,9 µs, com fechamentos de 0,036 ms e 35,18 ms. A sincronização ocorre após os blocos, e o P95 de escrita reflete a variação entre rodadas. Houve um fechamento por configuração, portanto esses dados não estimam percentis de fechamento. Logs e JSONs em `.work/c19-raw-{win,wsl}-{off,on}.*`.
+
 - Base `3e9b0aa`, WSL2 x86-64, GCC 13.3 `-O3`, histórico de 16 MiB. Três processos independentes executaram cada perfil, após aquecimento de 1.200 lotes. Cada perfil mediu 20.000 publicações de lotes de oito canais × 500 floats, sem pausas de aquisição. No perfil concorrente, dois leitores fizeram cópias contínuas de janelas de 32 blocos de CH1.
 
 | Leitores | P50 por rodada | P95 por rodada | P99 por rodada |
