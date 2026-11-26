@@ -12,6 +12,7 @@
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_recovery.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
 
 using namespace hantek;
 using namespace hantek::recording;
@@ -617,34 +618,59 @@ void test_audit_detects_evicted_first_block() {
     TEST_ASSERT(report.first_verified_sequence == 11 && report.last_verified_sequence == 11);
 }
 
-void test_v3_integrity_across_byte_boundaries() {
-    const auto original = test::temp_directory() / "v3_byte_boundary_original.lsrec";
-    const auto candidate = test::temp_directory() / "v3_byte_boundary_candidate.lsrec";
+void check_integrity_across_byte_boundaries(bool raw) {
+    const auto original = test::temp_directory() / "byte_boundary_original.lsrec";
+    const auto candidate = test::temp_directory() / "byte_boundary_candidate.lsrec";
+    const auto recovered = test::temp_directory() / "byte_boundary_recovered.lsrec";
     constexpr size_t points = 4;
     constexpr size_t block_count = 2;
-    constexpr size_t block_bytes = sizeof(BlockHeader) + points * 4 * sizeof(float);
-    auto check_candidate = [&](const std::vector<uint8_t>& bytes, size_t complete_blocks, const std::string& context) {
+    const size_t header_bytes = sizeof(CaptureFileHeader) + (raw ? sizeof(CaptureTransformExtension) : 0);
+    const size_t block_bytes = sizeof(BlockHeader) + points * 4 * (raw ? sizeof(core::RawSample) : sizeof(float));
+    auto check_candidate = [&](const std::vector<uint8_t>& bytes, size_t complete_blocks,
+                               bool header_valid, bool indexable, const std::string& context) {
         write_entire_file(candidate, bytes);
         CaptureReader reader;
-        if (!reader.open(candidate)) {
-            if (bytes.size() >= sizeof(CaptureFileHeader))
-                throw std::runtime_error(context + ": valid file header was rejected");
+        if (reader.open(candidate).has_value() != header_valid)
+            throw std::runtime_error(context + ": unexpected file header verdict");
+        if (!header_valid) {
+            if (raw) {
+                IndexedCaptureReader index;
+                TEST_ASSERT(!index.open_file(candidate));
+                const auto result = recover_capture(candidate, recovered);
+                TEST_ASSERT(result && !result->success && !std::filesystem::exists(recovered));
+            }
             return;
         }
         const auto report = reader.audit_integrity();
         if (report.status == CaptureIntegrityStatus::Complete || report.total_blocks_found > complete_blocks)
             throw std::runtime_error(context + ": audit accepted more data than the file can verify");
+        if (raw) {
+            IndexedCaptureReader index;
+            if (index.open_file(candidate).has_value() != indexable ||
+                (indexable && index.total_blocks() != complete_blocks))
+                throw std::runtime_error(context + ": index disagrees with the verified block boundary");
+        }
     };
 
     safe_remove(original);
     CaptureWriter writer;
-    TEST_ASSERT(writer.open(original, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
+    const auto format = raw ? SampleStorageFormat::RawAdc12_Int16 : SampleStorageFormat::Float32_Volts;
+    std::optional<CaptureTransformExtension> extension;
+    if (raw) extension.emplace();
+    TEST_ASSERT(writer.open(original, 100'000.0, 0x0F, format, 0, {}, CaptureCreation::Exclusive,
+                            {}, false, extension));
     writer.enable_completion_trailer(true);
-    for (size_t i = 0; i < block_count; ++i)
-        TEST_ASSERT(writer.write_batch(make_test_batch(i, 1'000'000'000ULL + i * 10'000'000ULL, points)));
-    writer.close(false, ClosureReason::Normal, true);
+    for (size_t i = 0; i < block_count; ++i) {
+        auto batch = make_test_batch(i, 1'000'000'000ULL + i * 10'000'000ULL, points);
+        if (raw) {
+            for (size_t ch = 0; ch < 4; ++ch)
+                batch.raw_channels[ch].assign(points, static_cast<core::RawSample>(2048 + ch + i));
+        }
+        TEST_ASSERT(writer.write_batch(batch));
+    }
+    TEST_ASSERT(writer.close(false, ClosureReason::Normal, true));
     const auto valid = read_entire_file(original);
-    TEST_ASSERT(valid.size() == sizeof(CaptureFileHeader) + block_count * block_bytes + sizeof(CaptureCompletionTrailer));
+    TEST_ASSERT(valid.size() == header_bytes + block_count * block_bytes + sizeof(CaptureCompletionTrailer));
     {
         CaptureReader reader;
         TEST_ASSERT(reader.open(original));
@@ -653,21 +679,30 @@ void test_v3_integrity_across_byte_boundaries() {
     }
 
     for (size_t cut = 0; cut < valid.size(); ++cut) {
-        const size_t complete = cut < sizeof(CaptureFileHeader) ? 0 :
-            std::min(block_count, (cut - sizeof(CaptureFileHeader)) / block_bytes);
-        check_candidate({valid.begin(), valid.begin() + cut}, complete, "truncation at byte " + std::to_string(cut));
+        const bool header_valid = cut >= header_bytes;
+        const size_t complete = header_valid ? std::min(block_count, (cut - header_bytes) / block_bytes) : 0;
+        const bool indexable = header_valid && cut == header_bytes + complete * block_bytes;
+        check_candidate({valid.begin(), valid.begin() + cut}, complete, header_valid, indexable,
+                        "truncation at byte " + std::to_string(cut));
     }
 
     auto changed = valid;
-    // The V3 file header has structural validation. The block headers,
-    // payloads and completion trailer are covered by checksums.
-    for (size_t offset = sizeof(CaptureFileHeader); offset < changed.size(); ++offset) {
+    for (size_t offset = raw ? 0 : header_bytes; offset < changed.size(); ++offset) {
         changed[offset] ^= 1;
-        check_candidate(changed, block_count, "single-bit change at byte " + std::to_string(offset));
+        check_candidate(changed, block_count, offset >= header_bytes, false,
+                        "single-bit change at byte " + std::to_string(offset));
         changed[offset] ^= 1;
     }
     safe_remove(candidate);
     safe_remove(original);
+}
+
+void test_v3_integrity_across_byte_boundaries() {
+    check_integrity_across_byte_boundaries(false);
+}
+
+void test_v4_integrity_across_byte_boundaries() {
+    check_integrity_across_byte_boundaries(true);
 }
 
 int main() {
@@ -686,6 +721,7 @@ int main() {
     run_test("test_timestamp_inversion_detection", test_timestamp_inversion_detection);
     run_test("test_truncated_block_detection", test_truncated_block_detection);
     run_test("test_v3_integrity_across_byte_boundaries", test_v3_integrity_across_byte_boundaries);
+    run_test("test_v4_integrity_across_byte_boundaries", test_v4_integrity_across_byte_boundaries);
     run_test("test_removed_blocks_detection", test_removed_blocks_detection);
     run_test("test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees);
     run_test("test_unsupported_version_detection", test_unsupported_version_detection);
