@@ -594,6 +594,19 @@ No WSL2 x86-64, daemon Release com a temporização de `791a8c2`, Hantek ARM 1.9
 
 As quatro capturas tiveram CRC válido, trailer normal e zero lacunas registradas. As taxas gravadas ficaram até 1,2% abaixo das nominais. Isso mede a entrega de amostras ao gravador em Roll, sem calibrar o oscilador do ADC ou medir o limite do modo Triggered. Artefatos em `/tmp/librescope-roll-rate-ydgdhsq3` e probe em `.work/measure-wsl2-physical-roll.py`.
 
+### C18/C19 — Janela e cadência do Triggered físico
+
+No mesmo WSL2, Hantek ARM 1.9, trigger Auto e CH1 na saída de calibração. Uma gravação de cinco segundos por configuração, com CRC e trailer normal e zero lacunas registradas nas quatro capturas.
+
+| Canais ativos | Índice | Taxa nominal dentro da janela | Amostras por canal e janela | Janelas em 5 s |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 2,4 MSa/s | 4.000 | 17 |
+| 8 | 0 | 300 kSa/s | 500 | 17 |
+| 1 | 3 | 200 kSa/s | 4.000 | 15 |
+| 8 | 3 | 25 kSa/s | 500 | 15 |
+
+No índice 3, 285 intervalos entre bordas ascendentes de CH1, calculados dentro das janelas, mediram 200 amostras com um canal e 25 com oito canais. As duas configurações correspondem a 1 kHz com a taxa nominal. No índice 0, nenhuma janela forneceu duas bordas ascendentes pelo limiar usado. A captura confirma a entrega de janelas naquele índice, e a aferição do clock de 2,4 MSa/s exige uma referência com mais ciclos por janela. Artefatos em `/tmp/librescope-triggered-rate-9ywohwy7`.
+
 ### C10/C19 — IPC de análise profunda com oito canais
 
 - Base `791a8c2`, daemon Qt 6.4.2 Release no WSL2, socket Unix, cliente Python sem privilégios. Simulador Roll no índice 3, oito canais Float32, histórico de 8 MiB, gravação habilitada. Após 1,5 s de aquecimento, o cliente solicitou `latest` com `analysis_blocks=128`, `analysis_points=65536`, posições do preview e medidas, incluída a revisão da última resposta. Conferiu todas as contagens após decodificar base64. A janela se manteve entre 62.000 e 65.536 pontos por canal e o preview manteve 512 por canal.
