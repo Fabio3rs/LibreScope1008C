@@ -635,6 +635,10 @@ A análise das bordas opostas, com limiar no ponto médio entre mínimo e máxim
 
 O cálculo mantém a integral do quadrado do sinal linear por partes. Agora interpola apenas as extremidades fracionárias do intervalo e usa diretamente as amostras nos segmentos interiores. `TestTwentyMeasurements` confere um caso analítico com cruzamentos fracionários e uma lacuna seguida de um ponto fora da janela temporal. Os dois testes de medidas passaram no Windows Release. Uma rodada A/B do benchmark sintético de 20 medidas e oito canais, MinGW 13.1 x64, reduziu a mediana de 16,16 para 11,10 ms e o P95 de 17,24 para 11,82 ms em 250.000 amostras por canal. Os quatro tamanhos medidos tiveram redução da mediana. JSONs locais em `.work/cycle-rms-before.json` e `.work/cycle-rms-after.json`.
 
+No A/B ARM64 via QEMU user mode, GCC 13.3 Release, a mediana para 250.000 amostras por canal foi de 473,94 ms antes e 278,93 ms depois de `849fc53`. O P95 foi de 514,22 para 312,60 ms. Os quatro tamanhos medidos tiveram redução da mediana e `TestDSP` passou. Havia compilação x86-64 concorrente durante as duas execuções, portanto o resultado é direcional. JSONs no WSL2 em `/tmp/librescope-arm64-python.i1c9KO/rms-before.json` e `rms-after.json`.
+
+O build WSL2 x86-64 Qt 6.4.2 Release de `849fc53` passou 53/53 em 20,90 s com `XDG_RUNTIME_DIR` privado e Xvfb. Logs em `/tmp/librescope-qt-wsl2.fS9rKc/current-build.log` e `current-ctest.log`.
+
 ### C06/C19 — Publicação sob contenção
 
 - Base `3e9b0aa`, WSL2 x86-64, GCC 13.3 `-O3`, histórico de 16 MiB. Três processos independentes executaram cada perfil, após aquecimento de 1.200 lotes. Cada perfil mediu 20.000 publicações de lotes de oito canais × 500 floats, sem pausas de aquisição. No perfil concorrente, dois leitores fizeram cópias contínuas de janelas de 32 blocos de CH1.
