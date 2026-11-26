@@ -918,6 +918,15 @@ int main(int argc, char* argv[]) {
 #ifdef QT_TESTLIB_LIB
     QTemporaryDir gapDir;
     const auto gapFile = gapDir.filePath("gap.lsrec");
+    const auto findChannelControl = [panel](const QString& name) -> QQuickItem* {
+        QList<QQuickItem*> pending{panel};
+        while (!pending.empty()) {
+            auto* item = pending.takeLast();
+            if (item->objectName() == name) return item;
+            pending.append(item->childItems());
+        }
+        return nullptr;
+    };
     recording::CaptureWriter writer;
     const auto currentFile = gapDir.filePath("current.lsrec");
     {
@@ -940,6 +949,15 @@ int main(int argc, char* argv[]) {
                       << " vmax=" << scope_ctrl.getMeasurement(0, "vmax").toStdString() << '\n';
             return smoke_failure(__LINE__);
         }
+        auto* scale = findChannelControl("channelScale0");
+        if (!scale) return smoke_failure(__LINE__);
+        const auto previousScale = scope_ctrl.getChannelVoltDiv(0);
+        scope_ctrl.setChannelVoltDiv(0, 1.0);
+        if (!QTest::qWaitFor([&] {
+            return scale->property("displayText").toString() == "1 A" &&
+                   scale->property("currentText").toString() == "1 A";
+        })) return smoke_failure(__LINE__);
+        scope_ctrl.setChannelVoltDiv(0, previousScale);
         const auto live_profile = scope_ctrl.getChannelCalibrationProfile(0);
         scope_ctrl.setChannelCustomProbe(0, "Live voltage probe", 1.0, "V", 0.0);
         if (scope_ctrl.getMeasurement(0, "vmax") != "1,00 A" ||
@@ -1219,15 +1237,6 @@ int main(int argc, char* argv[]) {
     })) return smoke_failure(__LINE__);
 
     panel->setProperty("contentY", 0.0);
-    const auto findChannelControl = [panel](const QString& name) -> QQuickItem* {
-        QList<QQuickItem*> pending{panel};
-        while (!pending.empty()) {
-            auto* item = pending.takeLast();
-            if (item->objectName() == name) return item;
-            pending.append(item->childItems());
-        }
-        return nullptr;
-    };
     auto* scaleSelector = findChannelControl("channelScale0");
     if (!scaleSelector) return smoke_failure(__LINE__);
     auto* scaleText = scaleSelector->property("contentItem").value<QQuickItem*>();

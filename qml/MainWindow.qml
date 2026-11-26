@@ -1118,7 +1118,9 @@ ApplicationWindow {
                                     if (ch !== index) return
                                     channelToggle.checked = scopeController.isChannelActive(ch)
                                     scaleSelector.syncScale()
+                                    scaleSelector.syncUnit()
                                 }
+                                function onMeasurementsUpdated() { scaleSelector.syncUnit() }
                             }
                             CheckBox {
                                 id: channelToggle
@@ -1141,6 +1143,16 @@ ApplicationWindow {
                                 objectName: "channelScale" + index
                                 readonly property var divisions: [0.1, 0.5, 1.0, 2.0, 5.0]
                                 property real effectiveScale: 1.0
+                                property string physicalUnit: "V"
+                                function syncUnit() {
+                                    if (scopeController) physicalUnit = scopeController.getChannelUnit(index)
+                                }
+                                function formatScale(value) {
+                                    if (physicalUnit === "V" && value < 1)
+                                        return (value * 1000).toLocaleString(Qt.locale(), 'g', 3) + " mV"
+                                    return value.toLocaleString(Qt.locale(), 'g', 3) +
+                                        (physicalUnit ? " " + physicalUnit : "")
+                                }
                                 function syncScale() {
                                     if (!scopeController) return
                                     effectiveScale = scopeController.getChannelVoltDiv(index)
@@ -1151,12 +1163,13 @@ ApplicationWindow {
                                 Layout.minimumHeight: 44
                                 leftPadding: 0
                                 rightPadding: 0
-                                model: ["100 mV", "500 mV", "1 V", "2 V", "5 V"]
-                                displayText: currentIndex >= 0 ? currentText :
-                                    (effectiveScale < 1
-                                     ? (effectiveScale * 1000).toLocaleString(Qt.locale(), 'g', 3) + " mV"
-                                     : effectiveScale.toLocaleString(Qt.locale(), 'g', 3) + " V")
-                                Component.onCompleted: syncScale()
+                                model: divisions.map(value => formatScale(value))
+                                displayText: formatScale(effectiveScale)
+                                onModelChanged: syncScale()
+                                Component.onCompleted: {
+                                    syncScale()
+                                    syncUnit()
+                                }
                                 Layout.fillWidth: true
                                 onActivated: (comboIdx) => {
                                     if (scopeController) scopeController.setChannelVoltDiv(index, divisions[comboIdx])
