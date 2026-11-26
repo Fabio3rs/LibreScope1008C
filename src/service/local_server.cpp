@@ -320,9 +320,7 @@ struct Session {
                 const char* boundary = "continuity_unverified";
                 if (block->has_discontinuity) boundary = "acquisition_gap";
                 else if (!previous) boundary = index == 0 ? "range_start" : "unavailable_before";
-                else if (block->configuration_segment_id != previous->configuration_segment_id ||
-                         block->sample_rate_hz != previous->sample_rate_hz ||
-                         block->transforms[ch].unit != previous->transforms[ch].unit ||
+                else if (!same_channel_configuration(*previous, *block, ch) ||
                          block->source != previous->source) boundary = "configuration_change";
                 else if (history_triggered) boundary = "triggered_window";
                 else if (contiguous_sample_batches(*previous, *block, ch))

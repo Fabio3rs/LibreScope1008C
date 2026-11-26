@@ -278,6 +278,17 @@ void test_history_requires_temporal_continuity() {
     after.sequence_id = 11;
     after.timestamp_seconds = 0.01;
     assert(service::contiguous_sample_batches(before, after, 0));
+    after.transforms[0].display_v_per_div = 2.0f;
+    assert(service::contiguous_sample_batches(before, after, 0));
+    after.transforms[0].probe_attenuation = 10.0f;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    after.transforms[0].probe_attenuation = before.transforms[0].probe_attenuation;
+    after.transforms[0].inverted = true;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    after.transforms[0].inverted = false;
+    after.channel_skew_ns[0] = 125.0;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    after.channel_skew_ns[0] = 0;
     after.timestamp_seconds = 5;
     assert(!service::contiguous_sample_batches(before, after, 0));
     after.timestamp_seconds = 0.01;

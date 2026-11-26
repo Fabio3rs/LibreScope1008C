@@ -33,6 +33,19 @@ inline std::filesystem::path argument_path(std::string_view text) {
     return std::filesystem::path(std::u8string(text.begin(), text.end()));
 }
 
+[[nodiscard]] inline bool same_channel_configuration(const core::SampleBatch& before,
+                                                     const core::SampleBatch& after, size_t channel) noexcept {
+    if (channel >= before.transforms.size()) return false;
+    const auto& a = before.transforms[channel];
+    const auto& b = after.transforms[channel];
+    return before.configuration_segment_id == after.configuration_segment_id &&
+           before.sample_rate_hz == after.sample_rate_hz &&
+           before.channel_skew_ns[channel] == after.channel_skew_ns[channel] &&
+           a.unit == b.unit && a.probe_attenuation == b.probe_attenuation &&
+           a.cal_gain == b.cal_gain && a.cal_zero == b.cal_zero &&
+           a.v_per_lsb == b.v_per_lsb && a.cal_offset == b.cal_offset && a.inverted == b.inverted;
+}
+
 [[nodiscard]] inline bool contiguous_sample_batches(const core::SampleBatch& before, const core::SampleBatch& after,
                                size_t channel) {
     if (before.source != after.source || before.session_id != after.session_id ||
@@ -40,9 +53,7 @@ inline std::filesystem::path argument_path(std::string_view text) {
         after.time_quality == core::TimeQuality::HostMonotonic ||
         after.has_discontinuity || after.gap_duration_ns != 0 ||
         before.trigger_sample_index || after.trigger_sample_index ||
-        before.configuration_segment_id != after.configuration_segment_id ||
-        before.sample_rate_hz != after.sample_rate_hz || !after.is_sample_rate_valid() ||
-        before.transforms[channel].unit != after.transforms[channel].unit ||
+        !same_channel_configuration(before, after, channel) || !after.is_sample_rate_valid() ||
         !before.trailing_adc_words.empty()) {
         return false;
     }
