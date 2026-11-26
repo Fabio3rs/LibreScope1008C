@@ -145,6 +145,7 @@ public:
     /**
      * @brief Busca de bloco por índice global de amostra em O(log N)
      * Retorna o índice do bloco que contém a amostra global solicitada.
+     * Retorna nullopt quando o índice está fora da captura.
      */
     [[nodiscard]] std::optional<size_t> seek_by_sample_index(uint64_t sample_index) const;
 

@@ -380,6 +380,19 @@ void test_indexing_single_file() {
     TEST_ASSERT(reader.channel_mask() == 0xFF);
     TEST_ASSERT(reader.start_timestamp_ns() == 1'000'000'000ULL);
     TEST_ASSERT(reader.end_timestamp_ns() == 1'000'000'000ULL + 49 * 10'000'000ULL);
+    const auto end = reader.total_samples_per_channel();
+    TEST_ASSERT(reader.seek_by_sample_index(end - 1) == 49);
+    TEST_ASSERT(!reader.seek_by_sample_index(end));
+    TEST_ASSERT(!reader.seek_by_sample_index(std::numeric_limits<uint64_t>::max()));
+    TEST_ASSERT(reader.sample_rate_hz_at(end - 1) == 50'000.0 && reader.sample_rate_hz_at(end) == 0.0);
+    const auto before_misses = reader.cache_misses();
+    std::vector<CaptureWindowSpan> spans(1);
+    const auto overruns_end = reader.read_window(end - 1, 2, 0, &spans);
+    TEST_ASSERT(!overruns_end && overruns_end.error() == core::DeviceError::InvalidParameter && spans.empty());
+    const auto starts_at_end = reader.read_window(end, 1);
+    TEST_ASSERT(!starts_at_end && starts_at_end.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(reader.cache_misses() == before_misses);
+    TEST_ASSERT(reader.read_window(end - 1, 1));
 
     std::atomic<bool> cancelled{true};
     const auto stopped = reader.open_file(file_path, &cancelled);

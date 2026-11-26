@@ -128,10 +128,7 @@ double IndexedCaptureReader::sample_rate_hz_at(uint64_t sample_index) const noex
     std::lock_guard lock(mutex_);
     const auto block = seek_by_sample_index(sample_index);
     if (!block) return 0.0;
-    const auto& entry = entries_[*block];
-    if (sample_index < entry.global_sample_offset ||
-        sample_index - entry.global_sample_offset >= entry.points_per_channel) return 0.0;
-    return segment_sample_rate(segments_[entry.segment_index].header);
+    return segment_sample_rate(segments_[entries_[*block].segment_index].header);
 }
 
 uint8_t IndexedCaptureReader::channel_mask() const noexcept {
@@ -501,7 +498,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
             return val < (e.global_sample_offset + e.points_per_channel);
         });
 
-    if (it == entries_.end()) return entries_.size() - 1;
+    if (it == entries_.end()) return std::nullopt;
     return std::distance(entries_.begin(), it);
 }
 
@@ -642,8 +639,10 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 ) {
     std::lock_guard lock(mutex_);
     if (spans) spans->clear();
-    if (entries_.empty() || count == 0 || channel_mask == 0 || (spans && max_display_points) ||
-        count > std::numeric_limits<uint64_t>::max() - start_sample) return std::unexpected(core::DeviceError::InvalidParameter);
+    const auto available = total_samples_per_channel();
+    if (count == 0 || channel_mask == 0 || (spans && max_display_points) ||
+        start_sample >= available || count > available - start_sample)
+        return std::unexpected(core::DeviceError::InvalidParameter);
 
     auto start_block_opt = seek_by_sample_index(start_sample);
     if (!start_block_opt) return std::unexpected(core::DeviceError::InvalidParameter);
