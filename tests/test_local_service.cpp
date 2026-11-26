@@ -692,8 +692,11 @@ int main(int argc, char** argv) {
             require(poll([&] { return silent.hasPendingConnections(); }), "viewer did not connect");
             auto* peer = silent.nextPendingConnection();
             require(poll([&] { return peer->canReadLine(); }), "viewer did not request status");
-            require(QJsonDocument::fromJson(peer->readLine()).object()["op"] == "latest",
+            const auto snapshot = QJsonDocument::fromJson(peer->readLine()).object();
+            require(snapshot["op"] == "latest",
                     "viewer sent a command before refreshing remote settings");
+            require(snapshot["include_analysis_samples"].toBool() && !snapshot["include_measurements"].toBool(),
+                    "viewer requested duplicate measurements alongside analysis samples");
             QJsonObject status{{"v", 1}, {"ok", true}, {"state", "idle"}, {"device", "sim"},
                                {"mode", "triggered"}, {"storage", "volts"}, {"rate", 3}, {"channel_mask", mask}};
             peer->write(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');

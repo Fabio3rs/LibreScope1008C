@@ -629,6 +629,7 @@ A análise das bordas opostas, com limiar no ponto médio entre mínimo e máxim
 | Intervalo de 200 ms | 26 | 2.847.070 bytes | 40,45 / 44,68 ms | 655 em 6,54 s | 1 |
 
 - As três capturas mantiveram cerca de 100 blocos/s, com zero rejeições, lacunas ou overruns e trailer LSREC normal. A latência inclui transporte e parsing JSON no cliente, com uma execução por perfil. Não cobre renderização Qt, percentis de uma campanha longa nem vazão física do Hantek. Dados em `/tmp/librescope-deep-ipc-4bo7m_y5/summary.json` e probe em `.work/probe-wsl2-deep-ipc.py`.
+- A GUI passou a solicitar apenas as amostras quando calcula medidas localmente sobre a janela de análise. O daemon deixa de calcular e serializar medidas de um bloco que o cliente descartava. Repetindo o probe de oito canais sem `include_measurements`, as maiores respostas ficaram cerca de 1 KiB menores e as três capturas continuaram sem perdas registradas. A mediana a 200 ms foi 42,70 ms, frente a 40,45 ms na execução anterior. Uma rodada por perfil não demonstra ganho de latência. `TestLocalService` em Windows confirmou o contrato do pedido e o fluxo de análise. Dados em `/tmp/librescope-deep-ipc-u5mo99m_/summary.json`.
 
 ### C06/C19 — Publicação sob contenção
 

@@ -311,7 +311,6 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     message.remove("_preset");
     message.remove("_procedure");
     if (op == "latest") {
-        message["include_measurements"] = true;
         message["include_analysis_samples"] = true;
         const bool roll = service_mode() == "roll";
         const int points = roll && fft_enabled_ && fft_size_ > 4096 ? fft_size_ : 0;
