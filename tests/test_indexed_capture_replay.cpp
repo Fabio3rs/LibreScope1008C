@@ -236,11 +236,13 @@ void test_raw_transform_extension() {
 }
 
 void test_window_crosses_multiple_recorded_gaps() {
+    constexpr uint64_t start_ns = 9'007'199'254'740'993ULL;
     const auto path = test::temp_directory() / "window_multiple_gaps.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 50'000, 1));
     for (uint64_t seq = 0; seq < 4; ++seq) {
         auto batch = make_batch(seq, 128, 1);
+        batch.host_timestamp_ns = start_ns + seq * 10'000'000ULL;
         batch.has_discontinuity = seq == 1 || seq == 3;
         TEST_ASSERT(writer.write_batch(batch));
     }
@@ -258,8 +260,8 @@ void test_window_crosses_multiple_recorded_gaps() {
     TEST_ASSERT(!spans[0].gap_before && !spans[2].gap_before);
     TEST_ASSERT(spans[1].gap_before && spans[1].window_offset == 2);
     TEST_ASSERT(spans[3].gap_before && spans[3].window_offset == 258);
-    TEST_ASSERT(data->host_timestamp_ns == 1'002'520'000ULL);
-    TEST_ASSERT(spans[3].estimated_host_time_ns(1) == 1'030'020'000ULL);
+    TEST_ASSERT(data->host_timestamp_ns == start_ns + 2'520'000ULL);
+    TEST_ASSERT(spans[3].estimated_host_time_ns(1) == start_ns + 30'020'000ULL);
 
     const auto display = reader.read_window(126, 260, 260, nullptr, 1);
     TEST_ASSERT(display && display->channels[0].size() == 260);
@@ -291,10 +293,13 @@ void test_window_crosses_multiple_recorded_gaps() {
             TEST_ASSERT(row < 260);
             const size_t sample = 126 + row;
             const auto expected_ns = absolute
-                ? 1'000'000'000ULL + (sample / 128) * 10'000'000ULL + (sample % 128) * 20'000ULL
+                ? start_ns + (sample / 128) * 10'000'000ULL + (sample % 128) * 20'000ULL
                 : row * 20'000ULL;
-            const auto seconds = std::stod(line.substr(0, line.find(',')));
-            TEST_ASSERT(std::llround(seconds * 1e9) == static_cast<long long>(expected_ns));
+            auto timestamp = line.substr(0, line.find(','));
+            const auto point = timestamp.find('.');
+            TEST_ASSERT(point != std::string::npos && timestamp.size() - point - 1 == 9);
+            timestamp.erase(point, 1);
+            TEST_ASSERT(std::stoull(timestamp) == expected_ns);
             TEST_ASSERT(line.ends_with(row == 2 || row == 258 ? ",1" : ",0"));
             ++row;
         }
