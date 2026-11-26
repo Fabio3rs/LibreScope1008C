@@ -754,7 +754,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             record ? telemetry.total_blocks() : 0,
             cancelled_bytes,
             preview->preview_drops(),
-            queue.in_flight_bytes(),
+            stats.in_flight_bytes,
             queue.max_capacity(),
             queue_policy == hantek::recording::QueueOverflowPolicy::DropAndRecordGap ? "drop" :
             (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop"),
@@ -925,7 +925,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                       << " | Espera max ns: " << stats.max_queue_wait_ns
                       << " | Gravacao max ns: " << stats.max_write_ns
                       << " | Flush max ns: " << stats.max_flush_ns
-                      << " | Fila atual: " << stats.occupied_slots;
+                      << " | Fila atual: " << stats.occupied_slots
+                      << " | Fila bytes: " << stats.in_flight_bytes;
             if (rotating) std::cout << " | Rotacao max ns: " << rotated.max_rotation_ns();
         }
         std::cout << std::flush;
