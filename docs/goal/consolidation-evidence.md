@@ -141,6 +141,8 @@ Este quadro usa os critérios do [relatório histórico de G40](../parity/final-
 
 ## C01 — Baseline Windows
 
+Em `f18ffef`, Windows x64 com MinGW 13.1 e Qt 6.7 Release, build incremental e `ctest -j 3` com Qt offscreen passaram 54/54 em 36,90 s. Inclui recuperação simulada pelo IPC, cursores no replay, integridade LSREC, rotação e instalação headless. Logs `.work/windows-f18ffef-build.log` e `.work/windows-f18ffef-ctest.log`.
+
 Commit `9034c47`, Windows x64 em VM AMD EPYC-Milan, GCC MinGW 13.1, libusb 1.0.30. Builds Ninja novos em `.work/c01-win64-headless` (Debug) e `.work/c01-win64-gui` (Release, Qt 6.7.0). CTest invocado de `$env:TEMP` com `-j 4 --output-on-failure`.
 
 - Antes da correção, o executável da fila reportou 7/8 a partir de `$env:TEMP`, com falha de abertura da captura. O build novo também reproduziu erro de link em `TestAcquisitionStateMachine` por falta de `service::serve`.
