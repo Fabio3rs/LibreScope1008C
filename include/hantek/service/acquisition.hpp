@@ -92,7 +92,7 @@ class AcquisitionHistory {
 
 public:
     static constexpr size_t default_budget = 16 * 1024 * 1024;
-    static constexpr size_t max_query_blocks = 64;
+    static constexpr size_t max_query_blocks = 128;
     static constexpr size_t max_spare_blocks = 8;
 
     explicit AcquisitionHistory(size_t budget = default_budget) : budget_(budget) {}

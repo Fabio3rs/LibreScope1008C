@@ -577,6 +577,7 @@ private:
     int recording_disk_reserve_mib_ = -1;
     bool recording_sync_on_close_ = false;
     QString preview_revision_;
+    int requested_analysis_points_{};
     QString service_capture_generation_;
     QJsonObject service_config_;
     int service_hidden_mask_{};

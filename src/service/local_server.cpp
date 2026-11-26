@@ -1,4 +1,5 @@
 #include "hantek/service/acquisition.hpp"
+#include "hantek/service/ipc_limits.hpp"
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/protocol/digital_pattern.hpp"
@@ -351,9 +352,16 @@ struct Session {
             const auto& desired = request["analysis_blocks"];
             const auto requested_blocks = desired.is_null() ? 1.0 : desired.number_value();
             if (!desired.is_null() && (!analysis || !desired.is_number() ||
-                !(requested_blocks >= 1 && requested_blocks <= AcquisitionHistory::max_query_blocks) ||
+                !(requested_blocks >= 1 && requested_blocks <= max_analysis_blocks) ||
                 std::floor(requested_blocks) != requested_blocks))
-                return error("analysis_blocks requires analysis samples and an integer from 1 to " + std::to_string(AcquisitionHistory::max_query_blocks));
+                return error("analysis_blocks requires analysis samples and an integer from 1 to " + std::to_string(max_analysis_blocks));
+            const auto& desired_points = request["analysis_points"];
+            const auto target_points = desired_points.is_null() ? static_cast<double>(Preview::measurement_points)
+                                                                 : desired_points.number_value();
+            if (!desired_points.is_null() && (!analysis || !desired_points.is_number() ||
+                !(target_points >= 1 && target_points <= Preview::measurement_points) ||
+                std::floor(target_points) != target_points))
+                return error("analysis_points requires analysis samples and an integer from 1 to " + std::to_string(Preview::measurement_points));
             const bool positions = latest && request["include_preview_positions"].bool_value();
             const auto [revision, snapshot] = preview.read(measure || analysis || positions ? 0 : Preview::display_points,
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
@@ -436,7 +444,7 @@ struct Session {
                         auto begin = history->size() - 1;
                         size_t points = 0;
                         for (const auto& channel : history->back()->channels) points = std::max(points, channel.size());
-                        while (begin > 0 && (*history)[begin - 1]) {
+                        while (begin > 0 && points < target_points && (*history)[begin - 1]) {
                             const auto& before = *(*history)[begin - 1];
                             const auto& after = *(*history)[begin];
                             size_t previous_points = 0;
@@ -933,6 +941,11 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
             } else reply = error("invalid JSON request");
             reply["v"] = 1;
             auto line_out = Json(std::move(reply)).dump();
+            if (line_out.size() >= max_reply_bytes) {
+                auto too_large = error("response exceeds the IPC frame limit");
+                too_large["v"] = 1;
+                line_out = Json(std::move(too_large)).dump();
+            }
             line_out.push_back('\n');
             return line_out;
         });

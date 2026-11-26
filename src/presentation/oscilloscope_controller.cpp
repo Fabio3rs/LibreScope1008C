@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include "hantek/service/socket_name.hpp"
 #include "hantek/service/acquisition.hpp"
+#include "hantek/service/ipc_limits.hpp"
 #include "hantek/protocol/packets.hpp"
 #include <QLocale>
 #include <algorithm>
@@ -77,7 +78,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     timer_ = new QTimer(this);
     connect(timer_, &QTimer::timeout, this, &OscilloscopeController::on_timer_tick);
 
-    service_.setReadBufferSize(320 * 1024);
+    service_.setReadBufferSize(service::max_reply_bytes);
     connect(&service_, &QLocalSocket::connected, this, [this] {
         preview_revision_.clear();
         service_request({{"op", "latest"}});
@@ -312,7 +313,14 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     if (op == "latest") {
         message["include_measurements"] = true;
         message["include_analysis_samples"] = true;
-        if (service_mode() == "roll") message["analysis_blocks"] = 4;
+        const bool roll = service_mode() == "roll";
+        const int points = roll && fft_enabled_ && fft_size_ > 4096 ? fft_size_ : 0;
+        if (roll) message["analysis_blocks"] = points ? service::max_analysis_blocks : 4;
+        if (points) message["analysis_points"] = points;
+        if (requested_analysis_points_ != points) {
+            requested_analysis_points_ = points;
+            preview_revision_.clear();
+        }
         message["include_preview_positions"] = true;
         if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
     }
@@ -324,7 +332,8 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
 
 void OscilloscopeController::service_reply() {
     if (!service_.canReadLine()) {
-        if (service_.bytesAvailable() >= 320 * 1024) fail_service_connection(tr("Resposta inválida do serviço"));
+        if (service_.bytesAvailable() >= static_cast<qint64>(service::max_reply_bytes))
+            fail_service_connection(tr("Resposta inválida do serviço"));
         return;
     }
     service_reply_timer_->stop();

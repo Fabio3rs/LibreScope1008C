@@ -406,6 +406,8 @@ int main(int argc, char** argv) {
         const auto configuredRoll = request(tone);
         require(configuredRoll["ok"].toBool() && !configuredRoll["single"].toBool(),
                 "Roll configuration retained the previous Single setting");
+        require(request({{"v", 1}, {"op", "configure_history"}, {"history_bytes", 1024 * 1024}})["ok"].toBool(),
+                "could not reserve history for a deep analysis window");
         require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
                 "Single silently changed the continuous configuration");
         const auto beforeInvalidStart = op("status");
@@ -439,6 +441,10 @@ int main(int argc, char** argv) {
             require(viewer.history_budget_bytes() == op("status")["history_budget_bytes"].toString().toLongLong() &&
                     viewer.history_used_bytes() > 0 && viewer.history_used_bytes() <= viewer.history_budget_bytes(),
                     "local analysis overwrote the service history telemetry");
+            viewer.set_fft_size(65536);
+            require(poll([&] { return viewer.analysis_window_points() == 65000 && viewer.service_ready() &&
+                    viewer.get_channel_data_copy(0).size() == 512; }),
+                    "Qt did not receive the deep Roll window above the old IPC frame limit");
         }
         require(op("stop")["ok"].toBool() &&
                 poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
