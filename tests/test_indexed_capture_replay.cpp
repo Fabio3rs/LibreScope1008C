@@ -650,6 +650,29 @@ void test_session_envelope_overview_zero_load() {
 }
 
 // 5. Leitura de janela arbitraria com decimacao por envelope min/max
+void test_overview_preserves_peaks_and_gaps_after_compaction() {
+    const auto path = test::temp_directory() / "compacted_overview.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50000, 0x01));
+    for (uint64_t i = 0; i < 1025; ++i) {
+        auto batch = make_batch(i, 1, 0x01);
+        batch.channels[0][0] = i == 511 ? -12.0f : i == 1024 ? 23.0f : 0.0f;
+        TEST_ASSERT(writer.write_batch(batch, i == 512 ? Flag_GapDetected : 0));
+    }
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader(IndexedCaptureReader::EnvelopeMode::Overview);
+    TEST_ASSERT(reader.open_file(path));
+    std::vector<float> minimum, maximum;
+    std::vector<bool> gaps;
+    reader.get_session_envelope(0, minimum, maximum, 0, &gaps);
+    TEST_ASSERT(minimum.size() == 257 && maximum.size() == 257 && gaps.size() == 257);
+    TEST_ASSERT(minimum[127] == -12.0f && maximum.back() == 23.0f);
+    TEST_ASSERT(gaps[128] && std::count(gaps.begin(), gaps.end(), true) == 1);
+    const auto pulse = reader.read_window(1024, 1);
+    TEST_ASSERT(pulse && pulse->channels[0] == std::vector<float>{23.0f});
+}
+
 void test_windowed_read_and_decimation() {
     const std::filesystem::path file_path = test::temp_directory() / "test_window_decimate.lsrec";
     safe_remove(file_path);
@@ -839,6 +862,7 @@ void test_ram_ceiling_under_large_replay() {
 
 int main() {
     std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
+    run_test("test_overview_preserves_peaks_and_gaps_after_compaction", test_overview_preserves_peaks_and_gaps_after_compaction);
     run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
     run_test("test_indexed_payload_crc", test_indexed_payload_crc);
     run_test("test_recovery_preserves_explicit_gaps", test_recovery_preserves_explicit_gaps);
