@@ -545,6 +545,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         }
 
         if (res.error() == ReadError::EndOfFile || res.error() == ReadError::SequenceGap) {
+            report.has_terminal_gap = res.error() == ReadError::SequenceGap;
             break;
         } else {
             report.status = CaptureIntegrityStatus::Corrupted;
@@ -592,6 +593,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     if (report.gaps_detected > 0) {
         report.status = CaptureIntegrityStatus::RecordedGaps;
         report.diagnostic_message = "Blocos verificados com lacunas registradas";
+        if (report.has_terminal_gap) report.diagnostic_message += ", incluindo lacuna terminal";
         if (!report.has_completion_trailer) report.diagnostic_message += " e sem trailer de conclusao";
         return report;
     }

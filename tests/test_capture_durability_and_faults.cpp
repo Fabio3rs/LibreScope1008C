@@ -149,7 +149,7 @@ void test_fault_truncation_mid_payload() {
     const auto audit = reader.audit_integrity();
     TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps);
     // The terminal gap marker occupies the footer instead of a completion trailer.
-    TEST_ASSERT(!audit.has_completion_trailer && !audit.is_truncated);
+    TEST_ASSERT(audit.has_terminal_gap && !audit.has_completion_trailer && !audit.is_truncated);
     TEST_ASSERT(audit.total_blocks_found == 5 && audit.gaps_detected == 1);
     reader.close();
 

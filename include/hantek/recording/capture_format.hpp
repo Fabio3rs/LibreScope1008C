@@ -310,6 +310,7 @@ struct CaptureIntegrityReport {
     uint64_t corrupted_blocks_count{0};
     bool is_truncated{false};
     bool has_completion_trailer{false};
+    bool has_terminal_gap{false};
     std::optional<ClosureReason> closure_reason;
     std::optional<uint64_t> trailer_total_blocks;
     std::optional<uint64_t> first_verified_sequence;

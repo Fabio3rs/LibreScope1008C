@@ -236,6 +236,7 @@ int audit_capture(const std::filesystem::path& path) {
         {"corrupted_blocks", std::to_string(report.corrupted_blocks_count)},
         {"is_truncated", report.is_truncated},
         {"has_completion_trailer", report.has_completion_trailer},
+        {"has_terminal_gap", report.has_terminal_gap},
         {"diagnostic_message", report.diagnostic_message},
         {"demonstrated_guarantees", report.demonstrated_guarantees}
     };
