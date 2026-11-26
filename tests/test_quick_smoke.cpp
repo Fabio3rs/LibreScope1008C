@@ -181,7 +181,8 @@ int main(int argc, char* argv[]) {
     const auto framesBench = args.indexOf("--benchmark-frames");
     if (framesBench >= 0) {
         const auto channelArg = args.value(framesBench + 1, QStringLiteral("8"));
-        const bool service = channelArg == "service";
+        const bool analysis = channelArg == "service-dsp";
+        const bool service = channelArg == "service" || analysis;
         if (!service && channelArg != "1" && channelArg != "8") return smoke_failure(__LINE__);
         const int channelCount = service ? 8 : channelArg.toInt();
         using Clock = std::chrono::steady_clock;
@@ -192,6 +193,15 @@ int main(int argc, char* argv[]) {
         window->resize(800, 480);
         if (service) {
             scope_ctrl.set_mode(2);
+            if (analysis) {
+                scope_ctrl.set_fft_channel(0);
+                scope_ctrl.set_fft_size(16384);
+                scope_ctrl.set_fft_enabled(true);
+                scope_ctrl.set_math_channel_a(0);
+                scope_ctrl.set_math_channel_b(1);
+                scope_ctrl.set_math_operator(1);
+                scope_ctrl.set_math_enabled(true);
+            }
         } else {
             scope_ctrl.set_mode(0);
             for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < channelCount);
@@ -204,7 +214,7 @@ int main(int argc, char* argv[]) {
                 const bool hasSamples = !scope_ctrl.get_channel_data_copy(ch).empty();
                 if (hasSamples != (ch < channelCount)) return false;
             }
-            return true;
+            return !analysis || (scope_ctrl.fft_valid() && scope_ctrl.math_valid());
         })) return smoke_failure(__LINE__);
         QTest::qWait(1000);
         const auto times = std::make_shared<FrameTimes>();
@@ -235,6 +245,7 @@ int main(int argc, char* argv[]) {
                   << ", interval P50/P95/P99 (ms): " << percentile(0.5) << " / " << percentile(0.95)
                   << " / " << percentile(0.99) << ", window: " << window->width() << "x" << window->height()
                   << ", source: " << (service ? "recording service" : "local simulator")
+                  << ", FFT and MATH: " << (analysis ? "on" : "off")
                   << ", channels: " << channelCount << '\n';
         return 0;
     }
