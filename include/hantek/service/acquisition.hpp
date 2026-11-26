@@ -140,7 +140,8 @@ public:
             if (!spares_.empty()) {
                 slot = std::move(spares_.back());
                 spares_.pop_back();
-            } else if (!blocks_.empty() && blocks_.front().use_count() == 1 && !fits(required)) {
+            } else if (!blocks_.empty() && blocks_.front().use_count() == 1 && !fits(required) &&
+                       fits(required, blocks_.front()->bytes)) {
                 slot = std::move(blocks_.front());
                 blocks_.pop_front();
                 bytes_ -= slot->bytes;
@@ -165,11 +166,11 @@ public:
             return;
         }
         while (!spares_.empty() && !fits(used)) spares_.pop_back();
-        while (!blocks_.empty() && !fits(used)) evict_front(used);
-        if (!fits(used)) {
+        if (!can_admit(used)) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
+        while (!blocks_.empty() && !fits(used)) evict_front(used);
         try {
             blocks_.push_back(slot);
         } catch (const std::bad_alloc&) {
@@ -271,8 +272,22 @@ private:
         fit(slot.trailing_adc_words);
     }
 
-    [[nodiscard]] bool fits(size_t incoming) const noexcept {
-        return retained_bytes_->load(std::memory_order_relaxed) <= budget_ - incoming;
+    [[nodiscard]] bool fits(size_t incoming, size_t reclaimable = 0) const noexcept {
+        return retained_bytes_->load(std::memory_order_relaxed) - reclaimable <= budget_ - incoming;
+    }
+
+    [[nodiscard]] bool can_admit(size_t incoming) const noexcept {
+        if (fits(incoming)) return true;
+        size_t reclaimable = 0;
+        // The mutex prevents new readers from taking references. Existing
+        // readers may release references while checking, which only frees space.
+        for (const auto& block : blocks_) {
+            if (block.use_count() == 1) {
+                reclaimable += block->bytes;
+                if (fits(incoming, reclaimable)) return true;
+            }
+        }
+        return false;
     }
 
     void evict_front(size_t incoming) {

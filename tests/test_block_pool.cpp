@@ -248,6 +248,25 @@ void test_history_budget_includes_pinned_blocks() {
     assert(history.status().last == 4 && history.status().retained_bytes <= budget);
 }
 
+void test_history_rejected_publish_preserves_existing_window() {
+    constexpr size_t budget = 1024 * 1024;
+    hantek::service::AcquisitionHistory history(budget);
+    history.publish(history_block(0, 1, 150'000));
+    auto pinned = history.share_range(history.generation(), 0, 1);
+    assert(pinned && (*pinned)[0]);
+    history.publish(history_block(1, 1, 50'000));
+    const auto before = history.status();
+    assert(before.blocks == 2 && before.missed == 0);
+    history.publish(history_block(2, 1, 200'000));
+    const auto rejected = history.status();
+    assert(rejected.missed == 1 && rejected.evicted == before.evicted);
+    assert(rejected.first == before.first && rejected.last == before.last && rejected.blocks == before.blocks);
+    pinned.reset();
+    history.publish(history_block(3, 1, 200'000));
+    const auto accepted = history.status();
+    assert(accepted.last == 3 && accepted.missed == 1 && accepted.retained_bytes <= budget);
+}
+
 void test_history_requires_temporal_continuity() {
     using namespace hantek;
     auto before = history_block(10, 1, 10);
@@ -295,6 +314,7 @@ int main() {
     test_history_spare_capacity_does_not_inflate_budget();
     test_history_shared_block_survives_eviction();
     test_history_budget_includes_pinned_blocks();
+    test_history_rejected_publish_preserves_existing_window();
     test_history_requires_temporal_continuity();
     test_history_does_not_return_a_flattened_gap();
     test_sample_batch_pool_basic();
