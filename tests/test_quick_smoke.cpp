@@ -178,7 +178,11 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "[INFO] Active Graphics RHI API: " << api_name << "\n" << std::flush;
 
-    if (args.contains("--benchmark-frames")) {
+    const auto framesBench = args.indexOf("--benchmark-frames");
+    if (framesBench >= 0) {
+        const auto channelArg = args.value(framesBench + 1, QStringLiteral("8"));
+        if (channelArg != "1" && channelArg != "8") return smoke_failure(__LINE__);
+        const int channelCount = channelArg.toInt();
         using Clock = std::chrono::steady_clock;
         struct FrameTimes {
             std::mutex mutex;
@@ -186,11 +190,12 @@ int main(int argc, char* argv[]) {
         };
         window->resize(800, 480);
         scope_ctrl.set_mode(0);
-        for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, true);
+        for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < channelCount);
         scope_ctrl.start();
         QTest::qWait(1000);
         for (int ch = 0; ch < 8; ++ch)
-            if (scope_ctrl.get_channel_data_copy(ch).empty()) return smoke_failure(__LINE__);
+            if (scope_ctrl.get_channel_data_copy(ch).empty() == (ch < channelCount))
+                return smoke_failure(__LINE__);
         const auto times = std::make_shared<FrameTimes>();
         times->swaps.reserve(600);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
@@ -218,7 +223,7 @@ int main(int argc, char* argv[]) {
         std::cout << "Frame swaps: " << swaps.size() << ", FPS: " << intervals.size() / seconds
                   << ", interval P50/P95/P99 (ms): " << percentile(0.5) << " / " << percentile(0.95)
                   << " / " << percentile(0.99) << ", window: " << window->width() << "x" << window->height()
-                  << ", synthetic channels: 8\n";
+                  << ", synthetic channels: " << channelCount << '\n';
         return 0;
     }
 

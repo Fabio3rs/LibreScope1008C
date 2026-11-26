@@ -691,6 +691,8 @@ Na rodada seguinte, a seleção de canais na GUI passou a configurar a máscara 
 
 No Windows x64, MinGW 13.1 e Qt 6.7 Release, a revisão `9f920b9` executou o mesmo perfil de oito canais em 800×480 com Qt Software offscreen. Foram 41,21 swaps/s e intervalos P50/P95/P99 de 21,29/48,91/53,77 ms. Os dois smokes Qt Quick também passaram. Log em `.work/windows-9f920b9-frames.log`. A rodada não foi executada em tela física.
 
+No WSL2/Xvfb, `--benchmark-frames [1|8]` conferiu a presença de amostras somente nos canais selecionados. Duas rodadas por configuração, na ordem 1–8–8–1, deram P95 de 33,53–33,98 ms para um canal e 34,48–34,54 ms para oito no OpenGL. No Qt Software, o P95 ficou em 33,23–33,28 ms e 24,23–24,59 ms, respectivamente. O número de swaps em Software cresceu de 50,28–50,63/s para 61,35–62,16/s. A cadência depende dos pedidos de atualização e não mede o custo de renderizar um frame isolado.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |
