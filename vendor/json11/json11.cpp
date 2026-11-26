@@ -77,8 +77,13 @@ static void dump(bool value, string &out) {
 
 static void dump(const string &value, string &out) {
     out += '"';
+    size_t run_start = 0;
     for (size_t i = 0; i < value.length(); i++) {
         const char ch = value[i];
+        const auto byte = static_cast<uint8_t>(ch);
+        if (byte > 0x1f && ch != '\\' && ch != '"' && byte != 0xe2)
+            continue;
+        out.append(value, run_start, i - run_start);
         if (ch == '\\') {
             out += "\\\\";
         } else if (ch == '"') {
@@ -97,18 +102,20 @@ static void dump(const string &value, string &out) {
             char buf[8];
             snprintf(buf, sizeof buf, "\\u%04x", ch);
             out += buf;
-        } else if (static_cast<uint8_t>(ch) == 0xe2 && static_cast<uint8_t>(value[i+1]) == 0x80
+        } else if (byte == 0xe2 && value.size() - i >= 3 && static_cast<uint8_t>(value[i+1]) == 0x80
                    && static_cast<uint8_t>(value[i+2]) == 0xa8) {
             out += "\\u2028";
             i += 2;
-        } else if (static_cast<uint8_t>(ch) == 0xe2 && static_cast<uint8_t>(value[i+1]) == 0x80
+        } else if (byte == 0xe2 && value.size() - i >= 3 && static_cast<uint8_t>(value[i+1]) == 0x80
                    && static_cast<uint8_t>(value[i+2]) == 0xa9) {
             out += "\\u2029";
             i += 2;
         } else {
             out += ch;
         }
+        run_start = i + 1;
     }
+    out.append(value, run_start, value.size() - run_start);
     out += '"';
 }
 
