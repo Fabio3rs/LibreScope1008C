@@ -27,7 +27,7 @@ Item {
     readonly property real pan: waveformItem ? waveformItem.pan : 0.0
 
     // Metadados reais de aquisição do canal ativo
-    property real sampleRate: (controller && controller.channelSampleRate > 0) ? controller.channelSampleRate : 0.0
+    property real sampleRate: 0.0
     property int sampleCount: 0
     property real rawTimeSpan: 0.0
 
@@ -49,14 +49,9 @@ Item {
     function updateData() {
         if (!controller) return
         physicalUnit = controller.getChannelUnit(activeChannel)
-        sampleRate = (controller.channelSampleRate > 0) ? controller.channelSampleRate : 0.0
-        var cnt = controller.getChannelSampleCount(activeChannel)
-        if (cnt <= 0 && controller.sampleCount > 0) cnt = controller.sampleCount
-        sampleCount = cnt
-        var span = controller.getChannelTimeSpan(activeChannel)
-        if (span <= 0.0 && controller.timeSpanSeconds > 0.0) span = controller.timeSpanSeconds
-        if (span <= 0.0 && sampleCount > 1 && sampleRate > 0.0) span = (sampleCount - 1) / sampleRate
-        rawTimeSpan = span
+        sampleRate = controller.sampleTimingAvailable ? controller.channelSampleRate : 0.0
+        sampleCount = controller.getChannelSampleCount(activeChannel)
+        rawTimeSpan = sampleRate > 0 && sampleCount > 1 ? controller.getChannelTimeSpan(activeChannel) : 0.0
     }
 
     onActiveChannelChanged: {
@@ -81,7 +76,7 @@ Item {
         updateData()
     }
 
-    readonly property bool hasValidData: sampleCount > 0 && sampleRate > 0.0 && rawTimeSpan > 0.0
+    readonly property bool hasValidData: sampleCount > 1 && sampleRate > 0.0 && rawTimeSpan > 0.0
 
     // Intervalo temporal visível na tela
     readonly property real visibleTimeSpan: hasValidData ? (rawTimeSpan / zoom) : 0.0

@@ -967,6 +967,15 @@ int main(int argc, char* argv[]) {
         if (!QTest::qWaitFor([&] {
             return delta->isVisible() && delta->property("text").toString().endsWith(" A");
         })) return smoke_failure(__LINE__);
+        auto* overlay = window->findChild<QQuickItem*>("waveformCursors");
+        if (!overlay || !overlay->property("hasValidData").toBool()) return smoke_failure(__LINE__);
+        scope_ctrl.set_trigger_channel(1);
+        if (!QTest::qWaitFor([&] {
+            return overlay->property("activeChannel").toInt() == 1 &&
+                   overlay->property("sampleCount").toInt() == 0 &&
+                   !overlay->property("hasValidData").toBool() &&
+                   overlay->property("rawTimeSpan").toDouble() == 0.0;
+        })) return smoke_failure(__LINE__);
         window->setProperty("showCursorsToggle", priorCursors);
         scope_ctrl.set_trigger_channel(priorTrigger);
         const auto live_profile = scope_ctrl.getChannelCalibrationProfile(0);
