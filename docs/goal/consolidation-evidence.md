@@ -6,11 +6,11 @@ O relatório de review citado no plano ainda não foi localizado no checkout. Os
 
 ## Estado do aceite em 26/11/2026
 
-Revisão de código `0aafba2`. Os testes e ensaios abaixo identificam suas próprias bases. G40 continua reaberta.
+Revisão de código `87ec7ee`. Os testes e ensaios abaixo identificam suas próprias bases. G40 continua reaberta.
 
 | Critério | Evidência já disponível | Validação restante |
 | --- | --- | --- |
-| C01 · Baseline | Windows Qt 6.7 Release 54/54 em `791a8c2`. A correção udev `459018d` passou em instalação sem privilégios. WSL2 Qt 6.4.2 Release 53/53 e headless Debug ASan/UBSan 34/34 em `0aafba2`. | Revalidar Windows e a matriz de CI Linux nativa na revisão final. |
+| C01 · Baseline | Windows Qt 6.7 Release 54/54 em `87ec7ee`. A correção udev `459018d` passou em instalação sem privilégios. WSL2 Qt 6.4.2 Release 53/53 e headless Debug ASan/UBSan 34/34 em `0aafba2`. | Revalidar a matriz de CI Linux nativa na revisão final. |
 | C02 · Matriz | Inventário, evidências por commit e 16 roteiros de G40 registrados abaixo. | Atualizar cada cenário com a revisão final e conferir a procedência das referências restantes. |
 | C03 · Conversão | Raw16 V4 grava a transformação por canal. A bancada WSL2 confirmou ponta 10× e inversão em quatro segmentos. CSV, replay, GUI e relatório têm regressões de unidade com arquivos sintéticos. | Aferir a calibração em bancada com referência independente e validar transdutores físicos nos fluxos da GUI e do daemon. |
 | C04 · Tempo e gaps | `5549bae` rejeita a junção por sequência após salto de 4,99 s. `791a8c2` separa tempo de chegada USB de continuidade. `b5972fa` unifica a classificação temporal intrabloco dos leitores LSREC. | Validar cursor e DSP sobre janelas com lacunas e preservar a proveniência do relógio original em gravações futuras. |
@@ -32,7 +32,7 @@ Revisão de código `0aafba2`. Os testes e ensaios abaixo identificam suas próp
 | C20 · Distribuição | Windows headless x64/x86 extraídos em caminho Unicode, Linux WSL2 instalado sem privilégios e pacote ARM64 headless executado no QEMU. | Validar o pacote na distribuição alvo do Pi e executar smoke na revisão candidata final. |
 | C21 · G40 | Roteiros reabertos e evidências offline, integradas e físicas listadas por cenário. | Cruzar os critérios numerados com a revisão candidata final e fechar somente com a evidência correspondente. |
 
-O build Windows usou GCC 13.1 e Qt 6.7.0. O CTest completo em `build_qt6_official` passou em 24,92 s. Logs locais em `.work/goal-windows-current-build.log` e `.work/goal-windows-current-ctest.log`.
+Em `87ec7ee`, o rebuild incremental Windows x64 usou GCC 13.1 e Qt 6.7.0. Os 54 testes de `build_qt6_official` passaram em 48,72 s com `ctest --parallel 2`, enquanto as duas gravações seguiam no WSL2. Logs locais em `.work/windows-87ec7ee-build.log` e `.work/windows-87ec7ee-ctest.log`.
 
 ## Achados R01–R11
 
@@ -573,6 +573,7 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 - Piloto em `de4dc68` com Hantek acessado via USB/IP por usuário sem privilégios com grupo `plugdev`. Roll, oito canais, índice 8, 445,778 Sa/s nominais por canal, raw16 V4. Em cinco segundos gravou 534 blocos com trailer normal, zero lacunas, zero overruns e zero corrupção na verificação. Arquivo em `/tmp/librescope-usb-soak-pilot.O6lZVo/roll.lsrec`.
 - Ensaio USB iniciado em 26/11/2026 por volta de 16:30 (UTC−03), com o mesmo perfil, binários copiados para uma árvore separada, duração de 28.800 s, rotação a cada 300 s, reserva de 4 GiB e sincronização no fechamento de cada segmento. O processo foi observado gravando no primeiro minuto, simultaneamente ao ensaio do simulador. Artefatos em `.work/soak-usb-roll-wsl2-8h-20261126-162958`. O aceite de oito horas aguarda o encerramento e a auditoria dos segmentos.
+- O primeiro segmento fechou normalmente após cinco minutos. A CLI verificou 42.195 blocos, sequências 0–42.194, 132.797 amostras por canal, zero lacunas e zero blocos corrompidos. O arquivo raw16 V4 tem 3.644.096 bytes e CRC32 integral `0c73f9f0`, conferido com zlib. As últimas 16 amostras de cada canal renderam CSVs byte a byte iguais na exportação direta e pelo manifesto parcial, com SHA-256 `e703f6252702edfe48ab43c9e7ed6eb5d99cd4c578842f32848352349e3744c3`.
 
 ### C01/C14/C20 — Build limpo Qt no WSL2
 
