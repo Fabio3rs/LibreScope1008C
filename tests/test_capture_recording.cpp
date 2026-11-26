@@ -15,6 +15,7 @@
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/backends/simulated_device.hpp"
 
 using namespace hantek;
@@ -507,6 +508,12 @@ void test_legacy_raw_label_and_invalid_file_headers() {
     TEST_ASSERT(decoded->raw_channels[0].empty());
     TEST_ASSERT(reader.verify_remaining());
     reader.close();
+    {
+        IndexedCaptureReader indexed;
+        TEST_ASSERT(indexed.open_file(path));
+        const auto window = indexed.read_window(0, batch.channels[0].size());
+        TEST_ASSERT(window && window->channels[0] == batch.channels[0]);
+    }
     const auto migrated = test::temp_directory() / "migrated_v1.lsrec";
     const auto recovery = recover_capture(path, migrated);
     TEST_ASSERT(recovery && recovery->success);
