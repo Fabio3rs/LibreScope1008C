@@ -573,15 +573,27 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         gaps->back() = true;
 }
 
-std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(const BlockIndexMetadata& entry) {
+struct IndexedCaptureReader::DiskCursor {
+    CaptureReader reader;
+    std::optional<size_t> segment;
+    uint64_t next_offset = 0;
+};
+
+std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(
+    const BlockIndexMetadata& entry, DiskCursor& cursor) {
     if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
     const auto& seg = segments_[entry.segment_index];
-
-    CaptureReader reader;
-    if (const auto opened = reader.open(seg.path); !opened)
-        return std::unexpected(indexed_read_error(opened.error()));
-    if (reader.header().header_crc32 != seg.header.header_crc32 ||
-        (reader.transform_extension() ? reader.transform_extension()->crc32 : 0) != seg.transform_crc32 ||
+    auto& reader = cursor.reader;
+    if (cursor.segment != entry.segment_index) {
+        if (const auto opened = reader.open(seg.path); !opened)
+            return std::unexpected(indexed_read_error(opened.error()));
+        if (reader.header().header_crc32 != seg.header.header_crc32 ||
+            (reader.transform_extension() ? reader.transform_extension()->crc32 : 0) != seg.transform_crc32)
+            return std::unexpected(core::DeviceError::IoError);
+        cursor.segment = entry.segment_index;
+        cursor.next_offset = reader.header().header_size;
+    }
+    if (cursor.next_offset != entry.file_offset &&
         !reader.file_.seekg(static_cast<std::streamoff>(entry.file_offset)))
         return std::unexpected(core::DeviceError::IoError);
 
@@ -596,6 +608,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
         header.physical_scan_width != entry.physical_scan_width)
         return std::unexpected(core::DeviceError::IoError);
 
+    cursor.next_offset = entry.file_offset + sizeof(BlockHeader) + entry.payload_bytes;
     batch.has_discontinuity = entry.gap_before;
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         if (!batch.raw_channels[ch].empty())
@@ -619,7 +632,8 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 
     // Cache Miss -> Leitura em disco
     ++cache_misses_;
-    auto disk_res = read_block_from_disk(entries_[block_index]);
+    DiskCursor cursor;
+    auto disk_res = read_block_from_disk(entries_[block_index], cursor);
     if (!disk_res) return disk_res;
 
     // Mede tamanho em bytes do lote para o cache
@@ -671,6 +685,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     result.time_quality = core::TimeQuality::Unknown;
 
     uint64_t samples_collected = 0;
+    DiskCursor cursor;
 
     while (curr_block < entries_.size() && samples_collected < count) {
         const auto& entry = entries_[curr_block];
@@ -686,7 +701,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             block = &it->second->batch;
         } else {
             ++cache_misses_;
-            auto disk_res = read_block_from_disk(entry);
+            auto disk_res = read_block_from_disk(entry, cursor);
             if (!disk_res) return disk_res;
             const auto batch_bytes = cached_batch_bytes(*disk_res);
             if (batch_bytes > cache_limit_bytes_) {

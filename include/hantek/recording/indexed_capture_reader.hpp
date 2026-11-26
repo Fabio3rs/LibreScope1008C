@@ -205,7 +205,8 @@ private:
         std::optional<uint32_t> expected_crc = std::nullopt
     );
 
-    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexMetadata& entry);
+    struct DiskCursor;
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexMetadata& entry, DiskCursor& cursor);
 
     mutable std::recursive_mutex mutex_;
     bool is_open_{false};
