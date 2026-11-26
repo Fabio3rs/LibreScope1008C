@@ -256,6 +256,8 @@ Um par de exportações integrais do mesmo snapshot via DrvFs comparou cache de 
 
 A revisão `02755df` passou em TestIndexedCaptureReplay, TestStreamingExport e TestCaptureRecording no WSL2 headless Debug com ASan e UBSan e interrupção em diagnóstico. Essa rodada cobre a reutilização do stream, replay de gaps, exportação e compatibilidade V1. A medição de memória e tempo acima usa Release.
 
+No Windows x64, a revisão `7fcfbd5` compilou com MinGW GCC 13.1 em Release e passou nos três testes direcionados de gravação, replay indexado e exportação. O exportador abriu diretamente o manifesto USB parcial com 33 segmentos, criado no WSL2, e exportou as 16 amostras na fronteira 30–31. As linhas de oito canais, incluindo tempo do host e lacunas, coincidiram com o CSV do WSL2.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
