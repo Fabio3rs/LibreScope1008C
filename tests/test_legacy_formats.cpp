@@ -169,6 +169,10 @@ void test_rfc_round_trip() {
 
     TEST_ASSERT(ss.str().size() == original.expected_file_size());
     TEST_ASSERT(ss.str().size() == 8 + (512 * 2));
+    TEST_ASSERT(ss.str().substr(0, 8) == std::string("\x00\x02\x00\x00\x03\x00\x00\x08", 8));
+    std::istringstream extra(ss.str() + "x");
+    const auto oversized = RfcFormat::read(extra);
+    TEST_ASSERT(!oversized && oversized.error() == RfcError::InvalidSize);
 
     ss.seekg(0);
     auto read_res = RfcFormat::read(ss);

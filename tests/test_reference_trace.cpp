@@ -93,6 +93,10 @@ void test_rfc_file_round_trip() {
         std::filesystem::file_size(tmp_file) != file_size) {
         throw std::runtime_error("RFC accepted a gap or overwrote the existing reference");
     }
+    auto current = original;
+    current.unit = core::PhysicalUnit::Amperes;
+    if (dsp::ReferenceManager::save_rfc_file(current, tmp_file))
+        throw std::runtime_error("RFC accepted an unrepresentable current reference");
 
     auto load_res = dsp::ReferenceManager::load_rfc_file(tmp_file, core::VoltageRange::Range_20V, 100'000.0);
     assert(load_res.has_value());

@@ -574,6 +574,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
     auto reference_session = storage::SessionDocument::create_default();
     reference_session.reference.enabled = true;
     reference_session.reference.sample_rate_hz = 2000.0;
+    reference_session.reference.unit = "bar";
     reference_session.reference.acquisition = dsp::ReferenceAcquisition{
         1.25f, 2044.0f, 0.01f, -0.5f, true, 800.0
     };
@@ -616,7 +617,8 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.restoreSession(reference_url).value("success").toBool());
     assert(fresh.current_session_file() == QUrl(reference_url).toLocalFile());
     assert(fresh.ref_sample_rate() == 2000.0);
-    assert(fresh.cursor_volt1_readout().contains("2.000 V"));
+    assert(fresh.ref_unit() == "bar");
+    assert(fresh.cursor_volt1_readout().contains("2.000 bar"));
     fresh.setCursor1Position(0.0015, 0.0);
     assert(fresh.cursor_volt1_readout() == "---");
 
@@ -627,6 +629,7 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     const auto [saved, result] = storage::SessionDocument::load_from_file(
         QFileInfo(saved_path).filesystemFilePath());
     assert(result.success && saved && saved->reference.acquisition);
+    assert(saved->reference.unit == "bar");
     const auto& metadata = *saved->reference.acquisition;
     assert(metadata.cal_gain == 1.25f);
     assert(metadata.cal_zero == 2044.0f);

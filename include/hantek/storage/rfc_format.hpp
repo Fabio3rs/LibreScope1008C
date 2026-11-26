@@ -1,11 +1,10 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <vector>
 #include <expected>
 #include <iostream>
-#include <span>
-#include <cstring>
 
 namespace hantek::storage {
 
@@ -34,20 +33,13 @@ struct RfcWaveform {
 class RfcFormat {
 public:
     static std::expected<RfcWaveform, RfcError> read(std::istream& is) {
-        std::vector<char> buffer((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
-        if (buffer.size() < RfcWaveform::kHeaderSize) {
-            return std::unexpected(RfcError::InvalidSize);
-        }
-
-        const uint8_t* ptr = reinterpret_cast<const uint8_t*>(buffer.data());
-
+        std::array<uint8_t, RfcWaveform::kHeaderSize> header{};
+        if (!is.read(reinterpret_cast<char*>(header.data()), header.size()))
+            return std::unexpected(is.bad() ? RfcError::IoError : RfcError::InvalidSize);
         RfcWaveform rfc{};
-        // Offset 0x00: uint32_t num_points (4 bytes little-endian)
-        std::memcpy(&rfc.num_points, ptr, sizeof(uint32_t));
-        // Offset 0x04: uint16_t volt_div (2 bytes little-endian)
-        std::memcpy(&rfc.volt_div, ptr + 4, sizeof(uint16_t));
-        // Offset 0x06: uint16_t zero_pos (2 bytes little-endian)
-        std::memcpy(&rfc.zero_pos, ptr + 6, sizeof(uint16_t));
+        rfc.num_points = read_u16(header.data()) | (uint32_t{read_u16(header.data() + 2)} << 16);
+        rfc.volt_div = read_u16(header.data() + 4);
+        rfc.zero_pos = read_u16(header.data() + 6);
 
         if (rfc.num_points == 0) {
             return std::unexpected(RfcError::TooFewPoints);
@@ -56,19 +48,16 @@ public:
             return std::unexpected(RfcError::TooManyPoints);
         }
 
-        size_t expected_size = RfcWaveform::kHeaderSize + (rfc.num_points * sizeof(int16_t));
-        if (buffer.size() < expected_size) {
+        std::vector<uint8_t> payload(rfc.num_points * sizeof(int16_t));
+        if (!is.read(reinterpret_cast<char*>(payload.data()), payload.size()))
+            return std::unexpected(is.bad() ? RfcError::IoError : RfcError::InvalidSize);
+        if (is.peek() != std::char_traits<char>::eof())
             return std::unexpected(RfcError::InvalidSize);
-        }
+        if (is.bad()) return std::unexpected(RfcError::IoError);
 
         rfc.samples.resize(rfc.num_points);
-        const uint8_t* sample_ptr = ptr + RfcWaveform::kHeaderSize;
         for (size_t i = 0; i < rfc.num_points; ++i) {
-            int16_t sample = static_cast<int16_t>(
-                static_cast<uint16_t>(sample_ptr[i * 2]) |
-                (static_cast<uint16_t>(sample_ptr[i * 2 + 1]) << 8)
-            );
-            rfc.samples[i] = sample;
+            rfc.samples[i] = static_cast<int16_t>(read_u16(payload.data() + i * 2));
         }
 
         return rfc;
@@ -85,16 +74,15 @@ public:
         std::vector<uint8_t> out(rfc.expected_file_size());
 
         // Header (8 bytes)
-        std::memcpy(out.data(), &rfc.num_points, sizeof(uint32_t));
-        std::memcpy(out.data() + 4, &rfc.volt_div, sizeof(uint16_t));
-        std::memcpy(out.data() + 6, &rfc.zero_pos, sizeof(uint16_t));
+        write_u16(out.data(), static_cast<uint16_t>(rfc.num_points));
+        write_u16(out.data() + 2, static_cast<uint16_t>(rfc.num_points >> 16));
+        write_u16(out.data() + 4, rfc.volt_div);
+        write_u16(out.data() + 6, rfc.zero_pos);
 
         // Sample data
         uint8_t* sample_ptr = out.data() + RfcWaveform::kHeaderSize;
         for (size_t i = 0; i < rfc.num_points; ++i) {
-            uint16_t val = static_cast<uint16_t>(rfc.samples[i]);
-            sample_ptr[i * 2] = static_cast<uint8_t>(val & 0xFF);
-            sample_ptr[i * 2 + 1] = static_cast<uint8_t>((val >> 8) & 0xFF);
+            write_u16(sample_ptr + i * 2, static_cast<uint16_t>(rfc.samples[i]));
         }
 
         os.write(reinterpret_cast<const char*>(out.data()), out.size());
@@ -102,6 +90,16 @@ public:
             return std::unexpected(RfcError::IoError);
         }
         return {};
+    }
+
+private:
+    static constexpr uint16_t read_u16(const uint8_t* bytes) noexcept {
+        return static_cast<uint16_t>(bytes[0] | (uint16_t{bytes[1]} << 8));
+    }
+
+    static constexpr void write_u16(uint8_t* bytes, uint16_t value) noexcept {
+        bytes[0] = static_cast<uint8_t>(value);
+        bytes[1] = static_cast<uint8_t>(value >> 8);
     }
 };
 

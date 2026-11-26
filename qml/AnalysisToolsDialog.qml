@@ -538,6 +538,12 @@ Dialog {
                     }
                     Label {
                         Layout.fillWidth: true
+                        text: qsTr("RFC guarda tensão quantizada. Salve a sessão para preservar a unidade, a taxa e as lacunas da referência.")
+                        color: ScopeTheme.textSecondary
+                        wrapMode: Text.Wrap
+                    }
+                    Label {
+                        Layout.fillWidth: true
                         visible: text.length > 0
                         text: scopeController ? scopeController.refFileError : ""
                         color: ScopeTheme.stateWarning

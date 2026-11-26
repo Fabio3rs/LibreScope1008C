@@ -17,9 +17,11 @@ O formato `.rfc` (Reference File) do Hantek Scope original armazena um cabeçalh
 +-------------------------------------------------------+
 ```
 
-### Conversão de Escala e Quantização:
-$$V_{\text{física}} = (s_i - \text{zero\_pos}) \times V_{\text{LSB}} \times \text{attenuation}$$
-$$s_i = \text{clamp}\left(\text{round}\left(2048 + \frac{V_{\text{física}}}{V_{\text{LSB}} \times \text{attenuation}}\right), 0, 4095\right)$$
+### Conversão de escala e quantização
+
+O LibreScope lê o cabeçalho little-endian e calcula a tensão em volts a partir de `(amostra - zero_pos) × V/LSB`, usando a faixa codificada. Para códigos de faixa desconhecidos, a interface usa a faixa nominal de ±20 V. A taxa pode ser informada na importação. Quando fica em branco, o tempo permanece desconhecido.
+
+A exportação converte mV e kV para volts e arredonda os valores para contagens ADC na faixa selecionada. O fator de ponta já está incorporado nas amostras físicas. A exportação recusa valores fora da faixa, lacunas e grandezas diferentes de tensão. Para preservar a unidade original, a taxa, os dados da aquisição e as lacunas, salve a sessão LibreScope com a curva de referência.
 
 ## 3. Desacoplamento e Independência da REF
 1. **Independência de Taxa e Base de Tempo:** A captura estática isola o vetor de amostras e metadados (`sample_rate_hz`, `unit`, `statistics`). Mudanças de base de tempo ou taxa na aquisição ao vivo não afetam a curva de referência.
