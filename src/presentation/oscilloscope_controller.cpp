@@ -334,6 +334,7 @@ void OscilloscopeController::service_reply() {
             deferred_.first().value("op") == "start") deferred_.removeFirst();
         service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
         service_status_ = service_error_;
+        if (pending_.value("op") == "configure_history") emit historyTelemetryChanged();
     } else {
         const auto generation = reply.value("capture_generation").toString();
         if (!generation.isEmpty() && generation != service_capture_generation_) {
@@ -352,13 +353,10 @@ void OscilloscopeController::service_reply() {
                 reply.value("gap_resumed_sequence").toString());
         if (gap != replay_position_) { replay_position_ = gap; emit replayPositionChanged(); }
         if (reply.contains("history_bytes")) {
-            history_used_bytes_ = reply.value("history_bytes").toString().toLongLong();
+            history_used_bytes_ = reply.value("history_retained_bytes").toString(reply.value("history_bytes").toString()).toLongLong();
             history_budget_bytes_ = reply.value("history_budget_bytes").toString().toLongLong();
             history_blocks_count_ = reply.value("history_blocks").toString().toInt();
             history_duration_sec_ = reply.value("history_duration_sec").toDouble();
-            if (reply.contains("analysis_blocks")) {
-                analysis_window_points_ = reply.value("analysis_blocks").toInt(1) * 4000;
-            }
             emit historyTelemetryChanged();
         }
         service_device_ = reply.value("device").toString();
@@ -1747,14 +1745,15 @@ void OscilloscopeController::on_timer_tick() {
 }
 
 void OscilloscopeController::set_history_budget_bytes(qint64 bytes) {
-    if (bytes >= 0 && bytes <= 512LL * 1024 * 1024 && history_budget_bytes_ != bytes) {
-        history_budget_bytes_ = bytes;
-        local_history_.reset(static_cast<size_t>(bytes));
-        emit historyTelemetryChanged();
-        if (mode_ == 2) {
-            service_request({{"op", "configure"}, {"history_bytes", static_cast<double>(bytes)}});
-        }
+    if (bytes < 0 || bytes > 512LL * 1024 * 1024) return;
+    if (mode_ == 2) {
+        service_request({{"op", "configure_history"}, {"history_bytes", static_cast<double>(bytes)}});
+        return;
     }
+    if (history_budget_bytes_ == bytes) return;
+    history_budget_bytes_ = bytes;
+    local_history_.reset(static_cast<size_t>(bytes));
+    emit historyTelemetryChanged();
 }
 
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
@@ -1762,12 +1761,14 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
         std::lock_guard lock(data_mutex_);
         latest_batch_ = batch;
     }
-    local_history_.publish(batch);
-    const auto h = local_history_.status();
-    history_budget_bytes_ = h.budget;
-    history_used_bytes_ = h.bytes;
-    history_blocks_count_ = static_cast<int>(h.blocks);
-    history_duration_sec_ = h.retained_duration_sec;
+    if (mode_ != 2) {
+        local_history_.publish(batch);
+        const auto h = local_history_.status();
+        history_budget_bytes_ = h.budget;
+        history_used_bytes_ = h.retained_bytes;
+        history_blocks_count_ = static_cast<int>(h.blocks);
+        history_duration_sec_ = h.retained_duration_sec;
+    }
     analysis_window_points_ = static_cast<int>(batch.max_voltage_sample_count());
     emit historyTelemetryChanged();
 

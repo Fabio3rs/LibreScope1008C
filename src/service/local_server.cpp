@@ -171,6 +171,7 @@ struct Session {
     Json::object status() const {
         std::string reported_state = state;
         if (reported_state == "ready") reported_state = "idle";
+        const auto history = preview.history.status();
 
         Json::object result{
             {"ok", true},
@@ -188,14 +189,15 @@ struct Session {
             {"sync_on_close", recording_sync_on_close},
             {"recording", preview.recording.load()},
             {"single", single_mode},
-            {"capture_generation", std::to_string(preview.history.generation())},
+            {"capture_generation", std::to_string(history.generation)},
             {"blocks", std::to_string(preview.blocks.load())},
-            {"history_bytes", std::to_string(preview.history.status().bytes)},
-            {"history_peak_bytes", std::to_string(preview.history.status().peak_bytes)},
+            {"history_bytes", std::to_string(history.bytes)},
+            {"history_retained_bytes", std::to_string(history.retained_bytes)},
+            {"history_peak_bytes", std::to_string(history.peak_bytes)},
             {"history_budget_bytes", std::to_string(history_budget)},
-            {"history_blocks", std::to_string(preview.history.status().blocks)},
-            {"history_spare_pool_blocks", std::to_string(preview.history.status().spare_pool_blocks)},
-            {"history_duration_sec", preview.history.status().retained_duration_sec},
+            {"history_blocks", std::to_string(history.blocks)},
+            {"history_spare_pool_blocks", std::to_string(history.spare_pool_blocks)},
+            {"history_duration_sec", history.retained_duration_sec},
             {"error", last_error}
         };
         if (!trigger.empty()) {
@@ -232,6 +234,17 @@ struct Session {
         refresh();
         if (request["v"].number_value() != 1) return error("unsupported version");
         const auto op = request["op"].string_value();
+        if (op == "configure_history") {
+            const auto& field = request["history_bytes"];
+            const auto budget = field.number_value();
+            if (!field.is_number() || !(budget >= 0 && budget <= 512 * 1024 * 1024) ||
+                std::floor(budget) != budget) return error("history_bytes requires integer bytes from 0 to 512 MiB");
+            if (history_budget != static_cast<size_t>(budget) || preview.history.status().budget != budget) {
+                preview.history.reset(static_cast<size_t>(budget));
+                history_budget = static_cast<size_t>(budget);
+            }
+            return status();
+        }
         if (op == "history") {
             const auto h = preview.history.status();
             return Json::object{{"ok", true}, {"budget_bytes", std::to_string(h.budget)},
@@ -473,11 +486,6 @@ struct Session {
                 reply["analysis_time"] = analysis_time;
             }
             if (measure) reply["measurements"] = std::move(measurements);
-            const auto h_status = preview.history.status();
-            reply["history_bytes"] = std::to_string(h_status.bytes);
-            reply["history_budget_bytes"] = std::to_string(history_budget);
-            reply["history_blocks"] = std::to_string(h_status.blocks);
-            reply["history_duration_sec"] = h_status.retained_duration_sec;
             return reply;
         }
         if (op == "stop") {

@@ -233,6 +233,7 @@ Dialog {
                     readonly property var budgets: [16 * 1024 * 1024, 32 * 1024 * 1024, 64 * 1024 * 1024, 128 * 1024 * 1024, 256 * 1024 * 1024, 512 * 1024 * 1024]
                     model: ["16 MiB", "32 MiB", "64 MiB", "128 MiB", "256 MiB", "512 MiB"]
                     currentIndex: scopeController ? Math.max(0, budgets.indexOf(scopeController.historyBudgetBytes)) : 1
+                    enabled: scopeController && (scopeController.mode !== 2 || scopeController.serviceReady)
                     Layout.fillWidth: true
                     Layout.minimumHeight: 44
                     onActivated: (idx) => {

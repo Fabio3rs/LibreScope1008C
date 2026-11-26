@@ -61,6 +61,8 @@ With analysis enabled, `analysis_blocks` can request up to four blocks ending at
 
 `analysis_generation` is the decimal capture generation used by `history_range`. Together with `analysis_first_sequence` and `analysis_blocks`, it identifies the window even when a later acquisition reuses sequence numbers.
 
+Send `{"v":1,"op":"configure_history","history_bytes":67108864}` to set the RAM history budget independently of acquisition settings. The value must be an integer between 0 and 512 MiB. A changed budget starts a new history generation while acquisition and recording can continue. The reply acknowledges the applied budget as `history_budget_bytes`. `history_bytes` counts active blocks and `history_retained_bytes` includes reserves and blocks still held by readers.
+
 Status replies expose the same identifier as `capture_generation`. The Qt client clears the previous waveform and derived results when this value changes, before publishing the running state of the new generation.
 
 For a synthetic reference tone, set `sim_ch1_hz` on `configure` or pass `--sim-ch1-hz HZ` to the acquisition CLI. Enable CH1 on the simulator and choose a positive frequency below half the channel sample rate. Omitting the setting on a new configuration restores the default 50 Hz tone.

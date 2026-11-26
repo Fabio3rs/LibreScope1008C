@@ -112,6 +112,17 @@ int main(int argc, char** argv) {
             gui.set_trigger_level(1.5);
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
+            constexpr qint64 budget = 64 * 1024 * 1024;
+            gui.set_history_budget_bytes(budget);
+            require(poll([&] { return gui.history_budget_bytes() == budget; }), "GUI did not confirm remote history budget");
+            const auto history = op("history");
+            require(history["budget_bytes"].toString().toLongLong() == budget &&
+                    !request({{"v", 1}, {"op", "configure_history"}, {"history_bytes", 1.5}})["ok"].toBool(),
+                    "service did not apply or validate the history budget");
+            const auto duplicate = request({{"v", 1}, {"op", "configure_history"}, {"history_bytes", static_cast<double>(budget)}});
+            require(duplicate["capture_generation"] == history["generation"], "unchanged budget reset the history");
+            gui.set_history_budget_bytes(256 * 1024);
+            require(poll([&] { return gui.history_budget_bytes() == 256 * 1024; }), "GUI did not restore history budget");
             require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
                              {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
                              {"channel_ranges", QJsonObject{{"2","400mV"},{"8","2.5V"}}},
@@ -425,6 +436,9 @@ int main(int argc, char** argv) {
                     viewer.get_channel_data_copy(0).size() == 512 &&
                     viewer.fft_valid() && std::abs(viewer.fft_peak_frequency() - 1000.0) <= viewer.fft_frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");
+            require(viewer.history_budget_bytes() == op("status")["history_budget_bytes"].toString().toLongLong() &&
+                    viewer.history_used_bytes() > 0 && viewer.history_used_bytes() <= viewer.history_budget_bytes(),
+                    "local analysis overwrote the service history telemetry");
         }
         require(op("stop")["ok"].toBool() &&
                 poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
