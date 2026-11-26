@@ -4,6 +4,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <list>
@@ -203,7 +204,8 @@ private:
     mutable std::recursive_mutex mutex_;
     bool is_open_{false};
     std::vector<IndexedSegment> segments_;
-    std::vector<BlockIndexEntry> entries_;
+    // Grow in chunks to avoid retaining two large index arrays during a scan.
+    std::deque<BlockIndexEntry> entries_;
     // Only needed when host timestamps regress in file order.
     std::vector<size_t> timestamp_order_;
     void index_timestamp_order();
