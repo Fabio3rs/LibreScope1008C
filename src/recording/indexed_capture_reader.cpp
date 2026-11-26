@@ -365,11 +365,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     }
     bool terminal_gap = false;
     uint64_t offset = header.header_size;
+    const bool retain_payload = expected_crc.has_value() || envelope_mode_ != EnvelopeMode::Skip;
     for (;;) {
         if (cancel && cancel->load(std::memory_order_relaxed))
             return std::unexpected(core::DeviceError::OperationCancelled);
         BlockHeader b_hdr{};
-        const auto decoded = reader.decode_next_block(nullptr, nullptr, true, &b_hdr);
+        const auto decoded = reader.decode_next_block(nullptr, nullptr, retain_payload, &b_hdr);
         if (!decoded) {
             if (decoded.error() == ReadError::SequenceGap) {
                 if (expected_crc) accumulate_crc(USB_GAP_TRAILER);

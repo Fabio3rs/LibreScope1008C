@@ -847,6 +847,8 @@ A auditoria LSREC passou a validar payloads em blocos de até 64 KiB mesmo quand
 
 Duas cópias da fixture de 48 MiB receberam um valor ADC fora da faixa na primeira palavra após a fronteira de 64 KiB. Com CRC original, `--audit` retornou CRC mismatch. Com CRC recalculado, retornou erro de layout ou amostra. Ambas foram classificadas Corrupted, sem blocos aceitos, sob o mesmo teto de 24 MiB. A origem permaneceu intacta.
 
+A indexação para exportar um LSREC avulso sem overview passou a validar o payload em trechos de 64 KiB. O índice ainda lê integralmente o payload quando produz overview ou valida o CRC integral fornecido pelo manifesto. No WSL2, a CLI abriu uma fixture de dois blocos raw16, validou os 48 MiB do primeiro e exportou somente as duas amostras do segundo sob teto de 24 MiB. O CSV conferiu os oito canais em 0 e 0,01 V e os índices 3.145.728 e 3.145.729. Passaram TestIndexedCaptureReplay e TestStreamingExport. Artefatos em `/tmp/ls-audit-large-block-ywcvm48u`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
