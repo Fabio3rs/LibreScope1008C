@@ -758,7 +758,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             queue.max_capacity(),
             queue_policy == hantek::recording::QueueOverflowPolicy::DropAndRecordGap ? "drop" :
             (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop"),
-            stats.max_write_ns, stats.max_flush_ns, stats.max_queue_wait_ns});
+            stats.max_write_ns, stats.max_flush_ns, stats.max_queue_wait_ns,
+            rotating ? rotated.max_rotation_ns() : 0});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;

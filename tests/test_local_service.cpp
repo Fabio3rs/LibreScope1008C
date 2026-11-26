@@ -608,6 +608,8 @@ int main(int argc, char** argv) {
                 "rotated recording did not write three blocks");
         require(op("stop")["ok"].toBool(), "rotated recording did not stop");
         require(poll([&] { return op("status")["state"] == "finished"; }), "rotated recording did not finish");
+        require(op("recording")["max_rotation_ns"].toString().toULongLong() > 0,
+                "recording diagnostics did not report the completed rotation");
         QFile manifestFile(started["manifest"].toString());
         require(manifestFile.open(QIODevice::ReadOnly), "rotated manifest did not open");
         const auto manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
@@ -685,7 +687,8 @@ int main(int argc, char** argv) {
         require(poll([&] { auto r = op("error"); return r["state"] == "error" &&
                 !r["error"].toString().isEmpty(); }), "file-open failure did not reach client");
         const auto failed_recording = op("recording");
-        require(failed_recording["blocks"] == "0" && failed_recording["peak_queue_blocks"].toInt(-1) == 0,
+        require(failed_recording["blocks"] == "0" && failed_recording["peak_queue_blocks"].toInt(-1) == 0 &&
+                failed_recording["max_rotation_ns"] == "0",
                 "failed start retained previous recording diagnostics");
 
         // A user-space peer acknowledges the initial snapshot, then stalls a configure.
