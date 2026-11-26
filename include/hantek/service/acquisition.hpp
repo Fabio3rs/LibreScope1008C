@@ -111,10 +111,11 @@ public:
     // destroyed after the lock is released.
     void reset(size_t budget) {
         std::deque<std::shared_ptr<RetainedBlock>> released;
-        std::vector<std::shared_ptr<RetainedBlock>> spares;
+        decltype(spares_) spares;
         std::lock_guard lock(mutex_);
         released.swap(blocks_);
         spares.swap(spares_);
+        spare_count_ = 0;
         bytes_ = peak_bytes_ = evicted_ = 0;
         missed_.store(0, std::memory_order_relaxed);
         budget_ = budget;
@@ -126,20 +127,19 @@ public:
     }
 
     void publish(const core::SampleBatch& batch) {
+        const auto required = block_bytes(batch, false);
         std::shared_ptr<RetainedBlock> slot;
         uint64_t publish_generation{};
         {
             std::lock_guard lock(mutex_);
             if (!budget_) return;
-            const auto required = block_bytes(batch, false);
             if (required > budget_) {
                 missed_.fetch_add(1, std::memory_order_relaxed);
                 return;
             }
             publish_generation = generation();
-            if (!spares_.empty()) {
-                slot = std::move(spares_.back());
-                spares_.pop_back();
+            if (spare_count_) {
+                slot = std::move(spares_[--spare_count_]);
             } else if (!blocks_.empty() && blocks_.front().use_count() == 1 && !fits(required) &&
                        fits(required, blocks_.front()->bytes)) {
                 slot = std::move(blocks_.front());
@@ -165,7 +165,7 @@ public:
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        while (!spares_.empty() && !fits(used)) spares_.pop_back();
+        while (spare_count_ && !fits(used)) spares_[--spare_count_].reset();
         if (!can_admit(used)) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
@@ -184,7 +184,7 @@ public:
 
     [[nodiscard]] Status status() const {
         std::lock_guard lock(mutex_);
-        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), spares_.size(), retained_bytes_->load(std::memory_order_relaxed),
+        Status result{budget_, bytes_, peak_bytes_, blocks_.size(), spare_count_, retained_bytes_->load(std::memory_order_relaxed),
                       evicted_, missed_.load(std::memory_order_relaxed), generation(), 0.0, {}, {}};
         if (!blocks_.empty()) {
             const auto& front = blocks_.front()->batch;
@@ -295,8 +295,8 @@ private:
         blocks_.pop_front();
         bytes_ -= block->bytes;
         ++evicted_;
-        if (block.use_count() == 1 && spares_.size() < max_spare_blocks && fits(incoming))
-            spares_.push_back(std::move(block));
+        if (block.use_count() == 1 && spare_count_ < max_spare_blocks && fits(incoming))
+            spares_[spare_count_++] = std::move(block);
     }
 
     static size_t block_bytes(const core::SampleBatch& batch, bool capacity) {
@@ -310,7 +310,8 @@ private:
     }
     mutable std::mutex mutex_;
     std::deque<std::shared_ptr<RetainedBlock>> blocks_;
-    std::vector<std::shared_ptr<RetainedBlock>> spares_;
+    std::array<std::shared_ptr<RetainedBlock>, max_spare_blocks> spares_;
+    size_t spare_count_{};
     std::shared_ptr<std::atomic_size_t> retained_bytes_{std::make_shared<std::atomic_size_t>(0)};
     size_t budget_{0}, bytes_{0}, peak_bytes_{0};
     uint64_t evicted_{0};
