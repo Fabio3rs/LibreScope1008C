@@ -272,20 +272,34 @@ void test_window_crosses_multiple_recorded_gaps() {
         }
     }
 
-    const auto csv = test::temp_directory() / "window_multiple_gaps.csv";
     ExportOptions options;
-    options.time_reference = TimeReference::AbsoluteTimestamp;
     options.start_sample = 126;
     options.sample_count = 260;
     options.chunk_samples = 258;
-    const auto exported = StreamingExporter{}.export_to_file(reader, csv, options);
-    TEST_ASSERT(exported && exported->gaps_recorded == 2);
-    std::ifstream input(csv);
-    std::vector<std::string> gap_times;
-    for (std::string line; std::getline(input, line);) {
-        if (line.ends_with(",1")) gap_times.push_back(line.substr(0, line.find(',')));
+    for (const auto reference : {TimeReference::AbsoluteTimestamp, TimeReference::RelativeSeconds}) {
+        const bool absolute = reference == TimeReference::AbsoluteTimestamp;
+        const auto csv = test::temp_directory() /
+            (absolute ? "window_gaps_absolute.csv" : "window_gaps_relative.csv");
+        options.time_reference = reference;
+        const auto exported = StreamingExporter{}.export_to_file(reader, csv, options);
+        TEST_ASSERT(exported && exported->gaps_recorded == 2);
+        std::ifstream input(csv);
+        TEST_ASSERT(input);
+        size_t row = 0;
+        for (std::string line; std::getline(input, line);) {
+            if (line.empty() || line.front() < '0' || line.front() > '9') continue;
+            TEST_ASSERT(row < 260);
+            const size_t sample = 126 + row;
+            const auto expected_ns = absolute
+                ? 1'000'000'000ULL + (sample / 128) * 10'000'000ULL + (sample % 128) * 20'000ULL
+                : row * 20'000ULL;
+            const auto seconds = std::stod(line.substr(0, line.find(',')));
+            TEST_ASSERT(std::llround(seconds * 1e9) == static_cast<long long>(expected_ns));
+            TEST_ASSERT(line.ends_with(row == 2 || row == 258 ? ",1" : ",0"));
+            ++row;
+        }
+        TEST_ASSERT(row == 260);
     }
-    TEST_ASSERT((gap_times == std::vector<std::string>{"1.010000000", "1.030000000"}));
 }
 
 void test_recovery_preserves_explicit_gaps() {
