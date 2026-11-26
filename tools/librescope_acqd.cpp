@@ -206,9 +206,10 @@ int scan_gaps(const std::filesystem::path& path) {
     };
     for (;;) {
         std::optional<CaptureGap> gap;
-        auto window = reader.read_next_recovering([&](const CaptureGap& found) { gap = found; }, {}, false);
-        if (gap) report(*gap, window ? window->host_timestamp_ns : std::nullopt);
-        if (window) { previous_time_ns = window->host_timestamp_ns; ++windows; continue; }
+        auto window = reader.read_next_header_recovering([&](const CaptureGap& found) { gap = found; });
+        const auto time_ns = window ? std::optional(static_cast<uint64_t>(window->timestamp_ns)) : std::nullopt;
+        if (gap) report(*gap, time_ns);
+        if (window) { previous_time_ns = time_ns; ++windows; continue; }
         if (window.error() != ReadError::EndOfFile) {
             std::cerr << to_string(window.error()) << '\n';
             return 1;

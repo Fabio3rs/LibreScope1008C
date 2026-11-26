@@ -90,6 +90,8 @@ public:
     // Reports missing regions before returning the next independently verified window.
     [[nodiscard]] std::expected<core::SampleBatch, ReadError> read_next_recovering(
         const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop = {}, bool include_samples = true);
+    [[nodiscard]] std::expected<BlockHeader, ReadError> read_next_header_recovering(
+        const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop = {});
 
     /**
      * @brief Lê e valida todos os blocos do arquivo
@@ -120,6 +122,9 @@ private:
     friend class IndexedCaptureReader;
 
     std::expected<void, ReadError> process_next_block(core::SampleBatch* output);
+    std::expected<BlockHeader, ReadError> recover_next_block(
+        const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop,
+        core::SampleBatch* output, bool include_samples);
     std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true,
                                                     BlockHeader* decoded_header = nullptr);
     bool find_next_marker(std::streamoff start, std::stop_token stop);

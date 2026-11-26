@@ -211,6 +211,20 @@ bool CaptureReader::find_next_marker(std::streamoff start, std::stop_token stop)
 
 std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
         const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop, bool include_samples) {
+    core::SampleBatch batch;
+    if (const auto result = recover_next_block(on_gap, stop, &batch, include_samples); !result)
+        return std::unexpected(result.error());
+    return batch;
+}
+
+std::expected<BlockHeader, ReadError> CaptureReader::read_next_header_recovering(
+        const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop) {
+    return recover_next_block(on_gap, stop, nullptr, false);
+}
+
+std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
+        const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop,
+        core::SampleBatch* output, bool include_samples) {
     if (!is_open_) return std::unexpected(ReadError::FileNotFound);
     if (file_.bad()) return std::unexpected(ReadError::IoError);
     if (file_.eof()) return std::unexpected(ReadError::EndOfFile);
@@ -223,20 +237,21 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
     for (;;) {
         if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
         const auto offset = file_.tellg();
-        core::SampleBatch batch;
-        uint8_t flags{};
-        auto result = decode_next_block(&batch, &flags, include_samples);
-        if (result && !(flags & acquisition_error_flags)) {
-            if (!reason && ((expected && *expected != batch.sequence_id) || (flags & Flag_GapDetected)))
+        BlockHeader block{};
+        auto result = decode_next_block(output, nullptr, include_samples, &block);
+        if (result && !(block.flags & acquisition_error_flags)) {
+            const uint64_t sequence = block.seq_id;
+            if (!reason && ((expected && *expected != sequence) || (block.flags & Flag_GapDetected)))
                 reason = ReadError::SequenceGap;
             if (reason) {
-                batch.has_discontinuity = true;
-                on_gap({uint64_t(begin), uint64_t(offset), expected, batch.sequence_id, *reason});
+                if (output) output->has_discontinuity = true;
+                on_gap({uint64_t(begin), uint64_t(offset), expected, sequence, *reason});
             }
-            return batch;
+            return block;
         }
         if (result) {
             if (!reason) reason = ReadError::AcquisitionError;
+            if (output) *output = {};
             continue;
         }
         if (result.error() == ReadError::IoError) return std::unexpected(result.error());
