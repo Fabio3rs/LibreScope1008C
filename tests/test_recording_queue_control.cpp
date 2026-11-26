@@ -2,6 +2,7 @@
 #include <iostream>
 #include <vector>
 #include <filesystem>
+#include <future>
 #include <chrono>
 #include <thread>
 #include <cassert>
@@ -186,35 +187,42 @@ void test_policy_drop_and_record_gap_with_capture_file() {
 
 // 3. Politica BlockProducer aguardando espaco sem perdas sob backpressure
 void test_policy_block_producer() {
+    using namespace std::chrono_literals;
     std::vector<uint64_t> written_seqs;
-    std::mutex mtx;
+    std::promise<void> release_sink;
+    auto sink_gate = release_sink.get_future();
 
     RecordingQueue queue([&](const core::SampleBatch& b) -> std::expected<void, core::DeviceError> {
-        std::this_thread::sleep_for(std::chrono::milliseconds(8));
-        std::lock_guard lock(mtx);
+        if (sink_gate.wait_for(5s) != std::future_status::ready)
+            return std::unexpected(core::DeviceError::Timeout);
         written_seqs.push_back(b.sequence_id);
         return {};
-    }, {}, QueueOverflowPolicy::BlockProducer);
+    }, {}, QueueOverflowPolicy::BlockProducer, 3);
+    queue.set_block_timeout(3s);
 
-    TEST_ASSERT(queue.overflow_policy() == QueueOverflowPolicy::BlockProducer);
-
-    // Dispara produtor que envia 14 blocos
-    std::thread producer([&] {
-        for (uint64_t i = 0; i < 14; ++i) {
-            bool ok = queue.submit(make_batch(i));
-            TEST_ASSERT(ok);
-        }
+    for (size_t i = 0; i < queue.capacity(); ++i) {
+        const bool queued = queue.submit(make_batch(i));
+        if (!queued) release_sink.set_value();
+        TEST_ASSERT(queued);
+    }
+    const bool full = queue.size() == queue.capacity();
+    std::promise<void> submitting;
+    auto producer_started = submitting.get_future();
+    auto producer = std::async(std::launch::async, [&] {
+        auto batch = make_batch(queue.capacity());
+        submitting.set_value();
+        return queue.submit(batch);
     });
-
-    producer.join();
+    const bool started = producer_started.wait_for(1s) == std::future_status::ready;
+    const bool blocked = producer.wait_for(50ms) == std::future_status::timeout;
+    release_sink.set_value();
+    const bool accepted = producer.get();
     queue.finish();
 
+    TEST_ASSERT(full && started && blocked && accepted);
     TEST_ASSERT(queue.statistics().rejected == 0);
     TEST_ASSERT(queue.error() == core::DeviceError::None);
-    TEST_ASSERT(written_seqs.size() == 14);
-    for (size_t i = 0; i < 14; ++i) {
-        TEST_ASSERT(written_seqs[i] == i);
-    }
+    TEST_ASSERT((written_seqs == std::vector<uint64_t>{0, 1, 2, 3}));
 }
 
 // 4. Politica BlockProducer com timeout configurado
