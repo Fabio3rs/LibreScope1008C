@@ -46,6 +46,7 @@ def check(path):
     reference = reference_linear(1024)
     vendor_reference = reference_linear(1024, vendor=True)
     seen = set()
+    spectra = {}
     with path.open(encoding="utf-8") as corpus:
         for line in corpus:
             row = json.loads(line)
@@ -59,6 +60,7 @@ def check(path):
                     not all(value is not None and math.isfinite(value) for value in itertools.chain(vendor, local))):
                 raise ValueError(f"Incomplete or invalid spectrum for {key}")
             seen.add(key)
+            spectra[key] = (vendor, local)
             signal, window, decibels = key
             for label, model, observed in (("LibreScope", reference, local),
                                             ("Vendor", vendor_reference, vendor)):
@@ -84,6 +86,19 @@ def check(path):
                     raise ValueError(f"Vendor Bartlett response no longer matches a ramp for {key}")
     if seen != expected:
         raise ValueError(f"Missing spectra: {sorted(expected - seen)}")
+    for signal, window in itertools.product(SIGNALS, range(6)):
+        vendor_linear, local_linear = spectra[signal, window, 0]
+        vendor_db, local_db = spectra[signal, window, 1]
+        previous_db = 0
+        for k, (linear, actual) in enumerate(zip(vendor_linear, vendor_db)):
+            if linear > 0:
+                previous_db = 20 * math.log10(linear)
+            if abs(actual - previous_db) > 1e-4:
+                raise ValueError(f"Unexpected vendor dB conversion for {(signal, window)}, bin {k}")
+        for k, (linear, actual) in enumerate(zip(local_linear, local_db)):
+            expected_db = 20 * math.log10(linear) if linear > 1e-12 else -120
+            if abs(actual - expected_db) > 1e-4:
+                raise ValueError(f"Unexpected LibreScope dB conversion for {(signal, window)}, bin {k}")
 
 
 if __name__ == "__main__":
