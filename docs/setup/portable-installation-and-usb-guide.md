@@ -29,7 +29,7 @@ Na instalação pelo CMake, execute o mesmo script no prefixo instalado, por exe
 O script executa automaticamente:
 1. Cópia da regra para `/etc/udev/rules.d/99-hantek1008c.rules`
 2. Recarregamento das regras com `udevadm control --reload-rules && udevadm trigger`
-3. Inclusão do usuário no grupo `plugdev`
+3. Inclusão do usuário no grupo `plugdev`, que recebe acesso de leitura e escrita aos nós USB do Hantek com modo `0660`.
 
 ### 3.3. Configuração Específica para Raspberry Pi (Pi 4 / Pi 5)
 - **Driver Gráfico:** Ativar driver V3D com aceleração por hardware no `raspi-config` (`Advanced Options` $\to$ `Glamor / Wayland`).

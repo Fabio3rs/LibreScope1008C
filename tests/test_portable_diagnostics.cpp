@@ -51,8 +51,8 @@ void test_udev_rule_content() {
     TEST_ASSERT(content.find("0783") != std::string::npos);
     TEST_ASSERT(content.find("5725") != std::string::npos);
     TEST_ASSERT(content.find("1008") != std::string::npos);
-    TEST_ASSERT(content.find("uaccess") != std::string::npos);
-    TEST_ASSERT(content.find("plugdev") != std::string::npos);
+    TEST_ASSERT(content.find("MODE=\"0660\", GROUP=\"plugdev\"") != std::string::npos);
+    TEST_ASSERT(content.find("0666") == std::string::npos);
 }
 
 void test_winusb_inf_content() {

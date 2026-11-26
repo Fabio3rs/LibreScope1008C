@@ -13,6 +13,7 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 echo "[1/3] Copiando regra udev para ${TARGET_RULE}..."
+groupadd -f plugdev
 cp "${SCRIPT_DIR}/99-hantek1008c.rules" "${TARGET_RULE}"
 chmod 644 "${TARGET_RULE}"
 
@@ -26,12 +27,11 @@ else
 fi
 
 echo "[3/3] Verificando grupos de acesso..."
-CURRENT_USER="${SUDO_USER:-$USER}"
+CURRENT_USER="${SUDO_USER:-$(id -un)}"
 if id -nG "${CURRENT_USER}" | grep -qw "plugdev"; then
     echo "      Usuário '${CURRENT_USER}' já pertence ao grupo 'plugdev'."
 else
     echo "      Adicionando '${CURRENT_USER}' ao grupo 'plugdev'..."
-    groupadd -f plugdev
     usermod -aG plugdev "${CURRENT_USER}"
     echo "      [AVISO] Faça logout e login novamente para aplicar a adesão ao grupo plugdev."
 fi

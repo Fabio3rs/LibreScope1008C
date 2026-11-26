@@ -3,8 +3,5 @@
 # Product ID: 0x5725 (Hantek 1008C original) e 0x1008 (variantes de firmware)
 # Endpoints:  0x81 (Bulk IN), 0x02 (Bulk OUT)
 
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0783", ATTRS{idProduct}=="5725", MODE="0666", GROUP="plugdev", TAG+="uaccess"
-SUBSYSTEM=="usb_device", ATTRS{idVendor}=="0783", ATTRS{idProduct}=="5725", MODE="0666", GROUP="plugdev", TAG+="uaccess"
-
-SUBSYSTEM=="usb", ATTRS{idVendor}=="0783", ATTRS{idProduct}=="1008", MODE="0666", GROUP="plugdev", TAG+="uaccess"
-SUBSYSTEM=="usb_device", ATTRS{idVendor}=="0783", ATTRS{idProduct}=="1008", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0783", ATTR{idProduct}=="5725", MODE="0660", GROUP="plugdev"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0783", ATTR{idProduct}=="1008", MODE="0660", GROUP="plugdev"
