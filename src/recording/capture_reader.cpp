@@ -366,7 +366,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     // Strict block reads still expose the samples for callers inspecting those blocks.
     const bool copy_samples = output && include_samples && !(flags && (b_hdr.flags & acquisition_error_flags));
     // The index builds envelopes directly from the validated payload.
-    const bool index_payload = decoded_header && !output;
+    const bool index_payload = include_samples && decoded_header && !output;
     const auto buffer_size = (copy_samples || index_payload) ? payload_size : std::min(payload_size, verification_chunk);
     if (buffer_size > verification_chunk && buffer_size > payload_buffer_.capacity()) {
         // A plausible corrupt header can request the full 50 MiB limit in a tiny file.

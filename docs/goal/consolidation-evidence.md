@@ -842,6 +842,8 @@ Na mesma rodada, a auditoria USB dos segmentos 15–17 confirmou CRC, trailer no
 - O build headless Clang/libc++ 19 usou `-stdlib=libc++ -fexperimental-library -fprofile-instr-generate -fcoverage-mapping -gline-tables-only`. O perfil passou em 18/18 subtestes de gravação e 22/22 de replay USB. `llvm-profdata-19` e `llvm-cov-19` produziram perfis e relatórios separados. Cobertura de linhas nos binários instrumentados: 47,28% e 66,55%, respectivamente. Os contadores LLVM medem execução de código. O perfil de heap e a contagem de instruções vieram do Valgrind.
 - Artefatos locais em `.work/wsl2-mock-profiles-bd390e4`. Binários instrumentados em `/tmp/ls-llvm19-profile.Gquxwr` no WSL2. O Hantek permaneceu dedicado à gravação sustentada.
 
+A auditoria LSREC passou a validar payloads em blocos de até 64 KiB mesmo quando pede o cabeçalho decodificado. O índice ainda pode solicitar o payload integral. No WSL2 Release, `--audit` verificou uma fixture V4 de oito canais com um bloco raw16 de 48 MiB (3.145.728 amostras por canal) sob teto de 24 MiB de espaço virtual, incluindo CRC e trailer normal. Passaram os três testes de integridade, gravação e replay indexado. Fixture local em `/tmp/ls-audit-large-block-ywcvm48u`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
