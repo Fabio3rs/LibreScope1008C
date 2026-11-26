@@ -298,6 +298,8 @@ O exportador WSL2 abriu o manifesto simulado de 19 segmentos fechados, somando 5
 
 A repetição do recorte simulado de 19 segmentos no Windows i686 sob Job Object de 128 MiB completou em 9,76 s e teve pico de 10.047.488 bytes de memória privada comprometida. Os 16 índices globais, os 32 valores de CH1 e CH8 e a coluna de lacunas coincidiram com o WSL2. O tempo inclui toda a indexação, em NTFS nativo e com cache de filesystem disponível. Artefatos em `.work/x86-sim-4gb-c9911e28-33a1-4852-bd8b-5861b17811cc`.
 
+No WSL2, SIGINT durante a indexação do manifesto simulado de 5,10 GB retornou código 2 com Operation cancelled, sem destino nem estágio temporário. SIGINT após começar a exportação do snapshot USB retornou código 3. Por padrão, não publicou CSV; com `--keep-partial`, publicou 1.058.776 bytes. Nenhuma das duas execuções deixou diretório de estágio. Logs em `/tmp/ls-cancel-index.dyYrlV` e `/tmp/ls-cancel-output-iiqlv1vx`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
