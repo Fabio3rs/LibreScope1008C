@@ -72,6 +72,31 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
     return b;
 }
 
+void test_overview_extrema_across_payload_chunks() {
+    const auto path = test::temp_directory() / "chunked_overview.lsrec";
+    constexpr uint8_t mask = 0x05;
+    constexpr size_t points = 17'000;
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, mask));
+    auto batch = make_batch(0, points, mask);
+    batch.channels[0].assign(points, 0.0f);
+    batch.channels[2].assign(points, 4.0f);
+    batch.channels[0][16'383] = -8.0f;
+    batch.channels[0][16'384] = 19.0f;
+    batch.channels[0].back() = std::numeric_limits<float>::quiet_NaN();
+    batch.channels[2].front() = -3.0f;
+    batch.channels[2].back() = 27.0f;
+    TEST_ASSERT(writer.write_batch(batch));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(path));
+    const auto entry = reader.index_entry(0);
+    TEST_ASSERT(entry.min_volts[0] == -8.0f && entry.max_volts[0] == 19.0f);
+    TEST_ASSERT(std::isnan(entry.min_volts[1]) && std::isnan(entry.max_volts[1]));
+    TEST_ASSERT(entry.min_volts[2] == -3.0f && entry.max_volts[2] == 27.0f);
+}
+
 void test_raw_ranges_in_index_and_window() {
     constexpr uint8_t mask = 0x25; // CH1, CH3, CH6
     ChannelRanges ranges{};
@@ -866,6 +891,7 @@ void test_ram_ceiling_under_large_replay() {
 } // namespace
 
 int main() {
+    run_test("test_overview_extrema_across_payload_chunks", test_overview_extrema_across_payload_chunks);
     std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
     run_test("test_overview_preserves_peaks_and_gaps_after_compaction", test_overview_preserves_peaks_and_gaps_after_compaction);
     run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
