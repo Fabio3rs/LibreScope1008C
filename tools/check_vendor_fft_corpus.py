@@ -1,7 +1,9 @@
 """Check the documented differential FFT cases from vendor_fft_probe JSONL."""
 import itertools
+import cmath
 import json
 import math
+import struct
 import sys
 from pathlib import Path
 
@@ -10,8 +12,34 @@ SIGNALS = ("sine_1vpk_bin64", "sine_1vpk_bin64_5", "dc_1v")
 TOLERANCE = 1e-6
 
 
+def reference_linear(n):
+    """Compute the one-sided spectrum directly, using the probe's float input."""
+    cosines = [(1,), (.5, -.5), (.54, -.46), (.42, -.5, .08), None,
+               (.5, -.965, .645, -.194, .0161)]
+    weighted = {}
+    for window, coefficients in enumerate(cosines):
+        weights = [sum(a * math.cos(math.tau * k * i / (n - 1))
+                       for k, a in enumerate(coefficients)) if coefficients is not None
+                   else 1 - abs(2 * i / (n - 1) - 1) for i in range(n)]
+        weight_sum = sum(weights)
+        for signal, frequency in zip(SIGNALS, (64, 64.5, None)):
+            samples = [1 if frequency is None else
+                       struct.unpack("f", struct.pack("f", math.sin(math.tau * frequency * i / n)))[0]
+                       for i in range(n)]
+            weighted[signal, window] = [s * w / weight_sum for s, w in zip(samples, weights)]
+
+    magnitudes = {key: [] for key in weighted}
+    for k in range(n // 2 + 1):
+        basis = [cmath.exp(-1j * math.tau * k * i / n) for i in range(n)]
+        scale = 1 if k in (0, n // 2) else 2
+        for key, samples in weighted.items():
+            magnitudes[key].append(scale * abs(sum(x * y for x, y in zip(samples, basis))))
+    return magnitudes
+
+
 def check(path):
     expected = set(itertools.product(SIGNALS, range(6), range(2)))
+    reference = reference_linear(1024)
     seen = set()
     with path.open(encoding="utf-8") as corpus:
         for line in corpus:
@@ -27,6 +55,13 @@ def check(path):
                 raise ValueError(f"Incomplete or invalid spectrum for {key}")
             seen.add(key)
             signal, window, decibels = key
+            for k, (linear, actual) in enumerate(zip(reference[signal, window], local)):
+                if decibels and linear < 1e-7:
+                    continue
+                expected_value = 20 * math.log10(linear) if decibels else linear
+                tolerance = 1e-4 if decibels else TOLERANCE
+                if abs(actual - expected_value) > tolerance:
+                    raise ValueError(f"LibreScope diverged from direct DFT for {key}, bin {k}")
             if signal == SIGNALS[0] and window < 4 and not decibels:
                 if (vendor.index(max(vendor)) != 64 or local.index(max(local)) != 64 or
                         max(abs(a - b) for a, b in zip(vendor, local)) >= TOLERANCE):
