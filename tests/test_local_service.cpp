@@ -744,6 +744,25 @@ int main(int argc, char** argv) {
         require(poll([&] { return waiting.replay_position().contains("Aguardando dados do USB") &&
                                   waiting.get_channel_data_copy(0).empty(); }),
                 "USB recovery status kept a stale waveform");
+        require(poll([&] { return recoveryPeer->canReadLine(); }), "viewer stopped polling during USB recovery");
+        const auto retry = QJsonDocument::fromJson(recoveryPeer->readLine()).object();
+        require(retry["op"] == "latest" && !retry.contains("if_preview_revision"),
+                "viewer asked the service to omit the post-recovery snapshot");
+        auto resumed = recovery;
+        resumed.remove("recovering_usb");
+        resumed.remove("gap_pending_sequence");
+        resumed["gap_expected_sequence"] = "2";
+        resumed["gap_resumed_sequence"] = "3";
+        resumed["sequence"] = "3";
+        resumed["preview_revision"] = "3";
+        QJsonArray resumedTraces{QJsonArray{3.0, 4.0}};
+        for (int ch = 1; ch < 8; ++ch) resumedTraces.append(QJsonArray{});
+        resumed["latest"] = resumedTraces;
+        recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
+        recoveryPeer->flush();
+        require(poll([&] { return waiting.replay_position().contains("retomada em 3") &&
+                                  waiting.get_channel_data_copy(0) == std::vector<float>{3.0f, 4.0f}; }),
+                "USB recovery did not restore the waveform with a gap notice");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;
