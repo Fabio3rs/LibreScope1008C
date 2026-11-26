@@ -73,9 +73,11 @@ with tempfile.TemporaryDirectory() as root:
     events = [json.loads(line) for line in scan.stdout.splitlines()]
     gaps = [event for event in events if event["event"] == "gap"]
     if resume:
-        if not any(gap["resumed_sequence"] is not None
-                   and int(gap["resumed_sequence"]) > int(gap["expected_sequence"]) for gap in gaps):
+        if not gaps or any(gap["resumed_sequence"] is None or gap["expected_sequence"] is None for gap in gaps):
             raise RuntimeError(f"Expected readable data after a queue gap: {events!r}")
+        missing = [int(gap["resumed_sequence"]) - int(gap["expected_sequence"]) for gap in gaps]
+        if min(missing) <= 0 or sum(missing) != int(counters[1]):
+            raise RuntimeError(f"Recorded gap lengths {missing} disagree with {int(counters[1])} queue rejections")
     elif len(gaps) != 1 or gaps[0]["resumed_sequence"] is not None:
         raise RuntimeError(f"Expected exactly one terminal gap: {events!r}")
     if int(events[-1]["gap_regions"]) != len(gaps) or int(events[-1]["readable_blocks"]) == 0:
