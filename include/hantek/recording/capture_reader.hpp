@@ -48,7 +48,8 @@ struct CaptureGap {
 /// Leitor e validador de integridade de capturas binárias LibreScope (.lsrec)
 class CaptureReader {
 public:
-    CaptureReader();
+    static constexpr size_t sequential_buffer_bytes = 256 * 1024;
+    explicit CaptureReader(size_t read_buffer_bytes = 0);
     ~CaptureReader();
 
     // Proíbe cópia
@@ -128,6 +129,7 @@ private:
     std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true,
                                                     BlockHeader* decoded_header = nullptr);
     bool find_next_marker(std::streamoff start, std::stop_token stop);
+    std::vector<char> read_buffer_;
     std::ifstream file_;
     std::filesystem::path path_;
     CaptureFileHeader header_{};

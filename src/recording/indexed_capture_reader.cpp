@@ -322,11 +322,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 ) {
     if (cancel && cancel->load(std::memory_order_relaxed))
         return std::unexpected(core::DeviceError::OperationCancelled);
-    // Keep sequential reads grouped, including when each payload exceeds the
-    // default filebuf capacity. The storage outlives the reader.
-    std::vector<char> read_buffer(256 * 1024);
-    CaptureReader reader;
-    reader.file_.rdbuf()->pubsetbuf(read_buffer.data(), read_buffer.size());
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     if (const auto opened = reader.open(path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
 

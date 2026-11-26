@@ -36,14 +36,16 @@ std::string_view to_string(ReadError error) noexcept {
     return "Unknown read error";
 }
 
-CaptureReader::CaptureReader() = default;
+CaptureReader::CaptureReader(size_t read_buffer_bytes)
+    : read_buffer_(read_buffer_bytes) {}
 
 CaptureReader::~CaptureReader() {
     close();
 }
 
 CaptureReader::CaptureReader(CaptureReader&& other) noexcept
-    : file_(std::move(other.file_))
+    : read_buffer_(std::move(other.read_buffer_))
+    , file_(std::move(other.file_))
     , path_(std::move(other.path_))
     , header_(other.header_)
     , transform_extension_(other.transform_extension_)
@@ -65,6 +67,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
     if (this != &other) {
         close();
         file_ = std::move(other.file_);
+        read_buffer_ = std::move(other.read_buffer_);
         path_ = std::move(other.path_);
         header_ = other.header_;
         transform_extension_ = other.transform_extension_;
@@ -88,6 +91,8 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     transform_extension_.reset();
     path_ = file_path;
 
+    if (!read_buffer_.empty())
+        file_.rdbuf()->pubsetbuf(read_buffer_.data(), read_buffer_.size());
     file_.open(path_, std::ios::binary | std::ios::in);
     if (!file_.is_open()) {
         return std::unexpected(ReadError::FileNotFound);

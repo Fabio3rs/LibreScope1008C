@@ -144,8 +144,11 @@ void test_fault_truncation_mid_payload() {
     TEST_ASSERT(rec_res->gaps_detected == 1);
     TEST_ASSERT(read_file_bytes(original) == bytes);
 
-    CaptureReader reader;
-    TEST_ASSERT(reader.open(recovered));
+    CaptureReader buffered(CaptureReader::sequential_buffer_bytes);
+    TEST_ASSERT(buffered.open(recovered));
+    CaptureReader moved(std::move(buffered));
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
+    reader = std::move(moved);
     const auto audit = reader.audit_integrity();
     TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps);
     // The terminal gap marker occupies the footer instead of a completion trailer.

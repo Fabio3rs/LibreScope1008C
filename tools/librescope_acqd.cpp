@@ -56,7 +56,8 @@ bool parse_nonnegative(std::string_view text, T& number) {
 
 int verify_capture(const std::filesystem::path& capture_path, std::ostream& errors,
                    std::optional<uint64_t> expected_blocks = std::nullopt, uint64_t expected_gaps = 0) {
-    hantek::recording::CaptureReader reader;
+    using hantek::recording::CaptureReader;
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     auto rd_open = reader.open(capture_path);
     if (!rd_open) {
         errors << "[ERRO] Falha ao abrir arquivo para validacao: " << to_string(rd_open.error()) << "\n";
@@ -182,7 +183,7 @@ int inspect_usb(bool include_calibration) {
 int scan_gaps(const std::filesystem::path& path) {
     using namespace hantek::recording;
     using json11::Json;
-    CaptureReader reader;
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     if (auto opened = reader.open(path); !opened) {
         std::cerr << to_string(opened.error()) << '\n';
         return 1;
@@ -223,7 +224,7 @@ int scan_gaps(const std::filesystem::path& path) {
 int audit_capture(const std::filesystem::path& path) {
     using namespace hantek::recording;
     using json11::Json;
-    CaptureReader reader;
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     if (auto opened = reader.open(path); !opened) {
         std::cerr << "[ERRO] Falha ao abrir arquivo para auditoria: " << to_string(opened.error()) << '\n';
         return 1;
