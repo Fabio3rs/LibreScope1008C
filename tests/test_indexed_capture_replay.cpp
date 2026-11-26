@@ -657,7 +657,7 @@ void test_overview_preserves_peaks_and_gaps_after_compaction() {
     for (uint64_t i = 0; i < 1025; ++i) {
         auto batch = make_batch(i, 1, 0x01);
         batch.channels[0][0] = i == 511 ? -12.0f : i == 1024 ? 23.0f : 0.0f;
-        TEST_ASSERT(writer.write_batch(batch, i == 512 ? Flag_GapDetected : 0));
+        TEST_ASSERT(writer.write_batch(batch, i == 513 ? Flag_GapDetected : 0));
     }
     TEST_ASSERT(writer.close());
 
@@ -665,10 +665,12 @@ void test_overview_preserves_peaks_and_gaps_after_compaction() {
     TEST_ASSERT(reader.open_file(path));
     std::vector<float> minimum, maximum;
     std::vector<bool> gaps;
-    reader.get_session_envelope(0, minimum, maximum, 0, &gaps);
+    std::vector<size_t> targets;
+    reader.get_session_envelope(0, minimum, maximum, 0, &gaps, &targets);
     TEST_ASSERT(minimum.size() == 257 && maximum.size() == 257 && gaps.size() == 257);
     TEST_ASSERT(minimum[127] == -12.0f && maximum.back() == 23.0f);
     TEST_ASSERT(gaps[128] && std::count(gaps.begin(), gaps.end(), true) == 1);
+    TEST_ASSERT(targets.size() == 257 && targets[127] == 508 && targets[128] == 513 && targets.back() == 1024);
     const auto pulse = reader.read_window(1024, 1);
     TEST_ASSERT(pulse && pulse->channels[0] == std::vector<float>{23.0f});
 }

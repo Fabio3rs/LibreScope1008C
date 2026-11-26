@@ -575,10 +575,11 @@ BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
 
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
                                                 std::vector<float>& out_max, size_t max_bins,
-                                                std::vector<bool>* gaps) const {
+                                                std::vector<bool>* gaps, std::vector<size_t>* seek_targets) const {
     std::lock_guard lock(mutex_);
     out_min.clear();
     out_max.clear();
+    if (seek_targets) seek_targets->clear();
     if (envelopes_.empty()) {
         if (gaps) gaps->clear();
         return;
@@ -597,13 +598,25 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         const size_t end = begin + blocks_per_bin + (bin < remainder);
         float minimum = std::numeric_limits<float>::infinity();
         float maximum = -minimum;
-        for (size_t i = begin; i < end; ++i) {
-            if (gaps && !(*gaps)[bin]) {
-                const size_t first = i * group_width;
-                const size_t count = std::min(group_width, entries_.size() - first);
-                for (size_t block = first; block < first + count; ++block)
-                    if (entries_[block].gap_before) { (*gaps)[bin] = true; break; }
+        const size_t first = begin * group_width;
+        const size_t block_end = end == envelopes_.size() ? entries_.size() : end * group_width;
+        size_t target = first;
+        bool has_gap = false;
+        if (gaps || seek_targets) {
+            for (size_t block = first; block < block_end; ++block) {
+                if (!entries_[block].gap_before) continue;
+                target = block;
+                has_gap = true;
+                break;
             }
+            if (!has_gap && end == envelopes_.size() && segments_.back().terminal_gap) {
+                target = block_end - 1;
+                has_gap = true;
+            }
+        }
+        if (gaps) (*gaps)[bin] = has_gap;
+        if (seek_targets) seek_targets->push_back(target);
+        for (size_t i = begin; i < end; ++i) {
             minimum = std::min(minimum, envelopes_[i].min_volts[ch]);
             maximum = std::max(maximum, envelopes_[i].max_volts[ch]);
         }
@@ -611,8 +624,6 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         out_max.push_back(minimum <= maximum ? maximum : std::numeric_limits<float>::quiet_NaN());
         begin = end;
     }
-    if (gaps && !segments_.empty() && segments_.back().terminal_gap)
-        gaps->back() = true;
 }
 
 struct IndexedCaptureReader::DiskCursor {

@@ -1098,15 +1098,15 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
         result.channel = channel + 1;
         std::vector<float> minimum, maximum;
         std::vector<bool> gaps;
-        index->get_session_envelope(channel, minimum, maximum, 256, &gaps);
+        std::vector<size_t> targets;
+        index->get_session_envelope(channel, minimum, maximum, 256, &gaps, &targets);
         result.bins.reserve(static_cast<qsizetype>(minimum.size()));
         for (size_t i = 0; i < minimum.size(); ++i) {
-            QVariantList bin;
-            if (std::isfinite(minimum[i]) && std::isfinite(maximum[i]))
-                bin = {minimum[i], maximum[i]};
-            if (gaps[i]) {
-                if (bin.isEmpty()) bin = {QVariant{}, QVariant{}};
-                bin.append(true);
+            QVariantList bin{QVariant{}, QVariant{}, static_cast<bool>(gaps[i]),
+                             QVariant::fromValue(static_cast<qulonglong>(targets[i]))};
+            if (std::isfinite(minimum[i]) && std::isfinite(maximum[i])) {
+                bin[0] = minimum[i];
+                bin[1] = maximum[i];
             }
             result.bins.append(QVariant::fromValue(std::move(bin)));
         }
@@ -1200,21 +1200,7 @@ bool OscilloscopeController::seekReplayTime(double seconds) {
 
 bool OscilloscopeController::seekReplayOverviewBin(int bin) {
     if (!replay_index_ || bin < 0 || bin >= replay_overview_.size()) return false;
-    const auto blocks = replay_index_->total_blocks();
-    const auto bins = static_cast<size_t>(replay_overview_.size());
-    const auto index = static_cast<size_t>(bin);
-    const auto first = index * (blocks / bins) + std::min(index, blocks % bins);
-    auto target = first;
-    if (replay_overview_[bin].toList().value(2).toBool()) {
-        const auto end = first + blocks / bins + (index < blocks % bins);
-        target = end - 1; // A terminal gap is reported after the final block.
-        for (auto block = first; block < end; ++block) {
-            if (replay_index_->index_entry(block).gap_before) {
-                target = block;
-                break;
-            }
-        }
-    }
+    const auto target = replay_overview_[bin].toList().value(3).toULongLong();
     if (target >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
     return seekReplayBlock(static_cast<int>(target + 1));
 }
