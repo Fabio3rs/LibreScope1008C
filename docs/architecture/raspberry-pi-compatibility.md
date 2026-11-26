@@ -63,11 +63,15 @@ Para osciloscópios automotivos embarcados ou bancadas de teste autônomas, a ap
 ```bash
 ./hantek_quick -platform eglfs
 ```
-*Vantagens:* Consumo de CPU inferior a 8%, latência mínima de entrada, ausência de compositores de janela intermediários.
+O `eglfs` permite testar a aplicação sem um compositor de desktop quando o Qt e o driver da imagem suportam KMS/DRM. A carga de CPU e a latência de entrada ainda precisam ser medidas no Pi.
 
 ### 5.2. Modo Desktop (Wayland no Pi 4 / Pi 5)
 ```bash
 export QSG_RHI_BACKEND=vulkan
 ./hantek_quick
 ```
-Taxa de quadros estável em 60 FPS com buffer de decimação $O(W)$ da Scene Graph.
+O item da Scene Graph decima a forma de onda para o número de colunas visíveis. Meça FPS e tempo de quadro no dispositivo, com a resolução, o backend gráfico e o número de canais registrados no ensaio.
+
+## 6. Evidência ARM64 disponível
+
+O pacote headless Ubuntu 24.04 executou os testes de instalação, gravação, recuperação e replay em QEMU. O benchmark sintético emulado mostra onde medir no hardware. Na maior janela testada, o P95 foi de 432,6 ms para 20 medidas em oito canais × 250 mil amostras, 49,5 ms para FFT Hann de 65.536 pontos e 8,5 ms para decimação de oito canais × 100 mil amostras. Os tempos incluem a tradução do QEMU e servem apenas para caracterizar essa execução. As metas do Raspberry Pi dependem de ensaios no dispositivo com a GUI, o driver gráfico e a captura ativos. [Registro dos ensaios ARM64](../goal/consolidation-evidence.md)
