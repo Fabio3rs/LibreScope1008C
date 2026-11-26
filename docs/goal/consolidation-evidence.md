@@ -856,6 +856,8 @@ Em `bc571f1`, os testes de integridade LSREC, replay indexado e exportação tam
 
 A indexação com overview passou a calcular os extremos por canal durante a leitura em trechos de até 64 KiB, excluindo palavras ADC da varredura parcial. Só publica os extremos após validar o bloco. Um probe WSL2 Release abriu o manifesto com CRC integral da fixture de 48 MiB e conferiu os extremos dos oito canais sob teto de 24 MiB. Os testes de integridade, replay e exportação passaram. A entrega das amostras de um bloco para zoom ainda materializa o payload. Probe em `/tmp/ls-audit-large-block-ywcvm48u/overview-probe.cpp`.
 
+No A/B Windows x64 Release com o snapshot USB de 37 segmentos sob teto de 128 MiB, as seis execuções abriram a sessão e completaram 128 buscas cada. Em três pares alternados, a mediana até o primeiro bloco passou de 535,56 para 480,72 ms. A mediana dos P95 de busca ficou em 22,54 e 22,97 ms. O pico mediano de memória privada comprometida ficou em 129.884.160 e 129.519.616 bytes. A amostra pequena, com cache do sistema disponível e gravações concorrentes, caracteriza esse cenário. Logs `ab-chunked-*.log` no diretório do snapshot USB.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
