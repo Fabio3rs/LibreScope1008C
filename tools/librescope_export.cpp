@@ -184,9 +184,12 @@ static int run_export(int argc, char* argv[]) {
 
     if (!res) {
         std::cerr << "[FALHA] Exportacao interrompida: " << hantek::core::to_string(res.error()) << "\n";
-        if (res.error() == hantek::core::DeviceError::NotSupported &&
-            options.format != hantek::recording::ExportFileFormat::Csv) {
-            std::cerr << "Use CSV para preservar lacunas e mudancas de taxa ou canais.\n";
+        if (res.error() == hantek::core::DeviceError::NotSupported) {
+            if (options.format == hantek::recording::ExportFileFormat::Csv) {
+                std::cerr << "Selecione um intervalo com unidade constante para cada canal exportado.\n";
+            } else {
+                std::cerr << "Use CSV para preservar lacunas, mudancas de taxa ou canais e unidades por canal.\n";
+            }
         }
         return 3;
     }

@@ -61,6 +61,7 @@ struct IndexedSegment {
     std::filesystem::path path;
     CaptureFileHeader header{};
     uint32_t transform_crc32{};
+    std::array<core::PhysicalUnit, 8> channel_units{};
     uint64_t start_global_sample{0};
     uint64_t total_samples_per_channel{0};
     size_t first_entry_idx{0};
@@ -117,6 +118,9 @@ public:
     /// Máscara de canais ativos
     [[nodiscard]] uint8_t channel_mask() const noexcept;
     [[nodiscard]] uint8_t channel_mask(uint64_t start, uint64_t count) const noexcept;
+    /// Returns no value if a selected channel changes unit within the range.
+    [[nodiscard]] std::optional<std::array<core::PhysicalUnit, 8>> channel_units(
+        uint64_t start, uint64_t count, uint8_t mask) const noexcept;
     [[nodiscard]] std::vector<uint64_t> terminal_gap_offsets() const;
 
     /// Timestamp inicial da sessão (ns)

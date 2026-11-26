@@ -148,6 +148,31 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
     return mask;
 }
 
+std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_units(
+    uint64_t start, uint64_t count, uint8_t mask) const noexcept {
+    std::lock_guard lock(mutex_);
+    std::array<core::PhysicalUnit, 8> units{};
+    const auto first = seek_by_sample_index(start);
+    if (!first || count == 0) return units;
+
+    uint8_t seen = 0;
+    for (size_t i = *first; i < entries_.size(); ++i) {
+        const auto& entry = entries_[i];
+        if (entry.global_sample_offset >= start && entry.global_sample_offset - start >= count) break;
+        if (!entry.points_per_channel || entry.global_sample_offset + entry.points_per_channel <= start) continue;
+        const auto selected = entry.channel_mask & mask;
+        const auto& segment_units = segments_[entry.segment_index].channel_units;
+        for (size_t ch = 0; ch < units.size(); ++ch) {
+            const auto bit = static_cast<uint8_t>(1u << ch);
+            if (!(selected & bit)) continue;
+            if ((seen & bit) && units[ch] != segment_units[ch]) return std::nullopt;
+            units[ch] = segment_units[ch];
+            seen |= bit;
+        }
+    }
+    return units;
+}
+
 std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
     std::lock_guard lock(mutex_);
     std::vector<uint64_t> offsets;
@@ -414,7 +439,11 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.index = segment_idx;
     seg.path = path;
     seg.header = header;
-    if (reader.transform_extension()) seg.transform_crc32 = reader.transform_extension()->crc32;
+    if (reader.transform_extension()) {
+        seg.transform_crc32 = reader.transform_extension()->crc32;
+        for (size_t ch = 0; ch < seg.channel_units.size(); ++ch)
+            seg.channel_units[ch] = reader.raw_transform(ch).unit;
+    }
     seg.start_global_sample = start_sample;
     seg.total_samples_per_channel = running_sample_offset - start_sample;
     seg.first_entry_idx = first_entry_idx;

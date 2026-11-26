@@ -140,6 +140,7 @@ void test_raw_transform_extension() {
     channel.cal_offset = 0.25f;
     channel.probe_attenuation = 10;
     channel.inverted = 1;
+    channel.unit = static_cast<uint8_t>(core::PhysicalUnit::Amperes);
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 50'000, 4, SampleStorageFormat::RawAdc12_Int16,
                             50'000, 0, CaptureCreation::Exclusive, {}, false, extension));
@@ -172,9 +173,36 @@ void test_raw_transform_extension() {
     TEST_ASSERT(exporter.export_to_file(indexed, csv, options));
     std::ifstream exported(csv);
     bool found = false;
-    for (std::string line; std::getline(exported, line);)
+    bool found_header = false;
+    for (std::string line; std::getline(exported, line);) {
         found |= line == "1,-12.75000,0";
+        found_header |= line == "SampleIndex,CH3_A,Gap";
+    }
     TEST_ASSERT(found);
+    TEST_ASSERT(found_header);
+    for (const auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
+        options.format = format;
+        const auto result = exporter.export_to_file(indexed, csv, options);
+        TEST_ASSERT(!result && result.error() == core::DeviceError::NotSupported);
+    }
+    const auto volts = test::temp_directory() / "v4_transform_volts.lsrec";
+    TEST_ASSERT(writer.open(volts, 50'000, 4));
+    TEST_ASSERT(writer.write_batch(make_batch(1, 2, 4)));
+    TEST_ASSERT(writer.close());
+    const auto manifest = test::temp_directory() / "v4_transform_session.json";
+    {
+        std::ofstream output(manifest);
+        output << R"({"segments":[{"file_path":"v4_transform.lsrec"},{"file_path":"v4_transform_volts.lsrec"}]})";
+        TEST_ASSERT(output.good());
+    }
+    TEST_ASSERT(indexed.open_session(manifest));
+    options.format = ExportFileFormat::Csv;
+    const auto mixed = test::temp_directory() / "v4_transform_mixed.csv";
+    const auto result = exporter.export_to_file(indexed, mixed, options);
+    TEST_ASSERT(!result && result.error() == core::DeviceError::NotSupported);
+    TEST_ASSERT(!std::filesystem::exists(mixed));
+    options.sample_count = 2;
+    TEST_ASSERT(exporter.export_to_file(indexed, mixed, options));
 
     const auto recovered = test::temp_directory() / "v4_transform_recovered.lsrec";
     TEST_ASSERT(recover_capture(path, recovered));

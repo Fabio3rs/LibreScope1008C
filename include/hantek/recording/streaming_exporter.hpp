@@ -100,6 +100,7 @@ private:
         uint64_t start_sample,
         uint64_t total_samples,
         uint8_t effective_mask,
+        const std::array<core::PhysicalUnit, 8>& units,
         ProgressCallback progress_cb,
         const std::atomic<bool>* cancel_flag
     );

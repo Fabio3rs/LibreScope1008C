@@ -57,10 +57,14 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
+    const auto units = reader.channel_units(start, count, effective_mask);
+    if (!units) return std::unexpected(core::DeviceError::NotSupported);
+
     if (options.format != ExportFileFormat::Csv &&
-        std::ranges::any_of(reader.terminal_gap_offsets(), [start, count](uint64_t offset) {
+        (std::ranges::any_of(*units, [](auto unit) { return unit != core::PhysicalUnit::Volts; }) ||
+         std::ranges::any_of(reader.terminal_gap_offsets(), [start, count](uint64_t offset) {
             return offset > start && offset - start <= count;
-        })) {
+        }))) {
         return std::unexpected(core::DeviceError::NotSupported);
     }
 
@@ -70,7 +74,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
     auto write = [&]() -> std::expected<ExportSummary, core::DeviceError> {
         switch (options.format) {
         case ExportFileFormat::Csv:
-            return export_csv(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
+            return export_csv(reader, staging.file(), options, start, count, effective_mask, *units,
+                              progress_cb, cancel_flag);
         case ExportFileFormat::LegacyTsv:
             return export_tsv(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
         case ExportFileFormat::Amr:
@@ -94,6 +99,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     uint64_t start_sample,
     uint64_t total_samples,
     uint8_t effective_mask,
+    const std::array<core::PhysicalUnit, 8>& units,
     ProgressCallback progress_cb,
     const std::atomic<bool>* cancel_flag
 ) {
@@ -125,7 +131,10 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
             break;
         case TimeReference::SampleIndex: os << "SampleIndex\n"; break;
     }
-    os << "# Units: Volts\n";
+    const bool all_volts = std::ranges::all_of(units, [](auto unit) {
+        return unit == core::PhysicalUnit::Volts;
+    });
+    os << (all_volts ? "# Units: Volts\n" : "# Units: per channel (see column headers)\n");
     bool gap_at_end = false;
     for (const auto offset : reader.terminal_gap_offsets()) {
         if (offset > start_sample && offset - start_sample <= total_samples) {
@@ -152,7 +161,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     }
     for (size_t ch = 0; ch < 8; ++ch) {
         if (effective_mask & (1u << ch)) {
-            os << ",CH" << (ch + 1) << "_V";
+            os << ",CH" << (ch + 1);
+            const auto symbol = core::to_string(units[ch]);
+            if (!symbol.empty()) os << '_' << symbol;
         }
     }
     if (options.include_gap_column) {
