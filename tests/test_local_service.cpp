@@ -261,8 +261,12 @@ int main(int argc, char** argv) {
             require(poll([&] { const auto f = gui.getMeasurement(1, "freq"); return f == "100.0 Hz" || f == "100,0 Hz"; }),
                     "Qt failed to use the complete CH2 measurement window");
             require(gui.getMeasurement(0, "freq") == "---", "inactive CH1 has a measurement");
+            gui.setChannelCustomProbe(1, "Local current probe", 1.0, "A", 0.0);
+            require(gui.getMeasurement(1, "vpp").endsWith(" V"), "local probe relabeled daemon samples");
             auto stats = op("measurements");
             require(stats["measurements"].toArray()[7].toObject()["vpp"].toDouble() > 0, "missing measurements");
+            require(stats["measurements"].toArray()[1].toObject()["unit"].toInt(-1) ==
+                    static_cast<int>(hantek::core::PhysicalUnit::Volts), "daemon omitted the measurement unit");
             require(!op("start")["ok"].toBool(), "duplicate start accepted");
             file = data["file"].toString();
             gui.set_mode(1);

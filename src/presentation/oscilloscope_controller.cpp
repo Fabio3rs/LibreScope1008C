@@ -534,7 +534,12 @@ void OscilloscopeController::service_reply() {
                 batch.configuration_segment_id = reply.value("analysis_configuration_segment").toString().toULongLong();
                 batch.has_discontinuity = reply.value("analysis_gap_before").toBool();
                 for (int ch = 0; ch < 8; ++ch) {
-                    if (!analysis[ch].isString() || !units[ch].isDouble()) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
+                    const int unit = units[ch].toInt(-1);
+                    if (!analysis[ch].isString() || unit < 0 ||
+                        unit > static_cast<int>(core::PhysicalUnit::VoltsSquared)) {
+                        fail_service_connection(tr("Resposta inválida do serviço"));
+                        return;
+                    }
                     const auto encoded = analysis[ch].toString().toLatin1();
                     const auto bytes = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
                     if (!bytes || bytes.decoded.size() % 4 || bytes.decoded.size() > static_cast<qsizetype>(service::Preview::measurement_points * 4)) {
@@ -549,9 +554,7 @@ void OscilloscopeController::service_reply() {
                                               (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
                         channel.push_back(std::bit_cast<float>(word));
                     }
-                    const int unit = units[ch].toInt(-1);
-                    if (unit >= 0 && unit <= static_cast<int>(core::PhysicalUnit::VoltsSquared))
-                        batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
+                    batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
                 }
             }
             {
@@ -569,6 +572,9 @@ void OscilloscopeController::service_reply() {
                     const auto m = measurements[ch].toObject();
                     auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble()); };
                     const bool valid = !m.isEmpty();
+                    const int unit = m.value("unit").toInt(-1);
+                    if (unit >= 0 && unit <= static_cast<int>(core::PhysicalUnit::VoltsSquared))
+                        batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
                     const float freq = value("frequency");
                     const bool freq_valid = valid && (freq > 0.0f);
                     core::ChannelStatistics s{};
@@ -785,7 +791,7 @@ void OscilloscopeController::setChannelProbe(int ch, const QString& probeName) {
     channels_[ch].profile.probe = spec;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
+        if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
             latest_batch_.transforms[ch].unit = spec.unit;
         }
@@ -805,7 +811,7 @@ void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
     channels_[ch].profile.inverted = inverted;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
+        if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].inverted = inverted;
         }
     }
@@ -816,8 +822,9 @@ void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
 QString OscilloscopeController::getChannelUnit(int ch) const {
     if (ch >= 0 && ch < 8) {
         std::lock_guard lock(data_mutex_);
-        const auto unit = latest_batch_.source == core::SignalSource::RecordingReplay &&
-                          latest_batch_.has_voltage_samples(ch)
+        const bool use_batch_unit = (mode_ == 2 && stats_[ch].valid) ||
+            (latest_batch_.source == core::SignalSource::RecordingReplay && latest_batch_.has_voltage_samples(ch));
+        const auto unit = use_batch_unit
             ? latest_batch_.transforms[ch].unit : channels_[ch].profile.probe.unit;
         const auto symbol = core::to_string(unit);
         return QString::fromUtf8(symbol.data(), symbol.size());
@@ -845,7 +852,7 @@ void OscilloscopeController::tareChannel(int ch) {
     channels_[ch].profile.user_zero_offset -= current_mean;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
+        if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].cal_offset -= current_mean;
         }
     }
@@ -871,7 +878,7 @@ bool OscilloscopeController::applyChannelCalibrationProfile(int ch, const QJsonO
     channels_[ch].probe_type = parsed->probe.type;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
+        if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch] = parsed->to_transform();
         }
     }
@@ -895,7 +902,7 @@ void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, 
     channels_[ch].probe_type = calibration::ProbeType::Custom;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
-        if (latest_batch_.source != core::SignalSource::RecordingReplay) {
+        if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
             latest_batch_.transforms[ch].unit = spec.unit;
             latest_batch_.transforms[ch].cal_offset = static_cast<float>(userOffset);

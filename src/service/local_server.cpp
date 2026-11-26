@@ -404,6 +404,7 @@ struct Session {
                 if (batch.has_voltage_samples(ch)) {
                     const auto st = batch.calculate_statistics(ch);
                     measurements.push_back(Json::object{{"points", static_cast<int>(batch.channels[ch].size())},
+                        {"unit", static_cast<int>(batch.transforms[ch].unit)},
                         {"min", st.min_volts}, {"max", st.max_volts},
                         {"mean", st.mean_volts}, {"rms", st.rms_volts}, {"vpp", st.vpp_volts},
                         {"frequency", st.estimated_freq_hz}});
