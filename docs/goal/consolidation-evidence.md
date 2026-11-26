@@ -593,6 +593,8 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 ### C01/C14/C20 — Build limpo Qt no WSL2
 
+- Na revisão `72f78d2`, o rebuild incremental Qt 6.4.2 Release no WSL2 e a suíte completa com Xvfb e `ctest -j 3` passaram 53/53 em 28,89 s, incluindo os dois smokes Qt Quick, a retomada simulada pelo IPC, a instalação Linux sem privilégios e a auditoria LSREC. Logs `head-72f78d2-build.log` e `head-72f78d2-ctest.log` em `/tmp/librescope-qt-wsl2.fS9rKc`.
+
 - A suíte headless Debug de `90ade8e` passou 34/34 em 29,35 s no WSL2 com ASan/UBSan e `ctest -j 3`. A execução cobre as mudanças de diagnóstico da fila e rotação, falhas de gravação, lacuna terminal e recuperação. Logs `head-90ade8e-build.log` e `head-90ade8e-ctest.log` em `/tmp/librescope-san-wsl2.eonWvG`. Na mesma rodada, a auditoria dos segmentos USB 13 e 14 confirmou CRC dos arquivos via zlib, sequência contínua, trailer normal e zero lacunas ou corrupção. O prefixo USB fechado soma 612.224 blocos e 1.859.633 amostras por canal.
 
 - Rebuild incremental da revisão `e19aeb9` no WSL2. Qt Release com Xvfb e `ctest -j 3` passou 53/53 em 28,14 s. Headless Debug com ASan/UBSan e `ctest -j 2` passou 34/34 em 43,68 s. As duas árvores mantêm `head-e19aeb9-build.log` e `head-e19aeb9-ctest.log`. Inclui a regressão de timestamps do CSV e o smoke de cursor no replay.
