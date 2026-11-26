@@ -42,6 +42,8 @@ Em `fe581df`, o rebuild headless Debug com ASan/UBSan no WSL2 passou na suíte c
 
 Em `c795dce`, o build Windows x64 MinGW GCC 13.1 / Qt 6.7 Release e a suíte completa passaram, 54/54 em 49,81 s com dois testes em paralelo. Inclui o índice de replay compacto, navegação no overview e instalação. Logs em `.work/windows-c795dce-build.log` e `.work/windows-c795dce-ctest.log`.
 
+Em `129b19e`, a suíte headless Debug WSL2 passou 34/34 com ASan e UBSan e interrupção em diagnóstico, em 45,51 s. Incluiu o índice de sequências consecutivas, integridade, recuperação, exportação e instalação. Logs no WSL2 em `/tmp/librescope-129b19e-san-build.log` e `/tmp/librescope-129b19e-san-ctest.log`.
+
 ## Achados R01–R11
 
 | ID | Estado inicial | Evidência ou hipótese a conferir | Próximo teste |
