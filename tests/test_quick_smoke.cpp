@@ -21,6 +21,8 @@
 #include <thread>
 #include <chrono>
 #include <random>
+#include <memory>
+#include <mutex>
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/presentation/generator_controller.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -175,6 +177,50 @@ int main(int argc, char* argv[]) {
         default: break;
     }
     std::cout << "[INFO] Active Graphics RHI API: " << api_name << "\n" << std::flush;
+
+    if (args.contains("--benchmark-frames")) {
+        using Clock = std::chrono::steady_clock;
+        struct FrameTimes {
+            std::mutex mutex;
+            std::vector<Clock::time_point> swaps;
+        };
+        window->resize(800, 480);
+        scope_ctrl.set_mode(0);
+        for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < 2);
+        scope_ctrl.start();
+        QTest::qWait(1000);
+        for (int ch = 0; ch < 2; ++ch)
+            if (scope_ctrl.get_channel_data_copy(ch).empty()) return smoke_failure(__LINE__);
+        const auto times = std::make_shared<FrameTimes>();
+        times->swaps.reserve(600);
+        const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
+            const auto swap = Clock::now();
+            std::lock_guard lock(times->mutex);
+            times->swaps.push_back(swap);
+        }, Qt::DirectConnection);
+        QTest::qWait(5000);
+        QObject::disconnect(connection);
+        scope_ctrl.stop();
+        std::vector<Clock::time_point> swaps;
+        {
+            std::lock_guard lock(times->mutex);
+            swaps = std::move(times->swaps);
+        }
+        if (swaps.size() < 2) return smoke_failure(__LINE__);
+        std::vector<double> intervals;
+        for (size_t i = 1; i < swaps.size(); ++i)
+            intervals.push_back(std::chrono::duration<double, std::milli>(swaps[i] - swaps[i - 1]).count());
+        const auto seconds = std::chrono::duration<double>(swaps.back() - swaps.front()).count();
+        std::sort(intervals.begin(), intervals.end());
+        const auto percentile = [&](double rank) {
+            return intervals[static_cast<size_t>(std::ceil(intervals.size() * rank)) - 1];
+        };
+        std::cout << "Frame swaps: " << swaps.size() << ", FPS: " << intervals.size() / seconds
+                  << ", interval P50/P95/P99 (ms): " << percentile(0.5) << " / " << percentile(0.95)
+                  << " / " << percentile(0.99) << ", window: " << window->width() << "x" << window->height()
+                  << ", synthetic channels: 2\n";
+        return 0;
+    }
 
     // Passo 1: Layout & Verificação de Dimensões
     std::cout << "[RUN ] Window Layout & Presentation (1240x780) ... " << std::flush;
