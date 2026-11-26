@@ -697,6 +697,8 @@ Com `--benchmark-frames service`, o smoke se conecta ao endpoint indicado por `L
 
 No mesmo perfil, `--benchmark-frames service-dsp` exigiu FFT válida em CH1 com NFFT configurado para 16.384 e MATH válido para CH1−CH2 antes da medição. OpenGL apresentou 8,88 swaps/s e intervalo P95 de 164,37 ms. Qt Software apresentou 13,33 swaps/s e P95 de 155,94 ms. Os 114 blocos gravados foram auditados com trailer normal, zero lacunas, zero descartes e pico de fila de um bloco. Uma execução por backend, sem medição de latência de interação. Logs e captura em `/tmp/ls-gui-dsp-hruwm5h9`.
 
+O modo opcional `--benchmark-touch` mede da liberação de um toque sintetizado no botão do painel de canais até o estado do painel e a largura da forma de onda refletirem a ação. Em 800×480 no WSL2/Xvfb com oito canais sintéticos locais ativos, 12 toques por backend produziram P50/P95 de 13,53/13,93 ms em OpenGL e 16,38/17,57 ms em Qt Software. Com 12 medições, o P95 por posto mais próximo é o maior valor observado. O tempo inclui a entrega do evento e a espera do teste pela mudança de layout. A apresentação física dos pixels aguarda medição própria.
+
 Uma rodada da revisão de código `90ade8e` executou `benchmark_pipeline --channels N` para N=1 e N=8 no Windows x64 (MinGW 13.1 Release) e no WSL2 x64 (GCC 13.3 Release). Usou Float32 sem sincronização no fechamento, cache de replay e histórico de 32 MiB. Valores de vazão são do ensaio de escrita em cache, sem caracterizar durabilidade ou vazão sustentada do disco.
 
 | Ambiente e canais | Escrita MiB/s | Indexação P95 ms | Seek inicial/repetido P95 µs |

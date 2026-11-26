@@ -226,7 +226,6 @@ int main(int argc, char* argv[]) {
         }, Qt::DirectConnection);
         QTest::qWait(5000);
         QObject::disconnect(connection);
-        if (!service) scope_ctrl.stop();
         std::vector<Clock::time_point> swaps;
         {
             std::lock_guard lock(times->mutex);
@@ -247,6 +246,35 @@ int main(int argc, char* argv[]) {
                   << ", source: " << (service ? "recording service" : "local simulator")
                   << ", FFT and MATH: " << (analysis ? "on" : "off")
                   << ", channels: " << channelCount << '\n';
+        if (args.contains("--benchmark-touch")) {
+            auto* toggle = window->findChild<QQuickItem*>("channelPanelToggle");
+            auto* waveform = window->findChild<QQuickItem*>("waveformItem");
+            if (!toggle || !waveform) return smoke_failure(__LINE__);
+            auto* touch = QTest::createTouchDevice();
+            std::vector<double> latency;
+            for (int tap = 0; tap < 12; ++tap) {
+                QTest::qWait(400);
+                if (!toggle->isVisible()) return smoke_failure(__LINE__);
+                const auto position = toggle->mapToScene(toggle->boundingRect().center()).toPoint();
+                const auto oldWidth = waveform->width();
+                const bool wasCollapsed = window->property("channelPanelCollapsed").toBool();
+                QTest::touchEvent(window, touch).press(0, position, window);
+                if (!QTest::qWaitFor([&] { return toggle->property("pressed").toBool(); }, 500))
+                    return smoke_failure(__LINE__);
+                const auto started = Clock::now();
+                QTest::touchEvent(window, touch).release(0, position, window);
+                if (!QTest::qWaitFor([&] {
+                    return window->property("channelPanelCollapsed").toBool() != wasCollapsed &&
+                        (wasCollapsed ? waveform->width() < oldWidth : waveform->width() > oldWidth);
+                }, 1000)) return smoke_failure(__LINE__);
+                latency.push_back(std::chrono::duration<double, std::milli>(Clock::now() - started).count());
+            }
+            std::sort(latency.begin(), latency.end());
+            std::cout << "Touch release to waveform layout, samples: " << latency.size()
+                      << ", P50/P95 (ms): " << latency[(latency.size() - 1) / 2]
+                      << " / " << latency[static_cast<size_t>(std::ceil(latency.size() * 0.95)) - 1] << '\n';
+        }
+        if (!service) scope_ctrl.stop();
         return 0;
     }
 
