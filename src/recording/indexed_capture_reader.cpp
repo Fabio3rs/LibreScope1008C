@@ -49,7 +49,7 @@ std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offse
     return block_timestamp_ns + ns;
 }
 
-IndexedCaptureReader::IndexedCaptureReader() = default;
+IndexedCaptureReader::IndexedCaptureReader(EnvelopeMode mode) : envelope_mode_(mode) {}
 
 IndexedCaptureReader::~IndexedCaptureReader() {
     close();
@@ -60,6 +60,8 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    envelope_mode_ = other.envelope_mode_;
+    envelopes_ = std::move(other.envelopes_);
     timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
     lru_map_ = std::move(other.lru_map_);
@@ -77,6 +79,8 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    envelope_mode_ = other.envelope_mode_;
+    envelopes_ = std::move(other.envelopes_);
     timestamp_order_ = std::move(other.timestamp_order_);
     lru_list_ = std::move(other.lru_list_);
     lru_map_ = std::move(other.lru_map_);
@@ -93,6 +97,7 @@ void IndexedCaptureReader::close() {
     is_open_ = false;
     segments_.clear();
     entries_.clear();
+    envelopes_.clear();
     timestamp_order_.clear();
     lru_list_.clear();
     lru_map_.clear();
@@ -374,7 +379,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             file_crc = Crc32::calculate(reader.payload_buffer_, ~file_crc);
         }
 
-        BlockIndexEntry entry{};
+        BlockIndexMetadata entry{};
         entry.segment_index = segment_idx;
         entry.file_offset = offset;
         entry.seq_id = b_hdr.seq_id;
@@ -394,38 +399,42 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         entry.block_crc32 = b_hdr.block_crc32;
         entry.trailing_adc_words = b_hdr.trailing_adc_words;
         entry.physical_scan_width = b_hdr.physical_scan_width;
-        const auto* cursor = reader.payload_buffer_.data();
-        for (size_t ch = 0; ch < entry.min_volts.size(); ++ch) {
-            if (!(entry.channel_mask & (1u << ch))) continue;
-            if (raw) {
-                auto min = std::numeric_limits<core::RawSample>::max();
-                core::RawSample max = 0;
-                for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
-                    core::RawSample value{};
-                    std::memcpy(&value, cursor, sizeof(value));
-                    cursor += sizeof(value);
-                    min = std::min(min, value);
-                    max = std::max(max, value);
+        if (envelope_mode_ == EnvelopeMode::Build) {
+            BlockEnvelope envelope{};
+            const auto* cursor = reader.payload_buffer_.data();
+            for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
+                if (!(entry.channel_mask & (1u << ch))) continue;
+                if (raw) {
+                    auto min = std::numeric_limits<core::RawSample>::max();
+                    core::RawSample max = 0;
+                    for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
+                        core::RawSample value{};
+                        std::memcpy(&value, cursor, sizeof(value));
+                        cursor += sizeof(value);
+                        min = std::min(min, value);
+                        max = std::max(max, value);
+                    }
+                    const auto transform = reader.raw_transform(ch);
+                    const auto first = transform.raw_to_physical(min);
+                    const auto last = transform.raw_to_physical(max);
+                    envelope.min_volts[ch] = std::min(first, last);
+                    envelope.max_volts[ch] = std::max(first, last);
+                } else {
+                    float min = std::numeric_limits<float>::infinity();
+                    float max = -min;
+                    for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
+                        float value{};
+                        std::memcpy(&value, cursor, sizeof(value));
+                        cursor += sizeof(value);
+                        if (!std::isfinite(value)) continue;
+                        min = std::min(min, value);
+                        max = std::max(max, value);
+                    }
+                    envelope.min_volts[ch] = min <= max ? min : std::numeric_limits<float>::quiet_NaN();
+                    envelope.max_volts[ch] = min <= max ? max : std::numeric_limits<float>::quiet_NaN();
                 }
-                const auto transform = reader.raw_transform(ch);
-                const auto first = transform.raw_to_physical(min);
-                const auto last = transform.raw_to_physical(max);
-                entry.min_volts[ch] = std::min(first, last);
-                entry.max_volts[ch] = std::max(first, last);
-            } else {
-                float min = std::numeric_limits<float>::infinity();
-                float max = -min;
-                for (uint32_t i = 0; i < entry.points_per_channel; ++i) {
-                    float value{};
-                    std::memcpy(&value, cursor, sizeof(value));
-                    cursor += sizeof(value);
-                    if (!std::isfinite(value)) continue;
-                    min = std::min(min, value);
-                    max = std::max(max, value);
-                }
-                entry.min_volts[ch] = min <= max ? min : std::numeric_limits<float>::quiet_NaN();
-                entry.max_volts[ch] = min <= max ? max : std::numeric_limits<float>::quiet_NaN();
             }
+            envelopes_.push_back(envelope);
         }
 
         if (entry.points_per_channel > std::numeric_limits<uint64_t>::max() - running_sample_offset)
@@ -464,7 +473,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 }
 
 void IndexedCaptureReader::index_timestamp_order() {
-    const auto stamp = [](const BlockIndexEntry& entry) { return entry.timestamp_ns; };
+    const auto stamp = [](const BlockIndexMetadata& entry) { return entry.timestamp_ns; };
     if (std::ranges::is_sorted(entries_, {}, stamp)) return;
     timestamp_order_.resize(entries_.size());
     std::iota(timestamp_order_.begin(), timestamp_order_.end(), size_t{0});
@@ -484,7 +493,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp
     }
 
     auto it = std::upper_bound(entries_.begin(), entries_.end(), timestamp_ns,
-        [](uint64_t val, const BlockIndexEntry& e) {
+        [](uint64_t val, const BlockIndexMetadata& e) {
             return val < e.timestamp_ns;
         });
 
@@ -497,7 +506,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
     if (entries_.empty()) return std::nullopt;
 
     auto it = std::upper_bound(entries_.begin(), entries_.end(), sample_index,
-        [](uint64_t val, const BlockIndexEntry& e) {
+        [](uint64_t val, const BlockIndexMetadata& e) {
             return val < (e.global_sample_offset + e.points_per_channel);
         });
 
@@ -514,7 +523,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
     const auto first = entries_.begin() + segment->first_entry_idx;
     const auto end = first + segment->entry_count;
     const auto rate = segment_sample_rate(segment->header);
-    const auto block = std::ranges::upper_bound(first, end, seconds, {}, [&](const BlockIndexEntry& entry) {
+    const auto block = std::ranges::upper_bound(first, end, seconds, {}, [&](const BlockIndexMetadata& entry) {
         return segment->elapsed_start_seconds +
             static_cast<double>(entry.global_sample_offset - segment->start_global_sample) / rate;
     });
@@ -522,9 +531,9 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
     return static_cast<size_t>(std::distance(entries_.begin(), block - 1));
 }
 
-const BlockIndexEntry& IndexedCaptureReader::index_entry(size_t block_index) const {
+BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
     std::lock_guard lock(mutex_);
-    return entries_.at(block_index);
+    return {entries_.at(block_index), envelopes_.empty() ? BlockEnvelope{} : envelopes_.at(block_index)};
 }
 
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
@@ -533,6 +542,10 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
     std::lock_guard lock(mutex_);
     out_min.clear();
     out_max.clear();
+    if (envelopes_.empty()) {
+        if (gaps) gaps->clear();
+        return;
+    }
     const size_t ch = std::min(channel, size_t{7});
     const auto bins = max_bins ? std::min(max_bins, entries_.size()) : entries_.size();
     if (gaps) gaps->assign(bins, false);
@@ -549,8 +562,8 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         for (size_t i = begin; i < end; ++i) {
             if (gaps && entries_[i].gap_before) (*gaps)[bin] = true;
             if (!(entries_[i].channel_mask & (1u << ch))) continue;
-            minimum = std::min(minimum, entries_[i].min_volts[ch]);
-            maximum = std::max(maximum, entries_[i].max_volts[ch]);
+            minimum = std::min(minimum, envelopes_[i].min_volts[ch]);
+            maximum = std::max(maximum, envelopes_[i].max_volts[ch]);
         }
         out_min.push_back(minimum <= maximum ? minimum : std::numeric_limits<float>::quiet_NaN());
         out_max.push_back(minimum <= maximum ? maximum : std::numeric_limits<float>::quiet_NaN());
@@ -560,7 +573,7 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         gaps->back() = true;
 }
 
-std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(const BlockIndexEntry& entry) {
+std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(const BlockIndexMetadata& entry) {
     if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
     const auto& seg = segments_[entry.segment_index];
 

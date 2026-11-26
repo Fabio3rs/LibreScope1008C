@@ -246,6 +246,8 @@ No WSL2 x86-64 Release, a exportação de 16 amostras pelo manifesto físico par
 
 Na comparação com o mesmo snapshot do manifesto USB, trocar o vetor de entradas por um deque reduziu o pico de RSS de 266.588 para 184.140 KiB. A exportação do mesmo recorte levou 2,64 e 2,56 s, respectivamente, em uma execução por versão. Os CSVs coincidiram byte a byte. O deque elimina a duplicação temporária do vetor durante o crescimento e mantém a busca binária. A memória ainda cresce com a quantidade de blocos. Três testes de gravação, replay e exportação passaram em Release. Artefatos em `/tmp/ls-index-deque-ldbwg985`.
 
+O exportador CLI passou a construir o índice sem calcular ou reter extremos de visualização por bloco. A GUI usa o modo padrão com extremos. No mesmo snapshot USB e recorte de 16 amostras, o exportador atingiu 94.244 KiB de RSS em 2,36 s e completou sob limite de 128 MiB de espaço virtual. O CSV foi byte a byte idêntico ao da versão anterior. Os três testes direcionados passaram em Release. A contabilidade de metadados ainda cresce com o número de blocos, e o limite foi validado apenas para esse recorte e snapshot no WSL2. Artefato em `/tmp/ls-index-metadata-zwy86b49`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.

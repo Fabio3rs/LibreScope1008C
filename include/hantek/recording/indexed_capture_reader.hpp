@@ -38,7 +38,7 @@ struct CaptureWindowSpan {
     [[nodiscard]] std::optional<uint64_t> estimated_host_time_ns(uint64_t offset) const noexcept;
 };
 
-struct BlockIndexEntry {
+struct BlockIndexMetadata {
     size_t segment_index{0};          ///< Índice do segmento na sessão (0-based)
     uint64_t file_offset{0};          ///< Deslocamento do bloco no arquivo em bytes
     uint64_t seq_id{0};               ///< Número de sequência do bloco
@@ -52,9 +52,14 @@ struct BlockIndexEntry {
     uint8_t physical_scan_width{};
     bool gap_before{};
     uint8_t flags{0};                 ///< Flags de bloco (BlockFlags)
+};
+
+struct BlockEnvelope {
     std::array<float, 8> min_volts{}; ///< Mipmap preliminar: mínimo por canal para zoom rápido
     std::array<float, 8> max_volts{}; ///< Mipmap preliminar: máximo por canal para zoom rápido
 };
+
+struct BlockIndexEntry : BlockIndexMetadata, BlockEnvelope {};
 
 /// Informações consolidadas de um segmento da sessão indexada
 struct IndexedSegment {
@@ -78,7 +83,8 @@ public:
     static constexpr size_t default_cache_blocks = 32;          ///< ~32 blocos em cache
     static constexpr size_t default_cache_memory_bytes = 32 * 1024 * 1024; ///< Teto de 32 MB
 
-    IndexedCaptureReader();
+    enum class EnvelopeMode { Build, Skip };
+    explicit IndexedCaptureReader(EnvelopeMode mode = EnvelopeMode::Build);
     ~IndexedCaptureReader();
 
     // Proíbe cópia
@@ -171,7 +177,7 @@ public:
     );
 
     /// Obtém os metadados do índice de um bloco sem carregar amostras da memória
-    [[nodiscard]] const BlockIndexEntry& index_entry(size_t block_index) const;
+    [[nodiscard]] BlockIndexEntry index_entry(size_t block_index) const;
 
     /// Agrupa os extremos de blocos consecutivos, sem carregar amostras. Zero mantém um bin por bloco.
     void get_session_envelope(size_t channel, std::vector<float>& out_min, std::vector<float>& out_max,
@@ -199,13 +205,15 @@ private:
         std::optional<uint32_t> expected_crc = std::nullopt
     );
 
-    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexEntry& entry);
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(const BlockIndexMetadata& entry);
 
     mutable std::recursive_mutex mutex_;
     bool is_open_{false};
     std::vector<IndexedSegment> segments_;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
-    std::deque<BlockIndexEntry> entries_;
+    std::deque<BlockIndexMetadata> entries_;
+    EnvelopeMode envelope_mode_ = EnvelopeMode::Build;
+    std::deque<BlockEnvelope> envelopes_;
     // Only needed when host timestamps regress in file order.
     std::vector<size_t> timestamp_order_;
     void index_timestamp_order();

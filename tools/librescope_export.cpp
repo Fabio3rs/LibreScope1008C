@@ -140,7 +140,8 @@ static int run_export(int argc, char* argv[]) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 
-    hantek::recording::IndexedCaptureReader reader;
+    using hantek::recording::IndexedCaptureReader;
+    IndexedCaptureReader reader(IndexedCaptureReader::EnvelopeMode::Skip);
     reader.set_cache_memory_limit(cache_limit);
     const bool is_manifest = input_path.extension() == ".json";
     std::expected<void, hantek::core::DeviceError> open_res;
