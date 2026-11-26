@@ -566,6 +566,7 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 - Aos 1.050 s, o primeiro segmento de 268.461.808 bytes tinha fechado normalmente e o segundo estava aberto. A CLI verificou os 8.380 blocos, sequências de 0 a 8.379 e zero lacunas ou corrupção. Uma segunda leitura com zlib confirmou CRC32 `d5c326af`. O gravador seguia ativo, com RSS de 7.348.224 bytes e 15,31 GB livres no disco.
 - Enquanto o segundo segmento ainda estava aberto, a exportação pelo manifesto parcial solicitou 16 amostras a partir do índice 8.379.992. Recebeu as oito disponíveis no segmento fechado, em todos os canais, sem lacunas. O CSV foi idêntico ao exportado diretamente desse segmento (`52369ef31a4214a1d5ab885817662476ac154ee1fc8217d3916fa09fea09455c`). A CLI agora informa quando a contagem solicitada ultrapassa os dados exportáveis. `TestStreamingExport` e `TestLinuxInstalledHeadless` passaram no WSL2.
 - Aos 2.160 s, o segundo segmento estava fechado e verificado: 268.461.808 bytes, 8.380 blocos, sequências 8.380–16.759, zero lacunas ou corrupção e trailer normal. A leitura independente com zlib confirmou CRC32 `4a5a73ec`. A exportação pelo manifesto parcial retornou os 16 índices de 8.379.992 a 8.380.007, com os 128 valores e as marcações de lacuna idênticos à leitura direta do final do primeiro segmento e início do segundo. O terceiro segmento seguia em gravação e o RSS estava em 7.352.320 bytes.
+- Na terceira rotação, foram verificados 8.380 blocos do terceiro segmento, sequências 16.760–25.139, com zero lacunas ou corrupção e trailer normal. CRC32 independente `d7ebb59f`. Os três segmentos fechados somam 25.140 blocos e 25.140.000 amostras por canal.
 
 ### C01/C14/C20 — Build limpo Qt no WSL2
 
@@ -581,6 +582,10 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 
 - Roll USB/IP no WSL2, CH1, índice 10, três segundos, consultado pelo IPC real. Em `7b181bc`, a tolerância de um quarto de amostra classificou como contíguas duas fronteiras do histórico e uma resposta de análise uniu dois blocos. Os tempos provinham da chegada no host. O LSREC teve 428 blocos, zero lacunas registradas e fechamento normal.
 - Roll e Scan agora identificam essa referência como `HostMonotonic`, sem usar a coincidência da cadência de chegada para certificar continuidade de amostragem. No ensaio repetido houve desvios de aproximadamente −0,57 a +1,09 amostras nas fronteiras observadas. O histórico marcou as fronteiras como `continuity_unverified`, a análise retornou um bloco e a gravação encerrou com 423 blocos íntegros, zero lacunas registradas e trailer normal. Artefatos WSL2 em `/tmp/librescope-roll-clock-14us8gu8` e `/tmp/librescope-roll-clock-k7hd_63x`.
+
+### C03 — Inversão e fator de ponta em captura física Float32
+
+- WSL2, `c436e13`, Hantek ARM 1.9, CH1 na saída de calibração, modo Triggered índice 3. Três capturas de 2 s executadas sem privilégios, com valores Float32 verificados por CRC e reabertos pelo exportador. Os percentis 10 e 90 no CSV foram −0,57/1,41 V com o perfil padrão, −1,41/0,57 V com `--invert 1` e −5,70/14,10 V com `--probe 1=10X`. São fatores e polaridade do software aplicados ao sinal interno, sem aferição física da ponta. A transformação completa ainda precisa de representação para replay raw16. Artefatos em `/tmp/librescope-inversion-usb-xrh4f82n`.
 
 ### C18/C19 — Taxas de Roll físico via USB/IP
 
