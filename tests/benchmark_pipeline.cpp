@@ -57,6 +57,9 @@ constexpr std::string_view target_architecture() noexcept {
 struct BenchmarkStats {
     std::string name;
     size_t count{0};
+    size_t operations_per_timing{1};
+    size_t measured_bytes{0};
+    size_t measured_samples{0};
     double min_us{0.0};
     double median_us{0.0};
     double p95_us{0.0};
@@ -67,7 +70,8 @@ struct BenchmarkStats {
     double throughput_mbs{0.0};
     double rate_ksas{0.0};
 
-    static BenchmarkStats compute(const std::string& name, std::vector<double>& times_us, size_t total_bytes = 0, size_t total_samples = 0) {
+    static BenchmarkStats compute(const std::string& name, std::vector<double>& times_us, size_t total_bytes = 0, size_t total_samples = 0,
+                                  size_t operations_per_timing = 1) {
         if (times_us.empty()) return BenchmarkStats{name};
 
         std::sort(times_us.begin(), times_us.end());
@@ -87,13 +91,16 @@ struct BenchmarkStats {
         double p95_v = times_us[static_cast<size_t>(std::ceil(n * 0.95)) - 1];
         double p99_v = times_us[static_cast<size_t>(std::ceil(n * 0.99)) - 1];
 
-        double total_sec = sum / 1'000'000.0;
+        double total_sec = sum * operations_per_timing / 1'000'000.0;
         double throughput_mbs = (total_sec > 0.0 && total_bytes > 0) ? (total_bytes / (1024.0 * 1024.0)) / total_sec : 0.0;
         double rate_ksas = (total_sec > 0.0 && total_samples > 0) ? (total_samples / 1000.0) / total_sec : 0.0;
 
         return BenchmarkStats{
             .name = name,
             .count = n,
+            .operations_per_timing = operations_per_timing,
+            .measured_bytes = total_bytes,
+            .measured_samples = total_samples,
             .min_us = min_v,
             .median_us = med_v,
             .p95_us = p95_v,
@@ -320,7 +327,7 @@ int main(int argc, char** argv) {
         results.push_back(BenchmarkStats::compute(
             sync_on_close ? "LSREC v3 Close (disk sync)" : "LSREC v3 Close (no disk sync)", close_us));
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us, Throughput: "
-                  << stats.throughput_mbs << " MB/s)\n";
+                  << stats.throughput_mbs << " MiB/s)\n";
     }
 
     // -------------------------------------------------------------------------
@@ -484,7 +491,8 @@ int main(int argc, char** argv) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
                 }
             }
-            results.push_back(BenchmarkStats::compute("Math Channel A - B (50k Sa)", times_us, 50000 * sizeof(float) * 2, 50000 * iterations));
+            results.push_back(BenchmarkStats::compute("Math Channel A - B (50k Sa)", times_us,
+                (sig_a.size() + sig_b.size()) * sizeof(float) * times_us.size(), sig_a.size() * times_us.size()));
         }
 
         // Math A * B (50k Sa, VoltsSquared C11)
@@ -503,7 +511,8 @@ int main(int argc, char** argv) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
                 }
             }
-            results.push_back(BenchmarkStats::compute("Math Channel A * B (50k Sa)", times_us, 50000 * sizeof(float) * 2, 50000 * iterations));
+            results.push_back(BenchmarkStats::compute("Math Channel A * B (50k Sa)", times_us,
+                (sig_a.size() + sig_b.size()) * sizeof(float) * times_us.size(), sig_a.size() * times_us.size()));
         }
 
         // Math A - B Deep Window (250k Sa)
@@ -522,7 +531,8 @@ int main(int argc, char** argv) {
                     times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
                 }
             }
-            results.push_back(BenchmarkStats::compute("Math Channel A - B Deep Window (250k Sa)", times_us, 250000 * sizeof(float) * 2, 250000 * iterations));
+            results.push_back(BenchmarkStats::compute("Math Channel A - B Deep Window (250k Sa)", times_us,
+                (deep_a.size() + deep_b.size()) * sizeof(float) * times_us.size(), deep_a.size() * times_us.size()));
         }
 
         // X-Y Lissajous com Deskew Temporal (50k points)
@@ -642,7 +652,7 @@ int main(int argc, char** argv) {
                 auto t1 = std::chrono::steady_clock::now();
                 times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count() / step);
             }
-            auto stats = BenchmarkStats::compute("SampleBatchPool Acquire/Recycle (2ch x 500 Sa)", times_us, total_recycled_bytes);
+            auto stats = BenchmarkStats::compute("SampleBatchPool Acquire/Recycle (2ch x 500 Sa)", times_us, total_recycled_bytes, 0, step);
             results.push_back(stats);
         }
 
@@ -735,7 +745,7 @@ int main(int argc, char** argv) {
     for (const auto& s : results) {
         std::string rate_str = "-";
         if (s.throughput_mbs > 0.0) {
-            rate_str = std::to_string(s.throughput_mbs).substr(0, 5) + " MB/s";
+            rate_str = std::to_string(s.throughput_mbs).substr(0, 5) + " MiB/s";
         } else if (s.rate_ksas > 0.0) {
             rate_str = std::to_string(s.rate_ksas).substr(0, 6) + " kSa/s";
         }
@@ -804,6 +814,9 @@ int main(int argc, char** argv) {
             json_out << "    {\n"
                      << "      \"name\": \"" << s.name << "\",\n"
                      << "      \"iterations\": " << s.count << ",\n"
+                     << "      \"operations_per_timing\": " << s.operations_per_timing << ",\n"
+                     << "      \"measured_bytes\": " << s.measured_bytes << ",\n"
+                     << "      \"measured_samples\": " << s.measured_samples << ",\n"
                      << "      \"min_us\": " << s.min_us << ",\n"
                      << "      \"median_us\": " << s.median_us << ",\n"
                      << "      \"p95_us\": " << s.p95_us << ",\n"

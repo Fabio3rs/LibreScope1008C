@@ -390,7 +390,7 @@ Em atendimento à diretiva `/goal` de consolidação pós-review e evolução co
 | **C10** | Desacoplamento Preview vs. DSP | `a947ec8` | Separação no daemon e no controlador do preview decimado (512 pts) da janela integral profunda (4.000 a 65.536 pts); telemetria IPC do histórico. | Reprovado na revalidação de `de67187`: `TestLocalService` intermitente; ver seção de 25/11 |
 | **C11** | Metrologia, FFT Radix-2 & Math/X-Y | `41af775` | FFT Radix-2 até 65.536 pts com twiddle factors pré-computados e escala `LinearRms` ($V_{RMS}$); medição robusta de rise/fall time com interpolação linear subamostral contra NaNs; Math com unidades físicas ($V^2$, adim.) e X-Y deskew. | Aprovado offline (`TestTwentyMeasurements`, `TestFftIntegration`, `TestMathChannels`, `TestXyPlot`) |
 | **C14** | Telemetria de Memória & Touch UX | `62af4bb` | Propriedades reativas no `OscilloscopeController`; status bar com telemetria ao vivo (`RAM: X/Y MiB`, blocos, seg, pts); Seção 4 em `PreferencesDialog.qml` (16 a 512 MiB); automação QML. | Aprovado offline (`TestQuickSmoke`, `TestQuickSoftwareSmoke`) |
-| **C19** | Benchmarks End-to-End & Profiling | `73c5811` | `tests/benchmark_pipeline.cpp` expandido para 8 estágios (27 medições); 20 medidas até 250k Sa (127 MSa/s); FFT até 64k pts (13,6 ms); Math 250k Sa (138 MB/s); Pool (0,216 µs) e Ingestão (1,4 µs); relatório JSON gerado. | Aprovado offline (`TestBenchmarkPipeline`, `docs/benchmarks/consolidation_benchmark_report.json`) |
+| **C19** | Benchmarks End-to-End & Profiling | `73c5811` | `tests/benchmark_pipeline.cpp` expandido para 8 estágios (27 medições); 20 medidas até 250k Sa (127 MSa/s); FFT até 64k pts (13,6 ms); Math 250k Sa e Pool (0,216 µs, execução histórica) e Ingestão (1,4 µs); relatório JSON gerado. | Aprovado offline (`TestBenchmarkPipeline`, `docs/benchmarks/consolidation_benchmark_report.json`) |
 | **C21** | Auditoria e Reconciliação Geral | `HEAD` | Reconciliação completa da evidência e do ledger de conformidade; separação estrita de itens dependentes de hardware de bancada. | Não reproduzido: 52/54 em `de67187`; 54/54 somente após `95aa14a` e `4a72283` |
 
 ---
@@ -431,7 +431,7 @@ Em atendimento à diretiva `/goal` de consolidação pós-review e evolução co
 - **Validação Automatizada:** Testes de fumaça QML (`test_quick_smoke.cpp` e `test_quick_software_smoke.cpp`) integrados à suíte CTest aprovando a exibição e manipulação das novas propriedades da interface.
 
 #### C19 — Campanha Quantitativa de Benchmarks End-to-End
-Execução do utilitário `benchmark_pipeline.exe` sobre MinGW64 GCC 13.1 Release em Windows x64:
+Execução histórica de 25/11 do utilitário `benchmark_pipeline.exe` sobre MinGW64 GCC 13.1 Release em Windows x64:
 - **Baseline de Memória Residente:** 3,49 MiB RSS inicial; 6,27 MiB RSS final (Delta de apenas 2,78 MiB mesmo após executar buffers de 250k amostras, FFT de 64k pontos e rotação contínua de memória).
 - **Resultados Consolidados dos 8 Estágios (27 medições):**
   - *Estágio 1 (Simulador 8ch Triggered):* Mediana 15,67 ms, P95 31,71 ms, Vazão 1.549 kSa/s (5,91 MB/s).
@@ -452,17 +452,17 @@ Execução do utilitário `benchmark_pipeline.exe` sobre MinGW64 GCC 13.1 Releas
     - 65.536 pontos: 13.655,10 µs
     - 16.384 pontos LinearRms: 3.023,80 µs
   - *Estágio 6 (Canal Matemático e X-Y Lissajous):*
-    - Math A - B (50k Sa): 46,0 µs (81,3 MB/s)
-    - Math A * B (50k Sa, VoltsSquared): 391,2 µs (9,7 MB/s)
-    - Math A - B Janela Profunda (250k Sa): 234,75 µs (138,1 MB/s)
+    - Math A - B (50k Sa): 46,0 µs
+    - Math A * B (50k Sa, VoltsSquared): 391,2 µs
+    - Math A - B Janela Profunda (250k Sa): 234,75 µs
     - X-Y Lissajous com Deskew (50k pts): 413,20 µs
     - X-Y Lissajous Janela Profunda (250k pts): 2.389,50 µs
   - *Estágio 7 (Decimação CPU Min/Max 8ch x 100k Sa -> 1.920 px):* Mediana 416,90 µs, P95 457,50 µs.
   - *Estágio 8 (Pool de Memória e Histórico em RAM):*
-    - `SampleBatchPool` Ciclos Acquire/Recycle (50.000 iterações): Mediana 0,216 µs (82.434 MB/s equivalente).
+    - `SampleBatchPool` Ciclos Acquire/Recycle (50.000 iterações): Mediana 0,216 µs.
     - `AcquisitionHistory` Ingestão Contínua e Evicção (Orçamento 32 MiB, 3.000 blocos): Mediana 1,4 µs, P95 8,6 µs (3.894 MB/s vazão de absorção).
     - `AcquisitionHistory` Consulta de Span Multibloco (32 blocos = 16k Sa, 500 consultas): Mediana 4,0 µs, P95 7,4 µs (13.559 MB/s vazão de extração).
-- Relatório estruturado arquivado em [`docs/benchmarks/consolidation_benchmark_report.json`](../benchmarks/consolidation_benchmark_report.json).
+- O relatório histórico permanece no Git. Na execução de 26/11, o cálculo do pool passou a usar o tempo total dos grupos de 50 operações e MATH passou a usar os bytes de entrada de todas as medições válidas. O [JSON atualizado](../benchmarks/consolidation_benchmark_report.json) registra operações por medição, bytes e amostras. A recomputação independente confirmou as 27 linhas. No Windows x64 Release, o pool mediu 9.730 MiB/s de payload lógico, e MATH mediu 4.774 MiB/s (subtração de 50k), 850 MiB/s (multiplicação de 50k) e 5.259 MiB/s (subtração de 250k) em bytes de entrada. Esses valores caracterizam o benchmark sintético.
 
 ---
 
