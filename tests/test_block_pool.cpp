@@ -267,6 +267,9 @@ void test_history_requires_temporal_continuity() {
     after.session_id = before.session_id;
     after.time_quality = core::TimeQuality::HostMonotonic;
     assert(!service::contiguous_sample_batches(before, after, 0));
+    before.time_quality = after.time_quality;
+    before.source = after.source = core::SignalSource::UsbHardware;
+    assert(!service::contiguous_sample_batches(before, after, 0));
 }
 
 int main() {

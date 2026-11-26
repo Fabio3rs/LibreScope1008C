@@ -733,6 +733,8 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     } else {
         protocol::deinterleave_continuous_samples(mode, bytes, active, batch.raw_channels);
         batch.sample_rate_hz = protocol::continuous_channel_rate_hz(mode, rate, active.size());
+        // Roll/Scan report bytes ready, without a hardware timestamp for the first row.
+        batch.time_quality = core::TimeQuality::HostMonotonic;
     }
     batch.sequence_id = sequence;
     batch.timestamp_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();

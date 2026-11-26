@@ -542,3 +542,8 @@ A tentativa iniciada em 24/11 às 20:09:16 UTC (`98db6fb`) foi interrompida aos 
 ### C05 — Truncamento e corrupção em fronteiras de bytes
 
 - `TestLsrecIntegrity` gera uma captura V3 Float32 de dois blocos e confirma a versão íntegra antes de testar os 328 prefixos truncados e uma inversão de bit em cada um dos 264 bytes de cabeçalhos de bloco, payloads e trailer. Nenhum caso modificado pode ser aceito como completo. O teste também limita os blocos contabilizados ao que cabe no respectivo prefixo. Passou no Windows Release e no WSL2 Debug com ASan e UBSan. O cabeçalho global mantém a validação estrutural prevista pelo formato.
+
+### C04/C10 — Proveniência do tempo no Roll físico
+
+- Roll USB/IP no WSL2, CH1, índice 10, três segundos, consultado pelo IPC real. Em `7b181bc`, a tolerância de um quarto de amostra classificou como contíguas duas fronteiras do histórico e uma resposta de análise uniu dois blocos. Os tempos provinham da chegada no host. O LSREC teve 428 blocos, zero lacunas registradas e fechamento normal.
+- Roll e Scan agora identificam essa referência como `HostMonotonic`, sem usar a coincidência da cadência de chegada para certificar continuidade de amostragem. No ensaio repetido houve desvios de aproximadamente −0,57 a +1,09 amostras nas fronteiras observadas. O histórico marcou as fronteiras como `continuity_unverified`, a análise retornou um bloco e a gravação encerrou com 423 blocos íntegros, zero lacunas registradas e trailer normal. Artefatos WSL2 em `/tmp/librescope-roll-clock-14us8gu8` e `/tmp/librescope-roll-clock-k7hd_63x`.

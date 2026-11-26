@@ -37,6 +37,7 @@ inline std::filesystem::path argument_path(std::string_view text) {
                                size_t channel) {
     if (before.source != after.source || before.session_id != after.session_id ||
         before.utc_anchor_ns != after.utc_anchor_ns || before.time_quality != after.time_quality ||
+        after.time_quality == core::TimeQuality::HostMonotonic ||
         after.has_discontinuity || after.gap_duration_ns != 0 ||
         before.trigger_sample_index || after.trigger_sample_index ||
         before.configuration_segment_id != after.configuration_segment_id ||
@@ -243,8 +244,7 @@ public:
                 break;
             }
             // A gap flag on the first block describes data before the span.
-            if (prev && (block->has_discontinuity || block->sample_rate_hz != prev->sample_rate_hz ||
-                         block->configuration_segment_id != prev->configuration_segment_id))
+            if (prev && !contiguous_sample_batches(*prev, *block, channel))
                 is_continuous = false;
             const auto& data = block->channels[channel];
             samples.insert(samples.end(), data.begin(), data.end());
