@@ -157,12 +157,17 @@ void test_raw_transform_extension() {
     TEST_ASSERT(sequential.header().version == CAPTURE_FORMAT_VERSION_4);
     auto decoded = sequential.read_next_block();
     TEST_ASSERT(decoded && decoded->raw_channels[2] == batch.raw_channels[2]);
+    TEST_ASSERT(decoded->source == core::SignalSource::RecordingReplay);
+    TEST_ASSERT(decoded->time_quality == core::TimeQuality::InterpolatedOrInferred);
     TEST_ASSERT(std::abs(decoded->transforms[2].raw_to_physical(2548) + 12.75f) < 1e-5f);
     TEST_ASSERT(sequential.audit_integrity().status == CaptureIntegrityStatus::Complete);
     IndexedCaptureReader indexed;
     TEST_ASSERT(indexed.open_file(path));
+    const auto indexed_block = indexed.read_block(0);
+    TEST_ASSERT(indexed_block && indexed_block->time_quality == decoded->time_quality);
     const auto window = indexed.read_window(0, 2);
     TEST_ASSERT(window && window->channels[2].size() == 2);
+    TEST_ASSERT(window->is_sample_rate_valid() && window->time_quality == decoded->time_quality);
     TEST_ASSERT(window->transforms[2].unit == core::PhysicalUnit::Amperes);
     const auto envelope = indexed.read_window(0, 2, 1);
     TEST_ASSERT(envelope && envelope->transforms[2].unit == core::PhysicalUnit::Amperes);
@@ -562,7 +567,8 @@ void test_windowed_read_and_decimation() {
     TEST_ASSERT(std::ranges::any_of(win.channels[0], [](float value) { return std::isnan(value); }));
 
     const auto display = reader.read_window(1998, 4, 512);
-    TEST_ASSERT(display && std::isnan(display->channels[0][2]));
+    TEST_ASSERT(display && display->has_discontinuity && !display->is_sample_rate_valid());
+    TEST_ASSERT(std::isnan(display->channels[0][2]));
     TEST_ASSERT(std::isfinite(display->channels[0][1]) && std::isfinite(display->channels[0][3]));
     const auto full = reader.read_window(1998, 4);
     TEST_ASSERT(full && std::isfinite(full->channels[0][2]));

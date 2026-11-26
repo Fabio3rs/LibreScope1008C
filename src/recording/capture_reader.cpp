@@ -238,7 +238,10 @@ std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
         if (result && !(flags & acquisition_error_flags)) {
             if (!reason && ((expected && *expected != batch.sequence_id) || (flags & Flag_GapDetected)))
                 reason = ReadError::SequenceGap;
-            if (reason) on_gap({uint64_t(begin), uint64_t(offset), expected, batch.sequence_id, *reason});
+            if (reason) {
+                batch.has_discontinuity = true;
+                on_gap({uint64_t(begin), uint64_t(offset), expected, batch.sequence_id, *reason});
+            }
             return batch;
         }
         if (result) {
@@ -393,10 +396,14 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     }
     if (output) {
         output->sequence_id = b_hdr.seq_id;
+        output->source = core::SignalSource::RecordingReplay;
         output->host_timestamp_ns = static_cast<uint64_t>(b_hdr.timestamp_ns);
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
             ? header_.channel_rate_hz : header_.sample_rate_hz;
+        // LSREC stores a rate but does not record which clock established it.
+        output->time_quality = core::TimeQuality::InterpolatedOrInferred;
+        output->has_discontinuity = false;
     }
     if (copy_samples) {
         const uint8_t* src = payload_buffer_.data();
@@ -423,6 +430,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     const bool known_start = has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_FIRST_SEQUENCE);
     if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
+        if (output) output->has_discontinuity = true;
     }
     if (b_hdr.flags & acquisition_error_flags) {
         if (!acquisition_errors_.first_sequence)

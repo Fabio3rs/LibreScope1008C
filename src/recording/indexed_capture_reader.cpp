@@ -577,8 +577,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
         header.physical_scan_width != entry.physical_scan_width)
         return std::unexpected(core::DeviceError::IoError);
 
-    batch.source = core::SignalSource::RecordingReplay;
-    batch.time_quality = core::TimeQuality::Unknown;
+    batch.has_discontinuity = entry.gap_before;
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         if (!batch.raw_channels[ch].empty())
             core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
@@ -700,10 +699,12 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                                          slice_begin == 0 && entry.gap_before};
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
+                if (take == count) result.time_quality = batch.time_quality;
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
                 if (result.host_timestamp_ns)
                     result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
             }
+            result.has_discontinuity |= span.gap_before;
             for (size_t ch = 0; ch < 8; ++ch) {
                 if (!(channel_mask & (1u << ch))) continue;
                 auto& channel = result.channels[ch];
@@ -736,6 +737,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     if (samples_collected != count) return std::unexpected(core::DeviceError::IoError);
 
     if (max_display_points > 0 && samples_collected > max_display_points) {
+        result.time_quality = core::TimeQuality::Unknown;
         for (auto& channel : result.channels) {
             if (!channel.empty()) {
                 channel = dsp::decimate_min_max_envelope(channel, max_display_points);
