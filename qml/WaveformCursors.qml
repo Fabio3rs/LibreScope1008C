@@ -34,16 +34,21 @@ Item {
     // Escala vertical e calibração do canal ativo
     property real voltDiv: 1.0
     property real offsetVolts: 0.0
+    property string physicalUnit: "V"
+    readonly property string levelSymbol: ["V", "mV", "kV"].includes(physicalUnit) ? "V" :
+        (["A", "mA"].includes(physicalUnit) ? "I" : "")
     readonly property color channelColor: controller ? controller.getChannelColor(activeChannel) : ScopeTheme.getChannelColor(activeChannel)
 
     function updateChannelScaling() {
         if (!controller) return
         voltDiv = controller.getChannelVoltDiv(activeChannel)
         offsetVolts = controller.getChannelOffset(activeChannel)
+        physicalUnit = controller.getChannelUnit(activeChannel)
     }
 
     function updateData() {
         if (!controller) return
+        physicalUnit = controller.getChannelUnit(activeChannel)
         sampleRate = (controller.channelSampleRate > 0) ? controller.channelSampleRate : 0.0
         var cnt = controller.getChannelSampleCount(activeChannel)
         if (cnt <= 0 && controller.sampleCount > 0) cnt = controller.sampleCount
@@ -131,10 +136,12 @@ Item {
         return hz.toFixed(1) + " Hz"
     }
 
-    function formatVolts(v) {
+    function formatLevel(v) {
+        if (!Number.isFinite(v)) return "—"
         var absV = Math.abs(v)
-        if (absV >= 1.0) return v.toFixed(3) + " V"
-        return (v * 1000.0).toFixed(1) + " mV"
+        if (physicalUnit === "V" && absV < 1.0)
+            return (v * 1000.0).toFixed(1) + " mV"
+        return v.toFixed(3) + (physicalUnit ? " " + physicalUnit : "")
     }
 
     // 1. Linha Vertical T1 (Azul Ciano)
@@ -441,9 +448,10 @@ Item {
             Row {
                 spacing: 4
                 Layout.alignment: Qt.AlignVCenter
-                Text { text: "ΔV:"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 11 }
+                Text { text: "Δ" + root.levelSymbol + ":"; color: ScopeTheme.textSecondary; font.bold: true; font.pixelSize: 11 }
                 Text {
-                    text: root.formatVolts(root.dvVolts)
+                    objectName: "cursorLevelDelta"
+                    text: root.formatLevel(root.dvVolts)
                     color: "#FFE600"
                     font.bold: true
                     font.family: ScopeTheme.fontMono
@@ -457,13 +465,13 @@ Item {
                 spacing: 8
                 Layout.alignment: Qt.AlignVCenter
                 Text {
-                    text: "V1: " + root.formatVolts(root.v1Volts)
+                    text: root.levelSymbol + "1: " + root.formatLevel(root.v1Volts)
                     color: "#E5E580"
                     font.family: ScopeTheme.fontMono
                     font.pixelSize: 10
                 }
                 Text {
-                    text: "V2: " + root.formatVolts(root.v2Volts)
+                    text: root.levelSymbol + "2: " + root.formatLevel(root.v2Volts)
                     color: "#80E5A0"
                     font.family: ScopeTheme.fontMono
                     font.pixelSize: 10

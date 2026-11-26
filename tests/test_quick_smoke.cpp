@@ -958,6 +958,17 @@ int main(int argc, char* argv[]) {
                    scale->property("currentText").toString() == "1 A";
         })) return smoke_failure(__LINE__);
         scope_ctrl.setChannelVoltDiv(0, previousScale);
+        auto* delta = window->findChild<QQuickItem*>("cursorLevelDelta");
+        if (!delta) return smoke_failure(__LINE__);
+        const auto priorTrigger = scope_ctrl.trigger_channel();
+        const auto priorCursors = window->property("showCursorsToggle");
+        scope_ctrl.set_trigger_channel(0);
+        window->setProperty("showCursorsToggle", true);
+        if (!QTest::qWaitFor([&] {
+            return delta->isVisible() && delta->property("text").toString().endsWith(" A");
+        })) return smoke_failure(__LINE__);
+        window->setProperty("showCursorsToggle", priorCursors);
+        scope_ctrl.set_trigger_channel(priorTrigger);
         const auto live_profile = scope_ctrl.getChannelCalibrationProfile(0);
         scope_ctrl.setChannelCustomProbe(0, "Live voltage probe", 1.0, "V", 0.0);
         if (scope_ctrl.getMeasurement(0, "vmax") != "1,00 A" ||
