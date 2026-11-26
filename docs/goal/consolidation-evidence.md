@@ -284,6 +284,8 @@ No snapshot USB de 37 segmentos, a CLI WSL2 exportou 4.914.740 amostras por cana
 
 No Windows x64, o mesmo snapshot de 37 segmentos foi exportado sob Job Object com teto de 128 MiB de memória privada comprometida. Com MinGW GCC 13.1 Release, a CLI completou em 25,37 s e teve pico de 90.591.232 bytes. O SHA-256 coincidiu com o CSV de 4.914.740 amostras por canal do WSL2. Log e CSV `limited37` no diretório `.work/gui-latest-c1dc2b79-b276-4f64-a6ab-fe01316a156e`.
 
+Em `3a5fea6`, o Windows i686 MinGW Release passou em `TestIndexedCaptureReplay` e `TestStreamingExport`. O exportador x86 processou os 37 segmentos USB sob Job Object de 128 MiB, em 41,71 s e com pico de 86.835.200 bytes de memória privada comprometida. O SHA-256 do CSV coincidiu com Windows x64 e WSL2. Log e CSV `x86-limited37` no diretório do snapshot de 37 segmentos.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
