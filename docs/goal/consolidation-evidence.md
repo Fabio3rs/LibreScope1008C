@@ -274,6 +274,8 @@ Em `3c4d7d2`, o snapshot USB de 37 segmentos e 1.637.898 blocos atingiu o teto d
 
 Em `3c4d7d2`, a navegação no overview passou a usar o primeiro bloco do grupo exibido ou o bloco que sinaliza a lacuna. O caso de regressão coloca a lacuna no interior do grupo 128, no bloco de índice 513, após duas compactações. O smoke de toque no overview passou em Windows Release e o replay indexado passou também no WSL2 com ASan/UBSan.
 
+Um protótipo que capturava `std::bad_alloc` no worker da GUI não recuperou o processo sob o Job Object de 128 MiB no snapshot de 37 segmentos. O Windows encerrou o processo com código 3221225725 após atingir o limite, sem chegar ao primeiro bloco. O protótipo foi descartado. O log `gui-catch-128.log` está no diretório desse snapshot. A recuperação sob restrição de memória exige reduzir ou limitar as alocações antes de atingir o teto.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
