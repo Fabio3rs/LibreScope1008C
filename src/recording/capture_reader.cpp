@@ -290,7 +290,7 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
 }
 
 std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples,
-                                                               BlockHeader* decoded_header) {
+                                                               BlockHeader* decoded_header, uint32_t* file_crc) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -386,6 +386,12 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
     bool invalid_adc = false;
     uint32_t actual_crc = ~block_crc_seed(header_.version, b_hdr);
+    uint32_t block_file_crc = 0;
+    if (file_crc) {
+        const auto header_bytes = std::span<const uint8_t>(
+            reinterpret_cast<const uint8_t*>(&b_hdr), sizeof(b_hdr));
+        block_file_crc = Crc32::calculate(header_bytes, ~*file_crc);
+    }
     for (size_t offset = 0; offset < payload_size;) {
         const size_t length = std::min(payload_buffer_.size(), payload_size - offset);
         auto chunk = std::span(payload_buffer_).first(length);
@@ -397,6 +403,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             return std::unexpected(ReadError::PayloadTruncated);
         }
         actual_crc = Crc32::calculate(chunk, ~actual_crc);
+        if (file_crc) block_file_crc = Crc32::calculate(chunk, ~block_file_crc);
         // Chunk boundaries and the start of the ADC tail are both word aligned.
         for (size_t high = std::max(adc_offset, offset) - offset + 1; high < length; high += 2)
             invalid_adc |= chunk[high] > 0x0f;
@@ -459,6 +466,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     expected_seq_ = b_hdr.seq_id + 1;
     if (flags) *flags = b_hdr.flags;
     if (decoded_header) *decoded_header = b_hdr;
+    if (file_crc) *file_crc = block_file_crc;
     total_samples_per_channel_ += b_hdr.points_per_channel;
     ++valid_blocks_read_;
     return {};
