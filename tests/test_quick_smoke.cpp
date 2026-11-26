@@ -288,10 +288,18 @@ int main(int argc, char* argv[]) {
         // Distribui os offsets verticais simetricamente de +3.5V a -3.5V
         scope_ctrl.setChannelOffset(i, 3.5 - static_cast<double>(i) * 1.0);
     }
-    for (int i = 0; i < 20; ++i) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        app.processEvents();
-    }
+    const auto syntheticChannelsReady = [&] {
+        for (int ch = 0; ch < 8; ++ch)
+            if (scope_ctrl.get_channel_data_copy(ch).empty()) return false;
+        return true;
+    };
+    if (!QTest::qWaitFor(syntheticChannelsReady)) return smoke_failure(__LINE__);
+    scope_ctrl.setChannelActive(7, false);
+    if (!QTest::qWaitFor([&] {
+        return scope_ctrl.get_channel_data_copy(7).empty() && !scope_ctrl.get_channel_data_copy(0).empty();
+    })) return smoke_failure(__LINE__);
+    scope_ctrl.setChannelActive(7, true);
+    if (!QTest::qWaitFor(syntheticChannelsReady)) return smoke_failure(__LINE__);
     auto* telemetryLabel = window->findChild<QObject*>("historyTelemetryLabel");
     if (!telemetryLabel || !telemetryLabel->property("visible").toBool() ||
         !telemetryLabel->property("text").toString().contains("RAM:")) {
