@@ -99,6 +99,7 @@ void test_report_measurements_follow_selection() {
     auto data = make_sample_data(100, 1000.0);
     for (size_t i = 1; i < data.channels.size(); ++i) data.channels[i].active = false;
     auto& channel = data.channels[0];
+    channel.unit.clear();
     channel.samples.assign(100, 20.0f);
     std::fill_n(channel.samples.begin(), 25, 2.0f);
     channel.stats.valid = true;
@@ -116,7 +117,7 @@ void test_report_measurements_follow_selection() {
     content << report.rdbuf();
     report.close();
     assert(content.str().find("Intervalo solicitado") != std::string::npos);
-    assert(content.str().find("Vmax (Tensão Máxima)</strong></td><td>2.000 V</td>") != std::string::npos);
+    assert(content.str().find("Vmax (Máximo)</strong></td><td>2.000</td>") != std::string::npos);
     assert(content.str().find("Frequência</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
     assert(content.str().find("+Duty Cycle</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
 

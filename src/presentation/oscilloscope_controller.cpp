@@ -3907,7 +3907,7 @@ storage::WaveformExportData prepare_export_data(
         ref_d.name = ref.name.empty() ? "REF" : ref.name;
         ref_d.volt_div = ref.display_volt_div;
         ref_d.offset_volts = ref.display_offset_volts;
-        ref_d.unit = (ref.unit == core::PhysicalUnit::Amperes) ? "A" : "V";
+        ref_d.unit = core::to_string(ref.unit);
         ref_d.color = "#7F56D9";
         ref_d.samples = ref.samples;
         ref_d.stats = ref.statistics;

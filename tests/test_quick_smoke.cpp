@@ -937,6 +937,18 @@ int main(int argc, char* argv[]) {
         scope_ctrl.setChannelCustomProbe(0, "Live voltage probe", 1.0, "V", 0.0);
         if (scope_ctrl.getMeasurement(0, "vmax") != "1,00 A" ||
             !scope_ctrl.applyChannelCalibrationProfile(0, live_profile)) return smoke_failure(__LINE__);
+        scope_ctrl.captureReference(0);
+        if (!scope_ctrl.ref_valid() || scope_ctrl.ref_unit() != "A") return smoke_failure(__LINE__);
+        scope_ctrl.clearReference();
+        const auto offset = scope_ctrl.getChannelOffset(0);
+        scope_ctrl.setChannelOffset(0, 0.5);
+        QFile report(gapDir.filePath("current.html"));
+        if (!scope_ctrl.exportHtmlReport(report.fileName(), {{"include_waveform_image", false}}) ||
+            !report.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        const auto html = report.readAll();
+        if (!html.contains("<td>0.5 A</td>") || !html.contains("<td>1.000 A</td>"))
+            return smoke_failure(__LINE__);
+        scope_ctrl.setChannelOffset(0, offset);
     }
     core::SampleBatch block{};
     scope_ctrl.set_math_channel_a(0);

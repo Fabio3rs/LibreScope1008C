@@ -97,13 +97,12 @@ QString format_frequency(double hz) {
 }
 
 QString format_voltage_value(double v, const std::string& unit) {
-    QString u = QString::fromStdString(unit);
-    if (u.isEmpty()) u = "V";
-    if (std::abs(v) < 1e-9) return "0.00 " + u;
-    if (std::abs(v) < 0.1 && u == "V") {
+    const QString suffix = unit.empty() ? QString{} : " " + QString::fromStdString(unit);
+    if (std::abs(v) < 1e-9) return "0.00" + suffix;
+    if (std::abs(v) < 0.1 && unit == "V") {
         return QString::number(v * 1000.0, 'f', 2) + " mV";
     }
-    return QString::number(v, 'f', 3) + " " + u;
+    return QString::number(v, 'f', 3) + suffix;
 }
 
 } // namespace
@@ -308,8 +307,9 @@ QImage ReportGenerator::render_waveform_image(
     }
 
     // A referência independente não compartilha o intervalo dos cursores da aquisição.
-    if (!has_time_selection(options.start_time_s, options.end_time_s) &&
-        data.reference_trace.has_value() && !data.reference_trace->samples.empty()) {
+    const bool show_reference = !has_time_selection(options.start_time_s, options.end_time_s) &&
+        data.reference_trace.has_value() && !data.reference_trace->samples.empty();
+    if (show_reference) {
         const auto& ref = *data.reference_trace;
         QColor ref_color = options.print_friendly ? QColor(0x7F, 0x56, 0xD9) : QColor(0xEE, 0xEE, 0xEE);
 
@@ -370,16 +370,15 @@ QImage ReportGenerator::render_waveform_image(
     int badge_x = plot_rect.left();
     const int badge_y = plot_rect.bottom() + 18;
 
-    for (const auto& ch : data.channels) {
-        if (!ch.active) continue;
-
+    const auto draw_badge = [&](const WaveformExportData::ChannelData& ch) {
         QColor ch_color(QString::fromStdString(ch.color));
         if (options.print_friendly && ch_color.red() > 200 && ch_color.green() > 200 && ch_color.blue() < 50) {
             ch_color = QColor(0xD9, 0x82, 0x00);
         }
 
-        QString badge_text = QString::fromStdString(ch.name) + ": " +
-                             QString::number(ch.volt_div, 'g', 3) + " " + QString::fromStdString(ch.unit) + "/div";
+        const QString suffix = ch.unit.empty() ? QString{} : " " + QString::fromStdString(ch.unit);
+        const QString badge_text = QString::fromStdString(ch.name) + ": " +
+                                   QString::number(ch.volt_div, 'g', 3) + suffix + "/div";
 
         QFontMetrics fm(label_font);
         int badge_w = fm.horizontalAdvance(badge_text) + 16;
@@ -393,8 +392,12 @@ QImage ReportGenerator::render_waveform_image(
         p.drawText(badge_x + 8, badge_y + 14, badge_text);
 
         badge_x += badge_w + 10;
+    };
+    for (const auto& ch : data.channels) {
+        if (ch.active) draw_badge(ch);
         if (badge_x > plot_rect.right() - 80) break;
     }
+    if (show_reference && badge_x <= plot_rect.right() - 80) draw_badge(*data.reference_trace);
 
     return image;
 }
@@ -532,8 +535,9 @@ static std::expected<std::string, std::string> build_report_html(
             html << "      <tr>\n";
             html << "        <td><strong>" << escape_html(ch.name) << "</strong></td>\n";
             html << "        <td>" << (ch.active ? "<span style=\"color:#16A34A;font-weight:bold;\">Ativo</span>" : "<span style=\"color:#94A3B8;\">Inativo</span>") << "</td>\n";
-            html << "        <td>" << ch.volt_div << " " << escape_html(ch.unit) << "/div</td>\n";
-            html << "        <td>" << ch.offset_volts << " V</td>\n";
+            const auto suffix = ch.unit.empty() ? std::string{} : " " + escape_html(ch.unit);
+            html << "        <td>" << ch.volt_div << suffix << "/div</td>\n";
+            html << "        <td>" << ch.offset_volts << suffix << "</td>\n";
             html << "        <td>" << escape_html(ch.probe_name) << "</td>\n";
             html << "        <td>" << (ch.inverted ? "Sim" : "Não") << "</td>\n";
             const auto [begin, end] = sample_bounds(
@@ -577,12 +581,12 @@ static std::expected<std::string, std::string> build_report_html(
         const std::vector<MeasRow> rows = {
             {"Vpp (Pico a Pico)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.vpp_volts, u); }},
             {"Vrms (Valor Eficaz)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.rms_volts, u); }},
-            {"Vmax (Tensão Máxima)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.max_volts, u); }},
-            {"Vmin (Tensão Mínima)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.min_volts, u); }},
+            {"Vmax (Máximo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.max_volts, u); }},
+            {"Vmin (Mínimo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.min_volts, u); }},
             {"Vtop (Nível Alto)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.top_volts, u); }},
             {"Vbase (Nível Baixo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.base_volts, u); }},
             {"Vamp (Amplitude)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.vamp_volts, u); }},
-            {"Vmean (Tensão Média)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mean_volts, u); }},
+            {"Vmean (Média)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mean_volts, u); }},
             {"Vcrms (RMS de Ciclo)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.cycle_rms_volts, u); }, &core::ChannelStatistics::cycle_rms_valid},
             {"Vmid (Ponto Médio)", [](const core::ChannelStatistics& s, const std::string& u) -> QString { return format_voltage_value(s.mid_volts, u); }},
             {"Frequência", [](const core::ChannelStatistics& s, const std::string&) -> QString { return format_frequency(s.estimated_freq_hz); }, &core::ChannelStatistics::freq_valid},

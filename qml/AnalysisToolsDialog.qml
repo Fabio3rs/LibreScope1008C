@@ -571,8 +571,11 @@ Dialog {
                             }
                             Text {
                                 text: scopeController && scopeController.refValid
-                                      ? ("Escala: " + scopeController.refVoltDiv + " V/div | Offset: " +
-                                         scopeController.refOffsetVolts + " V | " + scopeController.refSampleCount + " amostras")
+                                      ? ("Escala: " + scopeController.refVoltDiv +
+                                         (scopeController.refUnit ? " " + scopeController.refUnit : "") +
+                                         "/div | Offset: " + scopeController.refOffsetVolts +
+                                         (scopeController.refUnit ? " " + scopeController.refUnit : "") +
+                                         " | " + scopeController.refSampleCount + " amostras")
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
