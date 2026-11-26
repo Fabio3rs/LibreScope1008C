@@ -57,6 +57,8 @@ No Windows x86, compile o target CMake `vendor_fft_probe` e execute-o com o cami
 
 Na execução MinGW x86 Release, as 36 chamadas originais retornaram 1 e todos os bins eram finitos. A DLL devolveu 512 bins, e o LibreScope devolveu 513, incluindo Nyquist. O JSONL local `.work/vendor-fft/differential.jsonl` tem SHA-256 `cdf4985abc2a9859333b8de1990015b91a3e6d48802f2ec510ce0573973c2de3`.
 
+O rebuild de `1acd179` com MinGW x86 Release e a mesma DLL reproduziu o SHA-256 acima em `.work/vendor-fft/differential-1acd179.jsonl`. O verificador com DFT direta aprovou a nova execução.
+
 | Entrada e escala | DLL | LibreScope |
 | --- | --- | --- |
 | Senoide 1 V pico no bin 64, linear, janelas retangular, Hann, Hamming e Blackman | Pico no bin 64 | Mesmo pico e diferença absoluta menor que 1 µV em todos os 512 bins comuns |
