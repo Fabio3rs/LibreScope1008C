@@ -4,6 +4,7 @@
 #include <chrono>
 #include <thread>
 #include <filesystem>
+#include <sstream>
 #include <stdexcept>
 #include <cassert>
 #include "hantek/service/acquisition.hpp"
@@ -185,24 +186,35 @@ void check_roll_read_interruption(bool allow_reopen) {
     const auto path = test::temp_directory() / (allow_reopen ? "roll-recovery.lsrec" : "roll-interrupted.lsrec");
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
-        "--channels", "2", "--storage", "raw", "--duration", "2", "--output", path.string()
+        "--channels", "2", "--storage", "raw", "--duration", "2", "--usb-timing", "--output", path.string()
     };
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     std::atomic_bool running{true};
     std::ostringstream errors;
     hantek::service::Preview preview;
-    const auto result = hantek::service::run_acquisition(
-        static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
-        std::make_unique<InterruptedRollTransport>(allow_reopen));
+    std::ostringstream output;
+    const auto result = [&] {
+        struct RestoreOutput {
+            std::streambuf* previous;
+            ~RestoreOutput() { std::cout.rdbuf(previous); }
+        } restore{std::cout.rdbuf(output.rdbuf())};
+        return hantek::service::run_acquisition(
+            static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
+            std::make_unique<InterruptedRollTransport>(allow_reopen));
+    }();
     if (result != 0) throw std::runtime_error(errors.str());
+    const auto log = output.str();
 
     const auto gap = preview.gap_status();
     if (allow_reopen) {
+        TEST_ASSERT(log.contains("[USB] Rearme apos 1 tentativa(s), em "));
+        TEST_ASSERT(log.contains(" ms; primeira sequencia prevista 2."));
         TEST_ASSERT(!gap.pending);
         TEST_ASSERT(gap.last && gap.last->first == 1 && gap.last->second == 2);
         TEST_ASSERT(gap.last_host_recovery_ns && *gap.last_host_recovery_ns > 0);
     } else {
+        TEST_ASSERT(!log.contains("[USB] Rearme apos "));
         TEST_ASSERT(gap.pending == 1);
         TEST_ASSERT(!gap.last && !gap.last_host_recovery_ns);
     }
