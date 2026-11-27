@@ -190,13 +190,19 @@ public:
             return;
         }
         const auto used = block_bytes(slot->batch, true);
-        std::lock_guard lock(mutex_);
+        std::unique_lock lock(mutex_);
         if (publish_generation != generation()) return;
         if (used > budget_) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        while (spare_count_ && !fits(used)) spares_[--spare_count_].reset();
+        while (spare_count_ && !fits(used)) {
+            auto discarded = std::move(spares_[--spare_count_]);
+            lock.unlock();
+            discarded.reset();
+            lock.lock();
+            if (publish_generation != generation()) return;
+        }
         if (!can_admit(used)) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
