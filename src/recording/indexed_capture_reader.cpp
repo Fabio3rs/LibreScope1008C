@@ -667,11 +667,15 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         size_t target = first;
         bool has_gap = false;
         if (gaps || seek_targets) {
-            for (size_t block = first; block < block_end; ++block) {
-                if (!attributes_at(block).gap_before) continue;
-                target = block;
-                has_gap = true;
-                break;
+            auto run = std::ranges::upper_bound(attribute_runs_, first, {}, &AttributeRun::first_block);
+            has_gap = run != attribute_runs_.begin() && (run - 1)->attributes.gap_before;
+            if (!has_gap) {
+                for (; run != attribute_runs_.end() && run->first_block < block_end; ++run) {
+                    if (!run->attributes.gap_before) continue;
+                    target = run->first_block;
+                    has_gap = true;
+                    break;
+                }
             }
             if (!has_gap && end == envelopes_.size() && segments_.back().terminal_gap) {
                 target = block_end - 1;
