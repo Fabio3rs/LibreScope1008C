@@ -570,10 +570,17 @@ void test_rotation_counts_acquisition_error_as_one_gap() {
     TEST_ASSERT(writer.telemetry().gap_count() == 2);
     const auto segments = writer.segments();
     TEST_ASSERT(segments.size() == 2);
+    IndexedCaptureReader indexed;
+    TEST_ASSERT(indexed.open_session(writer.manifest_path()));
     for (size_t i = 0; i < segments.size(); ++i) {
         TEST_ASSERT(segments[i].gaps == 1);
         CaptureReader reader;
         TEST_ASSERT(reader.open(segments[i].file_path));
+        const auto batch = reader.read_next_block();
+        TEST_ASSERT(batch && batch->has_gap_before() && batch->sample_count(0) == 4);
+        const auto indexed_batch = indexed.read_block(i);
+        TEST_ASSERT(indexed_batch && indexed_batch->has_gap_before() &&
+                    indexed_batch->channels[0] == batch->channels[0]);
         const auto report = reader.audit_integrity();
         TEST_ASSERT(report.status == CaptureIntegrityStatus::RecordedGaps);
         TEST_ASSERT(report.gaps_detected == 1 && report.trailer_overruns == (i == 0 ? 1 : 0));

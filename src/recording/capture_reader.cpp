@@ -489,6 +489,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         if (output) output->has_discontinuity = true;
     }
     if (b_hdr.flags & acquisition_error_flags) {
+        if (output) output->has_discontinuity = true;
         if (!acquisition_errors_.first_sequence)
             acquisition_errors_.first_sequence.emplace(static_cast<uint64_t>(b_hdr.seq_id));
         acquisition_errors_.overruns += (b_hdr.flags & Flag_BufferOverrun) != 0;
