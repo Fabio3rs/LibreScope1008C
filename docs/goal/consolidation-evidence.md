@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C18/C19: em `898f2784`, o replay USB estrito confirmou que editar o alcance de CH3 desativado conserva os bytes do último A2 confirmado. Ao habilitar CH3, o backend enviou A0, AA e um único A2 com a nova faixa. `TestUsbReplay` e `TestUsbDevice` passaram no Windows e WSL2. A partir de uma nova sessão USB o backend volta a enviar a configuração completa. A verificação física da alteração de faixa permanece pendente.
+
 C01/C07/C11/C14: a suíte Qt Release offscreen passou em 58/58 no WSL2 (60,25 s) e 57/57 no Windows (67,73 s) em `6264f41b`. A rodada anterior em ambos os sistemas encontrou uma expectativa desatualizada em `TestReportGenerator`, agora conferindo o Vpp finito no HTML. Na primeira repetição Windows, `TestQuickSmoke` ficou no limiar de zoom da pinça sintetizada (1,5). Passou três vezes isoladamente e na nova suíte completa, sem mudança no gesto. Logs em `/tmp/librescope-amplitude-report-qt-ctest.log` e `.work/windows-amplitude-report-qt-ctest*.log`.
 
 C11: em `e9b91373`, `TestSampleContract` exercitou taxas sintéticas de `1e-100` e `1e100` Sa/s. As medições temporais fora da faixa de representação ficaram indisponíveis e Vpp permaneceu em 4 V. `TestSampleContract`, `TestTwentyMeasurements` e `TestMeasurementCorrections` passaram no Windows e no WSL2.
