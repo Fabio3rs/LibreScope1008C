@@ -537,6 +537,11 @@ void test_scope_drc_stream() {
     TEST_ASSERT(dfr_alias && dfr_alias->frame_count() == series->frame_count());
     const auto nonexistent_alias = IndexedScopeDrcSession::open(path.parent_path() / "unrelated.dfr");
     TEST_ASSERT(!nonexistent_alias && nonexistent_alias.error() == ScopeDrcError::OpenFailed);
+    const auto absent_segment = IndexedScopeDrcSession::open(path.parent_path() / "series.9.drc");
+    TEST_ASSERT(!absent_segment && absent_segment.error() == ScopeDrcError::OpenFailed);
+    std::filesystem::copy_file(path, path.parent_path() / "series.02.drc");
+    const auto canonical_series = IndexedScopeDrcSession::open(path.parent_path() / "series.dfr");
+    TEST_ASSERT(canonical_series && canonical_series->frame_count() == series->frame_count());
     const auto first_in_series = series->read_display_frame(0, 8194);
     const auto after_missing = series->read_display_frame(2, 8194);
     const auto inside_segment = series->read_display_frame(3, 8194);
@@ -550,6 +555,9 @@ void test_scope_drc_stream() {
     const auto missing_tail = IndexedScopeDrcSession::open(path.parent_path() / "series.dfr");
     TEST_ASSERT(missing_tail && missing_tail->frame_count() == 6 &&
                 missing_tail->damaged_segment_count() == 2 && missing_tail->has_terminal_gap());
+    std::filesystem::copy_file(path, path.parent_path() / "series.2.DRC");
+    const auto duplicate_segment = IndexedScopeDrcSession::open(path.parent_path() / "series.dfr");
+    TEST_ASSERT(!duplicate_segment && duplicate_segment.error() == ScopeDrcError::InvalidRecord);
 #endif
 
     for (const auto* name : {"recover.0.drc", "recover.3.drc"})
