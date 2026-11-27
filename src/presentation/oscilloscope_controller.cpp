@@ -1356,6 +1356,7 @@ void OscilloscopeController::advance_replay() {
         if (reader != replay_reader_ || index != replay_index_) return;
         replay_pending_ = false;
         if (frame->cache_bytes) replay_cache_bytes_ = *frame->cache_bytes;
+        gap_neighbor_.reset();
         if (frame->previous) {
             gap_neighbor_ = std::move(frame->previous);
         } else if (!index && !frame->gap.isEmpty()) {

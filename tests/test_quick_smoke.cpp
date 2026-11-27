@@ -1623,7 +1623,8 @@ int main(int argc, char* argv[]) {
     scope_ctrl.single();
     if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return smoke_failure(__LINE__);
-    if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
+    if (replayRate->property("hz").toDouble() != 2000 || scope_ctrl.gap_neighbor_action().isEmpty())
+        return smoke_failure(__LINE__);
     auto* blockSelector = window->findChild<QQuickItem*>("replayBlockSelector");
     auto* cacheUsage = window->findChild<QQuickItem*>("replayCacheUsage");
     if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay_cache_bytes() == 0 ||
@@ -1637,6 +1638,7 @@ int main(int argc, char* argv[]) {
     QTest::touchEvent(window, touchscreen).release(0, previousBlock, window);
     if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
         scope_ctrl.replay_block_number() != 1 ||
+        !scope_ctrl.gap_neighbor_action().isEmpty() ||
         scope_ctrl.history_blocks_count() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f))
         return smoke_failure(__LINE__);
