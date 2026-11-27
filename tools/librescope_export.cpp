@@ -45,7 +45,8 @@ void print_usage(const char* prog) {
               << "  --count <qtd>              Quantidade de amostras a exportar (padrao: ate o final)\n"
               << "  --chunk <tamanho>          Tamanho do lote de streaming (padrao: 4096)\n"
               << "  --replay-cache-mib <N>    Limite de cache dos blocos (padrao: 0, desativado)\n"
-              << "  --precision <digitos>      Precisao decimal das voltagens (padrao: 5; scope-csv usa precisao Float32)\n"
+              << "  --precision <digitos>      Casas decimais no CSV/TSV (padrao: 5)\n"
+              << "                             scope-csv preserva o valor da amostra para leitura em double\n"
               << "  --keep-partial             Preserva arquivo parcial em caso de cancelamento\n"
               << "  -h, --help                 Exibe esta ajuda\n";
 }
