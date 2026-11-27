@@ -460,6 +460,9 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(start_reply.value("generator_running").toBool(), "generator_running must be true");
         require(start_reply.value("generator_state_origin").toString() == "inferred_confirmed", "State origin mismatch");
 
+        require(!request({{"op", "start"}, {"record", false}}).value("ok").toBool(),
+                "acquisition discarded a device with an active generator");
+
         // 4. Consulta status e verifica persistência do estado
         auto st1 = request({{"op", "status"}});
         require(st1.value("generator_running").toBool(), "status must report generator running");
@@ -527,6 +530,22 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         auto rec_reply = request({{"op", "reconnect"}});
         require(rec_reply.value("ok").toBool(), "reconnect failed");
         require(rec_reply.value("generator_state_origin").toString() == "unknown", "Reconnect must invalidate state origin to unknown");
+        require(!rec_reply.value("generator_configured").toBool() &&
+                rec_reply.value("generator_points").toInt() == 0 &&
+                rec_reply.value("generator_period_us").toInt() == 0,
+                "reconnect retained configuration from the old device handle");
+        require(!request({{"op", "generator_start"}}).value("ok").toBool(),
+                "reconnect allowed activation without fresh configuration");
+        const auto restarted = request({{"op", "generator_configure"}, {"period_us", 40}, {"pattern", pat_arr}});
+        require(restarted.value("ok").toBool(), "fresh generator configuration failed");
+        require(request({{"op", "start"}, {"record", false}}).value("ok").toBool(),
+                "could not start the simulated acquisition");
+        require(!request({{"op", "generator_readback"}}).value("ok").toBool(),
+                "readback acquired a second device during acquisition");
+        require(!request({{"op", "generator_configure"}, {"period_us", 40}, {"pattern", pat_arr}})
+                    .value("ok").toBool(), "upload acquired a second device during acquisition");
+        require(request({{"op", "stop"}}).value("ok").toBool(), "could not stop the simulated acquisition");
+
 
         client.disconnectFromServer();
         daemon.kill();

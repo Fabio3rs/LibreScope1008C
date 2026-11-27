@@ -87,6 +87,8 @@ O daemon local expõe quatro novas operações JSON compatíveis com o protocolo
 
 Em todas as respostas de `status`, os campos do gerador são consolidados no payload principal, permitindo sincronização atômica na interface gráfica.
 
+O daemon usa um dispositivo ocioso para os comandos do gerador. Ao iniciar a aquisição, reconectar ou mudar de fonte, ele libera esse dispositivo e invalida a configuração da tabela. Uma nova ativação exige configuração no dispositivo reaberto. Enquanto a aquisição está ativa, o daemon recusa comandos do gerador. Enquanto o gerador consta como ativo, o daemon recusa iniciar a aquisição, reconectar e trocar de fonte. A coexistência física permanece como ensaio separado.
+
 ---
 
 ## 5. Cobertura de Testes Automatizados (`test_generator_backend.cpp`)

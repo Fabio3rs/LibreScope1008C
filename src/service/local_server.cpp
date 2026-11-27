@@ -121,7 +121,7 @@ struct Session {
     // Estado e persistência do gerador de sinais (G30)
     bool generator_running{false};
     bool generator_configured{false};
-    uint32_t generator_period_us{50};
+    uint32_t generator_period_us{0};
     uint32_t generator_points{0};
     std::vector<uint8_t> generator_pattern{};
     std::string generator_state_origin{"unknown"}; // "device_reported", "inferred_confirmed", "unknown"
@@ -129,8 +129,9 @@ struct Session {
     std::unique_ptr<core::IDevice> idle_device_;
 
     core::IDevice* get_or_create_device(std::string& err) {
-        if (auto* dev = preview.active_device.load()) {
-            return dev;
+        if (worker.joinable()) {
+            err = "stop acquisition before accessing the generator";
+            return nullptr;
         }
         if (!idle_device_) {
             if (device == "usb") {
@@ -146,6 +147,19 @@ struct Session {
             }
         }
         return idle_device_.get();
+    }
+
+    void release_generator_device() {
+        if (idle_device_) {
+            idle_device_->close();
+            idle_device_.reset();
+        }
+        generator_configured = false;
+        generator_points = 0;
+        generator_period_us = 0;
+        generator_pattern.clear();
+        generator_state_origin = "unknown";
+        generator_last_error.clear();
     }
 
     explicit Session(const std::filesystem::path& dir) : directory(dir) {}
@@ -550,11 +564,9 @@ struct Session {
             return status();
         }
         if (op == "reconnect") {
-            if (idle_device_) {
-                idle_device_->close();
-                idle_device_.reset();
-            }
-            generator_state_origin = "unknown";
+            if (worker.joinable()) return error("stop acquisition before reconnecting");
+            if (generator_running) return error("stop the generator before reconnecting");
+            release_generator_device();
             return status();
         }
         if (op == "generator_configure") {
@@ -603,6 +615,7 @@ struct Session {
             return status();
         }
         if (op == "generator_start") {
+            if (!generator_configured) return error("configure the generator before starting");
             std::string err;
             auto* dev = get_or_create_device(err);
             if (!dev) {
@@ -673,12 +686,15 @@ struct Session {
         }
         if (op == "arm_single") {
             if (worker.joinable()) return error("acquisition in progress");
+            if (generator_running) return error("stop the generator before starting acquisition");
             if (mode != "triggered") return error("Single requires Triggered acquisition");
             single_mode = true;
             return start_worker();
         }
         if (op != "configure" && op != "start") return error("unknown operation");
         if (worker.joinable()) return error("acquisition in progress");
+        if (op == "start" && generator_running)
+            return error("stop the generator before starting acquisition");
         const auto& single = request["single"];
         const auto& record = request["record"];
         if (request.object_items().contains("single") && !single.is_bool())
@@ -795,12 +811,15 @@ struct Session {
             if (!frequency.is_null() && (d != "sim" || !(selected_mask & 1) || !frequency.is_number() ||
                                          !(hz > 0 && hz < configured_rate / 2)))
                 return error("sim_ch1_hz requires simulated CH1 and a positive frequency below Nyquist");
+            if (d != device && generator_running)
+                return error("stop the generator before changing device");
             if (request.object_items().contains("history_bytes")) {
                 const double budget = budget_field.number_value();
                 if (!budget_field.is_number() || !(budget >= 0 && budget <= 512 * 1024 * 1024) ||
                     std::floor(budget) != budget) return error("history_bytes requires integer bytes from 0 to 512 MiB");
                 history_budget = static_cast<size_t>(budget);
             }
+            if (d != device) release_generator_device();
             trigger_level_volts = level.number_value();
             device = d; storage = s; mode = m; rate = r;
             channel_ranges = std::move(ranges);
@@ -873,10 +892,8 @@ struct Session {
     Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
                               std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false,
                               uint64_t queue_blocks = 0) {
-        if (idle_device_) {
-            idle_device_->close();
-            idle_device_.reset();
-        }
+        if (generator_running) return error("stop the generator before starting acquisition");
+        release_generator_device();
         std::string output;
         recording_sync_on_close = sync_on_close;
         manifest.clear();

@@ -462,7 +462,6 @@ public:
 
     std::atomic_bool recording{false};
     std::atomic_uint64_t blocks{0};
-    std::atomic<core::IDevice*> active_device{nullptr};
     struct GapStatus {
         std::optional<uint64_t> pending;
         std::optional<std::pair<uint64_t, uint64_t>> last;

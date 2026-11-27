@@ -32,7 +32,9 @@ Dialog {
 
     readonly property bool deviceAvailable: scopeController.mode === 0 ||
         (scopeController.mode === 2 && scopeController.serviceReady)
-    readonly property bool deviceIdle: deviceAvailable && !scopeController.generatorRequestPending
+    readonly property bool acquisitionOwnsDevice: scopeController.mode === 2 && scopeController.running
+    readonly property bool deviceIdle: deviceAvailable && !acquisitionOwnsDevice &&
+        !scopeController.generatorRequestPending
     readonly property bool canStart: deviceIdle && scopeController.generatorConfigured &&
         scopeController.generatorStateOrigin !== "unknown" &&
         scopeController.generatorBackendPoints > 0 && !scopeController.generatorRunning
@@ -182,6 +184,7 @@ Dialog {
                     width: parent.width
                     wrapMode: Text.WordWrap
                     text: !root.deviceAvailable ? "Gerador indisponível" :
+                          root.acquisitionOwnsDevice ? "Pare a aquisição para controlar o gerador" :
                           scopeController.generatorRequestPending ? "Aguardando resposta do gerador…" :
                           scopeController.generatorStateOrigin === "unknown" ? "Estado do gerador desconhecido" :
                           scopeController.generatorRunning ? "Gerador ativo segundo o backend" :
