@@ -780,6 +780,8 @@ A análise das bordas opostas, com limiar no ponto médio entre mínimo e máxim
 
 - Em `80207cc`, o build ARM64 GCC Release headless passou em TestLsrecIntegrity, TestIndexedCaptureReplay e TestStreamingExport via QEMU no WSL2, em 8,50 s. A CLI ARM64 verificou o manifesto com bloco de 48 MiB e exportou o recorte de CH1 e CH8 com cache de 32 MiB. O CSV coincidiu byte a byte com x86-64. Esta rodada não impôs teto ao processo QEMU. Logs em `/tmp/librescope-arm64-80207cc-ctest.log`, CSV em `/tmp/ls-audit-large-block-ywcvm48u/arm64-slice.csv`.
 
+- O pacote headless de `7bddaa4` declarou ARM64 e dependências libusb, libc6 e libstdc++. Após extração, os binários executados via QEMU gravaram oito blocos simulados, com trailer normal, sem lacunas ou corrupção, e exportaram 16 amostras de oito canais. Pacote e SHA-256 em `.work/arm64-verified/7bddaa4`. Logs e captura em `/tmp/ls-arm64-package.R3FjIc`. O Raspberry Pi físico ainda requer validação.
+
 ### C10/C19 — IPC de análise profunda com oito canais
 
 - Base `791a8c2`, daemon Qt 6.4.2 Release no WSL2, socket Unix, cliente Python sem privilégios. Simulador Roll no índice 3, oito canais Float32, histórico de 8 MiB, gravação habilitada. Após 1,5 s de aquecimento, o cliente solicitou `latest` com `analysis_blocks=128`, `analysis_points=65536`, posições do preview e medidas, incluída a revisão da última resposta. Conferiu todas as contagens após decodificar base64. A janela se manteve entre 62.000 e 65.536 pontos por canal e o preview manteve 512 por canal.
