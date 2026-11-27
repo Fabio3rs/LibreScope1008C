@@ -726,6 +726,13 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
     const auto bins = max_bins ? std::min(max_bins, envelopes_.size()) : envelopes_.size();
     if (gaps) gaps->assign(bins, false);
     if (!bins) return;
+    bool terminal_gap = false;
+    if (gaps || seek_targets) {
+        for (auto segment = segments_.rbegin(); segment != segments_.rend(); ++segment) {
+            terminal_gap = segment->terminal_gap;
+            if (terminal_gap || segment->total_samples_per_channel != 0) break;
+        }
+    }
     out_min.reserve(bins);
     out_max.reserve(bins);
     const size_t blocks_per_bin = envelopes_.size() / bins;
@@ -757,7 +764,7 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
                 }
             }
         }
-        if ((gaps || seek_targets) && !has_gap && end == envelopes_.size() && segments_.back().terminal_gap) {
+        if (!has_gap && end == envelopes_.size() && terminal_gap) {
             target = block_end - 1;
             has_gap = true;
         }

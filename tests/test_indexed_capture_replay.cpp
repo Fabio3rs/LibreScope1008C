@@ -454,6 +454,25 @@ void test_indexed_terminal_gap_and_trailer() {
     TEST_ASSERT((reader.terminal_gap_offsets() == std::vector<uint64_t>{12}));
     TEST_ASSERT(reader.read_window(0, 12));
     reader.close();
+    const auto empty = path.parent_path() / "indexed_terminal_empty.lsrec";
+    const auto manifest = path.parent_path() / "indexed_terminal_empty.json";
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(empty, 50'000, 1));
+        writer.enable_completion_trailer();
+        TEST_ASSERT(writer.close());
+        std::ofstream output(manifest);
+        output << R"({"segments":[{"file_name":"indexed_terminal.lsrec"},{"file_name":"indexed_terminal_empty.lsrec"}]})";
+    }
+    TEST_ASSERT(reader.open_session(manifest));
+    TEST_ASSERT((reader.terminal_gap_offsets() == std::vector<uint64_t>{12}));
+    std::vector<float> lows, highs;
+    std::vector<bool> gaps;
+    std::vector<size_t> targets;
+    reader.get_session_envelope(0, lows, highs, 1, &gaps, &targets);
+    TEST_ASSERT((gaps == std::vector<bool>{true}));
+    TEST_ASSERT((targets == std::vector<size_t>{0}));
+    reader.close();
     {
         CaptureWriter writer;
         TEST_ASSERT(writer.open(path, 50'000, 1));
