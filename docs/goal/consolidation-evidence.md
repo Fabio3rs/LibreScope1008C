@@ -991,3 +991,5 @@ Aos 295 min, o segmento USB 59 fechou normalmente com 43.756 blocos consecutivos
 ### Build limpo headless no WSL2
 
 Na revisão 94ffb0f, um diretório novo recebeu configuração Ninja e GCC 13.3 com -DCMAKE_BUILD_TYPE=Release -DLIBRESCOPE_BUILD_GUI=OFF. O build completou 92 etapas e o CTest passou 34/34 em 26 s com dois jobs. O daemon não apresentou dependências Qt em ldd. Log em /tmp/librescope-headless-YOO8xu/Testing/Temporary/LastTest.log.
+
+O pacote TGZ headless gerado com CPack foi extraído como usuário nobody, fora do checkout, em um caminho com espaços. A regra udev e seu auxiliar estavam presentes. Os binários do pacote executaram o doctor, gravaram e verificaram uma captura simulada de um bloco com trailer e exportaram 4.000 amostras. SHA-256 do artefato local: 593ea517b1fdac412c8a992c8d716cdea265faac04df57815026d057645cabee.
