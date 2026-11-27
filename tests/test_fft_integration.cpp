@@ -382,6 +382,24 @@ void test_fft_padding_nyquist_and_gaps() {
     TEST_ASSERT_NEAR(nyquist.frequency_step, 2000.0 / 512.0, 1e-9);
     TEST_ASSERT_NEAR(nyquist.window_duration, 256.0 / 2000.0, 1e-9);
 
+    constexpr size_t start = 11, count = 257, impulse_index = 31, transform_size = 1024;
+    std::vector<float> impulse(start + count + 1, 0.0f);
+    impulse.front() = impulse.back() = 100.0f;
+    impulse[start + impulse_index] = 1.0f;
+    const auto padded = FftProcessor::compute(impulse, 2000.0, FftWindowType::Hanning,
+        FftScaleType::Linear, transform_size, start, count);
+    TEST_ASSERT(padded.valid && padded.magnitudes.size() == transform_size / 2 + 1);
+    TEST_ASSERT_NEAR(padded.window_duration, count / 2000.0, 1e-9);
+    const auto angle = 2 * std::numbers::pi * impulse_index / (count - 1);
+    const auto weighted_impulse = (1 - std::cos(angle)) / (count - 1);
+    TEST_ASSERT_NEAR(padded.magnitudes.front(), weighted_impulse, 1e-9);
+    TEST_ASSERT_NEAR(padded.magnitudes.back(), weighted_impulse, 1e-9);
+    for (const size_t bin : {1, 23, 151, 511}) {
+        TEST_ASSERT_NEAR(padded.magnitudes[bin], 2 * weighted_impulse, 1e-9);
+        const auto expected_phase = -2 * std::numbers::pi * bin * impulse_index / transform_size;
+        TEST_ASSERT_NEAR(std::remainder(padded.phases[bin] - expected_phase, 2 * std::numbers::pi), 0.0, 1e-9);
+    }
+
     samples[128] = std::numeric_limits<float>::quiet_NaN();
     TEST_ASSERT(!FftProcessor::compute(samples, 2000.0).valid);
     TEST_ASSERT(FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
