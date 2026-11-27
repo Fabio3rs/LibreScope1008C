@@ -397,6 +397,42 @@ void test_legacy_v1_file_guarantees() {
     TEST_ASSERT(report.demonstrated_guarantees.find("Versao 1 (legada)") != std::string::npos);
 
     reader.close();
+    IndexedCaptureReader index;
+    TEST_ASSERT(index.open_file(path) && index.total_blocks() == 1);
+    const auto indexed = index.read_block(0);
+    const std::vector<float> expected(10, 1.23f);
+    TEST_ASSERT(indexed && indexed->sequence_id == 0 && indexed->channels[0] == expected &&
+                indexed->channels[1] == expected);
+    index.close();
+
+    // A second V1 block was interrupted midway through its payload.
+    const auto second_offset = data.size();
+    bh.seq_id = 1;
+    bh.timestamp_ns += 100'000;
+    data.resize(second_offset + sizeof(bh) + bh.payload_bytes / 2);
+    std::memcpy(data.data() + second_offset, &bh, sizeof(bh));
+    std::memcpy(data.data() + second_offset + sizeof(bh), samples.data(), bh.payload_bytes / 2);
+    write_entire_file(path, data);
+
+    TEST_ASSERT(reader.open(path));
+    const auto sequential = reader.read_next_block();
+    TEST_ASSERT(sequential && sequential->sequence_id == indexed->sequence_id &&
+                sequential->host_timestamp_ns == indexed->host_timestamp_ns &&
+                sequential->channels == indexed->channels);
+    TEST_ASSERT(!reader.read_next_block());
+    reader.close();
+    const auto recovered = test::temp_directory() / "recovered_legacy_v1.lsrec";
+    const auto recovery = recover_capture(path, recovered);
+    TEST_ASSERT(recovery && recovery->success && recovery->valid_blocks_recovered == 1 &&
+                recovery->gaps_detected == 1);
+    TEST_ASSERT(read_entire_file(path) == data);
+    TEST_ASSERT(index.open_file(recovered) && index.total_blocks() == 1 && index.has_terminal_gap_at_end());
+    const auto recovered_block = index.read_block(0);
+    TEST_ASSERT(recovered_block && recovered_block->sequence_id == indexed->sequence_id &&
+                recovered_block->host_timestamp_ns == indexed->host_timestamp_ns &&
+                recovered_block->channels == indexed->channels);
+    index.close();
+    safe_remove(recovered);
     safe_remove(path);
 }
 
