@@ -19,6 +19,7 @@
 #include <QLocale>
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <fstream>
 #include "hantek/storage/scope_set.hpp"
 #include <cmath>
@@ -628,12 +629,15 @@ void OscilloscopeController::service_reply() {
                         return;
                     }
                     auto& channel = batch.channels[ch];
-                    channel.reserve(bytes.decoded.size() / 4);
-                    for (qsizetype offset = 0; offset < bytes.decoded.size(); offset += 4) {
-                        const auto* p = reinterpret_cast<const unsigned char*>(bytes.decoded.constData() + offset);
-                        const uint32_t word = uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
-                                              (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
-                        channel.push_back(std::bit_cast<float>(word));
+                    static_assert(sizeof(float) == sizeof(uint32_t));
+                    channel.resize(bytes.decoded.size() / sizeof(float));
+                    if (!channel.empty()) {
+                        std::memcpy(channel.data(), bytes.decoded.constData(), bytes.decoded.size());
+                    }
+                    if constexpr (std::endian::native != std::endian::little) {
+                        for (auto& sample : channel) {
+                            sample = std::bit_cast<float>(std::byteswap(std::bit_cast<uint32_t>(sample)));
+                        }
                     }
                     auto& transform = batch.transforms[ch];
                     transform.unit = static_cast<core::PhysicalUnit>(unit);
