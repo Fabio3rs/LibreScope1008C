@@ -3287,13 +3287,17 @@ bool OscilloscopeController::loadGeneratorSqu(const QString& path) {
     const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
     auto res = generator::DigitalPatternModel::load_squ_file(QFileInfo(local).filesystemFilePath());
     if (!res.has_value()) {
+        generator_last_error_ = QString::fromStdString(res.error());
+        emit generatorStateChanged();
         return false;
     }
     {
         std::lock_guard lock(generator_mutex_);
         generator_pattern_ = std::move(*res);
     }
+    generator_last_error_.clear();
     emit generatorPatternChanged();
+    emit generatorStateChanged();
     return true;
 }
 

@@ -503,7 +503,11 @@ void test_controller_session_integration(int argc, char* argv[]) {
         std::ofstream output(QFileInfo(squ_path).filesystemFilePath(), std::ios::binary);
         assert(storage::SquFormat::write(output, pattern));
     }
+    const auto beforeImportPoints = ctrl.generator_point_count();
+    assert(!ctrl.loadGeneratorSqu(test_dir.filePath("missing.squ")));
+    assert(!ctrl.generator_last_error().isEmpty() && ctrl.generator_point_count() == beforeImportPoints);
     assert(ctrl.loadGeneratorSqu(squ_path));
+    assert(ctrl.generator_last_error().isEmpty());
     ctrl.setGeneratorStepUs(60.0);
     ctrl.set_generator_running(true);
     assert(ctrl.generator_running());
