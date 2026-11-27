@@ -879,6 +879,23 @@ void test_manifest_relative_segment_path() {
             TEST_ASSERT(!reader.is_open() && reader.total_blocks() == 0);
         }
     }
+    for (const auto fields : {
+             R"("missing_segments_before":-1)",
+             R"("missing_segments_before":0.5)",
+             R"("missing_segments_before":"2")",
+             R"("missing_segments_before":4294967296)",
+             R"("sequence_discontinuity_before":1)",
+             R"("sequence_discontinuity_before":null)"}) {
+        {
+            std::ofstream output(manifest);
+            output << R"({"segments":[{"file_path":"nested/segment.lsrec"},)"
+                   << R"({"file_path":"nested/segment.lsrec",)" << fields << "}]}";
+            TEST_ASSERT(output.good());
+        }
+        const auto opened = reader.open_session(manifest);
+        TEST_ASSERT(!opened && opened.error() == core::DeviceError::InvalidParameter);
+        TEST_ASSERT(!reader.is_open() && reader.total_blocks() == 0);
+    }
     for (const auto version : {"2", "1.5", R"("1")"}) {
         {
             std::ofstream output(manifest);

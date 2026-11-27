@@ -285,11 +285,14 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
 
     const auto& segs_array = json["segments"].array_items();
     if (segs_array.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+    const auto valid_segment_count = [](const json11::Json& value) {
+        const auto count = value.number_value();
+        return value.is_number() && count >= 0 && count <= std::numeric_limits<uint32_t>::max() &&
+               std::trunc(count) == count;
+    };
     const auto& trailing_omitted = json["trailing_omitted_segments"];
-    const auto trailing_count = trailing_omitted.number_value();
     if (json.object_items().contains("trailing_omitted_segments") &&
-        (!trailing_omitted.is_number() || !(trailing_count >= 0 &&
-         trailing_count <= std::numeric_limits<uint32_t>::max()) || std::trunc(trailing_count) != trailing_count))
+        !valid_segment_count(trailing_omitted))
         return std::unexpected(core::DeviceError::InvalidParameter);
 
     uint64_t running_sample_offset = 0;
@@ -336,8 +339,16 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
                     ? core::DeviceError::DeviceNotFound : core::DeviceError::IoError);
             }
         }
-        const bool gap = segment["missing_segments_before"].number_value() > 0 ||
-                         segment["sequence_discontinuity_before"].bool_value();
+        const auto& missing_field = segment["missing_segments_before"];
+        const auto& discontinuity = segment["sequence_discontinuity_before"];
+        if ((segment.object_items().contains("missing_segments_before") &&
+             !valid_segment_count(missing_field)) ||
+            (segment.object_items().contains("sequence_discontinuity_before") && !discontinuity.is_bool())) {
+            close();
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
+        const auto missing = missing_field.number_value();
+        const bool gap = missing > 0 || discontinuity.bool_value();
         std::optional<uint32_t> expected_crc;
         if (segment.object_items().contains("file_crc32")) {
             const auto& crc = segment["file_crc32"].string_value();
@@ -357,11 +368,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         uint32_t manifest_index = 0;
         if (identified) {
             const auto index = segment["index"].number_value();
-            const auto& missing_field = segment["missing_segments_before"];
-            const auto missing = missing_field.number_value();
             const bool valid_index = index >= next_segment_index &&
                 index <= std::numeric_limits<uint32_t>::max() && std::trunc(index) == index &&
-                (!segment.object_items().contains("missing_segments_before") || missing_field.is_number()) &&
                 missing == index - next_segment_index &&
                 (missing == 0 || json["reconstructed"].bool_value());
             if (!valid_index) {
@@ -379,7 +387,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         }
     }
 
-    if (trailing_count > 0)
+    if (trailing_omitted.number_value() > 0)
         segments_.back().terminal_gap = true;
     index_timestamp_order();
     is_open_ = true;
