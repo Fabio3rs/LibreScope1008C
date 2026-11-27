@@ -882,8 +882,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     };
     std::stop_callback service_stop(stop, request_stop);
     const auto preview_session_id = preview ? "live:" + std::to_string(preview->history.generation()) : std::string{};
+    std::atomic_bool single_window_claimed{false};
     device->set_data_callback([&](const hantek::core::SampleBatch& input) {
-        if (single_mode && preview && preview->single_acquisitions_completed.load() >= 1) return;
+        if (single_mode && single_window_claimed.exchange(true, std::memory_order_relaxed)) return;
         if (max_samples && samples_submitted >= max_samples) return;
         std::optional<hantek::core::SampleBatch> inverted;
         if (inverted_channels_mask && (preview || storage == hantek::recording::SampleStorageFormat::Float32_Volts)) {
