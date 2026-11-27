@@ -128,7 +128,9 @@ check(args.max_rotation_interval_ms is None or len(segments) > 1,
       "A rotation interval limit requires at least two segments")
 check(args.max_rotation_interval_ms is None or max_between_segments <= args.max_rotation_interval_ms * 1_000_000,
       f"Verified rotation interval too long: {max_between_segments} ns")
-print(json.dumps(dict(span_ns=span, max_block_interval_ns=max_interval,
+delivered_rate = total_samples * 1_000_000_000 / span if span else None
+print(json.dumps(dict(span_ns=span, delivered_samples_per_channel_per_second=delivered_rate,
+                      max_block_interval_ns=max_interval,
                       max_within_segment_interval_ns=max_within_segment,
                       max_between_segments_interval_ns=max_between_segments,
                       max_within_segment_location=within_location,
