@@ -730,6 +730,7 @@ int main(int argc, char* argv[]) {
         setup[0x24] = 1;
         setup[0x28] = 6;
         setup[0x2c] = 7;
+        setup[0x32] = 1;
         QFile setFile(setPath);
         if (!setFile.open(QIODevice::WriteOnly) || setFile.write(setup) != setup.size())
             return smoke_failure(__LINE__);
@@ -737,7 +738,7 @@ int main(int argc, char* argv[]) {
         const auto secondScale = scope_ctrl.getChannelVoltDiv(1);
         if (!acceptFile(restoreDialog, setPath) || sessionDialog->property("fileError").toBool() ||
             scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A" ||
-            scope_ctrl.getChannelVoltDiv(1) != secondScale)
+            !scope_ctrl.isChannelInverted(0) || scope_ctrl.getChannelVoltDiv(1) != secondScale)
             return smoke_failure(__LINE__);
 
         if (!setFile.open(QIODevice::WriteOnly | QIODevice::Truncate) || setFile.write(setup.left(0x30)) != 0x30)

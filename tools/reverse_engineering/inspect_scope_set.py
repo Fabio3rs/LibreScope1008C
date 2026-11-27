@@ -45,6 +45,7 @@ def inspect(source):
             channel["vertical_scale_index"] = scale_index
             channel["probe_index"] = probe_index
             channel["coupling_index"] = coupling_index
+            channel["bandwidth_limit_flag"], channel["invert_flag"] = channel["fields"][3:5]
             if coupling_index < len(COUPLINGS):
                 channel["coupling"] = COUPLINGS[coupling_index]
             if scale_index < len(INPUT_VOLTS_PER_DIVISION):

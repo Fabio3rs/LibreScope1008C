@@ -170,6 +170,8 @@ O leitor headless `read_scope_set_channels()` em `hantek_core` consome o prefixo
 
 O WORD de acoplamento fica em `+0x06` no registro do canal (`+0x17EF2` no objeto Scope, `0x2A` no primeiro registro). Em Demo, mantendo os demais bytes iguais e a referência de canal em CH1, os valores 0, 1 e 2 exibiram DC, AC e GND no ComboBox 1078 do diálogo Vertical Setup. Os logs locais são `set-save-field-control.log`, `set-save-field-2a.log` e `set-save-field-2a-2.log`. O inspetor Python e o leitor C++ preservam o índice e decodificam esses três valores. A importação de escala e ponta ainda deixa o acoplamento fora da aplicação à sessão. O ensaio em Demo verifica a exibição, sem confirmar o comportamento elétrico do Hantek.
 
+O DWORD em `+0x0A` (`+0x17EFC`, CH1 em `0x2E`) controla **BW Limit**. Em Demo, a mudança 0 → 1 marcou o botão 1030. O DWORD em `+0x0E` (`+0x17F00`, CH1 em `0x32`) controla **Invert**. A mudança 1 → 0 desmarcou o botão 1150. Nos dois casos, `BM_GETCHECK` confirmou o estado e o botão ON/OFF 1075 permaneceu marcado. Logs de carregamento `set-save-check-{control,2e,32}.log` e script local `run-set-checks.ps1`. O limite de banda fica disponível como metadado. A inversão é aplicada à configuração do canal e ao perfil de calibração da sessão.
+
 Para importar os ajustes verticais verificados em uma sessão existente, execute `hantek_cli --import-set-vertical entrada.set sessao.json > nova-sessao.json` em um shell com redirecionamento UTF-8, usando um destino diferente da sessão de origem. A CLI escreve a sessão em stdout e os diagnósticos em stderr. A importação aplica a escala de exibição e o perfil da ponta nos canais presentes. As pontas sem perfil de catálogo são representadas como personalizadas, com unidade e fator observados. A troca de ponta limpa a tara, o deslocamento vertical e o nível de disparo se o canal for a fonte de trigger. Os coeficientes ADC da sessão são preservados. Índices desconhecidos interrompem a importação inteira. A operação cobre somente os campos verticais verificados.
 
 
@@ -206,7 +208,7 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 
 ## 7. Implementação e Testes no LibreScope1008C
 
-A importação SET cobre escala vertical e ponta por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
+A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
 
 Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)

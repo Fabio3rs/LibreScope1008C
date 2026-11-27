@@ -313,6 +313,8 @@ void test_scope_set_channels() {
     fixture[0x28] = 8;
     fixture[0x2a] = 2;
     fixture[0x2c] = 11;
+    fixture[0x2e] = 1;
+    fixture[0x32] = 1;
     fixture[0x42] = 1;
     fixture[0x46] = 6;
     fixture[0x4a] = 1;
@@ -324,6 +326,8 @@ void test_scope_set_channels() {
     const auto& second = *result->channels[1];
     TEST_ASSERT(first.input_volts_per_division() == 5.0);
     TEST_ASSERT(first.coupling() == ScopeSetCoupling::Ground);
+    TEST_ASSERT(first.bandwidth_limit_flag == 1 && first.invert_flag == 1);
+    TEST_ASSERT(second.bandwidth_limit_flag == 0 && second.invert_flag == 0);
     TEST_ASSERT(second.coupling() == ScopeSetCoupling::Dc);
     TEST_ASSERT(first.probe() && first.probe()->unit == PhysicalUnit::Amperes &&
                 first.probe()->factor == 1000);
@@ -344,6 +348,7 @@ void test_scope_set_channels() {
     TEST_ASSERT(restored && restore_result.success);
     const auto& ch1 = restored->channels[0];
     TEST_ASSERT(ch1.volt_div == 5000.0 && ch1.profile.probe.unit == PhysicalUnit::Amperes);
+    TEST_ASSERT(ch1.inverted && ch1.profile.inverted && !restored->channels[1].inverted);
     TEST_ASSERT(ch1.profile.probe.scale_factor == 1000.0f && ch1.probe.name == "CC1100(1100A)");
     TEST_ASSERT(ch1.profile.gain_correction == 1.25f && ch1.profile.user_zero_offset == 0.0f);
     TEST_ASSERT(ch1.offset_volts == 0.0 && restored->trigger.level_volts == 0.0);

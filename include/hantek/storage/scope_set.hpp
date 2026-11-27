@@ -26,6 +26,8 @@ struct ScopeSetChannel {
     std::uint16_t scale_index;
     std::uint16_t probe_index;
     std::uint16_t coupling_index{};
+    std::uint32_t bandwidth_limit_flag{};
+    std::uint32_t invert_flag{};
 
     [[nodiscard]] std::optional<double> input_volts_per_division() const noexcept;
     [[nodiscard]] std::optional<ScopeSetProbe> probe() const noexcept;

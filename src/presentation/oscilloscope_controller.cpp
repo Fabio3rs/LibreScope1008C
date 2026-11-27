@@ -3900,6 +3900,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
                 if (!settings->channels[ch]) continue;
                 channels_[ch].volt_div = doc.channels[ch].volt_div;
                 channels_[ch].offset_volts = doc.channels[ch].offset_volts;
+                channels_[ch].inverted = doc.channels[ch].inverted;
                 channels_[ch].profile = doc.channels[ch].profile;
                 channels_[ch].probe_type = doc.channels[ch].probe_type;
                 if (latest_batch_.source != core::SignalSource::RecordingReplay) {

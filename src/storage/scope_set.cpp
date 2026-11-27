@@ -10,6 +10,10 @@ std::uint16_t read_word(const unsigned char* bytes) {
     return static_cast<std::uint16_t>(bytes[0] | (bytes[1] << 8));
 }
 
+std::uint32_t read_dword(const unsigned char* bytes) {
+    return read_word(bytes) | (static_cast<std::uint32_t>(read_word(bytes + 2)) << 16);
+}
+
 } // namespace
 
 std::optional<double> ScopeSetChannel::input_volts_per_division() const noexcept {
@@ -65,7 +69,8 @@ std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istr
             return std::unexpected(ScopeSetError::TruncatedChannelTable);
         }
         channel = ScopeSetChannel{read_word(record.data()), read_word(record.data() + 4),
-                                  read_word(record.data() + 2)};
+                                  read_word(record.data() + 2), read_dword(record.data() + 6),
+                                  read_dword(record.data() + 10)};
     }
     return result;
 }
@@ -86,8 +91,8 @@ std::expected<void, std::string> apply_scope_set_vertical(
         const auto& legacy = *settings.channels[i];
         const auto input_scale = legacy.input_volts_per_division();
         const auto probe = legacy.probe();
-        if (!input_scale || !probe) {
-            return std::unexpected("CH" + std::to_string(i + 1) + ": unsupported SET scale or probe index");
+        if (!input_scale || !probe || legacy.invert_flag > 1) {
+            return std::unexpected("CH" + std::to_string(i + 1) + ": unsupported SET scale, probe or invert value");
         }
         auto& channel = channels[i];
         auto spec = calibration::get_standard_probe(types[legacy.probe_index]);
@@ -110,6 +115,8 @@ std::expected<void, std::string> apply_scope_set_vertical(
         channel.probe_type = spec.type;
         channel.probe = spec;
         channel.profile.probe = std::move(spec);
+        channel.inverted = legacy.invert_flag == 1;
+        channel.profile.inverted = channel.inverted;
     }
     session.channels = std::move(channels);
     session.trigger = trigger;

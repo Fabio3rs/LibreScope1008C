@@ -224,7 +224,7 @@ Dialog {
                 const result = scopeController.restoreSession(selectedFile.toString())
                 root.fileError = !result.success
                 root.fileStatus = !result.success ? result.error :
-                    (result.imported_set ? "Escalas e sondas importadas." : "Sessão restaurada.")
+                    (result.imported_set ? "Ajustes verticais importados." : "Sessão restaurada.")
             }
         }
     }

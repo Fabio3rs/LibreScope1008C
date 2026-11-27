@@ -112,7 +112,7 @@ void print_help(const char* prog_name) {
               << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n\n"
               << "Opcoes de Diagnostico e Portabilidade (G38):\n"
               << "  --doctor [--json] [--claim|--protocol]  Diagnostico USB, passivo por padrao\n"
-              << "  --import-set-vertical SET SESSION  Importa escala e sonda para uma sessão JSON em stdout\n"
+              << "  --import-set-vertical SET SESSION  Importa escala, sonda e inversão para sessão JSON em stdout\n"
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
