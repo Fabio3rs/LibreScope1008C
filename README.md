@@ -84,7 +84,8 @@ ninja -C build
 sudo apt-get update && sudo apt-get install -y \
     build-essential cmake ninja-build g++-14 \
     libusb-1.0-0-dev qt6-base-dev qt6-declarative-dev \
-    qml6-module-qtquick qml6-module-qtquick-controls
+    qml6-module-qtquick qml6-module-qtquick-controls \
+    qml6-module-qtquick-dialogs qml6-module-qt-labs-folderlistmodel
 
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 ninja -C build

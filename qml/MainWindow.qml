@@ -863,6 +863,7 @@ ApplicationWindow {
                     }
                     TouchButton {
                         id: replayExportButton
+                        objectName: "replayExportButton"
                         visible: scopeController && scopeController.canExportReplay
                         text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
                         onClicked: {
@@ -876,14 +877,18 @@ ApplicationWindow {
                                 replayExportFileDialog.open()
                             }
                             MenuItem {
+                                height: Math.max(44, implicitHeight)
                                 text: "Tempo relativo (ou índice)"
                                 onTriggered: replayExportMenu.selectTimeReference("")
                             }
                             MenuItem {
+                                height: Math.max(44, implicitHeight)
                                 text: "Índice de amostra"
                                 onTriggered: replayExportMenu.selectTimeReference("sample")
                             }
                             MenuItem {
+                                objectName: "replayExportHostTimeItem"
+                                height: Math.max(44, implicitHeight)
                                 text: "Tempo estimado do host"
                                 onTriggered: replayExportMenu.selectTimeReference("absolute")
                             }
@@ -1404,6 +1409,7 @@ ApplicationWindow {
 
     FileDialog {
         id: replayExportFileDialog
+        objectName: "replayExportFileDialog"
         property string timeReference: ""
         title: "Exportar captura completa para CSV"
         fileMode: FileDialog.SaveFile

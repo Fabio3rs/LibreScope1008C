@@ -1730,7 +1730,17 @@ int main(int argc, char* argv[]) {
     }
     if (!sawHeader || sessionRows != 512) return smoke_failure(__LINE__);
     const auto absoluteCsv = gapDir.filePath(QStringLiteral("sessao-host.csv"));
-    if (!scope_ctrl.exportReplayCsv(absoluteCsv, QStringLiteral("absolute")) ||
+    auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
+    auto* hostTimeItem = window->findChild<QQuickItem*>("replayExportHostTimeItem");
+    auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
+    if (!exportDialog || !tapChannelControl(exportButton) || !QTest::qWaitFor([&] {
+            return hostTimeItem && hostTimeItem->isVisible();
+        }) || !tapChannelControl(hostTimeItem) || !QTest::qWaitFor([&] {
+            return exportDialog->property("visible").toBool() &&
+                exportDialog->property("timeReference").toString() == "absolute";
+        }) || !QMetaObject::invokeMethod(exportDialog, "close") ||
+        !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(absoluteCsv)) ||
+        !QMetaObject::invokeMethod(exportDialog, "accepted") ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
         scope_ctrl.replay_export_status() != "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)")
         return smoke_failure(__LINE__);
