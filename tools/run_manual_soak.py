@@ -4,9 +4,29 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+
+
+def check_capture_result(directory):
+    run = json.loads((directory / "run.json").read_text(encoding="utf-8"))
+    if not isinstance(run, dict) or type(run.get("returncode")) is not int or run["returncode"] != 0:
+        raise SystemExit("Capture has no successful daemon exit in run.json")
+    overruns = None
+    queue_losses = None
+    with (directory / "capture.log").open(encoding="utf-8", errors="replace") as log:
+        for line in log:
+            if match := re.fullmatch(r"Overruns de Buffer: (\d+)", line.strip()):
+                overruns = int(match[1])
+            if match := re.fullmatch(
+                r"Blocos recusados pela fila: (\d+), abandonados na fila: (\d+)", line.strip()
+            ):
+                queue_losses = (int(match[1]), int(match[2]))
+    if overruns != 0 or queue_losses != (0, 0):
+        raise SystemExit(f"Capture summary is missing or reports losses "
+                         f"(overruns={overruns}, queue rejected/abandoned={queue_losses})")
 
 
 def main():
@@ -39,6 +59,8 @@ def main():
                    "--min-span-seconds", str(args.min_span_seconds), "--expected-gaps", "0"]
         if args.checkpoint:
             command.append("--checkpoint")
+        else:
+            check_capture_result(directory)
         return subprocess.run(command).returncode
 
     rate = args.rate if args.rate is not None else {"usb": 10, "sim": 3}[args.device]
@@ -67,5 +89,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(130)
-    except OSError as error:
+    except (OSError, json.JSONDecodeError) as error:
         sys.exit(str(error))
