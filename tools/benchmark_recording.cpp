@@ -146,9 +146,16 @@ int main(int argc, char** argv) {
     auto percentile = [](const auto& values, double fraction) {
         return values[static_cast<size_t>(std::ceil(fraction * values.size())) - 1];
     };
-    std::cout << "callback_to_write_p95_ms=" << percentile(latency_ms, .95)
+    const auto queue_stats = queue.statistics();
+    std::cout << "callback_to_write_p50_ms=" << percentile(latency_ms, .50)
+              << "\ncallback_to_write_p95_ms=" << percentile(latency_ms, .95)
               << "\ncallback_to_write_p99_ms=" << percentile(latency_ms, .99)
+              << "\nsubmit_p50_us=" << percentile(submit_us, .50)
+              << "\nsubmit_p95_us=" << percentile(submit_us, .95)
               << "\nsubmit_p99_us=" << percentile(submit_us, .99)
+              << "\nqueue_wait_max_ns=" << queue_stats.max_queue_wait_ns
+              << "\nsink_write_max_ns=" << queue_stats.max_write_ns
+              << "\nflush_max_ns=" << queue_stats.max_flush_ns
               << "\nqueue_peak_blocks=" << queue.peak_size() << '\n';
     recording::CaptureReader reader;
     if (!reader.open(argv[2]) || !reader.verify_remaining() || reader.valid_blocks_read() != stats.total_blocks()) return 1;
