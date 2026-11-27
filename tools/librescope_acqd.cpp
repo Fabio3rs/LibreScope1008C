@@ -908,7 +908,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 reopening = true;
                 recovery_sequence = next_sequence;
                 if (preview) preview->begin_usb_recovery(next_sequence);
-                std::cout << "\n[LACUNA] Leitura USB interrompida; reabrindo a sessao.\n";
+                std::cout << "\n[LACUNA] Leitura USB interrompida (" << to_string(ended.error())
+                          << "); reabrindo a sessao na sequencia esperada " << next_sequence << ".\n";
             }
             if (running && usb_device->open()) {
                 // A new handshake resets the bank cursors. Reserve a sequence
