@@ -153,11 +153,12 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
     const auto first = seek_by_sample_index(start);
     if (!first || count == 0) return 0;
     uint8_t mask = 0;
-    for (size_t i = *first; i < entries_.size(); ++i) {
-        const auto& entry = entries_[i];
-        if (entry.global_sample_offset >= start && entry.global_sample_offset - start >= count) break;
-        if (entry.points_per_channel && entry.global_sample_offset + entry.points_per_channel > start)
-            mask |= segments_[entry.segment_index].header.active_channels_mask;
+    for (size_t i = entries_[*first].segment_index; i < segments_.size(); ++i) {
+        const auto& segment = segments_[i];
+        const auto offset = segment.start_global_sample;
+        if (offset >= start && offset - start >= count) break;
+        if (segment.total_samples_per_channel && offset + segment.total_samples_per_channel > start)
+            mask |= segment.header.active_channels_mask;
     }
     return mask;
 }
@@ -170,12 +171,13 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
     if (!first || count == 0) return units;
 
     uint8_t seen = 0;
-    for (size_t i = *first; i < entries_.size(); ++i) {
-        const auto& entry = entries_[i];
-        if (entry.global_sample_offset >= start && entry.global_sample_offset - start >= count) break;
-        if (!entry.points_per_channel || entry.global_sample_offset + entry.points_per_channel <= start) continue;
-        const auto selected = segments_[entry.segment_index].header.active_channels_mask & mask;
-        const auto& segment_units = segments_[entry.segment_index].channel_units;
+    for (size_t i = entries_[*first].segment_index; i < segments_.size(); ++i) {
+        const auto& segment = segments_[i];
+        const auto offset = segment.start_global_sample;
+        if (offset >= start && offset - start >= count) break;
+        if (!segment.total_samples_per_channel || offset + segment.total_samples_per_channel <= start) continue;
+        const auto selected = segment.header.active_channels_mask & mask;
+        const auto& segment_units = segment.channel_units;
         for (size_t ch = 0; ch < units.size(); ++ch) {
             const auto bit = static_cast<uint8_t>(1u << ch);
             if (!(selected & bit)) continue;
