@@ -7,7 +7,20 @@ import struct
 
 
 INPUT_VOLTS_PER_DIVISION = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0)
-PROBE_FACTORS = (1, 10, 100, 1000, 10000, 20, 10, 100, 100, 1000, 100, 1000)
+PROBES = (
+    ("x1", 1, "volts"),
+    ("x10", 10, "volts"),
+    ("x100", 100, "volts"),
+    ("x1000", 1000, "volts"),
+    ("x10000", 10000, "volts"),
+    ("20:1", 20, "volts"),
+    ("CC65(1mV/10mA)", 10, "amps"),
+    ("CC65(1mV/100mA)", 100, "amps"),
+    ("CC650(1mV/100mA)", 100, "amps"),
+    ("CC650(1mV/1A)", 1000, "amps"),
+    ("CC1100(100A)", 100, "amps"),
+    ("CC1100(1100A)", 1000, "amps"),
+)
 
 
 def inspect(source):
@@ -32,12 +45,12 @@ def inspect(source):
             channel["probe_index"] = probe_index
             if scale_index < len(INPUT_VOLTS_PER_DIVISION):
                 channel["input_volts_per_division"] = INPUT_VOLTS_PER_DIVISION[scale_index]
-            if probe_index < len(PROBE_FACTORS):
-                channel["probe_factor"] = PROBE_FACTORS[probe_index]
-            if "input_volts_per_division" in channel and "probe_factor" in channel:
-                channel["display_volts_per_division"] = (
-                    channel["input_volts_per_division"] * channel["probe_factor"]
-                )
+            if probe_index < len(PROBES):
+                label, factor, unit = PROBES[probe_index]
+                channel["probe_label"] = label
+                channel["probe_factor"] = factor
+                if scale_index < len(INPUT_VOLTS_PER_DIVISION):
+                    channel[f"display_{unit}_per_division"] = INPUT_VOLTS_PER_DIVISION[scale_index] * factor
         channels.append(channel)
     return dict(channel_reference=struct.unpack_from("<H", prefix, 0x22)[0],
                 channels=channels, next_offset=source.tell())
@@ -49,7 +62,7 @@ def main():
     parser.add_argument("--output", type=Path, help="write edited SET to a new file")
     parser.add_argument("--channel", type=int, choices=range(1, 9))
     parser.add_argument("--vertical-scale-index", type=int, choices=range(len(INPUT_VOLTS_PER_DIVISION)))
-    parser.add_argument("--probe-index", type=int, choices=range(len(PROBE_FACTORS)))
+    parser.add_argument("--probe-index", type=int, choices=range(len(PROBES)))
     args = parser.parse_args()
     edits = ((args.vertical_scale_index, 4), (args.probe_index, 8))
     has_edits = any(value is not None for value, _ in edits)
