@@ -684,6 +684,19 @@ void test_fft_size_validation() {
     }
 }
 
+void test_generator_session_geometry() {
+    for (int points : {1, 2, 3}) {
+        std::vector<std::string> warnings;
+        const auto restored = storage::GeneratorSessionConfig::from_json(
+            json11::Json::object{{"point_count", points}, {"track_count", 5}}, warnings);
+        assert(restored.point_count == points && restored.track_count == 5 && warnings.empty());
+    }
+    std::vector<std::string> warnings;
+    const auto restored = storage::GeneratorSessionConfig::from_json(
+        json11::Json::object{{"point_count", 1e100}, {"track_count", 4}}, warnings);
+    assert(restored.point_count == 1440 && restored.track_count == 8 && warnings.size() == 1);
+}
+
 int main(int argc, char* argv[]) {
     if (argc == 4 && std::string_view(argv[1]) == "--verify-restored-session") {
         QCoreApplication app(argc, argv);
@@ -699,6 +712,7 @@ int main(int argc, char* argv[]) {
     test_default_session();
     test_roundtrip_serialization();
     test_fft_size_validation();
+    test_generator_session_geometry();
     test_generator_safety_never_auto_starts();
     test_schema_migration_and_compatibility();
     test_missing_and_partial_sections();

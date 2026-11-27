@@ -1,6 +1,7 @@
 #include "hantek/storage/session_document.hpp"
 #include "hantek/core/staged_output.hpp"
 #include "hantek/dsp/fft_processor.hpp"
+#include "hantek/generator/digital_pattern_model.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -666,18 +667,25 @@ GeneratorSessionConfig GeneratorSessionConfig::from_json(
     if (json["preset_name"].is_string()) g.preset_name = json["preset_name"].string_value();
 
     if (json["step_us"].is_number()) {
-        double st = json["step_us"].number_value();
-        g.step_us = std::clamp(st, 1.0, 30'000'000.0);
+        const double step = json["step_us"].number_value();
+        if (std::isfinite(step))
+            g.step_us = std::clamp(step, generator::DigitalPatternModel::kMinSpeedUs,
+                                   generator::DigitalPatternModel::kMaxSpeedUs);
     }
 
     if (json["point_count"].is_number()) {
-        int pts = json["point_count"].int_value();
-        g.point_count = std::clamp(pts, 4, 1440);
+        const double points = json["point_count"].number_value();
+        if (std::isfinite(points))
+            g.point_count = static_cast<int>(std::clamp(
+                points, 1.0, static_cast<double>(generator::DigitalPatternModel::kMaxPoints)));
     }
 
     if (json["track_count"].is_number()) {
-        int trk = json["track_count"].int_value();
-        g.track_count = std::clamp(trk, 1, 8);
+        const double tracks = json["track_count"].number_value();
+        if (tracks == 3 || tracks == 5 || tracks == 8)
+            g.track_count = static_cast<int>(tracks);
+        else
+            warnings.push_back("Gerador: número de trilhas inválido; ajustado para 8.");
     }
 
     if (json["pattern_bytes"].is_array()) {
