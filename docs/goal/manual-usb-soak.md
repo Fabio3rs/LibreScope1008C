@@ -72,14 +72,14 @@ Após a primeira rotação, provoque a interrupção e espere o log registrá-la
 Depois do encerramento, rode o auditor em modo final com a contagem esperada de lacunas.
 
 ```sh
-python3 tools/audit_soak_manifest.py /caminho/librescope_acqd /var/tmp/librescope-usb-retomada/roll.lsrec.manifest.json --expected-gaps 1 --expected-storage raw --expected-channel-mask 255 --report-gap-boundaries
+python3 tools/audit_soak_manifest.py /caminho/librescope_acqd /var/tmp/librescope-usb-retomada/roll.lsrec.manifest.json --expected-gaps 1 --expected-storage raw --expected-channel-mask 255 --verify-gap-export /caminho/librescope_export
 ```
 
 Guarde o log com o opcode, a sequência esperada, as tentativas de rearme e a sequência retomada. Confira em `run.json` a saída zero e em `capture.log` os contadores de overruns e descartes de fila. No replay, navegue para os dois lados da lacuna e exporte um recorte que cruze a fronteira. No CSV, apenas a primeira amostra válida após a retomada deve ter `Gap=1`. Registre separadamente se o USB/IP precisou de nova associação e quanto tempo transcorreu até a retomada do daemon.
 
 Use `librescope_acqd --scan-gaps <segmento.lsrec>` no segmento que contém a retomada. O campo JSONL `block_time_delta_ns` é a diferença exata entre os carimbos de início dos blocos adjacentes. Ele pode ser negativo se os carimbos retrocederem ou nulo se faltar um dos dois blocos. Em Roll com relógio do host, o valor mede o intervalo entre entregas e não determina quantas amostras do ADC foram perdidas.
 
-Para exportar duas amostras em torno da retomada, use o `sample_index` de `gap_boundaries` na saída do auditor. Esse é o índice global da primeira amostra retomada, inclusive se ela abrir um novo segmento. Subtraia 1 e use esse valor em `--start`:
+Com `--verify-gap-export`, o auditor exporta e confere as duas amostras ao redor de cada fronteira em arquivos temporários. Para guardar um CSV da fronteira como evidência, use o `sample_index` de `gap_boundaries` na saída do auditor. Esse é o índice global da primeira amostra retomada, inclusive se ela abrir um novo segmento. Subtraia 1 e use esse valor em `--start`:
 
 ```sh
 librescope_export /var/tmp/librescope-usb-retomada/roll.lsrec.manifest.json --time-ref sample --start INDICE_ANTERIOR --count 2 -o retomada.csv

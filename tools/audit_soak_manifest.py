@@ -1,8 +1,10 @@
 import argparse
+import csv
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import zlib
 
 parser = argparse.ArgumentParser()
@@ -14,6 +16,8 @@ parser.add_argument("--allow-interrupted-tail", action="store_true",
 parser.add_argument("--expected-gaps", type=int, default=0)
 parser.add_argument("--report-gap-boundaries", action="store_true",
                     help="Report the global sample index of each verified gap")
+parser.add_argument("--verify-gap-export", metavar="EXPORTER",
+                    help="Export and verify the two samples surrounding each resumed gap")
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--expected-storage", choices=("raw", "volts"))
 parser.add_argument("--expected-manifest-sha256")
@@ -21,6 +25,7 @@ parser.add_argument("--expected-channel-mask", type=int, choices=range(1, 256), 
 parser.add_argument("--max-block-interval-ms", type=int)
 parser.add_argument("--max-rotation-interval-ms", type=int)
 args = parser.parse_args()
+args.report_gap_boundaries |= args.verify_gap_export is not None
 
 def check(condition, detail):
     if not condition:
@@ -206,6 +211,20 @@ for index, segment in enumerate(segments, start=1):
 check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(manifest["total_samples_per_channel"]),
       "Manifest totals mismatch")
 check(total_gaps == args.expected_gaps, f"Expected {args.expected_gaps} gaps, found {total_gaps}")
+if args.verify_gap_export is not None:
+    with tempfile.TemporaryDirectory(prefix="librescope-gap-export-") as directory:
+        for boundary in gap_boundaries:
+            sample = boundary["sample_index"]
+            check(sample > 0, "Gap export requires a sample before the gap")
+            output = Path(directory) / f"gap-{sample}.csv"
+            subprocess.run([args.verify_gap_export, args.manifest, "--time-ref", "sample",
+                            "--start", str(sample - 1), "--count", "2", "-o", output],
+                           check=True, stdout=subprocess.DEVNULL)
+            with output.open(encoding="utf-8", newline="") as stream:
+                rows = csv.DictReader(line for line in stream if not line.startswith("#"))
+                observed = [(row.get("SampleIndex"), row.get("Gap")) for row in rows]
+            check(observed == [(str(sample - 1), "0"), (str(sample), "1")],
+                  f"CSV does not mark the resumed sample at index {sample}")
 span = previous_end - first_timestamp
 max_interval = max(max_within_segment, max_between_segments)
 check(span >= args.min_span_seconds * 1_000_000_000, f"Verified span too short: {span} ns")

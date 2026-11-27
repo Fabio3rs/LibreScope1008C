@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert rejected.returncode == 1
     assert "Expected 0 gaps, found 1" in rejected.stderr
 
-    accepted = subprocess.run([*command, "--expected-gaps", "1", "--report-gap-boundaries"],
+    accepted = subprocess.run([*command, "--expected-gaps", "1", "--verify-gap-export", exporter],
                               check=True, capture_output=True, text=True)
     report = json.loads(accepted.stdout)
     assert report["manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
