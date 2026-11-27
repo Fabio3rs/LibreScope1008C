@@ -14,6 +14,7 @@
 #include "hantek/core/errors.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
+#include "hantek/service/acquisition.hpp"
 
 namespace {
 
@@ -71,7 +72,7 @@ static int run_export(int argc, char* argv[]) try {
             print_usage(argv[0]);
             return 0;
         } else if ((arg == "-o" || arg == "--output") && i + 1 < argc) {
-            output_path = std::filesystem::u8path(argv[++i]);
+            output_path = hantek::service::argument_path(argv[++i]);
         } else if ((arg == "-f" || arg == "--format") && i + 1 < argc) {
             std::string fmt = argv[++i];
             if (fmt == "csv") options.format = hantek::recording::ExportFileFormat::Csv;
@@ -124,7 +125,7 @@ static int run_export(int argc, char* argv[]) try {
         } else if (arg == "--keep-partial") {
             options.keep_partial_on_error = true;
         } else if (input_path.empty() && !arg.empty() && arg[0] != '-') {
-            input_path = std::filesystem::u8path(arg);
+            input_path = hantek::service::argument_path(arg);
         } else {
             return bad_argument(arg);
         }
