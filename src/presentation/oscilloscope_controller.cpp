@@ -387,6 +387,10 @@ void OscilloscopeController::service_reply() {
         else if (reply.contains("gap_expected_sequence"))
             gap = tr("Lacuna: esperada sequência %1, retomada em %2").arg(reply.value("gap_expected_sequence").toString(),
                 reply.value("gap_resumed_sequence").toString());
+        const auto opcode = reply.value("gap_usb_opcode").toInt(-1);
+        const auto direction = reply.value("gap_usb_direction").toString();
+        if (!gap.isEmpty() && opcode >= 0 && opcode <= 255 && (direction == "IN" || direction == "OUT"))
+            gap += tr(" · USB 0x%1 %2").arg(QString::number(opcode, 16).toUpper(), direction);
         if (gap != replay_position_) {
             if (reply.contains("gap_pending_sequence")) clear_service_samples();
             replay_position_ = gap;

@@ -1035,7 +1035,14 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 usb_device->close();
                 reopening = true;
                 recovery_sequence = next_sequence;
-                if (preview) preview->begin_usb_recovery(next_sequence);
+                if (preview) {
+                    hantek::service::Preview::UsbGapCause cause{ended.error(), std::nullopt};
+                    if (failed_exchange) {
+                        cause.opcode = failed_exchange->opcode;
+                        cause.inbound = failed_exchange->inbound;
+                    }
+                    preview->begin_usb_recovery(next_sequence, cause);
+                }
                 std::cout << "\n[LACUNA] Leitura USB interrompida (" << to_string(ended.error())
                           << ")";
                 if (failed_exchange) {

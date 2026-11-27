@@ -799,10 +799,12 @@ int main(int argc, char** argv) {
         require(QJsonDocument::fromJson(recoveryPeer->readLine()).object()["op"] == "start",
                 "unexpected request before USB recovery");
         const QJsonObject recovery{{"v", 1}, {"ok", true}, {"state", "acquiring"}, {"device", "usb"},
-                                   {"channel_mask", 1}, {"recovering_usb", true}, {"gap_pending_sequence", "2"}};
+                                   {"channel_mask", 1}, {"recovering_usb", true}, {"gap_pending_sequence", "2"},
+                                   {"gap_usb_opcode", 0xc7}, {"gap_usb_direction", "IN"}};
         recoveryPeer->write(QJsonDocument(recovery).toJson(QJsonDocument::Compact) + '\n');
         recoveryPeer->flush();
         require(poll([&] { return waiting.replay_position().contains("Aguardando dados do USB") &&
+                                  waiting.replay_position().contains("0xC7 IN") &&
                                   waiting.get_channel_data_copy(0).empty(); }),
                 "USB recovery status kept a stale waveform");
         require(poll([&] { return recoveryPeer->canReadLine(); }), "viewer stopped polling during USB recovery");
@@ -822,6 +824,7 @@ int main(int argc, char** argv) {
         recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
         recoveryPeer->flush();
         require(poll([&] { return waiting.replay_position().contains("retomada em 3") &&
+                                  waiting.replay_position().contains("0xC7 IN") &&
                                   waiting.get_channel_data_copy(0) == std::vector<float>{3.0f, 4.0f}; }),
                 "USB recovery did not restore the waveform with a gap notice");
     } catch (const std::exception& e) {

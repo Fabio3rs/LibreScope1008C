@@ -491,17 +491,27 @@ public:
 
     std::atomic_bool recording{false};
     std::atomic_uint64_t blocks{0};
+    struct UsbGapCause {
+        core::DeviceError error;
+        std::optional<uint8_t> opcode;
+        bool inbound{};
+    };
     struct GapStatus {
         std::optional<uint64_t> pending;
         std::optional<std::pair<uint64_t, uint64_t>> last;
         std::optional<uint64_t> last_host_recovery_ns;
+        std::optional<UsbGapCause> pending_usb_cause;
+        std::optional<UsbGapCause> last_usb_cause;
     };
 
     // Called after joining the producer, before starting a new USB session.
-    void begin_usb_recovery(uint64_t expected) {
+    void begin_usb_recovery(uint64_t expected, std::optional<UsbGapCause> cause = std::nullopt) {
         std::lock_guard lock(mutex_);
-        if (!gaps_.pending || *gaps_.pending != expected)
+        if (gaps_.pending != expected) {
             recovery_started_ = std::chrono::steady_clock::now();
+            gaps_.pending_usb_cause.reset();
+        }
+        if (cause) gaps_.pending_usb_cause = cause;
         gaps_.pending = expected;
         latest_ = std::make_shared<core::SampleBatch>();
         next_.store({}, std::memory_order_relaxed);
@@ -512,6 +522,7 @@ public:
         std::lock_guard lock(mutex_);
         gaps_.last = std::pair{expected, resumed};
         gaps_.last_host_recovery_ns.reset();
+        gaps_.last_usb_cause = gaps_.pending == expected ? gaps_.pending_usb_cause : std::nullopt;
         if (gaps_.pending == expected && recovery_started_) {
             const auto elapsed = std::chrono::steady_clock::now() - *recovery_started_;
             gaps_.last_host_recovery_ns =
@@ -519,6 +530,7 @@ public:
         }
         recovery_started_.reset();
         gaps_.pending.reset();
+        gaps_.pending_usb_cause.reset();
     }
     GapStatus gap_status() const {
         std::lock_guard lock(mutex_);

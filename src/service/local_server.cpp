@@ -262,6 +262,14 @@ struct Session {
             if (gaps.last_host_recovery_ns)
                 result["gap_host_recovery_ns"] = std::to_string(*gaps.last_host_recovery_ns);
         }
+        const auto& usb_cause = gaps.pending ? gaps.pending_usb_cause : gaps.last_usb_cause;
+        if (usb_cause) {
+            result["gap_usb_error"] = std::string(core::to_string(usb_cause->error));
+            if (usb_cause->opcode) {
+                result["gap_usb_opcode"] = static_cast<int>(*usb_cause->opcode);
+                result["gap_usb_direction"] = usb_cause->inbound ? "IN" : "OUT";
+            }
+        }
         result["generator_running"] = generator_running;
         result["generator_output_uncertain"] = generator_output_uncertain;
         result["generator_configured"] = generator_configured;

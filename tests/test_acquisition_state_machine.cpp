@@ -213,8 +213,12 @@ void check_roll_read_interruption(bool allow_reopen) {
     }();
     if (result != 0) throw std::runtime_error(errors.str());
     const auto log = output.str();
+    TEST_ASSERT(log.contains("0xC7 IN"));
 
     const auto gap = preview.gap_status();
+    const auto& cause = allow_reopen ? gap.last_usb_cause : gap.pending_usb_cause;
+    TEST_ASSERT(cause && cause->error == hantek::core::DeviceError::Timeout &&
+                cause->opcode == 0xC7 && cause->inbound);
     if (allow_reopen) {
         TEST_ASSERT(log.contains("[USB] Rearme apos 2 tentativa(s), em "));
         TEST_ASSERT(log.contains(" ms; primeira sequencia prevista 2."));
