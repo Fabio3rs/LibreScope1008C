@@ -1159,15 +1159,19 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     const auto from = panel->mapToScene(QPointF(panel->width()/2, panel->height()-24)).toPoint();
+    const auto initialScroll = panel->property("contentY").toDouble();
     QTest::touchEvent(window, touchscreen).press(0, from, window);
     for (int step = 1; step <= 6; ++step) {
         QTest::touchEvent(window, touchscreen).move(0, from - QPoint(0, step*25), window);
         QTest::qWait(15);
     }
     QTest::touchEvent(window, touchscreen).release(0, from - QPoint(0,150), window);
-    app.processEvents();
-    if (panel->property("contentY").toDouble() <= 0) {
-        std::cerr << "FAIL: channel controls did not scroll on touch\n";
+    if (!QTest::qWaitFor([&] { return panel->property("contentY").toDouble() > initialScroll; }, 500)) {
+        std::cerr << "FAIL: channel controls did not scroll on touch (start="
+                  << initialScroll << ", end=" << panel->property("contentY").toDouble()
+                  << ", viewport=" << panel->height()
+                  << ", content=" << panel->property("contentHeight").toDouble()
+                  << ", gesture origin=" << from.x() << ',' << from.y() << ")\n";
         return smoke_failure(__LINE__);
     }
     auto* dialog = window->findChild<QObject*>("serviceConfig");
