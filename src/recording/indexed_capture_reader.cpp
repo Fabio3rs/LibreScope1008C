@@ -980,10 +980,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                                          slice_begin == 0 && entry.gap_before};
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
-                if (take == count) {
-                    result.time_quality = batch.time_quality;
-                    result.session_id = batch.session_id;
-                }
+                // A v2 manifest verifies the same session UUID for every segment.
+                result.session_id = batch.session_id;
+                if (take == count) result.time_quality = batch.time_quality;
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
                 if (result.host_timestamp_ns)
                     result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
