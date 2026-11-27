@@ -1374,6 +1374,22 @@ int main(int argc, char* argv[]) {
     std::cout << "65536-point FFT Canvas request-to-painted: "
               << std::chrono::duration<double, std::milli>(
                      std::chrono::steady_clock::now() - deepPaintStart).count() << " ms\n";
+    const int fft_latency_runs = std::clamp(qEnvironmentVariableIntValue("LIBRESCOPE_FFT_LATENCY_RUNS"), 0, 20);
+    for (int run = 0; run < fft_latency_runs; ++run) {
+        for (const int size : {256, 65536}) {
+            const auto requested = std::chrono::steady_clock::now();
+            scope_ctrl.set_fft_size(size);
+            if (!QTest::qWaitFor([&] {
+                return scope_ctrl.fft_valid() && scope_ctrl.getFftMagnitudes().size() == size / 2 + 1;
+            })) return smoke_failure(__LINE__);
+            spectrumPainted.clear();
+            if (!QMetaObject::invokeMethod(spectrum, "requestPaint") ||
+                !QTest::qWaitFor([&] { return !spectrumPainted.isEmpty(); })) return smoke_failure(__LINE__);
+            const auto elapsed = std::chrono::steady_clock::now() - requested;
+            std::cout << "FFT size-to-painted " << size << ' '
+                      << std::chrono::duration<double, std::milli>(elapsed).count() << " ms\n";
+        }
+    }
     QMetaObject::invokeMethod(analysisDialog, "close");
     scope_ctrl.set_fft_enabled(false);
     scope_ctrl.set_math_enabled(false);
