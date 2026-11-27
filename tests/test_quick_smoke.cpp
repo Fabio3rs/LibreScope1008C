@@ -1828,7 +1828,7 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         malformedCsv.close();
         if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !scope_ctrl.replay_position().contains("#SIZE") ||
+            !captureStatus->property("text").toString().contains("#SIZE") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
 
@@ -1872,6 +1872,13 @@ int main(int argc, char* argv[]) {
         const auto reportContents = unknownReport.readAll();
         if (!reportContents.contains("Índice de amostra</span>") ||
             !reportContents.contains(">Unknown</span>")) return smoke_failure(__LINE__);
+        scope_ctrl.set_mode(0);
+        scope_ctrl.stop();
+        if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
+            !captureStatus->property("visible").toBool() ||
+            !captureStatus->property("text").toString().contains("#SIZE") ||
+            scope_ctrl.mode() != 0 || scope_ctrl.scope_csv_loaded())
+            return smoke_failure(__LINE__);
         auto knownClock = unknownClock;
         knownClock.time_quality = core::TimeQuality::HardwareClock;
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
