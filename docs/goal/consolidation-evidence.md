@@ -1013,3 +1013,7 @@ O verificador exige a versão 1 do manifesto e nomes de segmento únicos no dire
 ### Replay de manifesto reconstruído no WSL2
 
 Na revisão 45c04fe, reconstruí o manifesto de uma captura simulada com oito canais e três segmentos. O CSV produzido pelo manifesto reconstruído foi idêntico byte a byte ao do manifesto original. Em um diretório separado com cópias somente dos segmentos 1 e 3, a reconstrução seguida da exportação entregou 16.000 amostras por canal e marcou uma lacuna no CSV. Os arquivos de origem permaneceram intactos.
+
+### Primeira lacuna registrada no ensaio USB prolongado
+
+O segmento 62 fechou normalmente com 37.662 blocos, zero corrupção, trailer verificado e CRC32 integral 83db7e74, igual ao manifesto. A auditoria estrita recusou o segmento porque há uma lacuna registrada. A varredura localizou a sequência ausente 2.660.869, com retomada em 2.660.870 e 730 ms entre os carimbos do host dos blocos vizinhos. Esse intervalo não mede a duração exata de perda do sinal. Aos 18.314,4 s, o log passou a indicar uma lacuna, zero overruns e zero erros. O daemon continuou a gravar após o evento. A causa da lacuna permanece indeterminada.
