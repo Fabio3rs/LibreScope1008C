@@ -74,6 +74,7 @@ struct WaveformExportData {
 
     std::array<ChannelData, 8> channels{};
     std::optional<ChannelData> reference_trace;
+    double reference_sample_rate_hz{0.0};
     std::optional<ChannelData> math_trace;
     std::optional<std::string> generator_summary;
 };

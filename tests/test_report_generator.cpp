@@ -277,6 +277,7 @@ void test_multiple_channels_and_reference() {
     ref.unit = "V";
     ref.samples.resize(2000, 1.25f);
     data.reference_trace = ref;
+    data.reference_sample_rate_hz = data.sample_rate_hz;
 
     storage::ReportOptions opt;
     opt.include_waveform_image = true;
@@ -284,6 +285,22 @@ void test_multiple_channels_and_reference() {
 
     QImage img = storage::ReportGenerator::render_waveform_image(data, opt);
     assert(!img.isNull());
+
+    // A reference with twice the sample rate spans half the acquisition chart.
+    data.reference_sample_rate_hz = 2 * data.sample_rate_hz;
+    const auto aligned = storage::ReportGenerator::render_waveform_image(data, opt);
+    int left_reference_pixels = 0, right_reference_pixels = 0;
+    constexpr QRgb reference_color = qRgb(0x7F, 0x56, 0xD9);
+    const int midpoint = (60 + aligned.width() - 30) / 2;
+    for (int y = 44; y < aligned.height() - 54; ++y) {
+        for (int x = 64; x < aligned.width() - 34; ++x) {
+            if (aligned.pixel(x, y) == reference_color) {
+                if (x < midpoint - 8) ++left_reference_pixels;
+                if (x > midpoint + 8) ++right_reference_pixels;
+            }
+        }
+    }
+    assert(left_reference_pixels > 0 && right_reference_pixels == 0);
 
     std::string test_dir = "test_export_multich";
     std::filesystem::create_directories(test_dir);

@@ -4079,7 +4079,8 @@ storage::WaveformExportData prepare_export_data(
         ref_d.color = "#7F56D9";
         ref_d.samples = ref.samples;
         ref_d.stats = ref.statistics;
-        d.reference_trace = ref_d;
+        d.reference_trace = std::move(ref_d);
+        d.reference_sample_rate_hz = ref.sample_rate_hz;
     }
 
     if (generator_configured) {

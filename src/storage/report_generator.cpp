@@ -226,6 +226,13 @@ QImage ReportGenerator::render_waveform_image(
     p.setClipRect(plot_rect);
 
     bool any_channel_rendered = false;
+    size_t acquisition_points = 0;
+    for (const auto& ch : data.channels) {
+        if (!ch.active) continue;
+        const auto [begin, end] = sample_bounds(
+            ch.samples.size(), data.sample_rate_hz, options.start_time_s, options.end_time_s);
+        if (end > begin) acquisition_points = std::max(acquisition_points, end - begin);
+    }
 
     for (const auto& ch : data.channels) {
         if (!ch.active || ch.samples.empty()) continue;
@@ -244,7 +251,6 @@ QImage ReportGenerator::render_waveform_image(
             ch.samples.size(), data.sample_rate_hz, options.start_time_s, options.end_time_s);
 
         if (end_idx <= start_idx) continue;
-        const size_t window_samples = end_idx - start_idx;
 
         const double v_per_div = (ch.volt_div > 0.0) ? ch.volt_div : 1.0;
         const double total_v_span = v_per_div * num_div_y;
@@ -267,9 +273,9 @@ QImage ReportGenerator::render_waveform_image(
             double frac_start = static_cast<double>(px) / px_count;
             double frac_end = static_cast<double>(px + 1) / px_count;
 
-            size_t s_from = start_idx + static_cast<size_t>(frac_start * window_samples);
-            size_t s_to = start_idx + static_cast<size_t>(frac_end * window_samples);
-            s_from = std::min(s_from, end_idx - 1);
+            size_t s_from = start_idx + static_cast<size_t>(frac_start * acquisition_points);
+            if (s_from >= end_idx) break;
+            size_t s_to = start_idx + static_cast<size_t>(frac_end * acquisition_points);
             s_to = std::clamp(s_to, s_from + 1, end_idx);
 
             float min_val = ch.samples[s_from];
@@ -303,13 +309,19 @@ QImage ReportGenerator::render_waveform_image(
     }
 
     // A referência independente não compartilha o intervalo dos cursores da aquisição.
+    const bool known_ref_rate = std::isfinite(data.reference_sample_rate_hz) &&
+        data.reference_sample_rate_hz > 0;
     const bool show_reference = !has_time_selection(options.start_time_s, options.end_time_s) &&
-        data.reference_trace.has_value() && !data.reference_trace->samples.empty();
+        data.reference_trace.has_value() && !data.reference_trace->samples.empty() &&
+        (!acquisition_points || known_ref_rate == has_known_sample_rate(data));
     if (show_reference) {
         const auto& ref = *data.reference_trace;
         QColor ref_color = options.print_friendly ? QColor(0x7F, 0x56, 0xD9) : QColor(0xEE, 0xEE, 0xEE);
 
         const size_t n_ref = ref.samples.size();
+        double reference_span = static_cast<double>(acquisition_points ? acquisition_points : n_ref);
+        if (acquisition_points && known_ref_rate)
+            reference_span *= data.reference_sample_rate_hz / data.sample_rate_hz;
         const double v_per_div = (ref.volt_div > 0.0) ? ref.volt_div : 1.0;
         const double total_v_span = v_per_div * num_div_y;
         const double mid_y = plot_rect.top() + plot_rect.height() / 2.0;
@@ -327,8 +339,9 @@ QImage ReportGenerator::render_waveform_image(
         };
 
         for (int px = 0; px < px_count; ++px) {
-            double frac = static_cast<double>(px) / px_count;
-            size_t idx = std::min(static_cast<size_t>(frac * n_ref), n_ref - 1);
+            const double position = (static_cast<double>(px) / px_count) * reference_span;
+            if (!std::isfinite(position) || position >= static_cast<double>(n_ref)) break;
+            const auto idx = static_cast<size_t>(position);
             if (!std::isfinite(ref.samples[idx])) {
                 draw_reference_segment();
                 continue;
@@ -357,10 +370,14 @@ QImage ReportGenerator::render_waveform_image(
 
     // Linha superior: Base de Tempo e Disparo
     p.setPen(QPen(text_color));
-    const QString horizontal_info = has_known_sample_rate(data)
-        ? "Base configurada: " + format_time_value(data.timebase_s_per_div) + "/div"
-        : "Eixo horizontal por índice de amostra";
-    const QString timebase_info = horizontal_info + "  |  Taxa: " + format_frequency(data.sample_rate_hz) +
+    const bool reference_only = show_reference && !acquisition_points;
+    const double axis_rate = reference_only ? data.reference_sample_rate_hz : data.sample_rate_hz;
+    const QString horizontal_info = reference_only && known_ref_rate
+        ? "Eixo temporal da referência"
+        : has_known_sample_rate(data) && !reference_only
+            ? "Base configurada: " + format_time_value(data.timebase_s_per_div) + "/div"
+            : "Eixo horizontal por índice de amostra";
+    const QString timebase_info = horizontal_info + "  |  Taxa: " + format_frequency(axis_rate) +
                                   "  |  " + QString::fromStdString(data.trigger_description);
     p.drawText(plot_rect.left(), margin_top - 12, timebase_info);
 
@@ -511,6 +528,9 @@ static std::expected<std::string, std::string> build_report_html(
              << "<span class=\"meta-value\">Índice de amostra</span></div>\n";
     }
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
+    if (data.reference_trace)
+        html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa da referência</span><span class=\"meta-value\">"
+             << format_frequency(data.reference_sample_rate_hz).toStdString() << "</span></div>\n";
     if (has_time_selection(options.start_time_s, options.end_time_s)) {
         const auto start = format_time_value(std::max(0.0, options.start_time_s)).toStdString();
         const auto end = options.end_time_s > options.start_time_s
