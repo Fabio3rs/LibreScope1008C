@@ -143,6 +143,8 @@ No round-trip em Demo, cada uma das três fixtures foi aberta por Load Setup e s
 
 Para editar uma cópia de um SET existente, execute `python tools/reverse_engineering/inspect_scope_set.py entrada.set --channel 1 --vertical-scale-index 6 --output saida.set`. É possível informar `--probe-index` junto ou separadamente. A ferramenta requer um canal que já tenha os campos no arquivo, grava em destino exclusivo e copia os demais bytes. A validação cobre a seção de canais e a presença do início da seção seguinte. Os arquivos gerados com as alterações de CH1 coincidiram byte a byte com as duas variantes verificadas no Scope.exe. Também foi verificada a rejeição de destino existente, canal sem campos, índice de ponta fora da faixa e ausência da seção seguinte. O fluxo opera sobre um SET de referência e não aplica configurações no LibreScope.
 
+Uma fixture de dois canais foi construída substituindo os quatro bytes de CH2 em `0x42` pelos 30 bytes do registro de CH1 e preservando os bytes posteriores. O Scope.exe em Demo atingiu o setter de escala e a escrita de ponta para os dois registros. Em `Scope+0x3F7DA`, EBX foi 0 e 1, respectivamente. Load Setup seguido de Save Setup preservou os 3.100 bytes, SHA-256 `c559d6b207cde6b0f96633e1591f9e6a4973339d2b902ab4c58adf895719b6a5`. O inspetor encontrou CH3 em `0x60` e fim da seção em `0x78`. Alterar a ponta de CH2 nessa fixture pela ferramenta trocou somente o byte em `0x4A`. Log local `set-save-two-channel.log` e arquivos `set-{roundtrip,saved}-two-channel-*.set`. A duplicação serviu para validar o layout e não determina quais parâmetros de CH1 são adequados para CH2 em bancada.
+
 ---
 
 ## 6. Formatos de Exportação (TXT, CSV, XLS, DOC)
