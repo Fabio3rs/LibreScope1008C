@@ -365,11 +365,25 @@ void test_oscilloscope_controller_get_measurement_all_twenty() {
     TEST_ASSERT(controller.getMeasurement(0, "fall") == "---");
 }
 
+void test_midpoint_of_large_finite_samples() {
+    const float high = std::numeric_limits<float>::max();
+    const float low = high * 0.75f;
+    for (const size_t count : {2, 20}) {
+        std::vector<float> signal(count, low);
+        std::fill(signal.begin() + count / 2, signal.end(), high);
+        const auto stats = hantek::core::SampleBatch::calculate_voltage_statistics(
+            signal, 0, hantek::core::TimeQuality::Unknown);
+        TEST_ASSERT(stats.valid && std::isfinite(stats.mid_volts));
+        TEST_ASSERT(std::abs(static_cast<double>(stats.mid_volts) / high - 0.875) < 1e-6);
+    }
+}
+
 int main() {
     std::cout << "=== TestTwentyMeasurements (G20) ===\n";
     run_test("test_sine_wave_all_twenty_measurements", test_sine_wave_all_twenty_measurements);
     run_test("test_square_wave_with_overshoot_and_preshoot", test_square_wave_with_overshoot_and_preshoot);
     run_test("test_dc_signal_invalidation", test_dc_signal_invalidation);
+    run_test("test_midpoint_of_large_finite_samples", test_midpoint_of_large_finite_samples);
     run_test("test_duty_cycle_asymmetry", test_duty_cycle_asymmetry);
     run_test("test_rise_and_fall_time_linear_edges", test_rise_and_fall_time_linear_edges);
     run_test("test_saturation_clipping_detection", test_saturation_clipping_detection);

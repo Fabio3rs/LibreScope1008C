@@ -257,7 +257,7 @@ struct SampleBatch {
             stats.top_volts = max_v;
             stats.base_volts = min_v;
             stats.vamp_volts = stats.vpp_volts;
-            stats.mid_volts = (max_v + min_v) * 0.5f;
+            stats.mid_volts = std::midpoint(min_v, max_v);
             stats.overshoot_valid = (stats.vamp_volts > 0.005f);
             stats.overshoot_percent = 0.0f;
             stats.preshoot_percent = 0.0f;
@@ -309,7 +309,7 @@ struct SampleBatch {
             stats.top_volts = vtop;
             stats.base_volts = vbase;
             stats.vamp_volts = vtop - vbase;
-            stats.mid_volts = (vtop + vbase) * 0.5f;
+            stats.mid_volts = std::midpoint(vbase, vtop);
 
             // 3. Overshoot e Preshoot
             if (stats.vamp_volts > 0.01f) {
