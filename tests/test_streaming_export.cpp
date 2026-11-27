@@ -217,7 +217,7 @@ void test_export_resumed_terminal_gap_after_empty_segment() {
     const auto manifest = directory / "resume_empty_segment.json";
     {
         std::ofstream output(manifest);
-        output << R"({"segments":[{"file_name":"resume_first.lsrec"},{"file_name":"resume_empty.lsrec"},{"file_name":"resume_last.lsrec"}]})";
+        output << R"({"segments":[{"file_name":"resume_first.lsrec"},{"file_name":"resume_empty.lsrec"},{"file_name":"resume_empty_clean.lsrec"},{"file_name":"resume_last.lsrec"}]})";
     }
     CaptureWriter writer;
     TEST_ASSERT(writer.open(directory / "resume_first.lsrec", 50'000, 1));
@@ -225,6 +225,9 @@ void test_export_resumed_terminal_gap_after_empty_segment() {
     TEST_ASSERT(writer.close(true));
     TEST_ASSERT(writer.open(directory / "resume_empty.lsrec", 50'000, 1));
     TEST_ASSERT(writer.close(true));
+    TEST_ASSERT(writer.open(directory / "resume_empty_clean.lsrec", 50'000, 1));
+    writer.enable_completion_trailer();
+    TEST_ASSERT(writer.close());
     TEST_ASSERT(writer.open(directory / "resume_last.lsrec", 50'000, 1));
     TEST_ASSERT(writer.write_batch(make_batch(1, 12, 1)));
     TEST_ASSERT(writer.close());

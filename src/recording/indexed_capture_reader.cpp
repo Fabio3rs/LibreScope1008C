@@ -297,6 +297,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
 
     uint64_t running_sample_offset = 0;
     uint64_t next_segment_index = 1;
+    bool pending_terminal_gap = false;
     CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     for (size_t i = 0; i < segs_array.size(); ++i) {
         const auto& segment = segs_array[i];
@@ -379,12 +380,16 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             manifest_index = static_cast<uint32_t>(index);
             next_segment_index = static_cast<uint64_t>(manifest_index) + 1;
         }
-        auto res = index_segment_file(reader, seg_path, i, running_sample_offset, cancel, gap, expected_crc,
+        auto res = index_segment_file(reader, seg_path, i, running_sample_offset, cancel, gap,
+                                      pending_terminal_gap, expected_crc,
                                       identified ? std::string_view(session_uuid) : std::string_view{}, manifest_index);
         if (!res) {
             close();
             return res;
         }
+        const auto& indexed = segments_.back();
+        pending_terminal_gap = indexed.terminal_gap ||
+            (indexed.total_samples_per_channel == 0 && pending_terminal_gap);
     }
 
     if (trailing_omitted.number_value() > 0)
@@ -401,6 +406,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     uint64_t& running_sample_offset,
     const std::atomic<bool>* cancel,
     bool gap_before_segment,
+    bool pending_terminal_gap,
     std::optional<uint32_t> expected_crc,
     std::optional<std::string_view> manifest_session,
     uint32_t manifest_segment_index
@@ -440,11 +446,6 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     else if (!entries_.empty())
         expected = sequence_at(entries_.size() - 1) + 1;
 
-    bool pending_terminal_gap = false;
-    for (auto it = segments_.rbegin(); it != segments_.rend() &&
-         it->start_global_sample + it->total_samples_per_channel == start_sample; ++it) {
-        pending_terminal_gap |= it->terminal_gap;
-    }
     bool terminal_gap = false;
     uint64_t offset = header.header_size;
     auto* segment_crc = expected_crc ? &file_crc : nullptr;
