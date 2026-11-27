@@ -163,6 +163,24 @@ int main(int argc, char* argv[]) {
                        !scope_ctrl.get_channel_data_copy(0).empty();
             }, 8000))
             return smoke_failure(__LINE__);
+        const auto report = args.indexOf("--save-live-reference-report");
+        if (report >= 0) {
+            const auto directory = QDir(args.value(report + 1));
+            if (report + 1 >= args.size() || !directory.exists())
+                return smoke_failure(__LINE__);
+            scope_ctrl.captureReference(0);
+            const auto session = directory.filePath("live-reference.json");
+            if (!scope_ctrl.ref_valid() || scope_ctrl.ref_unit() != "V" ||
+                !scope_ctrl.exportHtmlReport(directory.filePath("live-reference.html")) ||
+                !scope_ctrl.saveSession(session))
+                return smoke_failure(__LINE__);
+            presentation::OscilloscopeController restored;
+            restored.stop();
+            if (!restored.restoreSession(session).value("success").toBool() ||
+                restored.getReferenceSamples() != scope_ctrl.getReferenceSamples() ||
+                restored.ref_sample_rate() != scope_ctrl.ref_sample_rate())
+                return smoke_failure(__LINE__);
+        }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-recording")) {
