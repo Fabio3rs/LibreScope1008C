@@ -514,6 +514,24 @@ void test_scope_drc_stream() {
         return true;
     }));
     TEST_ASSERT((visited == std::array<unsigned, 6>{3, 2, 3, 3, 2, 3}));
+
+    const auto csv = path.parent_path() / "recover.csv";
+    const auto exported = export_scope_drc_csv(unreadable, csv, true);
+    TEST_ASSERT(exported && exported->frames == 6 && exported->damaged_segments == 3 && exported->gaps == 2);
+    const auto size = std::filesystem::file_size(csv);
+    const auto duplicate = export_scope_drc_csv(unreadable, csv, true);
+    TEST_ASSERT(!duplicate && duplicate.error() == ScopeDrcError::OutputFailed);
+    TEST_ASSERT(std::filesystem::file_size(csv) == size);
+
+    const auto new_csv = path.parent_path() / "not-published.csv";
+    const std::atomic<bool> cancel_export{true};
+    const auto cancelled_export = export_scope_drc_csv(unreadable, new_csv, true, &cancel_export);
+    TEST_ASSERT(!cancelled_export && cancelled_export.error() == ScopeDrcError::Cancelled);
+    const auto truncated_export = export_scope_drc_csv(broken_path, new_csv, false);
+    TEST_ASSERT(!truncated_export && truncated_export.error() == ScopeDrcError::Truncated);
+    TEST_ASSERT(!std::filesystem::exists(new_csv));
+    for (const auto& entry : std::filesystem::directory_iterator(path.parent_path()))
+        TEST_ASSERT(!entry.path().filename().string().starts_with(".librescope-output-"));
 }
 
 int main() {

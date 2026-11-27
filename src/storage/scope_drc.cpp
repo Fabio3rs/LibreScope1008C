@@ -330,6 +330,7 @@ std::expected<void, ScopeDrcError> IndexedScopeDrcSession::visit_frames(
 std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     const std::filesystem::path& input_path, const std::filesystem::path& output_path,
     bool recover_session, const std::atomic<bool>* cancel) {
+    if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
     std::ifstream input;
     if (!recover_session) {
         input.open(input_path, std::ios::binary);
