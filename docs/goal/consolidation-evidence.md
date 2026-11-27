@@ -1033,3 +1033,5 @@ O segmento USB 64 fechou aos 320 min com 38.506 blocos consecutivos, zero novas 
 Na revisão ac7b837, TestAcquisitionStateMachine passou no WSL2 headless Debug com ASan/UBSan e halt_on_error=1. O teste cobre timeout de leitura em Roll com reabertura bem-sucedida e com dispositivo indisponível até o encerramento.
 
 Aos 325 min, o segmento USB 65 fechou normalmente com 41.231 blocos consecutivos, zero novas lacunas e zero corrupção. O CRC32 integral 77081824 coincidiu com o manifesto. Os dois processos continuavam ativos. O manifesto simulado seguia com 25 segmentos fechados.
+
+A auditoria integral do manifesto parcial USB até o segmento 65 conferiu 2.816.305 blocos, 8.633.726 amostras por canal e uma lacuna registrada. O verificador comparou os totais, os CRCs, os trailers e a continuidade entre segmentos. A próxima sequência esperada é 2.816.306 porque uma sequência foi reservada para a lacuna.
