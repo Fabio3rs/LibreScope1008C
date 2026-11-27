@@ -17,7 +17,7 @@ O ecossistema original do Hantek 1008C utiliza cinco extensões binárias propri
 | `.squ` | Padrões do gerador programável de sinais lógicos (8 trilhas D0..D7) | Exatos 2.926 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::SquFormat` |
 | `.rfc` | Formas de onda de referência para sobreposição no osciloscópio | $8 + 2P$ bytes | Sem string mágica (cabeçalho 8B) | `hantek::storage::RfcFormat` |
 | `.set` | Configurações da aplicação original (`Default.set`) | 3.074 bytes na amostra descrita | `HTK-DSO\0` (16B UTF-16LE) | Sem importação ou exportação SET. Alternativa disponível em sessão JSON nativa. |
-| `.dfr`/`.drc` | Gravação contínua do Data Recorder | Variável por segmento | Leitura parcial DRC verificada em Demo | Exportação headless para CSV e inspeção de um segmento no Qt Quick. Leitura DFR pendente. |
+| `.dfr`/`.drc` | Nome-base e segmentos do Data Recorder | Variável por segmento | Gravação e replay DRC verificados em Demo, incluindo o nome-base DFR | Exportação headless para CSV e inspeção de segmentos no Qt Quick. |
 | `.csv`/`.txt`| Exportação de dados tabulares e metadados de amostragem | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 | `.xls`/`.doc`| Exportação direta para Excel/Word (texto tabulado puro TSV) | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 
@@ -210,7 +210,9 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 
 ## 7. Gravador DRC e DFR
 
-O executável x86 `Scope.exe` 1.0.30 (SHA-256 `aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9`) tem dois seletores de arquivos. A rotina `0x00420B90` usa o filtro `*.dfr` e a rotina `0x0045D9C0` usa `*.drc`. O botão Record, comando `0x80EA`, aponta para `0x0040B400` na tabela MFC (offset PE `0x8AD48`). O manipulador alterna a visibilidade dos controles do gravador por `0x0045F9B0`.
+O executável x86 `Scope.exe` 1.0.30 (SHA-256 `aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9`) tem dois seletores de arquivos. A rotina `0x00420B90` usa o filtro `*.dfr` e a rotina `0x0045D9C0` usa `*.drc`. O botão Record, comando `0x80EA`, aponta para `0x0040B400` na tabela MFC (offset PE `0x8AD48`). O manipulador alterna a visibilidade dos controles do gravador por `0x0045F9B0`. O comando `0x803C` (offset PE `0x89F34`) chama `0x0040D850`, que constrói o diálogo Data Recorder em `0x00420970` (recurso 214).
+
+No diálogo Data Recorder, a entrada manual `legacy-record.dfr` no campo 1355 e o botão Start 1137 atingiram `0x00420D60`, `0x00418520`, `0x00442FC0` e `0x00442E80`. O Scope produziu apenas `legacy-record.0.drc` (1.732.956 bytes, 27 quadros, SHA-256 `5c8b5f309d15f2a033a6582ff50d25e00ca04bb4d82d3990ba0c17d93098ad69`). Ao selecionar Play Back (1359), o mesmo nome-base `legacy-record.dfr`, sem arquivo físico com essa extensão, atingiu o leitor de metadados `0x0043F5E0` e o de dados `0x0043DC00`. Logs `set-save-dfr-write.log` e `set-save-dfr-replay.log`. Essa execução demonstra o uso de DFR como nome-base dos segmentos DRC no fluxo verificado em Demo.
 
 No modo Demo em desktop privado, o caminho foi preenchido no controle 1407 e a gravação iniciada pelo botão 1399. Após a confirmação do modo de gravação e cerca de três segundos, o Scope produziu `demo-record.0.drc`, com 2.309.532 bytes e SHA-256 `270eba7df4dcd3f847a80e5ddd630f592538ba0cfe9b7dda9b461471b4a45452`. CDB atingiu a rotina de criação de segmento em `0x00418520`, chamada em `0x0043BE7B` no despacho da operação `0x4C`. A rotina de composição do nome `0x00418880` usa a extensão `.drc`.
 
@@ -225,7 +227,7 @@ A rotina `0x00440A70` chama `0x00442E80` para cada canal ativo, em ordem crescen
 | `demo-record.0.drc` | 2.309.532 | 288 | 36 |
 | Segunda gravação | 1.476.700 | 184 | 23 |
 
-Uma varredura de ambos os arquivos percorreu todos os registros de 8.008 bytes e terminou exatamente no EOF. A segunda gravação tem SHA-256 `3d5c854f75784e8721b8404677fa2e24e5f81518eb8b159e59ad938e7370c15e`. Logs `set-save-recorder-offsets.log` e `set-save-recorder-write.log`. DFR segue sem amostra verificada.
+Uma varredura de ambos os arquivos percorreu todos os registros de 8.008 bytes e terminou exatamente no EOF. A segunda gravação tem SHA-256 `3d5c854f75784e8721b8404677fa2e24e5f81518eb8b159e59ad938e7370c15e`. Logs `set-save-recorder-offsets.log` e `set-save-recorder-write.log`.
 
 As palavras após a contagem são os índices de escala vertical e base de tempo do registro. O caminho de aquisição copia o índice de escala do canal de `+0x17EF0` para `+0x17F1A` em `0x00442012`. Em `0x00441FCC`, copia o índice horizontal de `+0x17F54` para `+0x17F18`. O leitor confere os limites de 9 e 41 índices em `0x0043DC84` e `0x0043DCAC`. Ao selecionar 1,000 ms/div no ComboBox 1002 antes de gravar, CDB registrou que a segunda palavra passou de 17 para 18 e a primeira permaneceu 6. O par `(6, 18)` também aparece no arquivo da terceira gravação. Log local `set-save-recorder-time.log`. A base de tempo é um ajuste de exibição, e a cadência de aquisição ainda requer validação para converter os registros em uma linha temporal.
 
@@ -260,6 +262,8 @@ No Qt Quick, **Abrir captura** aceita segmentos DRC. Ao selecionar um arquivo `n
 A abertura para inspeção mantém o prefixo de quadros estruturalmente completos quando a leitura de um segmento falha e retoma no próximo segmento numerado. A interface informa quantos segmentos tiveram erro e indica uma lacuna terminal quando a falha ocorreu depois do último quadro legível. A exportação por segmento continua exigindo um arquivo integral. Os arquivos originais são abertos somente para leitura.
 
 `librescope_export --drc-session-csv nome.N.drc -o saida.csv` exporta os quadros legíveis da sequência usando a mesma política de recuperação da GUI. As colunas `GapBeforeFrame` e `TerminalGapAfterFrame` indicam limites de lacuna em todas as linhas do quadro correspondente. `Frame` é o índice global de quadro, começando em zero. A opção `--drc-csv` mantém a validação estrita por arquivo e o layout anterior.
+
+O comando de sessão também aceita `nome.dfr` como nome-base para procurar os arquivos `nome.N.drc`. Na GUI, selecione um dos segmentos DRC existentes.
 
 ## 8. Implementação e Testes no LibreScope1008C
 

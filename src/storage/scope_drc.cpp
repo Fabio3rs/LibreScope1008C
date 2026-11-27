@@ -68,8 +68,8 @@ std::optional<std::uint64_t> segment_number(const std::filesystem::path& path) {
     return number;
 }
 
-bool is_drc_path(const std::filesystem::path& path) {
-    return std::ranges::equal(path.extension().u8string(), std::u8string_view(u8".drc"),
+bool has_extension(const std::filesystem::path& path, std::u8string_view extension) {
+    return std::ranges::equal(path.extension().u8string(), extension,
         [](char8_t actual, char8_t expected) {
             return actual == expected || (actual >= u8'A' && actual <= u8'Z' &&
                                            actual - u8'A' + u8'a' == expected);
@@ -239,22 +239,23 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
     const std::filesystem::path& path, const std::atomic<bool>* cancel) {
     using Candidate = std::pair<std::uint64_t, std::filesystem::path>;
     std::vector<Candidate> candidates;
-    if (is_drc_path(path) && segment_number(path)) {
-        const auto base = path.stem().stem();
+    const bool dfr_alias = has_extension(path, u8".dfr");
+    if (dfr_alias || (has_extension(path, u8".drc") && segment_number(path))) {
+        const auto base = dfr_alias ? path.stem() : path.stem().stem();
         const auto parent = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
         std::error_code error;
         for (std::filesystem::directory_iterator entry(parent, error), end;
              !error && entry != end; entry.increment(error)) {
             if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
             const auto filename = entry->path().filename();
-            if (!is_drc_path(filename) || filename.stem().stem() != base) continue;
+            if (!has_extension(filename, u8".drc") || filename.stem().stem() != base) continue;
             if (const auto number = segment_number(filename); number && entry->is_regular_file(error))
                 candidates.emplace_back(*number, entry->path());
         }
         if (error) return std::unexpected(ScopeDrcError::OpenFailed);
-        if (std::ranges::none_of(candidates, [&](const Candidate& candidate) {
+        if (candidates.empty() || (!dfr_alias && std::ranges::none_of(candidates, [&](const Candidate& candidate) {
                 return candidate.second.filename() == path.filename();
-            }))
+            })))
             return std::unexpected(ScopeDrcError::OpenFailed);
         std::ranges::sort(candidates, {}, &Candidate::first);
     } else {

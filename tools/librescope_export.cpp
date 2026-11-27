@@ -40,7 +40,7 @@ void print_usage(const char* prog) {
     std::cout << "LibreScope1008C Streaming Exporter (G19)\n"
               << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
               << "     " << prog << " --drc-csv arquivo.drc -o saida.csv\n"
-              << "     " << prog << " --drc-session-csv nome.N.drc -o saida.csv\n\n"
+              << "     " << prog << " --drc-session-csv <nome.N.drc | nome.dfr> -o saida.csv\n\n"
               << "Opcoes:\n"
               << "  -o, --output <caminho>     Novo arquivo de saida (obrigatorio)\n"
               << "  -f, --format <formato>     Formato: csv (padrao), tsv, amr, scope-csv (Scope.exe 1.0.30)\n"

@@ -478,6 +478,10 @@ void test_scope_drc_stream() {
     }
     auto series = IndexedScopeDrcSession::open(segment2);
     TEST_ASSERT(series && series->frame_count() == 6);
+    const auto dfr_alias = IndexedScopeDrcSession::open(path.parent_path() / "series.DFR");
+    TEST_ASSERT(dfr_alias && dfr_alias->frame_count() == series->frame_count());
+    const auto nonexistent_alias = IndexedScopeDrcSession::open(path.parent_path() / "unrelated.dfr");
+    TEST_ASSERT(!nonexistent_alias && nonexistent_alias.error() == ScopeDrcError::OpenFailed);
     const auto first_in_series = series->read_display_frame(0, 8194);
     const auto after_missing = series->read_display_frame(2, 8194);
     const auto inside_segment = series->read_display_frame(3, 8194);
