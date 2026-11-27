@@ -258,6 +258,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     if (segs_array.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
 
     uint64_t running_sample_offset = 0;
+    uint64_t next_segment_index = 1;
     for (size_t i = 0; i < segs_array.size(); ++i) {
         const auto& segment = segs_array[i];
         const auto& path = segment["file_path"].string_value();
@@ -323,11 +324,17 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             return res;
         }
         const auto& identity = segments_.back().identity;
-        if (identified && (!identity || identity->index != i + 1 ||
-            segment["index"].number_value() != identity->index ||
-            format_session_uuid(identity->session_uuid) != session_uuid)) {
-            close();
-            return std::unexpected(core::DeviceError::InvalidParameter);
+        if (identified) {
+            const auto missing = segment["missing_segments_before"].number_value();
+            const bool valid_index = identity && identity->index >= next_segment_index &&
+                (identity->index == next_segment_index ||
+                 (json["reconstructed"].bool_value() && missing == identity->index - next_segment_index));
+            if (!valid_index || segment["index"].number_value() != identity->index ||
+                format_session_uuid(identity->session_uuid) != session_uuid) {
+                close();
+                return std::unexpected(core::DeviceError::InvalidParameter);
+            }
+            next_segment_index = static_cast<uint64_t>(identity->index) + 1;
         }
     }
 

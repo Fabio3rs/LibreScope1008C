@@ -50,6 +50,8 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
     uint64_t blocks = 0, samples = 0;
     uint64_t expected_index = 1;
     std::optional<uint64_t> preceding_sequence;
+    std::optional<std::array<uint8_t, 16>> session_uuid;
+    bool legacy_segments = false;
     for (const auto& [index, path] : paths) {
         Json::object segment{{"index", static_cast<double>(index)},
                              {"file_name", utf8_path(path.filename())}};
@@ -77,6 +79,20 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
             }
             preceding_sequence.reset();
         } else {
+            if (const auto& identity = reader.segment_identity()) {
+                if (identity->index != index || legacy_segments ||
+                    (session_uuid && *session_uuid != identity->session_uuid)) {
+                    std::cerr << "[ERRO] Identidade de sessao ou indice de segmento divergente\n";
+                    return 1;
+                }
+                session_uuid = identity->session_uuid;
+            } else {
+                if (session_uuid) {
+                    std::cerr << "[ERRO] Sessao contem segmentos com e sem UUID\n";
+                    return 1;
+                }
+                legacy_segments = true;
+            }
             const auto report = reader.audit_integrity();
             segment["integrity"] = std::string(to_string(report.status));
             segment["total_blocks"] = std::to_string(report.total_blocks_found);
@@ -136,13 +152,15 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
         return 1;
     }
     const auto trailing = static_cast<uint64_t>(paths.rbegin()->first) + 1 - expected_index;
-    std::cout << Json(Json::object{
-        {"manifest_version", 1}, {"reconstructed", true}, {"final", false},
+    Json::object manifest{
+        {"manifest_version", session_uuid ? 2 : 1}, {"reconstructed", true}, {"final", false},
         {"closure_reason", "Recovered"}, {"total_segments", static_cast<double>(segments.size())},
         {"total_blocks", std::to_string(blocks)}, {"total_samples_per_channel", std::to_string(samples)},
         {"trailing_omitted_segments", static_cast<double>(trailing)},
         {"omitted_segments", std::move(omitted)}, {"segments", std::move(segments)}
-    }).dump() << '\n';
+    };
+    if (session_uuid) manifest["session_uuid"] = format_session_uuid(*session_uuid);
+    std::cout << Json(std::move(manifest)).dump() << '\n';
     return 0;
 }
 
