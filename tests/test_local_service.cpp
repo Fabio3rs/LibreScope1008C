@@ -457,10 +457,16 @@ int main(int argc, char** argv) {
             require(viewer.history_budget_bytes() == op("status")["history_budget_bytes"].toString().toLongLong() &&
                     viewer.history_used_bytes() > 0 && viewer.history_used_bytes() <= viewer.history_budget_bytes(),
                     "local analysis overwrote the service history telemetry");
+            const auto initialStep = viewer.fft_frequency_step();
+            QElapsedTimer deepAnalysisTimer;
+            deepAnalysisTimer.start();
             viewer.set_fft_size(65536);
             require(poll([&] { return viewer.analysis_window_points() == 65000 && viewer.service_ready() &&
-                    viewer.get_channel_data_copy(0).size() == 512; }),
-                    "Qt did not receive the deep Roll window above the old IPC frame limit");
+                    viewer.get_channel_data_copy(0).size() == 512 && viewer.fft_valid() &&
+                    viewer.fft_frequency_step() < initialStep &&
+                    std::abs(viewer.fft_peak_frequency() - 1000.0) <= viewer.fft_frequency_step(); }),
+                    "Qt did not compute FFT from the deep Roll window above the old IPC frame limit");
+            std::cout << "Deep Roll IPC and FFT ready in " << deepAnalysisTimer.elapsed() << " ms\n";
         }
         require(op("stop")["ok"].toBool() &&
                 poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
