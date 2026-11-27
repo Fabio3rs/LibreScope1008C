@@ -1,4 +1,5 @@
 #include <iostream>
+#include <bit>
 #include <vector>
 #include <fstream>
 #include <filesystem>
@@ -283,6 +284,19 @@ void test_legacy_tsv_export() {
 }
 
 void test_scope_csv_import() {
+    // Float32 results observed in the original Scope export routine.
+    constexpr std::array<std::int16_t, 8> raw{20, 32, 45, 60, 72, 85, 100, 112};
+    constexpr std::array<std::uint32_t, 8> physical{
+        0x3d2349b6, 0x3d816f81, 0x3db535b4, 0x3df0f303,
+        0x3e105ed4, 0x3e2a41ee, 0x3e482096, 0x3e6005e8,
+    };
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        const auto value = scope_export_raw_to_physical(raw[i], 0, 6);
+        TEST_ASSERT(value && std::bit_cast<std::uint32_t>(*value) == physical[i]);
+    }
+    TEST_ASSERT(!scope_export_raw_to_physical(20, 99, 6));
+    TEST_ASSERT(!scope_export_raw_to_physical(20, 0, 9));
+
     const auto path = test::temp_directory() / "scope.csv";
     const auto write = [&](std::string_view contents) {
         std::ofstream output(path, std::ios::binary | std::ios::trunc);

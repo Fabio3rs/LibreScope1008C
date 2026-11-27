@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace hantek::storage {
 
@@ -49,6 +50,16 @@ inline constexpr std::array scope_seconds_per_division{
 
 [[nodiscard]] constexpr bool valid_scope_csv_scale(unsigned probe, unsigned vertical) noexcept {
     return probe < scope_probe_factors.size() && vertical < scope_vertical_factors.size();
+}
+
+// Nominal conversion used by Scope.exe 1.0.30 when exporting a signed sample
+// (0x00442E00). The probe factor determines the resulting physical unit.
+[[nodiscard]] inline std::optional<float> scope_export_raw_to_physical(
+    std::int16_t sample, unsigned probe, unsigned vertical) noexcept {
+    if (!valid_scope_csv_scale(probe, vertical)) return std::nullopt;
+    const double adc_voltage = (static_cast<double>(sample) + 2048.0) * 3.3 / 4095.0;
+    return static_cast<float>((adc_voltage - 1.65) * 10.0 / scope_vertical_factors[vertical] *
+                              scope_probe_factors[probe]);
 }
 
 [[nodiscard]] inline bool scope_csv_sample_representable(double sample, unsigned probe, unsigned vertical) noexcept {
