@@ -112,21 +112,42 @@ DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
     return {"ARM Version", "OK", std::to_string(version->major) + "." + std::to_string(version->minor), ""};
 }
 
+constexpr const char* executable_architecture() {
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return "arm64";
+#elif defined(__arm__) || defined(_M_ARM)
+    return "arm";
+#elif defined(__x86_64__) || defined(_M_X64)
+    return "x86_64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "x86";
+#else
+    return "unknown";
+#endif
+}
+
 std::string detect_platform() {
 #ifdef _WIN32
-    return "Windows (x86_64 / MSVC-MinGW)";
+    return "Windows";
 #elif defined(__APPLE__)
     return "macOS (Darwin)";
 #elif defined(__linux__)
+    std::ifstream release("/proc/sys/kernel/osrelease");
+    std::string version;
+    if (std::getline(release, version) &&
+        (version.find("microsoft") != std::string::npos || version.find("Microsoft") != std::string::npos)) {
+        return "Linux (WSL)";
+    }
     std::ifstream dt("/proc/device-tree/model");
     if (dt.is_open()) {
         std::string model;
         std::getline(dt, model);
+        if (const auto end = model.find('\0'); end != std::string::npos) model.resize(end);
         if (!model.empty()) {
             return "Linux (" + model + ")";
         }
     }
-    return "Linux (Generic x86_64/ARM)";
+    return "Linux";
 #else
     return "Unknown OS";
 #endif
@@ -169,7 +190,7 @@ int main(int argc, char* argv[]) {
         results.push_back({
             "Host & OS",
             "OK",
-            "Plataforma detectada: " + platform,
+            "Plataforma detectada: " + platform + " | Executavel: " + executable_architecture(),
             ""
         });
 
@@ -401,6 +422,7 @@ int main(int argc, char* argv[]) {
                   << "  \"tool\": \"librescope_doctor\",\n"
                   << "  \"usb_mode\": \"" << (protocol_mode ? "protocol" : claim_mode ? "claim" : "enumerate") << "\",\n"
                   << "  \"platform\": " << json11::Json(detect_platform()).dump() << ",\n"
+                  << "  \"executable_architecture\": " << json11::Json(executable_architecture()).dump() << ",\n"
                   << "  \"errors\": " << error_count << ",\n"
                   << "  \"warnings\": " << warn_count << ",\n"
                   << "  \"checks\": [\n";

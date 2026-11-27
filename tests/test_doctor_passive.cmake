@@ -4,8 +4,11 @@ string(JSON tool GET "${report}" tool)
 string(JSON errors GET "${report}" errors)
 string(JSON warnings GET "${report}" warnings)
 string(JSON count LENGTH "${report}" checks)
+string(JSON platform GET "${report}" platform)
+string(JSON architecture GET "${report}" executable_architecture)
 
-if(NOT mode STREQUAL "enumerate" OR NOT tool STREQUAL "librescope_doctor" OR count LESS 1)
+if(NOT mode STREQUAL "enumerate" OR NOT tool STREQUAL "librescope_doctor" OR count LESS 1 OR
+   platform STREQUAL "" OR NOT architecture MATCHES "^(x86|x86_64|arm|arm64|unknown)$")
     message(FATAL_ERROR "Unexpected passive report: ${report}")
 endif()
 
