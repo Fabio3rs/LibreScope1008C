@@ -977,3 +977,7 @@ O teste de integração passou a criar um diretório temporário privado para os
 Na revisão cf5ddae, passaram TestRecordingStall, TestRecordingStallResume, TestRecoveryInterruption e TestServiceShutdown (24,46 s no total). A execução ocorreu enquanto os ensaios longos permaneciam ativos, sem acessar o USB físico.
 
 Aos 290 min, o segmento USB 58 fechou normalmente com 44.754 blocos consecutivos, sem lacunas nem corrupção. O CRC32 integral 206d46c3 coincidiu com o manifesto. O total USB auditado chegou a 2.535.970 blocos.
+
+### Instalação headless sem privilégios no WSL2
+
+Na revisão b169972, TestLinuxInstalledHeadless passou como usuário nobody. O CTest instalou em um prefixo temporário com espaços e Unicode, conferiu a regra udev e seu auxiliar no diretório de dados do pacote, executou o diagnóstico e gravou, verificou e exportou uma captura simulada com os binários instalados. A execução cobre a falha histórica por destino absoluto no teste. A ativação da regra no sistema e a permissão USB física são critérios separados.
