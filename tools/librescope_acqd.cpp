@@ -1056,6 +1056,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     auto stopped = device->stop_acquisition();
     const auto acquisition_seconds = Seconds(std::chrono::steady_clock::now() - acquisition_start).count();
     if (usb_timing) {
+        if (reopening) {
+            const auto elapsed = std::chrono::steady_clock::now() - recovery_started;
+            std::cout << "[USB] Sessao encerrada sem rearme apos " << reopen_attempts
+                      << " tentativa(s), em "
+                      << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
+                      << " ms; sequencia esperada " << *recovery_sequence << ".\n";
+        }
         std::cout << "Tempos USB finais";
         print_usb_timing();
         std::cout << '\n';

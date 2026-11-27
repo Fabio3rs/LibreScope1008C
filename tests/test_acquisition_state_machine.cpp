@@ -212,11 +212,14 @@ void check_roll_read_interruption(bool allow_reopen) {
     if (allow_reopen) {
         TEST_ASSERT(log.contains("[USB] Rearme apos 2 tentativa(s), em "));
         TEST_ASSERT(log.contains(" ms; primeira sequencia prevista 2."));
+        TEST_ASSERT(!log.contains("[USB] Sessao encerrada sem rearme"));
         TEST_ASSERT(!gap.pending);
         TEST_ASSERT(gap.last && gap.last->first == 1 && gap.last->second == 2);
         TEST_ASSERT(gap.last_host_recovery_ns && *gap.last_host_recovery_ns > 0);
     } else {
         TEST_ASSERT(!log.contains("[USB] Rearme apos "));
+        TEST_ASSERT(log.contains("[USB] Sessao encerrada sem rearme apos "));
+        TEST_ASSERT(log.contains(" ms; sequencia esperada 1."));
         TEST_ASSERT(gap.pending == 1);
         TEST_ASSERT(!gap.last && !gap.last_host_recovery_ns);
     }
