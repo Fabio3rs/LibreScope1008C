@@ -981,3 +981,7 @@ Aos 290 min, o segmento USB 58 fechou normalmente com 44.754 blocos consecutivos
 ### Instalação headless sem privilégios no WSL2
 
 Na revisão b169972, TestLinuxInstalledHeadless passou como usuário nobody. O CTest instalou em um prefixo temporário com espaços e Unicode, conferiu a regra udev e seu auxiliar no diretório de dados do pacote, executou o diagnóstico e gravou, verificou e exportou uma captura simulada com os binários instalados. A execução cobre a falha histórica por destino absoluto no teste. A ativação da regra no sistema e a permissão USB física são critérios separados.
+
+### Suíte completa Linux Qt Release no WSL2
+
+Na revisão 8729c22, o build completo terminou e o CTest passou 53/53 em 42,51 s com dois jobs, QT_QPA_PLATFORM=offscreen e XDG_RUNTIME_DIR privado. A cobertura inclui replay USB, gravação e recuperação, serviço local, Qt Widgets, Qt Quick e instalação headless. A instalação sem privilégios também foi conferida separadamente. O log desta execução ficou em /tmp/librescope-qt-wsl2.fS9rKc/Testing/Temporary/LastTest.log.
