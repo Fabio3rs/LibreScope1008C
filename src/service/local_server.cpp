@@ -651,6 +651,7 @@ struct Session {
             }
             auto cfg_res = dev->configure_generator(period_us, pts);
             if (!cfg_res) {
+                generator_configured = false;
                 generator_state_origin = "unknown";
                 generator_last_error = "configure failed: " + std::string(to_string(cfg_res.error()));
                 return error(generator_last_error);
@@ -727,6 +728,7 @@ struct Session {
                 generator_last_error = "readback failed: " + std::string(to_string(read_res.error()));
                 return error(generator_last_error);
             }
+            if (generator_pattern != *read_res) generator_configured = false;
             generator_pattern = *read_res;
             generator_points = static_cast<uint32_t>(generator_pattern.size());
             generator_state_origin = "device_reported";
