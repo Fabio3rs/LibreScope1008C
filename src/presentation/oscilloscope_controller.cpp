@@ -1688,6 +1688,9 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         const auto entry = replay_index_->index_entry(static_cast<size_t>(number - 1));
         options.start_sample = entry.global_sample_offset;
         options.sample_count = entry.points_per_channel;
+    } else {
+        // Bounded streaming batch measured on both NTFS and ext4.
+        options.chunk_samples = 16'384;
     }
     const auto source = QFileInfo(replay_path_).filesystemFilePath();
     const QUrl url(filePath);

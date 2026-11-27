@@ -1511,3 +1511,5 @@ C09/C19: repetição Windows x64 MinGW Release em NTFS, com a cópia local de 87
 | 65.536 | 1,537 s | 81.608.704 bytes |
 
 O lote de 16.384 reduziu o tempo mediano em 6,6% frente ao padrão, com cerca de 0,8 MiB adicionais. O lote de 65.536 reduziu mais 10 ms e usou cerca de 5,8 MiB adicionais frente a 16.384. A configuração de 16.384 pode ser selecionada pela CLI com --chunk 16384. Os ensaios em Raspberry Pi e outros perfis de gravação seguem pendentes.
+
+C09/C19: a GUI passou a usar lotes de 16.384 amostras para exportações completas. O teste Windows Qt software em NTFS exportou os 87 segmentos físicos reconstruídos em 12,836 s, sob teto de 224 MiB e com pico de 204.820.480 bytes comprometidos durante abertura, buscas e exportação. O SHA-256 coincidiu com a versão de lote 4.096 e com a CLI WSL2. O resultado de uma passagem confirma o fluxo atualizado sob o teto. A comparação de desempenho controlada está na tabela anterior.
