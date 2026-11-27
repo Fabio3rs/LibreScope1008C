@@ -67,6 +67,8 @@ For Roll, `analysis_points` is an optional target per channel between 1 and 65,5
 
 Send `{"v":1,"op":"configure_history","history_bytes":67108864}` to set the RAM history budget independently of acquisition settings. The value must be an integer between 0 and 512 MiB. A changed budget starts a new history generation while acquisition and recording can continue. The reply acknowledges the applied budget as `history_budget_bytes`. `history_bytes` counts active blocks and `history_retained_bytes` includes reserves and blocks still held by readers.
 
+The `status` reply breaks down that total into active bytes (`history_bytes`), reusable reserves (`history_spare_bytes`) and detached bytes (`history_detached_bytes`). Detached blocks are outside the active window and remain charged until released. This includes blocks still referenced by readers after reset or eviction. The `history` operation exposes the same breakdown without the `history_` prefix.
+
 Status replies expose the same identifier as `capture_generation`. The Qt client clears the previous waveform and derived results when this value changes, before publishing the running state of the new generation.
 
 For a synthetic reference tone, set `sim_ch1_hz` on `configure` or pass `--sim-ch1-hz HZ` to the acquisition CLI. Enable CH1 on the simulator and choose a positive frequency below half the channel sample rate. Omitting the setting on a new configuration restores the default 50 Hz tone.

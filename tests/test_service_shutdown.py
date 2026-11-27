@@ -109,6 +109,9 @@ def check_daemon(executable, directory, fail):
                     recorded = Path(started["file"])
                     assert recorded != failed_file and not started["error"]
                     status = wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
+                    assert int(status["history_retained_bytes"]) == sum(
+                        int(status[key]) for key in ("history_bytes", "history_spare_bytes", "history_detached_bytes")
+                    )
                     latest = request("latest", if_preview_revision=cleared["preview_revision"])
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6

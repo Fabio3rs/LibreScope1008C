@@ -130,6 +130,7 @@ public:
         uint64_t evicted{}, missed{}, generation{};
         double retained_duration_sec{0.0};
         std::optional<uint64_t> first, last;
+        size_t spare_bytes{}, detached_bytes{};
     };
 
     // A new generation can change channel geometry, so spare buffers sized for
@@ -217,6 +218,8 @@ public:
         std::lock_guard lock(mutex_);
         Status result{budget_, bytes_, peak_bytes_, blocks_.size(), spare_count_, retained_bytes_->load(std::memory_order_relaxed),
                       evicted_, missed_.load(std::memory_order_relaxed), generation(), 0.0, {}, {}};
+        for (size_t i = 0; i < spare_count_; ++i) result.spare_bytes += spares_[i]->bytes;
+        result.detached_bytes = result.retained_bytes - bytes_ - result.spare_bytes;
         if (!blocks_.empty()) {
             const auto& front = blocks_.front()->batch;
             const auto& back = blocks_.back()->batch;

@@ -234,16 +234,18 @@ void test_history_budget_includes_pinned_blocks() {
         history.publish(history_block(seq, 1, 250'000));
         const auto status = history.status();
         assert(status.blocks == 1 && status.last == seq);
-        assert(status.retained_bytes >= status.bytes && status.retained_bytes <= budget);
+        assert(status.retained_bytes == status.bytes + status.spare_bytes && status.retained_bytes <= budget);
     }
     auto held = history.share_range(history.generation(), 2, 1);
     assert(held && (*held)[0]);
     history.reset(budget);
-    assert(history.status().bytes == 0 && history.status().retained_bytes >= 1'000'000);
+    const auto reset = history.status();
+    assert(reset.bytes == 0 && reset.spare_bytes == 0 &&
+           reset.retained_bytes == reset.detached_bytes && reset.detached_bytes >= 1'000'000);
     history.publish(history_block(3, 1, 250'000));
     assert(history.status().blocks == 0 && history.status().missed == 1);
     held.reset();
-    assert(history.status().retained_bytes == 0);
+    assert(history.status().retained_bytes == 0 && history.status().detached_bytes == 0);
     history.publish(history_block(4, 1, 250'000));
     assert(history.status().last == 4 && history.status().retained_bytes <= budget);
 }
