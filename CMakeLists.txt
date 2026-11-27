@@ -381,7 +381,9 @@ target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRecording COMMAND test_capture_rec)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND AND NOT ENABLE_SANITIZERS)
+# The test injects a native shared library through the process loader.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND
+   AND NOT ENABLE_SANITIZERS AND NOT CMAKE_CROSSCOMPILING)
     add_library(doctor_usb_mock MODULE tests/doctor_usb_mock.cpp)
     target_link_libraries(doctor_usb_mock PRIVATE libusb)
     add_test(NAME TestDoctorUsbStages COMMAND "${Python3_EXECUTABLE}"
