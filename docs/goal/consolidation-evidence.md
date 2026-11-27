@@ -14,6 +14,8 @@ Revisão de referência `f2d6c58`. Cada resultado identifica a revisão efetivam
 
 **Prioridade de gravação e replay.** Após uma falha transitória, a aquisição deve retomar automaticamente quando o dispositivo volta a responder. A primeira amostra válida após a interrupção deve delimitar a lacuna no replay e na exportação. Se a sessão encerrar antes da retomada, a auditoria deve reportar a lacuna terminal. A quantidade de amostras perdidas pode ser desconhecida.
 
+C04/C08/C09: `TestAcquisitionStateMachine` exporta o LSREC produzido pelo daemon para CSV em lotes de uma amostra. Nos três cenários de retomada USB simulada, o último ponto válido antes da interrupção (índice 9) tem `Gap=0` e o primeiro ponto retomado (índice 10) tem `Gap=1`. O resumo da exportação registra dois pontos por canal e uma lacuna. Passou em Windows (10,81 s) e WSL2 (10,50 s).
+
 C07/C08/C18: a auditoria parcial da captura física pós-queda no WSL2 verificou 60 segmentos Raw16 com oito canais, 704.992 blocos, 1.598.877 amostras por canal e 18.002,931 s entre os blocos válidos. A única lacuna continuou no segmento 13, com intervalo de 1.121,152 ms entre os blocos adjacentes. O processo de captura seguia ativo. Resultado em `/tmp/librescope-checkpoint-5h-12e1efa6.json`. O ensaio comprova que a aquisição continuou após o timeout já observado, sem testar desconexão física.
 
 C08: em `12e1efa6`, a primeira causa conhecida da lacuna permanece no diagnóstico quando o rearme falha com um erro diferente antes de novas amostras. O transporte simulado injeta timeout seguido de dispositivo ausente e confirma que a lacuna continua atribuída ao timeout inicial. `TestAcquisitionStateMachine` passou no WSL2 (10,49 s) e no Windows (10,85 s).

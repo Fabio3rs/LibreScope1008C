@@ -4,6 +4,7 @@
 #include <chrono>
 #include <thread>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <cassert>
@@ -11,6 +12,7 @@
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
+#include "hantek/recording/streaming_exporter.hpp"
 #include "temp_directory.hpp"
 #include "fixtures/pcap_batch47_fixture.hpp"
 #include "vendor/json11/json11.hpp"
@@ -274,6 +276,23 @@ void check_roll_read_interruption(
         TEST_ASSERT(spans.size() == 2);
         TEST_ASSERT(spans[0].window_offset == 0 && !spans[0].gap_before);
         TEST_ASSERT(spans[1].window_offset == 1 && spans[1].gap_before);
+
+        hantek::recording::ExportOptions options;
+        options.start_sample = 9;
+        options.sample_count = 2;
+        options.chunk_samples = 1;
+        options.time_reference = hantek::recording::TimeReference::SampleIndex;
+        auto csv_path = path;
+        csv_path.replace_extension(".csv");
+        const auto exported = hantek::recording::StreamingExporter{}.export_to_file(indexed, csv_path, options);
+        TEST_ASSERT(exported && exported->samples_written_per_channel == 2 && exported->gaps_recorded == 1);
+
+        std::ifstream csv(csv_path);
+        std::string row;
+        while (std::getline(csv, row) && row.starts_with('#')) {}
+        TEST_ASSERT(row.ends_with(",Gap"));
+        TEST_ASSERT(std::getline(csv, row) && row.starts_with("9,") && row.ends_with(",0"));
+        TEST_ASSERT(std::getline(csv, row) && row.starts_with("10,") && row.ends_with(",1"));
     }
 }
 
