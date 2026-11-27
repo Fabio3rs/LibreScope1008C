@@ -44,6 +44,10 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C11/C19: A/B da estimativa de fase X–Y no WSL2 com GCC `-O3`, comparando o pai de `5d03568b` com o código em `5b06c5aa`. Dez pares em ordem sorteada por perfil, após aquecimento, com 180 chamadas por processo sobre 65.536 pares sintéticos em fase relativa de 60°. Para dados contínuos, a mediana por chamada foi 200,22 → 187,85 µs, com faixas de 186,68–225,17 e 176,53–214,26 µs. Com um ponto inválido a cada 8.192 pares, foi 190,88 → 72,53 µs, com faixas de 181,25–212,81 e 64,94–83,72 µs. Nesse perfil o estimador atual calcula a correlação sobre o trecho contínuo mais longo e ambas as saídas ficaram a menos de 0,05° do valor esperado. A medição isola o estimador e exclui aquisição, criação dos pontos e renderização. Artefatos em `/tmp/librescope-xy-ab._gp90rzv`.
+
+C11/C14: `TestQuickSoftwareSmoke` em `a9831a0e` verificou por pixels um traço X–Y de dois pontos, de zero a `FLT_MAX` em X, com Y constante e escala de `1e-100`. O traço partiu do centro para a direita. O teste também confirmou a rejeição de escala infinita e offset NaN pelo controlador. Passou no WSL2 (10,81 s) e Windows (13,23 s) com Qt offscreen e renderização por software.
+
 C11: em `5d03568b`, `TestXyPlot` verificou um trecho de 32 pares em fase separado por uma lacuna de outro trecho em oposição de fase. A estimativa retornou 0° para o primeiro trecho, o mais longo. Ao fragmentar os dados em trechos com menos de 16 pares, o gráfico manteve os pontos disponíveis, com fase indisponível. Passou no WSL2 e no Windows com Qt offscreen. A validação com referência física de fase segue pendente.
 
 C11/C17: `TestFftIntegration` em `5bd6beb2` passou no Windows e no WSL2 com as primeiras 256 amostras normalizadas de CH1 do lote USB 47. A taxa nominal de 100 kSa/s deu espaçamento de 390,625 Hz e Nyquist de 50 kHz. A janela retangular teve pico no bin 3, a 1.171,875 Hz, com magnitude normalizada de 0,039523342780784058 calculada por DFT direta a partir da fixture. A frequência do bin tem a resolução da janela e a magnitude não é uma medição calibrada em volts.
