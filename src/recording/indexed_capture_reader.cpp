@@ -201,8 +201,11 @@ std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
     std::lock_guard lock(mutex_);
     std::vector<uint64_t> offsets;
     for (const auto& segment : segments_) {
-        if (segment.terminal_gap)
-            offsets.push_back(segment.start_global_sample + segment.total_samples_per_channel);
+        if (!segment.terminal_gap) continue;
+        const auto end = segment.start_global_sample + segment.total_samples_per_channel;
+        // Interrupted empty segments can share the previous segment's boundary.
+        if (offsets.empty() || offsets.back() != end)
+            offsets.push_back(end);
     }
     return offsets;
 }

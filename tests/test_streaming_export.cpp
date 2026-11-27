@@ -212,6 +212,40 @@ void test_export_starting_at_gap_boundary() {
     }
 }
 
+void test_export_resumed_terminal_gap_after_empty_segment() {
+    const auto directory = test::temp_directory();
+    const auto manifest = directory / "resume_empty_segment.json";
+    {
+        std::ofstream output(manifest);
+        output << R"({"segments":[{"file_name":"resume_first.lsrec"},{"file_name":"resume_empty.lsrec"},{"file_name":"resume_last.lsrec"}]})";
+    }
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(directory / "resume_first.lsrec", 50'000, 1));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+    TEST_ASSERT(writer.close(true));
+    TEST_ASSERT(writer.open(directory / "resume_empty.lsrec", 50'000, 1));
+    TEST_ASSERT(writer.close(true));
+    TEST_ASSERT(writer.open(directory / "resume_last.lsrec", 50'000, 1));
+    TEST_ASSERT(writer.write_batch(make_batch(1, 12, 1)));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_session(manifest));
+    TEST_ASSERT((reader.terminal_gap_offsets() == std::vector<uint64_t>{12}));
+    StreamingExporter exporter;
+    const auto csv = directory / "resume_empty_segment.csv";
+    const auto exported = exporter.export_to_file(reader, csv, {});
+    TEST_ASSERT(exported && exported->gaps_recorded == 1 && exported->samples_written_per_channel == 24);
+    std::ifstream input(csv);
+    size_t terminal_comments = 0;
+    size_t resumed_rows = 0;
+    for (std::string line; std::getline(input, line);) {
+        terminal_comments += line == "# TerminalGapAtSampleIndex: 12";
+        resumed_rows += line.starts_with("0.000240000,") && line.ends_with(",1");
+    }
+    TEST_ASSERT(terminal_comments == 1 && resumed_rows == 1);
+}
+
 // 1. Comparação independente de contagens e valores no formato CSV
 void test_csv_host_time_and_internal_gaps() {
     const auto source = test::temp_directory() / "time_and_gaps.lsrec";
@@ -1002,6 +1036,7 @@ int main() {
     run_test("test_export_unknown_clock", test_export_unknown_clock);
     run_test("test_terminal_gap_export", test_terminal_gap_export);
     run_test("test_export_starting_at_gap_boundary", test_export_starting_at_gap_boundary);
+    run_test("test_export_resumed_terminal_gap_after_empty_segment", test_export_resumed_terminal_gap_after_empty_segment);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);
     run_test("test_single_channel_legacy_tsv", test_single_channel_legacy_tsv);
     run_test("test_multichannel_legacy_tsv", test_multichannel_legacy_tsv);
