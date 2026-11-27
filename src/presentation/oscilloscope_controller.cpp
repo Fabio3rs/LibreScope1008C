@@ -2088,6 +2088,8 @@ QVariantList OscilloscopeController::getFftEnvelope(int columns) const {
     const auto& bins = latest_fft_.magnitudes;
     if (columns <= 0 || bins.size() < 2) return {};
     const auto buckets = std::min(bins.size(), static_cast<size_t>(std::min(columns, 4096)));
+    if (fft_envelope_buckets_ == buckets && !fft_envelope_cache_.isEmpty())
+        return fft_envelope_cache_;
     QVariantList points;
     points.reserve(static_cast<qsizetype>(2 * buckets + 2));
     const auto append = [&](size_t index) {
@@ -2104,7 +2106,9 @@ QVariantList OscilloscopeController::getFftEnvelope(int columns) const {
         if (last != first && last != bins.end() - 1) append(last - bins.begin());
     }
     append(bins.size() - 1);
-    return points;
+    fft_envelope_buckets_ = buckets;
+    fft_envelope_cache_ = std::move(points);
+    return fft_envelope_cache_;
 }
 
 QVariantList OscilloscopeController::getFftPhases() const {
@@ -2222,6 +2226,7 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
             {
                 std::lock_guard lock(fft_mutex_);
                 latest_fft_ = watcher->result();
+                fft_envelope_cache_.clear();
             }
             emit fftResultUpdated();
             emit fftStatusChanged();

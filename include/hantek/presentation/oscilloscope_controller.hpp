@@ -635,6 +635,8 @@ private:
     int fft_size_{1024};
     mutable std::mutex fft_mutex_;
     dsp::FftResult latest_fft_{};
+    mutable QVariantList fft_envelope_cache_;
+    mutable size_t fft_envelope_buckets_{};
     uint64_t fft_request_{};
     uint64_t fft_configuration_revision_{};
     bool fft_pending_{false};

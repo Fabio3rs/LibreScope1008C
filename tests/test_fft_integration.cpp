@@ -321,6 +321,9 @@ void test_oscilloscope_controller_async_fft_integration() {
             peak_found = true;
     }
     TEST_ASSERT(peak_found);
+    TEST_ASSERT(controller.getFftEnvelope(16) == envelope);
+    TEST_ASSERT(controller.getFftEnvelope(32) != envelope);
+    TEST_ASSERT(controller.getFftEnvelope(16) == envelope);
 
     std::vector<double> published;
     QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, &loop, [&] {
@@ -339,6 +342,7 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(published.size() == 2);
     TEST_ASSERT_NEAR(published[0], frequency, 1e-6);
     TEST_ASSERT_NEAR(published[1], 2.0 * frequency, 1e-6);
+    TEST_ASSERT(controller.getFftEnvelope(16) != envelope);
 
     controller.set_fft_scale(0);
     TEST_ASSERT(!controller.fft_valid());
@@ -351,6 +355,7 @@ void test_oscilloscope_controller_async_fft_integration() {
     controller.set_fft_enabled(false);
     TEST_ASSERT(!controller.fft_valid());
     TEST_ASSERT(controller.getFftMagnitudes().isEmpty());
+    TEST_ASSERT(controller.getFftEnvelope(16).isEmpty());
 }
 
 void test_fft_unavailable_status() {
