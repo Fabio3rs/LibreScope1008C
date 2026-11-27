@@ -373,6 +373,7 @@ void print_help(const char* prog) {
               << "  --probe CH=PROBE          Ponta / transdutor (1X, 10X, 20:1, CC-65, etc.)\n"
               << "  --invert CH               Inverte sinal e ajusta a borda do trigger no canal\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
+              << "  --single                  Encerra apos a primeira janela recebida\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
               << "  --trigger-channel <1..8>  Canal ativo para disparo USB (padrao: primeiro ativo)\n"

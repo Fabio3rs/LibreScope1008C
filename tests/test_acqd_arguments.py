@@ -19,6 +19,16 @@ with tempfile.TemporaryDirectory() as temp:
     directory = Path(temp)
     sentinel = directory / "protected.lsrec"
     sentinel.write_bytes(b"keep existing recording")
+    single = directory / "single.lsrec"
+    result = run(directory, "--device", "sim", "--mode", "triggered", "--single", "--channels", "1",
+                 "--output", str(single), "--verify")
+    assert result.returncode == 0, result.stderr
+    result = run(directory, "--audit", str(single))
+    assert result.returncode == 0, result.stderr
+    single_audit = json.loads(result.stdout)
+    assert single_audit["status"] == "Complete" and single_audit["closure_reason"] == "SingleCompleted"
+    assert single_audit["trailer_total_blocks"] == "1"
+    single.unlink()
     waveforms = []
     for name, opts in (("normal", ()), ("inverted", ("--invert", "1"))):
         capture = directory / f"{name}-volts.lsrec"
