@@ -141,6 +141,17 @@ int main(int argc, char* argv[]) {
         std::cout << "Replay random seek p50/p95 (ms): " << timings[timings.size() / 2] << " / "
                   << timings[timings.size() * 95 / 100] << "; queries=" << timings.size()
                   << "; blocks=" << count << '\n';
+        const auto exportArg = args.indexOf("--benchmark-replay-export");
+        if (exportArg >= 0) {
+            const auto start = Clock::now();
+            if (exportArg + 1 >= args.size() ||
+                !scope_ctrl.exportReplayCsv(args[exportArg + 1], QStringLiteral("sample")) ||
+                !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }, 120000) ||
+                !QFile::exists(args[exportArg + 1]))
+                return smoke_failure(__LINE__);
+            std::cout << "Replay export (ms): "
+                      << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << '\n';
+        }
         return 0;
     }
 

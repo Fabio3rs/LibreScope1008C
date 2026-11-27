@@ -1712,7 +1712,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
     watcher->setFuture(QtConcurrent::run([source, output, reference, cancel = replay_export_cancel_]
                                        (QPromise<ReplayExportResult>& promise) {
         promise.setProgressRange(0, 100);
-        recording::IndexedCaptureReader reader;
+        recording::IndexedCaptureReader reader(recording::IndexedCaptureReader::EnvelopeMode::Skip);
+        reader.set_cache_memory_limit(0);
         const auto opened = source.extension() == ".json" ? reader.open_session(source, cancel.get())
                                                            : reader.open_file(source, cancel.get());
         if (!opened || cancel->load()) {
