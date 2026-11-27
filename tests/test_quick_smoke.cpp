@@ -2442,6 +2442,27 @@ int main(int argc, char* argv[]) {
             std::cerr << "FAIL: X-Y renderer did not preserve the gap between two valid traces\n";
             return smoke_failure(__LINE__);
         }
+        constexpr double narrowScale = 1e-100;
+        xy.setChannelVoltDiv(0, narrowScale);
+        xy.setChannelVoltDiv(1, narrowScale);
+        xy.setChannelVoltDiv(0, std::numeric_limits<double>::infinity());
+        xy.setChannelOffset(1, std::numeric_limits<double>::quiet_NaN());
+        if (xy.getChannelVoltDiv(0) != narrowScale || xy.getChannelOffset(1) != 0.0)
+            return smoke_failure(__LINE__);
+        gapped.channels[0] = {std::numeric_limits<float>::quiet_NaN(), 0, std::numeric_limits<float>::max()};
+        gapped.channels[1] = {0, 0, 0};
+        xy.update_channel_measurements(gapped);
+        if (!QTest::qWaitFor([&] {
+                xyFrame = xyWindow.grabWindow();
+                return cyan(xyFrame, 0.51) && cyan(xyFrame, 0.75) && !cyan(xyFrame, 0.25);
+            }, 1000)) {
+            std::cerr << "center/right/left: " << cyan(xyFrame, 0.51) << '/'
+                      << cyan(xyFrame, 0.75) << '/' << cyan(xyFrame, 0.25) << '\n';
+            std::cerr << "FAIL: X-Y trace did not extend from the origin with an extreme scale\n";
+            return smoke_failure(__LINE__);
+        }
+        xy.setChannelVoltDiv(0, 1);
+        xy.setChannelVoltDiv(1, 1);
         xy.set_xy_mode_enabled(false);
         xy.set_math_channel_a(0);
         xy.set_math_channel_b(1);
