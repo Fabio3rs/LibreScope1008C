@@ -149,7 +149,8 @@ enum class SignalSource : uint8_t {
     return "UnknownSource";
 }
 
-// Qualidade e proveniência temporal da taxa de amostragem
+// Referência temporal da janela de amostras. O carimbo de bloco persistido
+// separadamente pode ter origem no host, inclusive em uma janela HardwareClock.
 enum class TimeQuality : uint8_t {
     HardwareClock          = 0, // Relógio mestre de hardware determinístico
     HostMonotonic          = 1, // Relógio steady_clock monotônico do host (sujeito a jitter de SO/USB)

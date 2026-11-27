@@ -275,6 +275,7 @@ void test_batch47_triggered_waveform_replay() {
     TEST_ASSERT(received_batch.trailing_adc_words.empty());
     TEST_ASSERT(received_batch.host_arrival_ns.has_value());
     TEST_ASSERT(!received_batch.host_timestamp_ns.has_value());
+    TEST_ASSERT(received_batch.time_quality == core::TimeQuality::HardwareClock);
     // Verificações rigorosas da forma de onda Batch 47
     for (int c = 0; c < 8; ++c) {
         TEST_ASSERT(received_batch.channels[c].size() == 500);
@@ -489,10 +490,14 @@ void test_continuous_modes() {
             std::string(core::to_string(stopped.error())) + ", trace index " +
             std::to_string(tr.current_tx_index()) + ", " + tr.last_divergence_error());
         TEST_ASSERT(callbacks == (oversize ? 2u : 1u));
+        TEST_ASSERT(received.time_quality == core::TimeQuality::HostMonotonic);
+        TEST_ASSERT(received.host_arrival_ns && !received.host_timestamp_ns);
         if (oversize) {
             std::vector<core::RawSample> expected(16, 0x101);
             expected.resize(24, 0x202);
             TEST_ASSERT(second.sequence_id == 1 && second.raw_channels[0] == expected && second.raw_channels[1] == expected);
+            TEST_ASSERT(second.time_quality == core::TimeQuality::HostMonotonic);
+            TEST_ASSERT(second.host_arrival_ns && !second.host_timestamp_ns);
         }
         TEST_ASSERT(dev.first_nonzero_scan_count() == (scan ? (oversize ? 2 : 2992) : 0));
         TEST_ASSERT(dev.last_oversize_scan_count() == (oversize ? 96 : scan ? 2992 : 0));
