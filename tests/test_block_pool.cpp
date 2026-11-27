@@ -326,6 +326,12 @@ void test_history_requires_temporal_continuity() {
     after.transforms[0].probe_attenuation = 10.0f;
     assert(!service::contiguous_sample_batches(before, after, 0));
     after.transforms[0].probe_attenuation = before.transforms[0].probe_attenuation;
+    for (const auto field : {&core::ChannelTransform::cal_gain, &core::ChannelTransform::cal_zero,
+                             &core::ChannelTransform::v_per_lsb, &core::ChannelTransform::cal_offset}) {
+        auto changed = after;
+        changed.transforms[0].*field = (before.transforms[0].*field) * 2 + 1;
+        assert(!service::contiguous_sample_batches(before, changed, 0));
+    }
     after.transforms[0].inverted = true;
     assert(!service::contiguous_sample_batches(before, after, 0));
     after.transforms[0].inverted = false;
