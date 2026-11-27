@@ -1105,3 +1105,7 @@ As rotações USB 76 e 77 fecharam normalmente com 39.028 e 33.105 blocos consec
 Na revisão ee424f2, o build cruzado GCC 13.3 Release passou nos quatro testes ARM64 de integridade, rotação, replay e exportação via QEMU. O pacote local arm64 foi extraído e executado com QEMU. Gravou 25 blocos em três segmentos LSREC v5, auditados pelo leitor x86-64 com UUID e CRC correspondentes e zero lacunas. O exportador ARM64 abriu o manifesto v2 e exportou 16 amostras por canal. SHA-256 do .deb: 93984455551e4230737ca166afab78d96687f255203c59e145c8ea271155ffcb. O teste físico no Pi permanece pendente.
 
 Na revisão 92d2853, o Qt Release no WSL2 com o índice de 24 bytes por bloco passou 53/53 testes em 45,85 s. A rotação USB 78 fechou com 35.954 blocos consecutivos, trailer normal e CRC32 8ee9aabd, sem novas lacunas ou corrupção.
+
+### Entrada de análise no replay da lacuna física
+
+No segmento USB 62, o leitor indexado confirmou 4 amostras por canal no bloco 2.660.868 e 3 no primeiro bloco após a retomada, 2.660.870. A leitura desse bloco reportou has_discontinuity. Um recorte de 32 amostras de CH1 atravessando a lacuna retornou 11 spans e preservou a fronteira tanto no span quanto no lote. A GUI atualmente alimenta a FFT de replay com o bloco exibido e exige 16 amostras. Esses blocos físicos não atingem esse mínimo. O aceite de C10/C11 para análise de janelas extensas de replay permanece aberto. Probe local em .work/test-physical-gap-dsp-input.cpp.
