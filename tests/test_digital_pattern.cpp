@@ -122,6 +122,9 @@ void test_squ_serialization_and_roundtrip() {
     const std::filesystem::path tmp_path = test::temp_directory() / "test_roundtrip.squ";
     auto save_res = original.save_squ_file(tmp_path);
     assert(save_res.has_value());
+    assert(original.save_squ_file(tmp_path));
+    assert(!original.save_squ_file(tmp_path.parent_path()));
+    assert(std::filesystem::is_directory(tmp_path.parent_path()));
 
     // Conferir tamanho exato do arquivo (2926 bytes: 46B cabeçalho + 2880B tabela)
     assert(std::filesystem::file_size(tmp_path) == 2926);

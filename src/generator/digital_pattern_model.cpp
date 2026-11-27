@@ -1,4 +1,5 @@
 #include "hantek/generator/digital_pattern_model.hpp"
+#include "hantek/core/staged_output.hpp"
 
 #include <cerrno>
 #include <system_error>
@@ -342,7 +343,10 @@ std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::f
     if (!is_valid()) {
         return std::unexpected(validation_error());
     }
-    std::ofstream os(path, std::ios::binary);
+    core::StagedOutput staging;
+    if (!staging.prepare(path, true))
+        return std::unexpected("Falha ao preparar arquivo temporário para SQU");
+    std::ofstream os(staging.file(), std::ios::binary);
     if (!os.is_open()) {
         const std::error_code error(errno, std::generic_category());
         const auto name = path.u8string();
@@ -354,6 +358,11 @@ std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::f
     if (!write_res.has_value()) {
         return std::unexpected("Erro de I/O ao gravar padrão SQU");
     }
+    os.close();
+    if (!os)
+        return std::unexpected("Falha de I/O ao fechar o arquivo SQU");
+    if (!staging.publish(path, true))
+        return std::unexpected("Falha ao substituir o arquivo SQU");
     return {};
 }
 
