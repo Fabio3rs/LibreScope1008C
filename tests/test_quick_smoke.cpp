@@ -1815,10 +1815,12 @@ int main(int argc, char* argv[]) {
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
     if (!scope_ctrl.replay_position().startsWith("Bloco 0") ||
+        scope_ctrl.replay_block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
     if (!scope_ctrl.replay_position().startsWith("Bloco 2") ||
+        scope_ctrl.replay_block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     if (!scope_ctrl.seekReplayOverviewBin(255) ||

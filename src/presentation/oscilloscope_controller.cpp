@@ -1302,7 +1302,9 @@ double OscilloscopeController::replay_duration_seconds() const {
 }
 
 int OscilloscopeController::replay_block_number() const {
-    return static_cast<int>(std::min(replay_block_, static_cast<size_t>(replay_block_count())));
+    const auto displayed = replay_block_ > 0 && gap_neighbor_ && gap_neighbor_->showing_before
+        ? replay_block_ - 1 : replay_block_;
+    return static_cast<int>(std::min(displayed, static_cast<size_t>(replay_block_count())));
 }
 
 bool OscilloscopeController::seekReplayBlock(int number) {
