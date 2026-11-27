@@ -447,6 +447,13 @@ void OscilloscopeController::service_reply() {
                 generator_last_error_ = gen_err;
                 changed = true;
             }
+            const int backend_points = reply.value("generator_points").toInt();
+            const double backend_step_us = gen_cfg ? reply.value("generator_period_us").toDouble() : 0;
+            if (generator_backend_points_ != backend_points || generator_backend_step_us_ != backend_step_us) {
+                generator_backend_points_ = backend_points;
+                generator_backend_step_us_ = backend_step_us;
+                changed = true;
+            }
             if (changed) emit generatorStateChanged();
         }
         if (reply.contains("readback_pattern")) {
@@ -692,6 +699,10 @@ void OscilloscopeController::set_mode(int mode) {
         service_source_span_ = {};
     }
     mode_ = mode;
+    generator_backend_points_ = 0;
+    generator_backend_step_us_ = 0;
+    generator_state_origin_ = "unknown";
+    emit generatorStateChanged();
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
     replay_stop_.request_stop();
@@ -3226,6 +3237,8 @@ bool OscilloscopeController::uploadGeneratorPattern() {
     if (sim_device_) {
         auto res = sim_device_->configure_generator(period_us, positions);
         if (res.has_value()) {
+            generator_backend_points_ = static_cast<int>(positions.size());
+            generator_backend_step_us_ = period_us;
             generator_configured_ = true;
             generator_state_origin_ = "inferred_confirmed";
             generator_last_error_.clear();
@@ -3256,6 +3269,7 @@ bool OscilloscopeController::readbackGeneratorPattern() {
                     generator_pattern_.set_point_mask(i, (*res)[i]);
                 }
             }
+            generator_backend_points_ = static_cast<int>(res->size());
             generator_state_origin_ = "device_reported";
             generator_last_error_.clear();
             emit generatorPatternChanged();

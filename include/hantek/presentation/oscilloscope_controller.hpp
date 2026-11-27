@@ -163,6 +163,8 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool generatorRequestPending READ generator_request_pending NOTIFY generatorStateChanged)
     Q_PROPERTY(QString generatorLastError READ generator_last_error NOTIFY generatorStateChanged)
     Q_PROPERTY(bool generatorHardwareReadbackSupported READ generator_readback_supported NOTIFY generatorStateChanged)
+    Q_PROPERTY(int generatorBackendPoints READ generator_backend_points NOTIFY generatorStateChanged)
+    Q_PROPERTY(double generatorBackendStepUs READ generator_backend_step_us NOTIFY generatorStateChanged)
     Q_PROPERTY(int generatorPointCount READ generator_point_count NOTIFY generatorPatternChanged)
     Q_PROPERTY(int generatorTrackCount READ generator_track_count NOTIFY generatorPatternChanged)
     Q_PROPERTY(double generatorStepUs READ generator_step_us NOTIFY generatorPatternChanged)
@@ -383,6 +385,8 @@ public:
     void set_language(const QString& lang);
     [[nodiscard]] QString current_session_file() const { return current_session_file_; }
     [[nodiscard]] QStringList session_warnings() const { return session_warnings_; }
+    [[nodiscard]] int generator_backend_points() const noexcept { return generator_backend_points_; }
+    [[nodiscard]] double generator_backend_step_us() const noexcept { return generator_backend_step_us_; }
     [[nodiscard]] bool generator_request_pending() const noexcept { return generator_request_pending_; }
     [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
     void set_generator_running(bool running);
@@ -663,6 +667,8 @@ private:
     void set_ref_file_error(QString error);
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
+    int generator_backend_points_{0};
+    double generator_backend_step_us_{0};
     bool generator_request_pending_{false};
     bool generator_running_{false};
     bool generator_configured_{false};

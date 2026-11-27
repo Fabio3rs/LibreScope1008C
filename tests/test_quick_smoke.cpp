@@ -484,7 +484,11 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         panel->setProperty("checked", true);
         app.processEvents();
-        if (!QMetaObject::invokeMethod(upload, "clicked") || !scope_ctrl.generator_configured() ||
+        if (!QMetaObject::invokeMethod(upload, "clicked") || !scope_ctrl.generator_configured())
+            return smoke_failure(__LINE__);
+        const auto backendSummary = genDialog->property("backendSummary").toString();
+        if (backendSummary.isEmpty() || !scope_ctrl.setGeneratorStepUs(75.0) ||
+            genDialog->property("backendSummary").toString() != backendSummary ||
             !QMetaObject::invokeMethod(startGenerator, "clicked") ||
             !confirm->property("visible").toBool() || scope_ctrl.generator_running()) {
             return smoke_failure(__LINE__);

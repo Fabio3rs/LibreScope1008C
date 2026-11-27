@@ -34,7 +34,18 @@ Dialog {
         (scopeController.mode === 2 && scopeController.serviceReady)
     readonly property bool deviceIdle: deviceAvailable && !scopeController.generatorRequestPending
     readonly property bool canStart: deviceIdle && scopeController.generatorConfigured &&
-        scopeController.generatorStateOrigin !== "unknown" && !scopeController.generatorRunning
+        scopeController.generatorStateOrigin !== "unknown" &&
+        scopeController.generatorBackendPoints > 0 && !scopeController.generatorRunning
+
+    readonly property string backendSummary: {
+        if (scopeController.generatorStateOrigin === "unknown" ||
+                scopeController.generatorBackendPoints <= 0)
+            return ""
+        const points = scopeController.generatorBackendPoints + " pontos"
+        const step = scopeController.generatorBackendStepUs
+        return step > 0 ? points + " · último intervalo enviado " +
+                         step.toLocaleString(Qt.locale(), "f", 0) + " µs/ponto" : points
+    }
 
     Dialog {
         id: confirmOutput
@@ -51,7 +62,9 @@ Dialog {
 
         contentItem: Label {
             wrapMode: Text.WordWrap
-            text: "A ativação usa a tabela já enviada ao dispositivo."
+            text: root.backendSummary.length > 0 ?
+                "A ativação usa a tabela do backend. " + root.backendSummary + "." :
+                "A ativação usa a tabela já enviada ao dispositivo."
         }
         footer: DialogButtonBox {
             Button {
@@ -176,6 +189,13 @@ Dialog {
                           "Gerador parado"
                 }
 
+                Label {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    visible: root.deviceAvailable && root.backendSummary.length > 0
+                    text: "Tabela no backend · " + root.backendSummary
+                }
+
                 Flow {
                     width: parent.width
                     spacing: 8
@@ -222,7 +242,7 @@ Dialog {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: scopeController.generatorPresetName + "  |  " +
+                text: "Editor · " + scopeController.generatorPresetName + "  |  " +
                       scopeController.generatorPointCount + " pontos  |  " +
                       scopeController.generatorStepUs.toLocaleString(Qt.locale(), "f", 3) + " µs/ponto"
             }

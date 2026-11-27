@@ -353,6 +353,8 @@ void test_controller_generator_simulation() {
     // Upload para backend
     require(ctrl.uploadGeneratorPattern(), "uploadGeneratorPattern failed");
     require(ctrl.generator_configured(), "generatorConfigured must be true");
+    require(ctrl.setGeneratorStepUs(75.0) && ctrl.generator_backend_step_us() == 25.0 &&
+            ctrl.generator_backend_points() == 50, "local edit changed the configured backend summary");
     require(ctrl.generator_state_origin() == "inferred_confirmed", "generatorStateOrigin must be inferred_confirmed");
 
     // Início
@@ -436,6 +438,12 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         }) && viewer.generator_state_origin() == "unknown",
                 "controller did not publish the readback rejection");
 
+        const auto long_interval = request({{"op", "generator_configure"}, {"period_us", 3'000'000'000.0},
+                                            {"pattern", QJsonArray{255}}});
+        require(long_interval.value("ok").toBool() &&
+                    long_interval.value("generator_period_us").toDouble() == 3'000'000'000.0,
+                "daemon did not preserve an unsigned generator interval");
+
         // 2. Configura gerador via IPC
         QJsonArray pat_arr;
         for (int i = 0; i < 40; ++i) pat_arr.append((i % 2 == 0) ? 0xFF : 0x00);
@@ -459,6 +467,8 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
 
         require(poll_condition([&] { return viewer.service_ready() && viewer.generator_running(); }),
                 "controller did not observe the active generator");
+        require(viewer.generator_backend_points() == 40 && viewer.generator_backend_step_us() == 40.0,
+                "controller did not expose the daemon's configured timing");
         const auto savedSession = dir.filePath("generator-session.json");
         require(viewer.saveSession(savedSession), "could not save generator session");
         require(!viewer.restoreSession(savedSession).value("success").toBool(),

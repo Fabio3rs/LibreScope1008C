@@ -122,7 +122,7 @@ struct Session {
     bool generator_running{false};
     bool generator_configured{false};
     uint32_t generator_period_us{50};
-    uint32_t generator_points{40};
+    uint32_t generator_points{0};
     std::vector<uint8_t> generator_pattern{};
     std::string generator_state_origin{"unknown"}; // "device_reported", "inferred_confirmed", "unknown"
     std::string generator_last_error;
@@ -240,7 +240,7 @@ struct Session {
         result["generator_running"] = generator_running;
         result["generator_configured"] = generator_configured;
         result["generator_points"] = static_cast<int>(generator_points);
-        result["generator_period_us"] = static_cast<int>(generator_period_us);
+        result["generator_period_us"] = static_cast<double>(generator_period_us);
         result["generator_state_origin"] = generator_state_origin;
         if (!generator_last_error.empty()) {
             result["generator_error"] = generator_last_error;
