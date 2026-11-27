@@ -101,6 +101,26 @@ Para repetir os 12.288 casos, instale `pefile==2024.8.26` e `unicorn==2.1.4` em 
 
 O mesmo comando verifica o chamador em VA `0x00406910` com buffer de saída pré-alocado e índices verticais 0–8. Para cada índice, fornece os 4.096 códigos ADC com inversão ligada e desligada, usando os zeros CH1 de 1892, 1921 e 1987 lidos na tabela. As 73.728 palavras de saída coincidiram com a composição independente de subtração do zero, retorno inteiro da interpolação isolada, zoom da DLL, truncamento e inversão. Esse ensaio controla os zeros e o ganho de entrada e verifica a sequência de conversão de palavras. A seleção desses parâmetros na inicialização física e a escala absoluta em volts permanecem abertas.
 
+### Origem do zero no caminho de inicialização
+
+Na rotina de inicialização de `Scope.exe` em VA `0x00435020`, `0x0043513B` aponta para `base+0x118BA`. O laço chama `dsoHTMiniReadNormalData` pela IAT `0x00486240`, depois `CalAverage` pela IAT `0x0048642C` para cada um dos oito canais. Em `0x0043527D`, o retorno da média passa pela conversão para inteiro em `0x0047A440`. A palavra é gravada em `0x00435282`. O ponteiro avança dois bytes por canal e continua no conjunto seguinte, por três conjuntos. Assim, essa sequência grava diretamente as palavras 8–31 da tabela baseada em `base+0x118AA`, que correspondem aos zeros consultados para os códigos físicos 1–3 em `0x0043E905`. A saída de GND ocorre depois do laço, em `0x004352CC`.
+
+Esse caminho de inicialização preenche os zeros usados pelo chamador com médias de uma aquisição sob GND. O teste emulado que fornece a tabela lida por USB exercita a conversão com zeros controlados. Para comparar numericamente uma aquisição do original, capture também os zeros calculados nessa sessão. A leitura de EEPROM rotulada `_dsoReadCalData@12` aparece em outro ponto, VA `0x00439665`.
+
+`CalAverage` em `MeasDll.dll` (SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`, RVA `0x1040`) estende cada amostra Int16 com sinal, soma em um acumulador de 64 bits e divide pelo número de amostras em x87. Um probe x86 da DLL original retornou −0,25 para `[-32768, 32767, 0, 0]`, 1969,75 para `[0, 4095, 1892, 1892]` e 32767 para 140.000 amostras iguais a 32767, cuja soma excede 32 bits. O truncamento para a palavra de zero ocorre depois, no Scope.exe. Fonte e saída locais em `.work/scope-cal-emulation/zero-average.cpp` e `.work/scope-cal-emulation/zero-average.log`.
+
+### Inicialização sob GND observada no USB
+
+Em `nova_saida.pcapng` (SHA-256 `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b`), barramento 1 e endereço 2, B5/B6 e F7/F8/FA aparecem nos frames 37–57. F5 entra em GND no frame 61. Três A2 programam os oito canais com o mesmo código físico, 1 no frame 93, 2 no 657 e 3 no 1193. Cada configuração é seguida por captura A4 e leitura C6/A6 dos dois bancos. Os bancos foram remontados pelo leitor de janelas de `tools/usb_trace_analysis/triggered_amplitude.py`. Cada janela contém 4.000 palavras intercaladas, 500 por canal. Com máscara de 12 bits, as médias do CH1 foram 1893,120, 1922,538 e 1988,692, nas janelas concluídas nos frames 652, 1188 e 1724. F6 sai de GND no frame 1725 e F7/F8/FA relê os pontos nos frames 1733–1741.
+
+O valor inicial de 4.000 em `[ebp−0x38]` é atualizado pela DLL. O Scope passa `&[ebp−0x7C]` como segundo argumento de `dsoHTMiniReadNormalData` em `0x0043525B`. A DLL (`HTNTLVDll.dll`, RVA `0x4A60`) divide a contagem agregada pela largura física da varredura em VA `0x10004AE1` e escreve o quociente no campo `+0x44` em `0x10004AE8`. Esse campo é exatamente `[ebp−0x38]`, lido depois em `0x00435270` para chamar `CalAverage`. A DLL escreve uma palavra por iteração, avançando pela largura da varredura, e termina no quociente.
+
+Logo, nesse fluxo de oito canais, a média usa 500 amostras por canal. As três janelas do PCAP tinham somente códigos de 12 bits. Reproduzir a separação, a média e o truncamento sobre as amostras de CH1 resulta em zeros de 1893, 1922 e 1988. Esses valores são inferidos do tráfego e do código, sem leitura da memória da sessão original.
+
+As respostas F7/F8/FA dos frames 52/56/60 coincidem byte a byte com as dos frames 1736/1740/1744, após sair de GND. As tabelas de offset (frames 40/44) e de amplitude também têm os mesmos SHA-256 das três leituras posteriores pelo LibreScope (`06bcd3f1a45964f626f2b82a1776cbf916b0ca49ef16c6ab7c8ab0610ea12ef2` e `db5878265ebf43d6f0ffd546faded9f10250ff867c216c62367a5955bd024d95`). A palavra de temperatura de calibração E5 foi 1731 antes e depois do GND.
+
+Subtraindo dos zeros inferidos do GND os zeros correspondentes da EEPROM, os deltas por CH1–CH8 foram `[1,0,1,0,1,0,0,0]`, `[1,0,1,0,0,0,0,0]` e `[1,0,0,1,0,0,0,1]` para as faixas 1–3. Isso limita a diferença entre os dois zeros a uma contagem nessa inicialização. A concordância de zero nessa captura não estabelece a precisão do ganho nem a estabilidade sob outras temperaturas.
+
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
 - **Estado Atual:** Protocolo de temporização `[0xB9]` e habilitação `[0xBB]` mapeados.
 - **Dúvida:** O dispositivo suporta aquisição contínua de 8 canais em máxima taxa de amostragem simultaneamente com a geração de pulsos complexos no gerador de sinais, ou existe gargalo de barramento no microcontrolador Cypress/ARM interno?
