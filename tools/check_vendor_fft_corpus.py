@@ -4,6 +4,7 @@ import itertools
 import cmath
 import json
 import math
+import re
 import struct
 import sys
 from pathlib import Path
@@ -13,7 +14,21 @@ SIGNALS = ("sine_1vpk_bin64", "sine_1vpk_bin64_5", "dc_1v")
 IMPULSE = "impulse_n_over_8"
 NYQUIST = "nyquist_1vpk"
 TWO_TONE = "two_tones_bins32_79"
+ARCHIVED_CH1 = "archived_ch1"
 TOLERANCE = 1e-6
+
+
+def archived_ch1():
+    fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/pcap_batch47_fixture.hpp"
+    banks = re.findall(r"kBatch47Bank[23] = \{([^}]+)\};", fixture.read_text(encoding="utf-8"))
+    if len(banks) != 2:
+        raise ValueError("Expected two archived USB sample banks")
+    rows = b"".join(bytes(int(word, 16) for word in re.findall(r"0x[0-9a-fA-F]{2}", bank))
+                    for bank in banks)
+    if len(rows) != 8000:
+        raise ValueError("Expected 8,000 archived USB sample bytes")
+    return [((struct.unpack_from("<H", rows, i * 16)[0] & 0xFFF) - 2048) / 2048
+            for i in range(256)]
 
 
 def reference_linear(n, vendor=False, extra=None):
@@ -23,6 +38,7 @@ def reference_linear(n, vendor=False, extra=None):
     if vendor:
         cosines[5] = (1, -1.93, .902, 0, .0322)
     weighted = {}
+    archived = archived_ch1() if extra == ARCHIVED_CH1 else None
     for window, coefficients in enumerate(cosines):
         weights = [sum(a * math.cos(math.tau * k * i / (n - 1))
                        for k, a in enumerate(coefficients)) if coefficients is not None
@@ -46,6 +62,8 @@ def reference_linear(n, vendor=False, extra=None):
             if not vendor:
                 samples = [struct.unpack("f", struct.pack("f", sample))[0] for sample in samples]
             weighted[TWO_TONE, window] = [s * w / weight_sum for s, w in zip(samples, weights)]
+        if archived is not None:
+            weighted[ARCHIVED_CH1, window] = [s * w / weight_sum for s, w in zip(archived, weights)]
 
     magnitudes = {key: [] for key in weighted}
     for k in range(n // 2 + 1):
@@ -125,7 +143,10 @@ if __name__ == "__main__":
     extras.add_argument("--impulse", dest="extra", action="store_const", const=IMPULSE)
     extras.add_argument("--nyquist", dest="extra", action="store_const", const=NYQUIST)
     extras.add_argument("--two-tone", dest="extra", action="store_const", const=TWO_TONE)
+    extras.add_argument("--archived-ch1", dest="extra", action="store_const", const=ARCHIVED_CH1)
     args = parser.parse_args()
+    if args.extra == ARCHIVED_CH1 and args.n != 256:
+        parser.error("--archived-ch1 requires N=256")
     try:
         check(args.corpus, args.n, args.extra)
     except (ValueError, OSError, KeyError, TypeError) as error:

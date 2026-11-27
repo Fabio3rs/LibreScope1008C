@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 #include "hantek/dsp/fft_processor.hpp"
+#include "tests/fixtures/pcap_batch47_fixture.hpp"
 
 namespace {
 using FftFn = int16_t(__stdcall*)(const double* input, uint32_t n, uint32_t window, double* magnitudes,
@@ -57,6 +58,16 @@ std::vector<Signal> signals(uint32_t n, std::string_view extra) {
         for (uint32_t i = 0; i < n; ++i) mixed[i] += second[i];
         result.push_back({"two_tones_bins32_79", std::move(mixed)});
     }
+    if (extra == "--archived-ch1") {
+        std::vector<double> samples(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            const auto& bank = i < 250 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
+            const auto offset = (i % 250) * 16;
+            const int adc = (bank[offset] | (bank[offset + 1] << 8)) & 0x0FFF;
+            samples[i] = (adc - 2048) / 2048.0;
+        }
+        result.push_back({"archived_ch1", std::move(samples)});
+    }
     return result;
 }
 
@@ -77,9 +88,13 @@ size_t print_magnitudes(std::span<const double> magnitudes) {
 int main(int argc, char** argv) {
     const std::string_view size = argc >= 3 ? argv[2] : "1024";
     const auto extra = argc == 4 ? std::string_view(argv[3]) : std::string_view{};
-    if (argc < 2 || argc > 4 || (argc == 4 && extra != "--impulse" && extra != "--nyquist" && extra != "--two-tone") ||
+    if (argc < 2 || argc > 4 ||
+        (!extra.empty() && extra != "--impulse" && extra != "--nyquist" &&
+         extra != "--two-tone" && extra != "--archived-ch1") ||
+        (argc == 4 && extra.empty()) || (extra == "--archived-ch1" && size != "256") ||
         (size != "256" && size != "512" && size != "1024" && size != "2048")) {
-        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll> [256|512|1024|2048] [--impulse|--nyquist|--two-tone]\n");
+        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll> [256|512|1024|2048] "
+                             "[--impulse|--nyquist|--two-tone|--archived-ch1 (256 only)]\n");
         return 2;
     }
     const HMODULE module = LoadLibraryExA(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
