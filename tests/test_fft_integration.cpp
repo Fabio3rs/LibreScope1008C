@@ -11,6 +11,7 @@
 #include "hantek/core/samples.hpp"
 #include "hantek/dsp/fft_processor.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "fixtures/pcap_batch47_fixture.hpp"
 
 using namespace hantek;
 using namespace hantek::dsp;
@@ -55,6 +56,26 @@ void run_test(const char* name, void (*test_func)()) {
 } // namespace
 
 // 1. Exatidão da frequência de pico em senoide analítica
+void test_archived_ch1_frequency_axis() {
+    constexpr size_t n = 256;
+    constexpr double rate = 100'000.0;
+    std::vector<float> samples(n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto& bank = i < 250 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
+        const auto offset = (i % 250) * 16;
+        const int adc = (bank[offset] | (bank[offset + 1] << 8)) & 0x0FFF;
+        samples[i] = (adc - 2048) / 2048.0f;
+    }
+    const auto result = FftProcessor::compute(samples, rate, FftWindowType::Rectangular,
+                                              FftScaleType::Linear, n);
+    TEST_ASSERT(result.valid && result.magnitudes.size() == n / 2 + 1);
+    TEST_ASSERT_NEAR(result.frequency_step, rate / n, 1e-9);
+    TEST_ASSERT_NEAR(result.nyquist_frequency, rate / 2, 1e-9);
+    TEST_ASSERT_NEAR(result.peak_frequency, 3 * rate / n, 1e-9);
+    // Direct DFT of the normalized ADC codes in the archived waveform corpus.
+    TEST_ASSERT_NEAR(result.magnitudes[3], 0.03952334278078405, 1e-6);
+}
+
 void test_fft_sine_peak_frequency_accuracy() {
     constexpr double rate = 50'000.0;
     // 3125 Hz corresponde exatamente ao bin 128 (128 * 50000 / 2048 = 3125 Hz)
@@ -463,6 +484,7 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     std::cout << "=== TestFftIntegration (G21) ===\n";
     run_test("test_fft_sine_peak_frequency_accuracy", test_fft_sine_peak_frequency_accuracy);
+    run_test("archived CH1 frequency axis", test_archived_ch1_frequency_axis);
     run_test("test_fft_window_spectral_leakage_comparison", test_fft_window_spectral_leakage_comparison);
     run_test("test_fft_scales_linear_db_dbrms", test_fft_scales_linear_db_dbrms);
     run_test("test_fft_harmonics_detection_square_wave", test_fft_harmonics_detection_square_wave);
