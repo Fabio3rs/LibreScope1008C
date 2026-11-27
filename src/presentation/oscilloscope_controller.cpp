@@ -649,7 +649,7 @@ void OscilloscopeController::service_reply() {
                     core::ChannelStatistics s{};
                     s.min_volts = value("min");
                     s.max_volts = value("max");
-                    s.vpp_volts = value("vpp");
+                    s.vpp_volts = m.value("vpp").toDouble(unavailable);
                     s.mean_volts = value("mean");
                     s.rms_volts = value("rms");
                     s.vamp_volts = s.top_volts = s.base_volts = s.mid_volts = unavailable;
@@ -1051,7 +1051,7 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     };
 
     // 12 Medidas de Nível / Tensão
-    const auto format_level = [&loc, &unit](float value) -> QString {
+    const auto format_level = [&loc, &unit](double value) -> QString {
         return std::isfinite(value) ? loc.toString(value, 'f', 2) + " " + unit : "---";
     };
     if (p == "vpp") return format_level(s.vpp_volts);

@@ -66,18 +66,18 @@ inline void convert_adc_to_physical(std::span<const RawSample> counts, const Cha
 
 struct ChannelStatistics {
     // 12 Medidas de Nível / Tensão:
-    float vpp_volts{0.0f};           // 1. Vpp (Pico a pico)
+    double vpp_volts{0.0};            // 1. Vpp (Pico a pico)
     float max_volts{0.0f};           // 2. Vmax (Máximo)
     float min_volts{0.0f};           // 3. Vmin (Mínimo)
     float mean_volts{0.0f};          // 4. Vmean (Média aritmética)
-    float vamp_volts{0.0f};          // 5. Vamp (Amplitude = Vtop - Vbase)
+    double vamp_volts{0.0};           // 5. Vamp (Amplitude = Vtop - Vbase)
     float top_volts{0.0f};           // 6. Vtop (Nível superior / teto modal do pulso)
     float base_volts{0.0f};          // 7. Vbase (Nível inferior / base modal do pulso)
     float mid_volts{0.0f};           // 8. Vmid (Ponto intermediário 50%)
     float rms_volts{0.0f};           // 9. Vrms (RMS em toda a janela)
     float cycle_rms_volts{0.0f};     // 10. Vcrms (RMS de ciclo em número inteiro de períodos)
-    float overshoot_percent{0.0f};   // 11. Overshoot (% sobrelevação = (Vmax - Vtop)/Vamp * 100%)
-    float preshoot_percent{0.0f};    // 12. Preshoot (% pré-oscilação = (Vbase - Vmin)/Vamp * 100%)
+    double overshoot_percent{0.0};   // 11. Overshoot (% sobrelevação = (Vmax - Vtop)/Vamp * 100%)
+    double preshoot_percent{0.0};    // 12. Preshoot (% pré-oscilação = (Vbase - Vmin)/Vamp * 100%)
 
     // 8 Medidas Temporais:
     float estimated_freq_hz{0.0f};   // 13. Frequência (Hz)
@@ -248,7 +248,7 @@ struct SampleBatch {
         stats.valid = true;
         stats.min_volts = min_v;
         stats.max_volts = max_v;
-        stats.vpp_volts = max_v - min_v;
+        stats.vpp_volts = double(max_v) - min_v;
         stats.mean_volts = static_cast<float>(sum / finite_count);
         stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / finite_count));
 
@@ -311,16 +311,16 @@ struct SampleBatch {
 
             stats.top_volts = vtop;
             stats.base_volts = vbase;
-            stats.vamp_volts = vtop - vbase;
+            stats.vamp_volts = double(vtop) - vbase;
             stats.mid_volts = std::midpoint(vbase, vtop);
 
             // 3. Overshoot e Preshoot
             if (stats.vamp_volts > 0.01f) {
                 stats.overshoot_valid = true;
                 stats.overshoot_percent = (max_v > stats.top_volts) ?
-                    ((max_v - stats.top_volts) / stats.vamp_volts * 100.0f) : 0.0f;
+                    ((double(max_v) - stats.top_volts) / stats.vamp_volts * 100.0) : 0.0;
                 stats.preshoot_percent = (min_v < stats.base_volts) ?
-                    ((stats.base_volts - min_v) / stats.vamp_volts * 100.0f) : 0.0f;
+                    ((double(stats.base_volts) - min_v) / stats.vamp_volts * 100.0) : 0.0;
             }
         }
 

@@ -445,6 +445,16 @@ void test_division_does_not_count_missing_numerator_as_zero_division() {
     TEST_ASSERT(std::isnan(scalar_mixed.samples[0]) && std::isnan(scalar_mixed.samples[1]));
 }
 
+void test_math_extreme_finite_amplitude() {
+    const float maximum = std::numeric_limits<float>::max();
+    const std::vector<float> samples{maximum, -maximum, std::numeric_limits<float>::quiet_NaN()};
+    const auto math = MathProcessor::compute_scalar(
+        MathOperator::Invert, samples, 1000, PhysicalUnit::Volts, 0.0f);
+    const auto& stats = math.statistics;
+    TEST_ASSERT(stats.valid && stats.rms_volts == maximum && stats.mean_volts == 0.0f);
+    TEST_ASSERT(stats.vpp_volts == 2.0 * maximum && stats.vamp_volts == stats.vpp_volts);
+}
+
 int main() {
     std::cout << "=== TestMathChannels (G22) ===\n";
     run_test("test_math_addition_subtraction_same_units", test_math_addition_subtraction_same_units);
@@ -460,6 +470,7 @@ int main() {
     run_test("test_math_derived_units_volts_squared_and_ratio", test_math_derived_units_volts_squared_and_ratio);
     run_test("test_math_nan_inf_protection", test_math_nan_inf_protection);
     run_test("test_division_overflow_status", test_division_overflow_status);
+    run_test("MATH finite extremes retain their amplitude", test_math_extreme_finite_amplitude);
     run_test("missing numerator does not report zero division",
              test_division_does_not_count_missing_numerator_as_zero_division);
 
