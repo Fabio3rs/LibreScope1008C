@@ -397,6 +397,14 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recovery_interruption.py"
         $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd> $<TARGET_FILE:librescope_export>)
     set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 40)
+    if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ENABLE_SANITIZERS)
+        add_library(recovery_sync_fault MODULE tests/recovery_sync_fault.cpp)
+        target_link_libraries(recovery_sync_fault PRIVATE ${CMAKE_DL_LIBS})
+        add_test(NAME TestRecoverySyncFailure COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recovery_sync_failure.py"
+            $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:recovery_sync_fault>)
+        set_tests_properties(TestRecoverySyncFailure PROPERTIES TIMEOUT 15)
+    endif()
     if (ENABLE_SANITIZERS)
         set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 400
             ENVIRONMENT "LIBRESCOPE_RECOVERY_TEST_TIMEOUT=120")
