@@ -278,6 +278,13 @@ void test_history_requires_temporal_continuity() {
     after.sequence_id = 11;
     after.timestamp_seconds = 0.01;
     assert(service::contiguous_sample_batches(before, after, 0));
+    auto missing_channel = after;
+    missing_channel.channels[0].clear();
+    missing_channel.raw_channels[0].clear();
+    assert(!service::contiguous_sample_batches(before, missing_channel, 0));
+    after.configuration_segment_id = 1;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    after.configuration_segment_id = before.configuration_segment_id;
     after.transforms[0].display_v_per_div = 2.0f;
     assert(service::contiguous_sample_batches(before, after, 0));
     after.transforms[0].probe_attenuation = 10.0f;

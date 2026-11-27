@@ -55,6 +55,7 @@ inline std::filesystem::path argument_path(std::string_view text) {
         after.has_gap_before() ||
         before.trigger_sample_index || after.trigger_sample_index ||
         !same_channel_configuration(before, after, channel) || !after.is_sample_rate_valid() ||
+        before.sample_count(channel) == 0 || after.sample_count(channel) == 0 ||
         !before.trailing_adc_words.empty()) {
         return false;
     }
