@@ -472,6 +472,9 @@ void test_scope_drc_stream() {
     const auto segment10 = path.parent_path() / "series.10.drc";
     std::filesystem::copy_file(path, segment0);
     std::filesystem::copy_file(path, segment2);
+#ifndef _WIN32
+    std::filesystem::create_symlink("missing-target.drc", path.parent_path() / "series.1.drc");
+#endif
     {
         std::ofstream output(segment10, std::ios::binary);
         data[data.size() - 2] = 43;

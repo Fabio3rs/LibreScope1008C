@@ -253,8 +253,13 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
             if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
             const auto filename = entry->path().filename();
             if (!has_extension(filename, u8".drc") || filename.stem().stem() != base) continue;
-            if (const auto number = segment_number(filename); number && entry->is_regular_file(error))
+            const auto number = segment_number(filename);
+            if (!number) continue;
+            std::error_code status_error;
+            if (entry->is_regular_file(status_error))
                 candidates.emplace_back(*number, entry->path());
+            else if (status_error && status_error != std::errc::no_such_file_or_directory)
+                return std::unexpected(ScopeDrcError::OpenFailed);
         }
         if (error) return std::unexpected(ScopeDrcError::OpenFailed);
         if (candidates.empty() || (!dfr_alias && std::ranges::none_of(candidates, [&](const Candidate& candidate) {
