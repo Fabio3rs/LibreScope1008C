@@ -355,12 +355,23 @@ void test_export_mixed_segment_layout() {
     TEST_ASSERT(std::abs(result->duration_seconds - 0.003) < 1e-12);
     std::ifstream input(csv);
     std::vector<std::string> rows;
+    bool saw_rate_change = false;
     for (std::string line; std::getline(input, line);) {
         if (!line.empty() && line[0] == '0') rows.push_back(line);
+        saw_rate_change |= line == "# SampleRateHzAtSampleIndex: 2 2000.000000000";
     }
+    TEST_ASSERT(saw_rate_change);
     TEST_ASSERT((rows == std::vector<std::string>{
         "0.000000000,1.00000,,0", "0.001000000,1.00000,,0",
         "0.002000000,,2.00000,1", "0.002500000,,2.00000,0"}));
+    const auto cropped_csv = directory / "mixed_layout_cropped.csv";
+    options.start_sample = 3;
+    TEST_ASSERT(exporter.export_to_file(reader, cropped_csv, options));
+    std::ifstream cropped_input(cropped_csv);
+    const std::string cropped_contents{std::istreambuf_iterator<char>(cropped_input), {}};
+    TEST_ASSERT(cropped_contents.contains("# InitialSampleRateHz: 2000.000\n"));
+    TEST_ASSERT(!cropped_contents.contains("# SampleRateHzAtSampleIndex:"));
+    options.start_sample = 0;
     for (const auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
         options.format = format;
         const auto legacy = directory / (format == ExportFileFormat::Amr ? "mixed.amr" : "mixed.tsv");

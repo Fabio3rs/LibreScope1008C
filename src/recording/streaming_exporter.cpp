@@ -142,7 +142,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     // 1. Cabeçalho descritivo com metadados estruturados
     os << "# LibreScope1008C Export\n";
     os << "# Format: CSV RFC 4180\n";
-    os << "# InitialSampleRateHz: " << std::fixed << std::setprecision(3) << reader.sample_rate_hz() << "\n";
+    double current_rate = reader.sample_rate_hz_at(start_sample);
+    os << "# InitialSampleRateHz: " << std::fixed << std::setprecision(3) << current_rate << "\n";
     os << "# StartSampleIndex: " << start_sample << '\n';
     os << "# SelectedSamplesPerChannel: " << total_samples << '\n';
     os << "# TimeReference: ";
@@ -229,6 +230,12 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
             if (!std::isfinite(span.sample_rate_hz) || span.sample_rate_hz <= 0) {
                 cleanup_on_abort();
                 return std::unexpected(core::DeviceError::InvalidParameter);
+            }
+            if (span.sample_rate_hz != current_rate) {
+                current_rate = span.sample_rate_hz;
+                os << "# SampleRateHzAtSampleIndex: " << current_sample + span.window_offset << ' ';
+                write_fixed_decimal(os, current_rate, 9);
+                os << '\n';
             }
             const bool known_timing = span.time_quality != core::TimeQuality::Unknown;
             if (!known_timing && options.time_reference == TimeReference::RelativeSeconds) {
