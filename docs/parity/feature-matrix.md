@@ -94,7 +94,7 @@ Este documento é a referência canônica do estado de paridade funcional entre 
 | **PAR-REC-05** | Exportação de dados para CSV e TXT (RFC 4180) | File / Save Data As CSV | Observado | Integrada | Passou | Não aplicável | Concluída | G19 |
 | **PAR-REC-06** | Leitura/Escrita de Arquivos AMR (`HTK-DSO-AM`) | Auto/wfm/ (86 arquivos float32) | Observado | Integrada | Passou | Não aplicável | Concluída | G06 |
 | **PAR-REC-07** | Leitura de Arquivo AMR Compacto (`HTK-NEW-AM`) | Formato raw int16 | Observado | Integrada | Passou | Não aplicável | Concluída | G06 |
-| **PAR-REC-08** | Leitura/Escrita de Configurações (`Default.set` / JSON) | File / Load Setup, Save Setup | Observado | Integrada | Passou | Não aplicável | Concluída | G06/G32 |
+| **PAR-REC-08** | Salvar e restaurar sessão JSON nativa | File / Load Setup, Save Setup (`Default.set`) | Observado | Sessão JSON integrada | Round-trip nativo passou | Não aplicável | Intercâmbio SET indisponível | G06/G32 · C13 |
 | **PAR-REC-09** | Exportação de relatórios em imagem (PNG), HTML e PDF | File / Save Image, Print | Observado | Integrada | Passou | Não aplicável | Concluída | G33 |
 
 ---

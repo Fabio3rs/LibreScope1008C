@@ -16,8 +16,8 @@ O ecossistema original do Hantek 1008C utiliza cinco extensões binárias propri
 | `.amr` | Formas de onda de referência automotiva (87 presets em `Auto/wfm/`) | Variável ($26 + 16C + 4CP$) | `HTK-DSO-AM` / `HTK-NEW-AM` | `hantek::core::AmrParser` |
 | `.squ` | Padrões do gerador programável de sinais lógicos (8 trilhas D0..D7) | Exatos 2.926 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::SquFormat` |
 | `.rfc` | Formas de onda de referência para sobreposição no osciloscópio | $8 + 2P$ bytes | Sem string mágica (cabeçalho 8B) | `hantek::storage::RfcFormat` |
-| `.set` | Configurações da aplicação original (`Default.set`) | 3.074 bytes na amostra descrita | `HTK-DSO\0` (16B UTF-16LE) | Sessão JSON nativa |
-| `.dfr`/`.drc` | Gravação contínua do Data Recorder | Variável por segmento | Layout pendente de validação | Captura e replay em LSREC |
+| `.set` | Configurações da aplicação original (`Default.set`) | 3.074 bytes na amostra descrita | `HTK-DSO\0` (16B UTF-16LE) | Sem importação ou exportação SET. Alternativa disponível em sessão JSON nativa. |
+| `.dfr`/`.drc` | Gravação contínua do Data Recorder | Variável por segmento | Layout pendente de validação | Sem importação ou exportação DFR/DRC. Alternativa disponível em captura e replay LSREC. |
 | `.csv`/`.txt`| Exportação de dados tabulares e metadados de amostragem | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 | `.xls`/`.doc`| Exportação direta para Excel/Word (texto tabulado puro TSV) | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 
