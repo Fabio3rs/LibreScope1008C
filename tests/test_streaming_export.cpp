@@ -249,6 +249,34 @@ void test_csv_host_time_and_internal_gaps() {
     TEST_ASSERT(first_time == "1700000000.133456789");
     TEST_ASSERT(clock_domain_disclosed);
     TEST_ASSERT((gaps == std::vector<std::string>{"1700000000.323456789", "1700000000.523456789"}));
+
+    // The second gap starts a new chunk at 290, but falls inside one at 256.
+    options.time_reference = TimeReference::RelativeSeconds;
+    const auto relative_csv = source.parent_path() / "time_and_gaps_relative.csv";
+    const auto relative = exporter.export_to_file(reader, relative_csv, options);
+    TEST_ASSERT(relative && relative->gaps_recorded == 2 && relative->samples_written_per_channel == 440);
+    options.chunk_samples = 290;
+    const auto boundary_csv = source.parent_path() / "time_and_gaps_chunk_boundary.csv";
+    const auto boundary = exporter.export_to_file(reader, boundary_csv, options);
+    TEST_ASSERT(boundary && boundary->gaps_recorded == 2 && boundary->samples_written_per_channel == 440);
+
+    std::ifstream relative_input(relative_csv, std::ios::binary);
+    std::ifstream boundary_input(boundary_csv, std::ios::binary);
+    TEST_ASSERT(relative_input && boundary_input);
+    const std::string relative_text((std::istreambuf_iterator<char>(relative_input)), {});
+    const std::string boundary_text((std::istreambuf_iterator<char>(boundary_input)), {});
+    TEST_ASSERT(relative_text == boundary_text);
+    std::istringstream lines(relative_text);
+    gaps.clear();
+    first_time.clear();
+    for (std::string line; std::getline(lines, line);) {
+        if (line.empty() || line[0] < '0' || line[0] > '9') continue;
+        const auto time = line.substr(0, line.find(','));
+        if (first_time.empty()) first_time = time;
+        if (line.ends_with(",1")) gaps.push_back(time);
+    }
+    TEST_ASSERT(first_time == "0.000000000");
+    TEST_ASSERT((gaps == std::vector<std::string>{"0.140000000", "0.290000000"}));
 }
 
 void test_csv_host_time_regression_without_sample_gap() {
