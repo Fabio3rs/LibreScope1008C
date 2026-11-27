@@ -28,6 +28,10 @@ O motor de relatórios está estruturado no módulo `hantek::storage::ReportGene
 
 ## 3. Formatos Suportados e Compatibilidade
 
+### Exportar o bloco exibido no replay
+
+Com um manifesto de sessão aberto e a reprodução pausada, escolha **Exportar captura → Bloco exibido (índice de amostra)**. O CSV contém o bloco que está na tela, inclusive quando a interface mostra o bloco anterior a uma lacuna. O índice de cada amostra continua relativo ao início da sessão. As demais opções do menu exportam a captura completa.
+
 ### Abrir um CSV nativo do Scope.exe
 
 Em **Abrir captura**, escolha **CSV nativo do Scope.exe** para abrir um arquivo de um canal exportado pelo aplicativo original. O LibreScope exibe as amostras como um traço estático em CH1, com índice de amostra no eixo horizontal. O campo `#CLOCK` informa a configuração em segundos por divisão e o intervalo de amostragem fica desconhecido.

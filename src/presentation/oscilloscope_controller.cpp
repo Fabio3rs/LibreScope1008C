@@ -1671,13 +1671,23 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
     }
 }
 
-bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QString& timeReference) {
+bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QString& timeReference,
+                                             bool displayedBlockOnly) {
     if (!can_export_replay() || replay_export_busy() || filePath.isEmpty()) return false;
     auto reference = recording::TimeReference::RelativeSeconds;
     if (timeReference == "sample") reference = recording::TimeReference::SampleIndex;
     else if (timeReference == "absolute") reference = recording::TimeReference::AbsoluteTimestamp;
     else if (!timeReference.isEmpty()) return false;
     const bool is_manifest = bool(replay_index_);
+    recording::ExportOptions options;
+    options.time_reference = reference;
+    if (displayedBlockOnly) {
+        const auto number = replay_block_number();
+        if (!is_manifest || replay_indexing() || replay_pending_ || number < 1) return false;
+        const auto entry = replay_index_->index_entry(static_cast<size_t>(number - 1));
+        options.start_sample = entry.global_sample_offset;
+        options.sample_count = entry.points_per_channel;
+    }
     const auto source = QFileInfo(replay_path_).filesystemFilePath();
     const QUrl url(filePath);
     const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
@@ -1712,8 +1722,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         }
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, reference, is_manifest, cancel = replay_export_cancel_]
-                                       (QPromise<ReplayExportResult>& promise) {
+    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, cancel = replay_export_cancel_]
+                                       (QPromise<ReplayExportResult>& promise) mutable {
         promise.setProgressRange(0, 100);
         recording::IndexedCaptureReader reader(recording::IndexedCaptureReader::EnvelopeMode::Skip);
         reader.set_cache_memory_limit(0);
@@ -1725,9 +1735,7 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         }
         promise.setProgressValue(1);
         recording::StreamingExporter exporter;
-        recording::ExportOptions options;
-        options.time_reference = reference;
-        if (reference == recording::TimeReference::RelativeSeconds && reader.total_duration_seconds() <= 0)
+        if (options.time_reference == recording::TimeReference::RelativeSeconds && reader.total_duration_seconds() <= 0)
             options.time_reference = recording::TimeReference::SampleIndex;
         const auto result = exporter.export_to_file(reader, output, options, [&](const recording::ExportProgress& progress) {
             const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));

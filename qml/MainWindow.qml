@@ -876,8 +876,9 @@ ApplicationWindow {
                         }
                         Menu {
                             id: replayExportMenu
-                            function selectTimeReference(reference) {
+                            function selectTimeReference(reference, displayedBlockOnly) {
                                 replayExportFileDialog.timeReference = reference
+                                replayExportFileDialog.displayedBlockOnly = !!displayedBlockOnly
                                 replayExportFileDialog.open()
                             }
                             MenuItem {
@@ -895,6 +896,13 @@ ApplicationWindow {
                                 height: Math.max(44, implicitHeight)
                                 text: "Tempo estimado do host"
                                 onTriggered: replayExportMenu.selectTimeReference("absolute")
+                            }
+                            MenuItem {
+                                height: Math.max(44, implicitHeight)
+                                enabled: scopeController && scopeController.replayBlockNumber > 0 &&
+                                         !scopeController.replayIndexing && !scopeController.running
+                                text: "Bloco exibido (índice de amostra)"
+                                onTriggered: replayExportMenu.selectTimeReference("sample", true)
                             }
                         }
                     }
@@ -1419,10 +1427,11 @@ ApplicationWindow {
         id: replayExportFileDialog
         objectName: "replayExportFileDialog"
         property string timeReference: ""
-        title: "Exportar captura completa para CSV"
+        property bool displayedBlockOnly: false
+        title: displayedBlockOnly ? "Exportar bloco para CSV" : "Exportar captura completa para CSV"
         fileMode: FileDialog.SaveFile
         nameFilters: ["Arquivos CSV (*.csv)"]
-        onAccepted: scopeController.exportReplayCsv(selectedFile.toString(), timeReference)
+        onAccepted: scopeController.exportReplayCsv(selectedFile.toString(), timeReference, displayedBlockOnly)
     }
 
     FileDialog {

@@ -1869,6 +1869,18 @@ int main(int argc, char* argv[]) {
         scope_ctrl.replay_block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
+    const auto displayedCsv = gapDir.filePath(QStringLiteral("bloco exibido.csv"));
+    if (!exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(displayedCsv)) ||
+        !exportDialog->setProperty("timeReference", "sample") ||
+        !exportDialog->setProperty("displayedBlockOnly", true) ||
+        !QMetaObject::invokeMethod(exportDialog, "accepted") ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }))
+        return smoke_failure(__LINE__);
+    QFile displayedExport(displayedCsv);
+    if (!displayedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    const auto displayedContents = displayedExport.readAll();
+    if (!displayedContents.contains("SampleIndex,CH1_V,Gap\n0,1.00000,0\n") ||
+        !displayedContents.endsWith("\n255,1.00000,0\n")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
     if (!scope_ctrl.replay_position().startsWith("Bloco 2") ||
         scope_ctrl.replay_block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
