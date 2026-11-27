@@ -35,7 +35,8 @@ Dialog {
     readonly property bool acquisitionOwnsDevice: scopeController.mode === 2 && scopeController.running
     readonly property bool deviceIdle: deviceAvailable && !acquisitionOwnsDevice &&
         !scopeController.generatorRequestPending
-    readonly property bool canStart: deviceIdle && scopeController.generatorConfigured &&
+    readonly property bool canConfigure: deviceIdle && !scopeController.generatorOutputUncertain
+    readonly property bool canStart: canConfigure && scopeController.generatorConfigured &&
         scopeController.generatorStateOrigin !== "unknown" &&
         scopeController.generatorBackendPoints > 0 && !scopeController.generatorRunning
 
@@ -186,6 +187,7 @@ Dialog {
                     text: !root.deviceAvailable ? "Gerador indisponível" :
                           root.acquisitionOwnsDevice ? "Pare a aquisição para controlar o gerador" :
                           scopeController.generatorRequestPending ? "Aguardando resposta do gerador…" :
+                          scopeController.generatorOutputUncertain ? "Saída incerta · confirme a parada" :
                           scopeController.generatorStateOrigin === "unknown" ? "Estado do gerador desconhecido" :
                           scopeController.generatorRunning ? "Gerador ativo segundo o backend" :
                           scopeController.generatorConfigured ? "Tabela configurada no backend" :
@@ -207,14 +209,14 @@ Dialog {
                         objectName: "uploadGeneratorButton"
                         text: "Enviar tabela"
                         implicitHeight: 48
-                        enabled: root.deviceIdle && !scopeController.generatorRunning
+                        enabled: root.canConfigure && !scopeController.generatorRunning
                         onClicked: scopeController.uploadGeneratorPattern()
                     }
                     Button {
                         objectName: "readGeneratorButton"
                         text: "Ler para o editor"
                         implicitHeight: 48
-                        enabled: root.deviceIdle && scopeController.generatorHardwareReadbackSupported
+                        enabled: root.canConfigure && scopeController.generatorHardwareReadbackSupported
                         onClicked: scopeController.readbackGeneratorPattern()
                     }
                     Button {
@@ -229,6 +231,7 @@ Dialog {
                         text: "Parar gerador"
                         implicitHeight: 48
                         enabled: root.deviceIdle && (scopeController.generatorRunning ||
+                            scopeController.generatorOutputUncertain ||
                             scopeController.generatorStateOrigin === "unknown")
                         onClicked: scopeController.stopGenerator()
                     }

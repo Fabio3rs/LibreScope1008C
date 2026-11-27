@@ -120,6 +120,7 @@ struct Session {
 
     // Estado e persistência do gerador de sinais (G30)
     bool generator_running{false};
+    bool generator_output_uncertain{false};
     bool generator_configured{false};
     uint32_t generator_period_us{0};
     uint32_t generator_points{0};
@@ -147,6 +148,10 @@ struct Session {
             }
         }
         return idle_device_.get();
+    }
+
+    bool generator_may_be_active() const {
+        return generator_running || generator_output_uncertain;
     }
 
     void release_generator_device() {
@@ -252,6 +257,7 @@ struct Session {
                 result["gap_host_recovery_ns"] = std::to_string(*gaps.last_host_recovery_ns);
         }
         result["generator_running"] = generator_running;
+        result["generator_output_uncertain"] = generator_output_uncertain;
         result["generator_configured"] = generator_configured;
         result["generator_points"] = static_cast<int>(generator_points);
         result["generator_period_us"] = static_cast<double>(generator_period_us);
@@ -565,11 +571,12 @@ struct Session {
         }
         if (op == "reconnect") {
             if (worker.joinable()) return error("stop acquisition before reconnecting");
-            if (generator_running) return error("stop the generator before reconnecting");
+            if (generator_may_be_active()) return error("stop the generator before reconnecting");
             release_generator_device();
             return status();
         }
         if (op == "generator_configure") {
+            if (generator_output_uncertain) return error("confirm generator stop before configuring");
             const auto& period_val = request["period_us"];
             const auto& pattern_val = request["pattern"];
             const double period = period_val.number_value();
@@ -615,6 +622,7 @@ struct Session {
             return status();
         }
         if (op == "generator_start") {
+            if (generator_output_uncertain) return error("confirm generator stop before starting");
             if (!generator_configured) return error("configure the generator before starting");
             std::string err;
             auto* dev = get_or_create_device(err);
@@ -625,6 +633,7 @@ struct Session {
             }
             auto start_res = dev->start_generator();
             if (!start_res) {
+                generator_output_uncertain = true;
                 generator_state_origin = "unknown";
                 generator_last_error = "start failed: " + std::string(to_string(start_res.error()));
                 return error(generator_last_error);
@@ -635,6 +644,7 @@ struct Session {
             return status();
         }
         if (op == "generator_stop") {
+            if (idle_device_ && !idle_device_->is_connected()) release_generator_device();
             std::string err;
             auto* dev = get_or_create_device(err);
             if (!dev) {
@@ -644,16 +654,19 @@ struct Session {
             }
             auto stop_res = dev->stop_generator();
             if (!stop_res) {
+                generator_output_uncertain = true;
                 generator_state_origin = "unknown";
                 generator_last_error = "stop failed: " + std::string(to_string(stop_res.error()));
                 return error(generator_last_error);
             }
             generator_running = false;
+            generator_output_uncertain = false;
             generator_state_origin = "inferred_confirmed";
             generator_last_error.clear();
             return status();
         }
         if (op == "generator_readback") {
+            if (generator_output_uncertain) return error("confirm generator stop before readback");
             std::string err;
             auto* dev = get_or_create_device(err);
             if (!dev) {
@@ -686,14 +699,14 @@ struct Session {
         }
         if (op == "arm_single") {
             if (worker.joinable()) return error("acquisition in progress");
-            if (generator_running) return error("stop the generator before starting acquisition");
+            if (generator_may_be_active()) return error("stop the generator before starting acquisition");
             if (mode != "triggered") return error("Single requires Triggered acquisition");
             single_mode = true;
             return start_worker();
         }
         if (op != "configure" && op != "start") return error("unknown operation");
         if (worker.joinable()) return error("acquisition in progress");
-        if (op == "start" && generator_running)
+        if (op == "start" && generator_may_be_active())
             return error("stop the generator before starting acquisition");
         const auto& single = request["single"];
         const auto& record = request["record"];
@@ -811,7 +824,7 @@ struct Session {
             if (!frequency.is_null() && (d != "sim" || !(selected_mask & 1) || !frequency.is_number() ||
                                          !(hz > 0 && hz < configured_rate / 2)))
                 return error("sim_ch1_hz requires simulated CH1 and a positive frequency below Nyquist");
-            if (d != device && generator_running)
+            if (d != device && generator_may_be_active())
                 return error("stop the generator before changing device");
             if (request.object_items().contains("history_bytes")) {
                 const double budget = budget_field.number_value();
@@ -892,7 +905,7 @@ struct Session {
     Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
                               std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false,
                               uint64_t queue_blocks = 0) {
-        if (generator_running) return error("stop the generator before starting acquisition");
+        if (generator_may_be_active()) return error("stop the generator before starting acquisition");
         release_generator_device();
         std::string output;
         recording_sync_on_close = sync_on_close;

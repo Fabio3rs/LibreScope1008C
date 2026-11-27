@@ -89,6 +89,8 @@ Em todas as respostas de `status`, os campos do gerador são consolidados no pay
 
 O daemon usa um dispositivo ocioso para os comandos do gerador. Ao iniciar a aquisição, reconectar ou mudar de fonte, ele libera esse dispositivo e invalida a configuração da tabela. Uma nova ativação exige configuração no dispositivo reaberto. Enquanto a aquisição está ativa, o daemon recusa comandos do gerador. Enquanto o gerador consta como ativo, o daemon recusa iniciar a aquisição, reconectar e trocar de fonte. A coexistência física permanece como ensaio separado.
 
+Uma falha de transporte ao iniciar ou parar mantém a saída como incerta. Enquanto esse estado estiver presente, o serviço aceita uma nova tentativa de parada e bloqueia a aquisição e as demais operações do gerador. Uma tentativa explícita de parada pode reabrir uma conexão com erro e enviar o comando de desabilitação. A confirmação depende do ACK de desabilitação e a comprovação elétrica continua sendo uma medição de bancada.
+
 ---
 
 ## 5. Cobertura de Testes Automatizados (`test_generator_backend.cpp`)

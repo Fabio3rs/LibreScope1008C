@@ -158,6 +158,7 @@ class OscilloscopeController : public QObject {
 
     // Gerador de Funções e Editor Digital D0..D7 (G29/G30)
     Q_PROPERTY(bool generatorRunning READ generator_running WRITE set_generator_running NOTIFY generatorStateChanged)
+    Q_PROPERTY(bool generatorOutputUncertain READ generator_output_uncertain NOTIFY generatorStateChanged)
     Q_PROPERTY(bool generatorConfigured READ generator_configured NOTIFY generatorStateChanged)
     Q_PROPERTY(QString generatorStateOrigin READ generator_state_origin NOTIFY generatorStateChanged)
     Q_PROPERTY(bool generatorRequestPending READ generator_request_pending NOTIFY generatorStateChanged)
@@ -387,6 +388,7 @@ public:
     [[nodiscard]] QStringList session_warnings() const { return session_warnings_; }
     [[nodiscard]] int generator_backend_points() const noexcept { return generator_backend_points_; }
     [[nodiscard]] double generator_backend_step_us() const noexcept { return generator_backend_step_us_; }
+    [[nodiscard]] bool generator_output_uncertain() const noexcept { return generator_output_uncertain_; }
     [[nodiscard]] bool generator_request_pending() const noexcept { return generator_request_pending_; }
     [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
     void set_generator_running(bool running);
@@ -670,6 +672,7 @@ private:
     int generator_backend_points_{0};
     double generator_backend_step_us_{0};
     bool generator_request_pending_{false};
+    bool generator_output_uncertain_{false};
     bool generator_running_{false};
     bool generator_configured_{false};
     QString generator_state_origin_{"unknown"};

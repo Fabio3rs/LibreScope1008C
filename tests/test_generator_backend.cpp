@@ -192,6 +192,17 @@ void test_usb_generator_start_stop() {
     require(mock_ptr->recorded_writes[0] == std::vector<uint8_t>({0xB7, 0x00}), "Slot select 0 mismatch");
     require(mock_ptr->recorded_writes[1] == std::vector<uint8_t>({0xBB, 0x08, 0x00}), "Output disable mismatch");
 
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response({0xBB});
+    require(dev.start_generator().has_value(), "generator restart failed");
+    mock_ptr->queue_response({0xB7});
+    const auto failed_stop = dev.stop_generator();
+    require(!failed_stop && dev.is_generator_running(),
+            "a missing output-disable ACK cleared the last running state");
+    const auto poisoned_stop = dev.stop_generator();
+    require(!poisoned_stop && poisoned_stop.error() == failed_stop.error() && dev.is_generator_running(),
+            "a poisoned session falsely acknowledged stop");
+
     std::cout << "[PASS] test_usb_generator_start_stop" << std::endl;
 }
 
@@ -307,6 +318,10 @@ void test_usb_generator_error_handling() {
 
     auto err5 = dev.start_generator();
     require(!err5.has_value() && err5.error() == hantek::core::DeviceError::InvalidState, "Closed device start must fail");
+
+    const auto closed_stop = dev.stop_generator();
+    require(!closed_stop && closed_stop.error() == hantek::core::DeviceError::InvalidState,
+            "a closed device falsely acknowledged stop");
 
     std::cout << "[PASS] test_usb_generator_error_handling" << std::endl;
 }

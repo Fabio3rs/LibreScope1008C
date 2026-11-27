@@ -447,6 +447,11 @@ void OscilloscopeController::service_reply() {
                 generator_last_error_ = gen_err;
                 changed = true;
             }
+            const bool uncertain = reply.value("generator_output_uncertain").toBool();
+            if (generator_output_uncertain_ != uncertain) {
+                generator_output_uncertain_ = uncertain;
+                changed = true;
+            }
             const int backend_points = reply.value("generator_points").toInt();
             const double backend_step_us = gen_cfg ? reply.value("generator_period_us").toDouble() : 0;
             if (generator_backend_points_ != backend_points || generator_backend_step_us_ != backend_step_us) {
@@ -699,6 +704,7 @@ void OscilloscopeController::set_mode(int mode) {
         service_source_span_ = {};
     }
     mode_ = mode;
+    generator_output_uncertain_ = false;
     generator_backend_points_ = 0;
     generator_backend_step_us_ = 0;
     generator_state_origin_ = "unknown";

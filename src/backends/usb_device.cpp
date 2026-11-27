@@ -417,23 +417,16 @@ UsbDevice::Result UsbDevice::start_generator() {
 
 UsbDevice::Result UsbDevice::stop_generator() {
     std::lock_guard io(io_mutex_);
-    if (!connected_ || session_error_ != DeviceError::None) {
-        generator_running_ = false;
-        return {};
-    }
+    if (!connected_) return std::unexpected(DeviceError::InvalidState);
+    if (const auto error = session_error_.load(); error != DeviceError::None)
+        return std::unexpected(error);
 
-    // 1. Seleciona slot 0
     auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
-    if (!slot_ack) {
-        generator_running_ = false;
-        return std::unexpected(slot_ack.error());
-    }
+    if (!slot_ack) return std::unexpected(slot_ack.error());
 
-    // 2. Desabilita saída no hardware (8 trilhas, enable = false)
     auto out_ack = acknowledge(protocol::encode_generator_output(8, false));
-    generator_running_ = false;
     if (!out_ack) return std::unexpected(out_ack.error());
-
+    generator_running_ = false;
     return {};
 }
 
