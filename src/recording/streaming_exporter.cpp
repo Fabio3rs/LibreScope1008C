@@ -200,6 +200,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     long double elapsed = 0;
     bool duration_known = true;
     std::optional<uint64_t> previous_host_time_ns;
+    std::optional<core::TimeQuality> previous_source_time_quality;
     uint64_t host_time_regressions = 0;
     std::vector<CaptureWindowSpan> spans;
 
@@ -235,6 +236,12 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 return std::unexpected(core::DeviceError::NotSupported);
             }
             duration_known &= known_timing;
+            if (options.time_reference == TimeReference::AbsoluteTimestamp &&
+                previous_source_time_quality != span.time_quality) {
+                os << "# SourceTimeQualityAtSampleIndex: " << current_sample + span.window_offset
+                   << ' ' << core::to_string(span.time_quality) << '\n';
+                previous_source_time_quality = span.time_quality;
+            }
             for (uint64_t offset = 0; offset < span.sample_count; ++offset) {
                 const auto i = span.window_offset + offset;
                 if (options.time_reference == TimeReference::RelativeSeconds) {

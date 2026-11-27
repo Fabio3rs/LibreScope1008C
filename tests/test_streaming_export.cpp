@@ -121,6 +121,7 @@ void test_export_unknown_clock() {
     std::ifstream csv(output);
     const std::string contents{std::istreambuf_iterator<char>(csv), {}};
     TEST_ASSERT(contents.find("\n1.000000000,0.50000,0\n,0.51000,0\n") != std::string::npos);
+    TEST_ASSERT(contents.find("# SourceTimeQualityAtSampleIndex: 0 Unknown\n") != std::string::npos);
     options.time_reference = TimeReference::SampleIndex;
     const auto indexed = exporter.export_to_file(reader, source.parent_path() / "unknown-index.csv", options);
     TEST_ASSERT(indexed && indexed->samples_written_per_channel == 2 && indexed->duration_seconds == 0);
@@ -258,6 +259,7 @@ void test_csv_host_time_regression_without_sample_gap() {
     TEST_ASSERT(writer.write_batch(first));
     auto second = make_batch(1, 2, 1);
     second.host_timestamp_ns = 1'254'500'000;
+    second.time_quality = core::TimeQuality::HostMonotonic;
     TEST_ASSERT(writer.write_batch(second));
     TEST_ASSERT(writer.close());
 
@@ -273,7 +275,12 @@ void test_csv_host_time_regression_without_sample_gap() {
     std::ifstream input(csv);
     std::string previous;
     size_t markers = 0;
+    std::vector<std::string> time_quality;
     for (std::string line; std::getline(input, line);) {
+        if (line.starts_with("# SourceTimeQualityAtSampleIndex:")) {
+            time_quality.push_back(line);
+            continue;
+        }
         if (line.starts_with("# HostTimeRegressionAtSampleIndex:")) {
             ++markers;
             TEST_ASSERT(line == "# HostTimeRegressionAtSampleIndex: 256");
@@ -284,6 +291,9 @@ void test_csv_host_time_regression_without_sample_gap() {
         previous = line;
     }
     TEST_ASSERT(markers == 1);
+    TEST_ASSERT((time_quality == std::vector<std::string>{
+        "# SourceTimeQualityAtSampleIndex: 0 HardwareClock",
+        "# SourceTimeQualityAtSampleIndex: 256 HostMonotonic"}));
 }
 
 void test_export_mixed_segment_layout() {
