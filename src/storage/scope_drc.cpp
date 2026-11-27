@@ -58,6 +58,7 @@ std::expected<void, ScopeDrcError> skip_acquisition_tail(std::istream& input) {
 }
 
 using ChannelProbes = std::array<int, 8>;
+constexpr std::streamoff waveform_header_bytes = 8;
 
 std::optional<std::uint64_t> segment_number(const std::filesystem::path& path) {
     const auto suffix = path.stem().extension().u8string();
@@ -98,7 +99,7 @@ std::expected<ChannelProbes, ScopeDrcError> read_metadata(std::istream& input) {
 template <typename ReadPayload>
 std::expected<void, ScopeDrcError> scan_frame(
     std::istream& input, const ChannelProbes& probes, std::uint64_t frame, ReadPayload read_payload) {
-    std::array<unsigned char, 8> header{};
+    std::array<unsigned char, waveform_header_bytes> header{};
     for (std::size_t channel = 0; channel < probes.size(); ++channel) {
         if (probes[channel] < 0) continue;
         if (!read(input, header)) return std::unexpected(ScopeDrcError::Truncated);
@@ -171,12 +172,14 @@ std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open_segment(
     auto offset = input.tellg();
     while (offset >= 0 && offset < length) {
         if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
+        auto next_offset = offset;
         const auto scanned = scan_frame(input, *probes, result.frame_offsets_.size(),
             [&](const ScopeDrcWaveform& waveform) -> std::expected<void, ScopeDrcError> {
-                const auto start = input.tellg();
-                const auto bytes = static_cast<std::streamoff>(waveform.sample_count) * 2;
-                if (start < 0 || bytes > length - start || !input.seekg(bytes, std::ios::cur))
+                const auto bytes = waveform_header_bytes + static_cast<std::streamoff>(waveform.sample_count) * 2;
+                if (bytes > length - next_offset)
                     return std::unexpected(ScopeDrcError::Truncated);
+                next_offset += bytes;
+                if (!input.seekg(next_offset)) return std::unexpected(ScopeDrcError::Truncated);
                 return {};
             });
         if (!scanned) {
@@ -186,7 +189,7 @@ std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open_segment(
             break;
         }
         result.frame_offsets_.push_back(offset);
-        offset = input.tellg();
+        offset = next_offset;
     }
     if ((!result.damaged_tail_ && offset != length) || result.frame_offsets_.empty())
         return std::unexpected(ScopeDrcError::Truncated);

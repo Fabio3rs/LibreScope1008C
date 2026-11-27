@@ -285,6 +285,8 @@ Com o buffer de 64 KiB em ambas as variantes, a substituição da formatação d
 
 O teste diferencial em `353d320c` também usou 12 DRCs sintéticos de um canal, um por perfil de ponta. Cada arquivo tinha nove quadros, um por escala, com os 4.096 códigos ADC assinados e os dois extremos de Int16. As 442.584 linhas de dados produziram o mesmo SHA-256 por arquivo nas duas variantes. `TestLegacyFormats` passou com ASan e UBSan no WSL2.
 
+O índice DRC passa a calcular os deslocamentos a partir dos cabeçalhos e do tamanho validado de cada payload. A mediana de abertura de 100.000 quadros sintéticos com oito canais e 32 amostras por canal (57.603.228 bytes) caiu de 1,080 s para 0,829 s em ext4 no WSL2 GCC 13.3 Release. Foram oito pares alternados após um de aquecimento, com `fb09eee2` como base e sem limpar o cache do sistema. A medição cobre a indexação, sem decodificar amostras para exibição. Os três CSVs Demo mantiveram os hashes acima e `TestLegacyFormats` passou no Windows e no WSL2.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro, a exportação de sessões na interface e a exportação headless de sessões ou segmentos. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
