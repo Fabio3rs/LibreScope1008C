@@ -78,3 +78,6 @@ A suíte de testes `tests/test_capture_durability_and_faults.cpp` submete o pipe
 | **9. Durabilidade pós-flush (crash)** | Destruição do escritor sem `close()` após `flush()`. | 100% dos blocos que receberam flush são lidos pelo `CaptureReader` com amostras idênticas. |
 | **10. Cabeçalho truncado (< 64B)** | Arquivo corrompido contendo apenas 8 bytes. | Rejeição imediata com erro descritivo limpo, sem buffer overflow. |
 | **11. Relatório quantitativo e intervalo de tempo** | Auditoria e recuperação de arquivo completo. | Valida cálculo exato de `time_span_seconds`, `start_timestamp_ns` e `end_timestamp_ns`. |
+### Sincronização da saída recuperada
+
+Uma recuperação com blocos válidos sincroniza o arquivo temporário antes de publicar o destino exclusivo. A operação usa `_commit` no Windows e `fsync` no Linux. Após a publicação, o Linux também sincroniza o diretório de destino. Se a sincronização do arquivo falhar, o destino fica ausente. Se a sincronização do diretório falhar após a publicação, a operação reporta erro de E/S e preserva a saída completa para inspeção. A origem é aberta somente para leitura.

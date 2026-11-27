@@ -1,6 +1,7 @@
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/file_sync.hpp"
 #include "hantek/core/staged_output.hpp"
 
 namespace hantek::recording {
@@ -108,13 +109,18 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
         }
     }
 
-    auto close_res = writer.close(terminal_gap, ClosureReason::Recovered, recovered > 0);
+    auto close_res = writer.close(terminal_gap, ClosureReason::Recovered, recovered > 0, recovered > 0);
     if (!close_res) {
         return std::unexpected(close_res.error());
     }
 
-    if (recovered > 0 && !staging.publish(output_path))
-        return std::unexpected(core::DeviceError::IoError);
+    if (recovered > 0) {
+        if (!staging.publish(output_path)) return std::unexpected(core::DeviceError::IoError);
+#ifndef _WIN32
+        // Keep the complete file if publishing succeeded but directory sync failed.
+        if (!sync_parent_directory(output_path)) return std::unexpected(core::DeviceError::IoError);
+#endif
+    }
 
     report.success = (recovered > 0);
     report.valid_blocks_recovered = recovered;
