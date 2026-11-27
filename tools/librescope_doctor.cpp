@@ -238,6 +238,7 @@ int main(int argc, char* argv[]) {
         libusb_device** dev_list = nullptr;
         ssize_t dev_count = libusb_get_device_list(ctx, &dev_list);
         std::vector<libusb_device*> matched_devices;
+        bool selected_layout_mismatch = false;
 
         if (dev_count < 0) {
             results.push_back({
@@ -272,25 +273,42 @@ int main(int argc, char* argv[]) {
                         }
                         std::ostringstream layout;
                         layout << "Configuracao ativa " << unsigned(config->bConfigurationValue);
+                        bool expected_layout = false;
                         for (unsigned n = 0; n < config->bNumInterfaces; ++n) {
                             const auto& interface = config->interface[n];
                             for (int j = 0; j < interface.num_altsetting; ++j) {
                                 const auto& alt = interface.altsetting[j];
                                 layout << ", interface " << unsigned(alt.bInterfaceNumber)
                                        << " alt " << unsigned(alt.bAlternateSetting);
+                                bool bulk_in = false;
+                                bool bulk_out = false;
                                 for (unsigned k = 0; k < alt.bNumEndpoints; ++k) {
                                     const auto& ep = alt.endpoint[k];
                                     const bool bulk = (ep.bmAttributes & LIBUSB_TRANSFER_TYPE_MASK) ==
                                                       LIBUSB_TRANSFER_TYPE_BULK;
+                                    bulk_in |= bulk && ep.bEndpointAddress == hantek::backends::UsbTransport::EP_BULK_IN;
+                                    bulk_out |= bulk && ep.bEndpointAddress == hantek::backends::UsbTransport::EP_BULK_OUT;
                                     layout << (bulk ? " bulk " : " endpoint ") << "0x"
                                            << std::hex << std::setw(2) << std::setfill('0')
                                            << unsigned(ep.bEndpointAddress) << std::dec
                                            << " (" << (ep.wMaxPacketSize & 0x07ff) << " bytes)";
                                 }
+                                expected_layout |= alt.bInterfaceNumber == hantek::backends::UsbTransport::INTERFACE_NUMBER &&
+                                    alt.bAlternateSetting == 0 && bulk_in && bulk_out;
                             }
                         }
                         libusb_free_config_descriptor(config);
-                        results.push_back({"USB Descriptors", "OK", layout.str(), ""});
+                        if (expected_layout) {
+                            results.push_back({"USB Descriptors", "OK", layout.str(), ""});
+                        } else {
+                            const bool selected = matched_devices.size() == 1;
+                            selected_layout_mismatch |= selected;
+                            const bool fails_active_check = selected && claim_mode;
+                            results.push_back({"USB Descriptors", fails_active_check ? "FAIL" : "WARN", layout.str(),
+                                "A interface 0 alt 0 precisa dos endpoints bulk 0x81 e 0x02."});
+                            if (fails_active_check) ++error_count;
+                            else ++warn_count;
+                        }
                     }
                 }
             }
@@ -324,7 +342,7 @@ int main(int argc, char* argv[]) {
             // -----------------------------------------------------------------
             // Camada 4 & 5: Permissoes, Driver e Concorrencia
             // -----------------------------------------------------------------
-            if (claim_mode && !matched_devices.empty()) {
+            if (claim_mode && !matched_devices.empty() && !selected_layout_mismatch) {
                 libusb_device* dev = matched_devices[0];
                 libusb_device_handle* handle = nullptr;
                 int open_rc = libusb_open(dev, &handle);

@@ -14,6 +14,9 @@ libusb_device* device = reinterpret_cast<libusb_device*>(&token);
 libusb_device* devices[] = {device, nullptr};
 libusb_device* empty[] = {nullptr};
 libusb_config_descriptor config{};
+libusb_interface interface{};
+libusb_interface_descriptor alternate{};
+libusb_endpoint_descriptor endpoints[2]{};
 }
 
 extern "C" {
@@ -44,6 +47,16 @@ uint8_t libusb_get_bus_number(libusb_device*) { return 1; }
 uint8_t libusb_get_device_address(libusb_device*) { return 2; }
 
 int libusb_get_active_config_descriptor(libusb_device*, libusb_config_descriptor** output) {
+    endpoints[0].bEndpointAddress = 0x81;
+    endpoints[0].bmAttributes = LIBUSB_TRANSFER_TYPE_BULK;
+    endpoints[1].bEndpointAddress = 0x02;
+    endpoints[1].bmAttributes = LIBUSB_TRANSFER_TYPE_BULK;
+    alternate.bNumEndpoints = scenario("missing-endpoint") ? 1 : 2;
+    alternate.endpoint = endpoints;
+    interface.num_altsetting = 1;
+    interface.altsetting = &alternate;
+    config.bNumInterfaces = 1;
+    config.interface = &interface;
     *output = &config;
     return 0;
 }
