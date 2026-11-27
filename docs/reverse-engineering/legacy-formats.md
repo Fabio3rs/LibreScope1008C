@@ -137,6 +137,8 @@ Com as três fixtures no diretório correto, o diálogo retornou 1, `CFile::Open
 
 Os logs `set-differential-{baseline,scale,probe}.log` confirmam a transferência dos índices pelo leitor em Demo. A escala renderizada e a aplicação ao hardware ainda precisam de verificação.
 
+Em nova execução no mesmo ponto, CDB leu os nove doubles de `ECX+0x11600`, usados por `0x00441A90`: 10, 20, 50, 100, 200, 500, 1.000, 2.000 e 5.000. Log `set-tables-baseline.log`. O inspetor identifica `vertical_scale_index` e `probe_index` em cada registro com flag não nula, além de manter os valores brutos. Ele não aplica a escala de exibição nem altera a configuração do aparelho.
+
 ---
 
 ## 6. Formatos de Exportação (TXT, CSV, XLS, DOC)

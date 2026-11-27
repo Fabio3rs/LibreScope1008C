@@ -24,6 +24,8 @@ def inspect(path):
                 if len(fields) != 26:
                     raise ValueError(f"truncated channel record at {offset:#x}")
                 channel["fields"] = struct.unpack("<HHHIIHHII", fields)
+                channel["vertical_scale_index"] = channel["fields"][0]
+                channel["probe_index"] = channel["fields"][2]
             channels.append(channel)
         return dict(channel_reference=struct.unpack_from("<H", prefix, 0x22)[0],
                     channels=channels, next_offset=source.tell())
