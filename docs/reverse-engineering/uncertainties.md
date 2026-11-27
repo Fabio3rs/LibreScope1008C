@@ -97,6 +97,8 @@ No índice 4, os 4.096 retornos inteiros coincidiram com a reconstrução. No í
 
 O probe também executou as 4.096 entradas do código de faixa 1 com índice vertical 1. O modelo double coincidiu em 4.094 casos. Nos pontos centrados −360 e 717, os retornos originais foram −1641 e 1641, enquanto o modelo double retornou −1642 e 1642. A ordem SSE Float32, que multiplica pela amostra antes de dividir pela distância entre os pontos nesse ramo, reproduziu −1641,99951171875 e 1641,9998779296875 antes do truncamento. Os três códigos físicos estão cobertos por essa comparação isolada com os pontos de CH1. Artefatos locais `probe-three-ranges.py` e `three-ranges.log`.
 
+Para repetir os 12.288 casos, instale `pefile==2024.8.26` e `unicorn==2.1.4` em um ambiente Python e rode `python tools/reverse_engineering/compare_scope_calibration.py Scope.exe HTNTLVDll.dll` com os caminhos dos binários originais. O script verifica os SHA-256 antes de usar os endereços e exige exatamente as três diferenças de truncamento documentadas.
+
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
 - **Estado Atual:** Protocolo de temporização `[0xB9]` e habilitação `[0xBB]` mapeados.
 - **Dúvida:** O dispositivo suporta aquisição contínua de 8 canais em máxima taxa de amostragem simultaneamente com a geração de pulsos complexos no gerador de sinais, ou existe gargalo de barramento no microcontrolador Cypress/ARM interno?
