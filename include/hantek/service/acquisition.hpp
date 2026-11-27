@@ -512,7 +512,8 @@ public:
             recovery_started_ = std::chrono::steady_clock::now();
             gaps_.pending_usb_cause.reset();
         }
-        if (cause) gaps_.pending_usb_cause = cause;
+        // Retain the first known failure for this gap across unsuccessful rearms.
+        if (cause && !gaps_.pending_usb_cause) gaps_.pending_usb_cause = cause;
         gaps_.pending = expected;
         latest_ = std::make_shared<core::SampleBatch>();
         next_.store({}, std::memory_order_relaxed);

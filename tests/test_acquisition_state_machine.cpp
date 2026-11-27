@@ -164,7 +164,9 @@ public:
         std::span<uint8_t> buffer, uint32_t) override {
         if (command_ == 0xC7) {
             ++polls_;
-            if ((sessions_ == 1 && polls_ == 2) || (interrupt_rearm_ && sessions_ == 2))
+            if (interrupt_rearm_ && sessions_ == 2)
+                return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
+            if (sessions_ == 1 && polls_ == 2)
                 return std::unexpected(read_error_);
             // Two active channels plus the extra Roll word make a six-byte row.
             buffer[0] = 0;
