@@ -139,12 +139,16 @@ void test_run_acquisition_single_mode() {
 
 class InterruptedRollTransport final : public hantek::protocol::ITransport {
 public:
+    explicit InterruptedRollTransport(bool allow_reopen) : allow_reopen_(allow_reopen) {}
+
     Clock::time_point monotonic_now() const noexcept override { return {}; }
 
     std::expected<void, hantek::core::DeviceError> write_bulk(
         std::span<const uint8_t> data, uint32_t) override {
         command_ = data.front();
         if (command_ == 0xB0) {
+            if (sessions_ && !allow_reopen_)
+                return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
             ++sessions_;
             polls_ = 0;
         }
@@ -171,13 +175,14 @@ public:
     }
 
 private:
+    bool allow_reopen_;
     uint8_t command_{};
     unsigned sessions_{};
     unsigned polls_{};
 };
 
-void test_roll_recovers_from_interrupted_read() {
-    const auto path = test::temp_directory() / "roll-recovery.lsrec";
+void check_roll_read_interruption(bool allow_reopen) {
+    const auto path = test::temp_directory() / (allow_reopen ? "roll-recovery.lsrec" : "roll-interrupted.lsrec");
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
         "--channels", "2", "--storage", "raw", "--duration", "2", "--output", path.string()
@@ -188,16 +193,28 @@ void test_roll_recovers_from_interrupted_read() {
     std::ostringstream errors;
     const auto result = hantek::service::run_acquisition(
         static_cast<int>(argv.size()), argv.data(), running, nullptr, errors, {},
-        std::make_unique<InterruptedRollTransport>());
+        std::make_unique<InterruptedRollTransport>(allow_reopen));
     if (result != 0) throw std::runtime_error(errors.str());
 
     hantek::recording::CaptureReader reader;
     TEST_ASSERT(reader.open(path));
     const auto report = reader.audit_integrity();
     TEST_ASSERT(report.status == hantek::recording::CaptureIntegrityStatus::RecordedGaps);
-    TEST_ASSERT(report.has_completion_trailer && !report.has_terminal_gap);
-    TEST_ASSERT(report.total_blocks_found == 2 && report.gaps_detected == 1);
-    TEST_ASSERT(report.first_verified_sequence == 0 && report.last_verified_sequence == 2);
+    TEST_ASSERT(report.has_completion_trailer == allow_reopen);
+    TEST_ASSERT(report.has_terminal_gap == !allow_reopen);
+    TEST_ASSERT(report.total_blocks_found == (allow_reopen ? 2 : 1) && report.gaps_detected == 1);
+    TEST_ASSERT(report.first_verified_sequence == 0 && report.last_verified_sequence == (allow_reopen ? 2 : 0));
+    if (allow_reopen) {
+        TEST_ASSERT(report.closure_reason == hantek::recording::ClosureReason::Normal);
+    }
+}
+
+void test_roll_recovers_from_interrupted_read() {
+    check_roll_read_interruption(true);
+}
+
+void test_roll_ends_with_gap_if_reopen_fails() {
+    check_roll_read_interruption(false);
 }
 
 // 4. Execução de preview sem gravação (--no-record): visualização sem I/O em disco
@@ -270,6 +287,7 @@ int main() {
     run_test("test_preview_state_transitions", test_preview_state_transitions);
     run_test("test_run_acquisition_single_mode", test_run_acquisition_single_mode);
     run_test("Roll resumes recording after a USB read timeout", test_roll_recovers_from_interrupted_read);
+    run_test("Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails);
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
 
