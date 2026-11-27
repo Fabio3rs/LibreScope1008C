@@ -866,6 +866,8 @@ No A/B Windows x64 Release com o snapshot USB de 37 segmentos sob teto de 128 Mi
 
 No Windows i686 Release, a CLI também verificou o CRC do manifesto com bloco de 48 MiB sob teto de 24 MiB de memória privada comprometida. Exportou as duas amostras do bloco seguinte em 98 ms com pico de 1.449.984 bytes. O CSV teve o mesmo SHA-256 do WSL2. O manifesto com CRC alterado foi rejeitado sem criar destino. TestIndexedCaptureReplay passou, incluindo a regressão da fronteira de 64 KiB. Artefatos em `.work/x86-chunked-4f9c0f24-8f05-4c1f-bf19-4a007be7a6fa`.
 
+Em janelas recortadas de blocos grandes e com cache desligado, o replay passou a materializar apenas as amostras e canais pedidos. Ainda verifica o CRC e o layout do bloco inteiro em cada leitura. No WSL2, uma exportação sob 24 MiB de espaço virtual extraiu três amostras de CH1 e CH8 de dentro do bloco de 48 MiB. O intervalo cruzou 64 KiB em ambos os canais e os valores foram -20,48 V. A regressão Float32 verificou dois picos na fronteira, canal esparso e offset intrabloco. Replay e exportação passaram com ASan/UBSan.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.

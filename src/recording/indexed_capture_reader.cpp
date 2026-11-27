@@ -649,7 +649,7 @@ struct IndexedCaptureReader::DiskCursor {
 };
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(
-    size_t block_index, DiskCursor& cursor) {
+    size_t block_index, DiskCursor& cursor, std::optional<BlockSlice> slice) {
     const auto& entry = entries_[block_index];
     if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
     const auto& seg = segments_[entry.segment_index];
@@ -669,7 +669,44 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 
     core::SampleBatch batch;
     BlockHeader header{};
-    const auto decoded = reader.decode_next_block(&batch, nullptr, true, &header);
+    CaptureReader::PayloadVisitor visit_payload;
+    if (slice) {
+        const auto& file_header = reader.header();
+        const bool raw = has_extended_capture_header(file_header.version) &&
+                         file_header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+        const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
+        visit_payload = [&, raw, sample_bytes](const BlockHeader& block, size_t offset, std::span<const uint8_t> chunk) {
+            if (block.points_per_channel != entry.points_per_channel) return;
+            const size_t channel_bytes = block.points_per_channel * sample_bytes;
+            size_t channel_start = 0;
+            for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+                if (!(block.channel_mask & (1u << ch))) continue;
+                const size_t start = channel_start;
+                channel_start += channel_bytes;
+                if (!(slice->channel_mask & (1u << ch))) continue;
+                const size_t begin = std::max(start + slice->begin * sample_bytes, offset);
+                const size_t end = std::min(start + slice->end * sample_bytes, offset + chunk.size());
+                if (begin >= end) continue;
+                auto& values = batch.channels[ch];
+                if (values.empty()) {
+                    values.reserve(slice->end - slice->begin);
+                    if (raw) batch.transforms[ch] = reader.raw_transform(ch);
+                }
+                for (size_t pos = begin; pos < end; pos += sample_bytes) {
+                    float value;
+                    if (raw) {
+                        core::RawSample code;
+                        std::memcpy(&code, chunk.data() + pos - offset, sizeof(code));
+                        value = batch.transforms[ch].raw_to_physical(code);
+                    } else {
+                        std::memcpy(&value, chunk.data() + pos - offset, sizeof(value));
+                    }
+                    values.push_back(value);
+                }
+            }
+        };
+    }
+    const auto decoded = reader.decode_next_block(&batch, nullptr, !slice, &header, nullptr, visit_payload);
     if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
     if (header.seq_id != sequence_at(block_index) || header.timestamp_ns != entry.timestamp_ns ||
         header.points_per_channel != entry.points_per_channel || header.flags != entry.flags ||
@@ -760,6 +797,19 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
         const auto& entry = entries_[curr_block];
         if (entry.global_sample_offset >= end_sample) break;
 
+        const uint64_t block_start = entry.global_sample_offset;
+        const uint64_t block_end = block_start + entry.points_per_channel;
+
+        const size_t slice_begin = (start_sample > block_start) ? static_cast<size_t>(start_sample - block_start) : 0;
+        const size_t slice_end = (end_sample < block_end) ? static_cast<size_t>(end_sample - block_start) : entry.points_per_channel;
+
+        const auto& segment = segments_[entry.segment_index].header;
+        constexpr size_t minimum_streamed_points = 16'384;
+        const bool read_slice = cache_limit_bytes_ == 0 &&
+            entry.points_per_channel >= minimum_streamed_points &&
+            (slice_begin != 0 || slice_end != entry.points_per_channel ||
+             (channel_mask & segment.active_channels_mask) != segment.active_channels_mask);
+
         // Leitura do bloco via cache interno
         auto it = lru_map_.find(curr_block);
         std::optional<core::SampleBatch> uncached;
@@ -770,7 +820,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             block = &it->second->batch;
         } else {
             ++cache_misses_;
-            auto disk_res = read_block_from_disk(curr_block, cursor);
+            const auto slice = read_slice
+                ? std::optional(BlockSlice{slice_begin, slice_end, channel_mask}) : std::nullopt;
+            auto disk_res = read_block_from_disk(curr_block, cursor, slice);
             if (!disk_res) return disk_res;
             const auto batch_bytes = cached_batch_bytes(*disk_res);
             if (batch_bytes > cache_limit_bytes_) {
@@ -791,11 +843,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
         }
         const auto& batch = *block;
 
-        const uint64_t block_start = entry.global_sample_offset;
-        const uint64_t block_end = block_start + entry.points_per_channel;
 
-        const size_t slice_begin = (start_sample > block_start) ? static_cast<size_t>(start_sample - block_start) : 0;
-        const size_t slice_end = (end_sample < block_end) ? static_cast<size_t>(end_sample - block_start) : entry.points_per_channel;
 
         if (slice_end > slice_begin) {
             const size_t take = slice_end - slice_begin;
@@ -823,7 +871,8 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                     }
                     result.transforms[ch].unit = unit;
                     channel.resize(samples_collected, std::numeric_limits<float>::quiet_NaN());
-                    channel.insert(channel.end(), source.begin() + slice_begin, source.begin() + slice_end);
+                    const auto first = read_slice ? source.begin() : source.begin() + slice_begin;
+                    channel.insert(channel.end(), first, first + take);
                 } else if (!channel.empty()) {
                     channel.resize(samples_collected + take, std::numeric_limits<float>::quiet_NaN());
                 }

@@ -208,7 +208,13 @@ private:
     );
 
     struct DiskCursor;
-    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(size_t block_index, DiskCursor& cursor);
+    struct BlockSlice {
+        size_t begin;
+        size_t end;
+        uint8_t channel_mask;
+    };
+    [[nodiscard]] std::expected<core::SampleBatch, core::DeviceError> read_block_from_disk(
+        size_t block_index, DiskCursor& cursor, std::optional<BlockSlice> slice = std::nullopt);
     [[nodiscard]] uint64_t sequence_at(size_t block_index) const;
 
     mutable std::recursive_mutex mutex_;
