@@ -1131,3 +1131,5 @@ Na revisão 989158c, o índice principal caiu de 24 para 20 bytes por bloco ao i
 O segundo checkpoint USB em ext4 passou pela auditoria. Os dois segmentos fechados somam 81.169 blocos, 265.619 amostras por canal e zero lacunas.
 
 No mesmo recorte de 32 amostras do manifesto recuperado de 79 segmentos, a redução do índice de 24 para 20 bytes por bloco baixou o pico de heap medido pelo DHAT 3.22 de 84.300.522 para 70.808.024 bytes (16,0%). O volume acumulado caiu de 87.174.675 para 73.682.097 bytes, com zero bytes vivos ao término. O CSV instrumentado permaneceu idêntico byte a byte. O teste de replay indexado da revisão 8415a9b passou também no WSL2 com sanitizers habilitados.
+
+Na revisão 848fd8b, o build cruzado ARM64 Release executou via QEMU os testes de integridade LSREC, rotação, replay indexado e exportação. Os quatro passaram em 12,82 s, incluindo o novo caso de timestamps fora de ordem e repetidos sobre a fronteira de 32 bits. O ensaio em Raspberry Pi físico segue pendente.
