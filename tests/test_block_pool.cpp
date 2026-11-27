@@ -314,6 +314,18 @@ void test_history_requires_temporal_continuity() {
     assert(!service::contiguous_sample_batches(before, after, 0));
 }
 
+void test_history_ignores_unused_producer_session_capacity() {
+    hantek::service::AcquisitionHistory history;
+    history.reset(4096);
+    auto batch = history_block(0, 1, 10);
+    batch.session_id = "capture";
+    batch.session_id.reserve(8192);
+    history.publish(batch);
+    const auto status = history.status();
+    assert(status.blocks == 1 && status.missed == 0);
+    assert(status.retained_bytes <= status.budget);
+}
+
 void test_history_does_not_return_a_flattened_gap() {
     hantek::service::AcquisitionHistory history;
     auto first = history_block(10, 1, 10);
@@ -339,6 +351,7 @@ int main() {
     test_history_budget_includes_pinned_blocks();
     test_history_rejected_publish_preserves_existing_window();
     test_history_requires_temporal_continuity();
+    test_history_ignores_unused_producer_session_capacity();
     test_history_does_not_return_a_flattened_gap();
     test_sample_batch_pool_basic();
     test_acquisition_history_budget_and_pool();

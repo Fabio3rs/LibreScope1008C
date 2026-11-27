@@ -326,10 +326,10 @@ private:
     }
 
     static size_t block_bytes(const core::SampleBatch& batch, bool capacity) {
-        size_t total = sizeof(batch) + batch.session_id.capacity() + 1;
         auto size = [capacity](const auto& data) {
             return (capacity ? data.capacity() : data.size()) * sizeof(typename std::decay_t<decltype(data)>::value_type);
         };
+        size_t total = sizeof(batch) + size(batch.session_id) + 1;
         for (const auto& channel : batch.channels) total += size(channel);
         for (const auto& channel : batch.raw_channels) total += size(channel);
         return total + size(batch.trailing_adc_words);
