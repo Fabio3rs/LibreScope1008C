@@ -97,6 +97,7 @@ QString format_frequency(double hz) {
 }
 
 QString format_voltage_value(double v, const std::string& unit) {
+    if (!std::isfinite(v)) return "---";
     const QString suffix = unit.empty() ? QString{} : " " + QString::fromStdString(unit);
     if (std::abs(v) < 1e-9) return "0.00" + suffix;
     if (std::abs(v) < 0.1 && unit == "V") {

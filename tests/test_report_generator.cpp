@@ -121,6 +121,18 @@ void test_report_measurements_follow_selection() {
     assert(content.str().find("Frequência</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
     assert(content.str().find("+Duty Cycle</strong></td><td><span style=\"color:#94A3B8;\">---</span></td>") != std::string::npos);
 
+    auto extreme_data = data;
+    auto& extreme = extreme_data.channels[0].samples;
+    const auto limit = std::numeric_limits<float>::max();
+    std::fill(extreme.begin(), extreme.end(), limit);
+    extreme[10] = -limit;
+    const auto extreme_path = directory.filePath("extreme.html").toStdString();
+    assert(storage::ReportGenerator::generate_html_report(extreme_path, extreme_data, options));
+    std::ifstream extreme_report(extreme_path, std::ios::binary);
+    std::ostringstream extreme_content;
+    extreme_content << extreme_report.rdbuf();
+    assert(extreme_content.str().find("Vpp (Pico a Pico)</strong></td><td>---</td>") != std::string::npos);
+
     options.start_time_s = 0.200;
     options.end_time_s = 0.300;
     assert(!storage::ReportGenerator::generate_html_report(path, data, options));
