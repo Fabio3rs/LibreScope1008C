@@ -121,6 +121,22 @@ O campo `+0x17EF0` passa pelo setter `0x00441A90`, que aceita índices 0–8 e c
 
 Execute `python tools/reverse_engineering/inspect_scope_set.py arquivo.set` para inspecionar essa seção em JSON. As duas cópias produziram o mesmo resultado, com referência 3, primeiro registro com flag 1, campos `[8, 0, 0, 0, 1, 2923, 2923, 65535, 65535]` e fim da seção em 94. O inspetor rejeitou todos os 94 cortes antes do fim da seção. O conteúdo posterior permanece fora da inspeção.
 
+No Scope.exe com título de versão 1.0.30, o menu File expõe Load Setup (ID `0x8056`) e Save Setup (`0x8057`). Foram preparadas cópias que alteram isoladamente o índice de escala do primeiro canal em `0x28` (8 para 6) e o de ponta em `0x2C` (0 para 1). Em modo Demo, no desktop privado, as tentativas de inicialização e seleção pelo diálogo não atingiram os breakpoints de leitura `Scope+0x61BB0`, `Scope+0x3F5E0`, `Scope+0x3F72D` e `Scope+0x3F7DA`. Os logs locais `set-run-*.log` e `set-explicit-*.log` ficam em `.work/generator-evidence/scope-csv-index-probe`. Essa execução identifica o ponto de entrada do menu, sem confirmar que o arquivo selecionado chegou ao leitor. A validação diferencial ainda está em aberto.
+
+O mapa de mensagens MFC começa a registrar esses dois comandos em VA `0x0048AA78` (offset PE `0x89E78`). A primeira entrada associa `WM_COMMAND (0x111)` e ID `0x8056` a VA `0x0040A600`. A entrada seguinte, 24 bytes adiante, associa `0x8057` a `0x0040A720`. A leitura só chama `0x00461BB0` se o diálogo “Load Setup File...” retornar `IDOK (1)`, testado em `0x0040A683`. A gravação obtém o caminho do diálogo e chama `0x004641A0`. Na tentativa adicional em Demo, CDB listou os pontos do manipulador e do teste de retorno como habilitados após a resolução do endereço pelo módulo carregado, mas nenhum deles registrou execução. Log local `set-menu-hw-baseline.log`.
+
+A repetição corrigiu dois problemas da automação. Os handles passaram a ser comparados explicitamente com `IntPtr.Zero`, e os arquivos foram colocados no diretório corrente do diálogo. A inspeção em `Scope+0x61CF1` mostrou que o diálogo resolvia o nome nesse diretório. Na primeira tentativa com o arquivo em outro local, `CFile::Open` retornou zero.
+
+Com as três fixtures no diretório correto, o diálogo retornou 1, `CFile::Open` retornou 1 e o depurador confirmou a assinatura UTF-16. Em `Scope+0x3F72D`, antes da chamada ao setter, a primeira palavra na pilha foi 8, 6 e 8. Em `Scope+0x3F7DA`, antes da escrita de CX no campo de ponta, as palavras foram 0, 0 e 1, com EBX=0 para CH1. Cada variante alterou somente um byte da fixture original.
+
+| Fixture | Byte alterado | SHA-256 |
+|---|---:|---|
+| Controle | — | `0e3ddba59905f10a1a5b39a317592322120d11be94dc50180f8eb72303e7c5c7` |
+| Escala | `0x28` | `a0f37638e0559bd0e03edbf31e11a44146cf564a9f3006ec7b122ed07b715555` |
+| Ponta | `0x2C` | `31176afc025687ef7bfc767d01ad4821d10c003cea8e151f8359b9754ad4e4c9` |
+
+Os logs `set-differential-{baseline,scale,probe}.log` confirmam a transferência dos índices pelo leitor em Demo. A escala renderizada e a aplicação ao hardware ainda precisam de verificação.
+
 ---
 
 ## 6. Formatos de Exportação (TXT, CSV, XLS, DOC)
