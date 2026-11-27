@@ -357,7 +357,8 @@ void test_scope_set_channels() {
     session.channels[0].offset_volts = 3.0;
     session.channels[2].volt_div = 0.25;
     session.trigger.level_volts = 4.0;
-    TEST_ASSERT(apply_scope_set_vertical(*result, session));
+    const auto imported = apply_scope_set_vertical(*result, session);
+    TEST_ASSERT(imported && imported->coupling_omitted && imported->bandwidth_limit_omitted);
     const auto [restored, restore_result] =
         SessionDocument::from_json_string(session.to_json_string(false));
     TEST_ASSERT(restored && restore_result.success);

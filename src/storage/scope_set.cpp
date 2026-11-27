@@ -75,7 +75,7 @@ std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istr
     return result;
 }
 
-std::expected<void, std::string> apply_scope_set_vertical(
+std::expected<ScopeSetImportResult, std::string> apply_scope_set_vertical(
     const ScopeSetChannels& settings, SessionDocument& session) {
     using enum calibration::ProbeType;
     static constexpr std::array types{
@@ -86,10 +86,13 @@ std::expected<void, std::string> apply_scope_set_vertical(
 
     auto channels = session.channels;
     auto trigger = session.trigger;
+    ScopeSetImportResult result;
     for (std::size_t i = 0; i < channels.size(); ++i) {
         channels[i].active = settings.channels[i].has_value();
         if (!settings.channels[i]) continue;
         const auto& legacy = *settings.channels[i];
+        result.coupling_omitted |= legacy.coupling() != ScopeSetCoupling::Dc;
+        result.bandwidth_limit_omitted |= legacy.bandwidth_limit_flag != 0;
         const auto input_scale = legacy.input_volts_per_division();
         const auto probe = legacy.probe();
         if (!input_scale || !probe || legacy.invert_flag > 1) {
@@ -121,7 +124,7 @@ std::expected<void, std::string> apply_scope_set_vertical(
     }
     session.channels = std::move(channels);
     session.trigger = trigger;
-    return {};
+    return result;
 }
 
 } // namespace hantek::storage

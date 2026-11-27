@@ -289,7 +289,7 @@ O índice DRC passa a calcular os deslocamentos a partir dos cabeçalhos e do ta
 
 ## 8. Implementação e Testes no LibreScope1008C
 
-A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro, a exportação de sessões na interface e a exportação headless de sessões ou segmentos. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
+A importação SET cobre ativação, escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. O diálogo e a CLI avisam quando um pedido de acoplamento diferente de DC ou de limite de banda fica sem aplicação. A CLI escreve os avisos em stderr e a sessão JSON em stdout. A integração DRC cobre a inspeção por quadro, a exportação de sessões na interface e a exportação headless de sessões ou segmentos. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
 
 Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)

@@ -46,10 +46,15 @@ int import_set_vertical(const char* set_path, const char* session_path) {
         return 1;
     }
     for (const auto& warning : result.warnings) std::cerr << warning << '\n';
-    if (const auto applied = storage::apply_scope_set_vertical(*settings, *session); !applied) {
+    const auto applied = storage::apply_scope_set_vertical(*settings, *session);
+    if (!applied) {
         std::cerr << applied.error() << '\n';
         return 1;
     }
+    if (applied->coupling_omitted)
+        std::cerr << "O acoplamento do arquivo SET não foi aplicado.\n";
+    if (applied->bandwidth_limit_omitted)
+        std::cerr << "O limite de banda do arquivo SET não foi aplicado.\n";
     std::cout << session->to_json_string(true) << '\n';
     return std::cout ? 0 : 1;
 }

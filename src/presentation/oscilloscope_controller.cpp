@@ -4061,12 +4061,8 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             if (settings->channels[ch] || activation_changed[ch]) emit channelConfigChanged(static_cast<int>(ch));
         }
         emit triggerConfigChanged();
-        const bool coupling_pending = std::ranges::any_of(settings->channels, [](const auto& channel) {
-            return channel && channel->coupling() != storage::ScopeSetCoupling::Dc;
-        });
-        const bool bandwidth_pending = std::ranges::any_of(settings->channels, [](const auto& channel) {
-            return channel && channel->bandwidth_limit_flag != 0;
-        });
+        const bool coupling_pending = applied->coupling_omitted;
+        const bool bandwidth_pending = applied->bandwidth_limit_omitted;
         QString notice;
         if (coupling_pending && bandwidth_pending)
             notice = tr("O acoplamento e o limite de banda do arquivo SET não foram aplicados.");

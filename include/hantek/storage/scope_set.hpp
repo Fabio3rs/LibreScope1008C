@@ -47,8 +47,13 @@ enum class ScopeSetError { InvalidHeader, TruncatedChannelTable };
 [[nodiscard]] std::expected<ScopeSetChannels, ScopeSetError>
 read_scope_set_channels(std::istream& input);
 
-// Applies the verified vertical settings atomically to an existing session.
-[[nodiscard]] std::expected<void, std::string>
+struct ScopeSetImportResult {
+    bool coupling_omitted{};
+    bool bandwidth_limit_omitted{};
+};
+
+// Applies the verified vertical settings atomically and reports unsupported requests.
+[[nodiscard]] std::expected<ScopeSetImportResult, std::string>
 apply_scope_set_vertical(const ScopeSetChannels& settings, SessionDocument& session);
 
 } // namespace hantek::storage
