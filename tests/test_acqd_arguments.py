@@ -29,6 +29,10 @@ with tempfile.TemporaryDirectory() as temp:
     assert single_audit["status"] == "Complete" and single_audit["closure_reason"] == "SingleCompleted"
     assert single_audit["trailer_total_blocks"] == "1"
     single.unlink()
+    for backend, mode in (("sim", "roll"), ("usb", "roll"), ("usb", "scan")):
+        result = run(directory, "--device", backend, "--mode", mode, "--single", "--output", str(single))
+        assert result.returncode == 1 and b"--single requer --mode triggered" in result.stderr
+        assert not single.exists()
     waveforms = []
     for name, opts in (("normal", ()), ("inverted", ("--invert", "1"))):
         capture = directory / f"{name}-volts.lsrec"

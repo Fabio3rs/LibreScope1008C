@@ -373,7 +373,7 @@ void print_help(const char* prog) {
               << "  --probe CH=PROBE          Ponta / transdutor (1X, 10X, 20:1, CC-65, etc.)\n"
               << "  --invert CH               Inverte sinal e ajusta a borda do trigger no canal\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
-              << "  --single                  Encerra apos a primeira janela recebida\n"
+              << "  --single                  Em Triggered, encerra apos a primeira janela recebida\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
               << "  --trigger-channel <1..8>  Canal ativo para disparo USB (padrao: primeiro ativo)\n"
@@ -640,6 +640,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
     const auto first_channel = static_cast<uint8_t>(std::countr_zero(channel_mask));
     using hantek::core::AcquisitionMode;
+    if (single_mode && acq_mode_str != "triggered") {
+        errors << "--single requer --mode triggered\n";
+        return 1;
+    }
     if ((!trigger.empty() || pre_trigger || trigger_edge || trigger_channel || trigger_level) && (device_type != "usb" || acq_mode_str != "triggered")) {
         errors << "Opcoes de disparo requerem --device usb e --mode triggered\n";
         return 1;
