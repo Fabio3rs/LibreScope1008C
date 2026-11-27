@@ -302,6 +302,7 @@ public:
     std::expected<void, hantek::core::DeviceError> write_bulk(
         std::span<const uint8_t> data, uint32_t) override {
         command_ = data.front();
+        if (command_ == 0xC2) return std::unexpected(hantek::core::DeviceError::CommunicationFailed);
         return {};
     }
 
@@ -361,8 +362,8 @@ void test_acquisition_cancellation() {
 
 void test_single_trigger_timeout() {
     std::vector<std::string> args{
-        "librescope_acqd", "--device", "usb", "--mode", "triggered", "--trigger", "normal",
-        "--single", "--channels", "2", "--no-record", "--duration", "0.1"
+        "librescope_acqd", "--device", "usb", "--mode", "triggered",
+        "--single", "--channels", "2", "--no-record", "--duration", "0.7"
     };
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());

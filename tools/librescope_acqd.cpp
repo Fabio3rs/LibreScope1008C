@@ -374,6 +374,7 @@ void print_help(const char* prog) {
               << "  --invert CH               Inverte sinal e ajusta a borda do trigger no canal\n"
               << "  --mode <triggered|roll|scan> USB: triggered usa taxas 0..9, roll 8..10, scan 10\n"
               << "  --single                  Em Triggered, encerra apos a primeira janela recebida\n"
+              << "                            Em USB, aguarda disparo por padrao; --trigger auto permite forcar\n"
               << "  --trigger <auto|normal>   USB triggered: auto permite disparo apos 500 ms, normal aguarda\n"
               << "  --trigger-edge <rising|falling>  Borda do disparo USB (padrao rising)\n"
               << "  --trigger-channel <1..8>  Canal ativo para disparo USB (padrao: primeiro ativo)\n"
@@ -774,7 +775,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     if (device_type == "usb" && acq_mode == AcquisitionMode::Triggered) {
-        const bool automatic = trigger != "normal";
+        const bool automatic = trigger == "auto" || (trigger.empty() && !single_mode);
         const auto percent = static_cast<uint8_t>(pre_trigger.value_or(50));
         auto slope = trigger_edge.value_or(hantek::core::TriggerSlope::Rising);
         if (source_inverted) {
