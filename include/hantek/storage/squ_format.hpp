@@ -52,12 +52,12 @@ struct SquPattern {
 class SquFormat {
 public:
     static std::expected<SquPattern, SquError> read(std::istream& is) {
-        std::vector<char> buffer((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
-        if (buffer.size() < SquPattern::kTotalFileSize) {
-            return std::unexpected(SquError::InvalidSize);
+        std::array<uint8_t, SquPattern::kTotalFileSize> buffer;
+        if (!is.read(reinterpret_cast<char*>(buffer.data()), buffer.size())) {
+            return std::unexpected(is.bad() ? SquError::IoError : SquError::InvalidSize);
         }
 
-        const uint8_t* ptr = reinterpret_cast<const uint8_t*>(buffer.data());
+        const uint8_t* ptr = buffer.data();
 
         // Assinatura Mágica: L"HTK-DSO\0" (16 bytes UTF-16LE: 48 00 54 00 4b 00 2d 00 44 00 53 00 4f 00 00 00)
         static constexpr uint8_t kExpectedMagic[16] = {

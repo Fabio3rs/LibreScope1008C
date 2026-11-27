@@ -105,11 +105,13 @@ void test_squ_round_trip() {
     std::string data = ss.str();
     TEST_ASSERT(data.size() == SquPattern::kTotalFileSize);
     TEST_ASSERT(static_cast<uint8_t>(data[34]) == 0x34 && static_cast<uint8_t>(data[35]) == 0x12);
+    ss << "suffix";
 
     // Lê de volta
     ss.seekg(0);
     auto read_res = SquFormat::read(ss);
     TEST_ASSERT(read_res.has_value());
+    TEST_ASSERT(ss.peek() == 's');
 
     const auto& parsed = read_res.value();
     TEST_ASSERT_NEAR(parsed.speed_us, 125.5, 1e-9);
