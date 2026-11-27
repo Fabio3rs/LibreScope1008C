@@ -21,6 +21,7 @@
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
+#include "hantek/service/acquisition.hpp"
 #include "hantek/storage/scope_set.hpp"
 #include "hantek/storage/session_document.hpp"
 
@@ -29,7 +30,7 @@ using namespace hantek;
 namespace {
 
 int import_set_vertical(const char* set_path, const char* session_path) {
-    std::ifstream input(set_path, std::ios::binary);
+    std::ifstream input(service::argument_path(set_path), std::ios::binary);
     if (!input) {
         std::cerr << "Não foi possível abrir o arquivo SET.\n";
         return 1;
@@ -40,7 +41,7 @@ int import_set_vertical(const char* set_path, const char* session_path) {
                       ? "Cabeçalho SET inválido.\n" : "Tabela de canais SET truncada.\n");
         return 1;
     }
-    auto [session, result] = storage::SessionDocument::load_from_file(session_path);
+    auto [session, result] = storage::SessionDocument::load_from_file(service::argument_path(session_path));
     if (!session) {
         std::cerr << result.error << '\n';
         return 1;
@@ -165,7 +166,7 @@ core::SampleRateCode parse_rate(std::string_view r) {
 
 } // namespace
 
-int main(int argc, char* argv[]) {
+static int run_cli(int argc, char* argv[]) {
     if (argc > 1 && std::string_view(argv[1]) == "--import-set-vertical") {
         if (argc == 4) return import_set_vertical(argv[2], argv[3]);
         std::cerr << "Uso: hantek_cli --import-set-vertical entrada.set sessao.json\n";
@@ -252,7 +253,7 @@ int main(int argc, char* argv[]) {
             }
             std::cout << "Modo       : Replay de Arquivo AMR Automotivo\n"
                       << "Arquivo    : " << file_path << "\n";
-            auto load_res = sim->load_amr_file(file_path);
+            auto load_res = sim->load_amr_file(service::argument_path(file_path));
             if (!load_res) {
                 std::cerr << "ERRO: Falha ao carregar arquivo AMR: " << static_cast<int>(load_res.error()) << "\n";
                 return 1;
@@ -476,7 +477,7 @@ int main(int argc, char* argv[]) {
             std::cerr << "Nenhuma amostra em volts para exportar\n";
             return 1;
         }
-        std::ofstream csv(export_csv);
+        std::ofstream csv(service::argument_path(export_csv));
         if (csv.is_open()) {
             std::cout << "Exportando dados para CSV: " << export_csv << " ... ";
             csv << "sample_index";
@@ -517,3 +518,23 @@ int main(int argc, char* argv[]) {
     device->close();
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** wide_args) {
+    std::vector<std::string> arguments;
+    arguments.reserve(argc);
+    for (int i = 0; i < argc; ++i) {
+        const auto utf8 = std::filesystem::path(wide_args[i]).u8string();
+        arguments.emplace_back(utf8.begin(), utf8.end());
+    }
+    std::vector<char*> argv;
+    argv.reserve(arguments.size() + 1);
+    for (auto& argument : arguments) argv.push_back(argument.data());
+    argv.push_back(nullptr);
+    return run_cli(argc, argv.data());
+}
+#else
+int main(int argc, char** argv) {
+    return run_cli(argc, argv);
+}
+#endif
