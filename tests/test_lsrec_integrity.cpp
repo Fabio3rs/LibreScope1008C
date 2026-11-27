@@ -726,6 +726,8 @@ void check_integrity_across_byte_boundaries(bool raw,
             TEST_ASSERT(read_entire_file(candidate) == damaged);
             CaptureReader sequential;
             TEST_ASSERT(sequential.open(recovered));
+            TEST_ASSERT(sequential.header().version == CAPTURE_FORMAT_VERSION_5 &&
+                        sequential.segment_identity() == identity);
             const auto audit = sequential.audit_integrity();
             TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps &&
                         audit.total_blocks_found == 1 && audit.has_terminal_gap &&
@@ -734,13 +736,15 @@ void check_integrity_across_byte_boundaries(bool raw,
             const auto actual = sequential.read_next_block();
             TEST_ASSERT(actual && actual->sequence_id == expected->sequence_id &&
                         actual->host_timestamp_ns == expected->host_timestamp_ns &&
-                        actual->time_quality == expected->time_quality);
+                        actual->time_quality == expected->time_quality &&
+                        actual->session_id == expected->session_id);
             TEST_ASSERT(actual->channels == expected->channels && actual->raw_channels == expected->raw_channels);
             IndexedCaptureReader index;
             TEST_ASSERT(index.open_file(recovered) && index.total_blocks() == 1);
             TEST_ASSERT(index.terminal_gap_offsets().size() == 1);
             const auto indexed = index.read_block(0);
-            TEST_ASSERT(indexed && indexed->sequence_id == actual->sequence_id);
+            TEST_ASSERT(indexed && indexed->sequence_id == actual->sequence_id &&
+                        indexed->session_id == expected->session_id);
             if (raw) {
                 for (size_t ch = 0; ch < 4; ++ch) {
                     std::vector<float> physical;
