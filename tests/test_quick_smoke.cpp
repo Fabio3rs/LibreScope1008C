@@ -1198,9 +1198,24 @@ int main(int argc, char* argv[]) {
     auto* flushInterval = dialog->findChild<QQuickItem*>("recordingFlush");
     if (!configScroll || !flushInterval || flushInterval->height() < 44)
         return smoke_failure(__LINE__);
-    const auto bottom = configScroll->property("contentHeight").toDouble() - configScroll->height();
-    if (bottom <= 0 || !configScroll->setProperty("contentY", bottom))
-        return smoke_failure(__LINE__);
+    const auto flushVisible = [&] {
+        const auto center = flushInterval->mapToItem(configScroll, flushInterval->boundingRect().center());
+        return center.y() >= 0 && center.y() < configScroll->height();
+    };
+    if (flushVisible()) return smoke_failure(__LINE__);
+    const auto dragStart = configScroll->mapToScene(QPointF(8, configScroll->height() - 20)).toPoint();
+    const int dragDistance = int(configScroll->height()) - 40;
+    for (int drag = 0; drag < 4 && !flushVisible(); ++drag) {
+        QTest::touchEvent(window, touchscreen).press(0, dragStart, window);
+        for (int step = 1; step <= 6; ++step) {
+            QTest::touchEvent(window, touchscreen).move(0, dragStart - QPoint(0, step * dragDistance / 6), window);
+            QTest::qWait(15);
+        }
+        QTest::touchEvent(window, touchscreen).release(0, dragStart - QPoint(0, dragDistance), window);
+        if (!QTest::qWaitFor([&] { return !configScroll->property("moving").toBool(); }, 1500))
+            return smoke_failure(__LINE__);
+    }
+    if (!flushVisible()) return smoke_failure(__LINE__);
     const auto increaseFlush = flushInterval->mapToScene(
         QPointF(flushInterval->width() - 22, flushInterval->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, increaseFlush, window);
