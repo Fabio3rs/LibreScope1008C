@@ -8,6 +8,7 @@
 #include <cstring>
 #include <cmath>
 #include <numeric>
+#include <ranges>
 
 namespace hantek::recording {
 
@@ -60,6 +61,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    offset_runs_ = std::move(other.offset_runs_);
     attribute_runs_ = std::move(other.attribute_runs_);
     dense_attributes_ = std::move(other.dense_attributes_);
     sequence_runs_ = std::move(other.sequence_runs_);
@@ -83,6 +85,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    offset_runs_ = std::move(other.offset_runs_);
     attribute_runs_ = std::move(other.attribute_runs_);
     dense_attributes_ = std::move(other.dense_attributes_);
     sequence_runs_ = std::move(other.sequence_runs_);
@@ -105,6 +108,7 @@ void IndexedCaptureReader::close() {
     is_open_ = false;
     segments_.clear();
     entries_.clear();
+    offset_runs_.clear();
     attribute_runs_.clear();
     dense_attributes_.clear();
     sequence_runs_.clear();
@@ -132,7 +136,7 @@ uint64_t IndexedCaptureReader::total_samples_per_channel() const noexcept {
     std::lock_guard lock(mutex_);
     if (entries_.empty()) return 0;
     const auto& last = entries_.back();
-    return last.global_sample_offset + last.points_per_channel;
+    return sample_offset_at(entries_.size() - 1) + last.points_per_channel;
 }
 
 double IndexedCaptureReader::sample_rate_hz() const noexcept {
@@ -463,8 +467,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             return std::unexpected(indexed_read_error(decoded.error()));
         }
 
-        const StoredBlock entry{offset, b_hdr.timestamp_ns, running_sample_offset,
+        const StoredBlock entry{b_hdr.timestamp_ns, static_cast<uint32_t>(offset),
+                                static_cast<uint32_t>(running_sample_offset),
                                 b_hdr.points_per_channel, b_hdr.block_crc32};
+        append_offset_high(offset, running_sample_offset);
         constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
         const bool gap_before = gap_before_segment || pending_terminal_gap ||
                                 (expected && *expected != b_hdr.seq_id) || (b_hdr.flags & gap_flags);
@@ -584,13 +590,12 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
     std::lock_guard lock(mutex_);
     if (entries_.empty()) return std::nullopt;
 
-    auto it = std::upper_bound(entries_.begin(), entries_.end(), sample_index,
-        [](uint64_t val, const StoredBlock& e) {
-            return val < (e.global_sample_offset + e.points_per_channel);
-        });
-
-    if (it == entries_.end()) return std::nullopt;
-    return std::distance(entries_.begin(), it);
+    const auto blocks = std::views::iota(size_t{0}, entries_.size());
+    const auto it = std::ranges::upper_bound(blocks, sample_index, {}, [&](size_t block) {
+        return sample_offset_at(block) + entries_[block].points_per_channel;
+    });
+    if (it == blocks.end()) return std::nullopt;
+    return *it;
 }
 
 std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double seconds) const {
@@ -599,15 +604,14 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
 
     const auto segment = std::ranges::upper_bound(segments_, seconds, {}, &IndexedSegment::elapsed_end_seconds);
     if (segment == segments_.end()) return std::nullopt;
-    const auto first = entries_.begin() + segment->first_entry_idx;
-    const auto end = first + segment->entry_count;
+    const auto blocks = std::views::iota(segment->first_entry_idx, segment->first_entry_idx + segment->entry_count);
     const auto rate = segment_sample_rate(segment->header);
-    const auto block = std::ranges::upper_bound(first, end, seconds, {}, [&](const StoredBlock& entry) {
+    const auto block = std::ranges::upper_bound(blocks, seconds, {}, [&](size_t index) {
         return segment->elapsed_start_seconds +
-            static_cast<double>(entry.global_sample_offset - segment->start_global_sample) / rate;
+            static_cast<double>(sample_offset_at(index) - segment->start_global_sample) / rate;
     });
-    if (block == first) return std::nullopt;
-    return static_cast<size_t>(std::distance(entries_.begin(), block - 1));
+    if (block == blocks.begin()) return std::nullopt;
+    return *(block - 1);
 }
 
 uint64_t IndexedCaptureReader::sequence_at(size_t block_index) const {
@@ -650,10 +654,29 @@ IndexedCaptureReader::BlockAttributes IndexedCaptureReader::attributes_at(size_t
     return run == attribute_runs_.begin() ? BlockAttributes{} : (run - 1)->attributes;
 }
 
+void IndexedCaptureReader::append_offset_high(uint64_t file_offset, uint64_t sample_offset) {
+    const OffsetRun next{entries_.size(), static_cast<uint32_t>(file_offset >> 32),
+                        static_cast<uint32_t>(sample_offset >> 32)};
+    const auto prior = offset_runs_.empty() ? OffsetRun{} : offset_runs_.back();
+    if (next.file_high != prior.file_high || next.sample_high != prior.sample_high)
+        offset_runs_.push_back(next);
+}
+
+IndexedCaptureReader::OffsetRun IndexedCaptureReader::offset_high_at(size_t block) const {
+    const auto run = std::ranges::upper_bound(offset_runs_, block, {}, &OffsetRun::first_block);
+    return run == offset_runs_.begin() ? OffsetRun{} : *(run - 1);
+}
+
+uint64_t IndexedCaptureReader::sample_offset_at(size_t block) const {
+    return (static_cast<uint64_t>(offset_high_at(block).sample_high) << 32) | entries_[block].sample_offset_low;
+}
+
 BlockIndexMetadata IndexedCaptureReader::block_metadata(size_t block) const {
     const auto& entry = entries_.at(block);
     const auto attributes = attributes_at(block);
-    return {entry.file_offset, entry.timestamp_ns, entry.global_sample_offset,
+    const auto high = offset_high_at(block);
+    return {(static_cast<uint64_t>(high.file_high) << 32) | entry.file_offset_low, entry.timestamp_ns,
+            (static_cast<uint64_t>(high.sample_high) << 32) | entry.sample_offset_low,
             static_cast<uint32_t>(segment_at(block)), entry.points_per_channel, entry.block_crc32,
             attributes.trailing_adc_words, attributes.physical_scan_width, attributes.gap_before, attributes.flags};
 }

@@ -225,13 +225,21 @@ private:
     std::vector<IndexedSegment> segments_;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
     struct StoredBlock {
-        uint64_t file_offset;
         uint64_t timestamp_ns;
-        uint64_t global_sample_offset;
+        uint32_t file_offset_low;
+        uint32_t sample_offset_low;
         uint32_t points_per_channel;
         uint32_t block_crc32;
     };
-    static_assert(sizeof(StoredBlock) == 32);
+    static_assert(sizeof(StoredBlock) == 24);
+    struct OffsetRun {
+        size_t first_block{};
+        uint32_t file_high{};
+        uint32_t sample_high{};
+    };
+    void append_offset_high(uint64_t file_offset, uint64_t sample_offset);
+    [[nodiscard]] OffsetRun offset_high_at(size_t block) const;
+    [[nodiscard]] uint64_t sample_offset_at(size_t block) const;
     struct BlockAttributes {
         uint8_t trailing_adc_words{};
         uint8_t physical_scan_width{};
@@ -249,6 +257,7 @@ private:
     [[nodiscard]] BlockAttributes attributes_at(size_t block) const;
     [[nodiscard]] BlockIndexMetadata block_metadata(size_t block) const;
     std::deque<StoredBlock> entries_;
+    std::vector<OffsetRun> offset_runs_;
     std::vector<AttributeRun> attribute_runs_;
     std::deque<BlockAttributes> dense_attributes_;
     struct SequenceRun {
