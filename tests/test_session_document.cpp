@@ -649,6 +649,21 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(metadata.channel_skew_ns == 800.0);
 }
 
+void test_fft_size_validation() {
+    for (double size : {255.0, 256.5, 4097.0, 65537.0, 1e100}) {
+        std::vector<std::string> warnings;
+        const auto restored = storage::FftSessionConfig::from_json(
+            json11::Json::object{{"size", size}}, warnings);
+        assert(restored.size == 1024 && warnings.size() == 1);
+    }
+    for (int size : {256, 65536}) {
+        std::vector<std::string> warnings;
+        const auto restored = storage::FftSessionConfig::from_json(
+            json11::Json::object{{"size", size}}, warnings);
+        assert(restored.size == size && warnings.empty());
+    }
+}
+
 int main(int argc, char* argv[]) {
     if (argc == 4 && std::string_view(argv[1]) == "--verify-restored-session") {
         QCoreApplication app(argc, argv);
@@ -663,6 +678,7 @@ int main(int argc, char* argv[]) {
 
     test_default_session();
     test_roundtrip_serialization();
+    test_fft_size_validation();
     test_generator_safety_never_auto_starts();
     test_schema_migration_and_compatibility();
     test_missing_and_partial_sections();
