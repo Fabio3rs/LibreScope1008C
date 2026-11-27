@@ -97,3 +97,5 @@ Com janela retangular e escala linear, a DLL retornou zero em todos os seus N/2 
 ### Dois tons coerentes
 
 Passe `--two-tone` ao probe e ao verificador para acrescentar a soma de duas senoides de 1 V e 0,25 V de pico nos bins 32 e 79. No Windows MinGW x86 Release, a DLL do hash acima e o LibreScope passaram na comparação com DFT direta para N de 256, 512, 1.024 e 2.048. São 48 pares por tamanho, dos quais 12 exercitam os dois tons, cobrindo seis janelas e duas escalas. JSONLs locais em `.work/vendor-fft/two-tone-*.jsonl`.
+
+Em `cfa9425d`, a reexecução de N=512 aprovou os modos padrão, impulso e Nyquist. Os JSONLs padrão e de impulso mantiveram os SHA-256 documentados. Como controle negativo do novo modo, zerar o bin 79 da saída linear retangular do LibreScope fez o verificador retornar código 1 e indicar precisamente o bin alterado. O controle alterado fica somente em `.work/vendor-fft/two-tone-512-invalid.jsonl`.
