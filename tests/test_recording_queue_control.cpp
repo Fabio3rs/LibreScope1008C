@@ -364,11 +364,13 @@ void test_memory_and_in_flight_accounting() {
     queue.finish();
 
     constexpr size_t payload = 4 * 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
-    TEST_ASSERT(empty.in_flight_bytes == 0);
+    TEST_ASSERT(empty.in_flight_bytes == 0 && empty.peak_in_flight_bytes == 0);
     TEST_ASSERT(full.occupied_slots == 4 && full.in_flight_bytes >= payload);
     TEST_ASSERT(full.retained_bytes == allocated && allocated >= empty.retained_bytes + payload);
     const auto drained = queue.statistics();
     TEST_ASSERT(drained.in_flight_bytes == 0 && drained.retained_bytes == allocated);
+    TEST_ASSERT(full.peak_in_flight_bytes == full.in_flight_bytes &&
+                drained.peak_in_flight_bytes == full.peak_in_flight_bytes);
 }
 
 // 7. Preservacao de amostras brutas raw16 na fila sem recalculolos repetidos

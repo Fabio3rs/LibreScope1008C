@@ -124,6 +124,7 @@ def check_daemon(executable, directory, fail):
                     finished = wait_status(lambda s: s["state"] == "finished")
                     diagnostics = request("recording")
                     assert int(diagnostics["in_flight_bytes"]) == 0
+                    assert 0 < int(diagnostics["peak_in_flight_bytes"]) <= int(diagnostics["last_retained_queue_bytes"])
                     assert int(diagnostics["retained_queue_bytes"]) == 0
                     assert int(diagnostics["last_retained_queue_bytes"]) > 0
                     subprocess.run([executable, "--verify-file", str(recorded), "--expect-blocks",

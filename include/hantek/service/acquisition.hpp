@@ -91,6 +91,7 @@ struct RecordingDiagnostics {
     uint64_t max_rotation_ns{};
     size_t occupied_queue_blocks{};
     size_t retained_queue_bytes{};
+    size_t peak_in_flight_bytes{};
 };
 
 // Retained blocks are immutable once published and shared by pointer. Readers

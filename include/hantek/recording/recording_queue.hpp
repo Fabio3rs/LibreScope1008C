@@ -45,6 +45,7 @@ public:
         size_t occupied_slots{};
         size_t in_flight_bytes{};
         size_t retained_bytes{};
+        size_t peak_in_flight_bytes{};
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
@@ -149,6 +150,7 @@ public:
         entry.retained_bytes = retained_slot_bytes(entry);
         retained_bytes_ = retained_bytes_ - previous_slot_bytes + entry.retained_bytes;
         in_flight_bytes_ += entry.retained_bytes;
+        statistics_.peak_in_flight_bytes = std::max(statistics_.peak_in_flight_bytes, in_flight_bytes_);
         ++size_;
         statistics_.peak_size = std::max(statistics_.peak_size, size_);
         available_.notify_one();
