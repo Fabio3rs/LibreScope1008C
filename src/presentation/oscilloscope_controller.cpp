@@ -632,19 +632,21 @@ void OscilloscopeController::service_reply() {
             } else if (measurements.size() == 8) {
                 for (int ch = 0; ch < 8; ++ch) {
                     const auto m = measurements[ch].toObject();
-                    auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble()); };
+                    const auto unavailable = std::numeric_limits<float>::quiet_NaN();
+                    auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble(unavailable)); };
                     const bool valid = !m.isEmpty();
                     const int unit = m.value("unit").toInt(-1);
                     if (unit >= 0 && unit <= static_cast<int>(core::PhysicalUnit::VoltsSquared))
                         batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
                     const float freq = value("frequency");
-                    const bool freq_valid = valid && (freq > 0.0f);
+                    const bool freq_valid = valid && std::isfinite(freq) && freq > 0.0f;
                     core::ChannelStatistics s{};
                     s.min_volts = value("min");
                     s.max_volts = value("max");
                     s.vpp_volts = value("vpp");
                     s.mean_volts = value("mean");
                     s.rms_volts = value("rms");
+                    s.vamp_volts = s.top_volts = s.base_volts = s.mid_volts = unavailable;
                     s.estimated_freq_hz = freq;
                     s.valid = valid;
                     s.freq_valid = freq_valid;
@@ -1043,15 +1045,18 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     };
 
     // 12 Medidas de Nível / Tensão
-    if (p == "vpp") return loc.toString(s.vpp_volts, 'f', 2) + " " + unit;
-    if (p == "vmax") return loc.toString(s.max_volts, 'f', 2) + " " + unit;
-    if (p == "vmin") return loc.toString(s.min_volts, 'f', 2) + " " + unit;
-    if (p == "vmean") return loc.toString(s.mean_volts, 'f', 2) + " " + unit;
-    if (p == "vamp") return loc.toString(s.vamp_volts, 'f', 2) + " " + unit;
-    if (p == "vtop") return loc.toString(s.top_volts, 'f', 2) + " " + unit;
-    if (p == "vbase") return loc.toString(s.base_volts, 'f', 2) + " " + unit;
-    if (p == "vmid") return loc.toString(s.mid_volts, 'f', 2) + " " + unit;
-    if (p == "vrms") return loc.toString(s.rms_volts, 'f', 2) + " " + unit;
+    const auto format_level = [&loc, &unit](float value) -> QString {
+        return std::isfinite(value) ? loc.toString(value, 'f', 2) + " " + unit : "---";
+    };
+    if (p == "vpp") return format_level(s.vpp_volts);
+    if (p == "vmax") return format_level(s.max_volts);
+    if (p == "vmin") return format_level(s.min_volts);
+    if (p == "vmean") return format_level(s.mean_volts);
+    if (p == "vamp") return format_level(s.vamp_volts);
+    if (p == "vtop") return format_level(s.top_volts);
+    if (p == "vbase") return format_level(s.base_volts);
+    if (p == "vmid") return format_level(s.mid_volts);
+    if (p == "vrms") return format_level(s.rms_volts);
     if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
         return s.cycle_rms_valid ? loc.toString(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
     }

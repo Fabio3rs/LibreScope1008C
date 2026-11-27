@@ -910,12 +910,18 @@ int main(int argc, char** argv) {
         QJsonArray resumedTraces{QJsonArray{3.0, 4.0}};
         for (int ch = 1; ch < 8; ++ch) resumedTraces.append(QJsonArray{});
         resumed["latest"] = resumedTraces;
+        QJsonArray resumedMeasurements{QJsonObject{{"rms", 3.5}, {"vpp", QJsonValue::Null}, {"min", 0.0}}};
+        for (int ch = 1; ch < 8; ++ch) resumedMeasurements.append(QJsonValue::Null);
+        resumed["measurements"] = resumedMeasurements;
         recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
         recoveryPeer->flush();
         require(poll([&] { return waiting.replay_position().contains("retomada em 3") &&
                                   waiting.replay_position().contains("0xC7 IN") &&
                                   waiting.get_channel_data_copy(0) == std::vector<float>{3.0f, 4.0f}; }),
                 "USB recovery did not restore the waveform with a gap notice");
+        require(waiting.getMeasurement(0, "vpp") == "---" && waiting.getMeasurement(0, "vtop") == "---" &&
+                waiting.getMeasurement(0, "vmin") == "0,00 V" && waiting.getMeasurement(0, "vrms") == "3,50 V",
+                "viewer confused unavailable IPC measurements with zero");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;
