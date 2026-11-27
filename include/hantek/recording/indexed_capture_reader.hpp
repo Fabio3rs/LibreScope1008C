@@ -239,15 +239,18 @@ private:
         uint8_t flags{};
         bool operator==(const BlockAttributes&) const = default;
     };
+    static_assert(sizeof(BlockAttributes) == 4);
     struct AttributeRun {
         size_t first_block;
         BlockAttributes attributes;
     };
     [[nodiscard]] size_t segment_at(size_t block) const;
+    void append_attributes(BlockAttributes attributes);
     [[nodiscard]] BlockAttributes attributes_at(size_t block) const;
     [[nodiscard]] BlockIndexMetadata block_metadata(size_t block) const;
     std::deque<StoredBlock> entries_;
     std::vector<AttributeRun> attribute_runs_;
+    std::deque<BlockAttributes> dense_attributes_;
     struct SequenceRun {
         size_t first_block;
         uint64_t first_sequence;

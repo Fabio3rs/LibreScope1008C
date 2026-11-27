@@ -709,6 +709,28 @@ void test_overview_preserves_peaks_and_gaps_after_compaction() {
     TEST_ASSERT(pulse && pulse->channels[0] == std::vector<float>{23.0f});
 }
 
+void test_dense_block_attributes_preserve_gap_locations() {
+    const auto path = test::temp_directory() / "alternating-gaps.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, 1));
+    for (uint64_t i = 0; i < 4200; ++i)
+        TEST_ASSERT(writer.write_batch(make_batch(i, 1, 1), i % 2 ? Flag_GapDetected : 0));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader(IndexedCaptureReader::EnvelopeMode::Overview);
+    TEST_ASSERT(reader.open_file(path));
+    for (size_t block : {size_t{0}, size_t{1}, size_t{4095}, size_t{4096}, size_t{4199}}) {
+        TEST_ASSERT(reader.index_entry(block).gap_before == (block % 2 != 0));
+        const auto batch = reader.read_block(block);
+        TEST_ASSERT(batch && batch->has_discontinuity == (block % 2 != 0));
+    }
+    std::vector<float> minimum, maximum;
+    std::vector<bool> gaps;
+    std::vector<size_t> targets;
+    reader.get_session_envelope(0, minimum, maximum, 1, &gaps, &targets);
+    TEST_ASSERT(gaps == std::vector<bool>{true} && targets == std::vector<size_t>{1});
+}
+
 void test_windowed_read_and_decimation() {
     const std::filesystem::path file_path = test::temp_directory() / "test_window_decimate.lsrec";
     safe_remove(file_path);
@@ -914,6 +936,7 @@ int main() {
     run_test("test_overview_extrema_across_payload_chunks", test_overview_extrema_across_payload_chunks);
     std::cout << "=== TestIndexedCaptureReplay (G18) ===\n";
     run_test("test_overview_preserves_peaks_and_gaps_after_compaction", test_overview_preserves_peaks_and_gaps_after_compaction);
+    run_test("test_dense_block_attributes_preserve_gap_locations", test_dense_block_attributes_preserve_gap_locations);
     run_test("test_indexed_terminal_gap_and_trailer", test_indexed_terminal_gap_and_trailer);
     run_test("test_indexed_payload_crc", test_indexed_payload_crc);
     run_test("test_recovery_preserves_explicit_gaps", test_recovery_preserves_explicit_gaps);

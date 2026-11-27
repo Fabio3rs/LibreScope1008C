@@ -61,6 +61,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
     attribute_runs_ = std::move(other.attribute_runs_);
+    dense_attributes_ = std::move(other.dense_attributes_);
     sequence_runs_ = std::move(other.sequence_runs_);
     envelope_mode_ = other.envelope_mode_;
     overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
@@ -83,6 +84,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
     attribute_runs_ = std::move(other.attribute_runs_);
+    dense_attributes_ = std::move(other.dense_attributes_);
     sequence_runs_ = std::move(other.sequence_runs_);
     envelope_mode_ = other.envelope_mode_;
     overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
@@ -104,6 +106,7 @@ void IndexedCaptureReader::close() {
     segments_.clear();
     entries_.clear();
     attribute_runs_.clear();
+    dense_attributes_.clear();
     sequence_runs_.clear();
     envelopes_.clear();
     overview_blocks_per_envelope_ = 1;
@@ -469,9 +472,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         pending_terminal_gap = false;
         expected = b_hdr.seq_id + 1;
 
-        const BlockAttributes attributes{b_hdr.trailing_adc_words, b_hdr.physical_scan_width, gap_before, b_hdr.flags};
-        if (attributes != (attribute_runs_.empty() ? BlockAttributes{} : attribute_runs_.back().attributes))
-            attribute_runs_.push_back({entries_.size(), attributes});
+        append_attributes({b_hdr.trailing_adc_words, b_hdr.physical_scan_width, gap_before, b_hdr.flags});
         if (envelope_mode_ != EnvelopeMode::Skip) {
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
                 auto& minimum = envelope.min_volts[ch];
@@ -620,7 +621,31 @@ size_t IndexedCaptureReader::segment_at(size_t block) const {
     return static_cast<size_t>(std::distance(segments_.begin(), segment) - 1);
 }
 
+void IndexedCaptureReader::append_attributes(BlockAttributes attributes) {
+    if (!dense_attributes_.empty()) {
+        dense_attributes_.push_back(attributes);
+        return;
+    }
+    const size_t block = entries_.size();
+    if (attributes != (attribute_runs_.empty() ? BlockAttributes{} : attribute_runs_.back().attributes))
+        attribute_runs_.push_back({block, attributes});
+    // Switch once runs are more expensive than storing four bytes per block.
+    if (block < 4096 || attribute_runs_.size() <= block / (sizeof(AttributeRun) / sizeof(BlockAttributes)))
+        return;
+    auto run = attribute_runs_.begin();
+    BlockAttributes current{};
+    for (size_t i = 0; i <= block; ++i) {
+        if (run != attribute_runs_.end() && run->first_block == i) {
+            current = run->attributes;
+            ++run;
+        }
+        dense_attributes_.push_back(current);
+    }
+    std::vector<AttributeRun>().swap(attribute_runs_);
+}
+
 IndexedCaptureReader::BlockAttributes IndexedCaptureReader::attributes_at(size_t block) const {
+    if (!dense_attributes_.empty()) return dense_attributes_[block];
     const auto run = std::ranges::upper_bound(attribute_runs_, block, {}, &AttributeRun::first_block);
     return run == attribute_runs_.begin() ? BlockAttributes{} : (run - 1)->attributes;
 }
@@ -675,7 +700,13 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         const size_t block_end = end == envelopes_.size() ? entries_.size() : end * group_width;
         size_t target = first;
         bool has_gap = false;
-        if (gaps || seek_targets) {
+        if ((gaps || seek_targets) && !dense_attributes_.empty()) {
+            const auto from = dense_attributes_.begin() + first;
+            const auto to = dense_attributes_.begin() + block_end;
+            const auto gap = std::find_if(from, to, [](const BlockAttributes& attributes) { return attributes.gap_before; });
+            has_gap = gap != to;
+            if (has_gap) target = first + static_cast<size_t>(gap - from);
+        } else if (gaps || seek_targets) {
             auto run = std::ranges::upper_bound(attribute_runs_, first, {}, &AttributeRun::first_block);
             has_gap = run != attribute_runs_.begin() && (run - 1)->attributes.gap_before;
             if (!has_gap) {
@@ -686,10 +717,10 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
                     break;
                 }
             }
-            if (!has_gap && end == envelopes_.size() && segments_.back().terminal_gap) {
-                target = block_end - 1;
-                has_gap = true;
-            }
+        }
+        if ((gaps || seek_targets) && !has_gap && end == envelopes_.size() && segments_.back().terminal_gap) {
+            target = block_end - 1;
+            has_gap = true;
         }
         if (gaps) (*gaps)[bin] = has_gap;
         if (seek_targets) seek_targets->push_back(target);
