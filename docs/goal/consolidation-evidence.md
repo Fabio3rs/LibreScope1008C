@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C12: em `4a6c8501`, o teste da máquina de estados manteve o Single sem gravação armado no transporte USB simulado até expirar o prazo de 100 ms. Verificou saída 1, estado Erro e zero janelas concluídas. O caso de cancelamento explícito continuou retornando a Pronto. `TestAcquisitionStateMachine` passou no Windows (5,40 s) e no WSL2 com ASan/UBSan (5,21 s). `TestAcqdArguments` passou também na mesma rodada Windows (5,07 s).
+
 C07/C08/C18: o auditor usando o daemon de leitura instrumentado em `0a55a0f2` verificou 43 segmentos fechados da captura física pós-queda, com 511.602 blocos e 1.145.794 amostras por canal em 12.901,882 s. A lacuna continuou restrita ao segmento 13. O log do gravador aos 13.128,7 s registrava zero overruns, recusas e abandonos de fila, com pico de ocupação de 49/64. O processo de captura permaneceu ativo. Manifesto e auditoria em `/tmp/librescope-usb-checkpoint.ujELfN`. A sessão evidencia retomada sustentada após a lacuna; o aceite físico de oito horas sem lacunas permanece pendente.
 
 C12: em `0a55a0f2`, `TestAcquisitionStateMachine` esperou a consulta USB A5 sem disparo no transporte simulado, confirmou o estado Armado e cancelou pelo stop token. A aquisição retornou a Pronto sem completar janela. O teste passou no Windows (5,29 s) e no WSL2 com ASan/UBSan (5,10 s). `TestAcqdArguments` também confirmou no Windows a gravação Single simulada de um bloco e a rejeição de Single em Roll e Scan. O cenário físico segue pendente.
