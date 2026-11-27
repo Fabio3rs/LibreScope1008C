@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C11: em `5d03568b`, `TestXyPlot` verificou um trecho de 32 pares em fase separado por uma lacuna de outro trecho em oposição de fase. A estimativa retornou 0° para o primeiro trecho, o mais longo. Ao fragmentar os dados em trechos com menos de 16 pares, o gráfico manteve os pontos disponíveis, com fase indisponível. Passou no WSL2 e no Windows com Qt offscreen. A validação com referência física de fase segue pendente.
+
 C11/C17: `TestFftIntegration` em `5bd6beb2` passou no Windows e no WSL2 com as primeiras 256 amostras normalizadas de CH1 do lote USB 47. A taxa nominal de 100 kSa/s deu espaçamento de 390,625 Hz e Nyquist de 50 kHz. A janela retangular teve pico no bin 3, a 1.171,875 Hz, com magnitude normalizada de 0,039523342780784058 calculada por DFT direta a partir da fixture. A frequência do bin tem a resolução da janela e a magnitude não é uma medição calibrada em volts.
 
 C07/C14: em `c2f05d08`, o smoke de 800×480 posicionou a área de configuração por rolagem programática, tocou a seta do controle de flush e verificou 0 → 50 ms. `TestQuickSoftwareSmoke` passou offscreen no Windows (11,97 s) e WSL2 (10,75 s). O ensaio usa entrada sintetizada e não cobre a rolagem por toque até esse controle.
