@@ -100,6 +100,30 @@ int main(int argc, char* argv[]) {
     window->show();
 
     const auto args = app.arguments();
+    if (args.contains("--exercise-service-generator-readback")) {
+        scope_ctrl.set_mode(2);
+        auto* dialog = window->findChild<QObject*>("generatorDialog");
+        if (!dialog || !QMetaObject::invokeMethod(dialog, "open"))
+            return smoke_failure(__LINE__);
+        auto* panel = dialog->findChild<QObject*>("generatorDevicePanelButton");
+        auto* read = dialog->findChild<QObject*>("readGeneratorButton");
+        if (!panel || !read || !panel->setProperty("checked", true) || !QTest::qWaitFor([&] {
+                return scope_ctrl.service_ready() && read->property("enabled").toBool();
+            }, 5000) || !QMetaObject::invokeMethod(read, "clicked") ||
+            !QTest::qWaitFor([&] {
+                return !scope_ctrl.generator_request_pending() &&
+                       scope_ctrl.generator_state_origin() == "device_reported" &&
+                       gen_ctrl.pattern().point_count() == 1440;
+            }, 5000))
+            return smoke_failure(__LINE__);
+        for (size_t i = 0; i < 1440; ++i) {
+            const auto expected = (73 * i + 19 * (i / 256)) & 255;
+            for (size_t bit = 0; bit < 8; ++bit)
+                if (gen_ctrl.pattern().get_bit(i, bit) != ((expected >> bit) & 1u))
+                    return smoke_failure(__LINE__);
+        }
+        return window->close() ? 0 : 1;
+    }
     const auto recoveredReplay = args.indexOf("--exercise-recovered-replay");
     if (recoveredReplay >= 0) {
         if (recoveredReplay + 1 >= args.size()) return smoke_failure(__LINE__);
