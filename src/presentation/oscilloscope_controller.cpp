@@ -182,6 +182,7 @@ void OscilloscopeController::clear_service_samples() {
         std::lock_guard lock(data_mutex_);
         latest_batch_ = {};
         service_display_ = {};
+        service_analysis_has_transforms_ = false;
         service_display_positions_ = {};
         service_source_span_ = {};
     }
@@ -650,6 +651,7 @@ void OscilloscopeController::service_reply() {
             {
                 std::lock_guard lock(data_mutex_);
                 service_display_ = std::move(display);
+                service_analysis_has_transforms_ = has_analysis && transforms.size() == 8;
                 service_display_positions_ = std::move(positions);
                 service_source_span_ = source_spans;
             }
@@ -742,6 +744,7 @@ void OscilloscopeController::set_mode(int mode) {
         std::lock_guard lock(data_mutex_);
         latest_batch_ = {};
         service_display_ = {};
+        service_analysis_has_transforms_ = false;
         service_display_positions_ = {};
         service_source_span_ = {};
     }
@@ -3009,14 +3012,17 @@ void OscilloscopeController::captureReference(int source_channel) {
     }
 
     core::SampleBatch batch_copy;
+    bool has_acquisition_metadata;
     {
         std::lock_guard lock(data_mutex_);
         batch_copy.copy_metadata_from(latest_batch_);
         batch_copy.channels[source_channel] = latest_batch_.channels[source_channel];
+        has_acquisition_metadata = mode_ != 2 || service_analysis_has_transforms_;
     }
 
     auto ref = dsp::ReferenceManager::capture_from_channel(
         source_channel, batch_copy, batch_copy.transforms[source_channel], "REF");
+    if (!has_acquisition_metadata) ref.acquisition.reset();
     if (ref.empty()) {
         set_ref_file_error("O canal selecionado ainda não tem amostras para capturar.");
         return;
