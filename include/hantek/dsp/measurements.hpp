@@ -6,6 +6,7 @@
 #include <optional>
 #include <algorithm>
 #include <array>
+#include <limits>
 #include "hantek/core/types.hpp"
 #include "hantek/core/samples.hpp"
 
@@ -20,7 +21,8 @@ struct PulseMeasurements {
 
 /// Estrutura para os 5 maiores picos e 5 menores vales (algoritmo PreMeas de MeasDll.dll)
 struct PeakTroughArray {
-    std::array<int16_t, 5> top_peaks{-32767, -32767, -32767, -32767, -32767};
+    static constexpr auto lowest = std::numeric_limits<int16_t>::min();
+    std::array<int16_t, 5> top_peaks{lowest, lowest, lowest, lowest, lowest};
     std::array<int16_t, 5> top_troughs{32767, 32767, 32767, 32767, 32767};
 
     [[nodiscard]] int16_t trimmed_peak() const { return top_peaks[4]; }

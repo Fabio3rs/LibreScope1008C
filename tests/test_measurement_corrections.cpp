@@ -223,6 +223,17 @@ void test_ignition_invalidation_when_signal_lost() {
     TEST_ASSERT(controller.diagnostic_text().isEmpty());
 }
 
+void test_pre_meas_full_signed_range() {
+    const auto lowest = std::numeric_limits<int16_t>::min();
+    const auto highest = std::numeric_limits<int16_t>::max();
+    const std::array<int16_t, 6> signal{lowest, highest, lowest, lowest, lowest, lowest};
+    const auto extrema = SignalProcessor::pre_meas(signal);
+    TEST_ASSERT((extrema.top_peaks == std::array<int16_t, 5>{highest, lowest, lowest, lowest, lowest}));
+    TEST_ASSERT((extrema.top_troughs == std::array<int16_t, 5>{lowest, lowest, lowest, lowest, lowest}));
+    const auto constant = SignalProcessor::pre_meas(std::span(signal).first(1));
+    TEST_ASSERT(constant.max_peak() == lowest && constant.trimmed_peak() == lowest);
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - Measurement Calculations & Ignition Corrections (G10) ===\n";
 
@@ -232,6 +243,7 @@ int main() {
     run_test("PreMeas decreasing ramp validation", test_pre_meas_decreasing_ramp);
     run_test("PreMeas constant and small series resilience", test_pre_meas_constant_and_small_series);
     run_test("PreMeas saturated series boundaries", test_pre_meas_saturated_series);
+    run_test("PreMeas full signed range", test_pre_meas_full_signed_range);
     run_test("Ignition analysis decoupled from presentation V/div", test_ignition_analysis_decoupled_from_volt_div);
     run_test("Ignition diagnostic invalidation upon signal loss", test_ignition_invalidation_when_signal_lost);
 
