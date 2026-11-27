@@ -884,6 +884,8 @@ O leitor também passou a manter a área de trabalho inicializada e restringir l
 
 O DHAT mediu o recorte de três amostras de CH1 e CH8 dentro do bloco raw16 de 48 MiB, com cache configurado em 32 MiB. O exportador WSL2 Release acumulou 505.130 bytes em 104 alocações e atingiu pico de 414.860 bytes de heap vivo, com zero bytes ao fim. O CSV coincidiu com o resultado sem instrumentação. Perfil em `/tmp/ls-slice-dhat.cIVoFM/dhat.json`.
 
+Na revisão `534d3e7`, a revalidação WSL2 GCC Release com Valgrind Memcheck cobriu TestCaptureRecording, TestIndexedCaptureReplay e TestStreamingExport após as mudanças de reutilização e recorte. Os três processos saíram com zero erros e zero bytes de heap vivos. Logs em `/tmp/ls-buffer-memcheck.T9eRkB`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
