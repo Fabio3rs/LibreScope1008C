@@ -373,6 +373,7 @@ ApplicationWindow {
             recordingSegmentTime.value = scopeController.recordingSegmentSeconds
             recordingDiskReserve.value = scopeController.recordingDiskReserveMiB
             recordingSync.checked = scopeController.recordingSyncOnClose
+            recordingFlush.value = scopeController.recordingFlushMs
             selectRates(scopeController.serviceRate)
             const settings = scopeController.serviceSettings
             ranges = settings.channel_ranges || {}
@@ -614,6 +615,18 @@ ApplicationWindow {
                 text: "−1 usa o padrão do serviço. 0 desativa a reserva."
                 color: ScopeTheme.textMuted
             }
+            Label { text: qsTr("Flush periódico (ms)") }
+            TouchSpinBox {
+                id: recordingFlush
+                objectName: "recordingFlush"
+                from: 0
+                to: 60000
+                stepSize: 50
+                editable: true
+                Layout.minimumHeight: 44
+                Accessible.name: qsTr("Intervalo de flush em milissegundos")
+                Accessible.description: qsTr("Zero usa o padrão do serviço.")
+            }
             CheckBox {
                 id: recordingSync
                 Layout.columnSpan: 2
@@ -647,6 +660,7 @@ ApplicationWindow {
             scopeController.recordingSegmentSeconds = recordingSegmentTime.value
             scopeController.recordingDiskReserveMiB = recordingDiskReserve.value
             scopeController.recordingSyncOnClose = recordingSync.checked
+            scopeController.recordingFlushMs = recordingFlush.value
             let settings = {}
             if (showRanges) settings.channel_ranges = ranges
             if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"

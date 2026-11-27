@@ -65,6 +65,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(int recordingSegmentSeconds MEMBER recording_segment_seconds_)
     Q_PROPERTY(int recordingDiskReserveMiB MEMBER recording_disk_reserve_mib_)
     Q_PROPERTY(bool recordingSyncOnClose MEMBER recording_sync_on_close_)
+    Q_PROPERTY(int recordingFlushMs MEMBER recording_flush_ms_)
     Q_PROPERTY(QString recordingManifest READ recording_manifest NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool sampleTimingAvailable READ sample_timing_available NOTIFY cursorReadoutsChanged)
@@ -604,6 +605,7 @@ private:
     int recording_segment_seconds_ = 0;
     int recording_disk_reserve_mib_ = -1;
     bool recording_sync_on_close_ = false;
+    int recording_flush_ms_ = 0;
     QString preview_revision_;
     int requested_analysis_points_{};
     QString service_capture_generation_;

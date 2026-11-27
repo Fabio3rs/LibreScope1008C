@@ -110,8 +110,12 @@ int main(int argc, char* argv[]) {
             !QMetaObject::invokeMethod(dialog, "open"))
             return smoke_failure(__LINE__);
         auto* seconds = dialog->findChild<QObject*>("recordingSegmentTime");
+        auto* flush = dialog->findChild<QObject*>("recordingFlush");
         if (!seconds || !seconds->setProperty("value", 1) ||
+            !flush || !flush->setProperty("value", 175) ||
             !dialog->setProperty("selectedMask", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
+            return smoke_failure(__LINE__);
+        if (scope_ctrl.property("recordingFlushMs").toInt() != 175)
             return smoke_failure(__LINE__);
         if (!QTest::qWaitFor([&] { return scope_ctrl.service_channel_mask() == 1; }, 5000))
             return smoke_failure(__LINE__);

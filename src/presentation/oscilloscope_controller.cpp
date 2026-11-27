@@ -149,6 +149,7 @@ void OscilloscopeController::start() {
             if (recording_disk_reserve_mib_ >= 0)
                 request["disk_reserve_bytes"] = qint64(recording_disk_reserve_mib_) * 1024 * 1024;
             if (recording_sync_on_close_) request["sync_on_close"] = true;
+            if (recording_flush_ms_ > 0) request["flush_ms"] = recording_flush_ms_;
             service_request(request);
         }
         return;
