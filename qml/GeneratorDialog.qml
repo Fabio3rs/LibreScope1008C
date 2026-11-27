@@ -30,6 +30,44 @@ Dialog {
     property string fileError: ""
     property string timingError: ""
 
+    readonly property bool deviceAvailable: scopeController.mode === 0 ||
+        (scopeController.mode === 2 && scopeController.serviceReady)
+    readonly property bool deviceIdle: deviceAvailable && !scopeController.generatorRequestPending
+    readonly property bool canStart: deviceIdle && scopeController.generatorConfigured &&
+        scopeController.generatorStateOrigin !== "unknown" && !scopeController.generatorRunning
+
+    Dialog {
+        id: confirmOutput
+        objectName: "confirmGeneratorOutput"
+        title: scopeController.mode === 0 ? "Ativar gerador simulado" : "Ativar saída do gerador"
+        modal: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 32)
+        onAccepted: {
+            if (root.canStart)
+                scopeController.startGenerator()
+        }
+
+        contentItem: Label {
+            wrapMode: Text.WordWrap
+            text: "A ativação usa a tabela já enviada ao dispositivo."
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: "Cancelar"
+                implicitHeight: 48
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: "Ativar"
+                implicitHeight: 48
+                enabled: root.canStart
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+    }
+
     function openSqu(path) {
         const loaded = scopeController.loadGeneratorSqu(path)
         fileError = loaded ? "" : scopeController.generatorLastError
@@ -96,6 +134,16 @@ Dialog {
                     implicitHeight: 48
                     onClicked: savePattern.open()
                 }
+                Button {
+                    id: devicePanelButton
+                    objectName: "generatorDevicePanelButton"
+                    text: scopeController.generatorRequestPending ? "Gerador · Aguardando" :
+                          root.deviceAvailable && scopeController.generatorRunning &&
+                              scopeController.generatorStateOrigin !== "unknown" ?
+                              "Gerador · Ativo" : "Controlar gerador"
+                    implicitHeight: 48
+                    checkable: true
+                }
                 ComboBox {
                     id: presets
                     implicitHeight: 48
@@ -109,6 +157,65 @@ Dialog {
                         { label: "Motor de passo", key: "StepperHalf" }
                     ]
                     onActivated: scopeController.applyGeneratorPreset(currentValue)
+                }
+            }
+
+            Column {
+                width: parent.width
+                spacing: 8
+                visible: devicePanelButton.checked
+
+                Label {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: !root.deviceAvailable ? "Gerador indisponível" :
+                          scopeController.generatorRequestPending ? "Aguardando resposta do gerador…" :
+                          scopeController.generatorStateOrigin === "unknown" ? "Estado do gerador desconhecido" :
+                          scopeController.generatorRunning ? "Gerador ativo segundo o backend" :
+                          scopeController.generatorConfigured ? "Tabela configurada no backend" :
+                          "Gerador parado"
+                }
+
+                Flow {
+                    width: parent.width
+                    spacing: 8
+
+                    Button {
+                        objectName: "uploadGeneratorButton"
+                        text: "Enviar tabela"
+                        implicitHeight: 48
+                        enabled: root.deviceIdle && !scopeController.generatorRunning
+                        onClicked: scopeController.uploadGeneratorPattern()
+                    }
+                    Button {
+                        objectName: "readGeneratorButton"
+                        text: "Ler para o editor"
+                        implicitHeight: 48
+                        enabled: root.deviceIdle && scopeController.generatorHardwareReadbackSupported
+                        onClicked: scopeController.readbackGeneratorPattern()
+                    }
+                    Button {
+                        objectName: "startGeneratorButton"
+                        text: scopeController.mode === 0 ? "Ativar simulação" : "Ativar saída"
+                        implicitHeight: 48
+                        enabled: root.canStart
+                        onClicked: confirmOutput.open()
+                    }
+                    Button {
+                        objectName: "stopGeneratorButton"
+                        text: "Parar gerador"
+                        implicitHeight: 48
+                        enabled: root.deviceIdle && (scopeController.generatorRunning ||
+                            scopeController.generatorStateOrigin === "unknown")
+                        onClicked: scopeController.stopGenerator()
+                    }
+                }
+
+                Label {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    visible: text.length > 0
+                    text: scopeController.generatorLastError
                 }
             }
 

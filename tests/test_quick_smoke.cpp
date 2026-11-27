@@ -472,6 +472,35 @@ int main(int argc, char* argv[]) {
             !reloaded->get_bit(1435, 0) || reloaded->get_bit(1436, 0) ||
             !reloaded->get_bit(1438, 0) || !reloaded->get_bit(1439, 7)) return smoke_failure(__LINE__);
 
+        if (scope_ctrl.mode() != 0) return smoke_failure(__LINE__);
+        QMetaObject::invokeMethod(genDialog, "open");
+        auto* panel = genDialog->findChild<QObject*>("generatorDevicePanelButton");
+        auto* upload = genDialog->findChild<QObject*>("uploadGeneratorButton");
+        auto* read = genDialog->findChild<QObject*>("readGeneratorButton");
+        auto* startGenerator = genDialog->findChild<QObject*>("startGeneratorButton");
+        auto* stopGenerator = genDialog->findChild<QObject*>("stopGeneratorButton");
+        auto* confirm = genDialog->findChild<QObject*>("confirmGeneratorOutput");
+        if (!panel || !upload || !read || !startGenerator || !stopGenerator || !confirm)
+            return smoke_failure(__LINE__);
+        panel->setProperty("checked", true);
+        app.processEvents();
+        if (!QMetaObject::invokeMethod(upload, "clicked") || !scope_ctrl.generator_configured() ||
+            !QMetaObject::invokeMethod(startGenerator, "clicked") ||
+            !confirm->property("visible").toBool() || scope_ctrl.generator_running()) {
+            return smoke_failure(__LINE__);
+        }
+        if (!QMetaObject::invokeMethod(confirm, "accept") || !scope_ctrl.generator_running() ||
+            upload->property("enabled").toBool() ||
+            !QMetaObject::invokeMethod(stopGenerator, "clicked") || scope_ctrl.generator_running()) {
+            return smoke_failure(__LINE__);
+        }
+        if (!scope_ctrl.setGeneratorBit(1439, 7, false) ||
+            !QMetaObject::invokeMethod(read, "clicked") || !gen_ctrl.pattern().get_bit(1439, 7)) {
+            return smoke_failure(__LINE__);
+        }
+        panel->setProperty("checked", false);
+        QMetaObject::invokeMethod(genDialog, "close");
+
         if (!scope_ctrl.applyGeneratorPreset("CKP_60_2")) return smoke_failure(__LINE__);
         gen_ctrl.set_cursor1_percent(0.25);
         gen_ctrl.set_cursor2_percent(0.75);
