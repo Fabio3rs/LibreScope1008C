@@ -864,21 +864,38 @@ void test_v5_integrity_across_byte_boundaries() {
     check_integrity_across_byte_boundaries(false, CaptureSegmentIdentity{{2}, 1});
 }
 
-void test_recovery_with_intact_final_block_and_trailer() {
+void check_recovery_with_intact_final_block_and_trailer(bool raw,
+        std::optional<CaptureSegmentIdentity> identity) {
     const auto directory = test::temp_directory();
-    const auto source = directory / "damaged-middle.lsrec";
-    const auto target = directory / "recovered-middle.lsrec";
-    const CaptureSegmentIdentity identity{{1}, 1};
+    const std::string suffix = identity ? (raw ? "-v5-raw.lsrec" : "-v5-volts.lsrec")
+                                        : (raw ? "-v4.lsrec" : "-v3.lsrec");
+    const auto source = directory / ("damaged-middle" + suffix);
+    const auto target = directory / ("recovered-middle" + suffix);
     constexpr size_t points = 4;
-    constexpr size_t block_bytes = sizeof(BlockHeader) + points * 4 * sizeof(float);
+    const size_t block_bytes = sizeof(BlockHeader) + points * 4 * (raw ? sizeof(core::RawSample) : sizeof(float));
+    const auto format = raw ? SampleStorageFormat::RawAdc12_Int16 : SampleStorageFormat::Float32_Volts;
+    std::optional<CaptureTransformExtension> extension;
+    if (raw) extension.emplace();
     CaptureWriter writer;
-    TEST_ASSERT(writer.open(source, 100'000, 0x0F, SampleStorageFormat::Float32_Volts,
-                            0, 10, CaptureCreation::Exclusive, {}, false, {}, identity));
-    for (uint64_t seq = 10; seq < 13; ++seq)
-        TEST_ASSERT(writer.write_batch(make_test_batch(seq, 1'000'000'000 + seq * 10'000'000, points)));
+    TEST_ASSERT(writer.open(source, 100'000, 0x0F, format,
+                            0, 10, CaptureCreation::Exclusive, {}, false, extension, identity));
+    for (uint64_t seq = 10; seq < 13; ++seq) {
+        auto batch = make_test_batch(seq, 1'000'000'000 + seq * 10'000'000, points);
+        if (raw)
+            for (size_t ch = 0; ch < 4; ++ch)
+                batch.raw_channels[ch].assign(points, static_cast<core::RawSample>(2048 + ch + seq));
+        TEST_ASSERT(writer.write_batch(batch));
+    }
     TEST_ASSERT(writer.close(false, ClosureReason::Normal, true));
+    IndexedCaptureReader index;
+    TEST_ASSERT(index.open_file(source) && index.total_blocks() == 3);
+    const auto final_block = index.read_block(2);
+    TEST_ASSERT(final_block);
+    index.close();
     auto damaged = read_entire_file(source);
-    damaged[sizeof(CaptureFileHeader) + sizeof(CaptureSegmentExtension) + block_bytes + sizeof(BlockHeader)] ^= 1;
+    const auto header_bytes = sizeof(CaptureFileHeader) + (extension ? sizeof(CaptureTransformExtension) : 0) +
+                              (identity ? sizeof(CaptureSegmentExtension) : 0);
+    damaged[header_bytes + block_bytes + sizeof(BlockHeader)] ^= 1;
     write_entire_file(source, damaged);
 
     const auto result = recover_capture(source, target);
@@ -891,10 +908,18 @@ void test_recovery_with_intact_final_block_and_trailer() {
     TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps && audit.gaps_detected == 1 &&
                 audit.first_verified_sequence == 10 && audit.last_verified_sequence == 12 &&
                 !audit.has_terminal_gap && audit.closure_reason == ClosureReason::Recovered);
-    IndexedCaptureReader index;
     TEST_ASSERT(index.open_file(target) && index.total_blocks() == 2 && index.terminal_gap_offsets().empty());
     const auto resumed = index.read_block(1);
-    TEST_ASSERT(resumed && resumed->sequence_id == 12 && resumed->has_gap_before());
+    TEST_ASSERT(resumed && resumed->sequence_id == 12 && resumed->has_gap_before() &&
+                resumed->host_timestamp_ns == final_block->host_timestamp_ns &&
+                resumed->channels == final_block->channels && resumed->raw_channels == final_block->raw_channels);
+}
+
+void test_recovery_with_intact_final_block_and_trailer() {
+    check_recovery_with_intact_final_block_and_trailer(false, std::nullopt);
+    check_recovery_with_intact_final_block_and_trailer(true, std::nullopt);
+    check_recovery_with_intact_final_block_and_trailer(false, CaptureSegmentIdentity{{1}, 1});
+    check_recovery_with_intact_final_block_and_trailer(true, CaptureSegmentIdentity{{2}, 1});
 }
 
 void test_segment_identity_encoding() {
