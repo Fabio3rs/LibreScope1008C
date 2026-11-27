@@ -290,6 +290,7 @@ public:
 
     // Métodos Q_INVOKABLE para extração de dados FFT (G21)
     Q_INVOKABLE QVariantList getFftMagnitudes() const;
+    Q_INVOKABLE QVariantList getFftEnvelope(int columns) const;
     Q_INVOKABLE QVariantList getFftPhases() const;
     Q_INVOKABLE QVariantList getFftFrequencies() const;
 

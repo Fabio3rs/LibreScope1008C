@@ -311,6 +311,21 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(!freqs.isEmpty());
     TEST_ASSERT(mags.size() == phases.size());
     TEST_ASSERT(mags.size() == freqs.size());
+    const auto envelope = controller.getFftEnvelope(16);
+    TEST_ASSERT(envelope.size() <= 34);
+    TEST_ASSERT(envelope.front().toPointF().x() == 0.0);
+    TEST_ASSERT(envelope.back().toPointF().x() == 1.0);
+    bool peak_found = false;
+    double previous_x = -1;
+    for (const auto& value : envelope) {
+        const auto point = value.toPointF();
+        TEST_ASSERT(point.x() > previous_x);
+        previous_x = point.x();
+        if (std::abs(point.x() * controller.fft_nyquist_frequency() - frequency) < 1e-6 &&
+            std::abs(point.y() - controller.fft_peak_magnitude()) < 1e-6)
+            peak_found = true;
+    }
+    TEST_ASSERT(peak_found);
 
     std::vector<double> published;
     QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, &loop, [&] {

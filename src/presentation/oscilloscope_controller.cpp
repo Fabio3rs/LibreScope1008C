@@ -1942,6 +1942,30 @@ QVariantList OscilloscopeController::getFftMagnitudes() const {
     return list;
 }
 
+QVariantList OscilloscopeController::getFftEnvelope(int columns) const {
+    std::lock_guard lock(fft_mutex_);
+    const auto& bins = latest_fft_.magnitudes;
+    if (columns <= 0 || bins.size() < 2) return {};
+    const auto buckets = std::min(bins.size(), static_cast<size_t>(std::min(columns, 4096)));
+    QVariantList points;
+    points.reserve(static_cast<qsizetype>(2 * buckets + 2));
+    const auto append = [&](size_t index) {
+        const double x = static_cast<double>(index) / static_cast<double>(bins.size() - 1);
+        points.append(QPointF(x, bins[index]));
+    };
+    append(0);
+    for (size_t bucket = 0; bucket < buckets; ++bucket) {
+        const auto begin = bins.begin() + bucket * bins.size() / buckets;
+        const auto end = bins.begin() + (bucket + 1) * bins.size() / buckets;
+        const auto [minimum, maximum] = std::minmax_element(begin, end);
+        const auto [first, last] = std::minmax(minimum, maximum);
+        if (first != bins.begin() && first != bins.end() - 1) append(first - bins.begin());
+        if (last != first && last != bins.end() - 1) append(last - bins.begin());
+    }
+    append(bins.size() - 1);
+    return points;
+}
+
 QVariantList OscilloscopeController::getFftPhases() const {
     std::lock_guard lock(fft_mutex_);
     QVariantList list;

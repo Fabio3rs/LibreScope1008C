@@ -232,19 +232,19 @@ Dialog {
                             const ctx = getContext("2d")
                             ctx.clearRect(0, 0, width, height)
                             if (!visible || width < 100) return
-                            const bins = scopeController.getFftMagnitudes()
+                            const left = 52, right = width - 10, top = 12, bottom = height - 22
+                            const bins = scopeController.getFftEnvelope(Math.floor(right - left))
                             if (bins.length < 2) return
                             let low = Infinity, high = -Infinity
-                            for (const amplitude of bins) {
-                                low = Math.min(low, amplitude)
-                                high = Math.max(high, amplitude)
+                            for (const point of bins) {
+                                low = Math.min(low, point.y)
+                                high = Math.max(high, point.y)
                             }
                             if (!isFinite(low) || !isFinite(high)) return
                             if (high === low) {
                                 low -= 0.5
                                 high += 0.5
                             }
-                            const left = 52, right = width - 10, top = 12, bottom = height - 22
                             ctx.strokeStyle = gridColor
                             ctx.strokeRect(left, top, right - left, bottom - top)
                             ctx.fillStyle = labelColor
@@ -259,8 +259,8 @@ Dialog {
                             ctx.strokeStyle = traceColor
                             ctx.beginPath()
                             for (let i = 0; i < bins.length; ++i) {
-                                const x = left + i * (right - left) / (bins.length - 1)
-                                const y = bottom - (bins[i] - low) * (bottom - top) / (high - low)
+                                const x = left + bins[i].x * (right - left)
+                                const y = bottom - (bins[i].y - low) * (bottom - top) / (high - low)
                                 if (i === 0) ctx.moveTo(x, y)
                                 else ctx.lineTo(x, y)
                             }
