@@ -3784,6 +3784,11 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 }
 
 void OscilloscopeController::resetToDefaults() {
+    if (generator_running_ && (mode_ == 2 || !stopGenerator())) {
+        session_warnings_ = {tr("Pare o gerador antes de restaurar os padrões.")};
+        emit sessionWarningsChanged();
+        return;
+    }
     auto default_doc = storage::SessionDocument::create_default();
 
     for (size_t ch = 0; ch < 8; ++ch) {
