@@ -424,21 +424,27 @@ void OscilloscopeController::service_reply() {
             }
             if (changed) emit generatorStateChanged();
         }
-        if (reply.contains("readback_pattern") && reply.value("readback_pattern").isArray()) {
-            const auto arr = reply.value("readback_pattern").toArray();
-            std::vector<uint8_t> pts;
-            pts.reserve(arr.size());
-            for (const auto& item : arr) {
-                pts.push_back(static_cast<uint8_t>(item.toInt()));
-            }
-            if (!pts.empty()) {
-                std::lock_guard lock(generator_mutex_);
-                generator_pattern_.set_point_count(pts.size());
-                for (size_t i = 0; i < pts.size(); ++i) {
-                    generator_pattern_.set_point_mask(i, pts[i]);
+        if (reply.contains("readback_pattern")) {
+            const auto points = reply.value("readback_pattern").toArray();
+            const bool valid = !points.isEmpty() &&
+                points.size() <= static_cast<qsizetype>(generator::DigitalPatternModel::kMaxPoints) &&
+                points.size() == reply.value("readback_points").toInt(-1) &&
+                std::all_of(points.cbegin(), points.cend(), [](const QJsonValue& value) {
+                    const int byte = value.toInt(-1);
+                    return byte >= 0 && byte <= 255;
+                });
+            if (valid) {
+                {
+                    std::lock_guard lock(generator_mutex_);
+                    generator_pattern_.set_point_count(static_cast<size_t>(points.size()));
+                    for (qsizetype i = 0; i < points.size(); ++i)
+                        generator_pattern_.set_point_mask(static_cast<size_t>(i),
+                            static_cast<uint8_t>(points.at(i).toInt()));
                 }
-                generator_state_origin_ = "device_reported";
                 emit generatorPatternChanged();
+            } else {
+                generator_state_origin_ = "unknown";
+                generator_last_error_ = tr("Tabela de retorno do gerador inválida");
                 emit generatorStateChanged();
             }
         }

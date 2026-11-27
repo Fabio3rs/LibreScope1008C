@@ -471,6 +471,18 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(rb_arr.size() == 40, "Readback array size mismatch");
         require(rb_arr[0].toInt() == 0xFF && rb_arr[1].toInt() == 0x00, "Readback byte contents mismatch");
 
+        // A preview observer reads the model synchronously on notification.
+        bool observer_received_pattern = false;
+        QObject::connect(&viewer, &hantek::presentation::OscilloscopeController::generatorPatternChanged,
+                         &viewer, [&] {
+            const auto snapshot = viewer.generator_pattern_snapshot();
+            observer_received_pattern = snapshot.point_count() == 40 &&
+                snapshot.get_point_mask(0) == 0xFF && snapshot.get_point_mask(1) == 0x00;
+        });
+        require(viewer.readbackGeneratorPattern(), "controller readback request was rejected");
+        require(poll_condition([&] { return observer_received_pattern; }),
+                "readback did not update the preview observer");
+
         // 6. Para gerador via IPC
         auto stop_reply = request({{"op", "generator_stop"}});
         require(stop_reply.value("ok").toBool(), "generator_stop failed");
