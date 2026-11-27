@@ -119,6 +119,8 @@ void test_usb_generator_protocol_exchange() {
     require(w4.size() == 6 && w4[0] == 0xB9 && w4[1] == 1, "Command 4 must be timing mode 1 [B9, 01]");
     uint32_t ticks = w4[2] | (w4[3] << 8) | (w4[4] << 16) | (w4[5] << 24);
     require(ticks == 1200, "Timing count for 50 us must be 1200");
+    require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
+            "confirmed identical pattern was sent to USB again");
 
     require(!dev.is_generator_running(), "Generator must not be running yet");
     std::cout << "[PASS] test_usb_generator_protocol_exchange" << std::endl;

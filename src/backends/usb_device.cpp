@@ -357,15 +357,21 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
     std::lock_guard io(io_mutex_);
     if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
 
+    if (generator_configured_ && generator_period_us_ == period_us &&
+        std::ranges::equal(generator_pattern_, pattern)) return {};
+
+    auto timing = protocol::encode_generator_time(static_cast<double>(period_us), 8);
+    if (!timing) return std::unexpected(timing.error());
+    auto encoded = protocol::encode_digital_pattern(protocol::DigitalPattern{.positions = pattern});
+    if (!encoded) return std::unexpected(encoded.error());
+    std::vector<uint8_t> new_pattern(pattern.begin(), pattern.end());
+    generator_configured_ = false;
+
     // 1. Seleciona slot 0
     auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
     if (!slot_ack) return std::unexpected(slot_ack.error());
 
     // 2. Codifica comprimento e blocos B8 de até 62 posições úteis
-    protocol::DigitalPattern dig_pattern{.positions = pattern};
-    auto encoded = protocol::encode_digital_pattern(dig_pattern);
-    if (!encoded) return std::unexpected(encoded.error());
-
     // 3. Anuncia comprimento BF
     auto len_ack = acknowledge(encoded->length);
     if (!len_ack) return std::unexpected(len_ack.error());
@@ -377,13 +383,11 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
     }
 
     // 5. Ajusta temporização B9
-    auto timing = protocol::encode_generator_time(static_cast<double>(period_us), 8);
-    if (!timing) return std::unexpected(timing.error());
     auto timing_ack = acknowledge(*timing);
     if (!timing_ack) return std::unexpected(timing_ack.error());
 
     generator_period_us_ = period_us;
-    generator_pattern_.assign(pattern.begin(), pattern.end());
+    generator_pattern_ = std::move(new_pattern);
     generator_configured_ = true;
     return {};
 }
