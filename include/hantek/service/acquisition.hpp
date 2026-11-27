@@ -141,6 +141,7 @@ public:
         spares.swap(spares_);
         spare_count_ = 0;
         bytes_ = peak_bytes_ = evicted_ = 0;
+        retained_duration_sec_ = 0;
         missed_.store(0, std::memory_order_relaxed);
         budget_ = budget;
         generation_.fetch_add(1, std::memory_order_relaxed);
@@ -169,6 +170,7 @@ public:
                 slot = std::move(blocks_.front());
                 blocks_.pop_front();
                 bytes_ -= slot->bytes;
+                retained_duration_sec_ -= block_duration(slot->batch);
                 ++evicted_;
             }
             // The producer copies into a single staging block outside the
@@ -203,6 +205,7 @@ public:
         }
         slot->charge(used);
         bytes_ += used;
+        retained_duration_sec_ += block_duration(slot->batch);
         peak_bytes_ = std::max(peak_bytes_, bytes_);
     }
 
@@ -215,10 +218,7 @@ public:
             const auto& back = blocks_.back()->batch;
             result.first = front.sequence_id;
             result.last = back.sequence_id;
-            const double rate = back.sample_rate_hz;
-            const size_t last_pts = back.max_voltage_sample_count();
-            const double dt_last = (rate > 0.0) ? static_cast<double>(last_pts) / rate : 0.0;
-            result.retained_duration_sec = std::max(0.0, (back.timestamp_seconds - front.timestamp_seconds) + dt_last);
+            result.retained_duration_sec = std::max(0.0, retained_duration_sec_);
         }
         return result;
     }
@@ -320,9 +320,19 @@ private:
         auto block = std::move(blocks_.front());
         blocks_.pop_front();
         bytes_ -= block->bytes;
+        retained_duration_sec_ -= block_duration(block->batch);
         ++evicted_;
         if (!block->shared_with_reader && spare_count_ < max_spare_blocks && fits(incoming))
             spares_[spare_count_++] = std::move(block);
+    }
+
+    static double block_duration(const core::SampleBatch& batch) {
+        if (!batch.is_sample_rate_valid()) return 0;
+        size_t points = 0;
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch)
+            points = std::max(points, batch.sample_count(ch));
+        const double duration = static_cast<double>(points) / batch.sample_rate_hz;
+        return std::isfinite(duration) ? duration : 0;
     }
 
     static size_t block_bytes(const core::SampleBatch& batch, bool capacity) {
@@ -340,6 +350,7 @@ private:
     size_t spare_count_{};
     std::shared_ptr<std::atomic_size_t> retained_bytes_{std::make_shared<std::atomic_size_t>(0)};
     size_t budget_{0}, bytes_{0}, peak_bytes_{0};
+    double retained_duration_sec_{0};
     uint64_t evicted_{0};
     std::atomic<uint64_t> generation_{0};
     std::atomic_uint64_t missed_{0};

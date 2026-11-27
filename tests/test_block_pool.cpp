@@ -326,6 +326,21 @@ void test_history_ignores_unused_producer_session_capacity() {
     assert(status.retained_bytes <= status.budget);
 }
 
+void test_history_duration_excludes_time_between_blocks() {
+    hantek::service::AcquisitionHistory history;
+    history.reset(4096);
+    auto first = history_block(0, 1, 10);
+    first.sample_rate_hz = 1000;
+    history.publish(first);
+    auto second = first;
+    second.sequence_id = 1;
+    second.timestamp_seconds = first.timestamp_seconds + 30;
+    second.has_discontinuity = true;
+    history.publish(second);
+    assert(history.status().blocks == 2);
+    assert(std::abs(history.status().retained_duration_sec - 0.02) < 1e-9);
+}
+
 void test_history_does_not_return_a_flattened_gap() {
     hantek::service::AcquisitionHistory history;
     auto first = history_block(10, 1, 10);
@@ -352,6 +367,7 @@ int main() {
     test_history_rejected_publish_preserves_existing_window();
     test_history_requires_temporal_continuity();
     test_history_ignores_unused_producer_session_capacity();
+    test_history_duration_excludes_time_between_blocks();
     test_history_does_not_return_a_flattened_gap();
     test_sample_batch_pool_basic();
     test_acquisition_history_budget_and_pool();
