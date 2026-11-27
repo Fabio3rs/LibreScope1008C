@@ -102,8 +102,8 @@ def check(path, n):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("256", "1024", "2048")):
-        sys.exit("Usage: check_vendor_fft_corpus.py <differential.jsonl> [256|1024|2048]")
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("256", "512", "1024", "2048")):
+        sys.exit("Usage: check_vendor_fft_corpus.py <differential.jsonl> [256|512|1024|2048]")
     try:
         check(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) == 3 else 1024)
     except (ValueError, OSError, KeyError, TypeError) as error:

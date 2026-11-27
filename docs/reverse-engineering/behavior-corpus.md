@@ -61,6 +61,8 @@ O rebuild de `1acd179` com MinGW x86 Release e a mesma DLL reproduziu o SHA-256 
 
 O probe e o verificador aceitam um tamanho opcional `256`, `1024` ou `2048`. Com a mesma DLL, os 108 pares passaram nas tolerâncias documentadas. Os resultados estão em `.work/vendor-fft/differential-n*.jsonl`. A nova execução de N=1.024 teve magnitudes do LibreScope idênticas às anteriores. Na DLL, a maior diferença linear foi de 3,85 × 10⁻¹⁵ V e a maior diferença em dB foi de 0,000218 dB, em um bin próximo de −199 dB.
 
+O tamanho 512 também é aceito pelos dois programas. No Windows MinGW x86, a mesma DLL passou nos 36 pares de N=512 contra a DFT direta. A saída local `.work/vendor-fft/differential-n512.jsonl` tem SHA-256 `0bbaa6fdf66eeca26da6965b6c9298227b2dbf8b06fe7381ad4e634b3d57d779`.
+
 | Entrada e escala | DLL | LibreScope |
 | --- | --- | --- |
 | Senoide 1 V pico no bin 64, linear, janelas retangular, Hann, Hamming e Blackman | Pico no bin 64 | Mesmo pico e diferença absoluta menor que 1 µV em todos os 512 bins comuns |
