@@ -20,12 +20,16 @@ struct ScopeSetProbe {
     core::PhysicalUnit unit;
 };
 
+enum class ScopeSetCoupling : std::uint16_t { Dc, Ac, Ground };
+
 struct ScopeSetChannel {
     std::uint16_t scale_index;
     std::uint16_t probe_index;
+    std::uint16_t coupling_index{};
 
     [[nodiscard]] std::optional<double> input_volts_per_division() const noexcept;
     [[nodiscard]] std::optional<ScopeSetProbe> probe() const noexcept;
+    [[nodiscard]] std::optional<ScopeSetCoupling> coupling() const noexcept;
 };
 
 struct ScopeSetChannels {

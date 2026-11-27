@@ -168,6 +168,8 @@ O JSON do inspetor mantém `input_volts_per_division` para a entrada e informa `
 
 O leitor headless `read_scope_set_channels()` em `hantek_core` consome o prefixo e os oito registros de canal. Ele preserva os índices brutos, retorna a escala nominal de entrada e os metadados da ponta quando o índice é conhecido e deixa o restante do arquivo no stream.
 
+O WORD de acoplamento fica em `+0x06` no registro do canal (`+0x17EF2` no objeto Scope, `0x2A` no primeiro registro). Em Demo, mantendo os demais bytes iguais e a referência de canal em CH1, os valores 0, 1 e 2 exibiram DC, AC e GND no ComboBox 1078 do diálogo Vertical Setup. Os logs locais são `set-save-field-control.log`, `set-save-field-2a.log` e `set-save-field-2a-2.log`. O inspetor Python e o leitor C++ preservam o índice e decodificam esses três valores. A importação de escala e ponta ainda deixa o acoplamento fora da aplicação à sessão. O ensaio em Demo verifica a exibição, sem confirmar o comportamento elétrico do Hantek.
+
 Para importar os ajustes verticais verificados em uma sessão existente, execute `hantek_cli --import-set-vertical entrada.set sessao.json > nova-sessao.json` em um shell com redirecionamento UTF-8, usando um destino diferente da sessão de origem. A CLI escreve a sessão em stdout e os diagnósticos em stderr. A importação aplica a escala de exibição e o perfil da ponta nos canais presentes. As pontas sem perfil de catálogo são representadas como personalizadas, com unidade e fator observados. A troca de ponta limpa a tara, o deslocamento vertical e o nível de disparo se o canal for a fonte de trigger. Os coeficientes ADC da sessão são preservados. Índices desconhecidos interrompem a importação inteira. A operação cobre somente os campos verticais verificados.
 
 

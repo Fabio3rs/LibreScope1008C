@@ -311,6 +311,7 @@ void test_scope_set_channels() {
     fixture[0x22] = 1;
     fixture[0x24] = 1;
     fixture[0x28] = 8;
+    fixture[0x2a] = 2;
     fixture[0x2c] = 11;
     fixture[0x42] = 1;
     fixture[0x46] = 6;
@@ -322,6 +323,8 @@ void test_scope_set_channels() {
     const auto& first = *result->channels[0];
     const auto& second = *result->channels[1];
     TEST_ASSERT(first.input_volts_per_division() == 5.0);
+    TEST_ASSERT(first.coupling() == ScopeSetCoupling::Ground);
+    TEST_ASSERT(second.coupling() == ScopeSetCoupling::Dc);
     TEST_ASSERT(first.probe() && first.probe()->unit == PhysicalUnit::Amperes &&
                 first.probe()->factor == 1000);
     TEST_ASSERT(second.input_volts_per_division() == 1.0);
@@ -347,10 +350,12 @@ void test_scope_set_channels() {
     TEST_ASSERT(restored->channels[1].volt_div == 10.0 && restored->channels[2].volt_div == 0.25);
 
     fixture[0x2d] = 1;
+    fixture[0x2b] = 1;
     std::istringstream unknown_index(fixture);
     const auto unknown = read_scope_set_channels(unknown_index);
     TEST_ASSERT(unknown && unknown->channels[0]->probe_index == 267 &&
                 !unknown->channels[0]->probe());
+    TEST_ASSERT(unknown->channels[0]->coupling_index == 258 && !unknown->channels[0]->coupling());
     auto partial_failure = *result;
     partial_failure.channels[0]->scale_index = 0;
     partial_failure.channels[1]->probe_index = 267;

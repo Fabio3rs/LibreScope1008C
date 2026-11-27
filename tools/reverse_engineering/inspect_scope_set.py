@@ -7,6 +7,7 @@ import struct
 
 
 INPUT_VOLTS_PER_DIVISION = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0)
+COUPLINGS = ("DC", "AC", "GND")
 PROBES = (
     ("x1", 1, "volts"),
     ("x10", 10, "volts"),
@@ -40,9 +41,12 @@ def inspect(source):
             if len(fields) != 26:
                 raise ValueError(f"truncated channel record at {offset:#x}")
             channel["fields"] = struct.unpack("<HHHIIHHII", fields)
-            scale_index, probe_index = channel["fields"][0], channel["fields"][2]
+            scale_index, coupling_index, probe_index = channel["fields"][:3]
             channel["vertical_scale_index"] = scale_index
             channel["probe_index"] = probe_index
+            channel["coupling_index"] = coupling_index
+            if coupling_index < len(COUPLINGS):
+                channel["coupling"] = COUPLINGS[coupling_index]
             if scale_index < len(INPUT_VOLTS_PER_DIVISION):
                 channel["input_volts_per_division"] = INPUT_VOLTS_PER_DIVISION[scale_index]
             if probe_index < len(PROBES):

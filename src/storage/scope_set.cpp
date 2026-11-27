@@ -38,6 +38,11 @@ std::optional<ScopeSetProbe> ScopeSetChannel::probe() const noexcept {
     return probes[probe_index];
 }
 
+std::optional<ScopeSetCoupling> ScopeSetChannel::coupling() const noexcept {
+    if (coupling_index > static_cast<std::uint16_t>(ScopeSetCoupling::Ground)) return std::nullopt;
+    return static_cast<ScopeSetCoupling>(coupling_index);
+}
+
 std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istream& input) {
     constexpr std::array<unsigned char, 14> signature{'H', 0, 'T', 0, 'K', 0, '-', 0,
                                                       'D', 0, 'S', 0, 'O', 0};
@@ -59,7 +64,8 @@ std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istr
         if (!input.read(reinterpret_cast<char*>(record.data()), record.size())) {
             return std::unexpected(ScopeSetError::TruncatedChannelTable);
         }
-        channel = ScopeSetChannel{read_word(record.data()), read_word(record.data() + 4)};
+        channel = ScopeSetChannel{read_word(record.data()), read_word(record.data() + 4),
+                                  read_word(record.data() + 2)};
     }
     return result;
 }
