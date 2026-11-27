@@ -16,7 +16,7 @@ namespace hantek::storage {
 
 enum class ScopeDrcError {
     Truncated, UnsupportedMetadata, InvalidRecord, Cancelled, OpenFailed, FrameOutOfRange,
-    UnsupportedProbe, SampleLimitExceeded
+    UnsupportedProbe, SampleLimitExceeded, OutputFailed
 };
 
 struct ScopeDrcWaveform {
@@ -82,5 +82,15 @@ private:
     std::size_t damaged_segment_count_{};
     bool terminal_gap_{};
 };
+
+struct ScopeDrcCsvSummary {
+    std::uint64_t frames{};
+    std::size_t damaged_segments{};
+    std::size_t gaps{};
+};
+
+[[nodiscard]] std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
+    const std::filesystem::path& input, const std::filesystem::path& output,
+    bool recover_session, const std::atomic<bool>* cancel = nullptr);
 
 } // namespace hantek::storage

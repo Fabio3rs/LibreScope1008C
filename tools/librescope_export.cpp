@@ -11,11 +11,8 @@
 #include <limits>
 #include <string_view>
 #include <algorithm>
-#include <fstream>
-#include <locale>
 
 #include "hantek/core/errors.hpp"
-#include "hantek/core/staged_output.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -61,59 +58,16 @@ void print_usage(const char* prog) {
 int export_drc_csv(const std::filesystem::path& input_path, const std::filesystem::path& output_path,
                    bool recover_session) {
     using namespace hantek::storage;
-    std::ifstream input;
-    if (!recover_session) input.open(input_path, std::ios::binary);
-    hantek::core::StagedOutput staging;
-    if ((!recover_session && !input) || !staging.prepare(output_path)) {
-        std::cerr << "Erro ao abrir DRC ou preparar novo destino.\n";
-        return 1;
-    }
-    std::ofstream output(staging.file(), std::ios::binary);
-    output.imbue(std::locale::classic());
-    output << std::setprecision(std::numeric_limits<float>::max_digits10)
-           << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit";
-    if (recover_session) output << ",GapBeforeFrame,TerminalGapAfterFrame";
-    output << '\n';
-    const auto write = [&](const ScopeDrcWaveform& waveform, bool gap_before, bool terminal_gap) {
-        if (g_cancelled.load() || !output) return false;
-        if (waveform.probe_index >= 12) {
-            std::cerr << "Perfil de ponta DRC sem unidade confirmada em CH" << waveform.channel << ".\n";
-            return false;
-        }
-        const char* unit = waveform.probe_index < 6 ? "V" : "A";
-        auto sample_index = waveform.sample_offset;
-        for (const auto sample : waveform.samples) {
-            const auto physical = scope_export_raw_to_physical(
-                sample, waveform.probe_index, waveform.vertical_scale_index);
-            if (!physical) return false;
-            output << waveform.frame << ',' << waveform.channel << ',' << sample_index++ << ','
-                   << waveform.probe_index << ',' << waveform.vertical_scale_index << ','
-                   << waveform.timebase_index << ',' << sample << ',' << *physical << ',' << unit;
-            if (recover_session) output << ',' << gap_before << ',' << terminal_gap;
-            output << '\n';
-        }
-        return static_cast<bool>(output);
-    };
-    std::uint64_t frames = 0;
-    std::size_t damaged = 0;
-    if (recover_session) {
-        auto session = IndexedScopeDrcSession::open(input_path, &g_cancelled);
-        if (session && session->visit_frames(write)) {
-            frames = session->frame_count();
-            damaged = session->damaged_segment_count();
-        }
-    } else {
-        const auto result = read_scope_drc(input,
-            [&](const ScopeDrcWaveform& waveform) { return write(waveform, false, false); });
-        frames = result.value_or(0);
-    }
-    output.close();
-    if (!frames || !output || g_cancelled.load() || !staging.publish(output_path)) {
+    const auto result = export_scope_drc_csv(input_path, output_path, recover_session, &g_cancelled);
+    if (!result) {
+        if (result.error() == ScopeDrcError::UnsupportedProbe)
+            std::cerr << "Perfil de ponta DRC sem unidade confirmada.\n";
         std::cerr << "Falha ao exportar o segmento DRC.\n";
         return 1;
     }
-    std::cout << "Quadros DRC exportados: " << frames << '\n';
-    if (damaged) std::cout << "Segmentos com erro de leitura: " << damaged << '\n';
+    std::cout << "Quadros DRC exportados: " << result->frames << '\n';
+    if (result->damaged_segments)
+        std::cout << "Segmentos com erro de leitura: " << result->damaged_segments << '\n';
     return 0;
 }
 

@@ -1184,6 +1184,7 @@ bool OscilloscopeController::loadScopeDrcFile(const QString& path) {
         replay_reader_.reset();
         replay_index_.reset();
         replay_drc_ = std::move(index);
+        replay_path_ = local;
         replay_pending_ = replay_eof_ = false;
         gap_neighbor_.reset();
         scope_csv_loaded_ = false;
@@ -1765,7 +1766,10 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
 
 bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QString& timeReference,
                                              bool displayedBlockOnly) {
-    if (!can_export_replay() || replay_export_busy() || filePath.isEmpty()) return false;
+    const bool is_drc = bool(replay_drc_);
+    if ((!can_export_replay() && !is_drc) || replay_indexing() ||
+        replay_export_busy() || filePath.isEmpty()) return false;
+    if (is_drc && (displayedBlockOnly || !timeReference.isEmpty())) return false;
     auto reference = recording::TimeReference::RelativeSeconds;
     if (timeReference == "sample") reference = recording::TimeReference::SampleIndex;
     else if (timeReference == "absolute") reference = recording::TimeReference::AbsoluteTimestamp;
@@ -1819,9 +1823,24 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         }
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, block_index, cancel = replay_export_cancel_]
+    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, is_drc, block_index, cancel = replay_export_cancel_]
                                        (QPromise<ReplayExportResult>& promise) mutable {
         promise.setProgressRange(0, 100);
+        if (is_drc) {
+            const auto result = storage::export_scope_drc_csv(source, output, true, cancel.get());
+            if (!result) {
+                const auto error = result.error();
+                promise.addResult(std::unexpected(
+                    error == storage::ScopeDrcError::Cancelled ? core::DeviceError::OperationCancelled :
+                    error == storage::ScopeDrcError::UnsupportedProbe ? core::DeviceError::NotSupported :
+                    core::DeviceError::IoError));
+            } else {
+                recording::ExportSummary summary;
+                summary.gaps_recorded = result->gaps;
+                promise.addResult(std::move(summary));
+            }
+            return;
+        }
         std::optional<recording::IndexedCaptureReader> standalone;
         auto* reader = block_index.get();
         if (!reader) {

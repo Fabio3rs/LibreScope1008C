@@ -2181,6 +2181,22 @@ int main(int argc, char* argv[]) {
             !QTest::qWaitFor([&] { return scope_ctrl.scope_drc_loaded() &&
                 scope_ctrl.replay_block_count() == 2 && scope_ctrl.replay_block_number() == 1; }))
             return smoke_failure(__LINE__);
+        const auto drcCsv = gapDir.filePath(QStringLiteral("sessão DRC.csv"));
+        if (!exportButton->isVisible() || !QMetaObject::invokeMethod(exportButton, "clicked") ||
+            !QTest::qWaitFor([&] { return exportDialog->property("visible").toBool(); }) ||
+            !QMetaObject::invokeMethod(exportDialog, "close") ||
+            !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(drcCsv)) ||
+            !QMetaObject::invokeMethod(exportDialog, "accepted") ||
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+            scope_ctrl.replay_export_status() != QStringLiteral("Captura exportada com 2 lacunas"))
+            return smoke_failure(__LINE__);
+        QFile drcOutput(drcCsv);
+        if (!drcOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        const auto drcCsvContents = drcOutput.readAll();
+        if (!drcCsvContents.contains("Unit,GapBeforeFrame,TerminalGapAfterFrame\n") ||
+            !drcCsvContents.contains("\n0,1,0,0,6,17,20,") ||
+            !drcCsvContents.contains("\n1,1,0,0,6,17,45,") || !drcCsvContents.endsWith(",V,1,1\n"))
+            return smoke_failure(__LINE__);
         if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())))
             return smoke_failure(__LINE__);
 

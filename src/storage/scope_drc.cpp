@@ -1,12 +1,15 @@
 #include "hantek/storage/scope_drc.hpp"
 #include "hantek/storage/scope_csv.hpp"
+#include "hantek/core/staged_output.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <charconv>
 #include <fstream>
+#include <iomanip>
 #include <limits>
+#include <locale>
 #include <optional>
 #include <string_view>
 
@@ -322,6 +325,77 @@ std::expected<void, ScopeDrcError> IndexedScopeDrcSession::visit_frames(
         }
     }
     return {};
+}
+
+std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
+    const std::filesystem::path& input_path, const std::filesystem::path& output_path,
+    bool recover_session, const std::atomic<bool>* cancel) {
+    std::ifstream input;
+    if (!recover_session) {
+        input.open(input_path, std::ios::binary);
+        if (!input) return std::unexpected(ScopeDrcError::OpenFailed);
+    }
+    core::StagedOutput staging;
+    if (!staging.prepare(output_path)) return std::unexpected(ScopeDrcError::OutputFailed);
+    std::ofstream output(staging.file(), std::ios::binary);
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<float>::max_digits10)
+           << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit";
+    if (recover_session) output << ",GapBeforeFrame,TerminalGapAfterFrame";
+    output << '\n';
+
+    ScopeDrcCsvSummary summary;
+    std::optional<std::uint64_t> last_gap_frame;
+    auto failure = ScopeDrcError::Cancelled;
+    const auto write = [&](const ScopeDrcWaveform& waveform, bool gap_before, bool terminal_gap) {
+        if (cancel && cancel->load()) return false;
+        if (gap_before && last_gap_frame != waveform.frame) {
+            ++summary.gaps;
+            last_gap_frame = waveform.frame;
+        }
+        if (waveform.probe_index >= 12) {
+            failure = ScopeDrcError::UnsupportedProbe;
+            return false;
+        }
+        const char* unit = waveform.probe_index < 6 ? "V" : "A";
+        auto sample_index = waveform.sample_offset;
+        for (const auto sample : waveform.samples) {
+            const auto physical = scope_export_raw_to_physical(
+                sample, waveform.probe_index, waveform.vertical_scale_index);
+            if (!physical) {
+                failure = ScopeDrcError::InvalidRecord;
+                return false;
+            }
+            output << waveform.frame << ',' << waveform.channel << ',' << sample_index++ << ','
+                   << waveform.probe_index << ',' << waveform.vertical_scale_index << ','
+                   << waveform.timebase_index << ',' << sample << ',' << *physical << ',' << unit;
+            if (recover_session) output << ',' << gap_before << ',' << terminal_gap;
+            output << '\n';
+        }
+        if (!output) failure = ScopeDrcError::OutputFailed;
+        return bool(output);
+    };
+    if (recover_session) {
+        auto session = IndexedScopeDrcSession::open(input_path, cancel);
+        if (!session) return std::unexpected(session.error());
+        const auto result = session->visit_frames(write);
+        if (!result)
+            return std::unexpected(result.error() == ScopeDrcError::Cancelled ? failure : result.error());
+        summary.frames = session->frame_count();
+        summary.damaged_segments = session->damaged_segment_count();
+        summary.gaps += session->has_terminal_gap();
+    } else {
+        const auto result = read_scope_drc(input,
+            [&](const ScopeDrcWaveform& waveform) { return write(waveform, false, false); });
+        if (!result)
+            return std::unexpected(result.error() == ScopeDrcError::Cancelled ? failure : result.error());
+        summary.frames = *result;
+    }
+    if (!summary.frames) return std::unexpected(ScopeDrcError::InvalidRecord);
+    output.close();
+    if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
+    if (!output || !staging.publish(output_path)) return std::unexpected(ScopeDrcError::OutputFailed);
+    return summary;
 }
 
 } // namespace hantek::storage

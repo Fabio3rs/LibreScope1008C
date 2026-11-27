@@ -868,10 +868,12 @@ ApplicationWindow {
                         id: replayExportButton
                         objectName: "replayExportButton"
                         Layout.minimumHeight: minTouchHeight
-                        visible: scopeController && (scopeController.canExportReplay || scopeController.replayExportBusy)
+                        visible: scopeController && (scopeController.canExportReplay || scopeController.scopeDrcLoaded ||
+                                                     scopeController.replayExportBusy)
                         text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
                         onClicked: {
                             if (scopeController.replayExportBusy) scopeController.cancelReplayExport()
+                            else if (scopeController.scopeDrcLoaded) replayExportMenu.selectTimeReference("")
                             else replayExportMenu.popup(replayExportButton, 0, replayExportButton.height)
                         }
                         Menu {
