@@ -395,6 +395,40 @@ void test_scope_set_channels() {
     TEST_ASSERT(!invalid && invalid.error() == ScopeSetError::InvalidHeader);
 }
 
+void test_scope_drc_acquisition_variants() {
+    for (unsigned mode : {0u, 1u, 2u, 3u}) {
+        for (bool fft : {false, true}) {
+            std::string data(0x14 + 30 + 7 * 4, '\0');
+            data[0x14] = 1;
+            data.push_back(static_cast<char>(mode));
+            data.append(5, '\0');
+            if (mode == 3) {
+                data.append(2, '\0');
+                for (unsigned channel = 0; channel < 8; ++channel) {
+                    const auto channel_mode = channel % 3;
+                    data.push_back(static_cast<char>(channel_mode));
+                    data.append(channel_mode == 0 ? 17 : 21, '\0');
+                }
+            } else {
+                data.append(mode == 0 ? 24 : 28, '\0');
+            }
+            data.push_back(fft ? 1 : 0);
+            data.append(3 + (fft ? 28 : 0) + 2934, '\0');
+            const char frame[]{2, 0, 0, 0, 4, 0, 21, 0, 42, 0, '\xff', '\xff'};
+            data.append(frame, sizeof(frame));
+
+            std::istringstream input(data);
+            const auto count = read_scope_drc(input, [](const ScopeDrcWaveform& waveform) {
+                TEST_ASSERT(waveform.channel == 1 && waveform.frame == 0);
+                TEST_ASSERT(waveform.samples.size() == 2 && waveform.samples[0] == 42 &&
+                            waveform.samples[1] == -1);
+                return true;
+            });
+            TEST_ASSERT(count && *count == 1);
+        }
+    }
+}
+
 void test_scope_drc_stream() {
     std::string data(0x14 + 30 + 6 * 4 + 30 + 2968, '\0');
     data[0x14] = 1;
@@ -567,6 +601,7 @@ int main() {
     run_test("Exportação Legada TSV / CSV / TXT", test_legacy_tsv_export);
     run_test("Leitura de CSV nativo Scope.exe", test_scope_csv_import);
     run_test("Leitura dos canais SET do Scope.exe", test_scope_set_channels);
+    run_test("Variantes DRC de trigger e FFT", test_scope_drc_acquisition_variants);
     run_test("Leitura em blocos das amostras DRC", test_scope_drc_stream);
 
     std::cout << "=======================================\n";
