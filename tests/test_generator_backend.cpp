@@ -243,6 +243,29 @@ void test_usb_generator_readback() {
     require(dev.configure_generator(50, cached_pattern).has_value() && mock_ptr->recorded_writes.size() == 4,
             "divergent readback did not invalidate generator cache");
 
+    std::vector<uint8_t> first_packet(64, 0x11);
+    first_packet[0] = 127;
+    first_packet[1] = 0;
+    const std::vector<uint8_t> continuation(64, 0x22);
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response(first_packet);
+    mock_ptr->queue_response(continuation);
+    mock_ptr->queue_response({0x33});
+    const auto multiple_packets = dev.readback_generator_pattern();
+    std::vector<uint8_t> expected(62, 0x11);
+    expected.insert(expected.end(), continuation.begin(), continuation.end());
+    expected.push_back(0x33);
+    require(multiple_packets && *multiple_packets == expected,
+            "readback did not preserve the packet boundaries and final byte");
+
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response(first_packet);
+    mock_ptr->queue_response(std::vector<uint8_t>(63, 0x22));
+    require(!dev.readback_generator_pattern(), "short continuation was interpreted as a valid pattern");
+
+    dev.close();
+    setup_mock_open(mock_ptr);
+    require(dev.open().has_value(), "could not reopen after truncated continuation");
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response({40, 0, 0xaa});
     require(!dev.readback_generator_pattern(), "truncated readback was interpreted as a valid pattern");
