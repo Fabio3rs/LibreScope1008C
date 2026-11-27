@@ -1211,6 +1211,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             return 1;
         }
         if (telemetry.total_blocks() == 0) {
+            if (single_mode && stop.stop_requested() && !terminal_gap) {
+                std::cout << "[STATUS] Single cancelado antes do primeiro bloco.\n";
+                if (preview) preview->set_state(Preview::State::Ready);
+                return 0;
+            }
             if (stop.stop_requested())
                 errors << "[SEM DADOS] Parada solicitada antes do primeiro bloco de amostras.\n";
             else

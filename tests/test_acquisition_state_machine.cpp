@@ -398,7 +398,7 @@ private:
     uint8_t command_{};
 };
 
-void test_acquisition_cancellation() {
+void check_acquisition_cancellation(bool record) {
     hantek::service::Preview preview;
     std::atomic_bool running{true};
     std::ostringstream errors;
@@ -414,9 +414,13 @@ void test_acquisition_cancellation() {
         "--single",
         "--rate", "3",
         "--channels", "2",
-        "--no-record",
         "--duration", "10"
     };
+    if (record) {
+        args.insert(args.end(), {"--output", (test::temp_directory() / "cancelled-single.lsrec").string()});
+    } else {
+        args.push_back("--no-record");
+    }
     std::vector<char*> argv;
     for (auto& a : args) argv.push_back(a.data());
 
@@ -438,6 +442,11 @@ void test_acquisition_cancellation() {
     TEST_ASSERT(forced == 0);
     TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
     TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Ready);
+}
+
+void test_acquisition_cancellation() {
+    check_acquisition_cancellation(false);
+    check_acquisition_cancellation(true);
 }
 
 void check_single_trigger_timeout(bool automatic) {
