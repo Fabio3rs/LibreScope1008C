@@ -142,8 +142,8 @@ void test_run_acquisition_single_mode() {
 
 class InterruptedRollTransport final : public hantek::protocol::ITransport {
 public:
-    InterruptedRollTransport(bool allow_reopen, hantek::core::DeviceError read_error)
-        : allow_reopen_(allow_reopen), read_error_(read_error) {}
+    InterruptedRollTransport(bool allow_reopen, hantek::core::DeviceError read_error, bool interrupt_rearm)
+        : allow_reopen_(allow_reopen), read_error_(read_error), interrupt_rearm_(interrupt_rearm) {}
 
     Clock::time_point monotonic_now() const noexcept override { return {}; }
 
@@ -164,7 +164,7 @@ public:
         std::span<uint8_t> buffer, uint32_t) override {
         if (command_ == 0xC7) {
             ++polls_;
-            if (sessions_ == 1 && polls_ == 2)
+            if ((sessions_ == 1 && polls_ == 2) || (interrupt_rearm_ && sessions_ == 2))
                 return std::unexpected(read_error_);
             // Two active channels plus the extra Roll word make a six-byte row.
             buffer[0] = 0;
@@ -188,6 +188,7 @@ public:
 private:
     bool allow_reopen_;
     hantek::core::DeviceError read_error_;
+    bool interrupt_rearm_;
     uint8_t command_{};
     unsigned sessions_{};
     unsigned polls_{};
@@ -196,7 +197,8 @@ private:
 
 void check_roll_read_interruption(
     const char* filename, bool allow_reopen,
-    hantek::core::DeviceError read_error = hantek::core::DeviceError::Timeout) {
+    hantek::core::DeviceError read_error = hantek::core::DeviceError::Timeout,
+    bool interrupt_rearm = false) {
     const auto path = test::temp_directory() / filename;
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
@@ -215,7 +217,7 @@ void check_roll_read_interruption(
         } restore{std::cout.rdbuf(output.rdbuf())};
         return hantek::service::run_acquisition(
             static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
-            std::make_unique<InterruptedRollTransport>(allow_reopen, read_error));
+            std::make_unique<InterruptedRollTransport>(allow_reopen, read_error, interrupt_rearm));
     }();
     if (result != 0) throw std::runtime_error(errors.str());
     const auto log = output.str();
@@ -259,7 +261,8 @@ void check_roll_read_interruption(
         const auto resumed = reader.read_next_block();
         TEST_ASSERT(resumed && resumed->time_quality == hantek::core::TimeQuality::HostMonotonic);
         TEST_ASSERT(resumed->has_gap_before());
-        TEST_ASSERT(resumed->raw_channels[0] == std::vector<hantek::core::RawSample>(10, 0x802));
+        const hantek::core::RawSample resumed_sample = interrupt_rearm ? 0x803 : 0x802;
+        TEST_ASSERT(resumed->raw_channels[0] == std::vector<hantek::core::RawSample>(10, resumed_sample));
         TEST_ASSERT(resumed->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
 
         hantek::recording::IndexedCaptureReader indexed;
@@ -278,6 +281,10 @@ void test_roll_recovers_from_interrupted_read() {
 
 void test_roll_recovers_after_device_returns() {
     check_roll_read_interruption("roll-device-return.lsrec", true, hantek::core::DeviceError::DeviceNotFound);
+}
+
+void test_roll_recovers_when_rearm_delivers_no_samples() {
+    check_roll_read_interruption("roll-rearm-interrupted.lsrec", true, hantek::core::DeviceError::Timeout, true);
 }
 
 void test_roll_ends_with_gap_if_reopen_fails() {
@@ -491,6 +498,7 @@ int main() {
     run_test("test_run_acquisition_single_mode", test_run_acquisition_single_mode);
     run_test("Roll resumes recording after a USB read timeout", test_roll_recovers_from_interrupted_read);
     run_test("Roll resumes recording after a missing USB device returns", test_roll_recovers_after_device_returns);
+    run_test("Roll records one gap across an interrupted rearm", test_roll_recovers_when_rearm_delivers_no_samples);
     run_test("Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails);
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
