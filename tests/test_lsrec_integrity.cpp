@@ -437,9 +437,13 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
     TEST_ASSERT(writer.open(input_path, 100'000.0, 0x0F, SampleStorageFormat::Float32_Volts).has_value());
     writer.enable_completion_trailer(false);
     constexpr auto last_stamp = std::numeric_limits<uint64_t>::max();
+    constexpr std::array qualities{core::TimeQuality::HardwareClock, core::TimeQuality::HostMonotonic,
+                                  core::TimeQuality::InterpolatedOrInferred, core::TimeQuality::Unknown};
     for (size_t i = 0; i < 4; ++i) {
         const auto stamp = i == 3 ? last_stamp : 1'000'000'000ULL + i * 10'000'000ULL;
-        TEST_ASSERT(writer.write_batch(make_test_batch(i, stamp, 100)).has_value());
+        auto batch = make_test_batch(i, stamp, 100);
+        batch.time_quality = qualities[i];
+        TEST_ASSERT(writer.write_batch(batch).has_value());
     }
     writer.close(false, ClosureReason::Normal, false);
 
@@ -463,6 +467,10 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
     // 2. Arquivo recuperado possui status Complete e trailer com ClosureReason::Recovered
     CaptureReader rec_reader;
     TEST_ASSERT(rec_reader.open(output_path).has_value());
+    for (const auto quality : qualities) {
+        const auto recovered = rec_reader.read_next_block();
+        TEST_ASSERT(recovered && recovered->time_quality == quality);
+    }
     auto audit = rec_reader.audit_integrity();
     TEST_ASSERT(audit.status == CaptureIntegrityStatus::Complete);
     TEST_ASSERT(audit.has_completion_trailer);
