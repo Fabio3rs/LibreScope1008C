@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C11/C17: `TestFftIntegration` em `5bd6beb2` passou no Windows e no WSL2 com as primeiras 256 amostras normalizadas de CH1 do lote USB 47. A taxa nominal de 100 kSa/s deu espaçamento de 390,625 Hz e Nyquist de 50 kHz. A janela retangular teve pico no bin 3, a 1.171,875 Hz, com magnitude normalizada de 0,039523342780784058 calculada por DFT direta a partir da fixture. A frequência do bin tem a resolução da janela e a magnitude não é uma medição calibrada em volts.
+
 C07/C14: em `c2f05d08`, o smoke de 800×480 posicionou a área de configuração por rolagem programática, tocou a seta do controle de flush e verificou 0 → 50 ms. `TestQuickSoftwareSmoke` passou offscreen no Windows (11,97 s) e WSL2 (10,75 s). O ensaio usa entrada sintetizada e não cobre a rolagem por toque até esse controle.
 
 C07/C12: em `b0b80756`, a configuração de gravação de Start e Single usa a mesma validação no serviço. `TestLocalService` gravou um bloco por armamento no simulador, confirmou os 250 ms padrão no comando direto, os 175 ms do controlador após confirmação do preset e os trailers válidos. Passou no Windows (15,20 s) e no WSL2 (13,52 s).
