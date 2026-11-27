@@ -229,6 +229,8 @@ Uma varredura de ambos os arquivos percorreu todos os registros de 8.008 bytes e
 
 Artefatos locais em `.work/generator-evidence/scope-csv-index-probe`. A amostra inicial fica em `demo-record.0.drc`, com logs `set-save-recorder.log` e `set-save-recorder-replay.log`. A comparação cobre o sinal bruto em Demo. A conversão física e a validação de continuidade seguem abertas.
 
+Para inspecionar o perfil verificado, execute `python tools/reverse_engineering/inspect_scope_drc.py demo-record.0.drc --waveform-offset 0xC9C`. O offset é um argumento explícito porque o limite dos metadados ainda precisa ser determinado para outras configurações. A ferramenta percorre os quadros em ordem de canal ativo, recusa registros incompletos e informa em JSON a contagem e as primeiras amostras brutas por canal, as primeiras palavras auxiliares e o SHA-256 dos bytes de cada canal. A leitura usa lotes de até 64 KiB e mantém os valores no domínio `int16`. As duas gravações Demo produziram 36 e 23 quadros. Foram conferidas também a rejeição de três cortes em cada gravação e a leitura de uma fixture com CH1 e CH8 ativos e um registro maior que 64 KiB.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
