@@ -1919,8 +1919,13 @@ int main(int argc, char* argv[]) {
             replayRate->property("text").toString() != QStringLiteral("—"))
             return smoke_failure(__LINE__);
         const auto unknownPath = gapDir.filePath(QStringLiteral("unknown-clock.lsrec"));
+        auto timedBlock = unknownClock;
+        timedBlock.sequence_id = 1;
+        timedBlock.time_quality = core::TimeQuality::HardwareClock;
+        timedBlock.channels[0].assign(256, 3.0f);
         if (!writer.open(QFileInfo(unknownPath).filesystemFilePath(), 50'000, 3) ||
-            !writer.write_batch(unknownClock) || !writer.close()) return smoke_failure(__LINE__);
+            !writer.write_batch(unknownClock) || !writer.write_batch(timedBlock) ||
+            !writer.close()) return smoke_failure(__LINE__);
         const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
         if (!scope_ctrl.loadLsrecFile(unknownPath) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
@@ -1928,8 +1933,11 @@ int main(int argc, char* argv[]) {
             !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
             scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
         QFile unknownExport(unknownCsv);
-        if (!unknownExport.open(QIODevice::ReadOnly) ||
-            !unknownExport.readAll().contains("SampleIndex,CH1_V,CH2_V,Gap\n0,1.00000,2.00000,0\n"))
+        if (!unknownExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        const auto unknownContents = unknownExport.readAll();
+        if (!unknownContents.contains("SampleIndex,CH1_V,CH2_V,Gap\n0,1.00000,2.00000,0\n") ||
+            !unknownContents.contains("\n255,1.00000,2.00000,0\n256,3.00000,2.00000,0\n") ||
+            !unknownContents.endsWith("\n511,3.00000,2.00000,0\n"))
             return smoke_failure(__LINE__);
         QFile unknownReport(gapDir.filePath(QStringLiteral("unknown-clock.html")));
         if (!scope_ctrl.exportHtmlReport(unknownReport.fileName(), {{"include_waveform_image", false}}) ||
