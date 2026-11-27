@@ -94,6 +94,10 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
                 legacy_segments = true;
             }
             const auto report = reader.audit_integrity();
+            if (report.corrupted_blocks_count != 0) {
+                std::cerr << "[AVISO] Segmento " << index << " com blocos corrompidos: "
+                          << report.diagnostic_message << '\n';
+            }
             segment["integrity"] = std::string(to_string(report.status));
             segment["total_blocks"] = std::to_string(report.total_blocks_found);
             segment["total_samples_per_channel"] = std::to_string(report.total_samples_per_channel);
@@ -152,6 +156,9 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
         return 1;
     }
     const auto trailing = static_cast<uint64_t>(paths.rbegin()->first) + 1 - expected_index;
+    if (!omitted.empty()) {
+        std::cerr << "[AVISO] Segmentos excluidos do manifesto recuperado: " << omitted.size() << '\n';
+    }
     Json::object manifest{
         {"manifest_version", session_uuid ? 2 : 1}, {"reconstructed", true}, {"final", false},
         {"closure_reason", "Recovered"}, {"total_segments", static_cast<double>(segments.size())},
