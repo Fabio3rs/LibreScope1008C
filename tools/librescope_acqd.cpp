@@ -328,7 +328,8 @@ void print_help(const char* prog) {
 } // namespace
 
 int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
-                                    std::ostream& errors, std::stop_token stop) {
+                                    std::ostream& errors, std::stop_token stop,
+                                    std::unique_ptr<protocol::ITransport> usb_transport) {
     std::string device_type = "sim";
     std::string output_path = "capture.lsrec";
     double duration_sec = 5.0;
@@ -628,7 +629,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     if (device_type == "usb") {
         using UsbDevice = hantek::backends::UsbDevice;
         const bool raw_only = storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16;
-        device = std::make_unique<UsbDevice>(raw_only ? UsbDevice::Samples::RawOnly : UsbDevice::Samples::VoltsOnly, acq_mode);
+        const auto samples = raw_only ? UsbDevice::Samples::RawOnly : UsbDevice::Samples::VoltsOnly;
+        device = usb_transport
+            ? std::make_unique<UsbDevice>(std::move(usb_transport), samples, acq_mode)
+            : std::make_unique<UsbDevice>(samples, acq_mode);
     } else {
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }

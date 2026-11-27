@@ -20,7 +20,8 @@ public:
     enum class Samples { RawAndVolts, RawOnly, VoltsOnly };
     explicit UsbDevice(Samples samples = Samples::RawAndVolts,
                        core::AcquisitionMode initial_mode = core::AcquisitionMode::Triggered);
-    explicit UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples = Samples::RawAndVolts);
+    explicit UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples = Samples::RawAndVolts,
+                       core::AcquisitionMode initial_mode = core::AcquisitionMode::Triggered);
     ~UsbDevice() override;
 
     // Proíbe cópia

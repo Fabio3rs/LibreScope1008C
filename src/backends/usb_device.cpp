@@ -40,12 +40,11 @@ struct FirstPollTimer {
 }
 
 UsbDevice::UsbDevice(Samples samples, AcquisitionMode initial_mode)
-    : UsbDevice(std::make_unique<UsbTransport>(), samples) {
-    configuration_mode_ = initial_mode;
-}
+    : UsbDevice(std::make_unique<UsbTransport>(), samples, initial_mode) {}
 
-UsbDevice::UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples)
+UsbDevice::UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples samples, AcquisitionMode initial_mode)
     : transport_(std::move(transport)), samples_(samples) {
+    configuration_mode_ = initial_mode;
     for (size_t i = 0; i < channels_config_.size(); ++i) {
         channels_config_[i].enabled = i < 2;
         channels_config_[i].range = core::VoltageRange::Range_20V;

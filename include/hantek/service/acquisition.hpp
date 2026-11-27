@@ -4,6 +4,7 @@
 #include "hantek/core/device.hpp"
 #include "hantek/core/samples.hpp"
 #include "hantek/protocol/packets.hpp"
+#include "hantek/protocol/transport.hpp"
 #include "hantek/dsp/decimation.hpp"
 #include <atomic>
 #include <chrono>
@@ -500,6 +501,7 @@ private:
 };
 
 int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
-                    std::ostream& errors, std::stop_token stop = {});
+                    std::ostream& errors, std::stop_token stop = {},
+                    std::unique_ptr<protocol::ITransport> usb_transport = {});
 
 } // namespace hantek::service
