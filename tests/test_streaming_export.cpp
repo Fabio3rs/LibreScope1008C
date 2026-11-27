@@ -232,6 +232,7 @@ void test_export_resumed_terminal_gap_after_empty_segment() {
     IndexedCaptureReader reader;
     TEST_ASSERT(reader.open_session(manifest));
     TEST_ASSERT((reader.terminal_gap_offsets() == std::vector<uint64_t>{12}));
+    TEST_ASSERT(!reader.has_terminal_gap_at_end());
     StreamingExporter exporter;
     const auto csv = directory / "resume_empty_segment.csv";
     const auto exported = exporter.export_to_file(reader, csv, {});

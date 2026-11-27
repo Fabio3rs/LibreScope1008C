@@ -136,6 +136,7 @@ public:
     [[nodiscard]] std::optional<std::array<core::PhysicalUnit, 8>> channel_units(
         uint64_t start, uint64_t count, uint8_t mask) const noexcept;
     [[nodiscard]] std::vector<uint64_t> terminal_gap_offsets() const;
+    [[nodiscard]] bool has_terminal_gap_at_end() const;
 
     /// Timestamp inicial da sessão (ns)
     [[nodiscard]] uint64_t start_timestamp_ns() const noexcept;
@@ -202,6 +203,7 @@ public:
     [[nodiscard]] uint64_t cache_misses() const noexcept { return cache_misses_; }
 
 private:
+    [[nodiscard]] bool has_terminal_gap_at_end_locked() const noexcept;
     [[nodiscard]] std::expected<void, core::DeviceError> index_segment_file(
         CaptureReader& reader,
         const std::filesystem::path& path,

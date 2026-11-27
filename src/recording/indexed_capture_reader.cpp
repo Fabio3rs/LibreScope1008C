@@ -210,6 +210,19 @@ std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
     return offsets;
 }
 
+bool IndexedCaptureReader::has_terminal_gap_at_end() const {
+    std::lock_guard lock(mutex_);
+    return has_terminal_gap_at_end_locked();
+}
+
+bool IndexedCaptureReader::has_terminal_gap_at_end_locked() const noexcept {
+    for (auto segment = segments_.rbegin(); segment != segments_.rend(); ++segment) {
+        if (segment->terminal_gap) return true;
+        if (segment->total_samples_per_channel != 0) break;
+    }
+    return false;
+}
+
 uint64_t IndexedCaptureReader::start_timestamp_ns() const noexcept {
     std::lock_guard lock(mutex_);
     if (entries_.empty()) return 0;
@@ -726,13 +739,7 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
     const auto bins = max_bins ? std::min(max_bins, envelopes_.size()) : envelopes_.size();
     if (gaps) gaps->assign(bins, false);
     if (!bins) return;
-    bool terminal_gap = false;
-    if (gaps || seek_targets) {
-        for (auto segment = segments_.rbegin(); segment != segments_.rend(); ++segment) {
-            terminal_gap = segment->terminal_gap;
-            if (terminal_gap || segment->total_samples_per_channel != 0) break;
-        }
-    }
+    const bool terminal_gap = (gaps || seek_targets) && has_terminal_gap_at_end_locked();
     out_min.reserve(bins);
     out_max.reserve(bins);
     const size_t blocks_per_bin = envelopes_.size() / bins;

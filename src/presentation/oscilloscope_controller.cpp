@@ -1525,12 +1525,9 @@ void OscilloscopeController::advance_replay() {
                     frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
                 }
                 frame->cache_bytes = index->cache_memory_bytes();
-                if (block + 1 == blocks) {
-                    const auto gaps = index->terminal_gap_offsets();
-                    frame->terminal_gap = !gaps.empty() && gaps.back() == index->total_samples_per_channel();
-                }
-            } else if (const auto gaps = index->terminal_gap_offsets();
-                       !gaps.empty() && gaps.back() == index->total_samples_per_channel()) {
+                if (block + 1 == blocks)
+                    frame->terminal_gap = index->has_terminal_gap_at_end();
+            } else if (index->has_terminal_gap_at_end()) {
                 frame->gap = tr("Lacuna no fim da sessão");
             }
         } else frame->batch = reader->read_next_recovering([&](const recording::CaptureGap& gap) {

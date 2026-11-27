@@ -466,6 +466,7 @@ void test_indexed_terminal_gap_and_trailer() {
     }
     TEST_ASSERT(reader.open_session(manifest));
     TEST_ASSERT((reader.terminal_gap_offsets() == std::vector<uint64_t>{12}));
+    TEST_ASSERT(reader.has_terminal_gap_at_end());
     std::vector<float> lows, highs;
     std::vector<bool> gaps;
     std::vector<size_t> targets;
@@ -482,6 +483,7 @@ void test_indexed_terminal_gap_and_trailer() {
     }
     TEST_ASSERT(reader.open_file(path));
     TEST_ASSERT(reader.terminal_gap_offsets().empty());
+    TEST_ASSERT(!reader.has_terminal_gap_at_end());
     reader.close();
     CaptureReader sequential;
     {
