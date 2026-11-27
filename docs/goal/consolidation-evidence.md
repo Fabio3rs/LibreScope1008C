@@ -1009,3 +1009,7 @@ Em uma janela de 20 s durante o Roll USB, a mesma thread consumiu 3,45 s no kern
 Aos 305 min, o segmento USB 61 fechou com 40.131 blocos consecutivos, trailer normal, zero lacunas e zero corrupção. CRC32 integral 0699e666, igual ao manifesto. O prefixo USB auditado passou a 2.659.661 blocos.
 
 O verificador exige a versão 1 do manifesto e nomes de segmento únicos no diretório do manifesto. Um ensaio finalizado de três segundos passou. As mutações para versão desconhecida e nome duplicado foram rejeitadas. Os arquivos e o manifesto atuais não registram UUID compartilhado de sessão. O vínculo conferido nesta versão usa nome, ordem, sequência e CRC integral. A identidade explícita prevista em C07 segue pendente.
+
+### Replay de manifesto reconstruído no WSL2
+
+Na revisão 45c04fe, reconstruí o manifesto de uma captura simulada com oito canais e três segmentos. O CSV produzido pelo manifesto reconstruído foi idêntico byte a byte ao do manifesto original. Em um diretório separado com cópias somente dos segmentos 1 e 3, a reconstrução seguida da exportação entregou 16.000 amostras por canal e marcou uma lacuna no CSV. Os arquivos de origem permaneceram intactos.
