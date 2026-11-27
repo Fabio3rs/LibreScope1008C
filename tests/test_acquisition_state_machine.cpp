@@ -202,12 +202,13 @@ private:
 void check_roll_read_interruption(
     const char* filename, bool allow_reopen,
     hantek::core::DeviceError read_error = hantek::core::DeviceError::Timeout,
-    bool interrupt_rearm = false) {
+    bool interrupt_rearm = false, bool rotate_on_resume = false) {
     const auto path = test::temp_directory() / filename;
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
         "--channels", "2", "--storage", "raw", "--duration", "2", "--usb-timing", "--output", path.string()
     };
+    if (rotate_on_resume) args.insert(args.end(), {"--rotate-bytes", "1"});
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     std::atomic_bool running{true};
@@ -247,21 +248,41 @@ void check_roll_read_interruption(
     }
 
     hantek::recording::CaptureReader reader;
-    TEST_ASSERT(reader.open(path));
+    const auto first_path = rotate_on_resume
+        ? path.parent_path() / (path.stem().string() + "_part0001.lsrec") : path;
+    TEST_ASSERT(reader.open(first_path));
     const auto report = reader.audit_integrity();
-    TEST_ASSERT(report.status == hantek::recording::CaptureIntegrityStatus::RecordedGaps);
+    TEST_ASSERT(report.status == (rotate_on_resume ? hantek::recording::CaptureIntegrityStatus::Complete
+                                                  : hantek::recording::CaptureIntegrityStatus::RecordedGaps));
     TEST_ASSERT(report.has_completion_trailer == allow_reopen);
     TEST_ASSERT(report.has_terminal_gap == !allow_reopen);
-    TEST_ASSERT(report.total_blocks_found == (allow_reopen ? 2 : 1) && report.gaps_detected == 1);
-    TEST_ASSERT(report.first_verified_sequence == 0 && report.last_verified_sequence == (allow_reopen ? 2 : 0));
+    const bool resumed_in_first = allow_reopen && !rotate_on_resume;
+    TEST_ASSERT(report.total_blocks_found == (resumed_in_first ? 2 : 1));
+    TEST_ASSERT(report.gaps_detected == (rotate_on_resume ? 0 : 1));
+    TEST_ASSERT(report.first_verified_sequence == 0 && report.last_verified_sequence == (resumed_in_first ? 2 : 0));
     reader.close();
-    TEST_ASSERT(reader.open(path));
+    TEST_ASSERT(reader.open(first_path));
     const auto first = reader.read_next_block();
     TEST_ASSERT(first && first->time_quality == hantek::core::TimeQuality::HostMonotonic);
     TEST_ASSERT(first->raw_channels[0] == std::vector<hantek::core::RawSample>(10, 0x801));
     TEST_ASSERT(first->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
     hantek::recording::IndexedCaptureReader indexed;
-    TEST_ASSERT(indexed.open_file(path));
+    if (rotate_on_resume) {
+        auto manifest = path;
+        manifest += ".manifest.json";
+        TEST_ASSERT(indexed.open_session(manifest));
+        reader.close();
+        const auto resumed_path = path.parent_path() / (path.stem().string() + "_part0002.lsrec");
+        TEST_ASSERT(reader.open(resumed_path));
+        const auto resumed_report = reader.audit_integrity();
+        TEST_ASSERT(resumed_report.has_completion_trailer && !resumed_report.has_terminal_gap);
+        TEST_ASSERT(resumed_report.total_blocks_found == 1 && resumed_report.gaps_detected == 1);
+        TEST_ASSERT(resumed_report.first_verified_sequence == 2 && resumed_report.last_verified_sequence == 2);
+        reader.close();
+        TEST_ASSERT(reader.open(resumed_path));
+    } else {
+        TEST_ASSERT(indexed.open_file(path));
+    }
     if (allow_reopen) {
         TEST_ASSERT(report.closure_reason == hantek::recording::ClosureReason::Normal);
         const auto resumed = reader.read_next_block();
@@ -276,7 +297,6 @@ void check_roll_read_interruption(
         TEST_ASSERT(spans.size() == 2);
         TEST_ASSERT(spans[0].window_offset == 0 && !spans[0].gap_before);
         TEST_ASSERT(spans[1].window_offset == 1 && spans[1].gap_before);
-
     }
 
     hantek::recording::ExportOptions options;
@@ -310,7 +330,8 @@ void test_roll_recovers_from_interrupted_read() {
 }
 
 void test_roll_recovers_after_device_returns() {
-    check_roll_read_interruption("roll-device-return.lsrec", true, hantek::core::DeviceError::DeviceNotFound);
+    check_roll_read_interruption("roll-device-return.lsrec", true,
+                                 hantek::core::DeviceError::DeviceNotFound, false, true);
 }
 
 void test_roll_recovers_when_rearm_delivers_no_samples() {

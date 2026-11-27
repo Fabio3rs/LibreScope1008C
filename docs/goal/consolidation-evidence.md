@@ -14,6 +14,8 @@ Revisão de referência `f2d6c58`. Cada resultado identifica a revisão efetivam
 
 **Prioridade de gravação e replay.** Após uma falha transitória, a aquisição deve retomar automaticamente quando o dispositivo volta a responder. A primeira amostra válida após a interrupção deve delimitar a lacuna no replay e na exportação. Se a sessão encerrar antes da retomada, a auditoria deve reportar a lacuna terminal. A quantidade de amostras perdidas pode ser desconhecida.
 
+C07/C08/C09: `TestAcquisitionStateMachine` força rotação no primeiro bloco após o retorno do dispositivo USB simulado. O primeiro segmento fecha íntegro. O segundo começa na sequência 2 com uma lacuna auditável e trailer final. O replay pelo manifesto e o CSV preservam a lacuna exatamente na fronteira dos segmentos. Passou em Windows x86 (10,86 s) e WSL2 (10,50 s).
+
 C01/C08/C21: o rebuild headless Release Windows x86 de `2cfcc999` passou em 38/38 testes (52,36 s), incluindo instalação headless, retomada USB simulada e lacuna terminal. O scanner x86 via UNC retornou o mesmo JSONL do WSL2 no segmento físico 63, com retomada 738.826 e diferença de 2.176.299.145 ns. Logs em `.work/windows-2cfcc999-x86-{build,ctest}.log`. A compilação ainda emite avisos de retornos `nodiscard` ignorados em testes de gravação e fila.
 
 C05/C07/C08/C20: na revisão `beb76a90`, o build cruzado GCC 13.3 para ARM64 passou em `TestAcquisitionStateMachine`, `TestLsrecIntegrity` e `TestCaptureRotation` sob QEMU (3/3, 12,62 s). A máquina de estados escreve o LSREC com transporte USB simulado e confirma a posição da lacuna no replay indexado e no CSV. O cenário sem retorno também confirma a lacuna terminal na exportação. Log em `/tmp/librescope-beb76a90-arm64-tests.log`. O ensaio de USB no Pi físico continua pendente.
