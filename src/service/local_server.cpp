@@ -445,7 +445,7 @@ struct Session {
                 latest ? request["if_preview_revision"].string_value() : std::string_view{});
             auto reply = status();
             reply["preview_revision"] = revision;
-            if (!snapshot) return reply;
+            if (!snapshot || reply.contains("gap_pending_sequence")) return reply;
             const auto& batch = *snapshot;
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;

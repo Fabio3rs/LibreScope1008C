@@ -14,6 +14,8 @@ Revisão de referência `f2d6c58`. Cada resultado identifica a revisão efetivam
 
 **Prioridade de gravação e replay.** Após uma falha transitória, a aquisição deve retomar automaticamente quando o dispositivo volta a responder. A primeira amostra válida após a interrupção deve delimitar a lacuna no replay e na exportação. Se a sessão encerrar antes da retomada, a auditoria deve reportar a lacuna terminal. A quantidade de amostras perdidas pode ser desconhecida.
 
+C08/C14: uma resposta IPC com lacuna pendente e quadro antigo fazia a GUI aceitar a revisão desse quadro e condicionar a próxima solicitação a ela. O caso foi reproduzido em `TestLocalService`. O daemon agora omite os dados do quadro nessas respostas e a GUI ignora quadros recebidos enquanto a lacuna está pendente. A regressão confere o traço vazio, a solicitação de um quadro completo e a exibição das amostras retomadas. Passou no WSL2 (13,08 s) e Windows (14,32 s), offscreen.
+
 C01/C05/C08/C09: na revisão `38ae1b1b`, o rebuild headless no WSL2 com ASan/UBSan passou em 37/37 testes (77,53 s), incluindo a recuperação USB simulada, integridade LSREC, replay indexado, exportação e auditoria de manifesto final com uma lacuna. O log não apresentou diagnóstico dos sanitizers. O [roteiro de retomada física](manual-usb-soak.md#teste-de-retomada-usb-em-bancada) usa o mesmo auditor com manifesto final.
 
 C04/C08/C14: a GUI exibe no aviso de retomada o intervalo medido pelo host, quando o daemon fornece `gap_host_recovery_ns`. A medida vai da detecção ao primeiro bloco válido. `TestLocalService` injeta 125 ms por IPC e confirma o texto localizado, o comando USB e o retorno da forma de onda. Passou em WSL2 (13,99 s) e Windows (14,80 s) com Qt offscreen.

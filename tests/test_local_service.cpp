@@ -945,7 +945,10 @@ int main(int argc, char** argv) {
                 "unexpected request before USB recovery");
         const QJsonObject recovery{{"v", 1}, {"ok", true}, {"state", "acquiring"}, {"device", "usb"},
                                    {"channel_mask", 1}, {"recovering_usb", true}, {"gap_pending_sequence", "2"},
-                                   {"gap_usb_opcode", 0xc7}, {"gap_usb_direction", "IN"}};
+                                   {"gap_usb_opcode", 0xc7}, {"gap_usb_direction", "IN"},
+                                   {"latest", QJsonArray{QJsonArray{1.0, 2.0}, QJsonArray{}, QJsonArray{},
+                                       QJsonArray{}, QJsonArray{}, QJsonArray{}, QJsonArray{}, QJsonArray{}}},
+                                   {"preview_revision", "2"}};
         recoveryPeer->write(QJsonDocument(recovery).toJson(QJsonDocument::Compact) + '\n');
         recoveryPeer->flush();
         require(poll([&] { return waiting.replay_position().contains("Aguardando dados do USB") &&

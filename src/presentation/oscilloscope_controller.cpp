@@ -535,7 +535,7 @@ void OscilloscopeController::service_reply() {
             }
         }
         const auto data = reply.value("latest").toArray();
-        if (data.size() == 8) {
+        if (data.size() == 8 && !reply.contains("gap_pending_sequence")) {
             preview_revision_ = reply.value("preview_revision").toString();
             core::SampleBatch batch;
             std::array<std::vector<float>, 8> display;
