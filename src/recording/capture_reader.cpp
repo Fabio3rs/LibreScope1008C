@@ -323,10 +323,11 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         std::memcmp(&b_hdr, CAPTURE_TRAILER_MAGIC.data(), CAPTURE_TRAILER_MAGIC.size()) == 0) {
         CaptureCompletionTrailer tr{};
         const size_t copy_bytes = std::min<size_t>(static_cast<size_t>(count), sizeof(b_hdr));
-        std::memcpy(&tr, &b_hdr, copy_bytes);
+        auto* trailer_bytes = reinterpret_cast<char*>(&tr);
+        std::copy_n(reinterpret_cast<const char*>(&b_hdr), copy_bytes, trailer_bytes);
         const size_t needed = sizeof(CaptureCompletionTrailer) - copy_bytes;
         if (needed > 0) {
-            file_.read(reinterpret_cast<char*>(&tr) + copy_bytes, needed);
+            file_.read(trailer_bytes + copy_bytes, needed);
             if (file_.gcount() != static_cast<std::streamsize>(needed)) {
                 is_truncated_ = true;
                 ++corrupted_blocks_;
