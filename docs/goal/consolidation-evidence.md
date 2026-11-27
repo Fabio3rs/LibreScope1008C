@@ -34,6 +34,8 @@ C14: uma nova rodada no WSLg carregou o plugin Qt Wayland 6.4.2 e suas dependên
 
 C14: o smoke passou a aguardar até 500 ms pelo avanço de `contentY` em relação à posição registrada antes do arrasto. Com a espera e sem alterações no QML, `TestQuickSmoke` passou em cinco execuções consecutivas no Wayland do WSLg com RHI OpenGL/OpenGL ES (58,49 s no total). `TestQuickSoftwareSmoke` também passou offscreen (11,02 s). O aceite com tela tátil física segue pendente.
 
+C14: com o mesmo binário e `QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software`, o `TestQuickSmoke` passou em três execuções consecutivas no WSLg (33,98 s no total), incluindo o arrasto do painel no layout compacto. A verificação de zoom ancorado nesse smoke chama `zoomAt` diretamente. A entrega de um gesto de pinça com dois pontos ao `PinchHandler` ainda requer cobertura de ponta a ponta.
+
 O baseline headless Release mais recente desta rodada passou em 36/36 testes no WSL2. O fluxo Qt que inicia, rotaciona e para a gravação com o serviço simulado passou no Windows e WSL2 em `9ba9326e`. A tabela mantém os critérios de bancada e de distribuição em aberto, incluindo a calibração rastreável, o fluxo físico completo pela GUI, a verificação elétrica de D0–D7, o ciclo completo de drivers, as validações restantes de formatos legados e o Raspberry Pi físico. A aprovação final de G40 depende da evidência por cenário na revisão candidata.
 
 ### Critérios por marco
