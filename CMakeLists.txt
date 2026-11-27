@@ -109,6 +109,7 @@ add_library(hantek_core STATIC
     src/dsp/reference_trace.cpp
     src/generator/digital_pattern_model.cpp
     src/storage/session_document.cpp
+    src/storage/scope_set.cpp
     vendor/json11/json11.cpp
 )
 target_include_directories(hantek_core PUBLIC

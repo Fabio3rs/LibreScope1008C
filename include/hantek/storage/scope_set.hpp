@@ -1,0 +1,40 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <expected>
+#include <istream>
+#include <optional>
+#include <string_view>
+
+#include "hantek/core/types.hpp"
+
+namespace hantek::storage {
+
+struct ScopeSetProbe {
+    std::string_view label;
+    unsigned factor;
+    core::PhysicalUnit unit;
+};
+
+struct ScopeSetChannel {
+    std::uint16_t scale_index;
+    std::uint16_t probe_index;
+
+    [[nodiscard]] std::optional<double> input_volts_per_division() const noexcept;
+    [[nodiscard]] std::optional<ScopeSetProbe> probe() const noexcept;
+};
+
+struct ScopeSetChannels {
+    std::uint16_t channel_reference{};
+    std::array<std::optional<ScopeSetChannel>, 8> channels{};
+};
+
+enum class ScopeSetError { InvalidHeader, TruncatedChannelTable };
+
+// Consumes the verified prefix and channel records. The remaining SET data
+// belongs to other settings and is left unread.
+[[nodiscard]] std::expected<ScopeSetChannels, ScopeSetError>
+read_scope_set_channels(std::istream& input);
+
+} // namespace hantek::storage

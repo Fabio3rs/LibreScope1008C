@@ -13,6 +13,7 @@
 #include "hantek/storage/rfc_format.hpp"
 #include "hantek/storage/legacy_tsv_export.hpp"
 #include "hantek/storage/scope_csv.hpp"
+#include "hantek/storage/scope_set.hpp"
 #include "temp_directory.hpp"
 
 using namespace hantek::storage;
@@ -301,6 +302,47 @@ void test_scope_csv_import() {
     TEST_ASSERT(!invalid && invalid.error() == ScopeCsvError::InvalidSample);
 }
 
+void test_scope_set_channels() {
+    using hantek::core::PhysicalUnit;
+    constexpr char signature[] = "H\0T\0K\0-\0D\0S\0O\0";
+    std::string fixture(signature, sizeof(signature) - 1);
+    fixture.resize(0x24 + 2 * 30 + 6 * 4, '\0');
+    fixture[0x22] = 1;
+    fixture[0x24] = 1;
+    fixture[0x28] = 8;
+    fixture[0x2c] = 11;
+    fixture[0x42] = 1;
+    fixture[0x46] = 6;
+    fixture[0x4a] = 1;
+    std::istringstream input(fixture + "tail");
+    const auto result = read_scope_set_channels(input);
+    TEST_ASSERT(result && result->channel_reference == 1);
+    TEST_ASSERT(result->channels[0] && result->channels[1] && !result->channels[2]);
+    const auto& first = *result->channels[0];
+    const auto& second = *result->channels[1];
+    TEST_ASSERT(first.input_volts_per_division() == 5.0);
+    TEST_ASSERT(first.probe() && first.probe()->unit == PhysicalUnit::Amperes &&
+                first.probe()->factor == 1000);
+    TEST_ASSERT(second.input_volts_per_division() == 1.0);
+    TEST_ASSERT(second.probe() && second.probe()->unit == PhysicalUnit::Volts &&
+                second.probe()->factor == 10);
+    TEST_ASSERT(input.peek() == 't');
+
+    fixture[0x2d] = 1;
+    std::istringstream unknown_index(fixture);
+    const auto unknown = read_scope_set_channels(unknown_index);
+    TEST_ASSERT(unknown && unknown->channels[0]->probe_index == 267 &&
+                !unknown->channels[0]->probe());
+
+    std::istringstream truncated(fixture.substr(0, 0x42 - 1));
+    const auto missing = read_scope_set_channels(truncated);
+    TEST_ASSERT(!missing && missing.error() == ScopeSetError::TruncatedChannelTable);
+    fixture[0] = '?';
+    std::istringstream bad_header(fixture);
+    const auto invalid = read_scope_set_channels(bad_header);
+    TEST_ASSERT(!invalid && invalid.error() == ScopeSetError::InvalidHeader);
+}
+
 int main() {
     std::cout << "=== Teste de Formatos Legados (G06) ===\n";
 
@@ -311,6 +353,7 @@ int main() {
     run_test("Tratamento de Erros de RFC", test_rfc_error_handling);
     run_test("Exportação Legada TSV / CSV / TXT", test_legacy_tsv_export);
     run_test("Leitura de CSV nativo Scope.exe", test_scope_csv_import);
+    run_test("Leitura dos canais SET do Scope.exe", test_scope_set_channels);
 
     std::cout << "=======================================\n";
     std::cout << "Resultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
