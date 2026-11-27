@@ -69,15 +69,14 @@ Quando a política `DropAndRecordGap` descarta blocos:
 
 Para evitar alocações dinâmicas repetidas e fragmentação de heap durante sessões longas de datalogging:
 
-1. **Slots Pré-Alocados:** A `RecordingQueue` possui capacidade fixa (`capacity = 8` blocos de lote).
-2. **Preservação de `raw16` Zero-Copy / Zero-Recalculação:**
+1. **Slots pré-alocados:** A capacidade é fixa durante a sessão, entre 2 e 4.096 blocos, com padrão de 64. A CLI aceita `--queue-blocks N` e o serviço aceita `queue_blocks` ao iniciar a gravação. Os vetores de amostras crescem conforme os lotes ocupam cada slot.
+2. **Preservação de `raw16`:**
    - As amostras brutas de 12 bits (`RawSample`, inteiros de 16 bits `0..4095`) são preservadas diretamente em `raw_channels` sem recálculo de ponto flutuante nem reconversão para Volts na fila.
    - Quando a gravação é configurada como `--storage raw`, o `CaptureWriter` grava diretamente da memória bruta de 16 bits para o payload binário do arquivo.
 3. **Métricas de Ocupação:**
-   - `in_flight_bytes()`: Calcula em tempo real o volume de bytes de memória atualmente enfileirados nos blocos ativos da fila.
-   - `allocated_memory_bytes()`: Retorna o teto total de memória alocado pelos vetores dos slots.
-4. **Teto Garantido (< 64 MB):**
-   - Com 8 slots e o tamanho máximo de payload por bloco de 40.000 pontos em 8 canais ($40.000 \times 8 \times (4 + 2)\text{ bytes} \approx 1,92\text{ MB}$ por slot), a fila ocupa no máximo $\approx 15,4\text{ MB}$, rigorosamente inferior ao teto de 64 MB.
+   - `in_flight_bytes()` contabiliza a capacidade dos slots ocupados, inclusive o bloco em escrita.
+   - `allocated_memory_bytes()` inclui a reserva dos slots vazios. Após drenar, a reserva permanece disponível para reutilização até a destruição da fila.
+4. **Dimensionamento:** A fila limita a quantidade de blocos. Para estimar a reserva de amostras, multiplique a capacidade em blocos pelos pontos por canal, canais presentes e bytes por representação mantida. Some a estrutura dos slots e a capacidade excedente dos vetores. Em teste com o consumidor bloqueado, 64 blocos de oito canais Float32 com 4.000 pontos por canal retiveram aproximadamente 8,25 MB na fila. Com 1.024 blocos, a reserva chegou a 132,07 MB. Esses valores descrevem o cenário medido. Consulte [as evidências de consolidação](../goal/consolidation-evidence.md).
 
 ---
 
@@ -86,11 +85,8 @@ Para evitar alocações dinâmicas repetidas e fragmentação de heap durante se
 Para situações de encerramento forçado da sessão (cancelamento pelo usuário, perda de conexão USB ou erro irrecuperável de hardware):
 
 - Método: `queue.emergency_abort(std::optional<core::DeviceError> error)`
-- **Tempo Determinístico (< 100 ms):**
-  - Sinaliza atomicamente `emergency_aborted_ = true`.
-  - Notifica todas as variáveis de condição (`available_.notify_all()` e `space_available_.notify_all()`).
-  - O thread consumidor abandona imediatamente todos os slots pendentes (`statistics_.abandoned += size_`), não tenta executar chamadas pendentes de `flush()` e encerra a thread de escrita.
-  - Testes em `tests/test_recording_queue_control.cpp` confirmam encerramento imediato (< 1 ms medido, teto aceito < 100 ms) mesmo com sink simulando lentidão de 200 ms por bloco.
+- Marca o aborto sob o mutex e acorda produtores e consumidor. O produtor que aguarda capacidade recebe rejeição.
+- O aborto aguarda a escrita ou o flush já em execução e então descarta os blocos ainda pendentes. Uma escrita que já retornou sucesso fica fora da contagem de abandonados. O tempo de retorno depende da operação de E/S em andamento.
 
 ---
 
@@ -108,7 +104,9 @@ librescope_acqd --device usb --output sessao.lsrec --queue-policy <stop|drop|blo
 No endpoint `{"op": "recording", "v": 1}`, foram adicionados os novos campos:
 - `preview_dropped_frames`: Contagem acumulada de frames de tela descartados pelo Preview devido a sobrecarga da UI.
 - `in_flight_bytes`: Bytes de dados atualmente retidos na fila de gravação em trânsito para o disco.
-- `queue_capacity`: Capacidade total de blocos da fila (8).
+- `queue_capacity`: Capacidade total de blocos da fila na sessão.
+- `retained_queue_bytes`: Reserva contabilizada na última leitura da fila ativa.
+- `last_retained_queue_bytes`: Última medição da sessão após liberar a fila.
 - `overflow_policy`: Política ativa (`"stop"`, `"drop"` ou `"block"`).
 
 ---
@@ -123,7 +121,9 @@ Os critérios de aceite da tarefa G15 são validados pela suíte `tests/test_rec
 | `test_policy_drop_and_record_gap_with_capture_file` | Sink lento com política DropAndRecordGap gera arquivo `.lsrec` com `Flag_GapDetected` verificado por `CaptureReader`. |
 | `test_policy_block_producer` | Backpressure sob produtor assíncrono drena 100% dos blocos sem perda (`rejected == 0`). |
 | `test_policy_block_producer_timeout` | Timeout configurado (40 ms) dispara `BufferOverflow` caso o sink demore mais que o limite. |
-| `test_emergency_abort_deterministic_time` | Abort de emergência fecha o worker em tempo determinístico (< 100 ms) sob backlog cheio. |
-| `test_memory_and_in_flight_accounting` | Bytes em trânsito batem com os lotes e teto de memória alocada é inferior a 64 MB. |
+| `test_emergency_abort_deterministic_time` | No cenário com escrita simulada de 10 ms, o aborto descarta o backlog em menos de 100 ms. |
+| `test_emergency_abort_wakes_blocked_producer` | O produtor é rejeitado antes de liberar o consumidor. O teste distingue uma escrita concluída com sucesso de uma escrita que falhou. |
+| `test_sink_failure_wakes_blocked_producer` | Falha de escrita acorda o produtor antes do timeout e preserva o erro de E/S. |
+| `test_memory_and_in_flight_accounting` | A reserva cresce com os lotes e permanece disponível após zerar os bytes em trânsito. |
 | `test_raw16_preservation_in_queue` | Amostras cruas do ADC (12 bits inteiros) são preservadas na íntegra sem recálculo. |
 | `test_preview_decoupling_under_heavy_load` | UI lenta consultando preview não causa nenhum drop na gravação em disco. |
