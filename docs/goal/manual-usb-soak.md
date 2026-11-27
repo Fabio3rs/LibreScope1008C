@@ -20,6 +20,8 @@ O diretório de destino deve ser novo, com o diretório pai já existente. Os pa
 
 Para investigar pausas ou retomadas, acrescente `--usb-timing` ao comando de captura física. O log registra as consultas, drenagens e tentativas de rearme do daemon quando disponíveis.
 
+Quando uma troca USB falha durante a aquisição, a linha `[LACUNA]` registra o opcode e a direção IN ou OUT, se conhecidos. Preserve essa linha junto com o manifesto e o resultado da auditoria.
+
 ## Validar
 
 Rode o validador depois que o daemon encerrar.

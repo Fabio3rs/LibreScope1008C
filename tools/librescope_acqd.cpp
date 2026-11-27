@@ -1031,12 +1031,19 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 recovery_started = std::chrono::steady_clock::now();
                 reopen_attempts = 0;
                 recovery_bytes += usb_device->unpublished_stream_bytes();
+                const auto failed_exchange = usb_device->failed_usb_exchange();
                 usb_device->close();
                 reopening = true;
                 recovery_sequence = next_sequence;
                 if (preview) preview->begin_usb_recovery(next_sequence);
                 std::cout << "\n[LACUNA] Leitura USB interrompida (" << to_string(ended.error())
-                          << "); reabrindo a sessao na sequencia esperada " << next_sequence << ".\n";
+                          << ")";
+                if (failed_exchange) {
+                    std::cout << " no comando USB 0x" << std::hex << std::uppercase
+                              << unsigned(failed_exchange->opcode) << std::nouppercase << std::dec
+                              << (failed_exchange->inbound ? " IN" : " OUT");
+                }
+                std::cout << "; reabrindo a sessao na sequencia esperada " << next_sequence << ".\n";
             }
             if (running) {
                 ++reopen_attempts;

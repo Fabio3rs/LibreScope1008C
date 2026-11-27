@@ -588,6 +588,8 @@ void check_rows_before_failed_drain(core::AcquisitionMode mode) {
     const std::vector<core::RawSample> expected(scan ? 16 : 10, 0x101);
     TEST_ASSERT(last.raw_channels[0] == expected && last.raw_channels[1] == expected);
     TEST_ASSERT(dev.unpublished_stream_bytes() == (scan ? 0 : 4));
+    const auto failed = dev.failed_usb_exchange();
+    TEST_ASSERT(failed && failed->opcode == drain && failed->inbound);
     dev.close();
     TEST_ASSERT(tr.complete());
 }

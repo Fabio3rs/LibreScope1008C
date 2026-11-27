@@ -86,6 +86,16 @@ public:
                 max_range_in_ns_.load(std::memory_order_relaxed)};
     }
 
+    struct FailedUsbExchange {
+        uint8_t opcode;
+        bool inbound;
+    };
+    [[nodiscard]] std::optional<FailedUsbExchange> failed_usb_exchange() const noexcept {
+        const auto failure = failed_exchange_.load();
+        if (!failure) return std::nullopt;
+        return FailedUsbExchange{static_cast<uint8_t>(failure), (failure & 0x200) != 0};
+    }
+
     // Valid after stop, including failed sessions. Reset on the next start.
     [[nodiscard]] size_t unpublished_stream_bytes() const noexcept { return unpublished_stream_bytes_.load(); }
     [[nodiscard]] size_t cancelled_window_bytes() const noexcept { return cancelled_window_bytes_.load(); }
@@ -130,6 +140,7 @@ private:
     std::unique_ptr<protocol::ITransport> transport_{nullptr};
     const Samples samples_;
     std::atomic<size_t> unpublished_stream_bytes_{0};
+    std::atomic<uint16_t> failed_exchange_{0}; // Opcode plus 0x100 for OUT or 0x200 for IN.
     std::atomic<size_t> cancelled_window_bytes_{0};
     std::atomic<uint16_t> first_nonzero_scan_count_{0};
     std::atomic<uint16_t> last_oversize_scan_count_{0};

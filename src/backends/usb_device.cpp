@@ -83,6 +83,7 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
         range_attempts_.fetch_add(1, std::memory_order_relaxed);
     }
     if (!written) {
+        if (!command.empty()) failed_exchange_ = 0x100 | command.front();
         note_error(written.error());
         return std::unexpected(written.error());
     }
@@ -92,6 +93,7 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
     if (measure_range) note_duration(in_began, max_range_in_ns_);
     if (!read || *read < minimum_size || *read > reply.size()) {
         const auto error = read ? DeviceError::CommunicationFailed : read.error();
+        if (!command.empty()) failed_exchange_ = 0x200 | command.front();
         note_error(error);
         return std::unexpected(error);
     }
@@ -334,6 +336,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
         }
     }
     unpublished_stream_bytes_ = 0;
+    failed_exchange_ = 0;
     cancelled_window_bytes_ = 0;
     quarantined_scan_packets_ = 0;
     discarded_windows_ = 0;
