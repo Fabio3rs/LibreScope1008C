@@ -28,6 +28,7 @@
 #include "hantek/automotive/automotive_analyzer.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/storage/session_document.hpp"
+#include "hantek/storage/scope_drc.hpp"
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/service/acquisition.hpp"
 
@@ -79,6 +80,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(int replayOverviewChannel READ replay_overview_channel NOTIFY replayOverviewChanged)
     Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
     Q_PROPERTY(bool scopeCsvLoaded READ scope_csv_loaded NOTIFY replayPositionChanged)
+    Q_PROPERTY(bool scopeDrcLoaded READ scope_drc_loaded NOTIFY replayPositionChanged)
     Q_PROPERTY(bool replayExportBusy READ replay_export_busy NOTIFY replayExportChanged)
     Q_PROPERTY(QString replayExportStatus READ replay_export_status NOTIFY replayExportChanged)
     Q_PROPERTY(QString gapNeighborAction READ gap_neighbor_action NOTIFY replayPositionChanged)
@@ -215,12 +217,14 @@ public:
     bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
     bool replay_indexing() const noexcept { return bool(replay_index_cancel_); }
     bool scope_csv_loaded() const noexcept { return scope_csv_loaded_; }
+    bool scope_drc_loaded() const noexcept { return bool(replay_drc_); }
     bool replay_export_busy() const { return bool(replay_export_cancel_); }
     QString replay_export_status() const { return replay_export_status_; }
     QString gap_neighbor_action() const;
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     Q_INVOKABLE bool loadScopeCsvFile(const QString& path);
+    Q_INVOKABLE bool loadScopeDrcFile(const QString& path);
     Q_INVOKABLE bool loadReplayManifest(const QString& path);
     Q_INVOKABLE bool seekReplayBlock(int number);
     Q_INVOKABLE bool seekReplayTime(double seconds);
@@ -567,6 +571,8 @@ private:
     void cancel_replay_index();
     std::shared_ptr<recording::CaptureReader> replay_reader_;
     std::shared_ptr<recording::IndexedCaptureReader> replay_index_;
+    std::shared_ptr<storage::IndexedScopeDrc> replay_drc_;
+    void show_scope_drc_frame(core::SampleBatch batch);
     std::shared_ptr<std::atomic<bool>> replay_index_cancel_;
     size_t replay_block_ = 0;
     qulonglong replay_cache_bytes_ = 0;

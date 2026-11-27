@@ -164,7 +164,7 @@ ApplicationWindow {
                 id: runBtn
                 objectName: "runButton"
                 primary: true
-                enabled: scopeController && !scopeController.scopeCsvLoaded && !scopeController.replayIndexing
+                enabled: scopeController && !scopeController.scopeCsvLoaded && !scopeController.scopeDrcLoaded && !scopeController.replayIndexing
                 success: scopeController && scopeController.running
                 text: scopeController && scopeController.mode === 2
                       ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
@@ -183,7 +183,7 @@ ApplicationWindow {
 
             TouchButton {
                 Layout.minimumHeight: 44
-                visible: scopeController && scopeController.mode !== 2 && !scopeController.scopeCsvLoaded
+                visible: scopeController && scopeController.mode !== 2 && !scopeController.scopeCsvLoaded && !scopeController.scopeDrcLoaded
                 enabled: scopeController && !scopeController.replayIndexing
                 text: "Single"
                 onClicked: {
@@ -923,7 +923,7 @@ ApplicationWindow {
             RowLayout {
                 visible: scopeController && scopeController.replayBlockCount > 0
                 enabled: scopeController && !scopeController.replayIndexing
-                Label { text: "Bloco da sessão" }
+                Label { text: scopeController && scopeController.scopeDrcLoaded ? "Quadro DRC" : "Bloco da sessão" }
                 TouchSpinBox {
                     objectName: "replayBlockSelector"
                     from: 1
@@ -1412,7 +1412,7 @@ ApplicationWindow {
         objectName: "captureFileDialog"
         title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
-        nameFilters: ["Capturas e sessões (*.lsrec *.LSREC *.amr *.AMR *.json *.JSON *.csv *.CSV)",
+        nameFilters: ["Capturas e sessões (*.lsrec *.LSREC *.amr *.AMR *.json *.JSON *.csv *.CSV *.drc *.DRC)",
                       "CSV nativo do Scope.exe (*.csv *.CSV)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
@@ -1420,6 +1420,7 @@ ApplicationWindow {
                 if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
                 else if (file.toLowerCase().endsWith(".json")) scopeController.loadReplayManifest(file)
                 else if (file.toLowerCase().endsWith(".csv")) scopeController.loadScopeCsvFile(file)
+                else if (file.toLowerCase().endsWith(".drc")) scopeController.loadScopeDrcFile(file)
                 else scopeController.loadAmrFile(file)
             }
         }

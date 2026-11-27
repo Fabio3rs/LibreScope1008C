@@ -111,7 +111,7 @@ OscilloscopeController::~OscilloscopeController() {
 }
 
 void OscilloscopeController::start() {
-    if (replay_index_cancel_ || scope_csv_loaded_) return;
+    if (replay_index_cancel_ || scope_csv_loaded_ || replay_drc_) return;
     if (can_export_replay()) {
         if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
         if (replay_eof_) {
@@ -668,7 +668,7 @@ void OscilloscopeController::service_reply() {
 }
 
 void OscilloscopeController::single() {
-    if (replay_index_cancel_ || scope_csv_loaded_) return;
+    if (replay_index_cancel_ || scope_csv_loaded_ || replay_drc_) return;
     if (mode_ == 2) {
         service_request({{"op", "arm_single"}});
         return;
@@ -724,6 +724,7 @@ void OscilloscopeController::set_mode(int mode) {
     cancel_replay_index();
     replay_reader_.reset();
     replay_index_.reset();
+    replay_drc_.reset();
     emit replayOverviewChanged();
     gap_neighbor_.reset();
     replay_position_.clear();
@@ -1128,6 +1129,7 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
     replay_reader_.reset();
     replay_index_.reset();
     gap_neighbor_.reset();
+    replay_drc_.reset();
     scope_csv_loaded_ = true;
     current_amr_file_ = QFileInfo(local).fileName();
     emit currentAmrFileChanged(current_amr_file_);
@@ -1147,6 +1149,75 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
     emit dataUpdated();
     emit measurementsUpdated();
     return true;
+}
+
+bool OscilloscopeController::loadScopeDrcFile(const QString& path) {
+    const QUrl url(path);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : path;
+    if (local.isEmpty()) return false;
+    if (mode_ != 1) set_mode(1);
+    else stop();
+    cancel_replay_index();
+    const auto cancel = std::make_shared<std::atomic<bool>>(false);
+    replay_index_cancel_ = cancel;
+    replay_position_ = tr("Indexando DRC");
+    emit replayPositionChanged();
+    using Index = std::shared_ptr<storage::IndexedScopeDrc>;
+    auto* watcher = new QFutureWatcher<Index>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, local] {
+        auto index = watcher->result();
+        watcher->deleteLater();
+        if (cancel != replay_index_cancel_) return;
+        replay_index_cancel_.reset();
+        if (!index) {
+            replay_position_ = tr("Falha ao abrir o segmento DRC.");
+            emit replayPositionChanged();
+            return;
+        }
+        auto first = index->read_display_frame(0, 1'048'576);
+        if (!first) {
+            replay_position_ = tr("Falha ao ler o primeiro quadro DRC.");
+            emit replayPositionChanged();
+            return;
+        }
+        replay_stop_.request_stop();
+        replay_reader_.reset();
+        replay_index_.reset();
+        replay_drc_ = std::move(index);
+        replay_pending_ = replay_eof_ = false;
+        gap_neighbor_.reset();
+        scope_csv_loaded_ = false;
+        display_sample_rate_hz_ = 0.0;
+        current_amr_file_ = QFileInfo(local).fileName();
+        emit currentAmrFileChanged(current_amr_file_);
+        emit replayOverviewChanged();
+        show_scope_drc_frame(std::move(*first));
+    });
+    watcher->setFuture(QtConcurrent::run([cancel, source = QFileInfo(local).filesystemFilePath()]() -> Index {
+        if (cancel->load()) return {};
+        auto index = storage::IndexedScopeDrc::open(source, cancel.get());
+        return index && !cancel->load() ? std::make_shared<storage::IndexedScopeDrc>(std::move(*index)) : Index{};
+    }));
+    return true;
+}
+
+void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
+    replay_block_ = batch.sequence_id;
+    for (std::size_t ch = 0; ch < channels_.size(); ++ch) {
+        channels_[ch].active = !batch.channels[ch].empty();
+        stats_[ch] = batch.calculate_statistics(ch);
+    }
+    refresh_automotive_analysis(batch);
+    {
+        std::lock_guard lock(data_mutex_);
+        latest_batch_ = std::move(batch);
+    }
+    refresh_replay_analysis();
+    replay_position_ = tr("DRC · Quadro %1 · Tempo desconhecido").arg(replay_block_);
+    for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
+    emit replayPositionChanged();
+    emit dataUpdated();
+    emit measurementsUpdated();
 }
 
 bool OscilloscopeController::loadLsrecFile(const QString& path) {
@@ -1242,6 +1313,7 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
 
 void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
     scope_csv_loaded_ = false;
+    replay_drc_.reset();
     replay_stop_.request_stop();
     replay_stop_ = std::stop_source{};
     replay_block_ = 0;
@@ -1294,6 +1366,8 @@ void OscilloscopeController::showGapNeighbor() {
 }
 
 int OscilloscopeController::replay_block_count() const {
+    if (replay_drc_)
+        return static_cast<int>(std::min(replay_drc_->frame_count(), static_cast<size_t>(std::numeric_limits<int>::max())));
     if (!replay_index_) return 0;
     return static_cast<int>(std::min(replay_index_->total_blocks(), static_cast<size_t>(std::numeric_limits<int>::max())));
 }
@@ -1310,6 +1384,16 @@ int OscilloscopeController::replay_block_number() const {
 
 bool OscilloscopeController::seekReplayBlock(int number) {
     if (replay_index_cancel_ || replay_pending_ || number < 1 || number > replay_block_count()) return false;
+    if (replay_drc_) {
+        auto frame = replay_drc_->read_display_frame(static_cast<size_t>(number - 1), 1'048'576);
+        if (!frame) {
+            replay_position_ = tr("Falha ao ler o quadro DRC %1.").arg(number);
+            emit replayPositionChanged();
+            return false;
+        }
+        show_scope_drc_frame(std::move(*frame));
+        return true;
+    }
     stop();
     replay_block_ = static_cast<size_t>(number - 1);
     replay_eof_ = false;
@@ -1486,6 +1570,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     cancel_replay_index();
     replay_reader_.reset();
     replay_index_.reset();
+    replay_drc_.reset();
     emit replayOverviewChanged();
     gap_neighbor_.reset();
     replay_position_.clear();

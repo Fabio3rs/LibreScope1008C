@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <array>
+#include <atomic>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -40,7 +41,7 @@ struct ScopeDrcWaveform {
 class IndexedScopeDrc {
 public:
     [[nodiscard]] static std::expected<IndexedScopeDrc, ScopeDrcError>
-    open(const std::filesystem::path& path);
+    open(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] std::size_t frame_count() const noexcept { return frame_offsets_.size(); }
     [[nodiscard]] std::expected<void, ScopeDrcError> read_frame(
         std::size_t frame, const std::function<bool(const ScopeDrcWaveform&)>& visitor);

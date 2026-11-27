@@ -128,7 +128,8 @@ std::expected<std::uint64_t, ScopeDrcError> read_scope_drc(
     return frame;
 }
 
-std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(const std::filesystem::path& path) {
+std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(
+    const std::filesystem::path& path, const std::atomic<bool>* cancel) {
     IndexedScopeDrc result;
     auto& input = result.input_;
     input.open(path, std::ios::binary);
@@ -141,6 +142,7 @@ std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(const std::f
     result.probe_indices_ = *probes;
     auto offset = input.tellg();
     while (offset >= 0 && offset < length) {
+        if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
         const auto scanned = scan_frame(input, *probes, result.frame_offsets_.size(),
             [&](const ScopeDrcWaveform& waveform) -> std::expected<void, ScopeDrcError> {
                 const auto start = input.tellg();

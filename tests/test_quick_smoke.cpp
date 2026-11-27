@@ -2,6 +2,7 @@
 #include <cmath>
 #include <algorithm>
 #include <QGuiApplication>
+#include <bit>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -2060,6 +2061,30 @@ int main(int argc, char* argv[]) {
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
 
+        QFile nativeDrc(gapDir.filePath(QStringLiteral("captura legada Ω.DRC")));
+        QByteArray drc(0x14 + 30 + 7 * 4 + 2968, '\0');
+        drc[0x14] = 1;
+        constexpr char firstFrame[]{2, 0, 0, 0, 6, 0, 17, 0, 20, 0, 32, 0};
+        constexpr char nextFrame[]{2, 0, 0, 0, 6, 0, 17, 0, 45, 0, 60, 0};
+        drc.append(firstFrame, sizeof(firstFrame));
+        drc.append(nextFrame, sizeof(nextFrame));
+        if (!nativeDrc.open(QIODevice::WriteOnly) || nativeDrc.write(drc) != drc.size())
+            return smoke_failure(__LINE__);
+        nativeDrc.close();
+        if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeDrc.fileName())) ||
+            !QMetaObject::invokeMethod(captureDialog, "accepted") ||
+            !QTest::qWaitFor([&] { return scope_ctrl.scope_drc_loaded(); }) ||
+            scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 1 ||
+            scope_ctrl.sample_timing_available() || scope_ctrl.getChannelUnit(0) != "V" ||
+            !scope_ctrl.seekReplayBlock(2) || scope_ctrl.replay_block_number() != 2 ||
+            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({
+                std::bit_cast<float>(0x3db535b4u), std::bit_cast<float>(0x3df0f303u)}))
+            return smoke_failure(__LINE__);
+        scope_ctrl.start();
+        if (scope_ctrl.is_running() || scope_ctrl.seekReplayTime(0.0)) return smoke_failure(__LINE__);
+        if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())))
+            return smoke_failure(__LINE__);
+
         presentation::OscilloscopeController xy;
         xy.stop();
         core::SampleBatch unknownClock;
@@ -2092,7 +2117,8 @@ int main(int argc, char* argv[]) {
         const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
         if (!scope_ctrl.loadLsrecFile(unknownPath) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
-            scope_ctrl.scope_csv_loaded() || scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
+            scope_ctrl.scope_csv_loaded() || scope_ctrl.scope_drc_loaded() ||
+            scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
             !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
             scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
         QFile unknownExport(unknownCsv);
