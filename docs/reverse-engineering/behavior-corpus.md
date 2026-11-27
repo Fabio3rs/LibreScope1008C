@@ -18,7 +18,7 @@ Este documento estabelece o corpus formal de sinais de teste para validação cr
 
 ### Observação direta da MeasDll
 
-As linhas acima comparam LibreScope com o comportamento esperado do original. Em 25/11/2026 o original foi executado de fato: `tools/vendor_meas_probe.cpp`, compilado para x86 com GCC 16.2 (`C:\mingw32_msvcrt_posix`), carregou a `MeasDll.dll` instalada (SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`) e chamou `PreMeas`, `CalMaxVolt`, `CalTopVolt`, `CalVpp`, `CalAverage`, `FindPeriod` e `CalFrequency` com contagens int16 sintéticas. Escala usada: 1 V/div e divisor 8000, logo 1 contagem = 1 mV. Saída completa em `.work/vendor-meas/result.jsonl` (local, não versionada).
+As linhas acima comparam LibreScope com o comportamento esperado do original. Em 25/11/2026 o original foi executado de fato: `tools/vendor_meas_probe.cpp`, compilado para x86 com GCC 16.2 (`C:\mingw32_msvcrt_posix`), carregou a `MeasDll.dll` instalada (SHA-256 `b082bf76496ceb78aaef167399d5c3d532857f7474e6986edf72fc9f0eef1365`) e chamou `PreMeas`, `CalMaxVolt`, `CalTopVolt`, `CalVpp`, `CalAverage`, `FindPeriod` e `CalFrequency` com contagens int16 sintéticas. Escala usada: 1 V/div e divisor 8000, logo 1 contagem = 1 mV. A [saída da execução](fixtures/vendor-meas-20261125.jsonl) contém sete casos sintéticos. A cópia versionada usa LF e tem SHA-256 `4fbf9f851568a0337a63aa2afdc443a86cef3dea59f1b4ea737e19faa708004e`. Os campos `cal_average` e `expected_mean` estão em contagens brutas.
 
 | Caso | Esperado analítico | Observado na MeasDll | LibreScope | Explicação |
 | --- | --- | --- | --- | --- |
