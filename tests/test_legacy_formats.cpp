@@ -12,6 +12,8 @@
 #include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/storage/rfc_format.hpp"
 #include "hantek/storage/legacy_tsv_export.hpp"
+#include "hantek/storage/scope_csv.hpp"
+#include "temp_directory.hpp"
 
 using namespace hantek::storage;
 
@@ -278,6 +280,27 @@ void test_legacy_tsv_export() {
     }
 }
 
+void test_scope_csv_import() {
+    const auto path = test::temp_directory() / "scope.csv";
+    const auto write = [&](std::string_view contents) {
+        std::ofstream output(path, std::ios::binary | std::ios::trunc);
+        output << contents;
+        TEST_ASSERT(output.good());
+    };
+    write("#CLOCK=0.000500000\r\n#SIZE=2\r\n#PROBE=0\r\n#VOLTDIV=6\r\n0.039865,0,0\r\n-0.063201,0,0");
+    const auto capture = read_scope_csv(path);
+    TEST_ASSERT(capture && capture->samples == (std::vector<float>{0.039865f, -0.063201f}));
+    TEST_ASSERT(capture->clock_setting_seconds == 0.0005 && capture->probe_index == 0 &&
+                capture->volt_div_index == 6);
+
+    write("#CLOCK=0.000500000\n#SIZE=2\n#PROBE=0\n#VOLTDIV=6\n0.039865,0,0\n");
+    const auto truncated = read_scope_csv(path);
+    TEST_ASSERT(!truncated && truncated.error() == ScopeCsvError::SampleCountMismatch);
+    write("#CLOCK=0.000500000\n#SIZE=1\n#PROBE=0\n#VOLTDIV=6\nnan,0,0\n");
+    const auto invalid = read_scope_csv(path);
+    TEST_ASSERT(!invalid && invalid.error() == ScopeCsvError::InvalidSample);
+}
+
 int main() {
     std::cout << "=== Teste de Formatos Legados (G06) ===\n";
 
@@ -287,6 +310,7 @@ int main() {
     run_test("Round-Trip de RFC", test_rfc_round_trip);
     run_test("Tratamento de Erros de RFC", test_rfc_error_handling);
     run_test("Exportação Legada TSV / CSV / TXT", test_legacy_tsv_export);
+    run_test("Leitura de CSV nativo Scope.exe", test_scope_csv_import);
 
     std::cout << "=======================================\n";
     std::cout << "Resultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
