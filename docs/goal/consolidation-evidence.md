@@ -1043,3 +1043,5 @@ Na revisão 1c5a45f, o rebuild headless Release no WSL2 e os 34 testes passaram 
 Na revisão 5624e4d, Windows x64 MinGW 13.1 Release passou TestLsrecIntegrity, TestCaptureRotation, TestIndexedCaptureReplay, TestStreamingExport e TestRecoveryInterruption em 13,04 s. A primeira execução da recuperação chamou um exportador de build anterior. Após recompilar o executável, a suíte direcionada passou inteira, incluindo reconstrução e exportação com caminhos Unicode.
 
 A rotação USB 67 fechou normalmente com 39.456 blocos consecutivos, CRC32 integral 88224679 e zero novas lacunas ou corrupção. A rotação simulada 26 fechou com 8.380 blocos consecutivos, CRC32 4e4b4736, sem lacunas ou corrupção. Os CRCs coincidiram com seus respectivos manifestos. Ambos os ensaios seguiam ativos.
+
+Após recompilar o build Qt Release no WSL2 na revisão ce4dd9f, os 53 testes passaram em 44,38 s com dois jobs, Qt offscreen e diretório privado para o IPC. A execução cobre a interface, o serviço, a rotação LSREC v5, a recuperação e a leitura do formato legado.
