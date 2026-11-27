@@ -8,6 +8,8 @@
 #include <cassert>
 #include "hantek/service/acquisition.hpp"
 #include "hantek/backends/simulated_device.hpp"
+#include "hantek/recording/capture_reader.hpp"
+#include "temp_directory.hpp"
 #include "vendor/json11/json11.hpp"
 
 namespace {
@@ -135,6 +137,69 @@ void test_run_acquisition_single_mode() {
     TEST_ASSERT(snap->channels[0].size() == 512);
 }
 
+class InterruptedRollTransport final : public hantek::protocol::ITransport {
+public:
+    Clock::time_point monotonic_now() const noexcept override { return {}; }
+
+    std::expected<void, hantek::core::DeviceError> write_bulk(
+        std::span<const uint8_t> data, uint32_t) override {
+        command_ = data.front();
+        if (command_ == 0xB0) {
+            ++sessions_;
+            polls_ = 0;
+        }
+        return {};
+    }
+
+    std::expected<size_t, hantek::core::DeviceError> read_bulk(
+        std::span<uint8_t> buffer, uint32_t) override {
+        if (command_ == 0xC7) {
+            ++polls_;
+            if (sessions_ == 1 && polls_ == 2)
+                return std::unexpected(hantek::core::DeviceError::Timeout);
+            // Two active channels plus the extra Roll word make a six-byte row.
+            buffer[0] = polls_ == 1 ? 60 : 0;
+            buffer[1] = 0;
+            return 2;
+        }
+        if (command_ == 0xC8) {
+            std::fill(buffer.begin(), buffer.end(), uint8_t{0});
+            return buffer.size();
+        }
+        buffer[0] = command_;
+        return 1;
+    }
+
+private:
+    uint8_t command_{};
+    unsigned sessions_{};
+    unsigned polls_{};
+};
+
+void test_roll_recovers_from_interrupted_read() {
+    const auto path = test::temp_directory() / "roll-recovery.lsrec";
+    std::vector<std::string> args{
+        "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
+        "--channels", "2", "--storage", "raw", "--duration", "2", "--output", path.string()
+    };
+    std::vector<char*> argv;
+    for (auto& arg : args) argv.push_back(arg.data());
+    std::atomic_bool running{true};
+    std::ostringstream errors;
+    const auto result = hantek::service::run_acquisition(
+        static_cast<int>(argv.size()), argv.data(), running, nullptr, errors, {},
+        std::make_unique<InterruptedRollTransport>());
+    if (result != 0) throw std::runtime_error(errors.str());
+
+    hantek::recording::CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    const auto report = reader.audit_integrity();
+    TEST_ASSERT(report.status == hantek::recording::CaptureIntegrityStatus::RecordedGaps);
+    TEST_ASSERT(report.has_completion_trailer && !report.has_terminal_gap);
+    TEST_ASSERT(report.total_blocks_found == 2 && report.gaps_detected == 1);
+    TEST_ASSERT(report.first_verified_sequence == 0 && report.last_verified_sequence == 2);
+}
+
 // 4. Execução de preview sem gravação (--no-record): visualização sem I/O em disco
 void test_run_acquisition_preview_only_no_record() {
     hantek::service::Preview preview;
@@ -204,6 +269,7 @@ int main() {
     run_test("test_simulated_device_single_shot", test_simulated_device_single_shot);
     run_test("test_preview_state_transitions", test_preview_state_transitions);
     run_test("test_run_acquisition_single_mode", test_run_acquisition_single_mode);
+    run_test("Roll resumes recording after a USB read timeout", test_roll_recovers_from_interrupted_read);
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
 
