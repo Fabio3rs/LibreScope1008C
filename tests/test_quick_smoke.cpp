@@ -1194,6 +1194,22 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: touch did not increment the recording segment duration\n";
         return smoke_failure(__LINE__);
     }
+    auto* configScroll = dialog->findChild<QQuickItem*>("serviceConfigScroll");
+    auto* flushInterval = dialog->findChild<QQuickItem*>("recordingFlush");
+    if (!configScroll || !flushInterval || flushInterval->height() < 44)
+        return smoke_failure(__LINE__);
+    const auto bottom = configScroll->property("contentHeight").toDouble() - configScroll->height();
+    if (bottom <= 0 || !configScroll->setProperty("contentY", bottom))
+        return smoke_failure(__LINE__);
+    const auto increaseFlush = flushInterval->mapToScene(
+        QPointF(flushInterval->width() - 22, flushInterval->height() / 2)).toPoint();
+    QTest::touchEvent(window, touchscreen).press(0, increaseFlush, window);
+    QTest::touchEvent(window, touchscreen).release(0, increaseFlush, window);
+    if (!QTest::qWaitFor([&] { return flushInterval->property("value").toInt() == 50; })) {
+        std::cerr << "FAIL: touch did not increment the periodic flush interval\n";
+        return smoke_failure(__LINE__);
+    }
+    if (!configScroll->setProperty("contentY", 0)) return smoke_failure(__LINE__);
     auto* inputs = dialog->findChild<QQuickItem*>("serviceInputs");
     if (!inputs) return smoke_failure(__LINE__);
     for (auto* input : inputs->childItems()) {

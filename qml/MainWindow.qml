@@ -388,6 +388,7 @@ ApplicationWindow {
             if (triggerChannel && !(selectedMask & (1 << (triggerChannel - 1)))) triggerChannel = 0
         }
         contentItem: Flickable {
+            objectName: "serviceConfigScroll"
             clip: true
             contentWidth: width
             contentHeight: serviceGrid.implicitHeight
