@@ -2197,6 +2197,16 @@ int main(int argc, char* argv[]) {
         std::cerr << "Recovered session export did not preserve samples and gaps\n";
         return smoke_failure(__LINE__);
     }
+    const auto recoveredBlockPath = gapDir.filePath(QStringLiteral("bloco final recuperado.csv"));
+    QFile recoveredBlockCsv(recoveredBlockPath);
+    if (!scope_ctrl.exportReplayCsv(recoveredBlockPath, QStringLiteral("sample"), true) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        scope_ctrl.replay_export_status() != "Captura exportada com 2 lacunas" ||
+        !recoveredBlockCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    const auto recoveredBlockContents = recoveredBlockCsv.readAll();
+    if (!recoveredBlockContents.contains("# TerminalGapAtSampleIndex: 256\n") ||
+        !recoveredBlockContents.contains("SampleIndex,CH1_V,Gap\n0,3.00000,1\n") ||
+        !recoveredBlockContents.endsWith("\n255,3.00000,0\n")) return smoke_failure(__LINE__);
     QFile brokenReplayManifest(gapDir.filePath(QStringLiteral("broken-replay.json")));
     if (!brokenReplayManifest.open(QIODevice::WriteOnly) || brokenReplayManifest.write("{") != 1) return smoke_failure(__LINE__);
     brokenReplayManifest.close();
