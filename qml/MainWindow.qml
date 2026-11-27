@@ -661,14 +661,16 @@ ApplicationWindow {
     }
 
     // 2. Área Central com Divisão: Osciloscópio (Esquerda) + Utility (Direita)
-    RowLayout {
+    Item {
         anchors.fill: parent
         anchors.margins: 6
-        spacing: 6
 
         ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: channelPanelContainer.visible ? channelPanelContainer.left : parent.right
+            anchors.rightMargin: channelPanelContainer.visible ? 6 : 0
             spacing: 6
 
             // Canvas Principal do Osciloscópio (Scene Graph Acelerado)
@@ -969,7 +971,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 property bool collapsed: false
                 visible: scopeController ? scopeController.showMeasurements : true
-                height: collapsed ? 32 : 120
+                Layout.preferredHeight: collapsed ? 32 : 120
                 color: ScopeTheme.surfaceDark
                 border.color: ScopeTheme.border
                 radius: 3
@@ -1059,8 +1061,10 @@ ApplicationWindow {
         // 3. Barra Lateral Direita: Controles dos Canais Analógicos
         Rectangle {
             id: channelPanelContainer
-            Layout.preferredWidth: appWindow.channelPanelCollapsed ? 60 : 264
-            Layout.fillHeight: true
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: appWindow.channelPanelCollapsed ? 60 : 264
             color: ScopeTheme.surfaceDark
             border.color: ScopeTheme.border
             radius: 3
@@ -1111,7 +1115,7 @@ ApplicationWindow {
                     width: channelPanel.width - 6
                     spacing: 6
 
-                    Rectangle { Layout.fillWidth: true; height: 1; color: ScopeTheme.border }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: ScopeTheme.border }
 
                     // Lista de Controles dos 8 Canais
                     Repeater {
