@@ -44,9 +44,10 @@ void run_test(const char* name, void (*test_func)()) {
 
 #define TEST_ASSERT_NEAR(a, b, eps) \
     do { \
-        if (std::abs((a) - (b)) > (eps)) { \
+        const auto difference = std::abs((a) - (b)); \
+        if (!(difference <= (eps))) { \
             throw std::runtime_error(std::string("Assertion failed: |") + #a + " - " + #b + "| = " + \
-                                     std::to_string(std::abs((a) - (b))) + " > " + std::to_string(eps) + \
+                                     std::to_string(difference) + " (tolerance " + std::to_string(eps) + ")" + \
                                      " at line " + std::to_string(__LINE__)); \
         } \
     } while (0)
