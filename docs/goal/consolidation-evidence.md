@@ -953,3 +953,5 @@ O intervalo do preview agora tem uma consulta atômica antes do try-lock e é co
 ### Checkpoint do ensaio USB de oito horas aos 280 min
 
 O segmento 56 fechou normalmente com 46.626 blocos consecutivos. A auditoria confirmou zero lacunas e zero blocos corrompidos. O CRC32 integral calculado com zlib (0e6a11d8) coincidiu com o manifesto. O prefixo USB auditado soma 2.445.129 blocos. Os dois processos seguiam ativos no WSL2 e seus manifestos ainda estavam abertos. A sessão simulada seguia na rotação 22 aos 397 min.
+
+Para reproduzir a auditoria de uma sessão longa no Linux, execute `python3 tools/audit_soak_manifest.py /caminho/librescope_acqd /caminho/roll.lsrec.manifest.json`. Por padrão, o script exige manifesto final com fechamento normal. Use `--checkpoint` para auditar somente os segmentos fechados já publicados durante a gravação. O script compara CRC32 integral, tamanho, trailer, sequência e totais. A duração do ensaio deve ser verificada pela evidência de execução.

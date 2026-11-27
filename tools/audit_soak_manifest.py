@@ -1,0 +1,51 @@
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import zlib
+
+parser = argparse.ArgumentParser()
+parser.add_argument("daemon")
+parser.add_argument("manifest", type=Path)
+parser.add_argument("--checkpoint", action="store_true")
+args = parser.parse_args()
+
+def check(condition, detail):
+    if not condition:
+        raise SystemExit(detail)
+
+manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "Normal"),
+      "Session has no normal final manifest")
+segments = manifest["segments"]
+check(segments and len(segments) == manifest["total_segments"], "Invalid segment count")
+total_blocks = total_samples = next_sequence = 0
+for index, segment in enumerate(segments, start=1):
+    path = args.manifest.parent / segment["file_name"]
+    check(path.parent == args.manifest.parent and segment["index"] == index, f"Invalid segment {index}")
+    check(path.stat().st_size == int(segment["file_size_bytes"]), f"Size mismatch: {path}")
+    crc = 0
+    with path.open("rb") as source:
+        while chunk := source.read(262144):
+            crc = zlib.crc32(chunk, crc)
+    check(crc == int(segment["file_crc32"], 16), f"CRC mismatch: {path}")
+    audit = json.loads(subprocess.check_output([args.daemon, "--audit", path], text=True))
+    check(audit["status"] == "Complete" and audit["has_completion_trailer"]
+          and audit["closure_reason"] == segment["closure_reason"] == "Normal"
+          and not audit["has_terminal_gap"] and not audit["is_truncated"], f"Invalid trailer: {path}")
+    blocks = int(audit["total_blocks"])
+    samples = int(audit["total_samples_per_channel"])
+    check(int(audit["gaps_detected"]) == int(segment["gaps"]) == int(audit["corrupted_blocks"]) == 0,
+          f"Gap or corruption: {path}")
+    check(int(audit["first_verified_sequence"]) == int(segment["first_sequence"]) == next_sequence
+          and int(audit["last_verified_sequence"]) == int(segment["last_sequence"]) == next_sequence + blocks - 1,
+          f"Sequence mismatch: {path}")
+    check(blocks == int(segment["total_blocks"]) == int(audit["trailer_total_blocks"])
+          and samples == int(segment["total_samples_per_channel"]), f"Count mismatch: {path}")
+    next_sequence += blocks
+    total_blocks += blocks
+    total_samples += samples
+
+check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(manifest["total_samples_per_channel"]),
+      "Manifest totals mismatch")
+print(json.dumps(dict(final=manifest["final"], segments=len(segments), blocks=total_blocks, samples_per_channel=total_samples)))
