@@ -1065,3 +1065,5 @@ A leitura independente de 70 segmentos USB encontrou flags, palavras ADC residua
 O índice passou de 40 para 32 bytes por bloco. Flags, marca de lacuna e cauda ADC ficam em uma tabela de mudanças, e a associação de cada bloco ao segmento é feita pelos limites do índice. O recorte físico de 32 amostras passou com limite de 128 MiB de espaço de endereçamento e cache zero, em 5,33 s, com pico residente de 102.988 KiB e a lacuna preservada. Foram usados 70 segmentos. Regressões de integridade, replay indexado e exportação passaram. Sessões com mudanças frequentes de atributos aumentam a tabela auxiliar.
 
 A rotação USB 71 fechou com 42.529 blocos consecutivos e CRC32 integral 233653d0. A rotação simulada 27 fechou com 8.380 blocos e CRC32 integral e02cd8c4, totalizando 226.260 blocos auditados no simulador. Ambos os CRCs coincidiram com os manifestos, com trailers normais, sem novas lacunas nem corrupção.
+
+Na revisão 36aa920, TestLsrecIntegrity, TestIndexedCaptureReplay e TestStreamingExport passaram no WSL2 Debug com ASan e UBSan em 3,08 s após recompilar o índice compactado e o overview.
