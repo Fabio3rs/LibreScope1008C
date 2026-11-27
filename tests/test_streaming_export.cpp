@@ -396,8 +396,8 @@ void test_scope_csv_export_selection() {
     const auto result = exporter.export_to_file(reader, output, options);
     TEST_ASSERT(result && result->samples_written_per_channel == 4);
     const auto csv = storage::read_scope_csv(output);
-    TEST_ASSERT(csv && csv->samples == first.channels[0] && csv->clock_setting_seconds == 0.0005 &&
-                csv->probe_index == 0 && csv->volt_div_index == 6);
+    TEST_ASSERT(csv && csv->samples == first.channels[0] && csv->probe_index == 0 && csv->volt_div_index == 6);
+    TEST_ASSERT(std::abs(csv->clock_setting_seconds - 0.0005) < 1e-12);
     options.start_sample = 1;
     for (const auto count : {2, 3}) {
         options.sample_count = count;

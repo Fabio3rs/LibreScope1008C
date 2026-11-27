@@ -307,8 +307,8 @@ void test_scope_csv_import() {
     write("#CLOCK=0.000500000\r\n#SIZE=2\r\n#PROBE=0\r\n#VOLTDIV=6\r\n0.039865,0,0\r\n-0.063201,0,0");
     const auto capture = read_scope_csv(path);
     TEST_ASSERT(capture && capture->samples == (std::vector<float>{0.039865f, -0.063201f}));
-    TEST_ASSERT(capture->clock_setting_seconds == 0.0005 && capture->probe_index == 0 &&
-                capture->volt_div_index == 6);
+    TEST_ASSERT_NEAR(capture->clock_setting_seconds, 0.0005, 1e-12);
+    TEST_ASSERT(capture->probe_index == 0 && capture->volt_div_index == 6);
 
     write("#CLOCK=0.000500000\n#SIZE=2\n#PROBE=0\n#VOLTDIV=6\n0.039865,0,0\n");
     const auto truncated = read_scope_csv(path);
