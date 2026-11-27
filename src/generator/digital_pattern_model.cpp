@@ -336,7 +336,9 @@ std::expected<DigitalPatternModel, std::string> DigitalPatternModel::load_squ_fi
     if (!read_res.has_value()) {
         return std::unexpected("Falha ao decodificar formato SQU binário");
     }
-    return from_squ_pattern(*read_res);
+    auto pattern = from_squ_pattern(*read_res);
+    if (!pattern.is_valid()) return std::unexpected(pattern.validation_error());
+    return pattern;
 }
 
 std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::filesystem::path& path) const {

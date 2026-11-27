@@ -4,6 +4,8 @@
 #include <vector>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <limits>
 #include <numbers>
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -125,6 +127,16 @@ void test_squ_serialization_and_roundtrip() {
     assert(original.save_squ_file(tmp_path));
     assert(!original.save_squ_file(tmp_path.parent_path()));
     assert(std::filesystem::is_directory(tmp_path.parent_path()));
+    const auto invalid_path = tmp_path.parent_path() / "invalid_generator.squ";
+    auto incompatible = original.to_squ_pattern();
+    for (bool invalidTracks : {true, false}) {
+        incompatible.num_tracks = invalidTracks ? 16 : 8;
+        incompatible.speed_us = invalidTracks ? 75.0 : std::numeric_limits<double>::quiet_NaN();
+        std::ofstream output(invalid_path, std::ios::binary);
+        assert(storage::SquFormat::write(output, incompatible));
+        output.close();
+        assert(output && !DigitalPatternModel::load_squ_file(invalid_path));
+    }
 
     // Conferir tamanho exato do arquivo (2926 bytes: 46B cabeçalho + 2880B tabela)
     assert(std::filesystem::file_size(tmp_path) == 2926);
