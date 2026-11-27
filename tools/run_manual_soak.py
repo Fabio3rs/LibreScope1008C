@@ -27,10 +27,13 @@ def write_capture_metadata(path, run):
     pending.replace(path)
 
 
-def check_capture_result(directory):
+def check_capture_result(directory, device):
     run = json.loads((directory / "run.json").read_text(encoding="utf-8"))
     if not isinstance(run, dict) or type(run.get("returncode")) is not int or run["returncode"] != 0:
         raise SystemExit("Capture has no successful daemon exit in run.json")
+    argv = run.get("argv")
+    if not isinstance(argv, list) or argv[1:3] != ["--device", device]:
+        raise SystemExit(f"Capture was not recorded with --device {device} according to run.json")
     overruns = None
     queue_losses = None
     with (directory / "capture.log").open(encoding="utf-8", errors="replace") as log:
@@ -63,6 +66,8 @@ def main():
     capture.add_argument("--queue-blocks", type=int, default=64, choices=range(2, 4097),
                          metavar="2..4096")
     validate.add_argument("--min-span-seconds", type=int, default=28800)
+    validate.add_argument("--device", choices=("usb", "sim"), default="usb",
+                          help="Required capture backend for final validation (default: usb)")
     validate.add_argument("--checkpoint", action="store_true")
     validate.add_argument("--expected-gaps", type=int, default=0,
                           help="Expected gap count when inspecting a checkpoint")
@@ -86,7 +91,7 @@ def main():
         if args.checkpoint:
             command.append("--checkpoint")
         else:
-            check_capture_result(directory)
+            check_capture_result(directory, args.device)
         return subprocess.run(command).returncode
 
     rate = args.rate if args.rate is not None else {"usb": 10, "sim": 3}[args.device]

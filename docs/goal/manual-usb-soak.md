@@ -44,9 +44,9 @@ Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os
 
 ```sh
 python3 tools/run_manual_soak.py capture /caminho/librescope_acqd /var/tmp/librescope-smoke --device sim --seconds 4 --rotate-seconds 1
-python3 tools/run_manual_soak.py validate /caminho/librescope_acqd /var/tmp/librescope-smoke --min-span-seconds 3
+python3 tools/run_manual_soak.py validate /caminho/librescope_acqd /var/tmp/librescope-smoke --device sim --min-span-seconds 3
 ```
 
-O smoke usa o simulador e grava Float32. Ele exercita a criação, a rotação e a validação final.
+O smoke usa o simulador e grava Float32. Ele exercita a criação, a rotação e a validação final. A validação final espera uma captura USB por padrão e confere o backend registrado no comando em `run.json`. Use `--device sim` para validar explicitamente uma sessão simulada.
 
 Com o projeto compilado, `ctest --test-dir <build> -R TestManualSoakWorkflow --output-on-failure` automatiza esse smoke. O teste também verifica que a duração padrão de oito horas recusa uma sessão curta, que um diretório usado não é sobrescrito e que um overrun no log impede o aceite final.

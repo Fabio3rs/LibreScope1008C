@@ -17,7 +17,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert unsupported_timing.returncode == 2 and "--usb-timing requires" in unsupported_timing.stderr
     assert not capture_dir.exists()
     subprocess.run(capture, check=True)
-    validate = [sys.executable, script, "validate", daemon, capture_dir]
+    validate_usb = [sys.executable, script, "validate", daemon, capture_dir]
+    wrong_device = subprocess.run([*validate_usb, "--min-span-seconds", "3"], capture_output=True, text=True)
+    assert wrong_device.returncode == 1 and "not recorded with --device usb" in wrong_device.stderr
+    validate = [*validate_usb, "--device", "sim"]
     report = json.loads(subprocess.check_output([*validate, "--min-span-seconds", "3"]))
     assert report["final"] is True and report["segments"] >= 2 and report["gaps"] == 0
 
