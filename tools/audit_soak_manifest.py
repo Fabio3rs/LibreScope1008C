@@ -16,7 +16,10 @@ def check(condition, detail):
         raise SystemExit(detail)
 
 manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-check(manifest.get("manifest_version") == 1, "Unsupported manifest version")
+version = manifest.get("manifest_version")
+check(type(version) is int and version in (1, 2), "Unsupported manifest version")
+session_uuid = manifest.get("session_uuid")
+check(version == 1 or (isinstance(session_uuid, str) and len(session_uuid) == 36), "Missing session UUID")
 check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "Normal"),
       "Session has no normal final manifest")
 segments = manifest["segments"]
@@ -39,6 +42,9 @@ for index, segment in enumerate(segments, start=1):
     result = subprocess.run([args.daemon, "--audit", path], stdout=subprocess.PIPE, text=True)
     check(result.stdout.strip(), f"Audit produced no report: {path}")
     audit = json.loads(result.stdout)
+    if version == 2:
+        check(audit.get("session_uuid") == session_uuid and audit.get("segment_index") == index,
+              f"Segment identity mismatch: {path}")
     gaps = int(audit["gaps_detected"])
     check(result.returncode == (1 if gaps else 0)
           and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]

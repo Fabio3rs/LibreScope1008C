@@ -252,6 +252,10 @@ int audit_capture(const std::filesystem::path& path) {
         out["first_verified_sequence"] = std::to_string(*report.first_verified_sequence);
     if (report.last_verified_sequence)
         out["last_verified_sequence"] = std::to_string(*report.last_verified_sequence);
+    if (const auto& identity = reader.segment_identity()) {
+        out["session_uuid"] = format_session_uuid(identity->session_uuid);
+        out["segment_index"] = static_cast<double>(identity->index);
+    }
     std::cout << Json(std::move(out)).dump() << '\n';
     return (report.status == CaptureIntegrityStatus::Complete ||
             report.status == CaptureIntegrityStatus::InterruptedRecoverable) ? 0 : 1;
