@@ -1087,3 +1087,5 @@ O segmento 28 simulado foi lido a partir do volume Windows via DrvFs e de uma c�
 Uma execução única de tools/audit_soak_manifest.py, sem --checkpoint, aprovou o manifesto final simulado, com 28 segmentos, 230.399 blocos, 230.399.000 amostras por canal e zero lacunas. A captura USB continuou ativa e a rotação 74 fechou com 40.389 blocos consecutivos, CRC32 integral 86e42e9f, trailer normal e zero novas lacunas ou corrupção.
 
 O exportador Windows x64 com cache zero abriu o mesmo manifesto simulado final e exportou as últimas 32 amostras de cada canal em 6,87 s. Os dados, carimbos absolutos e marcas de lacuna coincidiram com a leitura direta do segmento 28. A comparação com 125,86 s no WSL2 via DrvFs não controla o estado do cache, mas confirma a forte dependência da rota de I/O nesta configuração.
+
+Na revisão 049f34d, TestIndexedCaptureReplay passou com ASan e UBSan no WSL2, incluindo 4.200 blocos com alternância de flags. A rotação USB 75 fechou com 43.390 blocos consecutivos, trailer normal e CRC32 integral c57309f2, sem novas lacunas ou corrupção.
