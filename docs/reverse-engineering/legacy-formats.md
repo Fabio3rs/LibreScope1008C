@@ -274,12 +274,14 @@ Em `75bdaa63`, os três conjuntos gravados pelo Scope em Demo foram exportados p
 | Sessão | Quadros | SHA-256 do CSV de sessão |
 |---|---:|---|
 | `demo-record` | 36 | `c31bcdc4a03284072fb59cec3ec3da5d68daf2ab532d5f802bc1039b8abb38f2` |
-| `legacy-record` | 27 | `ffa8308fd31188d86fc6f46aadfa58d1f94b14d218e531de9ab293c45463e78f` |
+| `legacy-record` | 27 | `ffa8308fd31188d86fc6f46aadaf58d1f94b14d218e531de9ab293c45463e78f` |
 | `scale-record` | 125 | `54d56c0499fb940d928263b90b8389474d4c57a581ca5c480b6a1b4563aece50` |
 
 O ensaio confirma a equivalência entre plataformas para os arquivos Demo disponíveis. A validação de outros layouts produzidos com o Hantek conectado segue pendente.
 
 Na exportação da sessão `demo-record`, um buffer de saída de 64 KiB reduziu a mediana de 1,027 s para 0,987 s com entrada em DrvFs e saída em ext4. Com entrada e saída em ext4, as medianas foram 0,595 s e 0,568 s. Cada comparação usou oito pares alternados após um par de aquecimento no WSL2, GCC 13.3 Release, com `a2511280` como base. Os tempos incluem a indexação, a formatação e a escrita, sem flush durável ou limpeza do cache do sistema. Todas as saídas mantiveram o SHA-256 da tabela. A redução de 3,8–4,6% se refere a esse arquivo e ambiente. O teste funcional de formatos legados também passou no Windows.
+
+Com o buffer de 64 KiB em ambas as variantes, a substituição da formatação de cada campo pelo `std::to_chars` reduziu a mediana para a sessão `demo-record` de 0,547 s para 0,131 s. Foram oito pares alternados, após um de aquecimento, com entrada e saída em ext4, WSL2 GCC 13.3 Release e `86616fbc` como base. A comparação de SHA-256 entre as duas variantes cobriu os três arquivos Demo, em exportação de segmento e de sessão. Os seis pares coincidiram.
 
 ## 8. Implementação e Testes no LibreScope1008C
 

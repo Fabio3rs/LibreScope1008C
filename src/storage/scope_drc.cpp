@@ -7,9 +7,7 @@
 #include <bit>
 #include <charconv>
 #include <fstream>
-#include <iomanip>
 #include <limits>
-#include <locale>
 #include <optional>
 #include <string_view>
 
@@ -343,9 +341,7 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     std::ofstream output;
     output.rdbuf()->pubsetbuf(output_buffer.data(), output_buffer.size());
     output.open(staging.file(), std::ios::binary);
-    output.imbue(std::locale::classic());
-    output << std::setprecision(std::numeric_limits<float>::max_digits10)
-           << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit";
+    output << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit";
     if (recover_session) output << ",GapBeforeFrame,TerminalGapAfterFrame";
     output << '\n';
 
@@ -362,7 +358,7 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
             failure = ScopeDrcError::UnsupportedProbe;
             return false;
         }
-        const char* unit = waveform.probe_index < 6 ? "V" : "A";
+        const char unit = waveform.probe_index < 6 ? 'V' : 'A';
         auto sample_index = waveform.sample_offset;
         for (const auto sample : waveform.samples) {
             const auto physical = scope_export_raw_to_physical(
@@ -371,11 +367,41 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
                 failure = ScopeDrcError::InvalidRecord;
                 return false;
             }
-            output << waveform.frame << ',' << waveform.channel << ',' << sample_index++ << ','
-                   << waveform.probe_index << ',' << waveform.vertical_scale_index << ','
-                   << waveform.timebase_index << ',' << sample << ',' << *physical << ',' << unit;
-            if (recover_session) output << ',' << gap_before << ',' << terminal_gap;
-            output << '\n';
+            // Fits one full row even with maximum-width integers and scientific float notation.
+            char row[256];
+            auto* next = row;
+            auto* numeric_end = std::end(row) - 7; // Separator, unit, both flags, newline.
+            const auto append_integer = [&](auto value) {
+                const auto converted = std::to_chars(next, numeric_end, value);
+                if (converted.ec != std::errc{} || converted.ptr == numeric_end) return false;
+                next = converted.ptr;
+                *next++ = ',';
+                return true;
+            };
+            if (!append_integer(waveform.frame) || !append_integer(waveform.channel) ||
+                !append_integer(sample_index++) || !append_integer(waveform.probe_index) ||
+                !append_integer(waveform.vertical_scale_index) || !append_integer(waveform.timebase_index) ||
+                !append_integer(sample)) {
+                failure = ScopeDrcError::OutputFailed;
+                return false;
+            }
+            const auto converted = std::to_chars(next, numeric_end, *physical, std::chars_format::general,
+                                                 std::numeric_limits<float>::max_digits10);
+            if (converted.ec != std::errc{}) {
+                failure = ScopeDrcError::OutputFailed;
+                return false;
+            }
+            next = converted.ptr;
+            *next++ = ',';
+            *next++ = unit;
+            if (recover_session) {
+                *next++ = ',';
+                *next++ = gap_before ? '1' : '0';
+                *next++ = ',';
+                *next++ = terminal_gap ? '1' : '0';
+            }
+            *next++ = '\n';
+            output.write(row, next - row);
         }
         if (!output) failure = ScopeDrcError::OutputFailed;
         return bool(output);
