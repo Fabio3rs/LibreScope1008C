@@ -246,6 +246,7 @@ int main(int argc, char* argv[]) {
 
     // Bench mode attaches to an already running recorder on LIBRESCOPE_ENDPOINT.
     if (app.arguments().contains("--observe-service")) {
+        const auto started = std::chrono::steady_clock::now();
         scope_ctrl.set_mode(2);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
         while (std::chrono::steady_clock::now() < deadline) {
@@ -255,6 +256,7 @@ int main(int argc, char* argv[]) {
             const int channel = std::countr_zero(static_cast<unsigned>(mask));
             const auto samples = scope_ctrl.get_channel_data_copy(channel);
             if (scope_ctrl.service_status() == "recording" && !samples.empty()) {
+                const auto samples_ready = std::chrono::steady_clock::now();
                 for (int ch = 0; ch < 8; ++ch)
                     if (scope_ctrl.isChannelActive(ch) != bool(mask & (1 << ch))) return smoke_failure(__LINE__);
                 auto* wave = window->findChild<QQuickItem*>("waveformItem");
@@ -267,6 +269,7 @@ int main(int argc, char* argv[]) {
                 const auto hidden = window->grabWindow();
                 scope_ctrl.setChannelActive(channel, true);
                 const auto frame = window->grabWindow();
+                const auto frame_ready = std::chrono::steady_clock::now();
                 if (hidden.isNull() || frame.isNull()) return smoke_failure(__LINE__);
                 const auto area = wave->mapRectToScene(wave->boundingRect()).adjusted(32, 12, -110, -12);
                 const auto dpr = frame.devicePixelRatio();
@@ -278,6 +281,9 @@ int main(int argc, char* argv[]) {
                 std::cout << "Preview " << scope_ctrl.service_device().toStdString() << " CH" << channel + 1 << ": "
                           << samples.size() << " points at " << scope_ctrl.get_sample_rate()
                           << " Sa/s, frame " << frame.width() << "x" << frame.height() << "\n";
+                using Milliseconds = std::chrono::duration<double, std::milli>;
+                std::cout << "Service selection to samples: " << Milliseconds(samples_ready - started).count()
+                          << " ms; to verified frame grab: " << Milliseconds(frame_ready - started).count() << " ms\n";
                 return window->close() ? 0 : 1;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
