@@ -157,7 +157,7 @@ int main(int argc, char* argv[]) {
             }
             if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }, 120000) ||
                 QFile::exists(args[exportArg + 1]) == cancel ||
-                (cancel && scope_ctrl.replay_export_status() != "Exportação interrompida: Operation cancelled"))
+                (cancel && scope_ctrl.replay_export_status() != "Exportação cancelada"))
                 return smoke_failure(__LINE__);
             std::cout << (cancel ? "Replay export cancellation (ms): " : "Replay export (ms): ")
                       << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << '\n';

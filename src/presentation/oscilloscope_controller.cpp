@@ -1695,7 +1695,9 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         const auto result = watcher->result();
         watcher->deleteLater();
         replay_export_cancel_.reset();
-        if (!result) {
+        if (!result && result.error() == core::DeviceError::OperationCancelled) {
+            replay_export_status_ = tr("Exportação cancelada");
+        } else if (!result) {
             replay_export_status_ = tr("Exportação interrompida: %1")
                 .arg(QString::fromLatin1(core::to_string(result.error()).data()));
         } else if (result->gaps_recorded == 1) {
