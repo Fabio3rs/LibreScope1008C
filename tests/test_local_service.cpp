@@ -458,6 +458,28 @@ int main(int argc, char** argv) {
                        inspect.replay_position().contains("Lacuna no fim") &&
                        inspect.get_channel_data_copy(1) == before;
             }), "seeking the terminal gap did not preserve the last good waveform");
+
+            const auto resumedPath = dir.filePath("terminal-resumed.lsrec");
+            hantek::recording::CaptureWriter resumed;
+            require(resumed.open(QFileInfo(resumedPath).filesystemFilePath(), 50'000, 1).has_value(),
+                    "opening resumed terminal segment failed");
+            hantek::core::SampleBatch resumedBatch;
+            resumedBatch.sequence_id = 1;
+            resumedBatch.channels[0] = {2.0f, 3.0f};
+            require(resumed.write_batch(resumedBatch).has_value() && resumed.close().has_value(),
+                    "writing resumed terminal segment failed");
+            const QByteArray resumedJson =
+                R"({"segments":[{"file_name":"terminal.lsrec"},{"file_name":"terminal-resumed.lsrec"}]})";
+            require(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+                    manifest.write(resumedJson) == resumedJson.size(), "writing resumed session manifest failed");
+            manifest.close();
+            require(inspect.loadReplayManifest(manifest.fileName()), "resumed session open failed");
+            require(poll([&] {
+                const auto overview = inspect.replay_overview();
+                return overview.size() == 2 && inspect.replay_overview_channel() == 2 &&
+                       overview.front().toList().value(0).isValid() &&
+                       !overview.back().toList().value(0).isValid();
+            }), "replay overview selected a channel with no samples at the start of the session");
         }
         QJsonObject tone{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "roll"},
                          {"rate", 3}, {"channels", 1}, {"storage", "volts"}, {"sim_ch1_hz", 1000}};

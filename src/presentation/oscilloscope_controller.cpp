@@ -1299,7 +1299,7 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
             result.error = opened.error();
             return result;
         }
-        const auto mask = index->channel_mask();
+        const auto mask = index->channel_mask(0, 1);
         if (!mask) return result;
         const auto channel = std::countr_zero(mask);
         result.channel = channel + 1;
