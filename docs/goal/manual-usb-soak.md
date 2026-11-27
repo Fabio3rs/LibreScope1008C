@@ -44,3 +44,5 @@ python3 tools/run_manual_soak.py validate /caminho/librescope_acqd /var/tmp/libr
 ```
 
 O smoke usa o simulador e grava Float32. Ele exercita a criação, a rotação e a validação final.
+
+Com o projeto compilado, `ctest --test-dir <build> -R TestManualSoakWorkflow --output-on-failure` automatiza esse smoke. O teste também verifica que a duração padrão de oito horas recusa uma sessão curta, que um diretório usado não é sobrescrito e que um overrun no log impede o aceite final.
