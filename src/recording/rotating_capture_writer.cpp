@@ -1,5 +1,5 @@
 #include "hantek/core/staged_output.hpp"
-#include "file_sync.hpp"
+#include "hantek/recording/file_sync.hpp"
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "vendor/json11/json11.hpp"
 

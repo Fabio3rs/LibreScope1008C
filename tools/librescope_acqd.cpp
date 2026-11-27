@@ -26,6 +26,7 @@
 #include "hantek/recording/rotating_capture_writer.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_recovery.hpp"
+#include "hantek/recording/file_sync.hpp"
 #include "hantek/recording/recording_queue.hpp"
 #include "hantek/storage/scope_csv.hpp"
 #include "hantek/protocol/packets.hpp"
@@ -910,6 +911,16 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
     });
 
+    const auto close_capture = [&](bool terminal_gap, hantek::recording::ClosureReason reason, bool trailer) {
+        auto closed = writer.close(terminal_gap, reason, trailer, sync_on_close);
+#ifndef _WIN32
+        if (closed && sync_on_close && !hantek::recording::sync_parent_directory(capture_path)) {
+            errors << "[ERRO] Falha ao sincronizar o diretorio do arquivo de captura.\n";
+            closed = std::unexpected(hantek::core::DeviceError::IoError);
+        }
+#endif
+        return closed;
+    };
     // 5. Inicia aquisição
     const auto acquisition_start = std::chrono::steady_clock::now();
     auto start_res = device->start_acquisition(acq_mode);
@@ -921,7 +932,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             update_diagnostics(0);
             constexpr auto reason = hantek::recording::ClosureReason::Interrupted;
             const auto closed = rotating ? rotated.close(reason, false, false)
-                                         : writer.close(false, reason, false, sync_on_close);
+                                         : close_capture(false, reason, false);
             if (!closed)
                 errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
         }
@@ -1086,7 +1097,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         const bool record_complete = !device_failed && queue_error == hantek::core::DeviceError::None &&
                                      telemetry.total_blocks() > 0;
         auto closed = rotating ? rotated.close(closure_reason, terminal_gap, record_complete)
-                                   : writer.close(terminal_gap, closure_reason, write_trailer && record_complete, sync_on_close);
+                                   : close_capture(terminal_gap, closure_reason, write_trailer && record_complete);
         update_diagnostics(recovery_bytes + unpublished_bytes, cancelled_bytes);
         if (preview) {
             preview->blocks = flushed_blocks();

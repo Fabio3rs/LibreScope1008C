@@ -186,3 +186,5 @@ As novas gravações da CLI e do daemon incluem trailer verificável por padrão
 Para comparar a política de fechamento, acrescente "--sync-on-close" após o modo. O benchmark informa o tempo de drenagem da fila e o tempo de fechamento separadamente. As duas variantes gravam e verificam o trailer de conclusão.
 
 Na gravação com rotação em Linux, `--sync-on-close` sincroniza o segmento fechado e os dados do manifesto temporário, publica o manifesto e sincroniza o diretório de destino. Se a sincronização do diretório falhar, a operação retorna erro de E/S. O manifesto pode já estar visível nesse caso.
+
+Ao gravar um único LSREC em Linux com `--sync-on-close`, o daemon sincroniza o arquivo e depois o diretório que contém sua entrada. Uma falha na segunda sincronização retorna erro de E/S mesmo que o LSREC ainda possa ser lido.

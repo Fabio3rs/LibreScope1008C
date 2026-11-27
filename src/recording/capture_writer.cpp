@@ -1,5 +1,5 @@
 #include "hantek/recording/capture_writer.hpp"
-#include "file_sync.hpp"
+#include "hantek/recording/file_sync.hpp"
 #include <chrono>
 #include <utility>
 #ifdef _WIN32
