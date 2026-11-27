@@ -1067,3 +1067,5 @@ O índice passou de 40 para 32 bytes por bloco. Flags, marca de lacuna e cauda A
 A rotação USB 71 fechou com 42.529 blocos consecutivos e CRC32 integral 233653d0. A rotação simulada 27 fechou com 8.380 blocos e CRC32 integral e02cd8c4, totalizando 226.260 blocos auditados no simulador. Ambos os CRCs coincidiram com os manifestos, com trailers normais, sem novas lacunas nem corrupção.
 
 Na revisão 36aa920, TestLsrecIntegrity, TestIndexedCaptureReplay e TestStreamingExport passaram no WSL2 Debug com ASan e UBSan em 3,08 s após recompilar o índice compactado e o overview.
+
+No Windows x64 MinGW Release, TestIndexedCaptureReplay e TestStreamingExport passaram após recompilar o índice compactado. O recorte de 32 amostras por canal em torno da lacuna física, exportado com cache zero e tempo absoluto, foi idêntico byte a byte no Windows e no WSL2. SHA-256 a439513787982cb725bb0d3035c926842e0d5271e65683763251865d62b6d76d.
