@@ -369,6 +369,7 @@ struct Session {
             reply["unpublished_usb_bytes"] = std::to_string(diagnostics.unpublished_usb_bytes);
             reply["preview_dropped_frames"] = std::to_string(diagnostics.preview_dropped_frames);
             reply["in_flight_bytes"] = std::to_string(diagnostics.in_flight_bytes);
+            reply["retained_queue_bytes"] = std::to_string(diagnostics.retained_queue_bytes);
             reply["queue_capacity"] = static_cast<int>(diagnostics.queue_capacity);
             reply["max_write_ns"] = std::to_string(diagnostics.max_write_ns);
             reply["max_flush_ns"] = std::to_string(diagnostics.max_flush_ns);

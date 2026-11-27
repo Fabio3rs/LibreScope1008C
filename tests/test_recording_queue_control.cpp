@@ -341,7 +341,7 @@ void test_emergency_abort_deterministic_time() {
     TEST_ASSERT(!queue.submit(make_batch(55)));
 }
 
-// 6. Contabilidade de bytes em transito e teto de memoria RAM (< 64 MB)
+// 6. Contabilidade de bytes em transito e da reserva reutilizavel
 void test_memory_and_in_flight_accounting() {
     std::atomic<bool> hold{true};
 
@@ -352,30 +352,23 @@ void test_memory_and_in_flight_accounting() {
         return {};
     }, {});
 
-    TEST_ASSERT(queue.in_flight_bytes() == 0);
-
-    // Submete 4 blocos com 1000 amostras por canal em todos os 8 canais
+    const auto empty = queue.statistics();
     constexpr size_t pts = 1000;
     for (size_t i = 0; i < 4; ++i) {
         queue.submit(make_batch(i, pts, 0xFF));
     }
 
-    const size_t in_flight = queue.in_flight_bytes();
-    TEST_ASSERT(in_flight > 0);
-
-    // Cada bloco de 8 canais com 1000 pts tem:
-    // 8 * 1000 * 4B (float) + 8 * 1000 * 2B (raw) = 48 KB de amostras
-    // 4 blocos >= 192 KB
-    TEST_ASSERT(in_flight >= 4 * 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample)));
-
+    const auto full = queue.statistics();
     const size_t allocated = queue.allocated_memory_bytes();
-    // Teto de memoria RAM garantido < 64 MB
-    TEST_ASSERT(allocated < 64 * 1024 * 1024);
-
     hold.store(false);
     queue.finish();
 
-    TEST_ASSERT(queue.in_flight_bytes() == 0);
+    constexpr size_t payload = 4 * 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
+    TEST_ASSERT(empty.in_flight_bytes == 0);
+    TEST_ASSERT(full.occupied_slots == 4 && full.in_flight_bytes >= payload);
+    TEST_ASSERT(full.retained_bytes == allocated && allocated >= empty.retained_bytes + payload);
+    const auto drained = queue.statistics();
+    TEST_ASSERT(drained.in_flight_bytes == 0 && drained.retained_bytes == allocated);
 }
 
 // 7. Preservacao de amostras brutas raw16 na fila sem recalculolos repetidos

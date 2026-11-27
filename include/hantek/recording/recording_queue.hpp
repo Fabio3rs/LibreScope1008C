@@ -44,6 +44,7 @@ public:
         uint64_t max_queue_wait_ns{};
         size_t occupied_slots{};
         size_t in_flight_bytes{};
+        size_t retained_bytes{};
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
@@ -105,6 +106,7 @@ public:
         }
 
         auto& entry = slots_[(head_ + size_) % slots_.size()];
+        const auto previous_slot_bytes = retained_slot_bytes(entry);
         try {
             auto& slot = entry.batch;
             if (prefix_points) {
@@ -137,12 +139,14 @@ public:
             }
             last_accepted_sequence_ = slot.sequence_id;
         } catch (const std::bad_alloc&) {
+            retained_bytes_ = retained_bytes_ - previous_slot_bytes + retained_slot_bytes(entry);
             ++statistics_.rejected;
             error_ = core::DeviceError::BufferOverflow;
             return false;
         }
         entry.enqueued_at = std::chrono::steady_clock::now();
         entry.bytes_in_flight = retained_slot_bytes(entry);
+        retained_bytes_ = retained_bytes_ - previous_slot_bytes + entry.bytes_in_flight;
         in_flight_bytes_ += entry.bytes_in_flight;
         ++size_;
         statistics_.peak_size = std::max(statistics_.peak_size, size_);
@@ -187,6 +191,7 @@ public:
         auto snapshot = statistics_;
         snapshot.occupied_slots = size_;
         snapshot.in_flight_bytes = in_flight_bytes_;
+        snapshot.retained_bytes = retained_bytes_;
         return snapshot;
     }
     [[nodiscard]] size_t peak_size() const {
@@ -214,11 +219,7 @@ public:
 
     [[nodiscard]] size_t allocated_memory_bytes() const {
         std::lock_guard lock(mutex_);
-        size_t total = sizeof(*this);
-        for (const auto& slot : slots_) {
-            total += retained_slot_bytes(slot);
-        }
-        return total;
+        return retained_bytes_;
     }
 
 private:
@@ -336,6 +337,7 @@ private:
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     std::chrono::milliseconds block_timeout_{1000};
     std::vector<Slot> slots_;
+    size_t retained_bytes_{sizeof(*this) + slots_.size() * retained_slot_bytes(slots_.front())};
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::condition_variable space_available_;

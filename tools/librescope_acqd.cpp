@@ -826,7 +826,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             queue_policy == hantek::recording::QueueOverflowPolicy::DropAndRecordGap ? "drop" :
             (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop"),
             stats.max_write_ns, stats.max_flush_ns, stats.max_queue_wait_ns,
-            rotating ? rotated.max_rotation_ns() : 0, stats.occupied_slots});
+            rotating ? rotated.max_rotation_ns() : 0, stats.occupied_slots, stats.retained_bytes});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
@@ -1013,7 +1013,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                       << " | Gravacao max ns: " << stats.max_write_ns
                       << " | Flush max ns: " << stats.max_flush_ns
                       << " | Fila atual: " << stats.occupied_slots
-                      << " | Fila bytes: " << stats.in_flight_bytes;
+                      << " | Fila bytes: " << stats.in_flight_bytes
+                      << " | Fila bytes retidos: " << stats.retained_bytes;
             if (rotating) std::cout << " | Rotacao max ns: " << rotated.max_rotation_ns();
         }
         std::cout << std::flush;
