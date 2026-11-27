@@ -723,6 +723,8 @@ int main(int argc, char** argv) {
                 require(armed["ok"].toBool() && armed["state"] == "armed", "Single did not acknowledge arming");
             } else {
                 const auto beforePreset = singleViewer.current_preset_name();
+                require(singleViewer.setProperty("recordingFlushMs", 175),
+                        "could not set the Single flush interval");
                 require(singleViewer.applyPreset("SEN_CRANK_INDUCTIVE"),
                         "could not configure the preset before Single");
                 require(singleViewer.current_preset_name() == beforePreset,
@@ -738,6 +740,8 @@ int main(int argc, char** argv) {
             const auto settled = op("status");
             const auto singleFile = settled["file"].toString();
             require(!singleFile.isEmpty() && settled["blocks"] == "1", "Single produced more or fewer than one block");
+            require(op("recording")["flush_ms"].toInt() == (arm == 0 ? 250 : 175),
+                    "Single recording did not use the expected flush interval");
             hantek::recording::CaptureReader singleReader;
             require(singleReader.open(QFileInfo(singleFile).filesystemFilePath()).has_value() &&
                     singleReader.verify_remaining().has_value() && singleReader.valid_blocks_read() == 1 &&

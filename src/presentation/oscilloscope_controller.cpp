@@ -141,16 +141,7 @@ void OscilloscopeController::start() {
                 service_.connectToServer(endpoint);
             }
         } else {
-            QJsonObject request{{"op", "start"}};
-            if (recording_segment_mib_ > 0)
-                request["rotate_bytes"] = qint64(recording_segment_mib_) * 1024 * 1024;
-            if (recording_segment_seconds_ > 0)
-                request["rotate_seconds"] = recording_segment_seconds_;
-            if (recording_disk_reserve_mib_ >= 0)
-                request["disk_reserve_bytes"] = qint64(recording_disk_reserve_mib_) * 1024 * 1024;
-            if (recording_sync_on_close_) request["sync_on_close"] = true;
-            if (recording_flush_ms_ > 0) request["flush_ms"] = recording_flush_ms_;
-            service_request(request);
+            request_service_acquisition("start");
         }
         return;
     }
@@ -295,6 +286,19 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
     config["channel_mask"] = mask;
     config["rate"] = rate;
     service_request(config);
+}
+
+void OscilloscopeController::request_service_acquisition(const QString& op) {
+    QJsonObject request{{"op", op}};
+    if (recording_segment_mib_ > 0)
+        request["rotate_bytes"] = qint64(recording_segment_mib_) * 1024 * 1024;
+    if (recording_segment_seconds_ > 0)
+        request["rotate_seconds"] = recording_segment_seconds_;
+    if (recording_disk_reserve_mib_ >= 0)
+        request["disk_reserve_bytes"] = qint64(recording_disk_reserve_mib_) * 1024 * 1024;
+    if (recording_sync_on_close_) request["sync_on_close"] = true;
+    if (recording_flush_ms_ > 0) request["flush_ms"] = recording_flush_ms_;
+    service_request(request);
 }
 
 void OscilloscopeController::service_request(const QJsonObject& request) {
@@ -683,7 +687,7 @@ void OscilloscopeController::service_reply() {
 void OscilloscopeController::single() {
     if (replay_index_cancel_ || scope_csv_loaded_ || replay_drc_) return;
     if (mode_ == 2) {
-        service_request({{"op", "arm_single"}});
+        request_service_acquisition("arm_single");
         return;
     }
     if (can_export_replay()) {

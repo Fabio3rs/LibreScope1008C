@@ -593,6 +593,7 @@ private:
     std::optional<GapNeighbor> gap_neighbor_;
     bool replay_pending_{}, replay_eof_{};
     void service_request(const QJsonObject& request);
+    void request_service_acquisition(const QString& op);
     bool request_service_generator(const QJsonObject& request);
     void service_reply();
     void detach_service();

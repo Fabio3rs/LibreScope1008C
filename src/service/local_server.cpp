@@ -736,16 +736,10 @@ struct Session {
             reply["readback_pattern"] = std::move(arr);
             return reply;
         }
-        if (op == "arm_single") {
-            if (worker.joinable()) return error("acquisition in progress");
-            if (generator_may_be_active()) return error("stop the generator before starting acquisition");
-            if (mode != "triggered") return error("Single requires Triggered acquisition");
-            single_mode = true;
-            return start_worker();
-        }
-        if (op != "configure" && op != "start") return error("unknown operation");
+        const bool arm_single = op == "arm_single";
+        if (op != "configure" && op != "start" && !arm_single) return error("unknown operation");
         if (worker.joinable()) return error("acquisition in progress");
-        if (op == "start" && generator_may_be_active())
+        if (op != "configure" && generator_may_be_active())
             return error("stop the generator before starting acquisition");
         const auto& single = request["single"];
         const auto& record = request["record"];
@@ -929,24 +923,19 @@ struct Session {
         if (request.object_items().contains("sync_on_close") &&
             (!sync.is_bool() || (sync.bool_value() && !recording)))
             return error("sync_on_close requires a boolean and an enabled recording");
-        if (single.bool_value() && mode != "triggered")
+        const bool requested_single = arm_single || (single.is_bool() ? single.bool_value() : trigger == "single");
+        if (requested_single && mode != "triggered")
             return error("Single requires Triggered acquisition");
-        if (single.is_bool()) {
-            single_mode = single.bool_value();
-        } else if (trigger == "single") {
-            single_mode = true;
-        } else {
-            single_mode = false;
-        }
+        single_mode = requested_single;
         record_enabled = recording;
         return start_worker(rotate_bytes, rotate_seconds,
                             has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt, sync.bool_value(),
                             queue_blocks, flush_ms);
     }
 
-    Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
-                              std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false,
-                              uint64_t queue_blocks = 0, uint64_t flush_ms = 0) {
+    Json::object start_worker(uint64_t rotate_bytes, uint64_t rotate_seconds,
+                              std::optional<uint64_t> disk_reserve_bytes, bool sync_on_close,
+                              uint64_t queue_blocks, uint64_t flush_ms) {
         if (generator_may_be_active()) return error("stop the generator before starting acquisition");
         release_generator_device();
         std::string output;
