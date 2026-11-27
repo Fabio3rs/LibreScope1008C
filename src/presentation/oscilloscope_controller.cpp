@@ -1534,6 +1534,8 @@ void OscilloscopeController::advance_replay() {
         }
         if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
         if (frame->terminal_gap) replay_position_ += " | " + tr("Lacuna no fim da sessão");
+        if (!frame->gap.isEmpty() || frame->terminal_gap)
+            replay_position_ += " | " + tr("Duração da lacuna desconhecida");
         if (!frame->error.isEmpty()) replay_position_ = frame->error;
         refresh_automotive_analysis(latest_batch_);
         refresh_replay_analysis();

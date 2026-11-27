@@ -2307,7 +2307,8 @@ int main(int argc, char* argv[]) {
             const auto position = captureStatus->property("text").toString();
             return captureStatus->isVisible() && scope_ctrl.replay_block_number() == 1 &&
                    scope_ctrl.replay_block_count() == 1 &&
-                   position.contains("Lacuna antes da sequência 2") && position.contains("Lacuna no fim");
+                   position.contains("Lacuna antes da sequência 2") && position.contains("Lacuna no fim") &&
+                   position.contains("Duração da lacuna desconhecida");
         }) || scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
         std::cerr << "Recovered session did not show both gaps and the intact waveform\n";
         return smoke_failure(__LINE__);
