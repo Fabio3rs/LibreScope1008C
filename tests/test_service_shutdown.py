@@ -1,4 +1,5 @@
 """Exercise local daemon signal shutdown in an isolated process group."""
+import base64
 import json
 from contextlib import ExitStack
 import os
@@ -112,6 +113,14 @@ def check_daemon(executable, directory, fail):
                     assert int(status["history_retained_bytes"]) == sum(
                         int(status[key]) for key in ("history_bytes", "history_spare_bytes", "history_detached_bytes")
                     )
+                    history = request("history")
+                    block = request("history_block", generation=history["generation"],
+                                    sequence=history["first_sequence"], channel=1)
+                    assert int(block["voltage_points"]) == int(block["total_points"]) > 0
+                    assert len(base64.b64decode(block["analysis_f32le"], validate=True)) == 4 * min(
+                        4000, int(block["voltage_points"])
+                    )
+                    assert len(block.get("raw16", [])) == min(4000, int(block["raw_points"]))
                     latest = request("latest", if_preview_revision=cleared["preview_revision"])
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6

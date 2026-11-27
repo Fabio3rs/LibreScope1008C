@@ -78,9 +78,11 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     if (batch.host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch.host_timestamp_ns);
     if (batch.host_arrival_ns) reply["host_arrival_ns"] = std::to_string(*batch.host_arrival_ns);
     const auto& volts = batch.channels[ch];
+    reply["voltage_points"] = std::to_string(volts.size());
     if (start < volts.size())
         reply["analysis_f32le"] = encode_analysis_samples(std::span(volts).subspan(start, std::min(page_points, volts.size() - start)));
     const auto& raw = batch.raw_channels[ch];
+    reply["raw_points"] = std::to_string(raw.size());
     if (start < raw.size()) {
         Json::array values;
         for (auto value : std::span(raw).subspan(start, std::min(page_points, raw.size() - start)))
@@ -353,7 +355,9 @@ struct Session {
                 else if (!same_channel_configuration(*previous, *block, ch) ||
                          block->source != previous->source) boundary = "configuration_change";
                 else if (history_triggered) boundary = "triggered_window";
-                else if (contiguous_sample_batches(*previous, *block, ch))
+                else if (previous->channels[ch].size() == previous->sample_count(ch) &&
+                         block->channels[ch].size() == block->sample_count(ch) &&
+                         contiguous_sample_batches(*previous, *block, ch))
                     boundary = "contiguous";
                 span["boundary_before"] = boundary;
                 spans.emplace_back(std::move(span));
