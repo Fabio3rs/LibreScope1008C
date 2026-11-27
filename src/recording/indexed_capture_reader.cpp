@@ -285,6 +285,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
 
     const auto& segs_array = json["segments"].array_items();
     if (segs_array.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+    const auto& trailing_omitted = json["trailing_omitted_segments"];
+    const auto trailing_count = trailing_omitted.number_value();
+    if (json.object_items().contains("trailing_omitted_segments") &&
+        (!trailing_omitted.is_number() || !(trailing_count >= 0 &&
+         trailing_count <= std::numeric_limits<uint32_t>::max()) || std::trunc(trailing_count) != trailing_count))
+        return std::unexpected(core::DeviceError::InvalidParameter);
 
     uint64_t running_sample_offset = 0;
     uint64_t next_segment_index = 1;
@@ -373,7 +379,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         }
     }
 
-    if (json["trailing_omitted_segments"].number_value() > 0)
+    if (trailing_count > 0)
         segments_.back().terminal_gap = true;
     index_timestamp_order();
     is_open_ = true;

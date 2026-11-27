@@ -864,6 +864,21 @@ void test_manifest_relative_segment_path() {
     TEST_ASSERT(reader.open_session(manifest));
     TEST_ASSERT(reader.total_samples_per_channel() == 12);
     TEST_ASSERT(reader.read_block(0));
+    for (const auto count : {"-1", "0.5", R"("2")", "null", "4294967296", "2"}) {
+        {
+            std::ofstream output(manifest);
+            output << R"({"trailing_omitted_segments":)" << count
+                   << R"(,"segments":[{"file_path":"nested/segment.lsrec"}]})";
+            TEST_ASSERT(output.good());
+        }
+        const auto opened = reader.open_session(manifest);
+        if (std::string_view(count) == "2") {
+            TEST_ASSERT(opened && reader.has_terminal_gap_at_end());
+        } else {
+            TEST_ASSERT(!opened && opened.error() == core::DeviceError::InvalidParameter);
+            TEST_ASSERT(!reader.is_open() && reader.total_blocks() == 0);
+        }
+    }
     for (const auto version : {"2", "1.5", R"("1")"}) {
         {
             std::ofstream output(manifest);
