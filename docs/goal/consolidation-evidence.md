@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C11: em `38170ec9`, a regressão MATH avaliou `±FLT_MAX` com uma lacuna e confirmou Vpp e Vamp de `2 × FLT_MAX` em precisão dupla, média zero e RMS igual a `FLT_MAX`. `TestMathChannels` e `TestLocalService` passaram no Windows e no WSL2. A regressão numérica exercita o processador MATH. O teste de serviço cobre a integração geral e não injeta os extremos na conexão IPC.
+
 C07/C08/C20: o daemon do DEB ARM64 de `0677d159` sob QEMU e o daemon x86-64 Release do WSL2 produziram JSONs idênticos ao auditar a cópia estável do checkpoint físico Raw16 de 43 segmentos. Ambas as leituras verificaram 511.602 blocos, oito canais e uma lacuna, com os mesmos índices e valores de temporização. SHA-256 do JSON `8b08dd65e6e16ac184194a4280571534b8917a0387142bd01f4d15158e768c11`. Resultados em `/tmp/librescope-arm64-current.kGEpWz/checkpoint-{arm64,x86-64}.json`. O ensaio ARM64 leu os dados de bancada já gravados, sem aquisição USB emulada ou nativa.
 
 C08/C12/C20: o executável de teste AArch64 compilado na rodada de `0677d159` passou em 9/9 cenários da máquina de estados sob QEMU. O Single headless com transporte simulado leu os dois bancos do PCAP arquivado e gravou um bloco Raw16, com os 4.000 códigos ADC comparados individualmente no leitor LSREC, sem lacunas e com trailer `SingleCompleted`. A rodada também inclui cancelamento de Single e recuperação de Roll após timeout USB injetado. Log em `/tmp/librescope-arm64-current.kGEpWz/acquisition-arm64.log`.
