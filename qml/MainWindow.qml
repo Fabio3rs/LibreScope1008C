@@ -862,11 +862,31 @@ ApplicationWindow {
                         }
                     }
                     TouchButton {
+                        id: replayExportButton
                         visible: scopeController && scopeController.canExportReplay
                         text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
                         onClicked: {
                             if (scopeController.replayExportBusy) scopeController.cancelReplayExport()
-                            else replayExportFileDialog.open()
+                            else replayExportMenu.popup(replayExportButton, 0, replayExportButton.height)
+                        }
+                        Menu {
+                            id: replayExportMenu
+                            function selectTimeReference(reference) {
+                                replayExportFileDialog.timeReference = reference
+                                replayExportFileDialog.open()
+                            }
+                            MenuItem {
+                                text: "Tempo relativo (ou índice)"
+                                onTriggered: replayExportMenu.selectTimeReference("")
+                            }
+                            MenuItem {
+                                text: "Índice de amostra"
+                                onTriggered: replayExportMenu.selectTimeReference("sample")
+                            }
+                            MenuItem {
+                                text: "Tempo estimado do host"
+                                onTriggered: replayExportMenu.selectTimeReference("absolute")
+                            }
                         }
                     }
                     TouchButton {
@@ -1384,10 +1404,11 @@ ApplicationWindow {
 
     FileDialog {
         id: replayExportFileDialog
+        property string timeReference: ""
         title: "Exportar captura completa para CSV"
         fileMode: FileDialog.SaveFile
         nameFilters: ["Arquivos CSV (*.csv)"]
-        onAccepted: scopeController.exportReplayCsv(selectedFile.toString())
+        onAccepted: scopeController.exportReplayCsv(selectedFile.toString(), timeReference)
     }
 
     FileDialog {

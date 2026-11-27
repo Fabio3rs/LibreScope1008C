@@ -1603,6 +1603,7 @@ int main(int argc, char* argv[]) {
     for (const auto sequence : {0, 2}) {
         const auto name = QStringLiteral("segmento%1.lsrec").arg(sequence);
         block.sequence_id = sequence;
+        block.host_timestamp_ns = 1'000'000'000 + sequence * 50'000'000;
         block.channels[0].assign(256, 1.0f + sequence);
         const double segmentRate = sequence == 0 ? 1000 : 2000;
         if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(), segmentRate, 1,
@@ -1728,6 +1729,17 @@ int main(int argc, char* argv[]) {
         ++sessionRows;
     }
     if (!sawHeader || sessionRows != 512) return smoke_failure(__LINE__);
+    const auto absoluteCsv = gapDir.filePath(QStringLiteral("sessao-host.csv"));
+    if (!scope_ctrl.exportReplayCsv(absoluteCsv, QStringLiteral("absolute")) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        scope_ctrl.replay_export_status() != "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)")
+        return smoke_failure(__LINE__);
+    QFile absoluteOutput(absoluteCsv);
+    if (!absoluteOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    const auto absoluteContents = absoluteOutput.readAll();
+    if (!absoluteContents.contains("HostTime_s,CH1_V,Gap\n") ||
+        !absoluteContents.contains("# HostTimeRegressionAtSampleIndex: 256\n1.100000000,3.00000,1\n"))
+        return smoke_failure(__LINE__);
 
     // With 257 blocks the first overview bin contains two blocks.
     block.sequence_id = 0;

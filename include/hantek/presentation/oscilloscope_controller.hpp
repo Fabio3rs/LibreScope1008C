@@ -261,7 +261,7 @@ public:
     Q_INVOKABLE bool loadAmrFile(const QString& filePath);
     Q_INVOKABLE bool applyPreset(const QString& presetId);
     Q_INVOKABLE bool exportCsv(const QString& filePath);
-    Q_INVOKABLE bool exportReplayCsv(const QString& filePath);
+    Q_INVOKABLE bool exportReplayCsv(const QString& filePath, const QString& timeReference = QString());
     Q_INVOKABLE void cancelReplayExport();
 
     Q_INVOKABLE bool isChannelActive(int ch) const;

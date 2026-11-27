@@ -1659,15 +1659,19 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
     }
 }
 
-bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
+bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QString& timeReference) {
     if (!can_export_replay() || replay_export_busy() || filePath.isEmpty()) return false;
+    auto reference = recording::TimeReference::RelativeSeconds;
+    if (timeReference == "sample") reference = recording::TimeReference::SampleIndex;
+    else if (timeReference == "absolute") reference = recording::TimeReference::AbsoluteTimestamp;
+    else if (!timeReference.isEmpty()) return false;
     const auto source = QFileInfo(replay_path_).filesystemFilePath();
     const QUrl url(filePath);
     const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
     replay_export_cancel_ = std::make_shared<std::atomic<bool>>(false);
     replay_export_status_ = tr("Indexando para exportação");
     emit replayExportChanged();
-    using ReplayExportResult = std::expected<size_t, core::DeviceError>;
+    using ReplayExportResult = std::expected<recording::ExportSummary, core::DeviceError>;
     auto* watcher = new QFutureWatcher<ReplayExportResult>(this);
     connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this](int progress) {
         if (progress <= 0 || !replay_export_cancel_ || replay_export_cancel_->load()) return;
@@ -1681,16 +1685,19 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
         if (!result) {
             replay_export_status_ = tr("Exportação interrompida: %1")
                 .arg(QString::fromLatin1(core::to_string(result.error()).data()));
-        } else if (*result == 1) {
+        } else if (result->gaps_recorded == 1) {
             replay_export_status_ = tr("Captura exportada com uma lacuna");
-        } else if (*result > 1) {
-            replay_export_status_ = tr("Captura exportada com %1 lacunas").arg(*result);
+        } else if (result->gaps_recorded > 1) {
+            replay_export_status_ = tr("Captura exportada com %1 lacunas").arg(result->gaps_recorded);
         } else {
             replay_export_status_ = tr("Captura exportada");
         }
+        if (result && result->host_time_regressions) {
+            replay_export_status_ += tr(" | Retrocessos no tempo do host (%1)").arg(result->host_time_regressions);
+        }
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_]
+    watcher->setFuture(QtConcurrent::run([source, output, reference, cancel = replay_export_cancel_]
                                        (QPromise<ReplayExportResult>& promise) {
         promise.setProgressRange(0, 100);
         recording::IndexedCaptureReader reader;
@@ -1703,15 +1710,15 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
         promise.setProgressValue(1);
         recording::StreamingExporter exporter;
         recording::ExportOptions options;
-        if (reader.total_duration_seconds() <= 0)
+        options.time_reference = reference;
+        if (reference == recording::TimeReference::RelativeSeconds && reader.total_duration_seconds() <= 0)
             options.time_reference = recording::TimeReference::SampleIndex;
         const auto result = exporter.export_to_file(reader, output, options, [&](const recording::ExportProgress& progress) {
             const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));
             promise.setProgressValue(percent + 1);
             return !cancel->load();
         }, cancel.get());
-        if (result) promise.addResult(result->gaps_recorded);
-        else promise.addResult(std::unexpected(result.error()));
+        promise.addResult(result);
     }));
     return true;
 }
