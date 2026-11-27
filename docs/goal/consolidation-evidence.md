@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C07/C12: em `b0b80756`, a configuração de gravação de Start e Single usa a mesma validação no serviço. `TestLocalService` gravou um bloco por armamento no simulador, confirmou os 250 ms padrão no comando direto, os 175 ms do controlador após confirmação do preset e os trailers válidos. Passou no Windows (15,20 s) e no WSL2 (13,52 s).
+
 C07/C14: em `ae8fe5ef`, o painel Qt Quick enviou o intervalo de flush ao controlador e o teste de integração confirmou `flush_ms=175` no gravador simulado. `TestQuickSoftwareSmoke`, `TestServiceShutdown` e `TestLocalService` passaram offscreen no Windows e no WSL2.
 
 C07/C08/C18: o checkpoint físico após quatro horas confirmou 49 segmentos fechados, 575.345 blocos e 1.305.700 amostras por canal em 14.702,192 s, com uma lacuna no segmento 13. O processo continuava ativo e o log aos 14.733,6 s mantinha zero overruns, recusas e abandonos de fila. Artefatos em `/tmp/librescope-four-hour.RUmTVw`. A captura usa a configuração anterior de flush e não satisfaz o critério de zero lacunas.
