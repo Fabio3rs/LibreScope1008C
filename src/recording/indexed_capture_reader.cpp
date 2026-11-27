@@ -774,6 +774,7 @@ struct IndexedCaptureReader::DiskCursor {
     CaptureReader reader;
     std::optional<size_t> segment;
     uint64_t next_offset = 0;
+    decltype(core::SampleBatch::channels) slice_channels;
 };
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(
@@ -833,7 +834,10 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     };
     CaptureReader::PayloadVisitor visit_payload;
     // The decoder visits the payload synchronously, so it can borrow this callable.
-    if (slice) visit_payload = std::cref(visit_slice);
+    if (slice) {
+        batch.channels.swap(cursor.slice_channels);
+        visit_payload = std::cref(visit_slice);
+    }
     const auto decoded = reader.decode_next_block(&batch, nullptr, !slice, &header, nullptr, visit_payload,
                                                   /*include_session_id=*/!slice);
     if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
@@ -1022,6 +1026,10 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             }
             if (spans) spans->push_back(span);
             samples_collected += take;
+        }
+        if (read_slice && uncached) {
+            uncached->channels.swap(cursor.slice_channels);
+            for (auto& channel : cursor.slice_channels) channel.clear();
         }
         ++curr_block;
     }
