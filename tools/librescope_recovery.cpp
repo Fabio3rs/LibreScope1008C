@@ -1,7 +1,6 @@
 #include <iostream>
 #include <filesystem>
 #include <string_view>
-#include <iomanip>
 #include <charconv>
 #include <map>
 #include <sstream>
@@ -274,10 +273,12 @@ int main(int argc, char** argv) {
                   << "Amostras Recuperadas por Canal: " << rep.total_samples_per_channel << "\n"
                   << "Blocos Descartados por Corrupcao: " << rep.corrupted_blocks_discarded << "\n"
                   << "Lacunas de Sequencia Detectadas: " << rep.gaps_detected << "\n"
-                  << "Intervalo de Tempo Recuperado: " << std::fixed << std::setprecision(3)
-                  << rep.time_span_seconds << " s (" << rep.start_timestamp_ns << " ns ate "
-                  << rep.end_timestamp_ns << " ns)\n"
-                  << "Resultado: " << rep.message << "\n\n";
+                  << "Carimbos do host nos blocos recuperados: " << rep.start_timestamp_ns << " ns ate "
+                  << rep.end_timestamp_ns << " ns\n";
+        if (rep.gaps_detected != 0) {
+            std::cout << "Duracao das lacunas: desconhecida\n";
+        }
+        std::cout << "Resultado: " << rep.message << "\n\n";
 
         return rep.success ? 0 : 1;
     }

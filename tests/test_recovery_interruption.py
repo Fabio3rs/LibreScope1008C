@@ -216,7 +216,8 @@ with tempfile.TemporaryDirectory() as root:
     assert omitted_tail["diagnostic"]
     assert digest(changed) == corrupt_tail_digest
     salvaged_tail = relocated / "salvaged-tail.lsrec"
-    subprocess.run([recovery, changed, salvaged_tail], check=True, timeout=recovery_timeout)
+    salvaged_report = subprocess.check_output([recovery, changed, salvaged_tail], timeout=recovery_timeout)
+    assert b"Duracao das lacunas: desconhecida" in salvaged_report
     salvaged_csv = relocated / "salvaged-tail.csv"
     subprocess.run([exporter, salvaged_tail, "-o", salvaged_csv], check=True, timeout=recovery_timeout)
     salvaged_rows = [line for line in salvaged_csv.read_text().splitlines() if not line.startswith("#")]
