@@ -26,7 +26,7 @@
 | **G03** | M0 | Revalidar referências e procedência | P1 | **Concluída** | G01 | `compatibility-matrix.md` revalidado com SHAs fixos e comparativo detalhado | Concluída |
 | **G04** | M1 | Fluxo reproduzível no Ghidra | P1 | **Concluída** | G02 | Scripts em `tools/reverse_engineering/ghidra/`, exportação verificada | Concluída |
 | **G05** | M1 | Corpus de comportamento e comparação diferencial | P0/P1 | **Concluída** | G02, G04 | Suíte `TestBehaviorCorpus`, geradores e `behavior-corpus.md` | Avançar para G06 |
-| **G06** | M1 | Especificar formatos legados e configurações | P1 | **Concluída** | G02, G05 | AMR, RFC, DFR, SQU, SET | Especificação binária e parsers |
+| **G06** | M1 | Especificar formatos legados e configurações | P1 | **Parcial** | G02, G05 | AMR, RFC, DFR, SQU, SET | Leitores AMR/RFC/SQU, importação vertical SET e estrutura parcial DFR/DRC |
 | **G07** | M1 | Dúvidas de protocolo e calibração | P0 | **Concluída** | G02, G04, G05 | EEPROM (B5/B6, F7/F8/FA), comandos E4..E9, fórmulas em `calibration.hpp` | Avançar para G08 |
 | **G08** | M1 | Protocolo, memória e clock do gerador | P1 | **Concluída** | G02, G04, G05 | B7, B8, B9, BB, BC, BF, BA, EA; `digital_pattern.hpp`; `generator.md` | Avançar para G09 |
 | **G09** | M2 | Unificar amostras, unidades, tempo e validade | P0 | **Concluída** | G01, G02 | `SampleBatch`, `ChannelTransform`, `TimeQuality`, `PhysicalUnit`, `unified-sample-contract.md` | Avançar para G10 |
@@ -113,7 +113,7 @@
 - **Engenharia Reversa dos Formatos Proprietários:**
   - **SQU (Gerador de Sinais):** Descompilado em `Scope.exe` (`FUN_004589d0`, `FUN_00458bf0`). Formato de tamanho fixo estrito de exatamente 2.926 bytes: 46 bytes de cabeçalho (16B mágica UTF-16LE `L"HTK-DSO\0"`, 8B `double` passo em microssegundos, 2B trilhas=8, 4B pontos 1..1440, 16B zeros de alinhamento) + 2.880 bytes de amostras (1.440 palavras de 16 bits, mapeando D0..D7 no byte inferior).
   - **RFC (Curvas de Referência):** Descompilado em `0x004619c0`, `0x004626d0` (leitura) e `0x00442e80` (gravação). Cabeçalho de 8 bytes (`uint32_t num_points`, `uint16_t volt_div`, `uint16_t zero_pos`) seguido por `num_points * sizeof(int16_t)` amostras brutas de contagem ADC (negadas em caso de canal invertido).
-  - **SET (Configurações / `Default.set`):** Analisado arquivo original de 3.074 bytes. Cabeçalho de 16B UTF-16LE `L"HTK-DSO\0"` seguido por 20B de parâmetros legados de rede (`192.168.1.20`) e 3.038B serializando a estrutura MFC com divisão de tensão, base de tempo, acoplamentos e cursores.
+  - **SET (Configurações / `Default.set`):** Arquivo original de 3.074 bytes com assinatura UTF-16LE e tabela de canais de comprimento variável. O leitor e o inspetor identificam ativação, escala, ponta, acoplamento, limite de banda e inversão. A CLI e a GUI em modo Sintético importam escala, ponta e inversão. A estrutura posterior à tabela de canais segue parcialmente identificada. [Evidência diferencial do SET](../reverse-engineering/legacy-formats.md).
   - **DFR/DRC (Datalogger Legado):** Descompiladas rotinas do diálogo `CRecordDlg` (`0x00420b90` a `0x00420fc0`), identificando segmentação temporal indexada (`.%ld`) que foi superada pelo formato moderno `LSREC v1/v2` do LibreScope.
   - **Exportação TSV / CSV / XLS / DOC:** Descompilação das rotinas `0x004630f0` e `0x00462b90` provou que `.xls` e `.doc` são gerados via `CStdioFile::WriteString` como arquivos de texto tabulado (TSV) com cabeçalhos `#CHANNEL:`, `#CLOCK=`, `#SIZE=`, `#PROBE=`, `#VOLTDIV=`, `#UNITS:`.
 - **Implementação C++23 no LibreScope1008C:**

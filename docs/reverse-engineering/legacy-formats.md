@@ -208,7 +208,28 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 
 ---
 
-## 7. Implementação e Testes no LibreScope1008C
+## 7. Gravador DRC e DFR
+
+O executável x86 `Scope.exe` 1.0.30 (SHA-256 `aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9`) tem dois seletores de arquivos. A rotina `0x00420B90` usa o filtro `*.dfr` e a rotina `0x0045D9C0` usa `*.drc`. O botão Record, comando `0x80EA`, aponta para `0x0040B400` na tabela MFC (offset PE `0x8AD48`). O manipulador alterna a visibilidade dos controles do gravador por `0x0045F9B0`.
+
+No modo Demo em desktop privado, o caminho foi preenchido no controle 1407 e a gravação iniciada pelo botão 1399. Após a confirmação do modo de gravação e cerca de três segundos, o Scope produziu `demo-record.0.drc`, com 2.309.532 bytes e SHA-256 `270eba7df4dcd3f847a80e5ddd630f592538ba0cfe9b7dda9b461471b4a45452`. CDB atingiu a rotina de criação de segmento em `0x00418520`, chamada em `0x0043BE7B` no despacho da operação `0x4C`. A rotina de composição do nome `0x00418880` usa a extensão `.drc`.
+
+Ao selecionar Play Back (1401) e abrir o segmento gerado, CDB confirmou chamadas a `0x004407B0` e ao leitor `0x0043F5E0`. O Scope chegou à mensagem “Play back stop!”. Em `0x00440979`, após a primeira busca, a posição era zero. Em `0x00440992`, após ler os metadados, era `0xC9C` (3.228 bytes). Na segunda gravação, a busca para o fim imediatamente antes da primeira escrita de metadados (`0x00440E07`) também retornou zero.
+
+O escritor de metadados `0x00442FC0` emite campos de aquisição com larguras de 2, 2, 4, 4, 4, 2 e 2 bytes. Os registros de canal vêm a partir de `0x14`, com os mesmos offsets de objeto usados por SET. As duas amostras têm os oito marcadores ativos. O limite `0xC9C` foi confirmado neste perfil e depende da configuração serializada.
+
+A rotina `0x00440A70` chama `0x00442E80` para cada canal ativo, em ordem crescente. A segunda rotina grava `uint32_t` com a contagem, dois `uint16_t` dos campos de canal `+0x17F1A` e `+0x17F18`, e a quantidade indicada de amostras `int16_t`, em little-endian. Com a inversão ativa, o escritor nega as amostras antes de gravar. Na segunda execução, CDB registrou chamadas para os índices 0, 1 e 2, contagem 4.000 e palavras auxiliares 6 e 17. As oito amostras de CH1 lidas do buffer no ponto de entrada, `20, 32, 45, 60, 72, 85, 100, 112`, eram idênticas às do arquivo após o prefixo de oito bytes.
+
+| Amostra DRC | Bytes | Registros por canal de 4.000 amostras (somados) | Quadros de oito canais |
+| --- | ---: | ---: | ---: |
+| `demo-record.0.drc` | 2.309.532 | 288 | 36 |
+| Segunda gravação | 1.476.700 | 184 | 23 |
+
+Uma varredura de ambos os arquivos percorreu todos os registros de 8.008 bytes e terminou exatamente no EOF. A segunda gravação tem SHA-256 `3d5c854f75784e8721b8404677fa2e24e5f81518eb8b159e59ad938e7370c15e`. Logs `set-save-recorder-offsets.log` e `set-save-recorder-write.log`. A interpretação física das palavras auxiliares, a escala, a cadência e as variantes de metadados continuam abertas. DFR segue sem amostra verificada.
+
+Artefatos locais em `.work/generator-evidence/scope-csv-index-probe`. A amostra inicial fica em `demo-record.0.drc`, com logs `set-save-recorder.log` e `set-save-recorder-replay.log`. A comparação cobre o sinal bruto em Demo. A conversão física e a validação de continuidade seguem abertas.
+
+## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
 
