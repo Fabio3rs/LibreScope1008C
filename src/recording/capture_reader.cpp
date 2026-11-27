@@ -51,6 +51,7 @@ CaptureReader::CaptureReader(CaptureReader&& other) noexcept
     , header_(other.header_)
     , transform_extension_(other.transform_extension_)
     , segment_identity_(other.segment_identity_)
+    , session_id_(std::move(other.session_id_))
     , is_open_(other.is_open_)
     , expected_seq_(other.expected_seq_)
     , valid_blocks_read_(other.valid_blocks_read_)
@@ -74,6 +75,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
         header_ = other.header_;
         transform_extension_ = other.transform_extension_;
         segment_identity_ = other.segment_identity_;
+        session_id_ = std::move(other.session_id_);
         is_open_ = other.is_open_;
         expected_seq_ = other.expected_seq_;
         valid_blocks_read_ = other.valid_blocks_read_;
@@ -93,6 +95,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     close();
     transform_extension_.reset();
     segment_identity_.reset();
+    session_id_.clear();
     path_ = file_path;
 
     if (!read_buffer_.empty())
@@ -163,6 +166,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
             close();
             return std::unexpected(ReadError::CorruptedHeader);
         }
+        session_id_ = format_session_uuid(segment_identity_->session_uuid);
     }
 
     is_open_ = true;
@@ -438,8 +442,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (output) {
         output->sequence_id = b_hdr.seq_id;
         output->source = core::SignalSource::RecordingReplay;
-        if (segment_identity_) output->session_id = format_session_uuid(segment_identity_->session_uuid);
-        else output->session_id.clear();
+        output->session_id = session_id_;
         output->host_timestamp_ns = static_cast<uint64_t>(b_hdr.timestamp_ns);
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)

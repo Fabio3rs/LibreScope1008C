@@ -769,8 +769,11 @@ void test_segment_identity_encoding() {
     TEST_ASSERT(reader.open(path));
     TEST_ASSERT(reader.header().version == CAPTURE_FORMAT_VERSION_5);
     TEST_ASSERT(reader.segment_identity() == identity);
-    TEST_ASSERT(reader.audit_integrity().status == CaptureIntegrityStatus::Complete);
-    reader.close();
+    CaptureReader moved(std::move(reader));
+    auto batch = moved.read_next_block();
+    TEST_ASSERT(batch && batch->session_id == format_session_uuid(identity.session_uuid));
+    TEST_ASSERT(moved.audit_integrity().status == CaptureIntegrityStatus::Complete);
+    moved.close();
     {
         std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
         file.seekp(sizeof(CaptureFileHeader));

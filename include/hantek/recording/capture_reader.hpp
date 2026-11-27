@@ -138,6 +138,7 @@ private:
     CaptureFileHeader header_{};
     std::optional<CaptureTransformExtension> transform_extension_;
     std::optional<CaptureSegmentIdentity> segment_identity_;
+    std::string session_id_;
     bool is_open_{false};
     uint64_t expected_seq_{0};
     uint64_t valid_blocks_read_{0};
