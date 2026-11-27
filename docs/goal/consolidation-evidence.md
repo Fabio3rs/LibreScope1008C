@@ -306,6 +306,8 @@ No WSL2 Release, a CLI abriu um único LSREC V4 esparso de 4.328.525.216 bytes l
 
 O Windows i686 repetiu a busca no offset 4.328.525.084 dentro de um único LSREC esparso em NTFS. Com teto de 24 MiB aplicado por Job Object, a CLI completou em 3,43 s e usou pico de 1.454.080 bytes de memória privada comprometida. O SHA-256 do CSV coincidiu com o WSL2. O tempo inclui leitura de regiões esparsas e não indica vazão equivalente em captura densa. Artefatos em `.work/x86-offset64-498006f3-9bf6-45ce-b4ea-9035bd39b817`.
 
+Com `fa819a5`, o exportador WSL2 abriu um snapshot USB de 50 segmentos (2.186.922 blocos) via DrvFs sob 128 MiB de espaço virtual. Exportou todos os oito canais em cerca de 39 s. O verificador independente conferiu 6.641.570 linhas consecutivas, com dez campos e nenhuma marca de lacuna. O CSV de 540.167.882 bytes tem SHA-256 `be45584ca7648ba61588f35bff30bf8fcec6678a85b27819c32cfbc45a112e34`. Snapshot em `.work/wsl-usb50-7c0e821c-ddfa-4f8e-a1d5-fcfcec8bd06d` e CSV em `/tmp/ls-export-usb50.XdtP33`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
