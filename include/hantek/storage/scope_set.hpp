@@ -36,6 +36,7 @@ struct ScopeSetChannel {
 
 struct ScopeSetChannels {
     std::uint16_t channel_reference{};
+    // Scope displays populated records as enabled in Vertical Setup.
     std::array<std::optional<ScopeSetChannel>, 8> channels{};
 };
 

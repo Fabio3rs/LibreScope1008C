@@ -35,7 +35,7 @@ def inspect(source):
         if len(marker) != 4:
             raise ValueError(f"truncated channel marker at {offset:#x}")
         flag, = struct.unpack("<I", marker)
-        channel = dict(channel=number, offset=offset, flag=flag)
+        channel = dict(channel=number, offset=offset, flag=flag, enabled=flag != 0)
         if flag:
             fields = source.read(26)
             if len(fields) != 26:
