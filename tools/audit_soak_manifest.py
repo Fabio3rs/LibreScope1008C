@@ -12,6 +12,8 @@ parser.add_argument("--checkpoint", action="store_true")
 parser.add_argument("--allow-interrupted-tail", action="store_true",
                     help="Audit a trailerless final segment with verified blocks in a reconstructed checkpoint")
 parser.add_argument("--expected-gaps", type=int, default=0)
+parser.add_argument("--report-gap-boundaries", action="store_true",
+                    help="Report the global sample index of each verified gap")
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--expected-storage", choices=("raw", "volts"))
 parser.add_argument("--expected-manifest-sha256")
@@ -57,6 +59,7 @@ if reconstructed:
 first_sequence_key = "first_verified_sequence" if reconstructed else "first_sequence"
 last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequence"
 total_blocks = total_samples = total_gaps = next_sequence = 0
+gap_boundaries = []
 seen_names = set()
 first_timestamp = previous_end = None
 previous_sample_host_time = None
@@ -130,15 +133,26 @@ for index, segment in enumerate(segments, start=1):
     check(first_sequence == int(segment[first_sequence_key]) and first_sequence >= next_sequence
           and int(audit["last_verified_sequence"]) == int(segment[last_sequence_key]),
           f"Sequence mismatch: {path}")
-    if first_sequence > next_sequence:
-        check(gaps > 0, f"Unmarked sequence gap at segment start: {path}")
+    crosses_rotation_gap = first_sequence > next_sequence
+    check(not crosses_rotation_gap or gaps > 0, f"Unmarked sequence gap at segment start: {path}")
+    if gaps and (crosses_rotation_gap or args.report_gap_boundaries):
         scan = subprocess.run([args.daemon, "--scan-gaps", path], stdout=subprocess.PIPE, text=True)
-        events = (json.loads(line) for line in scan.stdout.splitlines())
-        check(scan.returncode == 0 and any(
-            event.get("event") == "gap" and event.get("reason") == "Sequence discontinuity"
+        check(scan.returncode == 0, f"Failed to scan gaps: {path}")
+        events = [json.loads(line) for line in scan.stdout.splitlines()]
+        regions = [event for event in events if event.get("event") == "gap"]
+        check(not crosses_rotation_gap or any(
+            event.get("reason") == "Sequence discontinuity"
             and event.get("previous_block_time_ns") is None
             and event.get("resumed_sequence") == str(first_sequence)
-            for event in events), f"Unmarked sequence gap at segment start: {path}")
+            for event in regions), f"Unmarked sequence gap at segment start: {path}")
+        if args.report_gap_boundaries:
+            check(len(regions) == gaps, f"Gap count mismatch in scan: {path}")
+            for region in regions:
+                local_index = int(region["sample_boundary_index"])
+                check(0 <= local_index < samples and region["resumed_sequence"] is not None,
+                      f"Invalid resumed sample boundary: {path}")
+                gap_boundaries.append(dict(segment=index, sample_index=total_samples + local_index,
+                                           resumed_sequence=region["resumed_sequence"]))
     sequence_span = int(audit["last_verified_sequence"]) - first_sequence + 1
     check(sequence_span >= blocks and (gaps or sequence_span == blocks),
           f"Sequence span mismatch: {path}")
@@ -215,4 +229,5 @@ print(json.dumps(dict(manifest_sha256=manifest_sha256,
                       max_estimated_host_time_regression_ns=max_host_time_regression if have_host_time_metrics else None,
                       final=manifest["final"], segments=len(segments), blocks=total_blocks,
                       samples_per_channel=total_samples, gaps=total_gaps,
+                      **({"gap_boundaries": gap_boundaries} if args.report_gap_boundaries else {}),
                       **({"interrupted_tail": True} if interrupted_tail else {}))))

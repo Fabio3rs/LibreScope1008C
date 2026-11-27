@@ -20,12 +20,13 @@ with tempfile.TemporaryDirectory() as directory:
     assert rejected.returncode == 1
     assert "Expected 0 gaps, found 1" in rejected.stderr
 
-    accepted = subprocess.run([*command, "--expected-gaps", "1"],
+    accepted = subprocess.run([*command, "--expected-gaps", "1", "--report-gap-boundaries"],
                               check=True, capture_output=True, text=True)
     report = json.loads(accepted.stdout)
     assert report["manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
     assert report["final"] and report["gaps"] == 1
     assert report["blocks"] == 3 and report["samples_per_channel"] == 12
+    assert report.pop("gap_boundaries") == [{"segment": 2, "sample_index": 4, "resumed_sequence": "2"}]
     assert report["max_between_segments_interval_ns"] == 20_000_000
     assert report["max_between_segments_location"]["segment"] == 2
     assert report["max_between_segments_location"]["end_sequence"] == 2
