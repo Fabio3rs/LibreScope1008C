@@ -42,7 +42,7 @@ Para exportar uma região LSREC diretamente para esse importador, use um CSV do 
 librescope_export captura.lsrec -o scope.csv --format scope-csv --scope-template modelo.csv --channels 1 --start 0 --count 2048
 ```
 
-O modelo fornece `CLOCK`, `PROBE` e `VOLTDIV`. Escolha uma escala vertical apropriada para o sinal. A seleção precisa conter um canal em volts, pelo menos duas amostras finitas, taxa constante e nenhuma lacuna. O formato carrega os valores na ordem da captura e preserva os valores Float32 no texto. O exportador rejeita amostras que excederiam a palavra assinada de 16 bits após a conversão do Scope.exe. O enquadramento do traço na tela ainda depende da escala escolhida. Use o CSV científico quando precisar dos carimbos, das lacunas ou de mais de um canal.
+O modelo fornece `CLOCK`, `PROBE` e `VOLTDIV`. Os dois comandos de escrita exigem uma base de tempo da tabela do Scope.exe. Escolha uma escala vertical apropriada para o sinal. A seleção precisa conter um canal em volts, pelo menos duas amostras finitas, taxa constante e nenhuma lacuna. O formato carrega os valores na ordem da captura e preserva os valores Float32 no texto. O exportador rejeita amostras que excederiam a palavra assinada de 16 bits após a conversão do Scope.exe. O enquadramento do traço na tela ainda depende da escala escolhida. Use o CSV científico quando precisar dos carimbos, das lacunas ou de mais de um canal.
 
 ### 3.1. Imagens de Formas de Onda (PNG, JPG, BMP)
 - **Tema de Impressão (Print-Friendly):** Fundo branco (`#FFFFFF`), reticulado de alta legibilidade (`#EAECF0`) e traços com contraste calibrado (ex.: amarelo primário escurecido para ocre `#D98200` para perfeita visualização em papel e economia de tinta).

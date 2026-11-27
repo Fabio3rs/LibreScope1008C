@@ -23,13 +23,29 @@ struct ScopeCsvCapture {
 };
 
 enum class ScopeCsvError {
-    OpenFailed, InvalidHeader, InvalidSample, SampleCountMismatch, ReadFailed, TooFewSamples, IncompatibleScale
+    OpenFailed, InvalidHeader, InvalidSample, SampleCountMismatch, ReadFailed, TooFewSamples,
+    IncompatibleScale, IncompatibleClock
 };
 
 // Scope.exe 1.0.30 probe lookup (0x00438920) and HTNTLVDll dsoGetVoltDIVFactor.
 inline constexpr std::array scope_probe_factors{1, 10, 100, 1000, 10000, 20, 10, 100, 100, 1000, 100, 1000, 1, 1};
 inline constexpr std::array scope_vertical_factors{414.4f, 207.2f, 82.98f, 41.44f, 20.72f,
                                                   8.298f, 4.144f, 2.072f, 0.8298f};
+// Scope.exe 1.0.30 timebase table at acquisition object +0x11720.
+inline constexpr std::array scope_seconds_per_division{
+    1e-9, 2e-9, 5e-9, 1e-8, 2e-8, 5e-8, 1e-7, 2e-7, 5e-7, 1e-6, 2e-6, 5e-6,
+    1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2,
+    0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0,
+    1000.0, 2000.0, 5000.0, 10000.0, 20000.0};
+
+[[nodiscard]] inline bool valid_scope_csv_clock(double seconds_per_division) noexcept {
+    for (const double setting : scope_seconds_per_division) {
+        // Allow binary representation error, without silently changing the display setting.
+        if (std::abs(seconds_per_division - setting) <= 4 * std::numeric_limits<double>::epsilon() * setting)
+            return true;
+    }
+    return false;
+}
 
 [[nodiscard]] constexpr bool valid_scope_csv_scale(unsigned probe, unsigned vertical) noexcept {
     return probe < scope_probe_factors.size() && vertical < scope_vertical_factors.size();
@@ -70,6 +86,8 @@ inline constexpr std::array scope_vertical_factors{414.4f, 207.2f, 82.98f, 41.44
     if (!header("#CLOCK=", capture.clock_setting_seconds) ||
         !std::isfinite(capture.clock_setting_seconds) || capture.clock_setting_seconds <= 0)
         return std::unexpected(ScopeCsvError::InvalidHeader);
+    if (compatible_output && !valid_scope_csv_clock(capture.clock_setting_seconds))
+        return std::unexpected(ScopeCsvError::IncompatibleClock);
     write_line(line);
     if (!header("#SIZE=", count) || count == 0)
         return std::unexpected(ScopeCsvError::InvalidHeader);

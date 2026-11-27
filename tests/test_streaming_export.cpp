@@ -344,6 +344,10 @@ void test_scope_csv_export_selection() {
     TEST_ASSERT(!std::filesystem::exists(rejected_path));
     options.scope_csv_settings->probe_index = 1;
     TEST_ASSERT(exporter.export_to_file(reader, directory / "scope-attenuated.csv", options));
+    options.scope_csv_settings->seconds_per_division = 0.00055;
+    const auto unsupported_clock = exporter.export_to_file(reader, rejected_path, options);
+    TEST_ASSERT(!unsupported_clock && unsupported_clock.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(!std::filesystem::exists(rejected_path));
 }
 
 void test_export_mixed_segment_layout() {

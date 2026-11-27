@@ -149,6 +149,10 @@ static int run_export(int argc, char* argv[]) try {
         if (scope_template.empty()) return bad_argument("--scope-template");
         const auto settings = hantek::storage::read_scope_csv(scope_template);
         if (!settings) return bad_argument("--scope-template");
+        if (!hantek::storage::valid_scope_csv_clock(settings->clock_setting_seconds)) {
+            std::cerr << "Erro: CLOCK do modelo fora da tabela de bases de tempo do Scope.exe.\n";
+            return 1;
+        }
         options.scope_csv_settings = {settings->clock_setting_seconds, settings->probe_index,
                                       settings->volt_div_index};
     } else if (!scope_template.empty()) {

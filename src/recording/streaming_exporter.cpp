@@ -87,8 +87,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
          count < 2 || count > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
          !storage::valid_scope_csv_scale(options.scope_csv_settings->probe_index,
                                          options.scope_csv_settings->volt_div_index) ||
-         !std::isfinite(options.scope_csv_settings->seconds_per_division) ||
-         options.scope_csv_settings->seconds_per_division <= 0)) {
+         !storage::valid_scope_csv_clock(options.scope_csv_settings->seconds_per_division))) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 

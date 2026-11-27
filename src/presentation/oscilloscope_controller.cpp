@@ -1113,6 +1113,9 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
         case ScopeCsvError::IncompatibleScale:
             replay_position_ = tr("Amostra ou escala fora da faixa do Scope.exe.");
             break;
+        case ScopeCsvError::IncompatibleClock:
+            replay_position_ = tr("Base de tempo fora da tabela do Scope.exe.");
+            break;
         }
         emit replayPositionChanged();
         return false;

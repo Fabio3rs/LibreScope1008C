@@ -139,6 +139,10 @@ with tempfile.TemporaryDirectory() as temp:
         assert result.returncode == 1 and b"faixa de representacao" in result.stderr, result
         assert not rejected_csv.exists()
         assert run(directory, "--inspect-scope-csv", str(scope_csv)).returncode == 0
+    scope_csv.write_bytes(valid_scope_csv.replace(b"0.0005", b"0.00055"))
+    result = run(directory, "--convert-scope-csv", str(scope_csv), str(rejected_csv))
+    assert result.returncode == 1 and b"tabela de bases de tempo" in result.stderr and not rejected_csv.exists(), result
+    assert run(directory, "--inspect-scope-csv", str(scope_csv)).returncode == 0
     for old, new, diagnostic in [
         (b"#SIZE=2", b"#SIZE=3", b"difere de #SIZE"),
         (b"#SIZE=2", b"#SIZE=1", b"difere de #SIZE"),
