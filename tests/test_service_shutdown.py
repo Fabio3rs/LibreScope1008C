@@ -178,6 +178,19 @@ def check_daemon(executable, directory, fail, observer=None):
                     assert int(diagnostics["last_retained_queue_bytes"]) > 0
                     subprocess.run([executable, "--verify-file", str(recorded), "--expect-blocks",
                                     finished["blocks"]], check=True, timeout=5)
+                    if observer:
+                        gui_recording = subprocess.run([observer, "--exercise-service-recording"], env=gui_env,
+                                                       capture_output=True, timeout=24)
+                        assert gui_recording.returncode == 0, gui_recording.stdout + gui_recording.stderr
+                        state = request("status")
+                        assert state["state"] == "finished"
+                        manifest_path = Path(state["manifest"])
+                        manifest = json.loads(manifest_path.read_bytes())
+                        assert manifest["final"] and len(manifest["segments"]) >= 2
+                        for segment in manifest["segments"]:
+                            subprocess.run([executable, "--verify-file", manifest_path.parent / segment["file_name"],
+                                            "--expect-blocks", segment["total_blocks"]],
+                                           check=True, timeout=5)
                     recorded = Path(request("start")["file"])
                     wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
                 daemon.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)

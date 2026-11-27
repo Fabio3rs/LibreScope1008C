@@ -17,6 +17,9 @@
 #endif
 #include <QDateTime>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QFontDatabase>
 #include <QTemporaryDir>
 #include <iostream>
@@ -95,6 +98,43 @@ int main(int argc, char* argv[]) {
     window->show();
 
     const auto args = app.arguments();
+    if (args.contains("--exercise-service-recording")) {
+        scope_ctrl.set_mode(2);
+        auto* dialog = window->findChild<QObject*>("serviceConfig");
+        auto* run = window->findChild<QQuickItem*>("runButton");
+        if (!dialog || !run || !QTest::qWaitFor([&] {
+                return scope_ctrl.service_ready() && scope_ctrl.service_channel_mask() == 3;
+            }, 5000) ||
+            !QMetaObject::invokeMethod(dialog, "open"))
+            return smoke_failure(__LINE__);
+        auto* seconds = dialog->findChild<QObject*>("recordingSegmentTime");
+        if (!seconds || !seconds->setProperty("value", 1) ||
+            !dialog->setProperty("selectedMask", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
+            return smoke_failure(__LINE__);
+        if (!QTest::qWaitFor([&] { return scope_ctrl.service_channel_mask() == 1; }, 5000))
+            return smoke_failure(__LINE__);
+        const auto click_run = [&] {
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                             run->mapToScene(run->boundingRect().center()).toPoint());
+        };
+        click_run();
+        const auto read_manifest = [&] {
+            QFile file(scope_ctrl.recording_manifest());
+            if (!file.open(QIODevice::ReadOnly)) return QJsonObject{};
+            return QJsonDocument::fromJson(file.readAll()).object();
+        };
+        if (!QTest::qWaitFor([&] {
+                return scope_ctrl.service_status() == "recording" && !scope_ctrl.recording_manifest().isEmpty() &&
+                    read_manifest().value("segments").toArray().size() >= 2;
+            }, 8000))
+            return smoke_failure(__LINE__);
+        click_run();
+        if (!QTest::qWaitFor([&] {
+                return scope_ctrl.service_status() == "finished" && read_manifest().value("final").toBool();
+            }, 8000))
+            return smoke_failure(__LINE__);
+        return window->close() ? 0 : 1;
+    }
     const auto replayBench = args.indexOf("--benchmark-replay");
     if (replayBench >= 0) {
         if (replayBench + 1 >= args.size()) return smoke_failure(__LINE__);
