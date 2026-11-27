@@ -10,6 +10,7 @@
 #include <charconv>
 #include <limits>
 #include <string_view>
+#include <algorithm>
 
 #include "hantek/core/errors.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
@@ -166,7 +167,11 @@ static int run_export(int argc, char* argv[]) try {
     using hantek::recording::IndexedCaptureReader;
     IndexedCaptureReader reader(IndexedCaptureReader::EnvelopeMode::Skip);
     reader.set_cache_memory_limit(cache_limit);
-    const bool is_manifest = input_path.extension() == ".json";
+    const bool is_manifest = std::ranges::equal(input_path.extension().u8string(),
+        std::u8string_view(u8".json"), [](char8_t actual, char8_t expected) {
+            return actual == expected || (actual >= u8'A' && actual <= u8'Z' &&
+                                         actual - u8'A' + u8'a' == expected);
+        });
     std::expected<void, hantek::core::DeviceError> open_res;
     if (is_manifest) {
         open_res = reader.open_session(input_path, &g_cancelled);

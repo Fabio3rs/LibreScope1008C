@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory() as root:
     assert rebuilt["segments"][0]["integrity"] == "Complete"
     assert rebuilt["segments"][1]["integrity"] == "InterruptedRecoverable"
     assert rebuilt["segments"][1]["missing_segments_before"] == 1
-    reconstructed = directory / "reconstru\u00eddo-\u6ce2.json"
+    reconstructed = directory / "sess\u00e3o reconstru\u00edda \u6ce2.JsOn"
     reconstructed.write_bytes(result.stdout)
     exported = directory / "janela-\u5f62.csv"
     subprocess.run([exporter, reconstructed.name, "--start", "3998", "--count", "3",
