@@ -136,6 +136,15 @@ def check_daemon(executable, directory, fail):
                     assert first_page + base64.b64decode(remainder["analysis_f32le"], validate=True) == (
                         base64.b64decode(block["analysis_f32le"], validate=True)
                     )
+                    metadata = request("history_range", generation=history["generation"],
+                                       sequence=history["first_sequence"], channel=1, blocks=128, page_points=0)
+                    assert metadata["page_points"] == 0
+                    assert metadata["spans"] == [
+                        {key: value for key, value in span.items() if key not in ("analysis_f32le", "raw16")}
+                        for span in region["spans"]
+                    ]
+                    request("history_range", generation=history["generation"], sequence=history["first_sequence"],
+                            channel=1, blocks=128, page_points=1.5, expected_ok=False)
                     latest = request("latest", if_preview_revision=cleared["preview_revision"])
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6

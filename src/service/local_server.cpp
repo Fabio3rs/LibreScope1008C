@@ -81,11 +81,11 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     if (batch.host_arrival_ns) reply["host_arrival_ns"] = std::to_string(*batch.host_arrival_ns);
     const auto& volts = batch.channels[ch];
     reply["voltage_points"] = std::to_string(volts.size());
-    if (start < volts.size())
+    if (page_points && start < volts.size())
         reply["analysis_f32le"] = encode_analysis_samples(std::span(volts).subspan(start, std::min(page_points, volts.size() - start)));
     const auto& raw = batch.raw_channels[ch];
     reply["raw_points"] = std::to_string(raw.size());
-    if (start < raw.size()) {
+    if (page_points && start < raw.size()) {
         Json::array values;
         for (auto value : std::span(raw).subspan(start, std::min(page_points, raw.size() - start)))
             values.emplace_back(static_cast<int>(value));
@@ -337,11 +337,17 @@ struct Session {
             const double count = request["blocks"].number_value();
             if (!(count >= 1 && count <= AcquisitionHistory::max_query_blocks) || std::floor(count) != count)
                 return error("history_range requires an integer block count from 1 to " + std::to_string(AcquisitionHistory::max_query_blocks));
+            const auto& page_request = request["page_points"];
+            const double requested_page_points = page_request.is_null() ? history_page_points : page_request.number_value();
+            if ((!page_request.is_null() && !page_request.is_number()) ||
+                !(requested_page_points >= 0 && requested_page_points <= history_page_points) ||
+                std::floor(requested_page_points) != requested_page_points)
+                return error("history_range page_points must be an integer from 0 to " + std::to_string(history_page_points));
             const auto range = preview.history.share_range(capture, id, static_cast<size_t>(count));
             if (!range) return error("invalid history generation or sequence range");
             // Per point, allow six bytes for raw16 plus comma and six
             // for base64 float32. Leave room for each span's metadata.
-            const auto page_points = std::min(history_page_points,
+            const auto page_points = std::min(static_cast<size_t>(requested_page_points),
                 (max_reply_bytes / range->size() - 1024) / 12);
             Json::array spans;
             const core::SampleBatch* previous = nullptr;
