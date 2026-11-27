@@ -25,6 +25,22 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["max_between_segments_location"]["segment"] == 2
     assert report["max_between_segments_location"]["end_sequence"] == 2
 
+    original = json.loads(manifest.read_bytes())
+    mutated = manifest.with_name("wrong-metadata.json")
+    for field, value in (
+        ("channel_mask", original["channel_mask"] ^ 2),
+        ("sample_rate_hz", original["sample_rate_hz"] + 1),
+        ("channel_rate_hz", original["channel_rate_hz"] + 1),
+        ("sample_format", "RawAdc12_Int16"),
+    ):
+        assert original[field] != value
+        mutated.write_text(json.dumps({**original, field: value}), encoding="utf-8")
+        mismatch = subprocess.run(
+            [sys.executable, audit, daemon, mutated, "--expected-gaps", "1"],
+            capture_output=True, text=True)
+        assert mismatch.returncode == 1
+        assert "Capture metadata mismatch" in mismatch.stderr
+
     segments = sorted(base.parent.glob("capture_part*.lsrec"))
     original_data = [segment.read_bytes() for segment in segments]
     rebuilt = base.with_name("rebuilt.json")
