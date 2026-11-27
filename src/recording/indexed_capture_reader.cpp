@@ -805,7 +805,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
         const auto& segment = segments_[entry.segment_index].header;
         constexpr size_t minimum_streamed_points = 16'384;
-        const bool read_slice = cache_limit_bytes_ == 0 &&
+        const size_t physical_bytes = static_cast<size_t>(entry.points_per_channel) *
+                                      segment.channel_count * sizeof(core::VoltageSample);
+        const bool read_slice = physical_bytes > cache_limit_bytes_ &&
             entry.points_per_channel >= minimum_streamed_points &&
             (slice_begin != 0 || slice_end != entry.points_per_channel ||
              (channel_mask & segment.active_channels_mask) != segment.active_channels_mask);
@@ -825,7 +827,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             auto disk_res = read_block_from_disk(curr_block, cursor, slice);
             if (!disk_res) return disk_res;
             const auto batch_bytes = cached_batch_bytes(*disk_res);
-            if (batch_bytes > cache_limit_bytes_) {
+            if (read_slice || batch_bytes > cache_limit_bytes_) {
                 uncached.emplace(std::move(*disk_res));
                 block = &*uncached;
             } else {

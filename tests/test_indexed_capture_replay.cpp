@@ -95,12 +95,15 @@ void test_overview_extrema_across_payload_chunks() {
     TEST_ASSERT(entry.min_volts[0] == -8.0f && entry.max_volts[0] == 19.0f);
     TEST_ASSERT(std::isnan(entry.min_volts[1]) && std::isnan(entry.max_volts[1]));
     TEST_ASSERT(entry.min_volts[2] == -3.0f && entry.max_volts[2] == 27.0f);
-    reader.set_cache_memory_limit(0);
+    reader.set_cache_memory_limit(4096);
     std::vector<CaptureWindowSpan> spans;
     const auto window = reader.read_window(16'383, 2, 0, &spans, 0x01);
     TEST_ASSERT(window && (window->channels[0] == std::vector<float>{-8.0f, 19.0f}));
     TEST_ASSERT(window->channels[2].empty());
     TEST_ASSERT(spans.size() == 1 && spans[0].block_offset == 16'383);
+    TEST_ASSERT(reader.cache_memory_bytes() == 0);
+    const auto full_block = reader.read_block(0);
+    TEST_ASSERT(full_block && full_block->channels[2].size() == points);
 }
 
 void test_raw_ranges_in_index_and_window() {
