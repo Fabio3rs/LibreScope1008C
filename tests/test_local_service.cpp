@@ -869,6 +869,17 @@ int main(int argc, char** argv) {
         };
         auto* stalled = connectPeer(3);
         const auto prior = waiting.current_preset_name();
+        require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for rejection test");
+        require(poll([&] { return stalled->canReadLine(); }), "missing preset request before rejection");
+        require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure",
+                "unexpected request before rejection");
+        waiting.single();
+        stalled->write("{\"v\":1,\"ok\":false,\"error\":\"preset rejected\"}\n");
+        stalled->flush();
+        require(poll([&] { return waiting.service_status() == "preset rejected" || stalled->canReadLine(); }) &&
+                waiting.service_status() == "preset rejected" && !stalled->canReadLine() &&
+                waiting.current_preset_name() == prior,
+                "rejected configuration armed Single or changed the confirmed preset");
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for timeout test");
         require(poll([&] { return stalled->canReadLine(); }), "missing preset request");
         require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure", "wrong pending operation");

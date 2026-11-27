@@ -361,9 +361,15 @@ void OscilloscopeController::service_reply() {
     service_reply_timer_->stop();
     const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
     const bool generator_reply = pending_.value("op").toString().startsWith("generator_");
+    const auto discard_deferred_acquisition = [this] {
+        while (!deferred_.isEmpty()) {
+            const auto op = deferred_.first().value("op").toString();
+            if (op != "start" && op != "arm_single") break;
+            deferred_.removeFirst();
+        }
+    };
     if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {
-        if (pending_.value("op") == "configure" && !deferred_.isEmpty() &&
-            deferred_.first().value("op") == "start") deferred_.removeFirst();
+        if (pending_.value("op") == "configure") discard_deferred_acquisition();
         service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
         service_status_ = service_error_;
         if (pending_.value("op") == "configure_history") emit historyTelemetryChanged();
@@ -513,8 +519,7 @@ void OscilloscopeController::service_reply() {
                 active_procedure_id_ = pending_.value("_procedure").toString();
             } else {
                 service_status_ = service_error_ = tr("O serviço não confirmou a configuração do preset");
-                if (!deferred_.isEmpty() && deferred_.first().value("op") == "start")
-                    deferred_.removeFirst();
+                discard_deferred_acquisition();
             }
         }
         const auto data = reply.value("latest").toArray();
