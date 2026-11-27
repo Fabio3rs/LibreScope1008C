@@ -720,7 +720,14 @@ int main(int argc, char** argv) {
                 const auto armed = op("arm_single");
                 require(armed["ok"].toBool() && armed["state"] == "armed", "Single did not acknowledge arming");
             } else {
+                const auto beforePreset = singleViewer.current_preset_name();
+                require(singleViewer.applyPreset("SEN_CRANK_INDUCTIVE"),
+                        "could not configure the preset before Single");
+                require(singleViewer.current_preset_name() == beforePreset,
+                        "Single preset committed before acknowledgement");
                 singleViewer.single();
+                require(poll([&] { return singleViewer.current_preset_name() != beforePreset; }),
+                        "Single preset was not acknowledged");
             }
             require(poll([&] {
                 const auto current = op("status");
