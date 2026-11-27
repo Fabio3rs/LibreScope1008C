@@ -106,7 +106,7 @@ public:
         }
 
         auto& entry = slots_[(head_ + size_) % slots_.size()];
-        const auto previous_slot_bytes = retained_slot_bytes(entry);
+        const auto previous_slot_bytes = entry.retained_bytes ? entry.retained_bytes : empty_slot_bytes_;
         try {
             auto& slot = entry.batch;
             if (prefix_points) {
@@ -139,15 +139,16 @@ public:
             }
             last_accepted_sequence_ = slot.sequence_id;
         } catch (const std::bad_alloc&) {
-            retained_bytes_ = retained_bytes_ - previous_slot_bytes + retained_slot_bytes(entry);
+            entry.retained_bytes = retained_slot_bytes(entry);
+            retained_bytes_ = retained_bytes_ - previous_slot_bytes + entry.retained_bytes;
             ++statistics_.rejected;
             error_ = core::DeviceError::BufferOverflow;
             return false;
         }
         entry.enqueued_at = std::chrono::steady_clock::now();
-        entry.bytes_in_flight = retained_slot_bytes(entry);
-        retained_bytes_ = retained_bytes_ - previous_slot_bytes + entry.bytes_in_flight;
-        in_flight_bytes_ += entry.bytes_in_flight;
+        entry.retained_bytes = retained_slot_bytes(entry);
+        retained_bytes_ = retained_bytes_ - previous_slot_bytes + entry.retained_bytes;
+        in_flight_bytes_ += entry.retained_bytes;
         ++size_;
         statistics_.peak_size = std::max(statistics_.peak_size, size_);
         available_.notify_one();
@@ -226,7 +227,7 @@ private:
     struct Slot {
         core::SampleBatch batch;
         std::chrono::steady_clock::time_point enqueued_at;
-        size_t bytes_in_flight{};
+        size_t retained_bytes{}; // Zero until the first copy into this slot.
     };
 
     static size_t retained_slot_bytes(const Slot& slot) noexcept {
@@ -301,7 +302,7 @@ private:
             statistics_.max_write_ns = std::max(statistics_.max_write_ns, elapsed);
             statistics_.max_queue_wait_ns = std::max(statistics_.max_queue_wait_ns, wait_ns);
             if (result) {
-                in_flight_bytes_ -= slot.bytes_in_flight;
+                in_flight_bytes_ -= slot.retained_bytes;
                 head_ = (head_ + 1) % slots_.size();
                 --size_;
             } else if (!emergency_aborted_) {
@@ -337,7 +338,8 @@ private:
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     std::chrono::milliseconds block_timeout_{1000};
     std::vector<Slot> slots_;
-    size_t retained_bytes_{sizeof(*this) + slots_.size() * retained_slot_bytes(slots_.front())};
+    const size_t empty_slot_bytes_{retained_slot_bytes(slots_.front())};
+    size_t retained_bytes_{sizeof(*this) + slots_.size() * empty_slot_bytes_};
     mutable std::mutex mutex_;
     std::condition_variable available_;
     std::condition_variable space_available_;
