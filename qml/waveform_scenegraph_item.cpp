@@ -647,17 +647,18 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
     auto* geom = ensure_geometry(node, static_cast<int>(vertices), mode, 1.5f);
     auto* v = geom->vertexDataAsPoint2D();
 
-    float x_mid = width * 0.5f;
-    float y_mid = height * 0.5f;
-    float px_per_v_x = (width / 10.0f) / static_cast<float>(vd_x > 0 ? vd_x : 1.0);
-    float px_per_v_y = (height / 8.0f) / static_cast<float>(vd_y > 0 ? vd_y : 1.0);
+    const double x_mid = width * 0.5;
+    const double y_mid = height * 0.5;
+    const double px_per_div_x = width / 10.0;
+    const double px_per_div_y = height / 8.0;
+    const double scale_x = vd_x > 0 ? vd_x : 1.0;
+    const double scale_y = vd_y > 0 ? vd_y : 1.0;
 
     const auto append = [&](const dsp::XyPoint& point) {
-        float x = x_mid + (point.x - static_cast<float>(off_x)) * px_per_v_x;
-        float y = y_mid - (point.y - static_cast<float>(off_y)) * px_per_v_y;
-        x = std::clamp(x, 0.0f, width);
-        y = std::clamp(y, 0.0f, height);
-        (v++)->set(x, y);
+        const double x = x_mid + ((point.x - off_x) / scale_x) * px_per_div_x;
+        const double y = y_mid - ((point.y - off_y) / scale_y) * px_per_div_y;
+        (v++)->set(static_cast<float>(std::clamp(x, 0.0, double(width))),
+                   static_cast<float>(std::clamp(y, 0.0, double(height))));
     };
     if (uninterrupted) {
         for (const auto& point : points) append(point);

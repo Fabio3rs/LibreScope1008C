@@ -856,7 +856,7 @@ double OscilloscopeController::getChannelVoltDiv(int ch) const {
 }
 
 void OscilloscopeController::setChannelVoltDiv(int ch, double voltDiv) {
-    if (ch >= 0 && ch < 8 && voltDiv > 0.0) {
+    if (ch >= 0 && ch < 8 && std::isfinite(voltDiv) && voltDiv > 0.0) {
         channels_[ch].volt_div = voltDiv;
         emit channelConfigChanged(ch);
     }
@@ -868,7 +868,7 @@ double OscilloscopeController::getChannelOffset(int ch) const {
 }
 
 void OscilloscopeController::setChannelOffset(int ch, double offset) {
-    if (ch >= 0 && ch < 8) {
+    if (ch >= 0 && ch < 8 && std::isfinite(offset)) {
         channels_[ch].offset_volts = offset;
         emit channelConfigChanged(ch);
     }
