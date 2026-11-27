@@ -12,6 +12,7 @@ from pathlib import Path
 SIGNALS = ("sine_1vpk_bin64", "sine_1vpk_bin64_5", "dc_1v")
 IMPULSE = "impulse_n_over_8"
 NYQUIST = "nyquist_1vpk"
+TWO_TONE = "two_tones_bins32_79"
 TOLERANCE = 1e-6
 
 
@@ -39,6 +40,12 @@ def reference_linear(n, vendor=False, extra=None):
         if extra == NYQUIST:
             weighted[NYQUIST, window] = [(-1 if i % 2 else 1) * w / weight_sum
                                          for i, w in enumerate(weights)]
+        if extra == TWO_TONE:
+            samples = [math.sin(math.tau * 32 * i / n) + 0.25 * math.sin(math.tau * 79 * i / n)
+                       for i in range(n)]
+            if not vendor:
+                samples = [struct.unpack("f", struct.pack("f", sample))[0] for sample in samples]
+            weighted[TWO_TONE, window] = [s * w / weight_sum for s, w in zip(samples, weights)]
 
     magnitudes = {key: [] for key in weighted}
     for k in range(n // 2 + 1):
@@ -117,6 +124,7 @@ if __name__ == "__main__":
     extras = parser.add_mutually_exclusive_group()
     extras.add_argument("--impulse", dest="extra", action="store_const", const=IMPULSE)
     extras.add_argument("--nyquist", dest="extra", action="store_const", const=NYQUIST)
+    extras.add_argument("--two-tone", dest="extra", action="store_const", const=TWO_TONE)
     args = parser.parse_args()
     try:
         check(args.corpus, args.n, args.extra)

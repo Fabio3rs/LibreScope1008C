@@ -93,3 +93,7 @@ Na revisão ae4b459, reexecutei o probe Windows x86 em N=1.024 com a HTFFTDll.dl
 O argumento `--nyquist` acrescenta ao probe um sinal que alterna +1 V e −1 V a cada amostra. Execute `vendor_fft_probe <DLL> <N> --nyquist` e passe o JSONL ao `check_vendor_fft_corpus.py <JSONL> <N> --nyquist`. No Windows x86, a DLL identificada acima e o LibreScope passaram nas referências DFT independentes para N de 256, 512, 1.024 e 2.048. Foram 48 pares por tamanho, com seis janelas e duas escalas.
 
 Com janela retangular e escala linear, a DLL retornou zero em todos os seus N/2 bins para esse sinal. O LibreScope retornou 1 V de pico no bin N/2, que está incluído em sua saída. As outras janelas foram conferidas contra suas próprias referências de ponderação. Em N=256, os modos anteriores também passaram com 36 pares no modo padrão e 48 com `--impulse`.
+
+### Dois tons coerentes
+
+Passe `--two-tone` ao probe e ao verificador para acrescentar a soma de duas senoides de 1 V e 0,25 V de pico nos bins 32 e 79. No Windows MinGW x86 Release, a DLL do hash acima e o LibreScope passaram na comparação com DFT direta para N de 256, 512, 1.024 e 2.048. São 48 pares por tamanho, dos quais 12 exercitam os dois tons, cobrindo seis janelas e duas escalas. JSONLs locais em `.work/vendor-fft/two-tone-*.jsonl`.

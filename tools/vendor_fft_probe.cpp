@@ -29,7 +29,7 @@ struct Signal {
     std::vector<double> samples;
 };
 
-std::vector<Signal> signals(uint32_t n, bool include_impulse, bool include_nyquist) {
+std::vector<Signal> signals(uint32_t n, std::string_view extra) {
     std::vector<Signal> result;
     const auto tone = [n](double bin, double amplitude, double offset) {
         std::vector<double> s(n);
@@ -40,16 +40,22 @@ std::vector<Signal> signals(uint32_t n, bool include_impulse, bool include_nyqui
     result.push_back({"sine_1vpk_bin64", tone(64.0, 1.0, 0.0)});
     result.push_back({"sine_1vpk_bin64_5", tone(64.5, 1.0, 0.0)});
     result.push_back({"dc_1v", tone(0.0, 0.0, 1.0)});
-    if (include_impulse) {
+    if (extra == "--impulse") {
         std::vector<double> impulse(n);
         impulse[n / 8] = 1.0;
         result.push_back({"impulse_n_over_8", std::move(impulse)});
     }
-    if (include_nyquist) {
+    if (extra == "--nyquist") {
         std::vector<double> alternating(n);
         for (uint32_t i = 0; i < n; ++i)
             alternating[i] = i % 2 == 0 ? 1.0 : -1.0;
         result.push_back({"nyquist_1vpk", std::move(alternating)});
+    }
+    if (extra == "--two-tone") {
+        auto mixed = tone(32.0, 1.0, 0.0);
+        const auto second = tone(79.0, 0.25, 0.0);
+        for (uint32_t i = 0; i < n; ++i) mixed[i] += second[i];
+        result.push_back({"two_tones_bins32_79", std::move(mixed)});
     }
     return result;
 }
@@ -70,11 +76,10 @@ size_t print_magnitudes(std::span<const double> magnitudes) {
 
 int main(int argc, char** argv) {
     const std::string_view size = argc >= 3 ? argv[2] : "1024";
-    const bool include_impulse = argc == 4 && std::string_view(argv[3]) == "--impulse";
-    const bool include_nyquist = argc == 4 && std::string_view(argv[3]) == "--nyquist";
-    if (argc < 2 || argc > 4 || (argc == 4 && !include_impulse && !include_nyquist) ||
+    const auto extra = argc == 4 ? std::string_view(argv[3]) : std::string_view{};
+    if (argc < 2 || argc > 4 || (argc == 4 && extra != "--impulse" && extra != "--nyquist" && extra != "--two-tone") ||
         (size != "256" && size != "512" && size != "1024" && size != "2048")) {
-        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll> [256|512|1024|2048] [--impulse|--nyquist]\n");
+        std::fprintf(stderr, "Usage: vendor_fft_probe <path to HTFFTDll.dll> [256|512|1024|2048] [--impulse|--nyquist|--two-tone]\n");
         return 2;
     }
     const HMODULE module = LoadLibraryExA(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
@@ -90,7 +95,7 @@ int main(int argc, char** argv) {
     }
     const uint32_t n = static_cast<uint32_t>(std::stoi(std::string(size)));
     bool complete = true;
-    for (const auto& signal : signals(n, include_impulse, include_nyquist)) {
+    for (const auto& signal : signals(n, extra)) {
         const std::vector<float> samples(signal.samples.begin(), signal.samples.end());
         for (uint32_t window = 0; window <= 5; ++window) {
             for (int16_t decibels = 0; decibels <= 1; ++decibels) {
