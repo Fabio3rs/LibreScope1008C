@@ -172,6 +172,24 @@ void test_fft_dbv_scaling_and_windows() {
     TEST_ASSERT_NEAR(res_dc.magnitudes[0], 2.0, 1e-4); // Bin 0 (DC) deve medir exatamente 2.0 V
 }
 
+void test_fft_nyquist_bin_scaling() {
+    constexpr size_t n = 256;
+    constexpr double fs = 16'000.0;
+    std::vector<float> samples(n);
+    for (size_t i = 0; i < n; ++i)
+        samples[i] = i % 2 == 0 ? 1.0f : -1.0f;
+
+    for (const auto scale : {FftScaleType::Linear, FftScaleType::Decibels, FftScaleType::DecibelsRms}) {
+        const bool linear = scale == FftScaleType::Linear;
+        const auto result = FftProcessor::compute(samples, fs, FftWindowType::Rectangular, scale, n);
+        TEST_ASSERT(result.valid && result.magnitudes.size() == n / 2 + 1);
+        TEST_ASSERT(result.peak_bin_index == n / 2 && result.peak_frequency == fs / 2);
+        TEST_ASSERT(result.magnitudes.back() == (linear ? 1.0 : 0.0));
+        for (size_t bin = 0; bin < n / 2; ++bin)
+            TEST_ASSERT(result.magnitudes[bin] == (linear ? 0.0 : -120.0));
+    }
+}
+
 void test_batch_frequency_partial_periods() {
     core::SampleBatch batch{};
     batch.sample_rate_hz = 100000;
@@ -202,6 +220,7 @@ int main() {
     run_test("PreMeas Outlier Rejection and Calibrated Vpp", test_pre_meas_and_calibrated_vpp);
     run_test("FFT 1000 Hz Sine Peak Detection (Hanning)", test_fft_sine_peak);
     run_test("FFT dBV Scaling (Peak vs RMS -3.01 dB) & DC Validation", test_fft_dbv_scaling_and_windows);
+    run_test("FFT Nyquist bin scaling", test_fft_nyquist_bin_scaling);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {
