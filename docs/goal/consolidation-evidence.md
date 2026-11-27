@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C13/C19: usar a referência ao último componente do caminho durante a busca de segmentos DRC evitou copiar o nome de cada entrada. No DHAT WSL2, com o mesmo DRC de 36 quadros na pasta original, o A/B contra `6f2a61be` registrou 2.670 → 2.498 alocações e 321.240 → 317.026 bytes acumulados. As saídas foram idênticas e o heap ficou sem bytes vivos na saída. O ensaio de heap não mediu latência. `TestLegacyFormats` passou no Windows e no WSL2.
+
 C13/C19: DHAT 3.22 no WSL2, exportador Release de `8bf6fb82`, exportou os 36 quadros de `demo-record.0.drc` com 2.670 alocações, 321.225 bytes acumulados, pico de 110.677 bytes e zero bytes vivos ao final. Ao copiar a mesma entrada para uma pasta ext4 isolada com um único arquivo, foram 111 alocações, 135.849 bytes acumulados e pico de 109.906 bytes. As saídas coincidiram por verificação byte a byte. Os maiores grupos por contagem na pasta original passam pela iteração do diretório e construção de caminhos. A comparação inclui mudança de comprimento do caminho e de filesystem. Os números são de heap, sem comparação de tempo entre os dois ambientes. Artefatos em `/tmp/librescope-drc-profile.1KaukV`.
 
 C09/C13: em `bf9d8334`, `TestLegacyFormats` passou no Windows e no WSL2. No WSL2, o teste inclui links quebrados no meio e no fim da sessão. No Windows, um ensaio separado com `librescope_export --drc-session-csv` abriu um alias DFR com um segmento Demo válido e um link terminal quebrado. O exportador reportou um segmento com erro e escreveu os 125 quadros disponíveis, com `TerminalGapAfterFrame=1` apenas no quadro de índice 124. Artefatos em `.work/drc-tail-338d3036-f293-4955-af22-3dab35008535`.

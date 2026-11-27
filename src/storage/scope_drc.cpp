@@ -7,6 +7,7 @@
 #include <bit>
 #include <charconv>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -251,7 +252,8 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
         for (std::filesystem::directory_iterator entry(parent, error), end;
              !error && entry != end; entry.increment(error)) {
             if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
-            const auto filename = entry->path().filename();
+            const auto name_component = std::prev(entry->path().end());
+            const auto& filename = *name_component;
             if (!has_extension(filename, u8".drc") || filename.stem().stem() != base) continue;
             const auto number = segment_number(filename);
             if (!number) continue;
