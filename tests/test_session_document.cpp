@@ -7,6 +7,7 @@
 #include <vector>
 #include <string_view>
 #include <filesystem>
+#include <fstream>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QProcess>
@@ -17,6 +18,7 @@
 #include "qml/interface_preferences.hpp"
 
 using namespace hantek;
+constexpr std::array<uint16_t, 8> session_test_initial_levels{1, 0, 0x1234, 0xffff, 0, 0, 0, 0};
 
 void test_default_session() {
     std::cout << "[TEST] test_default_session..." << std::endl;
@@ -492,14 +494,21 @@ void test_controller_session_integration(int argc, char* argv[]) {
     }
 
     // Configurar gerador e iniciar temporariamente
-    ctrl.applyGeneratorPreset("ckp60_2");
+    QTemporaryDir test_dir;
+    assert(test_dir.isValid());
+    const auto squ_path = test_dir.filePath("input.squ");
+    {
+        auto pattern = generator::DigitalPatternModel::make_ckp_60_2().to_squ_pattern();
+        pattern.initial_levels = session_test_initial_levels;
+        std::ofstream output(QFileInfo(squ_path).filesystemFilePath(), std::ios::binary);
+        assert(storage::SquFormat::write(output, pattern));
+    }
+    assert(ctrl.loadGeneratorSqu(squ_path));
     ctrl.setGeneratorStepUs(60.0);
     ctrl.set_generator_running(true);
     assert(ctrl.generator_running());
 
     // 2. Salvar sessão em arquivo
-    QTemporaryDir test_dir;
-    assert(test_dir.isValid());
     const auto session_path = test_dir.filePath(QStringLiteral("sessão 測試 #%25.json"));
     const auto session_url = QUrl::fromLocalFile(session_path).toString(QUrl::FullyEncoded);
 
@@ -621,6 +630,15 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.generator_configured());
     assert(fresh.generator_step_us() == 60.0);
     assert(!fresh.generator_running());
+    {
+        const QTemporaryDir directory;
+        assert(directory.isValid());
+        const auto path = directory.filePath("restored.squ");
+        assert(fresh.saveGeneratorSqu(path));
+        std::ifstream input(QFileInfo(path).filesystemFilePath(), std::ios::binary);
+        const auto pattern = storage::SquFormat::read(input);
+        assert(pattern && pattern->initial_levels == session_test_initial_levels);
+    }
 
     assert(fresh.restoreSession(reference_url).value("success").toBool());
     assert(fresh.current_session_file() == QUrl(reference_url).toLocalFile());
