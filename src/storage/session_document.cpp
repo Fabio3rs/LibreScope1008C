@@ -690,12 +690,19 @@ GeneratorSessionConfig GeneratorSessionConfig::from_json(
 
     if (json["pattern_bytes"].is_array()) {
         const auto& arr = json["pattern_bytes"].array_items();
-        g.pattern_bytes.reserve(arr.size());
-        for (const auto& item : arr) {
-            if (item.is_number()) {
-                g.pattern_bytes.push_back(static_cast<uint8_t>(item.int_value() & 0xFF));
+        g.pattern_bytes.resize(static_cast<size_t>(g.point_count), 0);
+        const auto count = std::min(arr.size(), g.pattern_bytes.size());
+        bool invalid = arr.size() != g.pattern_bytes.size();
+        for (size_t i = 0; i < count; ++i) {
+            const auto& item = arr[i];
+            const double value = item.number_value();
+            if (item.is_number() && value >= 0 && value <= 255 && std::trunc(value) == value) {
+                g.pattern_bytes[i] = static_cast<uint8_t>(value);
+            } else {
+                invalid = true;
             }
         }
+        if (invalid) warnings.push_back("Gerador: posições inválidas ou ausentes foram zeradas; posições excedentes foram ignoradas.");
     }
     if (const auto& levels = json["initial_levels"]; !levels.is_null()) {
         const auto& values = levels.array_items();

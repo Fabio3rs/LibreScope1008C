@@ -695,6 +695,14 @@ void test_generator_session_geometry() {
     const auto restored = storage::GeneratorSessionConfig::from_json(
         json11::Json::object{{"point_count", 1e100}, {"track_count", 4}}, warnings);
     assert(restored.point_count == 1440 && restored.track_count == 8 && warnings.size() == 1);
+
+    warnings.clear();
+    const auto repaired = storage::GeneratorSessionConfig::from_json(json11::Json::object{
+        {"point_count", 7},
+        {"pattern_bytes", json11::Json::array{1, "invalid", 4, 1e100, 0.5, 255}}
+    }, warnings);
+    assert((repaired.pattern_bytes == std::vector<uint8_t>{1, 0, 4, 0, 0, 255, 0}));
+    assert(warnings.size() == 1);
 }
 
 int main(int argc, char* argv[]) {
