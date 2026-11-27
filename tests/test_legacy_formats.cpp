@@ -502,6 +502,14 @@ void test_scope_drc_stream() {
     TEST_ASSERT(before_damage && !before_damage->has_gap_before());
     TEST_ASSERT(resumed && resumed->has_gap_before() && resumed->gap_duration_ns == 0);
     TEST_ASSERT(last_complete && !last_complete->has_gap_before());
+    std::array<unsigned, 6> visited{};
+    TEST_ASSERT(recovered->visit_frames([&](const ScopeDrcWaveform& waveform, bool gap, bool terminal) {
+        TEST_ASSERT(waveform.frame < visited.size());
+        TEST_ASSERT(gap == (waveform.frame == 3) && terminal == (waveform.frame == 5));
+        ++visited[waveform.frame];
+        return true;
+    }));
+    TEST_ASSERT((visited == std::array<unsigned, 6>{3, 2, 3, 3, 2, 3}));
 }
 
 int main() {

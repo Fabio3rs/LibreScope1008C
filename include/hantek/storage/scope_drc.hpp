@@ -65,6 +65,9 @@ public:
     [[nodiscard]] std::size_t frame_count() const noexcept { return frame_count_; }
     [[nodiscard]] std::size_t damaged_segment_count() const noexcept { return damaged_segment_count_; }
     [[nodiscard]] bool has_terminal_gap() const noexcept { return terminal_gap_; }
+    // Visits only complete indexed frames, opening one segment at a time.
+    [[nodiscard]] std::expected<void, ScopeDrcError> visit_frames(
+        const std::function<bool(const ScopeDrcWaveform&, bool gap_before, bool terminal_gap_after)>& visitor) const;
     [[nodiscard]] std::expected<core::SampleBatch, ScopeDrcError>
     read_display_frame(std::size_t frame, std::size_t max_samples);
 

@@ -259,6 +259,8 @@ No Qt Quick, **Abrir captura** aceita segmentos DRC. Ao selecionar um arquivo `n
 
 A abertura para inspeção mantém o prefixo de quadros estruturalmente completos quando a leitura de um segmento falha e retoma no próximo segmento numerado. A interface informa quantos segmentos tiveram erro e indica uma lacuna terminal quando a falha ocorreu depois do último quadro legível. A exportação por segmento continua exigindo um arquivo integral. Os arquivos originais são abertos somente para leitura.
 
+`librescope_export --drc-session-csv nome.N.drc -o saida.csv` exporta os quadros legíveis da sequência usando a mesma política de recuperação da GUI. As colunas `GapBeforeFrame` e `TerminalGapAfterFrame` indicam limites de lacuna em todas as linhas do quadro correspondente. `Frame` é o índice global de quadro, começando em zero. A opção `--drc-csv` mantém a validação estrita por arquivo e o layout anterior.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro de segmentos numerados e a exportação offline por segmento. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).

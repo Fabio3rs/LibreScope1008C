@@ -39,7 +39,8 @@ bool parse_nonnegative(std::string_view text, Integer& value) {
 void print_usage(const char* prog) {
     std::cout << "LibreScope1008C Streaming Exporter (G19)\n"
               << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
-              << "     " << prog << " --drc-csv arquivo.drc -o saida.csv\n\n"
+              << "     " << prog << " --drc-csv arquivo.drc -o saida.csv\n"
+              << "     " << prog << " --drc-session-csv nome.N.drc -o saida.csv\n\n"
               << "Opcoes:\n"
               << "  -o, --output <caminho>     Novo arquivo de saida (obrigatorio)\n"
               << "  -f, --format <formato>     Formato: csv (padrao), tsv, amr, scope-csv (Scope.exe 1.0.30)\n"
@@ -57,19 +58,23 @@ void print_usage(const char* prog) {
               << "  -h, --help                 Exibe esta ajuda\n";
 }
 
-int export_drc_csv(const std::filesystem::path& input_path, const std::filesystem::path& output_path) {
+int export_drc_csv(const std::filesystem::path& input_path, const std::filesystem::path& output_path,
+                   bool recover_session) {
     using namespace hantek::storage;
-    std::ifstream input(input_path, std::ios::binary);
+    std::ifstream input;
+    if (!recover_session) input.open(input_path, std::ios::binary);
     hantek::core::StagedOutput staging;
-    if (!input || !staging.prepare(output_path)) {
+    if ((!recover_session && !input) || !staging.prepare(output_path)) {
         std::cerr << "Erro ao abrir DRC ou preparar novo destino.\n";
         return 1;
     }
     std::ofstream output(staging.file(), std::ios::binary);
     output.imbue(std::locale::classic());
     output << std::setprecision(std::numeric_limits<float>::max_digits10)
-           << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit\n";
-    const auto frames = read_scope_drc(input, [&](const ScopeDrcWaveform& waveform) {
+           << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit";
+    if (recover_session) output << ",GapBeforeFrame,TerminalGapAfterFrame";
+    output << '\n';
+    const auto write = [&](const ScopeDrcWaveform& waveform, bool gap_before, bool terminal_gap) {
         if (g_cancelled.load() || !output) return false;
         if (waveform.probe_index >= 12) {
             std::cerr << "Perfil de ponta DRC sem unidade confirmada em CH" << waveform.channel << ".\n";
@@ -83,16 +88,32 @@ int export_drc_csv(const std::filesystem::path& input_path, const std::filesyste
             if (!physical) return false;
             output << waveform.frame << ',' << waveform.channel << ',' << sample_index++ << ','
                    << waveform.probe_index << ',' << waveform.vertical_scale_index << ','
-                   << waveform.timebase_index << ',' << sample << ',' << *physical << ',' << unit << '\n';
+                   << waveform.timebase_index << ',' << sample << ',' << *physical << ',' << unit;
+            if (recover_session) output << ',' << gap_before << ',' << terminal_gap;
+            output << '\n';
         }
         return static_cast<bool>(output);
-    });
+    };
+    std::uint64_t frames = 0;
+    std::size_t damaged = 0;
+    if (recover_session) {
+        auto session = IndexedScopeDrcSession::open(input_path, &g_cancelled);
+        if (session && session->visit_frames(write)) {
+            frames = session->frame_count();
+            damaged = session->damaged_segment_count();
+        }
+    } else {
+        const auto result = read_scope_drc(input,
+            [&](const ScopeDrcWaveform& waveform) { return write(waveform, false, false); });
+        frames = result.value_or(0);
+    }
     output.close();
     if (!frames || !output || g_cancelled.load() || !staging.publish(output_path)) {
         std::cerr << "Falha ao exportar o segmento DRC.\n";
         return 1;
     }
-    std::cout << "Quadros DRC exportados: " << *frames << '\n';
+    std::cout << "Quadros DRC exportados: " << frames << '\n';
+    if (damaged) std::cout << "Segmentos com erro de leitura: " << damaged << '\n';
     return 0;
 }
 
@@ -103,14 +124,16 @@ static int run_export(int argc, char* argv[]) try {
         print_usage(argv[0]);
         return 1;
     }
-    if (std::string_view(argv[1]) == "--drc-csv") {
+    const std::string_view operation = argv[1];
+    if (operation == "--drc-csv" || operation == "--drc-session-csv") {
         if (argc != 5 || (std::string_view(argv[3]) != "-o" && std::string_view(argv[3]) != "--output")) {
             print_usage(argv[0]);
             return 1;
         }
         std::signal(SIGINT, signal_handler);
         std::signal(SIGTERM, signal_handler);
-        return export_drc_csv(hantek::service::argument_path(argv[2]), hantek::service::argument_path(argv[4]));
+        return export_drc_csv(hantek::service::argument_path(argv[2]), hantek::service::argument_path(argv[4]),
+                              operation == "--drc-session-csv");
     }
 
     std::filesystem::path input_path;

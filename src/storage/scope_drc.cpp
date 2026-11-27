@@ -303,4 +303,24 @@ std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrcSession::read_dis
     return batch;
 }
 
+std::expected<void, ScopeDrcError> IndexedScopeDrcSession::visit_frames(
+    const std::function<bool(const ScopeDrcWaveform&, bool, bool)>& visitor) const {
+    for (const auto& segment : segments_) {
+        std::ifstream input(segment.index.path_, std::ios::binary);
+        if (!input) return std::unexpected(ScopeDrcError::OpenFailed);
+        if (!input.seekg(segment.index.frame_offsets_.front()))
+            return std::unexpected(ScopeDrcError::Truncated);
+        const auto end_frame = segment.first_frame + segment.index.frame_count();
+        for (auto frame = segment.first_frame; frame < end_frame; ++frame) {
+            const auto result = decode_frame(input, segment.index.probe_indices_, frame,
+                [&](const ScopeDrcWaveform& waveform) {
+                    return visitor(waveform, segment.gap_before && frame == segment.first_frame,
+                                   terminal_gap_ && frame == frame_count_ - 1);
+                });
+            if (!result) return result;
+        }
+    }
+    return {};
+}
+
 } // namespace hantek::storage
