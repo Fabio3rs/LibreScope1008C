@@ -449,11 +449,17 @@ void test_acquisition_cancellation() {
     check_acquisition_cancellation(true);
 }
 
-void check_single_trigger_timeout(bool automatic) {
+void check_single_trigger_timeout(bool automatic, bool record = false) {
+    const auto path = test::temp_directory() / "expired-single.lsrec";
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "triggered",
-        "--single", "--channels", "2", "--no-record", "--duration", "0.7"
+        "--single", "--channels", "2", "--duration", "0.7"
     };
+    if (record) {
+        args.insert(args.end(), {"--output", path.string()});
+    } else {
+        args.push_back("--no-record");
+    }
     if (automatic) args.insert(args.end(), {"--trigger", "auto"});
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
@@ -465,7 +471,16 @@ void check_single_trigger_timeout(bool automatic) {
     const auto result = hantek::service::run_acquisition(
         static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
         std::make_unique<WaitingForTriggerTransport>(polled, forced));
-    TEST_ASSERT(polled && result == 1 && errors.str().contains("expirou"));
+    TEST_ASSERT(polled && result == 1);
+    if (record) {
+        TEST_ASSERT(errors.str().contains("[SEM DADOS] A aquisicao terminou sem receber"));
+        hantek::recording::CaptureReader reader;
+        TEST_ASSERT(reader.open(path));
+        const auto audit = reader.audit_integrity();
+        TEST_ASSERT(audit.total_blocks_found == 0 && !audit.has_completion_trailer);
+    } else {
+        TEST_ASSERT(errors.str().contains("expirou"));
+    }
     TEST_ASSERT(forced == (automatic ? 1u : 0u));
     TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
     TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Error);
@@ -474,6 +489,7 @@ void check_single_trigger_timeout(bool automatic) {
 void test_single_trigger_timeout() {
     check_single_trigger_timeout(false);
     check_single_trigger_timeout(true);
+    check_single_trigger_timeout(false, true);
 }
 
 class CapturedTriggerTransport final : public hantek::protocol::ITransport {
