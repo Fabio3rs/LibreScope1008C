@@ -2302,14 +2302,24 @@ int main(int argc, char* argv[]) {
         if (!mixedTimingManifest.open(QIODevice::WriteOnly) ||
             mixedTimingManifest.write(mixedTimingJson) != mixedTimingJson.size()) return smoke_failure(__LINE__);
         mixedTimingManifest.close();
+        auto* displayedTime = window->findChild<QQuickItem*>("replayExportDisplayedTimeItem");
         if (!scope_ctrl.loadReplayManifest(mixedTimingManifest.fileName()) ||
             !QTest::qWaitFor([&] { return !scope_ctrl.replay_indexing() &&
                                          scope_ctrl.replay_position() == "Bloco 0"; }) ||
+            !displayedTime || displayedTime->isEnabled() ||
             !scope_ctrl.seekReplayBlock(2) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 1" &&
                                          scope_ctrl.sample_timing_available(); })) return smoke_failure(__LINE__);
         QFile timedExport(gapDir.filePath(QStringLiteral("timed-block.csv")));
-        if (!scope_ctrl.exportReplayCsv(timedExport.fileName(), {}, true) ||
+        if (!QTest::qWaitFor(exportFitsBanner) || !tapChannelControl(exportButton) ||
+            !QTest::qWaitFor([&] { return displayedTime->isVisible() && displayedTime->isEnabled(); }) ||
+            !tapChannelControl(displayedTime) ||
+            !QTest::qWaitFor([&] { return exportDialog->property("visible").toBool() &&
+                                         exportDialog->property("displayedBlockOnly").toBool() &&
+                                         exportDialog->property("timeReference").toString().isEmpty(); }) ||
+            !QMetaObject::invokeMethod(exportDialog, "close") ||
+            !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(timedExport.fileName())) ||
+            !QMetaObject::invokeMethod(exportDialog, "accepted") ||
             !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
             !timedExport.open(QIODevice::ReadOnly) ||
             !timedExport.readAll().contains("Time_s,CH1_V,CH2_V,Gap\n0.000000000,3.00000,2.00000,0\n"))

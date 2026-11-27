@@ -910,6 +910,7 @@ ApplicationWindow {
                                 onTriggered: replayExportMenu.selectTimeReference("sample", true)
                             }
                             MenuItem {
+                                objectName: "replayExportDisplayedTimeItem"
                                 height: Math.max(44, implicitHeight)
                                 enabled: replayExportDisplayedBlockItem.enabled && scopeController.sampleTimingAvailable
                                 text: "Bloco exibido (tempo relativo)"
