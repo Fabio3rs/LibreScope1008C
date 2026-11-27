@@ -72,6 +72,7 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
         {"source", static_cast<int>(batch.source)},
         {"configuration_segment", static_cast<double>(batch.configuration_segment_id)},
         {"gap_before", batch.has_gap_before()}};
+    if (!batch.session_id.empty()) reply["session_id"] = batch.session_id;
     if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);
     if (batch.gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch.gap_duration_ns);
     if (batch.host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch.host_timestamp_ns);
@@ -324,6 +325,7 @@ struct Session {
                 const char* boundary = "continuity_unverified";
                 if (block->has_gap_before()) boundary = "acquisition_gap";
                 else if (!previous) boundary = index == 0 ? "range_start" : "unavailable_before";
+                else if (block->session_id != previous->session_id) boundary = "session_change";
                 else if (!same_channel_configuration(*previous, *block, ch) ||
                          block->source != previous->source) boundary = "configuration_change";
                 else if (history_triggered) boundary = "triggered_window";
