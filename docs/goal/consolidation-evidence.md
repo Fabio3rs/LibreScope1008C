@@ -1017,3 +1017,5 @@ Na revisão 45c04fe, reconstruí o manifesto de uma captura simulada com oito ca
 ### Primeira lacuna registrada no ensaio USB prolongado
 
 O segmento 62 fechou normalmente com 37.662 blocos, zero corrupção, trailer verificado e CRC32 integral 83db7e74, igual ao manifesto. A auditoria estrita recusou o segmento porque há uma lacuna registrada. A varredura localizou a sequência ausente 2.660.869, com retomada em 2.660.870 e 730 ms entre os carimbos do host dos blocos vizinhos. Esse intervalo não mede a duração exata de perda do sinal. Aos 18.314,4 s, o log passou a indicar uma lacuna, zero overruns e zero erros. O daemon continuou a gravar após o evento. A causa da lacuna permanece indeterminada.
+
+O exportador headless abriu o segmento físico 62 e entregou 132.509 amostras por canal em oito canais. O CSV marcou exatamente uma linha com Gap=1, no tempo estimado de 9,879361914 s em relação ao início do segmento. Assim, o arquivo íntegro continua legível após a perda e a descontinuidade fica visível na exportação. Os ensaios longos permaneciam ativos.
