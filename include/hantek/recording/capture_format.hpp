@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <algorithm>
 #include <cstddef>
 #include <array>
 #include <string_view>
@@ -276,6 +277,41 @@ public:
 private:
     static inline constexpr auto TABLE = make_crc32_slices();
 };
+
+struct CaptureSegmentIdentity {
+    std::array<uint8_t, 16> session_uuid{};
+    uint32_t index{};
+
+    bool operator==(const CaptureSegmentIdentity&) const = default;
+};
+
+using CaptureSegmentExtension = std::array<uint8_t, 24>;
+
+inline CaptureSegmentExtension encode_segment_identity(const CaptureSegmentIdentity& identity) noexcept {
+    CaptureSegmentExtension extension{};
+    std::ranges::copy(identity.session_uuid, extension.begin());
+    for (size_t byte = 0; byte < 4; ++byte)
+        extension[16 + byte] = static_cast<uint8_t>(identity.index >> (8 * byte));
+    const auto crc = Crc32::calculate(std::span(extension).first<20>());
+    for (size_t byte = 0; byte < 4; ++byte)
+        extension[20 + byte] = static_cast<uint8_t>(crc >> (8 * byte));
+    return extension;
+}
+
+inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
+        const CaptureSegmentExtension& extension) noexcept {
+    CaptureSegmentIdentity identity{};
+    std::copy_n(extension.begin(), identity.session_uuid.size(), identity.session_uuid.begin());
+    uint32_t crc{};
+    for (size_t byte = 0; byte < 4; ++byte) {
+        identity.index |= static_cast<uint32_t>(extension[16 + byte]) << (8 * byte);
+        crc |= static_cast<uint32_t>(extension[20 + byte]) << (8 * byte);
+    }
+    if (!identity.index || std::ranges::all_of(identity.session_uuid, [](uint8_t byte) { return byte == 0; }) ||
+        crc != Crc32::calculate(std::span(extension).first<20>()))
+        return std::nullopt;
+    return identity;
+}
 
 // Seed for the existing incremental IEEE CRC. V3 includes the first 32
 // bytes of the packed little-endian block header, excluding its CRC field.

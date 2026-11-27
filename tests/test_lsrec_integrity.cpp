@@ -728,10 +728,31 @@ void test_v4_integrity_across_byte_boundaries() {
     check_integrity_across_byte_boundaries(true);
 }
 
+void test_segment_identity_encoding() {
+    const CaptureSegmentIdentity identity{
+        .session_uuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+        .index = 0x01020304,
+    };
+    const CaptureSegmentExtension expected{
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        4, 3, 2, 1, 0xe9, 0x76, 0xae, 0x13,
+    };
+    TEST_ASSERT(encode_segment_identity(identity) == expected);
+    TEST_ASSERT(decode_segment_identity(expected) == identity);
+    for (size_t i = 0; i < expected.size(); ++i) {
+        auto damaged = expected;
+        damaged[i] ^= 1;
+        TEST_ASSERT(!decode_segment_identity(damaged));
+    }
+    TEST_ASSERT(!decode_segment_identity(encode_segment_identity({identity.session_uuid, 0})));
+    TEST_ASSERT(!decode_segment_identity(encode_segment_identity({{}, 1})));
+}
+
 int main() {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
 
     run_test("test_crc32_unaligned_and_incremental", test_crc32_unaligned_and_incremental);
+    run_test("test_segment_identity_encoding", test_segment_identity_encoding);
     run_test("test_audit_counts_each_gap_once_on_repeat", test_audit_counts_each_gap_once_on_repeat);
     run_test("test_audit_detects_evicted_first_block", test_audit_detects_evicted_first_block);
     run_test("test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output);
