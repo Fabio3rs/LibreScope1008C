@@ -461,10 +461,15 @@ int main(int argc, char** argv) {
             QElapsedTimer deepAnalysisTimer;
             deepAnalysisTimer.start();
             viewer.set_fft_size(65536);
-            require(poll([&] { return viewer.analysis_window_points() == 65000 && viewer.service_ready() &&
+            require(poll([&] {
+                const auto rate = 2 * viewer.fft_nyquist_frequency();
+                const auto step = viewer.fft_frequency_step();
+                return viewer.analysis_window_points() == 65000 && viewer.service_ready() &&
                     viewer.get_channel_data_copy(0).size() == 512 && viewer.fft_valid() &&
-                    viewer.fft_frequency_step() < initialStep &&
-                    std::abs(viewer.fft_peak_frequency() - 1000.0) <= viewer.fft_frequency_step(); }),
+                    step < initialStep && std::abs(step * 65536 - rate) < 1e-6 &&
+                    std::abs(viewer.fft_window_duration() * rate - 65000) < 1e-6 &&
+                    std::abs(viewer.fft_peak_frequency() - 1000.0) <= step;
+            }),
                     "Qt did not compute FFT from the deep Roll window above the old IPC frame limit");
             std::cout << "Deep Roll IPC and FFT ready in " << deepAnalysisTimer.elapsed() << " ms\n";
         }
