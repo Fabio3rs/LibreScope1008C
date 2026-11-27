@@ -46,6 +46,10 @@ struct FftResult {
  */
 class FftProcessor {
 public:
+    [[nodiscard]] static constexpr bool valid_configured_size(int size) noexcept {
+        return size >= 256 && size <= 65536 && (size & (size - 1)) == 0;
+    }
+
     /**
      * @brief Calcula a FFT para um conjunto de amostras
      * 

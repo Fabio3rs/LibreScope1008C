@@ -1895,7 +1895,7 @@ void OscilloscopeController::set_fft_scale(int sc) {
 }
 
 void OscilloscopeController::set_fft_size(int sz) {
-    if (fft_size_ != sz && sz >= 256 && sz <= 65536) {
+    if (fft_size_ != sz && dsp::FftProcessor::valid_configured_size(sz)) {
         fft_size_ = sz;
         emit fftSizeChanged(sz);
         trigger_fft_calculation();

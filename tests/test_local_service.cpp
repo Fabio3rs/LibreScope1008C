@@ -448,6 +448,8 @@ int main(int argc, char** argv) {
             viewer.set_math_enabled(true);
             viewer.set_fft_channel(0);
             viewer.set_fft_size(4096);
+            viewer.set_fft_size(4097);
+            require(viewer.fft_size() == 4096, "controller accepted an unsupported FFT size");
             viewer.set_fft_enabled(true);
             require(poll([&] { return viewer.service_ready() && viewer.math_valid() &&
                     viewer.get_math_data_copy().size() == 4000 &&

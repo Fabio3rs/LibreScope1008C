@@ -1,5 +1,6 @@
 #include "hantek/storage/session_document.hpp"
 #include "hantek/core/staged_output.hpp"
+#include "hantek/dsp/fft_processor.hpp"
 #include <fstream>
 #include <sstream>
 #include <filesystem>
@@ -347,12 +348,12 @@ FftSessionConfig FftSessionConfig::from_json(
         f.scale = (sc >= 0 && sc <= 3) ? sc : 1;
     }
     if (json["size"].is_number()) {
-        int sz = json["size"].int_value();
-        if (sz == 256 || sz == 512 || sz == 1024 || sz == 2048 || sz == 4096 ||
-            sz == 8192 || sz == 16384 || sz == 32768 || sz == 65536) {
-            f.size = sz;
+        const double size = json["size"].number_value();
+        if (size >= 256 && size <= 65536 && std::trunc(size) == size &&
+            dsp::FftProcessor::valid_configured_size(static_cast<int>(size))) {
+            f.size = static_cast<int>(size);
         } else {
-            warnings.push_back("FFT: Tamanho inválido (" + std::to_string(sz) + "); ajustado para 1024.");
+            warnings.push_back("FFT: Tamanho inválido; ajustado para 1024.");
             f.size = 1024;
         }
     }
