@@ -265,13 +265,14 @@ void test_policy_block_producer_timeout() {
 
 }
 
-void test_emergency_abort_wakes_blocked_producer() {
+void test_emergency_abort_wakes_blocked_producer(bool sink_succeeds) {
     using namespace std::chrono_literals;
     std::promise<void> release_sink;
     auto sink_gate = release_sink.get_future();
     RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
         if (sink_gate.wait_for(5s) != std::future_status::ready)
             return std::unexpected(core::DeviceError::Timeout);
+        if (!sink_succeeds) return std::unexpected(core::DeviceError::IoError);
         return {};
     }, {}, QueueOverflowPolicy::BlockProducer, 2);
     queue.set_block_timeout(3s);
@@ -293,7 +294,7 @@ void test_emergency_abort_wakes_blocked_producer() {
 
     TEST_ASSERT(filled && started && blocked && woke_before_sink && !accepted);
     const auto stats = queue.statistics();
-    TEST_ASSERT(stats.rejected == 1 && stats.abandoned == 2);
+    TEST_ASSERT(stats.rejected == 1 && stats.abandoned == (sink_succeeds ? 1u : 2u));
     TEST_ASSERT(stats.occupied_slots == 0 && stats.in_flight_bytes == 0);
     TEST_ASSERT(queue.error() == core::DeviceError::OperationCancelled);
 }
@@ -485,7 +486,10 @@ int main() {
     run_test("test_policy_drop_and_record_gap_with_capture_file", test_policy_drop_and_record_gap_with_capture_file);
     run_test("test_policy_block_producer", test_policy_block_producer);
     run_test("test_policy_block_producer_timeout", test_policy_block_producer_timeout);
-    run_test("test_emergency_abort_wakes_blocked_producer", test_emergency_abort_wakes_blocked_producer);
+    run_test("test_emergency_abort_wakes_blocked_producer", [] {
+        test_emergency_abort_wakes_blocked_producer(true);
+        test_emergency_abort_wakes_blocked_producer(false);
+    });
     run_test("test_emergency_abort_deterministic_time", test_emergency_abort_deterministic_time);
     run_test("test_memory_and_in_flight_accounting", test_memory_and_in_flight_accounting);
     run_test("test_raw16_preservation_in_queue", test_raw16_preservation_in_queue);

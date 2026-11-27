@@ -298,18 +298,17 @@ private:
             lock.lock();
             statistics_.max_write_ns = std::max(statistics_.max_write_ns, elapsed);
             statistics_.max_queue_wait_ns = std::max(statistics_.max_queue_wait_ns, wait_ns);
-            if (emergency_aborted_) {
-                abandon_pending();
-                return;
-            }
-            if (!result) {
+            if (result) {
+                in_flight_bytes_ -= slot.bytes_in_flight;
+                head_ = (head_ + 1) % slots_.size();
+                --size_;
+            } else if (!emergency_aborted_) {
                 error_ = result.error();
+            }
+            if (emergency_aborted_ || !result) {
                 abandon_pending();
                 return;
             }
-            in_flight_bytes_ -= slot.bytes_in_flight;
-            head_ = (head_ + 1) % slots_.size();
-            --size_;
             space_available_.notify_one();
             if (flush_ && !deadline) deadline = Clock::now() + std::chrono::milliseconds(250);
         }
