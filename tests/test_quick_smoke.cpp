@@ -653,14 +653,34 @@ int main(int argc, char* argv[]) {
     auto* fftScale = window->findChild<QObject*>("fftScaleSelector");
     const auto savedWindow = scope_ctrl.fft_window();
     const auto savedScale = scope_ctrl.fft_scale();
-    if (!fftWindow || !fftScale ||
-        !QMetaObject::invokeMethod(fftWindow, "activated", Q_ARG(int, 5)) ||
-        !QMetaObject::invokeMethod(fftScale, "activated", Q_ARG(int, 2)) ||
-        scope_ctrl.fft_window() != 5 || scope_ctrl.fft_scale() != 2 ||
-        fftWindow->property("currentText").toString() != "Flat-Top" ||
-        fftScale->property("currentText").toString() != "RMS (dBV)") {
-        std::cerr << "FAIL: incorrect FFT selector mappings\n";
+    if (!fftWindow || !fftScale)
         return smoke_failure(__LINE__);
+    using dsp::FftScaleType;
+    using dsp::FftWindowType;
+    const std::pair<FftWindowType, const char*> windows[] = {
+        {FftWindowType::Rectangular, "Retangular"}, {FftWindowType::Hanning, "Hanning"},
+        {FftWindowType::Hamming, "Hamming"}, {FftWindowType::Blackman, "Blackman"},
+        {FftWindowType::Bartlett, "Bartlett"}, {FftWindowType::Flattop, "Flat-Top"},
+    };
+    const std::pair<FftScaleType, const char*> scales[] = {
+        {FftScaleType::Linear, "Pico (V)"}, {FftScaleType::Decibels, "Pico (dB re 1 V)"},
+        {FftScaleType::DecibelsRms, "RMS (dBV)"}, {FftScaleType::LinearRms, "RMS (V)"},
+    };
+    int choice = 0;
+    for (const auto& [expected, label] : windows) {
+        if (!QMetaObject::invokeMethod(fftWindow, "activated", Q_ARG(int, choice)) ||
+            scope_ctrl.fft_window() != static_cast<int>(expected) ||
+            fftWindow->property("currentText").toString() != QLatin1String(label))
+            return smoke_failure(__LINE__);
+        ++choice;
+    }
+    choice = 0;
+    for (const auto& [expected, label] : scales) {
+        if (!QMetaObject::invokeMethod(fftScale, "activated", Q_ARG(int, choice)) ||
+            scope_ctrl.fft_scale() != static_cast<int>(expected) ||
+            fftScale->property("currentText").toString() != QLatin1String(label))
+            return smoke_failure(__LINE__);
+        ++choice;
     }
     scope_ctrl.set_fft_window(savedWindow);
     scope_ctrl.set_fft_scale(savedScale);
