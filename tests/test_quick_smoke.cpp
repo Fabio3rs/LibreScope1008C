@@ -142,6 +142,7 @@ int main(int argc, char* argv[]) {
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-recording")) {
+        const bool retryWriteFailure = args.contains("--retry-recording-write-failure");
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("serviceConfig");
         auto* run = window->findChild<QQuickItem*>("runButton");
@@ -151,8 +152,10 @@ int main(int argc, char* argv[]) {
             !QMetaObject::invokeMethod(dialog, "open"))
             return smoke_failure(__LINE__);
         auto* seconds = dialog->findChild<QObject*>("recordingSegmentTime");
+        auto* segment = dialog->findChild<QObject*>("recordingSegment");
         auto* flush = dialog->findChild<QObject*>("recordingFlush");
-        if (!seconds || !seconds->setProperty("value", 1) ||
+        if (!seconds || !seconds->setProperty("value", retryWriteFailure ? 0 : 1) ||
+            (retryWriteFailure && (!segment || !segment->setProperty("value", 0))) ||
             !flush || !flush->setProperty("value", 175) ||
             !dialog->setProperty("selectedMask", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
             return smoke_failure(__LINE__);
@@ -182,13 +185,17 @@ int main(int argc, char* argv[]) {
                 return smoke_failure(__LINE__);
         }
         click_run();
-        if (args.contains("--expect-recording-write-failure")) {
+        if (retryWriteFailure || args.contains("--expect-recording-write-failure")) {
             if (!QTest::qWaitFor([&] {
                     return scope_ctrl.service_ready() && !scope_ctrl.is_running() && run->isEnabled() &&
                            scope_ctrl.service_status().contains("I/O error");
                 }, 8000))
                 return smoke_failure(__LINE__);
-            return window->close() ? 0 : 1;
+            if (!retryWriteFailure) return window->close() ? 0 : 1;
+            if (!QMetaObject::invokeMethod(dialog, "open") ||
+                !seconds->setProperty("value", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
+                return smoke_failure(__LINE__);
+            click_run();
         }
         const auto read_manifest = [&] {
             QFile file(scope_ctrl.recording_manifest());
