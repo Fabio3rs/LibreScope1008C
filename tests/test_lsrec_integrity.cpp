@@ -315,7 +315,8 @@ void test_v3_metadata_crc_and_v2_compatibility() {
     const auto path = test::temp_directory() / "metadata_versions.lsrec";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 100'000, 0x0F));
-    TEST_ASSERT(writer.write_batch(make_test_batch(0, 2'000'000'000ULL)));
+    for (uint64_t seq = 0; seq < 3; ++seq)
+        TEST_ASSERT(writer.write_batch(make_test_batch(seq, 2'000'000'000ULL + seq * 10'000'000ULL)));
     TEST_ASSERT(writer.close());
 
     const auto original = read_entire_file(path);
@@ -339,17 +340,43 @@ void test_v3_metadata_crc_and_v2_compatibility() {
                                            offsetof(CaptureFileHeader, header_crc32)});
     std::memcpy(legacy.data(), &header, sizeof(header));
 
-    BlockHeader block{};
-    std::memcpy(&block, legacy.data() + sizeof(header), sizeof(block));
-    const auto payload = std::span(legacy).subspan(sizeof(header) + sizeof(block), block.payload_bytes);
-    block.block_crc32 = Crc32::calculate(payload);
-    std::memcpy(legacy.data() + sizeof(header), &block, sizeof(block));
+    size_t offset = sizeof(header);
+    size_t middle_payload = 0;
+    for (uint64_t seq = 0; seq < 3; ++seq) {
+        BlockHeader block{};
+        std::memcpy(&block, legacy.data() + offset, sizeof(block));
+        TEST_ASSERT(block.seq_id == seq);
+        const auto payload_offset = offset + sizeof(block);
+        const auto payload = std::span(legacy).subspan(payload_offset, block.payload_bytes);
+        block.block_crc32 = Crc32::calculate(payload);
+        std::memcpy(legacy.data() + offset, &block, sizeof(block));
+        if (seq == 1) middle_payload = payload_offset;
+        offset = payload_offset + block.payload_bytes;
+    }
     write_entire_file(path, legacy);
     CaptureReader reader;
     TEST_ASSERT(reader.open(path));
     const auto batch = reader.read_next_block();
     TEST_ASSERT(batch && batch->sequence_id == 0 && batch->host_timestamp_ns == 2'000'000'000ULL);
     TEST_ASSERT(reader.verify_remaining());
+    reader.close();
+    IndexedCaptureReader index;
+    TEST_ASSERT(index.open_file(path) && index.total_blocks() == 3);
+    const auto last = index.read_block(2);
+    TEST_ASSERT(last && last->sequence_id == 2);
+    index.close();
+
+    legacy[middle_payload] ^= 1;
+    write_entire_file(path, legacy);
+    const auto target = test::temp_directory() / "recovered_legacy_v2.lsrec";
+    const auto recovered = recover_capture(path, target);
+    TEST_ASSERT(recovered && recovered->success && recovered->valid_blocks_recovered == 2 &&
+                recovered->corrupted_blocks_discarded == 1 && recovered->gaps_detected == 1);
+    TEST_ASSERT(read_entire_file(path) == legacy);
+    TEST_ASSERT(index.open_file(target) && index.total_blocks() == 2 && !index.has_terminal_gap_at_end());
+    const auto resumed = index.read_block(1);
+    TEST_ASSERT(resumed && resumed->has_gap_before() && resumed->sequence_id == last->sequence_id &&
+                resumed->host_timestamp_ns == last->host_timestamp_ns && resumed->channels == last->channels);
 }
 
 // 8. Arquivo legado V1 (LSREC01) e preservação de garantias
