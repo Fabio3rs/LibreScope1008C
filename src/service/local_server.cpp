@@ -560,7 +560,9 @@ struct Session {
         if (op == "generator_configure") {
             const auto& period_val = request["period_us"];
             const auto& pattern_val = request["pattern"];
-            if (!period_val.is_number() || period_val.number_value() <= 0.0 ||
+            const double period = period_val.number_value();
+            if (!period_val.is_number() || !(period >= 1 && period <= std::numeric_limits<uint32_t>::max()) ||
+                std::trunc(period) != period ||
                 !pattern_val.is_array() || pattern_val.array_items().empty() ||
                 pattern_val.array_items().size() > protocol::DigitalPattern::editor_position_limit) {
                 generator_state_origin = "unknown";
@@ -570,14 +572,15 @@ struct Session {
             std::vector<uint8_t> pts;
             pts.reserve(pattern_val.array_items().size());
             for (const auto& item : pattern_val.array_items()) {
-                if (!item.is_number() || item.number_value() < 0 || item.number_value() > 255) {
+                const double value = item.number_value();
+                if (!item.is_number() || !(value >= 0 && value <= 255) || std::trunc(value) != value) {
                     generator_state_origin = "unknown";
-                    generator_last_error = "pattern item must be 0..255";
+                    generator_last_error = "pattern item must be an integer from 0 to 255";
                     return error(generator_last_error);
                 }
-                pts.push_back(static_cast<uint8_t>(item.number_value()));
+                pts.push_back(static_cast<uint8_t>(value));
             }
-            const uint32_t period_us = static_cast<uint32_t>(period_val.number_value());
+            const uint32_t period_us = static_cast<uint32_t>(period);
             std::string err;
             auto* dev = get_or_create_device(err);
             if (!dev) {

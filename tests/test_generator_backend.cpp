@@ -355,6 +355,14 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(!st0.value("generator_running").toBool(), "Generator initially not running");
         require(!st0.value("generator_configured").toBool(), "Generator initially not configured");
         require(st0.value("generator_state_origin").toString() == "unknown", "Origin initially unknown");
+        for (double period : {0.5, 40.5, 4294967296.0, 1e100}) {
+            require(!request({{"op", "generator_configure"}, {"period_us", period},
+                              {"pattern", QJsonArray{255}}}).value("ok").toBool(),
+                    "invalid generator period was accepted");
+        }
+        require(!request({{"op", "generator_configure"}, {"period_us", 40},
+                          {"pattern", QJsonArray{1.5}}}).value("ok").toBool(),
+                "fractional generator position was accepted");
 
         // 2. Configura gerador via IPC
         QJsonArray pat_arr;
