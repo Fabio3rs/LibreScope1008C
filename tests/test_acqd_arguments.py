@@ -28,20 +28,30 @@ with tempfile.TemporaryDirectory() as temp:
         waveforms.append(struct.unpack_from("<16f", capture.read_bytes(), 64 + 36))
         capture.unlink()
     assert any(waveforms[0]) and waveforms[1] == tuple(-value for value in waveforms[0])
-    for args, index, per_channel, aggregate in [
+    for args, index, per_channel, aggregate, row_words, window in [
         (("--device", "usb", "--rate", "0", "--channel-mask", "31"), 0, 400000,
-         {"window_aggregate_samples_per_second": 2400000}),
+         {"window_aggregate_samples_per_second": 2400000}, 6, (4000, 666, 4)),
+        (("--device", "usb", "--rate", "4", "--channels", "5"), 4, 12500,
+         {"window_aggregate_samples_per_second": 75000}, 6, (3750, 625, 0)),
         (("--device", "usb", "--mode", "roll", "--channels", "3"), 10, 802 / 5,
-         {"aggregate_words_per_second": 802}),
+         {"aggregate_words_per_second": 802}, 5, None),
         (("--device", "usb", "--mode", "scan", "--channels", "8"), 10, 100,
-         {"aggregate_words_per_second": 800}),
-        (("--device", "sim", "--channels", "8"), 3, 200000, {}),
+         {"aggregate_words_per_second": 800}, 8, None),
+        (("--device", "sim", "--channels", "8"), 3, 200000, {}, None, None),
     ]:
         query = run(directory, "--describe-rate", "--overwrite", "--output", str(sentinel), *args)
         assert query.returncode == 0, query.stderr
         rate = json.loads(query.stdout)
         assert rate["rate_index"] == index and rate["channel_rate_hz"] == per_channel
         assert {k: v for k, v in rate.items() if "aggregate" in k} == aggregate
+        assert rate.get("wire_words_per_row") == row_words
+        window_keys = ("nominal_timing_window_words", "nominal_timing_window_samples_per_channel",
+                       "nominal_timing_window_trailing_words")
+        if window:
+            assert tuple(rate[key] for key in window_keys) == window
+            assert rate["nominal_timing_window_duration_seconds"] == window[0] / aggregate["window_aggregate_samples_per_second"]
+        else:
+            assert not any(key in rate for key in window_keys)
         assert ("note" in rate) == (index == 0)
     assert list(directory.iterdir()) == [sentinel] and sentinel.read_bytes() == b"keep existing recording"
     errors = [

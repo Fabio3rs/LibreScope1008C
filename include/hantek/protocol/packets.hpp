@@ -159,10 +159,20 @@ namespace hantek::protocol {
     };
 }
 
+[[nodiscard]] constexpr unsigned triggered_position_reference_words(core::SampleRateCode rate) noexcept {
+    using R = core::SampleRateCode;
+    switch (rate) {
+        case R::Rate_80kSa: return 3750;
+        case R::Rate_40kSa: return 3703;
+        case R::Rate_20kSa: return 3571;
+        default: return 4000;
+    }
+}
+
 // Horizontal window parameters used by dsoSetHTrigPos on the supported timebases.
 [[nodiscard]] constexpr std::array<uint8_t, 9> triggered_position(core::SampleRateCode rate,
         uint8_t channels, uint8_t percent) noexcept {
-    uint16_t depth = 4000;
+    const unsigned depth = triggered_position_reference_words(rate);
     double tick = 0;
     using R = core::SampleRateCode;
     switch (rate) {
@@ -170,9 +180,9 @@ namespace hantek::protocol {
         case R::Rate_800kSa: tick = 1.25; break;
         case R::Rate_400kSa: tick = 2.5; break;
         case R::Rate_200kSa: tick = 5; break;
-        case R::Rate_80kSa: depth = 3750; tick = 1e6 / 75000; break;
-        case R::Rate_40kSa: depth = 3703; tick = 1e6 / 37037; break;
-        case R::Rate_20kSa: depth = 3571; tick = 1e6 / 17875; break;
+        case R::Rate_80kSa: tick = 1e6 / 75000; break;
+        case R::Rate_40kSa: tick = 1e6 / 37037; break;
+        case R::Rate_20kSa: tick = 1e6 / 17875; break;
         case R::Rate_8kSa: tick = 1e6 / 7937; break;
         default: break; // Both timing fields are 1 for 0x18 and higher.
     }

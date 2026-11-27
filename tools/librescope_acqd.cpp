@@ -627,6 +627,17 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             {"channel_mask", static_cast<int>(channel_mask)}, {"channel_rate_hz", channel_rate}};
         if (device_type == "usb") {
             result[continuous_usb ? "aggregate_words_per_second" : "window_aggregate_samples_per_second"] = sample_rate;
+            const auto words_per_row = continuous_usb
+                ? hantek::protocol::continuous_row_words(acq_mode, channel_count)
+                : hantek::protocol::triggered_scan_width(rate_code, channel_count);
+            result["wire_words_per_row"] = static_cast<int>(words_per_row);
+            if (!continuous_usb) {
+                const auto window_words = hantek::protocol::triggered_position_reference_words(rate_code);
+                result["nominal_timing_window_words"] = static_cast<int>(window_words);
+                result["nominal_timing_window_samples_per_channel"] = static_cast<int>(window_words / words_per_row);
+                result["nominal_timing_window_trailing_words"] = static_cast<int>(window_words % words_per_row);
+                result["nominal_timing_window_duration_seconds"] = window_words / sample_rate;
+            }
             if (rate_code == SampleRateCode::Rate_2_4MSa)
                 result["note"] = "Shortened CH1 calibration pulses at peak rate were observed in USB captures from both the LibreScope and original Windows software";
         }
