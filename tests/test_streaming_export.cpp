@@ -247,6 +247,7 @@ void test_export_mixed_segment_layout() {
     const auto result = exporter.export_to_file(reader, csv, options);
     TEST_ASSERT(result && result->active_channels_count == 2 && result->samples_written_per_channel == 4);
     TEST_ASSERT(result->gaps_recorded == 1);
+    TEST_ASSERT(std::abs(result->duration_seconds - 0.003) < 1e-12);
     std::ifstream input(csv);
     std::vector<std::string> rows;
     for (std::string line; std::getline(input, line);) {

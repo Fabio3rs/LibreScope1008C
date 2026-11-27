@@ -208,7 +208,8 @@ static int run_export(int argc, char* argv[]) try {
               << "  Canais:            " << sum.active_channels_count << "\n"
               << "  Amostras / canal:  " << sum.samples_written_per_channel << "\n"
               << "  Tamanho em disco:  " << sum.bytes_written << " bytes\n"
-              << "  Duracao do sinal:  " << std::fixed << std::setprecision(4) << sum.duration_seconds << " s\n"
+              << "  Duracao das amostras (sem intervalos): " << std::fixed << std::setprecision(4)
+              << sum.duration_seconds << " s\n"
               << "  Lacunas (gaps):    " << sum.gaps_recorded << "\n";
 
     return 0;

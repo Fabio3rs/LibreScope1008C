@@ -53,7 +53,7 @@ struct ExportSummary {
     uint64_t samples_written_per_channel{0};
     size_t active_channels_count{0};
     uint64_t bytes_written{0};
-    double duration_seconds{0.0};
+    double duration_seconds{0.0}; ///< Sum of sample spans at their respective rates, excluding gaps.
     size_t gaps_recorded{0};
     std::filesystem::path output_path;
 };
