@@ -154,6 +154,7 @@ void test_roundtrip_serialization() {
     doc.generator.step_us = 55.55;
     doc.generator.track_count = 8;
     doc.generator.pattern_bytes.resize(720, 0x01);
+    doc.generator.initial_levels = {1, 0, 0x1234, 0xffff, 0, 0, 0, 0};
 
     // Personalizar Preferências
     doc.preferences.theme = "light";
@@ -236,6 +237,7 @@ void test_roundtrip_serialization() {
     assert(!restored.generator.running); // Garantido desligado
     assert(restored.generator.preset_name == "CKP 60-2 1500 RPM");
     assert(restored.generator.point_count == 720);
+    assert(restored.generator.initial_levels == doc.generator.initial_levels);
 
     assert(restored.preferences.theme == "light");
     assert(restored.preferences.grid_style == "cross");

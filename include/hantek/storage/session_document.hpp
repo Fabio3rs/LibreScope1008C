@@ -134,6 +134,7 @@ struct GeneratorSessionConfig {
     int point_count{40};
     int track_count{8};
     std::vector<uint8_t> pattern_bytes;
+    std::array<uint16_t, 8> initial_levels{};
 
     [[nodiscard]] json11::Json to_json() const;
     [[nodiscard]] static GeneratorSessionConfig from_json(const json11::Json& json, std::vector<std::string>& warnings);

@@ -88,6 +88,8 @@ public:
     [[nodiscard]] std::expected<void, std::string> save_squ_file(const std::filesystem::path& path) const;
     [[nodiscard]] storage::SquPattern to_squ_pattern() const;
     [[nodiscard]] static DigitalPatternModel from_squ_pattern(const storage::SquPattern& squ);
+    [[nodiscard]] const std::array<uint16_t, 8>& initial_levels() const noexcept { return initial_levels_; }
+    void set_initial_levels(const std::array<uint16_t, 8>& levels) noexcept { initial_levels_ = levels; }
 
     // Protocolo e Hardware USB (G08 / G30)
     [[nodiscard]] std::vector<uint8_t> to_protocol_bytes() const;

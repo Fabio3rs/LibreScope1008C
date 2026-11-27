@@ -3585,6 +3585,7 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
         doc.generator.point_count = static_cast<int>(generator_pattern_.point_count());
         doc.generator.track_count = static_cast<int>(generator_pattern_.track_count());
         doc.generator.pattern_bytes = generator_pattern_.to_byte_positions();
+        doc.generator.initial_levels = generator_pattern_.initial_levels();
     }
 
     // 10. Preferences
@@ -3714,6 +3715,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         generator_pattern_.set_step_us(doc.generator.step_us);
         generator_pattern_.set_track_count(static_cast<uint16_t>(doc.generator.track_count));
         generator_pattern_.set_name(doc.generator.preset_name);
+        generator_pattern_.set_initial_levels(doc.generator.initial_levels);
         if (!doc.generator.pattern_bytes.empty()) {
             for (size_t p = 0; p < doc.generator.pattern_bytes.size() && p < generator_pattern_.point_count(); ++p) {
                 generator_pattern_.set_point_mask(p, doc.generator.pattern_bytes[p]);

@@ -626,7 +626,7 @@ json11::Json GeneratorSessionConfig::to_json() const {
         bytes_arr.push_back(static_cast<int>(b));
     }
 
-    return json11::Json::object{
+    json11::Json::object result{
         {"configured", configured},
         {"running", false}, // Sempre falso no arquivo salvo para segurança de bancada
         {"preset_name", preset_name},
@@ -635,6 +635,12 @@ json11::Json GeneratorSessionConfig::to_json() const {
         {"track_count", track_count},
         {"pattern_bytes", bytes_arr}
     };
+    if (std::ranges::any_of(initial_levels, [](uint16_t level) { return level != 0; })) {
+        json11::Json::array levels;
+        for (uint16_t level : initial_levels) levels.emplace_back(static_cast<int>(level));
+        result["initial_levels"] = std::move(levels);
+    }
+    return result;
 }
 
 GeneratorSessionConfig GeneratorSessionConfig::from_json(
@@ -681,6 +687,19 @@ GeneratorSessionConfig GeneratorSessionConfig::from_json(
             if (item.is_number()) {
                 g.pattern_bytes.push_back(static_cast<uint8_t>(item.int_value() & 0xFF));
             }
+        }
+    }
+    if (const auto& levels = json["initial_levels"]; !levels.is_null()) {
+        const auto& values = levels.array_items();
+        if (values.size() == g.initial_levels.size() &&
+            std::ranges::all_of(values, [](const auto& item) {
+                const double value = item.number_value();
+                return item.is_number() && value >= 0 && value <= 65535 && std::trunc(value) == value;
+            })) {
+            std::ranges::transform(values, g.initial_levels.begin(),
+                [](const auto& item) { return static_cast<uint16_t>(item.number_value()); });
+        } else {
+            warnings.push_back("Gerador: níveis iniciais inválidos; ajustados para zero.");
         }
     }
 
