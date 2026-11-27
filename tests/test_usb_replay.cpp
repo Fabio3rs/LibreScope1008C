@@ -935,6 +935,7 @@ void check_stop_during_roll_read(uint8_t available) {
     if (available > 64) tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64, 1));
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
+    dev.enable_continuous_usb_timing();
     core::SampleBatch final;
     dev.set_data_callback([&](const auto& batch){ final = batch; });
     TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
@@ -942,11 +943,17 @@ void check_stop_during_roll_read(uint8_t available) {
     TEST_ASSERT(started.wait_for(std::chrono::seconds(1)) == std::future_status::ready);
     auto stopped = std::async(std::launch::async, [&]{ return dev.stop_acquisition(); });
     wait_for_worker_exit(dev);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
     tr.release_chunk.set_value();
     TEST_ASSERT(stopped.get());
     const std::vector<core::RawSample> expected(available / 6, 0x101);
     TEST_ASSERT(final.raw_channels[0] == expected && final.raw_channels[1] == expected);
     TEST_ASSERT(dev.unpublished_stream_bytes() == available % 6);
+    const auto timing = dev.continuous_usb_timing();
+    TEST_ASSERT(timing.queries == 1);
+    TEST_ASSERT(timing.drains == (available > 64 ? 2 : 1));
+    TEST_ASSERT(timing.max_query_ns > 0);
+    TEST_ASSERT(timing.max_drain_ns >= 5'000'000);
     dev.close();
     TEST_ASSERT(tr.complete());
 }

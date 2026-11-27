@@ -320,6 +320,10 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     cancelled_window_bytes_ = 0;
     quarantined_scan_packets_ = 0;
     discarded_windows_ = 0;
+    continuous_queries_ = 0;
+    continuous_drains_ = 0;
+    max_continuous_query_ns_ = 0;
+    max_continuous_drain_ns_ = 0;
     first_nonzero_scan_count_ = 0;
     last_oversize_scan_count_ = 0;
     acquiring_ = true;
@@ -638,6 +642,18 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     const auto query = scan ? protocol::encode_query_scan_count() : protocol::encode_query_roll_count();
     const auto drain = scan ? protocol::encode_drain_scan_chunk() : protocol::encode_drain_roll_chunk();
     const auto start = std::chrono::steady_clock::now();
+    const auto measure_exchange = [&](auto command, auto& reply, size_t minimum,
+                                      std::atomic<uint64_t>& count, std::atomic<uint64_t>& maximum) {
+        if (!continuous_usb_timing_enabled_) return exchange(command, reply, minimum, 200);
+        const auto began = std::chrono::steady_clock::now();
+        auto result = exchange(command, reply, minimum, 200);
+        const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - began).count());
+        if (elapsed > maximum.load(std::memory_order_relaxed))
+            maximum.store(elapsed, std::memory_order_relaxed);
+        count.fetch_add(1, std::memory_order_relaxed);
+        return result;
+    };
     size_t row_width;
     {
         std::lock_guard io(io_mutex_);
@@ -659,7 +675,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 if (!n) return std::unexpected(n.error());
                 if (*n != 2 || reply[0] != 0xA5) return std::unexpected(DeviceError::CommunicationFailed);
             }
-            auto n = exchange(query, reply, 2, 200);
+            auto n = measure_exchange(query, reply, 2, continuous_queries_, max_continuous_query_ns_);
             if (!n) return std::unexpected(n.error());
             if (*n != 2) return std::unexpected(DeviceError::CommunicationFailed);
             size_t remaining = protocol::decode_roll_count_response(reply);
@@ -672,7 +688,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                 // The observed 0x0BB0 startup indication cleared on one CA.
                 // Its first packet has not been established as acquired samples.
                 if (remaining == 0x0BB0 && !scan_has_data && bytes.empty()) {
-                    n = exchange(drain, reply, reply.size(), 200);
+                    n = measure_exchange(drain, reply, reply.size(), continuous_drains_, max_continuous_drain_ns_);
                     if (!n) return std::unexpected(n.error());
                     if (quarantined_scan_packets_.fetch_add(1)) return std::unexpected(DeviceError::BufferOverflow);
                     last_discarded_sequence_ = sequence++;
@@ -684,7 +700,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             // Stop at an aligned packet boundary or the end of this count.
             while (remaining && (!stop.stop_requested() || bytes.size() % row_width != 0)) {
                 const size_t wanted = std::min(remaining, reply.size());
-                n = exchange(drain, reply, reply.size(), 200);
+                n = measure_exchange(drain, reply, reply.size(), continuous_drains_, max_continuous_drain_ns_);
                 // exchange latches the error and stops acquisition. Publish
                 // validated rows from earlier replies before exiting the worker.
                 if (!n) break;

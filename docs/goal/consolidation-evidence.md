@@ -1203,3 +1203,5 @@ O checkpoint físico de duas horas em ext4 validou 7.200,749 s entre o primeiro 
 O auditor Windows MinGW releu o checkpoint de duas horas pelo caminho UNC da distro WSL2, em modo somente leitura. A saída coincidiu campo a campo com o auditor Linux, incluindo os identificadores e timestamps dos dois intervalos máximos. TestLsrecIntegrity também passou no Windows com a verificação da sequência de retomada.
 
 O build Qt Release WSL2 da revisão 6e56afa passou nos 53 testes do CTest em 45,61 s, com dois jobs e Qt offscreen. Logs locais em /tmp/librescope-current-build.log e /tmp/librescope-current-ctest.log.
+
+Para um próximo ensaio C19, `--usb-timing` mede contagem e máximos de duração das consultas de quantidade e drenagens USB em Roll/Scan. As durações incluem o envio do comando e a espera pela resposta observados pelo host, sem incluir a espera para adquirir o mutex, o ping, a fila ou a escrita. Os contadores reiniciam a cada início da aquisição, inclusive após recuperação. A opção fica desativada por padrão. A gravação física em andamento usa o binário anterior.

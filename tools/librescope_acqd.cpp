@@ -323,6 +323,7 @@ void print_help(const char* prog) {
               << "  --rotate-bytes N          Rotaciona entre blocos apos atingir N bytes de dados\n"
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
+              << "  --usb-timing              Mede consultas e drenagens USB em Roll/Scan\n"
               << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 64)\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
               << "  --sim-ch1-hz HZ           Frequencia da senoide CH1 no simulador\n"
@@ -369,6 +370,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 
     bool help = false;
     bool describe_rate = false;
+    bool usb_timing = false;
     bool single_mode = false;
     bool record = true;
     bool write_trailer = true;
@@ -401,6 +403,10 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         if (arg == "--overwrite") {
             creation = hantek::recording::CaptureCreation::Replace;
+            continue;
+        }
+        if (arg == "--usb-timing") {
+            usb_timing = true;
             continue;
         }
         if (arg == "--single") {
@@ -555,6 +561,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
+    if (usb_timing && (device_type != "usb" || acq_mode_str == "triggered")) {
+        errors << "--usb-timing requer dispositivo USB em Roll ou Scan.\n";
+        return 1;
+    }
+
     if (count_specified && channel_mask) {
         errors << "Escolha --channels ou --channel-mask\n";
         return 1;
@@ -649,6 +660,9 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     } else {
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }
+
+    if (usb_timing)
+        static_cast<hantek::backends::UsbDevice*>(device.get())->enable_continuous_usb_timing();
 
     // 2. Configura canais e taxa
     std::optional<hantek::recording::ChannelRanges> ranges;
@@ -935,6 +949,13 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         update_diagnostics(recovery_bytes);
         std::cout << "\r" << telemetry.format_status_line();
+        if (usb_timing && usb_device) {
+            const auto timing = usb_device->continuous_usb_timing();
+            std::cout << " | USB consultas: " << timing.queries
+                      << " | USB drenagens: " << timing.drains
+                      << " | USB consulta max ns: " << timing.max_query_ns
+                      << " | USB drenagem max ns: " << timing.max_drain_ns;
+        }
         if (record) {
             const auto stats = queue.statistics();
             std::cout << " | Fila pico: " << stats.peak_size << "/" << queue.capacity()

@@ -61,6 +61,20 @@ public:
     std::expected<double, core::DeviceError> read_temperature();
     std::expected<protocol::ArmVersion, core::DeviceError> read_arm_version();
     std::expected<uint16_t, core::DeviceError> read_cal_temperature();
+    struct ContinuousUsbTiming {
+        uint64_t queries;
+        uint64_t drains;
+        uint64_t max_query_ns;
+        uint64_t max_drain_ns;
+    };
+    void enable_continuous_usb_timing() noexcept { continuous_usb_timing_enabled_ = true; }
+    [[nodiscard]] ContinuousUsbTiming continuous_usb_timing() const noexcept {
+        return {continuous_queries_.load(std::memory_order_relaxed),
+                continuous_drains_.load(std::memory_order_relaxed),
+                max_continuous_query_ns_.load(std::memory_order_relaxed),
+                max_continuous_drain_ns_.load(std::memory_order_relaxed)};
+    }
+
     // Valid after stop, including failed sessions. Reset on the next start.
     [[nodiscard]] size_t unpublished_stream_bytes() const noexcept { return unpublished_stream_bytes_.load(); }
     [[nodiscard]] size_t cancelled_window_bytes() const noexcept { return cancelled_window_bytes_.load(); }
@@ -113,6 +127,12 @@ private:
     std::atomic<uint64_t> last_discarded_sequence_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
+    // Enable before starting acquisition. Only the continuous worker writes the counters.
+    bool continuous_usb_timing_enabled_{false};
+    std::atomic<uint64_t> continuous_queries_{0};
+    std::atomic<uint64_t> continuous_drains_{0};
+    std::atomic<uint64_t> max_continuous_query_ns_{0};
+    std::atomic<uint64_t> max_continuous_drain_ns_{0};
     std::atomic<bool> generator_running_{false};
     std::atomic<bool> generator_configured_{false};
     uint32_t generator_period_us_{50};
