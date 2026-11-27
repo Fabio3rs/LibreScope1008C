@@ -588,6 +588,7 @@ void OscilloscopeController::service_reply() {
             }
             const auto analysis = reply.value("analysis_f32le").toArray();
             const auto units = reply.value("analysis_units").toArray();
+            const auto transforms = reply.value("analysis_transforms").toArray();
             const bool has_analysis = reply.contains("analysis_f32le");
             if (has_analysis && (analysis.size() != 8 || units.size() != 8)) {
                 fail_service_connection(tr("Resposta inválida do serviço"));
@@ -633,7 +634,17 @@ void OscilloscopeController::service_reply() {
                                               (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
                         channel.push_back(std::bit_cast<float>(word));
                     }
-                    batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
+                    auto& transform = batch.transforms[ch];
+                    transform.unit = static_cast<core::PhysicalUnit>(unit);
+                    if (transforms.size() != 8) continue;
+                    const auto metadata = transforms.at(ch).toObject();
+                    transform.probe_attenuation = metadata.value("probe_attenuation").toDouble(transform.probe_attenuation);
+                    transform.cal_gain = metadata.value("cal_gain").toDouble(transform.cal_gain);
+                    transform.cal_zero = metadata.value("cal_zero").toDouble(transform.cal_zero);
+                    transform.v_per_lsb = metadata.value("v_per_lsb").toDouble(transform.v_per_lsb);
+                    transform.cal_offset = metadata.value("cal_offset").toDouble(transform.cal_offset);
+                    transform.inverted = metadata.value("inverted").toBool(transform.inverted);
+                    batch.channel_skew_ns[ch] = metadata.value("channel_skew_ns").toDouble();
                 }
             }
             {

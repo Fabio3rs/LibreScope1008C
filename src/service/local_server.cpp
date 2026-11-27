@@ -516,6 +516,7 @@ struct Session {
             }
             if (analysis) {
                 Json::array windows;
+                Json::array transforms;
                 Json::array units;
                 size_t analysis_blocks = 1;
                 uint64_t analysis_first_sequence = batch.sequence_id;
@@ -576,10 +577,18 @@ struct Session {
                 }
                 for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
                     windows.emplace_back(encode_analysis_samples(analysis_blocks > 1 ? combined[ch] : batch.channels[ch]));
-                    units.emplace_back(static_cast<int>(batch.transforms[ch].unit));
+                    const auto& transform = batch.transforms[ch];
+                    units.emplace_back(static_cast<int>(transform.unit));
+                    transforms.emplace_back(Json::object{
+                        {"probe_attenuation", transform.probe_attenuation}, {"cal_gain", transform.cal_gain},
+                        {"cal_zero", transform.cal_zero}, {"v_per_lsb", transform.v_per_lsb},
+                        {"cal_offset", transform.cal_offset}, {"inverted", transform.inverted},
+                        {"channel_skew_ns", batch.channel_skew_ns[ch]},
+                    });
                 }
                 reply["analysis_f32le"] = std::move(windows);
                 reply["analysis_units"] = std::move(units);
+                reply["analysis_transforms"] = std::move(transforms);
                 reply["analysis_blocks"] = static_cast<int>(analysis_blocks);
                 reply["analysis_generation"] = std::to_string(analysis_generation);
                 reply["analysis_first_sequence"] = std::to_string(analysis_first_sequence);

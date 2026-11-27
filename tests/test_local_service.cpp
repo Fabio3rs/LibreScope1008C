@@ -263,6 +263,9 @@ int main(int argc, char** argv) {
             const auto indexes = positioned["preview_sample_indices"].toArray()[1].toArray();
             const auto trace = positioned["latest"].toArray()[1].toArray();
             const auto full = QByteArray::fromBase64(positioned["analysis_f32le"].toArray()[1].toString().toLatin1());
+            const auto transforms = positioned["analysis_transforms"].toArray();
+            require(transforms.size() == 8 && transforms[1].toObject()["v_per_lsb"].toDouble() > 0,
+                    "analysis response omitted the channel transformation");
             const auto points = positioned["preview_source_points"].toArray()[1].toInt();
             require(indexes.size() == 512 && indexes.size() == trace.size() &&
                     points > 512 && full.size() == points * 4, "invalid positioned preview shape");
