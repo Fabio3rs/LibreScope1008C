@@ -1021,12 +1021,16 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                error == DeviceError::IoError;
     };
     size_t recovery_bytes = 0;
+    bool duration_expired = false;
     while (running && queue.error() == hantek::core::DeviceError::None) {
         Seconds wait = std::chrono::milliseconds(500);
         if (duration_sec > 0.0) {
             const auto elapsed = Seconds(std::chrono::steady_clock::now() - start_tp);
             const auto remaining = Seconds(duration_sec) - elapsed;
-            if (remaining <= Seconds::zero()) break;
+            if (remaining <= Seconds::zero()) {
+                duration_expired = true;
+                break;
+            }
             wait = std::min(wait, remaining);
         }
         if (!device->is_acquiring()) {
@@ -1248,6 +1252,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (preview) preview->set_state(Preview::State::Error);
             return 1;
         }
+    }
+
+    if (!record && single_mode && duration_expired && !single_window_claimed.load()) {
+        errors << "[SEM DADOS] O tempo de Single expirou antes do primeiro disparo.\n";
+        if (preview) preview->set_state(Preview::State::Error);
+        return 1;
     }
 
     if (preview) {

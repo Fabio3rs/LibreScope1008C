@@ -359,6 +359,25 @@ void test_acquisition_cancellation() {
     TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Ready);
 }
 
+void test_single_trigger_timeout() {
+    std::vector<std::string> args{
+        "librescope_acqd", "--device", "usb", "--mode", "triggered", "--trigger", "normal",
+        "--single", "--channels", "2", "--no-record", "--duration", "0.1"
+    };
+    std::vector<char*> argv;
+    for (auto& arg : args) argv.push_back(arg.data());
+    std::atomic_bool running{true};
+    std::atomic_bool polled{false};
+    std::ostringstream errors;
+    hantek::service::Preview preview;
+    const auto result = hantek::service::run_acquisition(
+        static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
+        std::make_unique<WaitingForTriggerTransport>(polled));
+    TEST_ASSERT(polled && result == 1 && errors.str().contains("expirou"));
+    TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Error);
+}
+
 int main() {
     std::cout << "=== TestAcquisitionStateMachine (G12) ===\n";
     run_test("test_simulated_device_single_shot", test_simulated_device_single_shot);
@@ -368,6 +387,7 @@ int main() {
     run_test("Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails);
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
+    run_test("Single reports timeout without a trigger", test_single_trigger_timeout);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
     return (passed_tests == total_tests) ? 0 : 1;
