@@ -11,6 +11,7 @@
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "temp_directory.hpp"
+#include "fixtures/pcap_batch47_fixture.hpp"
 #include "vendor/json11/json11.hpp"
 
 namespace {
@@ -391,6 +392,66 @@ void test_single_trigger_timeout() {
     check_single_trigger_timeout(true);
 }
 
+class CapturedTriggerTransport final : public hantek::protocol::ITransport {
+public:
+    std::expected<void, hantek::core::DeviceError> write_bulk(
+        std::span<const uint8_t> data, uint32_t) override {
+        command_ = data.front();
+        if (command_ == 0xC6) {
+            bank_ = data[1];
+            offset_ = 0;
+        }
+        return {};
+    }
+
+    std::expected<size_t, hantek::core::DeviceError> read_bulk(
+        std::span<uint8_t> buffer, uint32_t) override {
+        if (command_ == 0xA6) {
+            const auto& bank = bank_ == 2 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
+            const size_t count = std::min(buffer.size(), bank.size() - offset_);
+            std::copy_n(bank.begin() + offset_, count, buffer.begin());
+            offset_ += count;
+            return count;
+        }
+        if (command_ == 0xC6) {
+            buffer[0] = 0x0F;
+            buffer[1] = 0xA0;
+            return 2;
+        }
+        buffer[0] = command_;
+        if (command_ != 0xA5) return 1;
+        buffer[1] = 2;
+        return 2;
+    }
+
+private:
+    uint8_t command_{};
+    uint8_t bank_{};
+    size_t offset_{};
+};
+
+void test_single_records_captured_usb_window() {
+    const auto path = test::temp_directory() / "triggered-single.lsrec";
+    std::vector<std::string> args{
+        "librescope_acqd", "--device", "usb", "--mode", "triggered", "--single",
+        "--channels", "8", "--rate", "1", "--storage", "raw", "--duration", "2",
+        "--output", path.string(), "--verify"
+    };
+    std::vector<char*> argv;
+    for (auto& arg : args) argv.push_back(arg.data());
+    std::atomic_bool running{true};
+    std::ostringstream errors;
+    const auto result = hantek::service::run_acquisition(
+        static_cast<int>(argv.size()), argv.data(), running, nullptr, errors, {},
+        std::make_unique<CapturedTriggerTransport>());
+    if (result != 0) throw std::runtime_error(errors.str());
+
+    hantek::recording::CaptureReader reader;
+    TEST_ASSERT(reader.open(path) && reader.verify_remaining());
+    TEST_ASSERT(reader.valid_blocks_read() == 1 && reader.total_samples_per_channel() == 500);
+    TEST_ASSERT(reader.has_completion_trailer() && reader.gaps_detected() == 0);
+}
+
 int main() {
     std::cout << "=== TestAcquisitionStateMachine (G12) ===\n";
     run_test("test_simulated_device_single_shot", test_simulated_device_single_shot);
@@ -401,6 +462,7 @@ int main() {
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
     run_test("Single reports timeout without a trigger", test_single_trigger_timeout);
+    run_test("Single records one captured USB window headlessly", test_single_records_captured_usb_window);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
     return (passed_tests == total_tests) ? 0 : 1;
