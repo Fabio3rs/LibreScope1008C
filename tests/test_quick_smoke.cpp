@@ -1248,6 +1248,23 @@ int main(int argc, char* argv[]) {
     std::cout << "Replay FFT Canvas request-to-painted: "
               << std::chrono::duration<double, std::milli>(
                      std::chrono::steady_clock::now() - paintStart).count() << " ms\n";
+    const auto realWindowDuration = scope_ctrl.fft_window_duration();
+    scope_ctrl.set_fft_size(65536);
+    if (!QTest::qWaitFor([&] {
+            return spectrum->isVisible() && scope_ctrl.fft_valid() &&
+                   scope_ctrl.getFftMagnitudes().size() == 32769 &&
+                   scope_ctrl.fft_window_duration() == realWindowDuration;
+        })) return smoke_failure(__LINE__);
+    spectrumPainted.clear();
+    const auto deepPaintStart = std::chrono::steady_clock::now();
+    if (!QMetaObject::invokeMethod(spectrum, "requestPaint") ||
+        !QTest::qWaitFor([&] { return !spectrumPainted.isEmpty(); })) {
+        std::cerr << "FAIL: 65536-point FFT Canvas did not complete a paint\n";
+        return smoke_failure(__LINE__);
+    }
+    std::cout << "65536-point FFT Canvas request-to-painted: "
+              << std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - deepPaintStart).count() << " ms\n";
     QMetaObject::invokeMethod(analysisDialog, "close");
     scope_ctrl.set_fft_enabled(false);
     scope_ctrl.set_math_enabled(false);
