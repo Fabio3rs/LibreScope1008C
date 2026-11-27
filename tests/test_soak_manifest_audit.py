@@ -22,11 +22,24 @@ with tempfile.TemporaryDirectory() as directory:
     report = json.loads(accepted.stdout)
     assert report["final"] and report["gaps"] == 1
     assert report["blocks"] == 3 and report["samples_per_channel"] == 12
+    assert report["max_between_segments_interval_ns"] == 20_000_000
     assert report["max_between_segments_location"]["segment"] == 2
     assert report["max_between_segments_location"]["end_sequence"] == 2
     assert report["estimated_host_time_regressions"] == 1
     assert report["estimated_host_time_rotation_regressions"] == 1
     assert report["max_estimated_host_time_regression_ns"] == 30_000
+
+    with_gap = [*command, "--expected-gaps", "1"]
+    at_limit = subprocess.check_output([
+        *with_gap, "--max-block-interval-ms", "20", "--max-rotation-interval-ms", "20"])
+    assert json.loads(at_limit) == report
+    for option, limit, reason in (
+        ("--max-block-interval-ms", "19", "Verified block interval too long"),
+        ("--max-rotation-interval-ms", "19", "Verified rotation interval too long"),
+        ("--min-span-seconds", "1", "Verified span too short"),
+    ):
+        rejected = subprocess.run([*with_gap, option, limit], capture_output=True, text=True)
+        assert rejected.returncode == 1 and reason in rejected.stderr
 
     original = json.loads(manifest.read_bytes())
     mutated = manifest.with_name("wrong-metadata.json")
