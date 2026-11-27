@@ -245,6 +245,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     std::string err;
     auto json = json11::Json::parse(text, err);
     if (!err.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (json.object_items().contains("manifest_version") &&
+        (!json["manifest_version"].is_number() || json["manifest_version"].number_value() != 1))
+        return std::unexpected(core::DeviceError::InvalidParameter);
 
     auto segs_array = json["segments"].array_items();
     if (segs_array.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
