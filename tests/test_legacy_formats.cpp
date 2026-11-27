@@ -14,6 +14,7 @@
 #include "hantek/storage/rfc_format.hpp"
 #include "hantek/storage/legacy_tsv_export.hpp"
 #include "hantek/storage/scope_csv.hpp"
+#include "hantek/storage/scope_drc.hpp"
 #include "hantek/storage/scope_set.hpp"
 #include "hantek/storage/session_document.hpp"
 #include "temp_directory.hpp"
@@ -391,6 +392,43 @@ void test_scope_set_channels() {
     TEST_ASSERT(!invalid && invalid.error() == ScopeSetError::InvalidHeader);
 }
 
+void test_scope_drc_stream() {
+    std::string data(0x14 + 30 + 6 * 4 + 30 + 2968, '\0');
+    data[0x14] = 1;
+    data[0x14 + 30 + 6 * 4] = 1;
+    data[0x14 + 8] = 1;
+    const char first_header[]{0x01, 0x20, 0, 0, 6, 0, 17, 0};
+    data.append(first_header, sizeof(first_header)); // 8193 samples
+    data.append(8192 * 2, '\0');
+    data.append("\xff\xff", 2);
+    const char last_record[]{1, 0, 0, 0, 4, 0, 21, 0, 42, 0};
+    data.append(last_record, sizeof(last_record));
+
+    std::istringstream input(data);
+    unsigned callbacks = 0;
+    const auto frames = read_scope_drc(input, [&](const ScopeDrcWaveform& waveform) {
+        TEST_ASSERT(waveform.frame == 0);
+        if (callbacks < 2) {
+            TEST_ASSERT(waveform.channel == 1 && waveform.probe_index == 1);
+            TEST_ASSERT(waveform.vertical_scale_index == 6 && waveform.timebase_index == 17);
+            TEST_ASSERT(waveform.sample_count == 8193 && waveform.sample_offset == callbacks * 8192);
+            TEST_ASSERT(waveform.samples.back() == (callbacks == 0 ? 0 : -1));
+        } else {
+            TEST_ASSERT(waveform.channel == 8 && waveform.samples.size() == 1 &&
+                        waveform.samples[0] == 42 && waveform.timebase_index == 21);
+        }
+        ++callbacks;
+        return true;
+    });
+    TEST_ASSERT(frames && *frames == 1 && callbacks == 3);
+    std::istringstream truncated(data.substr(0, data.size() - 1));
+    const auto broken = read_scope_drc(truncated, [](const ScopeDrcWaveform&) { return true; });
+    TEST_ASSERT(!broken && broken.error() == ScopeDrcError::Truncated);
+    std::istringstream cancel(data);
+    const auto stopped = read_scope_drc(cancel, [](const ScopeDrcWaveform&) { return false; });
+    TEST_ASSERT(!stopped && stopped.error() == ScopeDrcError::Cancelled);
+}
+
 int main() {
     std::cout << "=== Teste de Formatos Legados (G06) ===\n";
 
@@ -402,6 +440,7 @@ int main() {
     run_test("Exportação Legada TSV / CSV / TXT", test_legacy_tsv_export);
     run_test("Leitura de CSV nativo Scope.exe", test_scope_csv_import);
     run_test("Leitura dos canais SET do Scope.exe", test_scope_set_channels);
+    run_test("Leitura em blocos das amostras DRC", test_scope_drc_stream);
 
     std::cout << "=======================================\n";
     std::cout << "Resultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
