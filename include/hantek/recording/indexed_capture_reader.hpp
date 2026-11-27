@@ -22,6 +22,8 @@
 
 namespace hantek::recording {
 
+class CaptureReader;
+
 /// Entrada leve de índice para cada bloco gravado em disco
 // A slice of one recorded block in an undecimated window. The block stamp
 // belongs to the recorded host time domain, with no guaranteed UTC mapping.
@@ -200,6 +202,7 @@ public:
 
 private:
     [[nodiscard]] std::expected<void, core::DeviceError> index_segment_file(
+        CaptureReader& reader,
         const std::filesystem::path& path,
         size_t segment_idx,
         uint64_t& running_sample_offset,

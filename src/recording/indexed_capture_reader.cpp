@@ -232,7 +232,8 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(
     close();
 
     uint64_t running_sample_offset = 0;
-    auto res = index_segment_file(file_path, 0, running_sample_offset, cancel);
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
+    auto res = index_segment_file(reader, file_path, 0, running_sample_offset, cancel);
     if (!res) {
         close();
         return res;
@@ -271,6 +272,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
 
     uint64_t running_sample_offset = 0;
     uint64_t next_segment_index = 1;
+    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     for (size_t i = 0; i < segs_array.size(); ++i) {
         const auto& segment = segs_array[i];
         const auto& path = segment["file_path"].string_value();
@@ -347,7 +349,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             manifest_index = static_cast<uint32_t>(index);
             next_segment_index = static_cast<uint64_t>(manifest_index) + 1;
         }
-        auto res = index_segment_file(seg_path, i, running_sample_offset, cancel, gap, expected_crc,
+        auto res = index_segment_file(reader, seg_path, i, running_sample_offset, cancel, gap, expected_crc,
                                       identified ? std::string_view(session_uuid) : std::string_view{}, manifest_index);
         if (!res) {
             close();
@@ -363,6 +365,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
 }
 
 std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
+    CaptureReader& reader,
     const std::filesystem::path& path,
     size_t segment_idx,
     uint64_t& running_sample_offset,
@@ -376,7 +379,6 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         return std::unexpected(core::DeviceError::OperationCancelled);
     if (segment_idx > std::numeric_limits<uint32_t>::max())
         return std::unexpected(core::DeviceError::InvalidParameter);
-    CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     if (const auto opened = reader.open(path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
     const auto& identity = reader.segment_identity();
