@@ -748,7 +748,10 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
             scan_has_data = scan;
             bytes.erase(bytes.begin(), bytes.begin() + complete);
             unpublished_stream_bytes_ = bytes.size();
-        } else if (!stop.stop_requested() && acquiring_) {
+        }
+        // Let the Scan FIFO accumulate rows even after a successful read.
+        // Polling immediately in that case repeatedly publishes tiny blocks.
+        if ((scan || !complete) && !stop.stop_requested() && acquiring_) {
             std::this_thread::sleep_for(10ms);
         }
     }
