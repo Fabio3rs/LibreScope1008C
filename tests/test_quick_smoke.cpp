@@ -442,7 +442,13 @@ int main(int argc, char* argv[]) {
             std::mutex mutex;
             std::vector<Clock::time_point> swaps;
         };
-        window->resize(800, 480);
+        QSize benchmarkSize(800, 480);
+        if (const auto sizeArg = args.indexOf("--benchmark-size"); sizeArg >= 0) {
+            const auto size = args.value(sizeArg + 1);
+            if (size == "1024x600") benchmarkSize = QSize(1024, 600);
+            else if (size != "800x480") return smoke_failure(__LINE__);
+        }
+        window->resize(benchmarkSize);
         if (service) {
             scope_ctrl.set_mode(2);
             if (analysis) {
