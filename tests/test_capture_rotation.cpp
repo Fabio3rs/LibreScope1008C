@@ -285,6 +285,7 @@ void test_manifest_generation_and_validation() {
         TEST_ASSERT(format_session_uuid(reader.segment_identity()->session_uuid) == json["session_uuid"].string_value());
         const auto first = reader.read_next_block();
         TEST_ASSERT(first && first->host_timestamp_ns);
+        TEST_ASSERT(first->session_id == json["session_uuid"].string_value());
         auto last_stamp = *first->host_timestamp_ns;
         for (;;) {
             const auto next = reader.read_next_block();

@@ -25,6 +25,7 @@ core::DeviceError indexed_read_error(ReadError error) {
 
 size_t cached_batch_bytes(const core::SampleBatch& batch) {
     size_t bytes = sizeof(batch) + batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
+    if (!batch.session_id.empty()) bytes += batch.session_id.capacity() + 1;
     for (const auto& channel : batch.channels)
         bytes += channel.capacity() * sizeof(core::VoltageSample);
     for (const auto& channel : batch.raw_channels)
@@ -979,7 +980,10 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                                          slice_begin == 0 && entry.gap_before};
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
-                if (take == count) result.time_quality = batch.time_quality;
+                if (take == count) {
+                    result.time_quality = batch.time_quality;
+                    result.session_id = batch.session_id;
+                }
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
                 if (result.host_timestamp_ns)
                     result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
