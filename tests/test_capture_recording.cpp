@@ -801,10 +801,13 @@ void test_preview_usb_recovery() {
     const auto [previous_revision, previous] = preview.read(2, {});
     TEST_ASSERT(previous && previous->sequence_id == 5);
 
-    preview.begin_usb_recovery(6);
+    preview.begin_usb_recovery(6, service::Preview::UsbGapCause{core::DeviceError::Timeout, 0xC7, true});
+    preview.begin_usb_recovery(6); // Termination can revisit the pending gap.
     const auto [gap_revision, gap] = preview.read(2, previous_revision);
     TEST_ASSERT(gap && !gap->max_voltage_sample_count());
-    TEST_ASSERT(preview.gap_status().pending == 6);
+    const auto pending = preview.gap_status();
+    TEST_ASSERT(pending.pending == 6 && pending.pending_usb_cause &&
+                pending.pending_usb_cause->opcode == 0xC7 && pending.pending_usb_cause->inbound);
 
     batch.sequence_id = 7;
     batch.session_id = "resumed";
@@ -823,8 +826,11 @@ void test_preview_usb_recovery() {
     const auto status = preview.gap_status();
     TEST_ASSERT(!status.pending && status.last && status.last->first == 6 && status.last->second == 7);
     TEST_ASSERT(status.last_host_recovery_ns.has_value());
+    TEST_ASSERT(!status.pending_usb_cause && status.last_usb_cause &&
+                status.last_usb_cause->error == core::DeviceError::Timeout);
     preview.mark_gap(8, 9);
-    TEST_ASSERT(!preview.gap_status().last_host_recovery_ns);
+    const auto unrelated = preview.gap_status();
+    TEST_ASSERT(!unrelated.last_host_recovery_ns && !unrelated.last_usb_cause);
 }
 
 int main() {

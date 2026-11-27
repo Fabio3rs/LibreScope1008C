@@ -75,7 +75,10 @@ int main(int argc, char** argv) {
         auto op = [&](QString name) { return request({{"v", 1}, {"op", name}}); };
         require(!request({{"v", 99}, {"op", "start"}})["ok"].toBool(), "unsupported version accepted");
         require(!op("configure")["ok"].toBool(), "invalid config accepted");
-        require(op("status")["state"] == "idle", "expected idle");
+        const auto idle = op("status");
+        require(idle["state"] == "idle", "expected idle");
+        require(!idle.contains("gap_usb_error") && !idle.contains("gap_usb_opcode") &&
+                !idle.contains("gap_usb_direction"), "idle service reported a USB interruption");
         QJsonObject sparse{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "triggered"},
                            {"rate", 3}, {"channel_mask", 138}, {"storage", "volts"}};
         sparse["history_bytes"] = 256 * 1024;
