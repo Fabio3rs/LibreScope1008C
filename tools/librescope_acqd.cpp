@@ -323,7 +323,7 @@ void print_help(const char* prog) {
               << "  --rotate-bytes N          Rotaciona entre blocos apos atingir N bytes de dados\n"
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
-              << "  --usb-timing              Mede consultas e drenagens USB em Roll/Scan\n"
+              << "  --usb-timing              Mede A2 e, em Roll/Scan, consultas e drenagens USB\n"
               << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 64)\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
               << "  --sim-ch1-hz HZ           Frequencia da senoide CH1 no simulador\n"
@@ -561,8 +561,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         return 1;
     }
 
-    if (usb_timing && (device_type != "usb" || acq_mode_str == "triggered")) {
-        errors << "--usb-timing requer dispositivo USB em Roll ou Scan.\n";
+    if (usb_timing && device_type != "usb") {
+        errors << "--usb-timing requer dispositivo USB.\n";
         return 1;
     }
 
@@ -662,7 +662,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     }
 
     if (usb_timing)
-        static_cast<hantek::backends::UsbDevice*>(device.get())->enable_continuous_usb_timing();
+        static_cast<hantek::backends::UsbDevice*>(device.get())->enable_usb_timing();
 
     // 2. Configura canais e taxa
     std::optional<hantek::recording::ChannelRanges> ranges;
@@ -905,6 +905,21 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     using Seconds = std::chrono::duration<double>;
     const auto start_tp = std::chrono::steady_clock::now();
     auto* usb_device = dynamic_cast<hantek::backends::UsbDevice*>(device.get());
+    const auto print_usb_timing = [&] {
+        if (usb_timing && usb_device) {
+            const auto range = usb_device->range_usb_timing();
+            std::cout << " | A2 tentativas: " << range.attempts
+                      << " | A2 OUT max ns: " << range.max_out_ns
+                      << " | A2 IN max ns: " << range.max_in_ns;
+            if (acq_mode != hantek::core::AcquisitionMode::Triggered) {
+                const auto timing = usb_device->continuous_usb_timing();
+                std::cout << " | USB consultas: " << timing.queries
+                          << " | USB drenagens: " << timing.drains
+                          << " | USB consulta max ns: " << timing.max_query_ns
+                          << " | USB drenagem max ns: " << timing.max_drain_ns;
+            }
+        }
+    };
     bool reopening = false;
     std::optional<uint64_t> recovery_sequence;
     const auto recoverable_usb_error = [](hantek::core::DeviceError error) {
@@ -949,13 +964,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         update_diagnostics(recovery_bytes);
         std::cout << "\r" << telemetry.format_status_line();
-        if (usb_timing && usb_device) {
-            const auto timing = usb_device->continuous_usb_timing();
-            std::cout << " | USB consultas: " << timing.queries
-                      << " | USB drenagens: " << timing.drains
-                      << " | USB consulta max ns: " << timing.max_query_ns
-                      << " | USB drenagem max ns: " << timing.max_drain_ns;
-        }
+        print_usb_timing();
         if (record) {
             const auto stats = queue.statistics();
             std::cout << " | Fila pico: " << stats.peak_size << "/" << queue.capacity()
@@ -978,6 +987,11 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                                   stop.stop_requested();
     const bool stopped_early = !device->is_acquiring() && !intentional_stop;
     auto stopped = device->stop_acquisition();
+    if (usb_timing) {
+        std::cout << "Tempos USB finais";
+        print_usb_timing();
+        std::cout << '\n';
+    }
     // The producer has joined. A successful rearm can still have delivered no data.
     const bool final_read_failed = usb_device && !stopped && recoverable_usb_error(stopped.error());
     const size_t unpublished_bytes = usb_device && !reopening ? usb_device->unpublished_stream_bytes() : 0;

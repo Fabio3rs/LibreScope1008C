@@ -67,12 +67,23 @@ public:
         uint64_t max_query_ns;
         uint64_t max_drain_ns;
     };
-    void enable_continuous_usb_timing() noexcept { continuous_usb_timing_enabled_ = true; }
+    void enable_usb_timing() noexcept { usb_timing_enabled_ = true; }
     [[nodiscard]] ContinuousUsbTiming continuous_usb_timing() const noexcept {
         return {continuous_queries_.load(std::memory_order_relaxed),
                 continuous_drains_.load(std::memory_order_relaxed),
                 max_continuous_query_ns_.load(std::memory_order_relaxed),
                 max_continuous_drain_ns_.load(std::memory_order_relaxed)};
+    }
+
+    struct RangeUsbTiming {
+        uint64_t attempts;
+        uint64_t max_out_ns;
+        uint64_t max_in_ns;
+    };
+    [[nodiscard]] RangeUsbTiming range_usb_timing() const noexcept {
+        return {range_attempts_.load(std::memory_order_relaxed),
+                max_range_out_ns_.load(std::memory_order_relaxed),
+                max_range_in_ns_.load(std::memory_order_relaxed)};
     }
 
     // Valid after stop, including failed sessions. Reset on the next start.
@@ -127,8 +138,11 @@ private:
     std::atomic<uint64_t> last_discarded_sequence_{0};
     std::atomic<bool> connected_{false};
     std::atomic<bool> acquiring_{false};
-    // Enable before starting acquisition. Only the continuous worker writes the counters.
-    bool continuous_usb_timing_enabled_{false};
+    // Enable before opening the device. A2 can be sent during initial configuration.
+    bool usb_timing_enabled_{false};
+    std::atomic<uint64_t> range_attempts_{0};
+    std::atomic<uint64_t> max_range_out_ns_{0};
+    std::atomic<uint64_t> max_range_in_ns_{0};
     std::atomic<uint64_t> continuous_queries_{0};
     std::atomic<uint64_t> continuous_drains_{0};
     std::atomic<uint64_t> max_continuous_query_ns_{0};

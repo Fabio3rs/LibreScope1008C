@@ -67,12 +67,29 @@ std::expected<size_t, DeviceError> UsbDevice::exchange(std::span<const uint8_t> 
     // Require reopening instead of consuming that response as the next ACK.
     if (const auto error = session_error_.load(); error != DeviceError::None)
         return std::unexpected(error);
+    const bool measure_range = usb_timing_enabled_ && !command.empty() &&
+        command.front() == static_cast<uint8_t>(protocol::CommandOpcode::SetChannelVolt);
+    const auto note_duration = [](std::chrono::steady_clock::time_point began, std::atomic<uint64_t>& maximum) {
+        const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - began).count());
+        if (elapsed > maximum.load(std::memory_order_relaxed))
+            maximum.store(elapsed, std::memory_order_relaxed);
+    };
+    const auto out_began = measure_range ? std::chrono::steady_clock::now() :
+        std::chrono::steady_clock::time_point{};
     auto written = transport_->write_bulk(command, timeout_ms);
+    if (measure_range) {
+        note_duration(out_began, max_range_out_ns_);
+        range_attempts_.fetch_add(1, std::memory_order_relaxed);
+    }
     if (!written) {
         note_error(written.error());
         return std::unexpected(written.error());
     }
+    const auto in_began = measure_range ? std::chrono::steady_clock::now() :
+        std::chrono::steady_clock::time_point{};
     auto read = transport_->read_bulk(reply, timeout_ms);
+    if (measure_range) note_duration(in_began, max_range_in_ns_);
     if (!read || *read < minimum_size || *read > reply.size()) {
         const auto error = read ? DeviceError::CommunicationFailed : read.error();
         note_error(error);
@@ -644,7 +661,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     const auto start = std::chrono::steady_clock::now();
     const auto measure_exchange = [&](auto command, auto& reply, size_t minimum,
                                       std::atomic<uint64_t>& count, std::atomic<uint64_t>& maximum) {
-        if (!continuous_usb_timing_enabled_) return exchange(command, reply, minimum, 200);
+        if (!usb_timing_enabled_) return exchange(command, reply, minimum, 200);
         const auto began = std::chrono::steady_clock::now();
         auto result = exchange(command, reply, minimum, 200);
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(

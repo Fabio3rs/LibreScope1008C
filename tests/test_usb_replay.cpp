@@ -920,6 +920,37 @@ private:
     bool delayed{};
 };
 
+class RangeTimingReplay : public protocol::CaptureReplayTransport {
+public:
+    std::expected<void, core::DeviceError> write_bulk(std::span<const uint8_t> command,
+                                                     uint32_t timeout) override {
+        waiting_for_range_ack_ = command.front() == 0xA2;
+        if (waiting_for_range_ack_) std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        return CaptureReplayTransport::write_bulk(command, timeout);
+    }
+
+    std::expected<size_t, core::DeviceError> read_bulk(std::span<uint8_t> buffer,
+                                                      uint32_t timeout) override {
+        if (std::exchange(waiting_for_range_ack_, false))
+            std::this_thread::sleep_for(std::chrono::milliseconds(11));
+        return CaptureReplayTransport::read_bulk(buffer, timeout);
+    }
+private:
+    bool waiting_for_range_ack_{false};
+};
+
+void test_range_timing() {
+    auto replay = std::make_unique<RangeTimingReplay>();
+    queue_standard_handshake(*replay, 2, core::SampleRateCode::Rate_Roll);
+    replay->add_transaction(0, {0xF4}, {0xF4});
+    backends::UsbDevice dev(std::move(replay));
+    dev.enable_usb_timing();
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
+    const auto range = dev.range_usb_timing();
+    TEST_ASSERT(range.attempts == 1 && range.max_out_ns >= 3'000'000 && range.max_in_ns >= 11'000'000);
+    dev.close();
+}
+
 void check_stop_during_roll_read(uint8_t available) {
     auto replay = std::make_unique<DelayedBankTransport<>>(0xC8);
     auto& tr = *replay;
@@ -935,7 +966,7 @@ void check_stop_during_roll_read(uint8_t available) {
     if (available > 64) tr.add_transaction(0, {0xC8}, std::vector<uint8_t>(64, 1));
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
-    dev.enable_continuous_usb_timing();
+    dev.enable_usb_timing();
     core::SampleBatch final;
     dev.set_data_callback([&](const auto& batch){ final = batch; });
     TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
@@ -954,6 +985,8 @@ void check_stop_during_roll_read(uint8_t available) {
     TEST_ASSERT(timing.drains == (available > 64 ? 2 : 1));
     TEST_ASSERT(timing.max_query_ns > 0);
     TEST_ASSERT(timing.max_drain_ns >= 5'000'000);
+    const auto range = dev.range_usb_timing();
+    TEST_ASSERT(range.attempts == 1 && range.max_out_ns > 0 && range.max_in_ns > 0);
     dev.close();
     TEST_ASSERT(tr.complete());
 }
@@ -1141,6 +1174,7 @@ int main() {
     run_test("Host preemption does not inject commands into a frozen trace", test_host_delay_does_not_advance_trace);
     run_test("Idle watchdog ACK failure is observable", test_idle_watchdog_error);
     run_test("Cancellation drains the in-flight response without a partial batch", test_stop_during_bank_transfer);
+    run_test("A2 timing separates USB OUT and IN", test_range_timing);
     run_test("Roll stop publishes complete rows from an in-flight read", test_stop_during_roll_read);
     run_test("Scan stop publishes complete rows from an in-flight read", test_stop_during_scan_read);
 
