@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C04/C09: o CSV de uma seleção iniciada no meio de um bloco preservou duas lacunas e ficou idêntico byte a byte com páginas de 256 e 290 amostras (`0417041c`). A segunda lacuna coincidiu com a fronteira da página maior. Em `cbf79e29`, um segmento vazio interrompido entre dois blocos válidos deixou de duplicar o aviso terminal no CSV. O índice preserva a marca do fim da sessão mesmo quando existe um segmento vazio com fechamento normal depois do último bloco. Em `061989b6`, o controlador Qt confirmou que o marcador leva ao último traço válido e exibe o aviso de interrupção. O teste de serviço passou no WSL2 (12,48 s) e no Windows (14,41 s). No Windows também passaram os testes de replay indexado e exportação. Os casos usaram arquivos sintéticos.
+
 Em `5e73295c`, os rebuilds incrementais Release e as suítes completas de CTest passaram com `QT_QPA_PLATFORM=offscreen` e dois jobs. Windows x64, MinGW 13.1 e Qt 6.7.0, 55/55 em 65,80 s. Ubuntu WSL2 x86-64 e Qt 6.4.2, 55/55 em 54,41 s. As suítes incluem os smokes Qt Quick, o fluxo de gravação pelo serviço, replay, auditoria de rotação e instalação headless. A rodada usou simulação e fixtures nos testes de dispositivo.
 
 Em `244a8176`, o rebuild Release e a suíte Qt completa passaram em 57/57 no Windows (68,83 s) e 58/58 no WSL2 (56,39 s). Ambos usaram offscreen e dois jobs no CTest. A rodada inclui os perfis Float32 e Raw16 do benchmark, o roteiro de gravação manual e a auditoria dos segmentos com binários instalados. O WSL2 executou também o shim de diagnóstico USB.
