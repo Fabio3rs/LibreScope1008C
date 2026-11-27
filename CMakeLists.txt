@@ -728,6 +728,13 @@ else()
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Fabio Rossini Sluzala <fabio3rs@gmail.com>")
     set(CPACK_DEBIAN_PACKAGE_SECTION "electronics")
     set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
+    if(TARGET hantek_quick AND QT_VERSION_MAJOR EQUAL 6)
+        string(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS
+            ", qt6-qpa-plugins"
+            ", qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates"
+            ", qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtqml-workerscript"
+            ", qml6-module-qtquick-dialogs, qml6-module-qt-labs-folderlistmodel")
+    endif()
     if(CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
        CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
         set(CPACK_SYSTEM_NAME "Linux-arm64")
