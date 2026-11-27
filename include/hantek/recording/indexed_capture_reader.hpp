@@ -36,6 +36,7 @@ struct CaptureWindowSpan {
     double sample_rate_hz{};
     uint8_t channel_mask{};
     bool gap_before{};
+    core::TimeQuality time_quality{core::TimeQuality::InterpolatedOrInferred};
 
     [[nodiscard]] std::optional<uint64_t> estimated_host_time_ns(uint64_t offset) const noexcept;
 };

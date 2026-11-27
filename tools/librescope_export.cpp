@@ -191,6 +191,8 @@ static int run_export(int argc, char* argv[]) try {
         if (res.error() == hantek::core::DeviceError::NotSupported) {
             if (options.format == hantek::recording::ExportFileFormat::Csv) {
                 std::cerr << "Selecione um intervalo com unidade constante para cada canal exportado.\n";
+                if (options.time_reference == hantek::recording::TimeReference::RelativeSeconds)
+                    std::cerr << "Para blocos sem relogio conhecido, use --time-ref sample ou absolute.\n";
             } else {
                 std::cerr << "Use CSV para preservar lacunas, mudancas de taxa ou canais e unidades por canal.\n";
             }
@@ -209,9 +211,10 @@ static int run_export(int argc, char* argv[]) try {
               << "  Canais:            " << sum.active_channels_count << "\n"
               << "  Amostras / canal:  " << sum.samples_written_per_channel << "\n"
               << "  Tamanho em disco:  " << sum.bytes_written << " bytes\n"
-              << "  Duracao das amostras (sem intervalos): " << std::fixed << std::setprecision(4)
-              << sum.duration_seconds << " s\n"
-              << "  Lacunas (gaps):    " << sum.gaps_recorded << "\n";
+              << "  Duracao das amostras (sem intervalos): ";
+    if (sum.duration_seconds > 0) std::cout << std::fixed << std::setprecision(4) << sum.duration_seconds << " s\n";
+    else std::cout << "desconhecida\n";
+    std::cout << "  Lacunas (gaps):    " << sum.gaps_recorded << "\n";
 
     return 0;
 } catch (const std::bad_alloc&) {

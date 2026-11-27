@@ -34,6 +34,7 @@ bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t
                             double rate_hz) {
     for (const auto& span : spans) {
         if ((span.channel_mask & mask) != mask || span.sample_rate_hz != rate_hz ||
+            span.time_quality == core::TimeQuality::Unknown ||
             span.gap_before) return false;
     }
     return true;
@@ -196,6 +197,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     // Interior boundaries also appear as gap_before on the following span.
     size_t gaps_recorded = gap_at_end ? 1 : 0;
     long double elapsed = 0;
+    bool duration_known = true;
     std::vector<CaptureWindowSpan> spans;
 
     while (samples_written < total_samples) {
@@ -224,6 +226,12 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 cleanup_on_abort();
                 return std::unexpected(core::DeviceError::InvalidParameter);
             }
+            const bool known_timing = span.time_quality != core::TimeQuality::Unknown;
+            if (!known_timing && options.time_reference == TimeReference::RelativeSeconds) {
+                cleanup_on_abort();
+                return std::unexpected(core::DeviceError::NotSupported);
+            }
+            duration_known &= known_timing;
             for (uint64_t offset = 0; offset < span.sample_count; ++offset) {
                 const auto i = span.window_offset + offset;
                 if (options.time_reference == TimeReference::RelativeSeconds) {
@@ -247,7 +255,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 if (options.include_gap_column) os << ',' << (offset == 0 && span.gap_before ? 1 : 0);
                 os << '\n';
             }
-            elapsed += static_cast<long double>(span.sample_count) / span.sample_rate_hz;
+            if (known_timing) elapsed += static_cast<long double>(span.sample_count) / span.sample_rate_hz;
         }
 
         if (!os.good()) {
@@ -287,7 +295,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     summary.samples_written_per_channel = samples_written;
     summary.active_channels_count = active_ch_count;
     summary.bytes_written = (final_pos >= 0) ? static_cast<uint64_t>(final_pos) : 0;
-    summary.duration_seconds = static_cast<double>(elapsed);
+    summary.duration_seconds = duration_known ? static_cast<double>(elapsed) : 0.0;
     summary.gaps_recorded = gaps_recorded;
     summary.output_path = output_path;
 

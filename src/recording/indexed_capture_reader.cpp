@@ -41,7 +41,9 @@ double segment_sample_rate(const CaptureFileHeader& header) {
 } // namespace
 
 std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
-    if (offset >= sample_count || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0)
+    if (offset >= sample_count) return std::nullopt;
+    if (block_offset == 0 && offset == 0) return block_timestamp_ns;
+    if (time_quality == core::TimeQuality::Unknown || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0)
         return std::nullopt;
     const auto delta = std::round((static_cast<long double>(block_offset) + offset) *
                                   1'000'000'000.0L / sample_rate_hz);
@@ -977,7 +979,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             const CaptureWindowSpan span{samples_collected, take, slice_begin, entry.timestamp_ns,
                                          entry.segment_index, batch.sample_rate_hz,
                                          segments_[entry.segment_index].header.active_channels_mask,
-                                         slice_begin == 0 && entry.gap_before};
+                                         slice_begin == 0 && entry.gap_before, batch.time_quality};
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
                 // A v2 manifest verifies the same session UUID for every segment.

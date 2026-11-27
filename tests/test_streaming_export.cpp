@@ -98,6 +98,34 @@ void test_csv_numeric_locale() {
     TEST_ASSERT(contents.find("\n0.000000000,0.5") != std::string::npos);
 }
 
+void test_export_unknown_clock() {
+    using core::TimeQuality;
+    const auto source = test::temp_directory() / "unknown-clock.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 50'000.0, 1, SampleStorageFormat::Float32_Volts));
+    auto batch = make_batch(0, 2, 1);
+    batch.time_quality = TimeQuality::Unknown;
+    TEST_ASSERT(writer.write_batch(batch) && writer.close());
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    StreamingExporter exporter;
+    const auto output = source.parent_path() / "unknown-clock.csv";
+    auto result = exporter.export_to_file(reader, output);
+    TEST_ASSERT(!result && result.error() == core::DeviceError::NotSupported);
+    TEST_ASSERT(!std::filesystem::exists(output));
+
+    ExportOptions options;
+    options.time_reference = TimeReference::AbsoluteTimestamp;
+    result = exporter.export_to_file(reader, output, options);
+    TEST_ASSERT(result && result->duration_seconds == 0);
+    std::ifstream csv(output);
+    const std::string contents{std::istreambuf_iterator<char>(csv), {}};
+    TEST_ASSERT(contents.find("\n1.000000000,0.50000,0\n,0.51000,0\n") != std::string::npos);
+    options.time_reference = TimeReference::SampleIndex;
+    const auto indexed = exporter.export_to_file(reader, source.parent_path() / "unknown-index.csv", options);
+    TEST_ASSERT(indexed && indexed->samples_written_per_channel == 2 && indexed->duration_seconds == 0);
+}
+
 void test_terminal_gap_export() {
     const auto source = test::temp_directory() / "export_terminal.lsrec";
     CaptureWriter writer;
@@ -793,6 +821,7 @@ int main() {
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
     run_test("test_csv_numeric_locale", test_csv_numeric_locale);
+    run_test("test_export_unknown_clock", test_export_unknown_clock);
     run_test("test_terminal_gap_export", test_terminal_gap_export);
     run_test("test_export_starting_at_gap_boundary", test_export_starting_at_gap_boundary);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);
