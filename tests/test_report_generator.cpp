@@ -478,6 +478,17 @@ void test_data_table_exports() {
     assert(line == "1,,");
     untimed.close();
 
+    storage::ReportOptions untimed_options;
+    untimed_options.include_waveform_image = false;
+    const auto report_path = test_dir + "/untimed.html";
+    assert(storage::ReportGenerator::generate_html_report(report_path, data, untimed_options));
+    {
+        std::ifstream report(report_path);
+        std::ostringstream content;
+        content << report.rdbuf();
+        assert(content.str().find("Taxa de Amostragem</span><span class=\"meta-value\">Desconhecida") != std::string::npos);
+    }
+
     std::filesystem::remove_all(test_dir);
     std::cout << " -> OK" << std::endl;
 }

@@ -90,7 +90,7 @@ QString format_time_value(double t_sec) {
 }
 
 QString format_frequency(double hz) {
-    if (hz <= 0.0) return "0.0 Hz";
+    if (!std::isfinite(hz) || hz <= 0.0) return "Desconhecida";
     if (hz >= 1e6) return QString::number(hz / 1e6, 'f', 3) + " MHz";
     if (hz >= 1e3) return QString::number(hz / 1e3, 'f', 3) + " kHz";
     return QString::number(hz, 'f', 2) + " Hz";
