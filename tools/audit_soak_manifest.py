@@ -23,6 +23,7 @@ version = manifest.get("manifest_version")
 check(type(version) is int and version in (1, 2), "Unsupported manifest version")
 session_uuid = manifest.get("session_uuid")
 check(version == 1 or (isinstance(session_uuid, str) and len(session_uuid) == 36), "Missing session UUID")
+check(type(manifest["final"]) is bool, "Invalid final flag")
 check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "Normal"),
       "Session has no normal final manifest")
 segments = manifest["segments"]
@@ -67,6 +68,17 @@ for index, segment in enumerate(segments, start=1):
               f"Segment identity mismatch: {path}")
     else:
         check("session_uuid" not in audit, f"Identified segment requires a v2 manifest: {path}")
+    if version == 2 or reconstructed:
+        metadata = segment if reconstructed else manifest
+        header = json.loads(subprocess.check_output([args.daemon, "--inspect-file", path], text=True))
+        storage = {"RawAdc12_Int16": "raw", "Float32_Volts": "volts"}.get(metadata["sample_format"])
+        channel_rate = metadata.get("channel_rate_hz")
+        if channel_rate == 0:
+            channel_rate = None  # Writers use zero when the header has no per-channel rate.
+        check(type(metadata["channel_mask"]) is int and header["channel_mask"] == metadata["channel_mask"]
+              and header["sample_rate_hz"] == metadata["sample_rate_hz"]
+              and header["channel_rate_hz"] == channel_rate
+              and header["storage"] == storage, f"Capture metadata mismatch: {path}")
     gaps = int(audit["gaps_detected"])
     check(result.returncode == (1 if gaps else 0)
           and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]
