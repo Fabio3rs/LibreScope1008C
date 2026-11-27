@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hantek/service/ipc_limits.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -13,7 +15,7 @@
 
 namespace hantek::service {
 
-using RequestHandler = std::function<std::string(const std::string&)>;
+using RequestHandler = std::function<void(const std::string&, std::string&)>;
 void listen_local(const std::string& name, const std::atomic_bool& running, const RequestHandler& handle);
 
 // Each peer owns its stream. A stalled reader cannot delay the acquisition
@@ -35,12 +37,16 @@ public:
             try {
                 std::array<char, 4096> buffer;
                 std::string line;
+                std::string reply;
                 while (!stop.stop_requested()) {
                     auto count = stream.read(buffer.data(), buffer.size());
                     if (count <= 0) break;
                     for (int i = 0; i < count; ++i) {
                         if (buffer[i] == '\n') {
-                            if (!stream.write(handle(line))) { peer.done = true; return; }
+                            reply.clear();
+                            handle(line, reply);
+                            if (!stream.write(reply)) { peer.done = true; return; }
+                            if (reply.capacity() > max_reply_bytes) std::string{}.swap(reply);
                             line.clear();
                         } else {
                             line += buffer[i];

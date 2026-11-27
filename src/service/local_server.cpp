@@ -1037,7 +1037,7 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
             throw std::runtime_error("Invalid service name");
         Session session(directory);
         std::mutex mutex;
-        listen_local(name, keep_serving, [&](const std::string& line) {
+        listen_local(name, keep_serving, [&](const std::string& line, std::string& line_out) {
             std::string parse_error;
             const auto request = Json::parse(line, parse_error);
             Json::object reply;
@@ -1046,14 +1046,13 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
                 reply = session.handle(request);
             } else reply = error("invalid JSON request");
             reply["v"] = 1;
-            auto line_out = Json(std::move(reply)).dump();
+            Json(std::move(reply)).dump(line_out);
             if (line_out.size() >= max_reply_bytes) {
                 auto too_large = error("response exceeds the IPC frame limit");
                 too_large["v"] = 1;
                 line_out = Json(std::move(too_large)).dump();
             }
             line_out.push_back('\n');
-            return line_out;
         });
         if (session.worker.joinable()) {
             session.worker.request_stop();
