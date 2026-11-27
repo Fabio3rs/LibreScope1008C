@@ -34,6 +34,13 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["estimated_host_time_rotation_regressions"] == 1
     assert report["max_estimated_host_time_regression_ns"] == 30_000
 
+    adjacent_base = Path(directory) / "adjacent.lsrec"
+    subprocess.run([fixture, adjacent_base, "--adjacent-gaps"], check=True)
+    adjacent_report = json.loads(subprocess.check_output(
+        [sys.executable, audit, daemon, adjacent_base.with_suffix(".lsrec.manifest.json"),
+         "--expected-gaps", "2", "--verify-gap-export", exporter]))
+    assert [gap["sample_index"] for gap in adjacent_report["gap_boundaries"]] == [1, 2]
+
     with_gap = [*command, "--expected-gaps", "1"]
     at_limit = subprocess.check_output([
         *with_gap, "--max-block-interval-ms", "20", "--max-rotation-interval-ms", "20"])

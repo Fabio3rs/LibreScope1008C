@@ -85,4 +85,4 @@ Com `--verify-gap-export`, o auditor exporta e confere as duas amostras ao redor
 librescope_export /var/tmp/librescope-usb-retomada/roll.lsrec.manifest.json --time-ref sample --start INDICE_ANTERIOR --count 2 -o retomada.csv
 ```
 
-Confira que as duas linhas consecutivas têm `Gap=0` e `Gap=1`, respectivamente. Com `--report-gap-boundaries`, o auditor exige uma sequência retomada para cada lacuna. Se o arquivo terminar na interrupção, o ensaio de retomada falha, mesmo que os dados anteriores tenham sido preservados.
+Para uma única interrupção no meio da sessão, confira que as duas linhas consecutivas têm `Gap=0` e `Gap=1`, respectivamente. Quando duas lacunas são retomadas em amostras consecutivas, as duas linhas trazem `Gap=1`. O auditor exige uma sequência retomada para cada lacuna ao verificar as fronteiras. Se o arquivo terminar na interrupção, o ensaio de retomada falha, mesmo que os dados anteriores tenham sido preservados.

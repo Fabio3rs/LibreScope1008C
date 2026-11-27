@@ -212,18 +212,19 @@ check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(man
       "Manifest totals mismatch")
 check(total_gaps == args.expected_gaps, f"Expected {args.expected_gaps} gaps, found {total_gaps}")
 if args.verify_gap_export is not None:
+    resumed_samples = {boundary["sample_index"] for boundary in gap_boundaries}
     with tempfile.TemporaryDirectory(prefix="librescope-gap-export-") as directory:
-        for boundary in gap_boundaries:
-            sample = boundary["sample_index"]
-            check(sample > 0, "Gap export requires a sample before the gap")
+        for sample in sorted(resumed_samples):
+            start = max(0, sample - 1)
             output = Path(directory) / f"gap-{sample}.csv"
             subprocess.run([args.verify_gap_export, args.manifest, "--time-ref", "sample",
-                            "--start", str(sample - 1), "--count", "2", "-o", output],
+                            "--start", str(start), "--count", str(sample - start + 1), "-o", output],
                            check=True, stdout=subprocess.DEVNULL)
             with output.open(encoding="utf-8", newline="") as stream:
                 rows = csv.DictReader(line for line in stream if not line.startswith("#"))
                 observed = [(row.get("SampleIndex"), row.get("Gap")) for row in rows]
-            check(observed == [(str(sample - 1), "0"), (str(sample), "1")],
+            expected = [(str(index), str(int(index in resumed_samples))) for index in range(start, sample + 1)]
+            check(observed == expected,
                   f"CSV does not mark the resumed sample at index {sample}")
 span = previous_end - first_timestamp
 max_interval = max(max_within_segment, max_between_segments)

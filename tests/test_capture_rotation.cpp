@@ -588,14 +588,15 @@ void test_rotation_counts_acquisition_error_as_one_gap() {
 }
 
 int main(int argc, char** argv) {
-    if (argc == 2) {
+    const bool adjacent_gaps = argc == 3 && std::string_view(argv[2]) == "--adjacent-gaps";
+    if (argc == 2 || adjacent_gaps) {
         RotationPolicy policy;
         policy.max_segment_bytes = 1;
         RotatingCaptureWriter writer;
         if (!writer.open(argv[1], 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
                          0, CaptureCreation::Exclusive, std::nullopt, policy)) return 1;
-        for (const auto sequence : {0u, 2u, 3u}) {
-            auto batch = make_batch(sequence, 4, 1);
+        for (const auto sequence : {0u, 2u, adjacent_gaps ? 4u : 3u}) {
+            auto batch = make_batch(sequence, adjacent_gaps ? 1 : 4, 1);
             if (sequence == 3) batch.host_timestamp_ns = 1'020'030'000ULL;
             if (!writer.write_batch(batch)) return 1;
         }
