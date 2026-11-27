@@ -172,3 +172,5 @@ Se o processo for encerrado à força durante a gravação, a área temporária 
 Quando a fila de gravação recusa os últimos blocos e não recebe um bloco posterior aceito, o gravador tenta persistir o mesmo marcador terminal de lacuna usado para perdas de aquisição. A CLI distingue perda terminal da fila no diagnóstico e informa os totais de blocos recusados e abandonados. O marcador indica a ausência de dados no fim do arquivo; ele não codifica a origem da perda. Se o próprio destino falhar, a sessão também reporta erro de escrita.
 
 As novas gravações da CLI e do daemon incluem trailer verificável por padrão quando a sessão fecha com dados e sem falha. A CLI aceita `--no-trailer` quando é necessário produzir um fluxo sem trailer. Falhas de aquisição ou da fila deixam a captura sem trailer de conclusão, e uma lacuna terminal continua a usar o marcador de perda.
+
+Para comparar a política de fechamento, acrescente "--sync-on-close" após o modo. O benchmark informa o tempo de drenagem da fila e o tempo de fechamento separadamente. As duas variantes gravam e verificam o trailer de conclusão.

@@ -63,8 +63,8 @@ void print_peak_memory() {
 
 int main(int argc, char** argv) {
     using namespace hantek;
-    if (argc < 3 || argc > 5) {
-        std::cerr << "Usage: benchmark_recording duration_seconds new_file.lsrec [channels] [triggered|roll|scan]\n";
+    if (argc < 3 || argc > 6) {
+        std::cerr << "Usage: benchmark_recording duration_seconds new_file.lsrec [channels] [triggered|roll|scan] [--sync-on-close]\n";
         return 2;
     }
     const std::string_view duration_arg(argv[1]);
@@ -84,12 +84,17 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    const std::string_view mode_name = argc == 5 ? argv[4] : "triggered";
+    const std::string_view mode_name = argc >= 5 ? argv[4] : "triggered";
     auto mode = core::AcquisitionMode::Triggered;
     if (mode_name == "roll") mode = core::AcquisitionMode::Roll;
     else if (mode_name == "scan") mode = core::AcquisitionMode::Scan;
     else if (mode_name != "triggered") {
         std::cerr << "Expected triggered, roll, or scan mode\n";
+        return 2;
+    }
+    const bool sync_on_close = argc == 6;
+    if (sync_on_close && std::string_view(argv[5]) != "--sync-on-close") {
+        std::cerr << "Expected --sync-on-close\n";
         return 2;
     }
     const auto channel_mask = static_cast<uint8_t>((1u << channels) - 1u);
@@ -138,9 +143,12 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     const auto stopped = sim.stop_acquisition();
+    const auto drain_start = Clock::now();
     queue.finish();
-    const auto closed = writer.close();
-    const double elapsed = Seconds(Clock::now() - start).count();
+    const auto close_start = Clock::now();
+    const auto closed = writer.close(false, recording::ClosureReason::Normal, true, sync_on_close);
+    const auto closed_at = Clock::now();
+    const double elapsed = Seconds(closed_at - start).count();
     const auto cpu_after = process_cpu_seconds();
 #ifdef _WIN32
     IO_COUNTERS io_after{};
@@ -152,6 +160,9 @@ int main(int argc, char** argv) {
     const auto& stats = writer.telemetry();
     std::cout << "mode=" << mode_name << "\nchannels=" << channels
               << "\nconfigured_samples_per_channel_per_second=" << hz
+              << "\nsync_on_close=" << int(sync_on_close)
+              << "\nqueue_drain_ms=" << 1000 * Seconds(close_start - drain_start).count()
+              << "\nclose_ms=" << 1000 * Seconds(closed_at - close_start).count()
               << "\nelapsed_seconds=" << elapsed << "\nblocks=" << stats.total_blocks()
               << "\nsamples=" << stats.total_samples() << "\nbytes=" << std::filesystem::file_size(argv[2])
               << "\ndelivered_samples_per_channel_per_second=" << stats.total_samples() / (channels * elapsed)
@@ -179,7 +190,10 @@ int main(int argc, char** argv) {
               << "\nflush_max_ns=" << queue_stats.max_flush_ns
               << "\nqueue_peak_blocks=" << queue.peak_size() << '\n';
     recording::CaptureReader reader;
-    if (!reader.open(argv[2]) || !reader.verify_remaining() || reader.valid_blocks_read() != stats.total_blocks()) return 1;
+    if (!reader.open(argv[2])) return 1;
+    const auto audit = reader.audit_integrity();
+    if (audit.status != recording::CaptureIntegrityStatus::Complete || !audit.has_completion_trailer ||
+        audit.total_blocks_found != stats.total_blocks()) return 1;
     std::cout << "verified_blocks=" << reader.valid_blocks_read() << '\n';
     if (cpu_before && cpu_after) {
         const double recording_cpu = *cpu_after - *cpu_before;
