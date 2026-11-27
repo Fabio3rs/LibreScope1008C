@@ -1007,3 +1007,5 @@ A leitura de /proc/25385/task/25389/stat separou 175,78 s em espaço de usuário
 Em uma janela de 20 s durante o Roll USB, a mesma thread consumiu 3,45 s no kernel e 0,17 s em espaço de usuário. Houve 18.169 trocas de contexto voluntárias e uma involuntária, cerca de 908 trocas voluntárias por segundo. A amostragem por /proc fornece a cadência agregada de suspensões da thread, sem identificar a operação que motivou cada troca.
 
 Aos 305 min, o segmento USB 61 fechou com 40.131 blocos consecutivos, trailer normal, zero lacunas e zero corrupção. CRC32 integral 0699e666, igual ao manifesto. O prefixo USB auditado passou a 2.659.661 blocos.
+
+O verificador exige a versão 1 do manifesto e nomes de segmento únicos no diretório do manifesto. Um ensaio finalizado de três segundos passou. As mutações para versão desconhecida e nome duplicado foram rejeitadas. Os arquivos e o manifesto atuais não registram UUID compartilhado de sessão. O vínculo conferido nesta versão usa nome, ordem, sequência e CRC integral. A identidade explícita prevista em C07 segue pendente.

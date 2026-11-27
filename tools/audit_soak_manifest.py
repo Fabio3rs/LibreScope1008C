@@ -15,14 +15,19 @@ def check(condition, detail):
         raise SystemExit(detail)
 
 manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+check(manifest.get("manifest_version") == 1, "Unsupported manifest version")
 check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "Normal"),
       "Session has no normal final manifest")
 segments = manifest["segments"]
 check(segments and len(segments) == manifest["total_segments"], "Invalid segment count")
 total_blocks = total_samples = next_sequence = 0
+seen_names = set()
 for index, segment in enumerate(segments, start=1):
-    path = args.manifest.parent / segment["file_name"]
-    check(path.parent == args.manifest.parent and segment["index"] == index, f"Invalid segment {index}")
+    name = segment["file_name"]
+    check(Path(name).name == name and name not in seen_names and segment["index"] == index,
+          f"Invalid segment {index}")
+    seen_names.add(name)
+    path = args.manifest.parent / name
     check(path.stat().st_size == int(segment["file_size_bytes"]), f"Size mismatch: {path}")
     crc = 0
     with path.open("rb") as source:
