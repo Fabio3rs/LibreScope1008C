@@ -8,6 +8,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("daemon")
 parser.add_argument("manifest", type=Path)
 parser.add_argument("--checkpoint", action="store_true")
+parser.add_argument("--expected-gaps", type=int, default=0)
 args = parser.parse_args()
 
 def check(condition, detail):
@@ -20,7 +21,8 @@ check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "N
       "Session has no normal final manifest")
 segments = manifest["segments"]
 check(segments and len(segments) == manifest["total_segments"], "Invalid segment count")
-total_blocks = total_samples = next_sequence = 0
+check(args.expected_gaps >= 0, "Expected gap count must be nonnegative")
+total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
 for index, segment in enumerate(segments, start=1):
     name = segment["file_name"]
@@ -34,23 +36,33 @@ for index, segment in enumerate(segments, start=1):
         while chunk := source.read(262144):
             crc = zlib.crc32(chunk, crc)
     check(crc == int(segment["file_crc32"], 16), f"CRC mismatch: {path}")
-    audit = json.loads(subprocess.check_output([args.daemon, "--audit", path], text=True))
-    check(audit["status"] == "Complete" and audit["has_completion_trailer"]
+    result = subprocess.run([args.daemon, "--audit", path], stdout=subprocess.PIPE, text=True)
+    check(result.stdout.strip(), f"Audit produced no report: {path}")
+    audit = json.loads(result.stdout)
+    gaps = int(audit["gaps_detected"])
+    check(result.returncode == (1 if gaps else 0)
+          and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]
           and audit["closure_reason"] == segment["closure_reason"] == "Normal"
           and not audit["has_terminal_gap"] and not audit["is_truncated"], f"Invalid trailer: {path}")
     blocks = int(audit["total_blocks"])
     samples = int(audit["total_samples_per_channel"])
-    check(int(audit["gaps_detected"]) == int(segment["gaps"]) == int(audit["corrupted_blocks"]) == 0,
+    check(gaps == int(segment["gaps"]) and int(audit["corrupted_blocks"]) == 0,
           f"Gap or corruption: {path}")
     check(int(audit["first_verified_sequence"]) == int(segment["first_sequence"]) == next_sequence
-          and int(audit["last_verified_sequence"]) == int(segment["last_sequence"]) == next_sequence + blocks - 1,
+          and int(audit["last_verified_sequence"]) == int(segment["last_sequence"]),
           f"Sequence mismatch: {path}")
+    sequence_span = int(audit["last_verified_sequence"]) - next_sequence + 1
+    check(sequence_span >= blocks + gaps and (gaps or sequence_span == blocks),
+          f"Sequence span mismatch: {path}")
     check(blocks == int(segment["total_blocks"]) == int(audit["trailer_total_blocks"])
           and samples == int(segment["total_samples_per_channel"]), f"Count mismatch: {path}")
-    next_sequence += blocks
+    next_sequence = int(audit["last_verified_sequence"]) + 1
     total_blocks += blocks
     total_samples += samples
+    total_gaps += gaps
 
 check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(manifest["total_samples_per_channel"]),
       "Manifest totals mismatch")
-print(json.dumps(dict(final=manifest["final"], segments=len(segments), blocks=total_blocks, samples_per_channel=total_samples)))
+check(total_gaps == args.expected_gaps, f"Expected {args.expected_gaps} gaps, found {total_gaps}")
+print(json.dumps(dict(final=manifest["final"], segments=len(segments), blocks=total_blocks,
+                      samples_per_channel=total_samples, gaps=total_gaps)))
