@@ -112,7 +112,7 @@ def check_daemon(executable, directory, fail):
                     started = request("start")
                     recorded = Path(started["file"])
                     assert recorded != failed_file and not started["error"]
-                    status = wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
+                    status = wait_status(lambda s: s["state"] == "recording" and int(s["history_blocks"]) >= 128)
                     assert int(status["history_retained_bytes"]) == sum(
                         int(status[key]) for key in ("history_bytes", "history_spare_bytes", "history_detached_bytes")
                     )
@@ -127,9 +127,14 @@ def check_daemon(executable, directory, fail):
                     region = request("history_range", generation=history["generation"],
                                      sequence=history["first_sequence"], channel=1, blocks=128)
                     assert len(region["spans"]) == 128 and 0 < region["page_points"] < 4000
+                    assert all("analysis_f32le" in span for span in region["spans"])
                     first = region["spans"][0]
-                    assert len(base64.b64decode(first["analysis_f32le"], validate=True)) == 4 * min(
-                        region["page_points"], int(first["voltage_points"])
+                    first_page = base64.b64decode(first["analysis_f32le"], validate=True)
+                    assert len(first_page) == 4 * region["page_points"]
+                    remainder = request("history_block", generation=history["generation"],
+                                        sequence=first["sequence"], channel=1, offset=region["page_points"])
+                    assert first_page + base64.b64decode(remainder["analysis_f32le"], validate=True) == (
+                        base64.b64decode(block["analysis_f32le"], validate=True)
                     )
                     latest = request("latest", if_preview_revision=cleared["preview_revision"])
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
