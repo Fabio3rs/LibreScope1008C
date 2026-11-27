@@ -86,15 +86,36 @@ Documentado em `docs/reverse-engineering/waveform-formats.md` e verificado contr
 
 ## 5. Formato SET (`Default.set`)
 
-Localizado em `Hantek1008C/Default.set`, possui **exatamente 3.074 bytes**.
+As cópias local e instalada de `Default.set` têm **3.074 bytes** e os 36 primeiros bytes coincidem. Os hashes são distintos e estão registrados no [inventário](binary-inventory.md). A primeira diferença no conteúdo está em `0x66`. Ao todo, 1.437 bytes diferem.
 - **0x00..0x0F (16 bytes):** Assinatura mágica UTF-16LE `L"HTK-DSO\0"`.
-- **0x10..0x23 (20 bytes):** Bloco de rede herdado da base comum de osciloscópios de rede Hantek (IP padrão `192.168.1.20`, máscara `255.255.255.0`, gateway `192.168.1.1`, porta `50000`).
-- **0x24..0xC01 (3.038 bytes):** Serialização binária da estrutura MFC de parâmetros de canais:
-  - Habilitação dos 8 canais analógicos.
-  - Divisão de tensão ($V/\text{div}$) e acoplamento (DC/AC/GND).
-  - Base de tempo ($t/\text{div}$) e posição do gatilho horizontal.
-  - Gatilho: canal selecionado, borda de subida/descida, nível analógico de disparo.
-  - Parâmetros dos cursores (Horizontal, Vertical, Trace, Cross) e ativação de canal matemático.
+- **0x10..0x23 (20 bytes):** A sequência contém `00 00 02 00`, seguida por três palavras de 32 bits em little endian compatíveis com `192.168.1.20`, `255.255.255.0` e `192.168.1.1`, e `50 C3 03 00`. A palavra de 16 bits `0xC350` é compatível com a porta 50.000. A função dos demais bytes depende da rotina de leitura.
+- **0x24..0xC01 (3.038 bytes):** O conteúdo varia entre as duas amostras. No trecho a partir de `0xB4`, vários bytes alternados mudam juntos.
+
+O Ghidra mostrou dois caminhos para o mesmo nome no PE32 `Scope.exe` do inventário, com base `0x00400000`. O literal UTF-16 de caminho está em VA `0x0048BF90` e a assinatura em `0x00491E84`.
+
+- O leitor curto em `0x004597D0` (RVA `0x597D0`) confere sete unidades UTF-16 e lê apenas até `0x21`, inclusive. O escritor em `0x0045A0C0` usa a mesma sequência de larguras. Os campos de `0x12`, `0x14`, `0x18`, `0x1C` e `0x20` correspondem, nessa ordem, aos deslocamentos `+0x264`, `+0x268`, `+0x270`, `+0x274` e `+0x26C` no objeto desse leitor.
+- O caminho de abertura em `0x0046C200` chama `0x00461BB0`, que confere a assinatura e chama `0x00462790` e, por essa função, `0x0043F5E0`. O leitor completo consome as mesmas larguras até `0x21`, lê uma palavra em `0x22` para o campo `+0x115F8`, e começa a ler registros condicionais a partir de `0x24`. A palavra de `0x22` vale 3 nas duas amostras e aparece como índice de canal de fallback no leitor. O caminho de escrita chama `0x004641A0` → `0x00464520` → `0x00442FC0`.
+
+O encadeamento e as larguras acima foram verificados estaticamente. A correspondência dos campos de aquisição e do restante do arquivo ainda requer gravações com uma alteração por vez no original.
+
+### Registros dos oito canais
+
+Em `0x00442FC0`, o escritor percorre oito índices. Para cada um, grava um DWORD a partir de `this + 0x17EEC + índice * 0xA0`. Quando o DWORD vale zero, o registro termina após quatro bytes. Quando é diferente de zero, seguem 26 bytes, com a sequência de larguras abaixo. O leitor `0x0043F5E0` chama `0x004417E0` com o DWORD e o índice e só lê o restante quando o DWORD é não nulo.
+
+| Offset no registro | Largura em bytes | Campo de origem no escritor, sem stride |
+|---:|---:|---:|
+| `0x00` | 4 | `+0x17EEC` |
+| `0x04` | 2 | `+0x17EF0` |
+| `0x06` | 2 | `+0x17EF2` |
+| `0x08` | 2 | `+0x17EF4` |
+| `0x0A` | 4 | `+0x17EFC` |
+| `0x0E` | 4 | `+0x17F00` |
+| `0x12` | 2 | `+0x17EF6` |
+| `0x14` | 2 | `+0x17EF8` |
+| `0x16` | 4 | `+0x17F04` |
+| `0x1A` | 4 | `+0x17F08` |
+
+As duas cópias de `Default.set` contêm o mesmo primeiro registro de 30 bytes em `0x24`, seguido de sete registros de quatro bytes com DWORD zero. Essa sequência termina em `0x5E`, onde o escritor emite uma palavra de `+0x183E0` e um DWORD de `+0x117F4`. A tabela identifica a serialização observada. Os valores apresentados na interface ainda precisam de validação diferencial.
 
 ---
 
