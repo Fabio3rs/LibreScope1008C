@@ -298,6 +298,9 @@ int audit_capture(const std::filesystem::path& path) {
     if (report.trailer_total_blocks) {
         out["trailer_total_blocks"] = std::to_string(*report.trailer_total_blocks);
     }
+    if (report.trailer_overruns) {
+        out["trailer_overruns"] = std::to_string(*report.trailer_overruns);
+    }
     if (report.first_verified_sequence)
         out["first_verified_sequence"] = std::to_string(*report.first_verified_sequence);
     if (report.last_verified_sequence)

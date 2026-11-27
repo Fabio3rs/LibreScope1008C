@@ -656,6 +656,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         // Read the packed field by value before optional's forwarding assignment.
         const uint64_t trailer_total_blocks = trailer_->total_blocks;
         report.trailer_total_blocks = trailer_total_blocks;
+        const uint32_t trailer_overruns = trailer_->overruns_count;
+        report.trailer_overruns = trailer_overruns;
     }
 
     if (report.block_timestamp_regressions != 0) {

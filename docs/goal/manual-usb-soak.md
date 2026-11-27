@@ -32,6 +32,8 @@ py -3 tools/run_manual_soak.py validate .\build_qt6_official\librescope_acqd.exe
 
 A saída zero exige encerramento bem-sucedido do daemon em `run.json`, resumo de `capture.log` com zero overruns e descartes de fila, manifesto final normal, pelo menos oito horas verificadas, zero lacunas, CRCs corretos, sequência e identidade coerentes, trailers normais e totais consistentes. Guarde o JSON da auditoria, o log, a revisão do binário e os arquivos da sessão. O JSON reporta cadência de entrega e retrocessos no eixo estimado pelo relógio do host. Essas medidas não determinam continuidade do ADC.
 
+O daemon atual também expõe o contador de overruns de cada trailer. O auditor rejeita um contador diferente de zero mesmo quando os CRCs e o manifesto conferem. Versões antigas do executável podem omitir esse campo.
+
 Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. O resultado parcial não cumpre o aceite de oito horas. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o [auditor de manifestos](../../tools/audit_soak_manifest.py) em modo checkpoint.
 
 ## Teste rápido do roteiro

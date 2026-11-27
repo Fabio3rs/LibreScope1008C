@@ -106,6 +106,7 @@ for index, segment in enumerate(segments, start=1):
     )
     check((normal_trailer or interrupted_tail) and not audit["has_terminal_gap"]
           and not audit["is_truncated"], f"Invalid trailer: {path}")
+    check(int(audit.get("trailer_overruns", 0)) == 0, f"Overruns recorded in trailer: {path}")
     blocks = int(audit["total_blocks"])
     samples = int(audit["total_samples_per_channel"])
     check(gaps == int(segment["gaps"]) and int(audit["corrupted_blocks"]) == 0,

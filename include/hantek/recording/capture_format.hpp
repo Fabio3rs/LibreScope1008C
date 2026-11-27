@@ -406,6 +406,7 @@ struct CaptureIntegrityReport {
     bool has_terminal_gap{false};
     std::optional<ClosureReason> closure_reason;
     std::optional<uint64_t> trailer_total_blocks;
+    std::optional<uint32_t> trailer_overruns;
     std::optional<uint64_t> first_verified_sequence;
     std::optional<uint64_t> last_verified_sequence;
     std::optional<uint64_t> first_verified_timestamp_ns;

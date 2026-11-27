@@ -3,8 +3,10 @@ import csv
 import json
 from pathlib import Path
 import subprocess
+import struct
 import sys
 import tempfile
+import zlib
 
 fixture, daemon, audit, exporter, recovery = map(Path, sys.argv[1:])
 with tempfile.TemporaryDirectory() as directory:
@@ -59,6 +61,21 @@ with tempfile.TemporaryDirectory() as directory:
 
     segments = sorted(base.parent.glob("capture_part*.lsrec"))
     original_data = [segment.read_bytes() for segment in segments]
+    # Keep the trailer and manifest CRCs valid so the overrun itself causes rejection.
+    with_overrun = bytearray(original_data[-1])
+    assert with_overrun[-64:].startswith(b"LSEND01")
+    struct.pack_into("<I", with_overrun, len(with_overrun) - 8, 1)
+    struct.pack_into("<I", with_overrun, len(with_overrun) - 4,
+                     zlib.crc32(with_overrun[-64:-4]))
+    segments[-1].write_bytes(with_overrun)
+    changed = json.loads(manifest.read_bytes())
+    changed["segments"][-1]["file_crc32"] = f"{zlib.crc32(with_overrun):08x}"
+    mutated.write_text(json.dumps(changed), encoding="utf-8")
+    rejected = subprocess.run([sys.executable, audit, daemon, mutated, "--expected-gaps", "1"],
+                              capture_output=True, text=True)
+    assert rejected.returncode == 1 and "Overruns recorded in trailer" in rejected.stderr
+    segments[-1].write_bytes(original_data[-1])
+
     rebuilt = base.with_name("rebuilt.json")
     original_manifest = manifest.rename(base.with_name("original.json"))
     reconstructed = subprocess.run([recovery, "--rebuild-manifest", base],
