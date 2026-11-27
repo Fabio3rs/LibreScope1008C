@@ -806,7 +806,7 @@ ApplicationWindow {
             // Banner de Diagnóstico Automotivo em Tempo Real (MeasDll.dll)
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: Math.max(gapNeighborButton.visible ? 48 : 30,
+                implicitHeight: Math.max(gapNeighborButton.visible || replayExportButton.visible ? 48 : 30,
                                          captureStatus.implicitHeight + 8)
                 color: ScopeTheme.surfaceDark
                 border.color: ScopeTheme.border
@@ -865,6 +865,7 @@ ApplicationWindow {
                     TouchButton {
                         id: replayExportButton
                         objectName: "replayExportButton"
+                        Layout.minimumHeight: minTouchHeight
                         visible: scopeController && (scopeController.canExportReplay || scopeController.replayExportBusy)
                         text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
                         onClicked: {

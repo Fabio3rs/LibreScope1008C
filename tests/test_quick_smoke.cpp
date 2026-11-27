@@ -1734,11 +1734,18 @@ int main(int argc, char* argv[]) {
     window->resize(800, 480);
     if (!QTest::qWaitFor([&] { return window->size() == QSize(800, 480); }))
         return smoke_failure(__LINE__);
-    QTest::qWait(100);
     auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
     auto* hostTimeItem = window->findChild<QQuickItem*>("replayExportHostTimeItem");
     auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
-    if (!exportDialog || !tapChannelControl(exportButton)) {
+    const auto exportFitsBanner = [&] {
+        if (!exportButton || !exportButton->isVisible() || !exportButton->parentItem() ||
+            exportButton->height() < 44 || exportButton->width() < 44) return false;
+        const auto* row = exportButton->parentItem();
+        const auto bounds = exportButton->boundingRect();
+        return row->boundingRect().contains(exportButton->mapRectToItem(row, bounds)) &&
+               QRectF(QPointF{}, QSizeF(window->size())).contains(exportButton->mapRectToScene(bounds));
+    };
+    if (!exportDialog || !QTest::qWaitFor(exportFitsBanner) || !tapChannelControl(exportButton)) {
         if (exportButton) {
             const auto rect = exportButton->mapRectToScene(exportButton->boundingRect());
             std::cerr << "Replay export button visible=" << exportButton->isVisible()
@@ -1896,7 +1903,7 @@ int main(int argc, char* argv[]) {
             replayRate->property("text").toString() != QStringLiteral("—"))
             return smoke_failure(__LINE__);
         if (scope_ctrl.can_export_replay() || !scope_ctrl.replay_export_busy() ||
-            !exportButton->isVisible() ||
+            !exportFitsBanner() ||
             exportButton->property("text").toString() != QStringLiteral("Cancelar exportação") ||
             !captureStatus->property("text").toString().contains(scope_ctrl.replay_export_status()))
             return smoke_failure(__LINE__);
