@@ -10,10 +10,13 @@
 #include <span>
 #include <vector>
 
+#include "hantek/core/samples.hpp"
+
 namespace hantek::storage {
 
 enum class ScopeDrcError {
-    Truncated, UnsupportedMetadata, InvalidRecord, Cancelled, OpenFailed, FrameOutOfRange
+    Truncated, UnsupportedMetadata, InvalidRecord, Cancelled, OpenFailed, FrameOutOfRange,
+    UnsupportedProbe, SampleLimitExceeded
 };
 
 struct ScopeDrcWaveform {
@@ -41,6 +44,9 @@ public:
     [[nodiscard]] std::size_t frame_count() const noexcept { return frame_offsets_.size(); }
     [[nodiscard]] std::expected<void, ScopeDrcError> read_frame(
         std::size_t frame, const std::function<bool(const ScopeDrcWaveform&)>& visitor);
+    // Builds a nominal display frame. The limit applies across all channels.
+    [[nodiscard]] std::expected<core::SampleBatch, ScopeDrcError>
+    read_display_frame(std::size_t frame, std::size_t max_samples);
 
 private:
     std::ifstream input_;

@@ -1,4 +1,5 @@
 #include "hantek/storage/scope_drc.hpp"
+#include "hantek/storage/scope_csv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -163,6 +164,39 @@ std::expected<void, ScopeDrcError> IndexedScopeDrc::read_frame(
     input_.clear();
     if (!input_.seekg(frame_offsets_[frame])) return std::unexpected(ScopeDrcError::Truncated);
     return decode_frame(input_, probe_indices_, frame, visitor);
+}
+
+std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrc::read_display_frame(
+    std::size_t frame, std::size_t max_samples) {
+    core::SampleBatch batch;
+    batch.source = core::SignalSource::RecordingReplay;
+    batch.time_quality = core::TimeQuality::Unknown;
+    batch.sequence_id = frame + 1;
+    auto failure = ScopeDrcError::Cancelled;
+    const auto result = read_frame(frame, [&](const ScopeDrcWaveform& waveform) {
+        if (waveform.probe_index >= 12) {
+            failure = ScopeDrcError::UnsupportedProbe;
+            return false;
+        }
+        const auto channel = waveform.channel - 1;
+        auto& values = batch.channels[channel];
+        if (waveform.sample_offset == 0) {
+            if (waveform.sample_count > max_samples) {
+                failure = ScopeDrcError::SampleLimitExceeded;
+                return false;
+            }
+            max_samples -= waveform.sample_count;
+            values.reserve(waveform.sample_count);
+            batch.transforms[channel].unit = waveform.probe_index < 6
+                ? core::PhysicalUnit::Volts : core::PhysicalUnit::Amperes;
+        }
+        for (auto sample : waveform.samples)
+            values.push_back(*scope_export_raw_to_physical(
+                sample, waveform.probe_index, waveform.vertical_scale_index));
+        return true;
+    });
+    if (!result) return std::unexpected(result.error() == ScopeDrcError::Cancelled ? failure : result.error());
+    return batch;
 }
 
 } // namespace hantek::storage

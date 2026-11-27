@@ -253,6 +253,8 @@ No replay, `0x004404A0` busca a posição do quadro, chama `0x0043DC00` para cad
 
 `IndexedScopeDrc` em `hantek_core` indexa os offsets de um segmento imutável. A abertura verifica os limites de cada registro e pula seus payloads, sem decodificá-los. A busca decodifica somente o quadro solicitado por meio do mesmo leitor em lotes usado na exportação. Um probe no Windows leu todos os quadros em ordem inversa e comparou as amostras com a leitura sequencial. Os 36 quadros de oito canais e os 125 de CH1 coincidiram. O índice opera por segmento. A navegação na GUI ainda precisa usar essa API.
 
+`IndexedScopeDrc::read_display_frame()` entrega um `SampleBatch` com valores nominais e unidades de ponta dos canais disponíveis, sequência baseada no quadro e qualidade temporal desconhecida. O chamador passa um limite total de amostras do quadro. O teste de formatos legados verifica os valores convertidos, a leitura em mais de um lote, a ausência de taxa válida e a rejeição de um quadro que excede esse limite.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.

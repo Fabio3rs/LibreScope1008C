@@ -443,6 +443,14 @@ void test_scope_drc_stream() {
         return true;
     };
     TEST_ASSERT(index->read_frame(1, check_second));
+    const auto display = index->read_display_frame(0, 8194);
+    TEST_ASSERT(display && display->source == hantek::core::SignalSource::RecordingReplay &&
+                !display->is_sample_rate_valid() && display->sequence_id == 1);
+    TEST_ASSERT(display->channels[0].size() == 8193 && display->channels[7].size() == 1);
+    TEST_ASSERT(display->channels[0].back() == *scope_export_raw_to_physical(-1, 1, 6));
+    TEST_ASSERT(display->channels[7][0] == *scope_export_raw_to_physical(42, 0, 4));
+    const auto limited = index->read_display_frame(0, 8193);
+    TEST_ASSERT(!limited && limited.error() == ScopeDrcError::SampleLimitExceeded);
     const auto cancelled = index->read_frame(0, [](const ScopeDrcWaveform&) { return false; });
     TEST_ASSERT(!cancelled && cancelled.error() == ScopeDrcError::Cancelled);
     TEST_ASSERT(index->read_frame(1, check_second));
