@@ -21,10 +21,38 @@
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
+#include "hantek/storage/scope_set.hpp"
+#include "hantek/storage/session_document.hpp"
 
 using namespace hantek;
 
 namespace {
+
+int import_set_vertical(const char* set_path, const char* session_path) {
+    std::ifstream input(set_path, std::ios::binary);
+    if (!input) {
+        std::cerr << "Não foi possível abrir o arquivo SET.\n";
+        return 1;
+    }
+    const auto settings = storage::read_scope_set_channels(input);
+    if (!settings) {
+        std::cerr << (settings.error() == storage::ScopeSetError::InvalidHeader
+                      ? "Cabeçalho SET inválido.\n" : "Tabela de canais SET truncada.\n");
+        return 1;
+    }
+    auto [session, result] = storage::SessionDocument::load_from_file(session_path);
+    if (!session) {
+        std::cerr << result.error << '\n';
+        return 1;
+    }
+    for (const auto& warning : result.warnings) std::cerr << warning << '\n';
+    if (const auto applied = storage::apply_scope_set_vertical(*settings, *session); !applied) {
+        std::cerr << applied.error() << '\n';
+        return 1;
+    }
+    std::cout << session->to_json_string(true) << '\n';
+    return std::cout ? 0 : 1;
+}
 
 int run_doctor(const char* cli_path, std::span<char*> options) {
 #ifdef _WIN32
@@ -84,6 +112,7 @@ void print_help(const char* prog_name) {
               << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n\n"
               << "Opcoes de Diagnostico e Portabilidade (G38):\n"
               << "  --doctor [--json] [--claim|--protocol]  Diagnostico USB, passivo por padrao\n"
+              << "  --import-set-vertical SET SESSION  Importa escala e sonda para uma sessão JSON em stdout\n"
               << "  --help                   Exibe esta mensagem de ajuda\n\n"
               << "Exemplo:\n"
               << "  " << prog_name << " --mode sim --channels 4 --duration 1.0 --sparkline\n"
@@ -132,6 +161,11 @@ core::SampleRateCode parse_rate(std::string_view r) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    if (argc > 1 && std::string_view(argv[1]) == "--import-set-vertical") {
+        if (argc == 4) return import_set_vertical(argv[2], argv[3]);
+        std::cerr << "Uso: hantek_cli --import-set-vertical entrada.set sessao.json\n";
+        return 2;
+    }
     std::string mode = "sim";
     std::string file_path = "";
     int channels = 4;

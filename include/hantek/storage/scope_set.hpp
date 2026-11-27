@@ -5,11 +5,14 @@
 #include <expected>
 #include <istream>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "hantek/core/types.hpp"
 
 namespace hantek::storage {
+
+struct SessionDocument;
 
 struct ScopeSetProbe {
     std::string_view label;
@@ -36,5 +39,9 @@ enum class ScopeSetError { InvalidHeader, TruncatedChannelTable };
 // belongs to other settings and is left unread.
 [[nodiscard]] std::expected<ScopeSetChannels, ScopeSetError>
 read_scope_set_channels(std::istream& input);
+
+// Applies the verified vertical settings atomically to an existing session.
+[[nodiscard]] std::expected<void, std::string>
+apply_scope_set_vertical(const ScopeSetChannels& settings, SessionDocument& session);
 
 } // namespace hantek::storage

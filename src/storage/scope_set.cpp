@@ -1,4 +1,5 @@
 #include "hantek/storage/scope_set.hpp"
+#include "hantek/storage/session_document.hpp"
 
 #include <algorithm>
 
@@ -61,6 +62,52 @@ std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istr
         channel = ScopeSetChannel{read_word(record.data()), read_word(record.data() + 4)};
     }
     return result;
+}
+
+std::expected<void, std::string> apply_scope_set_vertical(
+    const ScopeSetChannels& settings, SessionDocument& session) {
+    using enum calibration::ProbeType;
+    static constexpr std::array types{
+        Voltage1X, Voltage10X, Voltage100X, Voltage1000X, Custom, Voltage20X,
+        CurrentClamp_CC65_10mA, CurrentClamp_CC65_100mA,
+        CurrentClamp_CC650_100mA, CurrentClamp_CC650_1A, Custom, Custom,
+    };
+
+    auto channels = session.channels;
+    auto trigger = session.trigger;
+    for (std::size_t i = 0; i < channels.size(); ++i) {
+        if (!settings.channels[i]) continue;
+        const auto& legacy = *settings.channels[i];
+        const auto input_scale = legacy.input_volts_per_division();
+        const auto probe = legacy.probe();
+        if (!input_scale || !probe) {
+            return std::unexpected("CH" + std::to_string(i + 1) + ": unsupported SET scale or probe index");
+        }
+        auto& channel = channels[i];
+        auto spec = calibration::get_standard_probe(types[legacy.probe_index]);
+        if (spec.type == Custom) {
+            spec.name = probe->label;
+            spec.scale_factor = static_cast<float>(probe->factor);
+            spec.unit = probe->unit;
+            spec.max_physical_range = 0.0f; // Unknown for a generic SET probe.
+            spec.is_current_clamp = probe->unit == core::PhysicalUnit::Amperes;
+            spec.is_high_voltage = !spec.is_current_clamp;
+        }
+        if (channel.profile.probe.unit != spec.unit ||
+            channel.profile.probe.scale_factor != spec.scale_factor ||
+            channel.profile.probe.name != spec.name) {
+            channel.profile.user_zero_offset = 0.0f;
+            channel.offset_volts = 0.0;
+            if (trigger.channel == static_cast<int>(i)) trigger.level_volts = 0.0;
+        }
+        channel.volt_div = *input_scale * probe->factor;
+        channel.probe_type = spec.type;
+        channel.probe = spec;
+        channel.profile.probe = std::move(spec);
+    }
+    session.channels = std::move(channels);
+    session.trigger = trigger;
+    return {};
 }
 
 } // namespace hantek::storage

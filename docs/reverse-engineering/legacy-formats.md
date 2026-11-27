@@ -166,7 +166,9 @@ Com o índice de escala 8 (5 V/div na entrada), o mesmo teste em Demo verificou 
 
 O JSON do inspetor mantém `input_volts_per_division` para a entrada e informa `display_amps_per_division` para os índices 6–11. Para os índices 0–5, informa `display_volts_per_division`. Os valores representam as escalas nominais observadas na interface.
 
-O leitor headless `read_scope_set_channels()` em `hantek_core` consome o prefixo e os oito registros de canal. Ele preserva os índices brutos, retorna a escala nominal de entrada e os metadados da ponta quando o índice é conhecido e deixa o restante do arquivo no stream. A aplicação das configurações a uma sessão ainda está pendente.
+O leitor headless `read_scope_set_channels()` em `hantek_core` consome o prefixo e os oito registros de canal. Ele preserva os índices brutos, retorna a escala nominal de entrada e os metadados da ponta quando o índice é conhecido e deixa o restante do arquivo no stream.
+
+Para importar os ajustes verticais verificados em uma sessão existente, execute `hantek_cli --import-set-vertical entrada.set sessao.json > nova-sessao.json` em um shell com redirecionamento UTF-8, usando um destino diferente da sessão de origem. A CLI escreve a sessão em stdout e os diagnósticos em stderr. A importação aplica a escala de exibição e o perfil da ponta nos canais presentes. As pontas sem perfil de catálogo são representadas como personalizadas, com unidade e fator observados. A troca de ponta limpa a tara, o deslocamento vertical e o nível de disparo se o canal for a fonte de trigger. Os coeficientes ADC da sessão são preservados. Índices desconhecidos interrompem a importação inteira. A operação cobre somente os campos verticais verificados.
 
 
 ---
@@ -202,7 +204,7 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 
 ## 7. Implementação e Testes no LibreScope1008C
 
-A importação de configurações SET e de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão de arquivos existentes depende de amostras e da validação dos campos no aplicativo original.
+A importação SET cobre escala vertical e ponta por canal. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
 
 Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)

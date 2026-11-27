@@ -14,6 +14,7 @@
 #include "hantek/storage/legacy_tsv_export.hpp"
 #include "hantek/storage/scope_csv.hpp"
 #include "hantek/storage/scope_set.hpp"
+#include "hantek/storage/session_document.hpp"
 #include "temp_directory.hpp"
 
 using namespace hantek::storage;
@@ -328,11 +329,34 @@ void test_scope_set_channels() {
                 second.probe()->factor == 10);
     TEST_ASSERT(input.peek() == 't');
 
+    auto session = SessionDocument::create_default();
+    session.channels[0].profile.gain_correction = 1.25f;
+    session.channels[0].profile.user_zero_offset = 2.0f;
+    session.channels[0].offset_volts = 3.0;
+    session.channels[2].volt_div = 0.25;
+    session.trigger.level_volts = 4.0;
+    TEST_ASSERT(apply_scope_set_vertical(*result, session));
+    const auto [restored, restore_result] =
+        SessionDocument::from_json_string(session.to_json_string(false));
+    TEST_ASSERT(restored && restore_result.success);
+    const auto& ch1 = restored->channels[0];
+    TEST_ASSERT(ch1.volt_div == 5000.0 && ch1.profile.probe.unit == PhysicalUnit::Amperes);
+    TEST_ASSERT(ch1.profile.probe.scale_factor == 1000.0f && ch1.probe.name == "CC1100(1100A)");
+    TEST_ASSERT(ch1.profile.gain_correction == 1.25f && ch1.profile.user_zero_offset == 0.0f);
+    TEST_ASSERT(ch1.offset_volts == 0.0 && restored->trigger.level_volts == 0.0);
+    TEST_ASSERT(restored->channels[1].volt_div == 10.0 && restored->channels[2].volt_div == 0.25);
+
     fixture[0x2d] = 1;
     std::istringstream unknown_index(fixture);
     const auto unknown = read_scope_set_channels(unknown_index);
     TEST_ASSERT(unknown && unknown->channels[0]->probe_index == 267 &&
                 !unknown->channels[0]->probe());
+    auto partial_failure = *result;
+    partial_failure.channels[0]->scale_index = 0;
+    partial_failure.channels[1]->probe_index = 267;
+    const auto before = session.to_json_string(false);
+    TEST_ASSERT(!apply_scope_set_vertical(partial_failure, session));
+    TEST_ASSERT(session.to_json_string(false) == before);
 
     std::istringstream truncated(fixture.substr(0, 0x42 - 1));
     const auto missing = read_scope_set_channels(truncated);
