@@ -366,6 +366,9 @@ with tempfile.TemporaryDirectory() as temp:
         bad = stamps.copy()
         bad[offsets[lost]+36] ^= 1
         gap, _ = scan(bad)
+        assert gap["sample_boundary_index"] == str(sum(
+            int.from_bytes(stamps[offset + 20:offset + 24], "little") for offset in offsets[:lost]
+        ))
         before = str(base_ns + lost - 1) if lost else None
         after = str(base_ns + lost + 1) if lost + 1 < len(offsets) else None
         assert (gap["previous_block_time_ns"], gap["resumed_block_time_ns"]) == (before, after)

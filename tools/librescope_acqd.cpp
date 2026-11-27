@@ -238,7 +238,7 @@ int scan_gaps(const std::filesystem::path& path) {
         std::cerr << to_string(opened.error()) << '\n';
         return 1;
     }
-    uint64_t windows = 0, gaps = 0;
+    uint64_t windows = 0, gaps = 0, readable_samples = 0;
     std::optional<uint64_t> previous_time_ns;
     const auto report = [&](const CaptureGap& gap, std::optional<uint64_t> resumed_time_ns) {
         auto decimal = [](std::optional<uint64_t> value) { return value ? Json(std::to_string(*value)) : Json(); };
@@ -255,6 +255,7 @@ int scan_gaps(const std::filesystem::path& path) {
         }
         std::cout << Json(Json::object{{"event", "gap"}, {"reason", std::string(to_string(gap.reason))},
             {"begin_offset", std::to_string(gap.begin_offset)}, {"end_offset", std::to_string(gap.end_offset)},
+            {"sample_boundary_index", std::to_string(readable_samples)},
             {"previous_block_time_s", seconds(previous_time_ns)},
             {"resumed_block_time_s", seconds(resumed_time_ns)},
             {"previous_block_time_ns", decimal(previous_time_ns)}, {"resumed_block_time_ns", decimal(resumed_time_ns)},
@@ -268,7 +269,12 @@ int scan_gaps(const std::filesystem::path& path) {
         auto window = reader.read_next_header_recovering([&](const CaptureGap& found) { gap = found; });
         const auto time_ns = window ? std::optional(static_cast<uint64_t>(window->timestamp_ns)) : std::nullopt;
         if (gap) report(*gap, time_ns);
-        if (window) { previous_time_ns = time_ns; ++windows; continue; }
+        if (window) {
+            previous_time_ns = time_ns;
+            readable_samples += window->points_per_channel;
+            ++windows;
+            continue;
+        }
         if (window.error() != ReadError::EndOfFile) {
             std::cerr << to_string(window.error()) << '\n';
             return 1;
