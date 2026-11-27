@@ -405,6 +405,10 @@ void test_fft_padding_nyquist_and_gaps() {
     TEST_ASSERT(FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
         FftScaleType::Linear, 128, 0, 128).valid);
     TEST_ASSERT(!FftProcessor::compute(samples, std::numeric_limits<double>::infinity()).valid);
+    const std::vector<float> finite_samples(256, 1.0f);
+    TEST_ASSERT(!FftProcessor::compute(finite_samples, std::numeric_limits<double>::denorm_min()).valid);
+    TEST_ASSERT(!FftProcessor::compute(finite_samples, 2000.0, FftWindowType::Rectangular,
+        FftScaleType::Linear, 1024, finite_samples.size(), 16).valid);
 }
 
 void test_fft_large_sizes_and_twiddle_stability() {

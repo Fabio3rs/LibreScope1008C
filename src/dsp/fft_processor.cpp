@@ -150,6 +150,9 @@ FftResult FftProcessor::compute(
     }
 
     const auto copy_len = std::min(slice.size(), n);
+    const double frequency_step = sample_rate / static_cast<double>(n);
+    const double window_duration = static_cast<double>(copy_len) / sample_rate;
+    if (frequency_step <= 0.0 || !std::isfinite(window_duration)) return result;
     // Each worker keeps only its last plan and window, without shared locks.
     const auto& plan = radix2_plan(n);
     struct WindowCoefficients {
@@ -191,8 +194,8 @@ FftResult FftProcessor::compute(
     const size_t num_bins = n / 2 + 1;
     result.magnitudes.resize(num_bins, 0.0);
     result.phases.resize(num_bins, 0.0);
-    result.frequency_step = sample_rate / static_cast<double>(n);
-    result.window_duration = static_cast<double>(copy_len) / sample_rate;
+    result.frequency_step = frequency_step;
+    result.window_duration = window_duration;
     result.nyquist_frequency = sample_rate * 0.5;
 
     // Escala unilateral de pico. DC e Nyquist têm peso unitário.
