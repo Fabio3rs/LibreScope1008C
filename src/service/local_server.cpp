@@ -521,6 +521,7 @@ struct Session {
                 reply["analysis_blocks"] = static_cast<int>(analysis_blocks);
                 reply["analysis_generation"] = std::to_string(analysis_generation);
                 reply["analysis_first_sequence"] = std::to_string(analysis_first_sequence);
+                if (!batch.session_id.empty()) reply["analysis_session_id"] = batch.session_id;
                 reply["analysis_configuration_segment"] = std::to_string(batch.configuration_segment_id);
                 reply["analysis_gap_before"] = analysis_gap_before;
                 if (analysis_gap_before && analysis_gap_duration_ns)

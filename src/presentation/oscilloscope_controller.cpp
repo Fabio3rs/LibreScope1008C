@@ -536,7 +536,8 @@ void OscilloscopeController::service_reply() {
                 const auto firstSequence = reply.value("analysis_first_sequence").toString().toULongLong(&firstSequenceValid);
                 if (firstSequenceValid && firstSequence <= batch.sequence_id)
                     batch.sequence_id = firstSequence;
-                batch.configuration_segment_id = reply.value("analysis_configuration_segment").toString().toULongLong();
+                batch.session_id = reply.value("analysis_session_id").toString().toStdString();
+                batch.configuration_segment_id = reply.value("analysis_configuration_segment").toString().toUInt();
                 batch.has_discontinuity = reply.value("analysis_gap_before").toBool();
                 if (batch.has_discontinuity)
                     batch.gap_duration_ns = reply.value("analysis_gap_duration_ns").toString().toULongLong();

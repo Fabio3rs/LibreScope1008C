@@ -61,6 +61,8 @@ With analysis enabled, `analysis_blocks` requests blocks ending at the preview s
 
 `analysis_generation` is the decimal capture generation used by `history_range`. Together with `analysis_first_sequence` and `analysis_blocks`, it identifies the window even when a later acquisition reuses sequence numbers.
 
+`analysis_session_id` carries the producer's session identity when available.
+
 For Roll, `analysis_points` is an optional target per channel between 1 and 65,536. The service walks backward over up to `analysis_blocks` (maximum 128) and retains whole contiguous blocks, stopping at the target, a history boundary, or the 65,536-point ceiling. The returned sample arrays report the actual available count. JSON replies are newline-delimited and bounded to 4 MiB including the delimiter.
 
 Send `{"v":1,"op":"configure_history","history_bytes":67108864}` to set the RAM history budget independently of acquisition settings. The value must be an integer between 0 and 512 MiB. A changed budget starts a new history generation while acquisition and recording can continue. The reply acknowledges the applied budget as `history_budget_bytes`. `history_bytes` counts active blocks and `history_retained_bytes` includes reserves and blocks still held by readers.
