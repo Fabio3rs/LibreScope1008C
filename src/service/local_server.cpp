@@ -408,6 +408,7 @@ struct Session {
             reply["queue_capacity"] = static_cast<int>(diagnostics.queue_capacity);
             reply["max_write_ns"] = std::to_string(diagnostics.max_write_ns);
             reply["max_flush_ns"] = std::to_string(diagnostics.max_flush_ns);
+            reply["flush_ms"] = static_cast<int>(diagnostics.flush_ms);
             reply["max_queue_wait_ns"] = std::to_string(diagnostics.max_queue_wait_ns);
             reply["max_rotation_ns"] = std::to_string(diagnostics.max_rotation_ns);
             reply["occupied_queue_blocks"] = static_cast<int>(diagnostics.occupied_queue_blocks);
@@ -900,6 +901,7 @@ struct Session {
         uint64_t rotate_seconds = 0;
         uint64_t disk_reserve_bytes = 0;
         uint64_t queue_blocks = 0;
+        uint64_t flush_ms = 0;
         const bool has_disk_reserve = request.object_items().contains("disk_reserve_bytes");
         const bool recording = record.is_bool() ? record.bool_value() : record_enabled;
         const auto read_recording_limit = [&](const char* name, uint64_t& limit, double minimum) {
@@ -921,6 +923,8 @@ struct Session {
                                   static_cast<double>(recording::RecordingQueue::min_capacity)) ||
             queue_blocks > recording::RecordingQueue::max_capacity_limit)
             return error("queue_blocks requires recording and an integer between 2 and 4096");
+        if (!read_recording_limit("flush_ms", flush_ms, 1) || flush_ms > 60'000)
+            return error("flush_ms requires recording and an integer between 1 and 60000");
         const auto& sync = request["sync_on_close"];
         if (request.object_items().contains("sync_on_close") &&
             (!sync.is_bool() || (sync.bool_value() && !recording)))
@@ -937,12 +941,12 @@ struct Session {
         record_enabled = recording;
         return start_worker(rotate_bytes, rotate_seconds,
                             has_disk_reserve ? std::optional{disk_reserve_bytes} : std::nullopt, sync.bool_value(),
-                            queue_blocks);
+                            queue_blocks, flush_ms);
     }
 
     Json::object start_worker(uint64_t rotate_bytes = 0, uint64_t rotate_seconds = 0,
                               std::optional<uint64_t> disk_reserve_bytes = std::nullopt, bool sync_on_close = false,
-                              uint64_t queue_blocks = 0) {
+                              uint64_t queue_blocks = 0, uint64_t flush_ms = 0) {
         if (generator_may_be_active()) return error("stop the generator before starting acquisition");
         release_generator_device();
         std::string output;
@@ -975,6 +979,7 @@ struct Session {
                 args.insert(args.end(), {"--disk-reserve-bytes", std::to_string(*disk_reserve_bytes)});
             if (sync_on_close) args.push_back("--sync-on-close");
             if (queue_blocks) args.insert(args.end(), {"--queue-blocks", std::to_string(queue_blocks)});
+            if (flush_ms) args.insert(args.end(), {"--flush-ms", std::to_string(flush_ms)});
         } else {
             args.push_back("--no-record");
         }

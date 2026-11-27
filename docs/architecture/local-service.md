@@ -123,6 +123,8 @@ In a simulated Windows CLI recording, a named-pipe reader closed after receiving
 
 `occupied_queue_blocks` reports the number of occupied writer slots at the last diagnostic sample, including a block currently being written. Compare it with `peak_queue_blocks` to see whether the queue has drained after reaching its peak.
 
+The recording `start` request accepts an optional `flush_ms` integer from 1 to 60,000. The default is 250 ms. This interval controls flushing the C stream buffer to the operating system. `sync_on_close` controls durable synchronization at segment close. The `recording` response reports the effective interval as the integer `flush_ms` after the recorder publishes diagnostics. A zero value indicates that the interval is unavailable or that the run has recording disabled.
+
 `in_flight_bytes` reports the accounted capacity of occupied slots. `retained_queue_bytes` also includes reusable buffers in empty slots and the queue's own storage. It reports the latest sample while the worker is active and zero after the worker has been joined. After the join, `last_retained_queue_bytes` preserves the final diagnostic sample until the next start. These fields are decimal strings.
 
 `peak_in_flight_bytes` is the maximum accounted capacity of occupied slots during the session. The value includes the block in the writer and remains available after the queue drains.

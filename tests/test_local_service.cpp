@@ -749,8 +749,16 @@ int main(int argc, char** argv) {
         require(op("cancel")["ok"].toBool(), "continuous cancellation failed");
         require(poll([&] { return op("status")["state"] == "idle"; }), "cancellation did not settle idle");
         require(op("error")["error"].toString().isEmpty(), "unexpected error");
-        require(op("start")["file"].toString() != file, "repeat recording reused path");
+        for (const double bad : {0.0, 2.5, 60'001.0})
+            require(!request({{"v", 1}, {"op", "start"}, {"flush_ms", bad}})["ok"].toBool(),
+                    "invalid flush interval was accepted");
+        require(!request({{"v", 1}, {"op", "start"}, {"flush_ms", 200}, {"record", false}})["ok"].toBool(),
+                "preview-only start accepted a recording flush interval");
+        const auto repeat = request({{"v", 1}, {"op", "start"}, {"flush_ms", 200}});
+        require(repeat["ok"].toBool() && repeat["file"].toString() != file, "repeat recording failed or reused path");
         require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }), "repeat start failed");
+        require(poll([&] { return op("recording")["flush_ms"].toInt() == 200; }),
+                "daemon ignored the requested flush interval");
         op("stop");
         require(poll([&] { return op("status")["state"] == "finished"; }), "repeat stop failed");
         const auto rotate = [&](double bytes, bool record = true) {

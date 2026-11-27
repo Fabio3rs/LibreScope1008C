@@ -871,7 +871,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop"),
             stats.max_write_ns, stats.max_flush_ns, stats.max_queue_wait_ns,
             rotating ? rotated.max_rotation_ns() : 0, stats.occupied_slots, stats.retained_bytes,
-            stats.peak_in_flight_bytes});
+            stats.peak_in_flight_bytes, record ? static_cast<unsigned>(flush_ms) : 0u});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
