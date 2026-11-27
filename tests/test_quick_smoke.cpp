@@ -182,6 +182,12 @@ int main(int argc, char* argv[]) {
 
     const auto framesBench = args.indexOf("--benchmark-frames");
     if (framesBench >= 0) {
+        int benchmarkSeconds = 5;
+        if (const auto duration = args.indexOf("--benchmark-seconds"); duration >= 0) {
+            bool valid = false;
+            benchmarkSeconds = args.value(duration + 1).toInt(&valid);
+            if (!valid || benchmarkSeconds < 1 || benchmarkSeconds > 120) return smoke_failure(__LINE__);
+        }
         const auto channelArg = args.value(framesBench + 1, QStringLiteral("8"));
         const bool analysis = channelArg == "service-dsp";
         constexpr int fftPoints = 16384;
@@ -226,13 +232,13 @@ int main(int argc, char* argv[]) {
             std::cout << "FFT input samples: " << fftPoints
                       << ", MATH samples: " << scope_ctrl.get_math_data_copy().size() << '\n';
         const auto times = std::make_shared<FrameTimes>();
-        times->swaps.reserve(600);
+        times->swaps.reserve(static_cast<size_t>(benchmarkSeconds) * 120);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
             const auto swap = Clock::now();
             std::lock_guard lock(times->mutex);
             times->swaps.push_back(swap);
         }, Qt::DirectConnection);
-        QTest::qWait(5000);
+        QTest::qWait(benchmarkSeconds * 1000);
         QObject::disconnect(connection);
         std::vector<Clock::time_point> swaps;
         {
