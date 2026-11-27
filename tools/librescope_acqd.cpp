@@ -363,6 +363,9 @@ int recover_file(const std::filesystem::path& in_path, const std::filesystem::pa
         {"output_file", out_path.string()},
         {"message", r.message}
     };
+    if (r.gaps_detected != 0) {
+        out["gap_duration_ns"] = Json();
+    }
     std::cout << Json(std::move(out)).dump() << '\n';
     return r.success ? 0 : 1;
 }

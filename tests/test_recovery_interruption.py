@@ -218,6 +218,11 @@ with tempfile.TemporaryDirectory() as root:
     salvaged_tail = relocated / "salvaged-tail.lsrec"
     salvaged_report = subprocess.check_output([recovery, changed, salvaged_tail], timeout=recovery_timeout)
     assert b"Duracao das lacunas: desconhecida" in salvaged_report
+    daemon_output = relocated / "salvaged-tail-daemon.lsrec"
+    daemon_report = json.loads(subprocess.check_output(
+        [acqd, "--recover", changed, "--recover-out", daemon_output], timeout=recovery_timeout))
+    assert daemon_report["success"] and daemon_report["gaps_detected"] == "1"
+    assert daemon_report["gap_duration_ns"] is None
     salvaged_csv = relocated / "salvaged-tail.csv"
     subprocess.run([exporter, salvaged_tail, "-o", salvaged_csv], check=True, timeout=recovery_timeout)
     salvaged_rows = [line for line in salvaged_csv.read_text().splitlines() if not line.startswith("#")]
