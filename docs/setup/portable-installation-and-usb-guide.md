@@ -97,7 +97,10 @@ de fechar do sistema.
 
 O layout foi exercitado em 800 × 480 e 1024 × 600 nos testes Qt Quick.
 Em Linux, a sessão gráfica e os plugins disponíveis no Qt instalado
-determinam o backend de plataforma. A execução física em Raspberry Pi,
+determinam o backend de plataforma. O pacote Debian gráfico recomenda
+`qt6-wayland` para sessões Wayland. Se a instalação foi feita com
+`--no-install-recommends`, instale esse módulo para usar Wayland.
+A execução física em Raspberry Pi,
 incluindo Wayland, X11 e EGLFS, depende de validação no equipamento.
 
 ## 5. Ferramenta de Diagnóstico Multi-Camada (`librescope_doctor`)

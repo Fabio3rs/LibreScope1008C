@@ -734,6 +734,7 @@ else()
             ", qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates"
             ", qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtqml-workerscript"
             ", qml6-module-qtquick-dialogs, qml6-module-qt-labs-folderlistmodel")
+        set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
     endif()
     if(CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
        CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
