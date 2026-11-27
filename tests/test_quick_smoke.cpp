@@ -208,6 +208,27 @@ int main(int argc, char* argv[]) {
         std::cout << "Replay random seek p50/p95 (ms): " << timings[timings.size() / 2] << " / "
                   << timings[timings.size() * 95 / 100] << "; queries=" << timings.size()
                   << "; blocks=" << count << '\n';
+        const auto gapArg = args.indexOf("--benchmark-replay-gap-block");
+        if (gapArg >= 0) {
+            bool valid = false;
+            const int block = args.value(gapArg + 1).toInt(&valid);
+            if (!valid || block < 2 || block > count) return smoke_failure(__LINE__);
+            if (scope_ctrl.replay_block_number() == block &&
+                !measure_block(block - 1, 5000, [&] { return scope_ctrl.seekReplayBlock(block - 1); }))
+                return smoke_failure(__LINE__);
+            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.seekReplayBlock(block); });
+            auto* next = window->findChild<QQuickItem*>("gapNeighborButton");
+            if (!elapsed || !next ||
+                !QTest::qWaitFor([&] { return next->isVisible() && next->isEnabled(); }))
+                return smoke_failure(__LINE__);
+            const auto started = Clock::now();
+            scope_ctrl.showGapNeighbor();
+            if (scope_ctrl.replay_block_number() != block - 1) return smoke_failure(__LINE__);
+            scope_ctrl.showGapNeighbor();
+            if (scope_ctrl.replay_block_number() != block) return smoke_failure(__LINE__);
+            std::cout << "Replay gap seek (ms): " << *elapsed << "; neighbor round trip (ms): "
+                      << std::chrono::duration<double, std::milli>(Clock::now() - started).count() << '\n';
+        }
         const auto exportArg = args.indexOf("--benchmark-replay-export");
         if (exportArg >= 0) {
             const bool displayed = args.contains("--benchmark-replay-displayed-block");
