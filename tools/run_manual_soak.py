@@ -2,12 +2,29 @@
 
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+
+
+def binary_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as binary:
+        for block in iter(lambda: binary.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_capture_metadata(path, run):
+    pending = path.with_suffix(".tmp")
+    with pending.open("x", encoding="utf-8") as metadata:
+        json.dump(run, metadata, indent=2)
+        metadata.write("\n")
+    pending.replace(path)
 
 
 def check_capture_result(directory):
@@ -77,6 +94,7 @@ def main():
         parser.error("Duration and rotation must be positive, and rate must be nonnegative")
     if args.usb_timing and args.device != "usb":
         parser.error("--usb-timing requires --device usb")
+    daemon_hash = binary_sha256(daemon)
     directory.mkdir()
     storage = "raw" if args.device == "usb" else "volts"
     command = [daemon, "--device", args.device, "--mode", "roll", "--rate", str(rate),
@@ -86,14 +104,15 @@ def main():
     if args.usb_timing:
         command.append("--usb-timing")
     metadata = directory / "run.json"
-    run = {"started_utc": datetime.now(timezone.utc).isoformat(), "argv": command}
-    metadata.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+    run = {"started_utc": datetime.now(timezone.utc).isoformat(),
+           "daemon_sha256": daemon_hash, "argv": command}
+    write_capture_metadata(metadata, run)
     log = directory / "capture.log"
     print(f"Recording to {directory}. Progress is recorded in {log}.", flush=True)
     with log.open("xb") as stream:
         returncode = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT).returncode
     run.update(returncode=returncode, finished_utc=datetime.now(timezone.utc).isoformat())
-    metadata.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
+    write_capture_metadata(metadata, run)
     return returncode if returncode >= 0 else 128 - returncode
 
 

@@ -1,5 +1,6 @@
 """Exercise the operator's capture and acceptance commands without USB hardware."""
 
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -31,6 +32,10 @@ with tempfile.TemporaryDirectory() as directory:
 
     metadata = capture_dir / "run.json"
     original = metadata.read_bytes()
+    run = json.loads(original)
+    assert run["returncode"] == 0 and run["finished_utc"]
+    assert run["daemon_sha256"] == hashlib.sha256(daemon.read_bytes()).hexdigest()
+    assert not metadata.with_suffix(".tmp").exists()
     duplicate = subprocess.run(capture, capture_output=True, text=True)
     assert duplicate.returncode == 1 and metadata.read_bytes() == original
 
