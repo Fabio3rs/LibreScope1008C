@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C07/C14: em `c2f05d08`, o smoke de 800×480 posicionou a área de configuração por rolagem programática, tocou a seta do controle de flush e verificou 0 → 50 ms. `TestQuickSoftwareSmoke` passou offscreen no Windows (11,97 s) e WSL2 (10,75 s). O ensaio usa entrada sintetizada e não cobre a rolagem por toque até esse controle.
+
 C07/C12: em `b0b80756`, a configuração de gravação de Start e Single usa a mesma validação no serviço. `TestLocalService` gravou um bloco por armamento no simulador, confirmou os 250 ms padrão no comando direto, os 175 ms do controlador após confirmação do preset e os trailers válidos. Passou no Windows (15,20 s) e no WSL2 (13,52 s).
 
 C07/C14: em `ae8fe5ef`, o painel Qt Quick enviou o intervalo de flush ao controlador e o teste de integração confirmou `flush_ms=175` no gravador simulado. `TestQuickSoftwareSmoke`, `TestServiceShutdown` e `TestLocalService` passaram offscreen no Windows e no WSL2.
