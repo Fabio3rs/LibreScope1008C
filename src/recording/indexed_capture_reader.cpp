@@ -329,10 +329,12 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
         if (identified) {
-            const auto missing = segment["missing_segments_before"].number_value();
+            const auto& missing_field = segment["missing_segments_before"];
+            const auto missing = missing_field.number_value();
             const bool valid_index = identity && identity->index >= next_segment_index &&
-                (identity->index == next_segment_index ||
-                 (json["reconstructed"].bool_value() && missing == identity->index - next_segment_index));
+                (!segment.object_items().contains("missing_segments_before") || missing_field.is_number()) &&
+                missing == identity->index - next_segment_index &&
+                (missing == 0 || json["reconstructed"].bool_value());
             if (!valid_index || segment["index"].number_value() != identity->index ||
                 format_session_uuid(identity->session_uuid) != session_uuid) {
                 close();
