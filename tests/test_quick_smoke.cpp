@@ -1818,6 +1818,11 @@ int main(int argc, char* argv[]) {
             scope_ctrl.getMeasurement(0, "vpp") != "3,00 V" ||
             replayRate->property("text").toString() != QStringLiteral("—"))
             return smoke_failure(__LINE__);
+        scope_ctrl.captureReference(0);
+        if (!scope_ctrl.ref_valid() || scope_ctrl.ref_sample_rate() != 0.0 ||
+            scope_ctrl.ref_unit() != QStringLiteral("V") ||
+            scope_ctrl.get_ref_data_copy() != std::vector<float>({-1, 0, 2}))
+            return smoke_failure(__LINE__);
         scope_ctrl.start();
         scope_ctrl.single();
         if (scope_ctrl.is_running() || scope_ctrl.loadScopeCsvFile(nativeCsv.fileName() + ".missing") ||
@@ -1874,6 +1879,10 @@ int main(int argc, char* argv[]) {
         const auto reportContents = unknownReport.readAll();
         if (!reportContents.contains("Índice de amostra</span>") ||
             !reportContents.contains(">Unknown</span>")) return smoke_failure(__LINE__);
+        if (!scope_ctrl.ref_valid() || scope_ctrl.ref_sample_rate() != 0.0 ||
+            scope_ctrl.get_ref_data_copy() != std::vector<float>({-1, 0, 2}))
+            return smoke_failure(__LINE__);
+        scope_ctrl.clearReference();
         scope_ctrl.set_mode(0);
         scope_ctrl.stop();
         if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
