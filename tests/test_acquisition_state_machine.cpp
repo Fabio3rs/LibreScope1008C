@@ -447,9 +447,24 @@ void test_single_records_captured_usb_window() {
     if (result != 0) throw std::runtime_error(errors.str());
 
     hantek::recording::CaptureReader reader;
-    TEST_ASSERT(reader.open(path) && reader.verify_remaining());
+    TEST_ASSERT(reader.open(path));
+    const auto block = reader.read_next_block();
+    TEST_ASSERT(block);
+    for (size_t channel = 0; channel < 8; ++channel) {
+        const auto& samples = block->raw_channels[channel];
+        TEST_ASSERT(samples.size() == 500);
+        for (size_t point = 0; point < samples.size(); ++point) {
+            const auto& bank = point < 250 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
+            const auto offset = (point % 250) * 16 + channel * 2;
+            const auto expected = (bank[offset] | (bank[offset + 1] << 8)) & 0x0FFF;
+            TEST_ASSERT(samples[point] == expected);
+        }
+    }
+    TEST_ASSERT(reader.verify_remaining());
     TEST_ASSERT(reader.valid_blocks_read() == 1 && reader.total_samples_per_channel() == 500);
     TEST_ASSERT(reader.has_completion_trailer() && reader.gaps_detected() == 0);
+    TEST_ASSERT(reader.completion_trailer()->closure_reason ==
+                static_cast<uint32_t>(hantek::recording::ClosureReason::SingleCompleted));
 }
 
 int main() {
