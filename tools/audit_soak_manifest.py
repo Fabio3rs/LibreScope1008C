@@ -14,6 +14,7 @@ parser.add_argument("--allow-interrupted-tail", action="store_true",
 parser.add_argument("--expected-gaps", type=int, default=0)
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--expected-storage", choices=("raw", "volts"))
+parser.add_argument("--expected-manifest-sha256")
 parser.add_argument("--expected-channel-mask", type=int, choices=range(1, 256), metavar="1..255")
 parser.add_argument("--max-block-interval-ms", type=int)
 parser.add_argument("--max-rotation-interval-ms", type=int)
@@ -24,6 +25,9 @@ def check(condition, detail):
         raise SystemExit(detail)
 
 manifest_bytes = args.manifest.read_bytes()
+manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
+check(args.expected_manifest_sha256 is None or manifest_sha256 == args.expected_manifest_sha256,
+      "Manifest SHA-256 differs from the completed capture")
 manifest = json.loads(manifest_bytes.decode("utf-8"))
 version = manifest.get("manifest_version")
 check(type(version) is int and version in (1, 2), "Unsupported manifest version")
@@ -198,7 +202,7 @@ check(args.max_rotation_interval_ms is None or len(segments) > 1,
 check(args.max_rotation_interval_ms is None or max_between_segments <= args.max_rotation_interval_ms * 1_000_000,
       f"Verified rotation interval too long: {max_between_segments} ns")
 delivered_rate = total_samples * 1_000_000_000 / span if span else None
-print(json.dumps(dict(manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+print(json.dumps(dict(manifest_sha256=manifest_sha256,
                       span_ns=span, delivered_samples_per_channel_per_second=delivered_rate,
                       max_block_interval_ns=max_interval,
                       max_within_segment_interval_ns=max_within_segment,

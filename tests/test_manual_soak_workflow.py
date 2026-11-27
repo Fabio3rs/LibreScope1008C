@@ -38,6 +38,13 @@ with tempfile.TemporaryDirectory() as directory:
     run = json.loads(original)
     assert run["returncode"] == 0 and run["finished_utc"]
     assert run["daemon_sha256"] == hashlib.sha256(daemon.read_bytes()).hexdigest()
+    manifest = capture_dir / "roll.lsrec.manifest.json"
+    manifest_bytes = manifest.read_bytes()
+    assert run["manifest_sha256"] == report["manifest_sha256"] == hashlib.sha256(manifest_bytes).hexdigest()
+    manifest.write_bytes(manifest_bytes + b"\n")
+    wrong_manifest = subprocess.run([*validate, "--min-span-seconds", "3"], capture_output=True, text=True)
+    assert wrong_manifest.returncode == 1 and "Manifest SHA-256 differs" in wrong_manifest.stderr
+    manifest.write_bytes(manifest_bytes)
     assert not metadata.with_suffix(".tmp").exists()
     run["argv"][2] = "usb"
     metadata.write_text(json.dumps(run), encoding="utf-8")

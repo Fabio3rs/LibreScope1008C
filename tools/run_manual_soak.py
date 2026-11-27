@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 
-def binary_sha256(path):
+def file_sha256(path):
     digest = hashlib.sha256()
     with Path(path).open("rb") as binary:
         for block in iter(lambda: binary.read(1024 * 1024), b""):
@@ -47,6 +47,7 @@ def check_capture_result(directory, device):
     if overruns != 0 or queue_losses != (0, 0):
         raise SystemExit(f"Capture summary is missing or reports losses "
                          f"(overruns={overruns}, queue rejected/abandoned={queue_losses})")
+    return run
 
 
 def main():
@@ -79,19 +80,22 @@ def main():
     daemon = str(Path(daemon).resolve())
     directory = args.directory.resolve()
     output = directory / "roll.lsrec"
+    manifest = output.with_suffix(".lsrec.manifest.json")
     if args.action == "validate":
         if args.expected_gaps < 0:
             parser.error("Expected gap count must be nonnegative")
         if args.expected_gaps and not args.checkpoint:
             parser.error("A nonzero expected gap count requires --checkpoint")
         auditor = Path(__file__).with_name("audit_soak_manifest.py")
-        command = [sys.executable, str(auditor), daemon, str(output) + ".manifest.json",
+        command = [sys.executable, str(auditor), daemon, str(manifest),
                    "--min-span-seconds", str(args.min_span_seconds),
                    "--expected-gaps", str(args.expected_gaps)]
         if args.checkpoint:
             command.append("--checkpoint")
         else:
-            check_capture_result(directory, args.device)
+            run = check_capture_result(directory, args.device)
+            if "manifest_sha256" in run:
+                command.extend(["--expected-manifest-sha256", run["manifest_sha256"]])
             command.extend(["--expected-storage", "raw" if args.device == "usb" else "volts"])
             command.extend(["--expected-channel-mask", "255"])
         return subprocess.run(command).returncode
@@ -101,7 +105,7 @@ def main():
         parser.error("Duration and rotation must be positive, and rate must be nonnegative")
     if args.usb_timing and args.device != "usb":
         parser.error("--usb-timing requires --device usb")
-    daemon_hash = binary_sha256(daemon)
+    daemon_hash = file_sha256(daemon)
     directory.mkdir()
     storage = "raw" if args.device == "usb" else "volts"
     command = [daemon, "--device", args.device, "--mode", "roll", "--rate", str(rate),
@@ -119,6 +123,8 @@ def main():
     with log.open("xb") as stream:
         returncode = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT).returncode
     run.update(returncode=returncode, finished_utc=datetime.now(timezone.utc).isoformat())
+    if returncode == 0:
+        run["manifest_sha256"] = file_sha256(manifest)
     write_capture_metadata(metadata, run)
     return returncode if returncode >= 0 else 128 - returncode
 
