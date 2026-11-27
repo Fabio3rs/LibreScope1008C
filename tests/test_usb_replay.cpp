@@ -984,6 +984,9 @@ void test_range_timing() {
     auto& transport = *replay;
     queue_standard_handshake(*replay, 2, core::SampleRateCode::Rate_Roll);
     replay->add_transaction(0, {0xA2, 2,3,3,3,3,3,3,3}, {0xA2});
+    replay->add_transaction(0, {0xA0, 4}, {0xA0});
+    replay->add_transaction(0, {0xAA, 1,1,1,0,0,0,0,0}, {0xAA});
+    replay->add_transaction(0, {0xA2, 2,3,1,3,3,3,3,3}, {0xA2});
     replay->add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
     dev.enable_usb_timing();
@@ -1000,6 +1003,12 @@ void test_range_timing() {
     const auto unchanged = dev.range_usb_timing();
     TEST_ASSERT(unchanged.attempts == changed.attempts && unchanged.max_in_ns == changed.max_in_ns &&
                 unchanged.max_out_ns == changed.max_out_ns);
+    core::ChannelConfig inactive{.enabled = false, .range = core::VoltageRange::Range_400mV};
+    TEST_ASSERT(dev.configure_channel(2, inactive));
+    TEST_ASSERT(dev.range_usb_timing().attempts == 2);
+    inactive.enabled = true;
+    TEST_ASSERT(dev.configure_channel(2, inactive));
+    TEST_ASSERT(dev.range_usb_timing().attempts == 3);
     dev.close();
     TEST_ASSERT(transport.complete());
 }

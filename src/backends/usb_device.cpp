@@ -273,10 +273,16 @@ UsbDevice::Result UsbDevice::sync_hardware_configuration() {
     }
     if (auto error = session_error_.load(); error != DeviceError::None)
         return std::unexpected(error);
-    const HardwareConfiguration desired{
+    HardwareConfiguration desired{
         protocol::encode_set_channel_count(active_count, sample_rate_, configuration_mode_), protocol::encode_set_channel_open(mask),
         protocol::encode_set_sample_rate(sample_rate_), protocol::encode_set_channel_volt(ranges)
     };
+    if (applied_) {
+        // A2 writes all channel ranges. Preserve the acknowledged bytes for
+        // inactive inputs until their requested ranges are needed again.
+        for (size_t ch = 0; ch < mask.size(); ++ch)
+            if (!mask[ch]) desired.ranges[ch + 1] = applied_->ranges[ch + 1];
+    }
     Result result{};
     auto apply = [&](auto field) {
         if (result && (!applied_ || (*applied_).*field != desired.*field))
