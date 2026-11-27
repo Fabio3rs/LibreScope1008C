@@ -59,7 +59,7 @@ void SessionTelemetry::record_block(uint32_t samples_in_block, uint32_t bytes_wr
     trailing_adc_words_.fetch_add(tail_words, std::memory_order_relaxed);
     total_bytes_.fetch_add(bytes_written, std::memory_order_relaxed);
 
-    if (flags & Flag_GapDetected) {
+    if (flags & (Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError)) {
         gap_count_.fetch_add(1, std::memory_order_relaxed);
     }
     if (flags & Flag_BufferOverrun) {

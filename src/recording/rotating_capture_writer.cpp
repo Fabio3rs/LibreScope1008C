@@ -323,7 +323,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
 
     // 3. Gravação do lote
-    if (batch.sequence_id != expected_sequence_) extra_flags |= Flag_GapDetected;
+    if (batch.has_gap_before() || batch.sequence_id != expected_sequence_) extra_flags |= Flag_GapDetected;
     const auto before = current_writer_.telemetry().total_bytes();
     uint64_t timestamp_ns = 0;
     auto write_res = current_writer_.write_batch(batch, extra_flags, &timestamp_ns);

@@ -554,6 +554,32 @@ void test_disk_reserve_during_segment_switch() {
     TEST_ASSERT(writer.segments().front().closure_reason == ClosureReason::IoError);
 }
 
+void test_rotation_counts_acquisition_error_as_one_gap() {
+    const auto directory = test::temp_directory();
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    RotatingCaptureWriter writer;
+    TEST_ASSERT(writer.open(directory / "rotation-acquisition-gap.lsrec", 50'000, 1,
+                            SampleStorageFormat::Float32_Volts, 50'000,
+                            0, CaptureCreation::Exclusive, std::nullopt, policy));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 4, 1), Flag_BufferOverrun));
+    auto marked = make_batch(1, 4, 1);
+    marked.has_discontinuity = true;
+    TEST_ASSERT(writer.write_batch(marked, Flag_HardwareError));
+    TEST_ASSERT(writer.close(ClosureReason::Normal));
+    TEST_ASSERT(writer.telemetry().gap_count() == 2);
+    const auto segments = writer.segments();
+    TEST_ASSERT(segments.size() == 2);
+    for (size_t i = 0; i < segments.size(); ++i) {
+        TEST_ASSERT(segments[i].gaps == 1);
+        CaptureReader reader;
+        TEST_ASSERT(reader.open(segments[i].file_path));
+        const auto report = reader.audit_integrity();
+        TEST_ASSERT(report.status == CaptureIntegrityStatus::RecordedGaps);
+        TEST_ASSERT(report.gaps_detected == 1 && report.trailer_overruns == (i == 0 ? 1 : 0));
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc == 2) {
         RotationPolicy policy;
@@ -569,6 +595,7 @@ int main(int argc, char** argv) {
         return writer.close(ClosureReason::Normal) ? 0 : 1;
     }
     std::cout << "=== TestCaptureRotation (G16) ===\n";
+    run_test("test_rotation_counts_acquisition_error_as_one_gap", test_rotation_counts_acquisition_error_as_one_gap);
     run_test("test_session_manifest_checkpoints_do_not_collide", test_session_manifest_checkpoints_do_not_collide);
 #ifdef _WIN32
     run_test("test_manifest_replacement_failure_keeps_checkpoint", test_manifest_replacement_failure_keeps_checkpoint);
