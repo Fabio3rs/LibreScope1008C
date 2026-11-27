@@ -485,8 +485,8 @@ struct Session {
                     traces.emplace_back(std::move(samples));
                 }
                 if (!measure) continue;
-                if (batch.has_voltage_samples(ch)) {
-                    const auto st = batch.calculate_statistics(ch);
+                const auto st = batch.calculate_statistics(ch);
+                if (st.valid) {
                     measurements.push_back(Json::object{{"points", static_cast<int>(batch.channels[ch].size())},
                         {"unit", static_cast<int>(batch.transforms[ch].unit)},
                         {"min", st.min_volts}, {"max", st.max_volts},

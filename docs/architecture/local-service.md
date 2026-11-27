@@ -49,7 +49,7 @@ Use a local socket with one UTF-8 JSON object per line and a maximum request siz
 | `{"v":1,"op":"recording"}` | Returns status plus counters for the current or most recent recording. |
 | `{"v":1,"op":"error"}` | Returns the same status object as `status`. |
 | `{"v":1,"op":"latest"}` | Adds eight arrays of volt samples, sequence, timestamp in seconds and per-channel sample rate in Hz. Empty arrays mean no data for that channel. |
-| `{"v":1,"op":"measurements"}` | Returns the number of samples used (`points`), minimum, maximum, mean, RMS, peak-to-peak (V) and estimated frequency (Hz) per active channel. Inactive channels are null. |
+| `{"v":1,"op":"measurements"}` | Returns the number of samples used (`points`), minimum, maximum, mean, RMS, peak-to-peak (V) and estimated frequency (Hz) per active channel. Channels without valid finite measurements are null. |
 
 A client can add `"include_analysis_samples":true` to `latest`. The reply then includes `analysis_f32le`, eight Base64 strings containing uniform IEEE float32 little-endian windows at `sample_rate_hz`, and `analysis_units`, eight numeric `PhysicalUnit` codes. Each channel has up to 65,536 samples from the latest published acquisition block or from a contiguous history window. The preview and analysis windows share the same sequence and revision. An unchanged revision omits both payloads. Ordinary preview clients pay no analysis payload cost.
 
