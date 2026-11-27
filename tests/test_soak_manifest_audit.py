@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-fixture, daemon, audit, exporter = map(Path, sys.argv[1:])
+fixture, daemon, audit, exporter, recovery = map(Path, sys.argv[1:])
 with tempfile.TemporaryDirectory() as directory:
     base = Path(directory) / "capture.lsrec"
     subprocess.run([fixture, base], check=True)
@@ -25,7 +25,20 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["max_between_segments_location"]["segment"] == 2
     assert report["max_between_segments_location"]["end_sequence"] == 2
 
-    for source, count, boundary in ((manifest, 12, 4),
+    segments = sorted(base.parent.glob("capture_part*.lsrec"))
+    original_data = [segment.read_bytes() for segment in segments]
+    rebuilt = base.with_name("rebuilt.json")
+    original_manifest = manifest.rename(base.with_name("original.json"))
+    reconstructed = subprocess.run([recovery, "--rebuild-manifest", base],
+                                   check=True, capture_output=True)
+    rebuilt.write_bytes(reconstructed.stdout)
+    checkpoint = subprocess.run(
+        [sys.executable, audit, daemon, rebuilt, "--checkpoint", "--expected-gaps", "1"],
+        check=True, capture_output=True, text=True)
+    assert json.loads(checkpoint.stdout) == {**report, "final": False}
+    assert [segment.read_bytes() for segment in segments] == original_data
+
+    for source, count, boundary in ((original_manifest, 12, 4), (rebuilt, 12, 4),
                                     (base.with_name("capture_part0002.lsrec"), 4, 0)):
         output = base.with_name(source.stem + ".csv")
         subprocess.run([exporter, source, "-o", output, "--time-ref", "sample"],
