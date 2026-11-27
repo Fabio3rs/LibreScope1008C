@@ -121,6 +121,8 @@ As respostas F7/F8/FA dos frames 52/56/60 coincidem byte a byte com as dos frame
 
 Subtraindo dos zeros inferidos do GND os zeros correspondentes da EEPROM, os deltas por CH1–CH8 foram `[1,0,1,0,1,0,0,0]`, `[1,0,1,0,0,0,0,0]` e `[1,0,0,1,0,0,0,1]` para as faixas 1–3. Isso limita a diferença entre os dois zeros a uma contagem nessa inicialização. A concordância de zero nessa captura não estabelece a precisão do ganho nem a estabilidade sob outras temperaturas.
 
+Para reproduzir a comparação, execute `python -B tools/usb_trace_analysis/startup_calibration.py nova_saida.pcapng --tshark <caminho-para-tshark>`. O script verifica o hash do PCAP e imprime em JSON os zeros por canal, os deltas e a comparação das tabelas.
+
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
 - **Estado Atual:** Protocolo de temporização `[0xB9]` e habilitação `[0xBB]` mapeados.
 - **Dúvida:** O dispositivo suporta aquisição contínua de 8 canais em máxima taxa de amostragem simultaneamente com a geração de pulsos complexos no gerador de sinais, ou existe gargalo de barramento no microcontrolador Cypress/ARM interno?
