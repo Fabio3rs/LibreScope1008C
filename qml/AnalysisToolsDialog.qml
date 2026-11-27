@@ -111,6 +111,7 @@ Dialog {
                         spacing: 8
                         CheckBox {
                             id: fftToggle
+                            palette.windowText: "#E0E6ED"
                             text: "Ativar Análise Espectral FFT"
                             checked: scopeController ? scopeController.fftEnabled : false
                             Layout.minimumHeight: 44
@@ -281,6 +282,7 @@ Dialog {
                         spacing: 8
                         CheckBox {
                             id: mathToggle
+                            palette.windowText: "#E0E6ED"
                             text: "Ativar Canal Matemático (Trace Magenta)"
                             checked: scopeController ? scopeController.mathEnabled : false
                             Layout.minimumHeight: 44
@@ -394,6 +396,7 @@ Dialog {
                         spacing: 8
                         CheckBox {
                             id: xyToggle
+                            palette.windowText: "#E0E6ED"
                             text: "Ativar Modo X-Y (Figura de Lissajous)"
                             checked: scopeController ? scopeController.xyModeEnabled : false
                             Layout.minimumHeight: 44
@@ -483,6 +486,7 @@ Dialog {
                         spacing: 8
                         CheckBox {
                             id: refToggle
+                            palette.windowText: "#E0E6ED"
                             text: "Exibir Curva de Referência no Gráfico"
                             checked: scopeController ? scopeController.refEnabled : false
                             Layout.minimumHeight: 44
