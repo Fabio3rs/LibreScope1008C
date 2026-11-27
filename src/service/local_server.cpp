@@ -209,7 +209,7 @@ struct Session {
         }
     }
 
-    Json::object status() const {
+    Json::object status(const Preview::GapStatus* gap_snapshot = nullptr) const {
         std::string reported_state = state;
         if (reported_state == "ready") reported_state = "idle";
         const auto history = preview.history.status();
@@ -253,7 +253,7 @@ struct Session {
         result["channel_ranges"] = channel_ranges;
         if (!channel_probes.empty()) result["channel_probes"] = channel_probes;
         if (!channel_inverts.empty()) result["channel_inverts"] = channel_inverts;
-        const auto gaps = preview.gap_status();
+        const auto gaps = gap_snapshot ? *gap_snapshot : preview.gap_status();
         if (gaps.pending) {
             result["gap_pending_sequence"] = std::to_string(*gaps.pending);
             if (state == "recording" || state == "acquiring" || state == "armed")
@@ -441,11 +441,12 @@ struct Session {
                 std::floor(target_points) != target_points))
                 return error("analysis_points requires analysis samples and an integer from 1 to " + std::to_string(Preview::measurement_points));
             const bool positions = latest && request["include_preview_positions"].bool_value();
+            Preview::GapStatus gaps;
             const auto [revision, snapshot] = preview.share(
-                latest ? request["if_preview_revision"].string_value() : std::string_view{});
-            auto reply = status();
+                latest ? request["if_preview_revision"].string_value() : std::string_view{}, &gaps);
+            auto reply = status(&gaps);
             reply["preview_revision"] = revision;
-            if (!snapshot || reply.contains("gap_pending_sequence")) return reply;
+            if (!snapshot || gaps.pending) return reply;
             const auto& batch = *snapshot;
             reply["sequence"] = std::to_string(batch.sequence_id);
             reply["time"] = batch.timestamp_seconds;

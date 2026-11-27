@@ -432,8 +432,12 @@ public:
         return {std::move(revision), dsp::decimate_sample_batch(*snapshot, limit)};
     }
 
-    std::pair<std::string, std::shared_ptr<const core::SampleBatch>> share(std::string_view known) const {
+    struct GapStatus;
+
+    std::pair<std::string, std::shared_ptr<const core::SampleBatch>> share(
+        std::string_view known, GapStatus* gap_snapshot = nullptr) const {
         std::lock_guard lock(mutex_);
+        if (gap_snapshot) *gap_snapshot = gaps_;
         auto revision = std::to_string(revision_);
         if (revision == known) return {std::move(revision), {}};
         return {std::move(revision), latest_};
