@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C07/C18: o auditor de `5fc54938` revalidou os 39 segmentos fechados do checkpoint físico a partir de uma cópia estável do manifesto no WSL2. O `manifest_sha256` do JSON coincidiu com o `sha256sum` independente (`5ea366f3d206fb827c961d44a472569ad7db8c78aa1e350d4ed8158f65c4cec8`). A cópia e o JSON permanecem em `/tmp/librescope-manifest-proof.0eZMGh`. A aquisição continuava ativa durante a leitura dos segmentos fechados.
+
 C07/C08/C18: com o daemon da aquisição física pós-queda ainda ativo no WSL2, o auditor em `272a7af6` conferiu o manifesto parcial com `--checkpoint --expected-gaps 1 --min-span-seconds 10800 --expected-storage raw --expected-channel-mask 255`. Foram 39 segmentos fechados, 464.753 blocos e 1.039.194 amostras por canal em 11.701,717 s. A única lacuna permaneceu no segmento 13 e a captura seguiu pelo menos até o segmento 40. O maior intervalo entre entregas foi de 1.121,152 ms na lacuna e de 45,359 ms em rotação. Resultado em `/tmp/librescope-checkpoint.t91QJE/audit.json`. Este checkpoint confirma a retomada sustentada nessa sessão. O critério final de oito horas com zero lacunas segue em aberto.
 
 C01/C12/C20: na revisão `e934ea2c`, os builds Qt Release incrementais passaram na suíte completa offscreen com dois jobs no CTest. Foram 57/57 no Windows (71,64 s) e 58/58 no WSL2 (61,14 s), incluindo integração de preset e Single, instalação headless e gravação manual simulada. Logs em `.work/windows-e934ea2c-full-ctest.log` e `/tmp/librescope-e934ea2c-full-ctest.log`.
