@@ -304,6 +304,8 @@ No WSL2, SIGINT durante a indexação do manifesto simulado de 5,10 GB retornou 
 
 No WSL2 Release, a CLI abriu um único LSREC V4 esparso de 4.328.525.216 bytes lógicos sob teto de 24 MiB. Após validar 86 blocos de 48 MiB, leu o último bloco no offset 4.328.525.084 (acima de 4 GiB) e exportou os índices 270.532.608 e 270.532.609 dos oito canais. Os valores foram 0 e 0,01 V, sem lacunas. Indexação e exportação levaram cerca de 14 s. O arquivo esparso ocupou 356.352 bytes físicos no filesystem Linux e não representa throughput de disco para arquivo denso. Artefatos em `/tmp/ls-offset64-friyqdo9`.
 
+O Windows i686 repetiu a busca no offset 4.328.525.084 dentro de um único LSREC esparso em NTFS. Com teto de 24 MiB aplicado por Job Object, a CLI completou em 3,43 s e usou pico de 1.454.080 bytes de memória privada comprometida. O SHA-256 do CSV coincidiu com o WSL2. O tempo inclui leitura de regiões esparsas e não indica vazão equivalente em captura densa. Artefatos em `.work/x86-offset64-498006f3-9bf6-45ce-b4ea-9035bd39b817`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
