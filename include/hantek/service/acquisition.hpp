@@ -343,19 +343,15 @@ public:
     static constexpr size_t measurement_points = 65536; // Expanded from 4000 to 65536 for deep DSP (C06/C10)
     void publish(const core::SampleBatch& batch) {
         const auto now = std::chrono::steady_clock::now();
-        if (now < next_) {
-            preview_drops_.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
         std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock) {
+        if (!lock || now < next_) {
             preview_drops_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
         next_ = now + std::chrono::milliseconds(100);
-        // A reader holding the old revision owns an immutable view.
-        if (latest_.use_count() != 1) latest_ = std::make_shared<core::SampleBatch>();
-        auto& latest = *latest_;
+        // A reader may still own any previously published revision.
+        auto snapshot = std::make_shared<core::SampleBatch>();
+        auto& latest = *snapshot;
         latest.copy_metadata_from(batch);
         if (latest.trigger_sample_index && *latest.trigger_sample_index >= measurement_points)
             latest.trigger_sample_index.reset();
@@ -370,6 +366,7 @@ public:
             const auto points = std::min(source.size(), measurement_points);
             latest.channels[ch].assign(source.begin(), source.begin() + points);
         }
+        latest_ = std::move(snapshot);
         ++revision_;
     }
 
@@ -490,7 +487,7 @@ private:
     RecordingDiagnostics diagnostics_;
     GapStatus gaps_;
     std::optional<std::chrono::steady_clock::time_point> recovery_started_;
-    std::shared_ptr<core::SampleBatch> latest_ = std::make_shared<core::SampleBatch>();
+    std::shared_ptr<const core::SampleBatch> latest_ = std::make_shared<core::SampleBatch>();
     uint64_t revision_{};
     std::chrono::steady_clock::time_point next_{};
     std::atomic_uint64_t preview_drops_{0};

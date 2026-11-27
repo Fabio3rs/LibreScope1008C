@@ -891,6 +891,8 @@ O DHAT mediu o recorte de três amostras de CH1 e CH8 dentro do bloco raw16 de 4
 
 Na revisão `534d3e7`, a revalidação WSL2 GCC Release com Valgrind Memcheck cobriu TestCaptureRecording, TestIndexedCaptureReplay e TestStreamingExport após as mudanças de reutilização e recorte. Os três processos saíram com zero erros e zero bytes de heap vivos. Logs em `/tmp/ls-buffer-memcheck.T9eRkB`.
 
+O Helgrind em TestRecordingQueueControl sinalizou escritas no preview simultâneas a leituras de snapshots. O produtor passou a publicar snapshots imutáveis, sem depender de use_count() para sincronizar uma reutilização. Também passou a checar o intervalo de publicação sob o mesmo mutex de reset. Os nove casos da fila e TestCaptureRecording passaram. Os diagnósticos Helgrind caíram de 689 em 51 contextos para 29 em 26 contextos. Restaram notificações de condição fora do bloqueio e um acesso ao bloco de controle do shared_ptr. A rodada não fecha a validação de concorrência. Logs em `/tmp/ls-queue-helgrind.Z1TaxI`. O impacto de alocações por publicação ainda precisa ser medido.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
