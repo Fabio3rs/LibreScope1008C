@@ -2449,8 +2449,8 @@ int main(int argc, char* argv[]) {
         xy.setChannelOffset(1, std::numeric_limits<double>::quiet_NaN());
         if (xy.getChannelVoltDiv(0) != narrowScale || xy.getChannelOffset(1) != 0.0)
             return smoke_failure(__LINE__);
-        gapped.channels[0] = {std::numeric_limits<float>::quiet_NaN(), 0, std::numeric_limits<float>::max()};
-        gapped.channels[1] = {0, 0, 0};
+        gapped.channels[0] = {0, std::numeric_limits<float>::max()};
+        gapped.channels[1] = {0, 0};
         xy.update_channel_measurements(gapped);
         if (!QTest::qWaitFor([&] {
                 xyFrame = xyWindow.grabWindow();

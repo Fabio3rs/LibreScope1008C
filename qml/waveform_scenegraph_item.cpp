@@ -643,7 +643,7 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
         for (size_t i = 1; i < points.size(); ++i)
             if (points[i - 1].valid && points[i].valid) vertices += 2;
     }
-    const auto mode = uninterrupted ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines;
+    const auto mode = uninterrupted && vertices > 2 ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines;
     auto* geom = ensure_geometry(node, static_cast<int>(vertices), mode, 1.5f);
     auto* v = geom->vertexDataAsPoint2D();
 
