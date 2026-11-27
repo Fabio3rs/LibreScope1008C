@@ -1039,3 +1039,5 @@ A auditoria integral do manifesto parcial USB até o segmento 65 conferiu 2.816.
 ### Revalidação após a adoção de LSREC v5
 
 Na revisão 1c5a45f, o rebuild headless Release no WSL2 e os 34 testes passaram (26,03 s com dois jobs). A sessão rotativa nova usa UUID compartilhado, validado no replay, reconstrução e auditoria. Os ensaios sustentados em curso foram iniciados com o formato anterior.
+
+Na revisão 5624e4d, Windows x64 MinGW 13.1 Release passou TestLsrecIntegrity, TestCaptureRotation, TestIndexedCaptureReplay, TestStreamingExport e TestRecoveryInterruption em 13,04 s. A primeira execução da recuperação chamou um exportador de build anterior. Após recompilar o executável, a suíte direcionada passou inteira, incluindo reconstrução e exportação com caminhos Unicode.
