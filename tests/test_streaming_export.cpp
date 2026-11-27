@@ -332,6 +332,22 @@ void test_scope_csv_export_selection() {
     const auto csv = storage::read_scope_csv(output);
     TEST_ASSERT(csv && csv->samples == first.channels[0] && csv->clock_setting_seconds == 0.0005 &&
                 csv->probe_index == 0 && csv->volt_div_index == 6);
+    options.start_sample = 1;
+    for (const auto count : {2, 3}) {
+        options.sample_count = count;
+        const auto slice_path = directory / ("scope-slice-" + std::to_string(count) + ".csv");
+        const auto slice = exporter.export_to_file(reader, slice_path, options);
+        TEST_ASSERT(slice && slice->samples_written_per_channel == static_cast<uint64_t>(count));
+        const auto imported = storage::read_scope_csv(slice_path);
+        const auto begin = first.channels[0].begin() + 1;
+        TEST_ASSERT(imported && imported->samples == std::vector<float>(begin, begin + count));
+    }
+    options.sample_count = 1;
+    const auto single_path = directory / "scope-single.csv";
+    const auto single = exporter.export_to_file(reader, single_path, options);
+    TEST_ASSERT(!single && single.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(!std::filesystem::exists(single_path));
+    options.start_sample.reset();
     options.sample_count.reset();
     const auto rejected_path = directory / "scope-gap.csv";
     const auto rejected = exporter.export_to_file(reader, rejected_path, options);
