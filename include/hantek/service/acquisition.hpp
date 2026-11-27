@@ -49,9 +49,14 @@ inline std::filesystem::path argument_path(std::string_view text) {
 
 [[nodiscard]] inline bool contiguous_sample_batches(const core::SampleBatch& before, const core::SampleBatch& after,
                                size_t channel) {
+    // LSREC playback uses a host stamp as timestamp_seconds. Legacy AMR
+    // playback advances on the sample axis and supplies no host stamp here.
+    const bool replay_host_timing = after.source == core::SignalSource::RecordingReplay &&
+        after.time_quality == core::TimeQuality::InterpolatedOrInferred &&
+        (before.host_timestamp_ns || after.host_timestamp_ns);
     if (before.source != after.source || before.session_id != after.session_id ||
         before.utc_anchor_ns != after.utc_anchor_ns || before.time_quality != after.time_quality ||
-        after.time_quality == core::TimeQuality::HostMonotonic ||
+        after.time_quality == core::TimeQuality::HostMonotonic || replay_host_timing ||
         after.has_gap_before() ||
         before.trigger_sample_index || after.trigger_sample_index ||
         !same_channel_configuration(before, after, channel) || !after.is_sample_rate_valid() ||
