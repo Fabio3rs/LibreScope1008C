@@ -50,6 +50,7 @@ public:
 
     /**
      * @brief Estima a defasagem de fase entre X e Y a partir da elipse de Lissajous
+     * Usa o primeiro trecho válido contínuo de maior comprimento, com mínimo de 16 pares.
      * @return pair<fase_em_graus, validade>
      */
     [[nodiscard]] static std::pair<double, bool> estimate_phase_difference(

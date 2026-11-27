@@ -176,6 +176,25 @@ void test_xy_gap_and_discontinuity_handling() {
     TEST_ASSERT(res.points[4].valid);
 }
 
+void test_xy_phase_uses_one_contiguous_run() {
+    constexpr auto rate = 1000.0;
+    constexpr auto unit = PhysicalUnit::Volts;
+    std::vector<float> x(49), y(49);
+    for (size_t i = 0; i < x.size(); ++i) {
+        x[i] = i % 2 ? 1.0f : -1.0f;
+        y[i] = i < 32 ? x[i] : -x[i];
+    }
+    y[32] = std::numeric_limits<float>::quiet_NaN();
+    const auto mixed = XyProcessor::compute(x, rate, unit, y, rate, unit);
+    TEST_ASSERT(mixed.valid && mixed.phase_valid && !mixed.points[32].valid);
+    TEST_ASSERT_NEAR(mixed.estimated_phase_deg, 0.0, 1e-6);
+
+    for (size_t i : {size_t{15}, size_t{47}}) y[i] = std::numeric_limits<float>::quiet_NaN();
+    y[31] = std::numeric_limits<float>::quiet_NaN();
+    const auto fragmented = XyProcessor::compute(x, rate, unit, y, rate, unit);
+    TEST_ASSERT(fragmented.valid && !fragmented.phase_valid);
+}
+
 // 7. Compensação de atraso de multiplexação ADC (Deskew)
 void test_xy_interpolation_at_gap_boundary() {
     using core::PhysicalUnit;
@@ -310,6 +329,7 @@ int main() {
     run_test("test_xy_quadrature_ellipse_different_amplitudes", test_xy_quadrature_ellipse_different_amplitudes);
     run_test("test_xy_intermediate_phase_lissajous", test_xy_intermediate_phase_lissajous);
     run_test("test_xy_gap_and_discontinuity_handling", test_xy_gap_and_discontinuity_handling);
+    run_test("X-Y phase uses one contiguous run", test_xy_phase_uses_one_contiguous_run);
     run_test("test_xy_interpolation_at_gap_boundary", test_xy_interpolation_at_gap_boundary);
     run_test("test_xy_multiplexing_deskew_compensation", test_xy_multiplexing_deskew_compensation);
     run_test("test_xy_rejects_unusable_alignment", test_xy_rejects_unusable_alignment);

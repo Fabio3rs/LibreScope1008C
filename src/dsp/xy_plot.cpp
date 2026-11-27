@@ -6,33 +6,33 @@
 namespace hantek::dsp {
 
 std::pair<double, bool> XyProcessor::estimate_phase_difference(std::span<const XyPoint> points) {
+    // A gap may separate captures with different phase relationships.
+    std::span<const XyPoint> longest_run;
+    size_t run_start = 0;
+    for (size_t i = 0; i < points.size(); ++i) {
+        const auto& point = points[i];
+        if (!point.valid || !std::isfinite(point.x) || !std::isfinite(point.y)) {
+            run_start = i + 1;
+        } else if (i - run_start + 1 > longest_run.size()) {
+            longest_run = points.subspan(run_start, i - run_start + 1);
+        }
+    }
+    points = longest_run;
     if (points.size() < 16) {
         return {0.0, false};
     }
 
     double sum_x = 0.0, sum_y = 0.0;
-    size_t count = 0;
     for (const auto& pt : points) {
-        if (!pt.valid || std::isnan(pt.x) || std::isnan(pt.y) || std::isinf(pt.x) || std::isinf(pt.y)) {
-            continue;
-        }
         sum_x += pt.x;
         sum_y += pt.y;
-        count++;
     }
 
-    if (count < 16) {
-        return {0.0, false};
-    }
-
-    const double mean_x = sum_x / static_cast<double>(count);
-    const double mean_y = sum_y / static_cast<double>(count);
+    const double mean_x = sum_x / static_cast<double>(points.size());
+    const double mean_y = sum_y / static_cast<double>(points.size());
 
     double var_x = 0.0, var_y = 0.0, cov_xy = 0.0;
     for (const auto& pt : points) {
-        if (!pt.valid || std::isnan(pt.x) || std::isnan(pt.y) || std::isinf(pt.x) || std::isinf(pt.y)) {
-            continue;
-        }
         const double dx = pt.x - mean_x;
         const double dy = pt.y - mean_y;
         var_x += dx * dx;
