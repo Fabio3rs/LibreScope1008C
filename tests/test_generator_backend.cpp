@@ -314,6 +314,12 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
     }
 
     QTemporaryDir dir;
+    require(dir.isValid(), "could not create generator test directory");
+#ifndef Q_OS_WIN
+    QTemporaryDir runtime("/tmp/ls-gen-runtime-XXXXXX");
+    require(runtime.isValid() && qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path())),
+            "could not create a private socket directory");
+#endif
     const auto name = "ls-gen-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     qputenv("LIBRESCOPE_ENDPOINT", name.toLatin1());
 
