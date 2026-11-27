@@ -205,7 +205,9 @@ private:
         uint64_t& running_sample_offset,
         const std::atomic<bool>* cancel,
         bool gap_before_segment = false,
-        std::optional<uint32_t> expected_crc = std::nullopt
+        std::optional<uint32_t> expected_crc = std::nullopt,
+        std::optional<std::string_view> manifest_session = std::nullopt,
+        uint32_t manifest_segment_index = 0
     );
 
     struct DiskCursor;

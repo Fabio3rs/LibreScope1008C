@@ -323,29 +323,28 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             }
             expected_crc = value;
         }
-        auto res = index_segment_file(seg_path, i, running_sample_offset, cancel, gap, expected_crc);
-        if (!res) {
-            close();
-            return res;
-        }
-        const auto& identity = segments_.back().identity;
-        if (!identified && identity) {
-            close();
-            return std::unexpected(core::DeviceError::InvalidParameter);
-        }
+        uint32_t manifest_index = 0;
         if (identified) {
+            const auto index = segment["index"].number_value();
             const auto& missing_field = segment["missing_segments_before"];
             const auto missing = missing_field.number_value();
-            const bool valid_index = identity && identity->index >= next_segment_index &&
+            const bool valid_index = index >= next_segment_index &&
+                index <= std::numeric_limits<uint32_t>::max() && std::trunc(index) == index &&
                 (!segment.object_items().contains("missing_segments_before") || missing_field.is_number()) &&
-                missing == identity->index - next_segment_index &&
+                missing == index - next_segment_index &&
                 (missing == 0 || json["reconstructed"].bool_value());
-            if (!valid_index || segment["index"].number_value() != identity->index ||
-                format_session_uuid(identity->session_uuid) != session_uuid) {
+            if (!valid_index) {
                 close();
                 return std::unexpected(core::DeviceError::InvalidParameter);
             }
-            next_segment_index = static_cast<uint64_t>(identity->index) + 1;
+            manifest_index = static_cast<uint32_t>(index);
+            next_segment_index = static_cast<uint64_t>(manifest_index) + 1;
+        }
+        auto res = index_segment_file(seg_path, i, running_sample_offset, cancel, gap, expected_crc,
+                                      identified ? std::string_view(session_uuid) : std::string_view{}, manifest_index);
+        if (!res) {
+            close();
+            return res;
         }
     }
 
@@ -362,7 +361,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     uint64_t& running_sample_offset,
     const std::atomic<bool>* cancel,
     bool gap_before_segment,
-    std::optional<uint32_t> expected_crc
+    std::optional<uint32_t> expected_crc,
+    std::optional<std::string_view> manifest_session,
+    uint32_t manifest_segment_index
 ) {
     if (cancel && cancel->load(std::memory_order_relaxed))
         return std::unexpected(core::DeviceError::OperationCancelled);
@@ -371,6 +372,14 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     CaptureReader reader(CaptureReader::sequential_buffer_bytes);
     if (const auto opened = reader.open(path); !opened)
         return std::unexpected(indexed_read_error(opened.error()));
+    const auto& identity = reader.segment_identity();
+    // A direct file has no manifest constraint. An empty UUID denotes a legacy manifest.
+    if (manifest_session) {
+        const bool matches = identity ?
+            identity->index == manifest_segment_index && format_session_uuid(identity->session_uuid) == *manifest_session :
+            manifest_session->empty();
+        if (!matches) return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     const auto& header = reader.header();
     uint32_t file_crc = 0;
