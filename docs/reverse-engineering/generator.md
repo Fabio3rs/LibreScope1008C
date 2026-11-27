@@ -320,7 +320,7 @@ Esta análise consolida as respostas formais exigidas pela tarefa **G08**:
 - **Limite do editor e aplicação:** 1 a 1.440 posições. O aplicativo host aloca `0xB40` (2.880) bytes em `CHard+0x1712E` para até 1.440 palavras de 16 bits (cada palavra armazena a máscara de 8 bits D0..D7 no byte inferior e zero no byte superior).
 - **Limite do protocolo USB:** O enquadramento `0xBF` aceita contagem little-endian de 16 bits. Os blocos `0xB8` transportam 62 posições úteis por bloco (com cabeçalho de opcode e índice sequencial de 1 a 24). O padrão de 1.440 posições consome exatamente 24 blocos `0xB8` ($23 \times 62 + 14 = 1.440$ posições úteis, com 48 bytes zerados de padding no último pacote de 64 bytes).
 - **Evidência física USB:** Capturas com firmware ARM 1.9 comprovaram transferências bem-sucedidas com ACK completo para padrões de 40, 300 e 1.440 posições, tanto com a saída previamente habilitada quanto com a saída desabilitada (`BB 08 00`).
-- **Memória física no microcontrolador:** O hardware emprega o chip STM32F103C8T6 (20 KiB de SRAM, 64 KiB de Flash). Uma tabela de 1.440 bytes ocupa ~1,4 KiB de SRAM (~7% da capacidade). Não há necessidade de memória externa para a reprodução.
+- **Memória física:** O teardown identifica um STM32F103C8T6 e um HC244 na revisão observada. A alocação da tabela pelo firmware permanece desconhecida.
 
 ### 11.2. Por quanto tempo toca e modelo de relógio
 - **Duração do padrão:** $T_{\text{pattern}} = N \times t_{\text{pos}}$, onde $N \in [1, 1440]$ e $t_{\text{pos}}$ é a temporização por passo em microssegundos.
@@ -337,15 +337,15 @@ Esta análise consolida as respostas formais exigidas pela tarefa **G08**:
 - **Frequência resultante:** A frequência do ciclo completo é $f_{\text{pattern}} = 10^6 / (N \times t_{\text{pos}})\,\text{Hz}$. A frequência de emissão de passos é $f_{\text{step}} = 10^6 / t_{\text{pos}}\,\text{Hz}$.
 
 ### 11.3. Como repete e autonomia de streaming
-- **Repetição autônoma:** Uma vez transferido o padrão via `BF`/`B8` e ativada a saída via `BB [trilhas, 1]`, o microcontrolador aciona um timer/DMA interno que varre ciclicamente o buffer na SRAM para os pinos D0..D7 através do driver buffer HC244. O sinal repete infinitamente sem envio de dados ou streaming pelo barramento USB.
-- **Concorrência com aquisição:** As capturas comprovaram que comandos de aquisição (`A4`, polling `A5`) continuam operando normalmente enquanto a saída digital permanece ativa.
-- **Persistência (`0xEA`):** O comando `0xEA` grava a velocidade (`Save Speed to device`) no dispositivo.
-- **Readback (`0xBA`):** O firmware suporta leitura reversa através do opcode `0xBA`, retornando blocos de 64 bytes (o primeiro contendo a contagem $N$ nos primeiros dois bytes).
+- **Repetição:** BF/B8 carrega a tabela e BB solicita a ativação. A repetição elétrica, a autonomia sem reenvio e o mecanismo interno seguem pendentes de comprovação.
+- **Concorrência com aquisição:** As capturas mostram comandos de aquisição durante a sessão do gerador. A coexistência elétrica permanece pendente.
+- **Persistência (EA):** O original chama EA na operação de salvar velocidade. A persistência após ciclo de alimentação permanece desconhecida.
+- **Readback (BA):** O caminho de leitura do original usa blocos de até 64 bytes, com a contagem nos primeiros dois bytes da resposta inicial.
 
 ### 11.4. Dúvidas restantes para verificação na bancada (G31)
 - Medição instrumental de tempo de subida/descida (rise/fall time), atraso de propagação e skew entre as trilhas D0..D7 sob diferentes cargas elétricas.
 - Jitter elétrico do timer interno do STM32 nos modos 1 e 2.
-- Retenção do padrão na SRAM após desligamento da alimentação USB (se a gravação persiste na Flash interna do microcontrolador ou se requer recarregamento).
+- Retenção do padrão após desligar a alimentação, em ensaio autorizado separadamente.
 
 Os arquivos originais teste3.squ (SHA-256 884fabff438d1b914d1199ccfa4a32c5d1345389f4c2a954aec0b041d4d403c2) e teste4.squ (0a4a6c042a9e5a550e5e81b87b346b548c2cfc11cd5a8a7999c73d6841088db9) também têm 2.926 bytes e oito níveis iniciais zerados. O LibreScope preserva agora os oito valores do offset 0x1E na importação e gravação SQU. A regressão sintética verifica palavras não zero, ordem little-endian e preservação no modelo. O conteúdo enviado no protocolo permanece determinado pelas posições ativas. O efeito elétrico dos níveis iniciais não foi verificado.
 

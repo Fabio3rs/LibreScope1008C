@@ -80,7 +80,7 @@ void print_help(const char* prog_name) {
               << "  --generator              Executa teste/ensaio do gerador de sinais\n"
               << "  --gen-preset <preset>    Preset: square, ckp60_2, ckp36_1, stepper (padrao: square)\n"
               << "  --gen-speed-us <us>      Passo de tempo por ponto em microsegundos (padrao: 50.0)\n"
-              << "  --gen-suspend <segundos> Pausa o trafego USB no host para comprovar reproducao autonoma (padrao: 2.0)\n"
+              << "  --gen-suspend <segundos> Aguarda antes de solicitar a parada (padrao: 2.0)\n"
               << "  --gen-readback           Executa leitura reversa (0xBA) da tabela gravada no hardware\n\n"
               << "Opcoes de Diagnostico e Portabilidade (G38):\n"
               << "  --doctor [--json] [--claim|--protocol]  Diagnostico USB, passivo por padrao\n"
@@ -176,11 +176,20 @@ int main(int argc, char* argv[]) {
             gen_speed_us = std::stod(argv[++i]);
         } else if (arg == "--gen-suspend" && i + 1 < argc) {
             run_generator = true;
-            gen_suspend_sec = std::max(0.0, std::stod(argv[++i]));
+            gen_suspend_sec = std::stod(argv[++i]);
         } else if (arg == "--gen-readback") {
             run_generator = true;
             gen_readback = true;
         }
+    }
+
+    if (run_generator &&
+        (!std::isfinite(gen_speed_us) ||
+         gen_speed_us < generator::DigitalPatternModel::kMinSpeedUs ||
+         gen_speed_us > generator::DigitalPatternModel::kMaxSpeedUs ||
+         !std::isfinite(gen_suspend_sec) || gen_suspend_sec < 0.0)) {
+        std::cerr << "Intervalo por ponto ou duracao do ensaio invalido.\n";
+        return 2;
     }
 
     if (mode != "sim" && mode != "replay" && mode != "usb") {
@@ -273,9 +282,8 @@ int main(int argc, char* argv[]) {
         } else {
             pat_model = generator::DigitalPatternModel::make_default();
         }
-        if (gen_speed_us > 0.0) {
-            pat_model.set_step_us(gen_speed_us);
-        }
+        const auto step_us = static_cast<uint32_t>(std::round(gen_speed_us));
+        pat_model.set_step_us(step_us);
         auto positions = pat_model.to_byte_positions();
         std::cout << "Preset         : " << pat_model.name() << "\n"
                   << "Pontos (N)     : " << pat_model.point_count() << "\n"
@@ -285,7 +293,7 @@ int main(int argc, char* argv[]) {
                   << "Rotacao 720deg : " << pat_model.rpm(true) << " RPM\n";
 
         std::cout << "Enviando configuracao do gerador... ";
-        auto cfg_res = device->configure_generator(static_cast<uint32_t>(std::clamp(std::round(pat_model.step_us()), 1.0, 30000000.0)), positions);
+        auto cfg_res = device->configure_generator(step_us, positions);
         if (!cfg_res) {
             std::cerr << "FALHA: " << core::to_string(cfg_res.error()) << "\n";
             device->close();
@@ -293,36 +301,42 @@ int main(int argc, char* argv[]) {
         }
         std::cout << "OK (confirmado)\n";
 
-        std::cout << "Iniciando saida no hardware (0xBB)... ";
+        std::cout << "Solicitando ativacao do gerador... ";
         auto start_res = device->start_generator();
         if (!start_res) {
             std::cerr << "FALHA: " << core::to_string(start_res.error()) << "\n";
             device->close();
             return 1;
         }
-        std::cout << "OK (saida ativa)\n";
+        std::cout << "OK (backend confirmou a ativacao)\n";
 
-        std::cout << "[COMPROVACAO DE REPRODUCAO LOCAL AUTONOMA]\n"
-                  << "Suspendendo qualquer trafego USB do host por " << gen_suspend_sec << " segundos...\n"
-                  << "O timer/DMA do hardware repete o padrao ciclicamente nos pinos D0..D7 sem requisicoes do host.\n";
+        std::cout << "Aguardando " << gen_suspend_sec << " segundos antes da parada.\n";
         std::this_thread::sleep_for(std::chrono::duration<double>(gen_suspend_sec));
-        std::cout << "Periodo de suspensao concluido. Gerador em execucao: " << (device->is_generator_running() ? "SIM" : "NAO") << "\n";
+
+        std::cout << "Solicitando parada do gerador... ";
+        if (const auto stopped = device->stop_generator(); !stopped) {
+            std::cerr << "FALHA: parada sem confirmacao (" << core::to_string(stopped.error()) << ")\n";
+            device->close();
+            return 1;
+        }
+        std::cout << "OK (backend confirmou a parada)\n";
 
         if (gen_readback) {
-            std::cout << "Consultando leitura reversa da tabela (0xBA)... ";
-            auto rb_res = device->readback_generator_pattern();
-            if (rb_res) {
-                std::cout << "OK (recebidos " << rb_res->size() << " pontos)\n";
-                bool match = (rb_res->size() == positions.size()) && std::equal(rb_res->begin(), rb_res->end(), positions.begin());
-                std::cout << "Integridade dos dados: " << (match ? "100% IDENTICO BIT A BIT" : "DIVERGENTE") << "\n";
-            } else {
-                std::cout << "Indisponivel ou nao suportado (" << core::to_string(rb_res.error()) << ")\n";
+            std::cout << "Lendo tabela apos a parada... ";
+            const auto readback = device->readback_generator_pattern();
+            if (!readback) {
+                std::cerr << "FALHA: " << core::to_string(readback.error()) << "\n";
+                device->close();
+                return 1;
             }
+            if (*readback != positions) {
+                std::cerr << "FALHA: tabela lida diverge da tabela enviada\n";
+                device->close();
+                return 1;
+            }
+            std::cout << "OK (" << readback->size() << " pontos identicos)\n";
         }
 
-        std::cout << "Interrompendo saida do gerador... ";
-        (void)device->stop_generator();
-        std::cout << "OK (parado)\n";
         device->close();
         return 0;
     }
