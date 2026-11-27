@@ -375,6 +375,21 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(st1.value("generator_running").toBool(), "status must report generator running");
         require(st1.value("generator_configured").toBool(), "status must report generator configured");
 
+        hantek::presentation::OscilloscopeController viewer;
+        viewer.set_mode(2);
+        require(poll_condition([&] { return viewer.service_ready() && viewer.generator_running(); }),
+                "controller did not observe the active generator");
+        const auto savedSession = dir.filePath("generator-session.json");
+        require(viewer.saveSession(savedSession), "could not save generator session");
+        require(!viewer.restoreSession(savedSession).value("success").toBool(),
+                "controller restored a session over active generator output");
+        viewer.resetToDefaults();
+        require(viewer.current_session_file() == savedSession && viewer.generator_running() &&
+                !viewer.session_warnings().isEmpty(),
+                "reset changed the session or hid the active generator");
+        require(request({{"op", "status"}}).value("generator_running").toBool(),
+                "blocked restoration changed the daemon output");
+
         // 5. Readback via IPC
         auto rb_reply = request({{"op", "generator_readback"}});
         require(rb_reply.value("ok").toBool(), "generator_readback failed");
@@ -388,6 +403,9 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         auto stop_reply = request({{"op", "generator_stop"}});
         require(stop_reply.value("ok").toBool(), "generator_stop failed");
         require(!stop_reply.value("generator_running").toBool(), "generator_running must be false");
+        require(poll_condition([&] { return !viewer.generator_running(); }) &&
+                viewer.restoreSession(savedSession).value("success").toBool(),
+                "controller could not restore after generator stop");
 
         // 7. Reconnect invalida inferências para "unknown"
         auto rec_reply = request({{"op", "reconnect"}});
