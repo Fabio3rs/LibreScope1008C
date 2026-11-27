@@ -1103,3 +1103,5 @@ As rotações USB 76 e 77 fecharam normalmente com 39.028 e 33.105 blocos consec
 ### LSREC v5 e índice compactado no pacote ARM64
 
 Na revisão ee424f2, o build cruzado GCC 13.3 Release passou nos quatro testes ARM64 de integridade, rotação, replay e exportação via QEMU. O pacote local arm64 foi extraído e executado com QEMU. Gravou 25 blocos em três segmentos LSREC v5, auditados pelo leitor x86-64 com UUID e CRC correspondentes e zero lacunas. O exportador ARM64 abriu o manifesto v2 e exportou 16 amostras por canal. SHA-256 do .deb: 93984455551e4230737ca166afab78d96687f255203c59e145c8ea271155ffcb. O teste físico no Pi permanece pendente.
+
+Na revisão 92d2853, o Qt Release no WSL2 com o índice de 24 bytes por bloco passou 53/53 testes em 45,85 s. A rotação USB 78 fechou com 35.954 blocos consecutivos, trailer normal e CRC32 8ee9aabd, sem novas lacunas ou corrupção.
