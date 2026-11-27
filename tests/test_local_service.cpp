@@ -505,14 +505,19 @@ int main(int argc, char** argv) {
             {"generation", rollHistory["generation"]}, {"sequence", QString::number(lastAnalysisSequence - 3)},
             {"channel", 1}, {"blocks", 4}})["spans"].toArray();
         QByteArray expectedAnalysis;
-        for (const auto span : analysisHistory)
-            expectedAnalysis += QByteArray::fromBase64(span.toObject()["analysis_f32le"].toString().toLatin1());
+        const auto analysisSession = rollAnalysis["analysis_session_id"].toString();
+        require(!analysisSession.isEmpty() && !page["session_id"].toString().isEmpty() &&
+                analysisSession != page["session_id"].toString(),
+                "restarted acquisition reused the previous session identity");
+        for (const auto span : analysisHistory) {
+            const auto block = span.toObject();
+            require(block["session_id"].toString() == analysisSession,
+                    "analysis spans crossed a session boundary");
+            expectedAnalysis += QByteArray::fromBase64(block["analysis_f32le"].toString().toLatin1());
+        }
         require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
         const auto firstAnalysis = analysisHistory[0].toObject();
-        require(!firstAnalysis["session_id"].toString().isEmpty() &&
-                rollAnalysis["analysis_session_id"] == firstAnalysis["session_id"],
-                "analysis session identity did not match the history");
         require(firstAnalysis["time_quality"].isDouble() &&
                 rollAnalysis["analysis_time_quality"] == firstAnalysis["time_quality"] &&
                 rollAnalysis["analysis_host_time_ns"] == firstAnalysis["host_time_ns"],
