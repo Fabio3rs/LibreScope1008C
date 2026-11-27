@@ -440,10 +440,12 @@ if (TARGET benchmark_renderer)
 endif()
 
 add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
-set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 30)
+add_test(NAME TestBenchmarkPipelineRaw16
+    COMMAND benchmark_pipeline --channels 8 --raw16 --no-replay-cache --sync-on-close)
+set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 30)
 if (ENABLE_SANITIZERS)
     # Full Debug ASan/UBSan pipeline requires extended timeout under instrumentation.
-    set_tests_properties(TestBenchmarkPipeline PROPERTIES TIMEOUT 600)
+    set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 600)
 endif()
 
 add_executable(test_portable_diagnostics tests/test_portable_diagnostics.cpp)
