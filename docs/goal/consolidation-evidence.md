@@ -1023,3 +1023,5 @@ O exportador headless abriu o segmento físico 62 e entregou 132.509 amostras po
 O recorte físico de 16 amostras por canal em torno da lacuna do segmento 62 foi exportado diretamente e pelo manifesto parcial. As linhas de dados coincidiram byte a byte nos oito canais, nos carimbos absolutos e na marca Gap=1 da primeira amostra após a retomada (1795741243,382120970 s no relógio do host).
 
 O log textual do ensaio confirmou a causa imediata da lacuna do segmento 62: o daemon registrou leitura USB interrompida, reabriu a sessão do dispositivo no mesmo processo e retomou na sequência 2.660.870. O caminho de recuperação no daemon reserva uma sequência como marcador da interrupção. Portanto, o salto de uma sequência não quantifica o número de amostras perdidas. O log não identifica o erro de transporte que precedeu a reabertura.
+
+O segmento 63, primeiro inteiramente após a reabertura USB, fechou aos 315 min com 39.245 blocos consecutivos, zero novas lacunas e zero corrupção. A primeira sequência foi 2.697.324, sucessora da última do segmento 62. O CRC32 integral 636d07d0 coincidiu com o manifesto.
