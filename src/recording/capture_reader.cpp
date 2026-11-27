@@ -593,9 +593,11 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
             if (previous_timestamp_ns) {
                 if (timestamp_ns < *previous_timestamp_ns) {
                     timestamp_anomaly = true;
-                } else {
-                    report.max_verified_block_interval_ns = std::max(
-                        report.max_verified_block_interval_ns, timestamp_ns - *previous_timestamp_ns);
+                } else if (const auto interval = timestamp_ns - *previous_timestamp_ns;
+                           interval > report.max_verified_block_interval_ns) {
+                    report.max_verified_block_interval_ns = interval;
+                    report.max_interval_end_sequence = sequence;
+                    report.max_interval_end_timestamp_ns = timestamp_ns;
                 }
             }
             previous_timestamp_ns = timestamp_ns;

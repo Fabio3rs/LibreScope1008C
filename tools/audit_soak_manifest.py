@@ -46,6 +46,7 @@ total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
 first_timestamp = previous_end = None
 max_within_segment = max_between_segments = 0
+within_location = rotation_location = None
 for index, segment in enumerate(segments, start=1):
     name = segment["file_name"]
     check(Path(name).name == name and name not in seen_names and segment["index"] == index,
@@ -94,9 +95,21 @@ for index, segment in enumerate(segments, start=1):
           f"Timestamp order mismatch: {path}")
     if first_timestamp is None:
         first_timestamp = start
-    if previous_end is not None:
-        max_between_segments = max(max_between_segments, start - previous_end)
-    max_within_segment = max(max_within_segment, int(audit["max_verified_block_interval_ns"]))
+    if previous_end is not None and start - previous_end > max_between_segments:
+        max_between_segments = start - previous_end
+        rotation_location = dict(segment=index, end_sequence=next_sequence, end_timestamp_ns=start)
+    interval = int(audit["max_verified_block_interval_ns"])
+    if interval > max_within_segment:
+        max_within_segment = interval
+        if "max_interval_end_sequence" in audit and "max_interval_end_timestamp_ns" in audit:
+            end_sequence = int(audit["max_interval_end_sequence"])
+            end_timestamp = int(audit["max_interval_end_timestamp_ns"])
+            check(next_sequence < end_sequence <= int(audit["last_verified_sequence"])
+                  and start <= end_timestamp - interval <= end_timestamp <= end,
+                  f"Invalid maximum interval location: {path}")
+            within_location = dict(segment=index, end_sequence=end_sequence, end_timestamp_ns=end_timestamp)
+        else:
+            within_location = None
     previous_end = end
     next_sequence = int(audit["last_verified_sequence"]) + 1
     total_blocks += blocks
@@ -118,5 +131,7 @@ check(args.max_rotation_interval_ms is None or max_between_segments <= args.max_
 print(json.dumps(dict(span_ns=span, max_block_interval_ns=max_interval,
                       max_within_segment_interval_ns=max_within_segment,
                       max_between_segments_interval_ns=max_between_segments,
+                      max_within_segment_location=within_location,
+                      max_between_segments_location=rotation_location,
                       final=manifest["final"], segments=len(segments), blocks=total_blocks,
                       samples_per_channel=total_samples, gaps=total_gaps)))

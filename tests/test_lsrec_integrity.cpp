@@ -137,6 +137,8 @@ void test_complete_recording_with_trailer() {
     TEST_ASSERT(report.first_verified_timestamp_ns == 1'000'000'000ULL);
     TEST_ASSERT(report.last_verified_timestamp_ns == 1'040'000'000ULL);
     TEST_ASSERT(report.max_verified_block_interval_ns == 10'000'000ULL);
+    TEST_ASSERT(report.max_interval_end_sequence == 1);
+    TEST_ASSERT(report.max_interval_end_timestamp_ns == 1'010'000'000ULL);
     TEST_ASSERT(report.gaps_detected == 0);
     TEST_ASSERT(report.corrupted_blocks_count == 0);
     TEST_ASSERT(!report.is_truncated);

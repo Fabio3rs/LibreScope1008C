@@ -373,6 +373,8 @@ struct CaptureIntegrityReport {
     std::optional<uint64_t> first_verified_timestamp_ns;
     std::optional<uint64_t> last_verified_timestamp_ns;
     uint64_t max_verified_block_interval_ns{0};
+    std::optional<uint64_t> max_interval_end_sequence;
+    std::optional<uint64_t> max_interval_end_timestamp_ns;
     std::string diagnostic_message;
     std::string demonstrated_guarantees;
 };

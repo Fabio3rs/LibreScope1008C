@@ -257,6 +257,10 @@ int audit_capture(const std::filesystem::path& path) {
     if (report.last_verified_timestamp_ns)
         out["last_verified_timestamp_ns"] = std::to_string(*report.last_verified_timestamp_ns);
     out["max_verified_block_interval_ns"] = std::to_string(report.max_verified_block_interval_ns);
+    if (report.max_interval_end_sequence)
+        out["max_interval_end_sequence"] = std::to_string(*report.max_interval_end_sequence);
+    if (report.max_interval_end_timestamp_ns)
+        out["max_interval_end_timestamp_ns"] = std::to_string(*report.max_interval_end_timestamp_ns);
     if (const auto& identity = reader.segment_identity()) {
         out["session_uuid"] = format_session_uuid(identity->session_uuid);
         out["segment_index"] = static_cast<double>(identity->index);
