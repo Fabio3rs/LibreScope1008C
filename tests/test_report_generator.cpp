@@ -131,7 +131,9 @@ void test_report_measurements_follow_selection() {
     std::ifstream extreme_report(extreme_path, std::ios::binary);
     std::ostringstream extreme_content;
     extreme_content << extreme_report.rdbuf();
-    assert(extreme_content.str().find("Vpp (Pico a Pico)</strong></td><td>---</td>") != std::string::npos);
+    const auto expected_vpp = QString::number(2.0 * limit, 'f', 3).toStdString();
+    assert(extreme_content.str().find("Vpp (Pico a Pico)</strong></td><td>" + expected_vpp + "</td>") !=
+           std::string::npos);
 
     options.start_time_s = 0.200;
     options.end_time_s = 0.300;
