@@ -1031,3 +1031,5 @@ A cobertura automatizada da retomada no WSL2 inclui TestUsbReplay (falha de leit
 O segmento USB 64 fechou aos 320 min com 38.506 blocos consecutivos, zero novas lacunas e zero corrupção. CRC32 integral 133ec878. O segmento simulado 25 fechou com 8.380 blocos, sem lacunas nem corrupção, CRC32 integral 731c76e8 e total acumulado de 209.500 blocos. Ambos os CRCs coincidiram com os manifestos. Os processos continuavam ativos.
 
 Na revisão ac7b837, TestAcquisitionStateMachine passou no WSL2 headless Debug com ASan/UBSan e halt_on_error=1. O teste cobre timeout de leitura em Roll com reabertura bem-sucedida e com dispositivo indisponível até o encerramento.
+
+Aos 325 min, o segmento USB 65 fechou normalmente com 41.231 blocos consecutivos, zero novas lacunas e zero corrupção. O CRC32 integral 77081824 coincidiu com o manifesto. Os dois processos continuavam ativos. O manifesto simulado seguia com 25 segmentos fechados.
