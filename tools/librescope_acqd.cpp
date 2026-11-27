@@ -1080,7 +1080,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 if (usb_device->open()) {
                     // A new handshake resets the bank cursors. Reserve a sequence
                     // for the interruption; the missing physical duration is unknown.
-                    if (usb_device->start_acquisition(acq_mode, *recovery_sequence + 1)) {
+                    if (running && usb_device->start_acquisition(acq_mode, *recovery_sequence + 1)) {
                         reopening = false;
                         if (usb_timing) {
                             const auto elapsed = std::chrono::steady_clock::now() - recovery_started;

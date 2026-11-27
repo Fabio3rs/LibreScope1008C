@@ -145,9 +145,10 @@ void test_run_acquisition_single_mode() {
 class InterruptedRollTransport final : public hantek::protocol::ITransport {
 public:
     InterruptedRollTransport(bool allow_reopen, hantek::core::DeviceError read_error,
-                             bool interrupt_rearm, uint8_t interrupted_command)
+                             bool interrupt_rearm, uint8_t interrupted_command,
+                             std::stop_source* stop_on_reopen)
         : allow_reopen_(allow_reopen), read_error_(read_error), interrupt_rearm_(interrupt_rearm),
-          interrupted_command_(interrupted_command) {}
+          interrupted_command_(interrupted_command), stop_on_reopen_(stop_on_reopen) {}
 
     Clock::time_point monotonic_now() const noexcept override { return {}; }
 
@@ -160,6 +161,7 @@ public:
                 return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
             ++sessions_;
             polls_ = 0;
+            if (sessions_ == 2 && stop_on_reopen_) stop_on_reopen_->request_stop();
         }
         return {};
     }
@@ -199,6 +201,7 @@ private:
     hantek::core::DeviceError read_error_;
     bool interrupt_rearm_;
     uint8_t interrupted_command_;
+    std::stop_source* stop_on_reopen_;
     uint8_t command_{};
     unsigned sessions_{};
     unsigned polls_{};
@@ -208,7 +211,8 @@ private:
 void check_roll_read_interruption(
     const char* filename, bool allow_reopen,
     hantek::core::DeviceError read_error = hantek::core::DeviceError::Timeout,
-    bool interrupt_rearm = false, bool rotate_on_resume = false, uint8_t interrupted_command = 0xC7) {
+    bool interrupt_rearm = false, bool rotate_on_resume = false, uint8_t interrupted_command = 0xC7,
+    bool stop_during_reopen = false) {
     const auto path = test::temp_directory() / filename;
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
@@ -221,17 +225,19 @@ void check_roll_read_interruption(
     std::ostringstream errors;
     hantek::service::Preview preview;
     std::ostringstream output;
+    std::stop_source stop;
     const auto result = [&] {
         struct RestoreOutput {
             std::streambuf* previous;
             ~RestoreOutput() { std::cout.rdbuf(previous); }
         } restore{std::cout.rdbuf(output.rdbuf())};
         return hantek::service::run_acquisition(
-            static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
-            std::make_unique<InterruptedRollTransport>(allow_reopen, read_error, interrupt_rearm,
-                                                       interrupted_command));
+            static_cast<int>(argv.size()), argv.data(), running, &preview, errors, stop.get_token(),
+            std::make_unique<InterruptedRollTransport>(allow_reopen || stop_during_reopen,
+                read_error, interrupt_rearm, interrupted_command, stop_during_reopen ? &stop : nullptr));
     }();
     if (result != 0) throw std::runtime_error(errors.str());
+    if (stop_during_reopen) TEST_ASSERT(stop.stop_requested());
     const auto log = output.str();
     TEST_ASSERT(log.contains(interrupted_command == 0xC7 ? "0xC7 IN" : "0xC8 IN"));
 
@@ -352,6 +358,11 @@ void test_roll_recovers_when_rearm_delivers_no_samples() {
 
 void test_roll_ends_with_gap_if_reopen_fails() {
     check_roll_read_interruption("roll-interrupted.lsrec", false);
+}
+
+void test_roll_stop_during_reopen_preserves_terminal_gap() {
+    check_roll_read_interruption("roll-stop-during-reopen.lsrec", false,
+                                 hantek::core::DeviceError::DeviceNotFound, false, false, 0xC7, true);
 }
 
 // 4. Execução de preview sem gravação (--no-record): visualização sem I/O em disco
@@ -588,6 +599,7 @@ int main() {
     run_test("Roll resumes recording after a missing USB device returns", test_roll_recovers_after_device_returns);
     run_test("Roll resumes after the device disappears during payload read", test_roll_recovers_after_payload_read_disconnects);
     run_test("Roll records one gap across an interrupted rearm", test_roll_recovers_when_rearm_delivers_no_samples);
+    run_test("Stopping during USB reopen preserves a terminal gap", test_roll_stop_during_reopen_preserves_terminal_gap);
     run_test("Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails);
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
