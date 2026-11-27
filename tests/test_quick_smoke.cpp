@@ -1819,6 +1819,16 @@ int main(int argc, char* argv[]) {
         scope_ctrl.start();
         scope_ctrl.single();
         if (scope_ctrl.is_running() || scope_ctrl.loadScopeCsvFile(nativeCsv.fileName() + ".missing") ||
+            scope_ctrl.replay_position() != QStringLiteral("Não foi possível abrir o CSV.") ||
+            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
+            return smoke_failure(__LINE__);
+        QFile malformedCsv(nativeCsv.fileName());
+        if (!malformedCsv.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            malformedCsv.write("#CLOCK=0.0005\n#SIZE=2\n#PROBE=0\n#VOLTDIV=6\n1,0,0\n") < 0)
+            return smoke_failure(__LINE__);
+        malformedCsv.close();
+        if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
+            !scope_ctrl.replay_position().contains("#SIZE") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
 

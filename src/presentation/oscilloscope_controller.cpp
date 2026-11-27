@@ -1090,7 +1090,24 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
     const auto local = url.isLocalFile() ? url.toLocalFile() : path;
     auto capture = storage::read_scope_csv(QFileInfo(local).filesystemFilePath());
     if (!capture) {
-        replay_position_ = tr("CSV inválido ou ilegível. Selecione um CSV nativo do Scope.exe.");
+        using storage::ScopeCsvError;
+        switch (capture.error()) {
+        case ScopeCsvError::OpenFailed:
+            replay_position_ = tr("Não foi possível abrir o CSV.");
+            break;
+        case ScopeCsvError::InvalidHeader:
+            replay_position_ = tr("Cabeçalho inválido. Selecione um CSV nativo do Scope.exe.");
+            break;
+        case ScopeCsvError::InvalidSample:
+            replay_position_ = tr("O CSV contém uma amostra inválida.");
+            break;
+        case ScopeCsvError::SampleCountMismatch:
+            replay_position_ = tr("A contagem de amostras do CSV difere de #SIZE.");
+            break;
+        case ScopeCsvError::ReadFailed:
+            replay_position_ = tr("Falha durante a leitura do CSV.");
+            break;
+        }
         emit replayPositionChanged();
         return false;
     }
