@@ -132,6 +132,16 @@ int main(int argc, char** argv) {
             require(duplicate["capture_generation"] == history["generation"], "unchanged budget reset the history");
             gui.set_history_budget_bytes(256 * 1024);
             require(poll([&] { return gui.history_budget_bytes() == 256 * 1024; }), "GUI did not restore history budget");
+            int idlePolls = 0;
+            int historyUpdates = 0;
+            const auto pollConnection = QObject::connect(&gui, &hantek::presentation::OscilloscopeController::serviceChanged,
+                                                         &gui, [&] { ++idlePolls; });
+            const auto historyConnection = QObject::connect(&gui, &hantek::presentation::OscilloscopeController::historyTelemetryChanged,
+                                                            &gui, [&] { ++historyUpdates; });
+            require(poll([&] { return idlePolls >= 2; }) && historyUpdates == 0,
+                    "unchanged idle polls refreshed history telemetry");
+            QObject::disconnect(pollConnection);
+            QObject::disconnect(historyConnection);
             require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
                              {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
                              {"channel_ranges", QJsonObject{{"2","400mV"},{"8","2.5V"}}},

@@ -391,11 +391,16 @@ void OscilloscopeController::service_reply() {
             emit replayPositionChanged();
         }
         if (reply.contains("history_bytes")) {
-            history_used_bytes_ = reply.value("history_retained_bytes").toString(reply.value("history_bytes").toString()).toLongLong();
-            history_budget_bytes_ = reply.value("history_budget_bytes").toString().toLongLong();
-            history_blocks_count_ = reply.value("history_blocks").toString().toInt();
-            history_duration_sec_ = reply.value("history_duration_sec").toDouble();
-            emit historyTelemetryChanged();
+            const auto reported = std::tuple{
+                reply.value("history_retained_bytes").toString(reply.value("history_bytes").toString()).toLongLong(),
+                reply.value("history_budget_bytes").toString().toLongLong(),
+                reply.value("history_blocks").toString().toInt(),
+                reply.value("history_duration_sec").toDouble()};
+            auto current = std::tie(history_used_bytes_, history_budget_bytes_, history_blocks_count_, history_duration_sec_);
+            if (current != reported || pending_.value("op") == "configure_history") {
+                current = reported;
+                emit historyTelemetryChanged();
+            }
         }
         service_device_ = reply.value("device").toString();
         recording_manifest_ = reply.value("manifest").toString();
@@ -1855,6 +1860,8 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
         std::lock_guard lock(data_mutex_);
         latest_batch_ = batch;
     }
+    const auto previous = std::tuple{history_budget_bytes_, history_used_bytes_, history_blocks_count_,
+                                     history_duration_sec_, analysis_window_points_};
     if (mode_ != 2) {
         local_history_.publish(batch);
         const auto h = local_history_.status();
@@ -1864,7 +1871,9 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
         history_duration_sec_ = h.retained_duration_sec;
     }
     analysis_window_points_ = static_cast<int>(batch.max_voltage_sample_count());
-    emit historyTelemetryChanged();
+    if (previous != std::tie(history_budget_bytes_, history_used_bytes_, history_blocks_count_,
+                             history_duration_sec_, analysis_window_points_))
+        emit historyTelemetryChanged();
 
     for (size_t ch = 0; ch < 8; ++ch) {
         stats_[ch] = batch.calculate_statistics(ch);
