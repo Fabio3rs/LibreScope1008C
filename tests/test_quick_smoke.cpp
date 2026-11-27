@@ -2133,6 +2133,23 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
 
+    const auto terminalPath = gapDir.filePath(QStringLiteral("captura com lacuna terminal.lsrec"));
+    block.sequence_id = 0;
+    block.channels[0].assign(256, 3.0f);
+    if (!writer.open(QFileInfo(terminalPath).filesystemFilePath(), 1000, 1) ||
+        !writer.write_batch(block) ||
+        !writer.close(true, recording::ClosureReason::Recovered, true, true) ||
+        !scope_ctrl.loadLsrecFile(terminalPath) ||
+        !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }))
+        return smoke_failure(__LINE__);
+    scope_ctrl.single();
+    if (!QTest::qWaitFor([&] {
+            return captureStatus->isVisible() &&
+                   captureStatus->property("text").toString().contains("Lacuna no fim da sessão");
+        }) || scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V"))
+        return smoke_failure(__LINE__);
+
     const auto recoveredPath = gapDir.filePath(QStringLiteral("sessão recuperada.JSON"));
     QFile recoveredManifest(recoveredPath);
     const QByteArray recoveredJson =

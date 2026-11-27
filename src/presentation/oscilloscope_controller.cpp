@@ -1479,7 +1479,7 @@ void OscilloscopeController::advance_replay() {
         gap_neighbor_.reset();
         if (frame->previous) {
             gap_neighbor_ = std::move(frame->previous);
-        } else if (!index && !frame->gap.isEmpty()) {
+        } else if (!index && frame->batch && !frame->gap.isEmpty()) {
             std::lock_guard lock(data_mutex_);
             if (latest_batch_.max_voltage_sample_count()) {
                 gap_neighbor_.emplace(GapNeighbor{std::move(latest_batch_), stats_,
@@ -1501,8 +1501,7 @@ void OscilloscopeController::advance_replay() {
             // Indexed reads leave the cursor on the failed block so Step can retry it.
             replay_eof_ = !index || frame->error.isEmpty();
             stop();
-            if (!frame->gap.isEmpty() || !frame->error.isEmpty() ||
-                frame->batch.error() != recording::ReadError::EndOfFile) {
+            if (!frame->error.isEmpty() || frame->batch.error() != recording::ReadError::EndOfFile) {
                 std::lock_guard lock(data_mutex_);
                 latest_batch_ = {};
                 stats_ = {};
@@ -1554,9 +1553,10 @@ void OscilloscopeController::advance_replay() {
                 if (block + 1 == blocks)
                     frame->terminal_gap = index->has_terminal_gap_at_end();
             } else if (index->has_terminal_gap_at_end()) {
-                frame->gap = tr("Lacuna no fim da sessão");
+                frame->terminal_gap = true;
             }
         } else frame->batch = reader->read_next_recovering([&](const recording::CaptureGap& gap) {
+            frame->terminal_gap = !gap.resumed_sequence;
             QString cause;
             using recording::ReadError;
             switch (gap.reason) {
