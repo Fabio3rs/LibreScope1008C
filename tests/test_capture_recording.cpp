@@ -163,7 +163,8 @@ void test_sequence_gap_detection() {
     core::SampleBatch b1{};
     b1.sequence_id = 1;
     b1.channels[0] = {3.0f, 4.0f};
-    (void)writer.write_batch(b1);
+    b1.gap_duration_ns = 1'000;
+    TEST_ASSERT(writer.write_batch(b1).has_value());
 
     // Salta a sequência para 10 (GAP intencional)
     core::SampleBatch b10{};
@@ -178,7 +179,10 @@ void test_sequence_gap_detection() {
     auto batches = reader.read_all_batches();
     TEST_ASSERT(batches.has_value());
     TEST_ASSERT(batches->size() == 3);
-    TEST_ASSERT(reader.gaps_detected() == 1);
+    TEST_ASSERT(!(*batches)[0].has_discontinuity);
+    TEST_ASSERT((*batches)[1].has_discontinuity);
+    TEST_ASSERT((*batches)[2].has_discontinuity);
+    TEST_ASSERT(reader.gaps_detected() == 2);
 
     reader.close();
     std::filesystem::remove(test_path);
