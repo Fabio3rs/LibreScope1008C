@@ -1085,7 +1085,16 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
     }
 
-    std::cout << "[STATUS] Gravacao concluida com sucesso!\n";
+    if (record) {
+        if (terminal_gap)
+            std::cout << "[STATUS] Gravacao interrompida com lacuna terminal; dados gravados preservados.\n";
+        else if (telemetry.gap_count())
+            std::cout << "[STATUS] Gravacao encerrada com lacunas registradas.\n";
+        else
+            std::cout << "[STATUS] Gravacao concluida com sucesso!\n";
+    } else {
+        std::cout << "[STATUS] Aquisicao encerrada.\n";
+    }
     return 0;
 }
 
