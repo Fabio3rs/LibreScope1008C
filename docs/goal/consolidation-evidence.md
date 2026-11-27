@@ -969,3 +969,5 @@ Na revisão 91035ef, reconstruí os alvos e executei oito testes com Qt em modo 
 ### Qt Quick e serviço local no WSL2
 
 Na revisão abfd1c5, reconstruí o daemon e os alvos de teste. TestQuickSoftwareSmoke passou em 10,91 s com Qt offscreen. TestLocalService passou em 12,62 s após apontar XDG_RUNTIME_DIR para um diretório privado criado com mktemp -d. Na primeira execução, o teste do serviço recusou o diretório herdado do WSLg, que pertencia ao UID 1000 enquanto o processo estava sob o UID 0. O teste do serviço usa aquisição simulada e cobre Single, rotação, reconexão e configuração pela interface. O teste Quick usa renderização por software.
+
+O teste de integração passou a criar um diretório temporário privado para os sockets Unix. A reexecução com XDG_RUNTIME_DIR herdado do WSLg passou em 11,94 s após recompilar o alvo. A política de permissões do daemon continua aplicada durante o teste.

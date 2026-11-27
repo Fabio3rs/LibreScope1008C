@@ -40,6 +40,15 @@ int main(int argc, char** argv) {
     if (!hantek::service::socket_name("../escape").isEmpty() ||
         !hantek::service::socket_name("service\n").isEmpty()) return 1;
     QTemporaryDir dir;
+    if (!dir.isValid()) return 2;
+#ifndef Q_OS_WIN
+    // Unix-domain socket paths have a small length limit.
+    QTemporaryDir runtime("/tmp/ls-runtime-XXXXXX");
+    if (!runtime.isValid() || !qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()))) {
+        std::cerr << "could not create a private socket directory\n";
+        return 2;
+    }
+#endif
     const auto name = "ls-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     qputenv("LIBRESCOPE_ENDPOINT", name.toLatin1());
     QProcess daemon;
