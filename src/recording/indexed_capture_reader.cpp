@@ -249,13 +249,15 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     if (cancel && cancel->load(std::memory_order_relaxed))
         return std::unexpected(core::DeviceError::OperationCancelled);
 
-    std::ifstream is(manifest_path);
-    if (!is.good()) return std::unexpected(core::DeviceError::DeviceNotFound);
-
-    std::string text((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
-    std::string err;
-    auto json = json11::Json::parse(text, err);
-    if (!err.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+    json11::Json json;
+    {
+        std::ifstream is(manifest_path);
+        if (!is.good()) return std::unexpected(core::DeviceError::DeviceNotFound);
+        const std::string text((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
+        std::string err;
+        json = json11::Json::parse(text, err);
+        if (!err.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const auto& version = json["manifest_version"];
     const bool identified = version.is_number() && version.number_value() == 2;
     if (json.object_items().contains("manifest_version") && !identified &&
@@ -265,7 +267,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     if (identified && session_uuid.size() != 36)
         return std::unexpected(core::DeviceError::InvalidParameter);
 
-    auto segs_array = json["segments"].array_items();
+    const auto& segs_array = json["segments"].array_items();
     if (segs_array.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
 
     uint64_t running_sample_offset = 0;
