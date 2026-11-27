@@ -797,9 +797,12 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         setFile.close();
         const auto secondScale = scope_ctrl.getChannelVoltDiv(1);
+        scope_ctrl.setChannelActive(0, false);
+        scope_ctrl.setChannelActive(1, true);
         if (!acceptFile(restoreDialog, setPath) || sessionDialog->property("fileError").toBool() ||
             scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A" ||
-            !scope_ctrl.isChannelInverted(0) || scope_ctrl.getChannelVoltDiv(1) != secondScale)
+            !scope_ctrl.isChannelInverted(0) || scope_ctrl.getChannelVoltDiv(1) != secondScale ||
+            !scope_ctrl.isChannelActive(0) || scope_ctrl.isChannelActive(1))
             return smoke_failure(__LINE__);
 
         if (!setFile.open(QIODevice::WriteOnly | QIODevice::Truncate) || setFile.write(setup.left(0x30)) != 0x30)

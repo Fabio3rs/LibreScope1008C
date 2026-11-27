@@ -4007,9 +4007,12 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         const auto applied = storage::apply_scope_set_vertical(*settings, doc);
         if (!applied) return {{"success", false}, {"error", QString::fromStdString(applied.error())}};
 
+        std::array<bool, 8> activation_changed{};
         {
             std::lock_guard lock(data_mutex_);
             for (size_t ch = 0; ch < channels_.size(); ++ch) {
+                activation_changed[ch] = channels_[ch].active != doc.channels[ch].active;
+                channels_[ch].active = doc.channels[ch].active;
                 if (!settings->channels[ch]) continue;
                 channels_[ch].volt_div = doc.channels[ch].volt_div;
                 channels_[ch].offset_volts = doc.channels[ch].offset_volts;
@@ -4022,8 +4025,10 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             }
         }
         trigger_level_ = doc.trigger.level_volts;
+        if (std::ranges::any_of(activation_changed, [](bool changed) { return changed; }))
+            sync_synthetic_channels();
         for (size_t ch = 0; ch < channels_.size(); ++ch) {
-            if (settings->channels[ch]) emit channelConfigChanged(static_cast<int>(ch));
+            if (settings->channels[ch] || activation_changed[ch]) emit channelConfigChanged(static_cast<int>(ch));
         }
         emit triggerConfigChanged();
         return {{"success", true}, {"imported_set", true}};

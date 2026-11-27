@@ -87,6 +87,7 @@ std::expected<void, std::string> apply_scope_set_vertical(
     auto channels = session.channels;
     auto trigger = session.trigger;
     for (std::size_t i = 0; i < channels.size(); ++i) {
+        channels[i].active = settings.channels[i].has_value();
         if (!settings.channels[i]) continue;
         const auto& legacy = *settings.channels[i];
         const auto input_scale = legacy.input_volts_per_division();

@@ -368,6 +368,8 @@ void test_scope_set_channels() {
     TEST_ASSERT(ch1.profile.gain_correction == 1.25f && ch1.profile.user_zero_offset == 0.0f);
     TEST_ASSERT(ch1.offset_volts == 0.0 && restored->trigger.level_volts == 0.0);
     TEST_ASSERT(restored->channels[1].volt_div == 10.0 && restored->channels[2].volt_div == 0.25);
+    TEST_ASSERT(restored->channels[0].active && restored->channels[1].active &&
+                !restored->channels[2].active);
 
     fixture[0x2d] = 1;
     fixture[0x2b] = 1;
