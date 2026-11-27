@@ -145,11 +145,21 @@ int main(int argc, char* argv[]) {
         if (exportArg >= 0) {
             const auto start = Clock::now();
             if (exportArg + 1 >= args.size() ||
-                !scope_ctrl.exportReplayCsv(args[exportArg + 1], QStringLiteral("sample")) ||
-                !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }, 120000) ||
-                !QFile::exists(args[exportArg + 1]))
+                !scope_ctrl.exportReplayCsv(args[exportArg + 1], QStringLiteral("sample")))
                 return smoke_failure(__LINE__);
-            std::cout << "Replay export (ms): "
+            const bool cancel = args.contains("--benchmark-replay-cancel");
+            if (cancel) {
+                if (!QTest::qWaitFor([&] {
+                        const auto status = scope_ctrl.replay_export_status();
+                        return status.startsWith("Escrevendo CSV (") && status != "Escrevendo CSV (0%)";
+                    }, 30000)) return smoke_failure(__LINE__);
+                scope_ctrl.cancelReplayExport();
+            }
+            if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }, 120000) ||
+                QFile::exists(args[exportArg + 1]) == cancel ||
+                (cancel && scope_ctrl.replay_export_status() != "Exportação interrompida: Operation cancelled"))
+                return smoke_failure(__LINE__);
+            std::cout << (cancel ? "Replay export cancellation (ms): " : "Replay export (ms): ")
                       << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << '\n';
         }
         return 0;
