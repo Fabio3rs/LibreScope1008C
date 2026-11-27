@@ -11,12 +11,16 @@
 #include <limits>
 #include <string_view>
 #include <algorithm>
+#include <fstream>
+#include <locale>
 
 #include "hantek/core/errors.hpp"
+#include "hantek/core/staged_output.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
 #include "hantek/service/acquisition.hpp"
 #include "hantek/storage/scope_csv.hpp"
+#include "hantek/storage/scope_drc.hpp"
 
 namespace {
 
@@ -35,6 +39,7 @@ bool parse_nonnegative(std::string_view text, Integer& value) {
 void print_usage(const char* prog) {
     std::cout << "LibreScope1008C Streaming Exporter (G19)\n"
               << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
+              << "     " << prog << " --drc-csv arquivo.drc -o saida.csv\n\n"
               << "Opcoes:\n"
               << "  -o, --output <caminho>     Novo arquivo de saida (obrigatorio)\n"
               << "  -f, --format <formato>     Formato: csv (padrao), tsv, amr, scope-csv (Scope.exe 1.0.30)\n"
@@ -52,12 +57,60 @@ void print_usage(const char* prog) {
               << "  -h, --help                 Exibe esta ajuda\n";
 }
 
+int export_drc_csv(const std::filesystem::path& input_path, const std::filesystem::path& output_path) {
+    using namespace hantek::storage;
+    std::ifstream input(input_path, std::ios::binary);
+    hantek::core::StagedOutput staging;
+    if (!input || !staging.prepare(output_path)) {
+        std::cerr << "Erro ao abrir DRC ou preparar novo destino.\n";
+        return 1;
+    }
+    std::ofstream output(staging.file(), std::ios::binary);
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<float>::max_digits10)
+           << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit\n";
+    const auto frames = read_scope_drc(input, [&](const ScopeDrcWaveform& waveform) {
+        if (g_cancelled.load() || !output) return false;
+        if (waveform.probe_index >= 12) {
+            std::cerr << "Perfil de ponta DRC sem unidade confirmada em CH" << waveform.channel << ".\n";
+            return false;
+        }
+        const char* unit = waveform.probe_index < 6 ? "V" : "A";
+        auto sample_index = waveform.sample_offset;
+        for (const auto sample : waveform.samples) {
+            const auto physical = scope_export_raw_to_physical(
+                sample, waveform.probe_index, waveform.vertical_scale_index);
+            if (!physical) return false;
+            output << waveform.frame << ',' << waveform.channel << ',' << sample_index++ << ','
+                   << waveform.probe_index << ',' << waveform.vertical_scale_index << ','
+                   << waveform.timebase_index << ',' << sample << ',' << *physical << ',' << unit << '\n';
+        }
+        return static_cast<bool>(output);
+    });
+    output.close();
+    if (!frames || !output || g_cancelled.load() || !staging.publish(output_path)) {
+        std::cerr << "Falha ao exportar o segmento DRC.\n";
+        return 1;
+    }
+    std::cout << "Quadros DRC exportados: " << *frames << '\n';
+    return 0;
+}
+
 } // namespace
 
 static int run_export(int argc, char* argv[]) try {
     if (argc < 2) {
         print_usage(argv[0]);
         return 1;
+    }
+    if (std::string_view(argv[1]) == "--drc-csv") {
+        if (argc != 5 || (std::string_view(argv[3]) != "-o" && std::string_view(argv[3]) != "--output")) {
+            print_usage(argv[0]);
+            return 1;
+        }
+        std::signal(SIGINT, signal_handler);
+        std::signal(SIGTERM, signal_handler);
+        return export_drc_csv(hantek::service::argument_path(argv[2]), hantek::service::argument_path(argv[4]));
     }
 
     std::filesystem::path input_path;

@@ -17,7 +17,7 @@ O ecossistema original do Hantek 1008C utiliza cinco extensões binárias propri
 | `.squ` | Padrões do gerador programável de sinais lógicos (8 trilhas D0..D7) | Exatos 2.926 bytes | `HTK-DSO\0` (16B UTF-16LE) | `hantek::storage::SquFormat` |
 | `.rfc` | Formas de onda de referência para sobreposição no osciloscópio | $8 + 2P$ bytes | Sem string mágica (cabeçalho 8B) | `hantek::storage::RfcFormat` |
 | `.set` | Configurações da aplicação original (`Default.set`) | 3.074 bytes na amostra descrita | `HTK-DSO\0` (16B UTF-16LE) | Sem importação ou exportação SET. Alternativa disponível em sessão JSON nativa. |
-| `.dfr`/`.drc` | Gravação contínua do Data Recorder | Variável por segmento | Layout pendente de validação | Sem importação ou exportação DFR/DRC. Alternativa disponível em captura e replay LSREC. |
+| `.dfr`/`.drc` | Gravação contínua do Data Recorder | Variável por segmento | Leitura parcial DRC verificada em Demo | Exportação headless DRC para CSV por quadro e índice. Replay DRC e leitura DFR pendentes. |
 | `.csv`/`.txt`| Exportação de dados tabulares e metadados de amostragem | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 | `.xls`/`.doc`| Exportação direta para Excel/Word (texto tabulado puro TSV) | Texto ASCII/UTF-8 | Tags `#CHANNEL:`, `#CLOCK=` | `hantek::storage::LegacyTsvExporter` |
 
@@ -244,6 +244,8 @@ Para extrair os valores gravados de CH8, use `python tools/reverse_engineering/i
 Na exportação de sinal, o Scope chama `0x00442E00` com amostra assinada, índice vertical e fator de ponta. A rotina avalia `(((raw + 2048) * 3.3 / 4095 - 1.65) * 10 / fator_vertical) * fator_ponta` e arredonda o resultado para Float32. CDB capturou oito entradas e oito resultados Float32 na exportação TXT de CH1 em Demo, escala 6 e ponta 1×. As oito entradas coincidiram com o início da segunda gravação DRC. Os oito resultados passaram em comparação bit a bit com `scope_export_raw_to_physical()` em `scope_csv.hpp`. Log `set-save-voltage-probe.log`. Essa é a conversão nominal do exportador do Scope. A validação elétrica e o uso em um importador DRC ainda estão pendentes.
 
 O leitor C++ `read_scope_drc()` em `hantek_core` entrega as amostras brutas em lotes de até 8.192 valores, com índice do quadro, canal, ponta, escala vertical e base de tempo. O visitante pode cancelar a leitura. O leitor rejeita registros incompletos e índices de escala ou base de tempo fora da tabela conhecida. Um probe independente no Windows confirmou 36 quadros e 144.000 amostras por canal no arquivo de oito canais, e 125 quadros e 500.000 amostras no arquivo de CH1. A API ainda precisa ser conectada ao fluxo de importação e replay.
+
+`librescope_export --drc-csv entrada.drc -o saida.csv` exporta um segmento com quadro, canal, índice da amostra no quadro, índices de configuração, amostra bruta e valor nominal com unidade. O CSV preserva a ordem original e não atribui timestamps. O destino precisa ser novo. Em caso de cancelamento, truncamento ou unidade de ponta desconhecida, o exportador descarta o temporário. A saída Windows da gravação Demo de oito canais teve 1.152.000 linhas de amostras, todas comparadas com uma decodificação independente do DRC. SHA-256 `7d6fc4b507378ea49e8b899fc7b4bada131d056ea6ddcdd0ba5b90215262069f`.
 
 ## 8. Implementação e Testes no LibreScope1008C
 
