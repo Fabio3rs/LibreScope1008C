@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <charconv>
 #include <locale>
+#include <optional>
 
 namespace hantek::recording {
 
@@ -198,6 +199,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     size_t gaps_recorded = gap_at_end ? 1 : 0;
     long double elapsed = 0;
     bool duration_known = true;
+    std::optional<uint64_t> previous_host_time_ns;
     std::vector<CaptureWindowSpan> spans;
 
     while (samples_written < total_samples) {
@@ -238,10 +240,15 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                     const auto t = elapsed + static_cast<long double>(offset) / span.sample_rate_hz;
                     write_fixed_decimal(os, t, 9);
                 } else if (options.time_reference == TimeReference::AbsoluteTimestamp) {
-                    if (const auto ns = span.estimated_host_time_ns(offset)) {
+                    const auto ns = span.estimated_host_time_ns(offset);
+                    if (ns) {
+                        if (previous_host_time_ns && *ns < *previous_host_time_ns) {
+                            os << "# HostTimeRegressionAtSampleIndex: " << current_sample + i << '\n';
+                        }
                         os << *ns / 1'000'000'000 << '.' << std::setfill('0') << std::setw(9)
                            << *ns % 1'000'000'000 << std::setfill(' ');
                     }
+                    previous_host_time_ns = ns;
                 } else {
                     os << current_sample + i;
                 }

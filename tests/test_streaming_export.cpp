@@ -248,6 +248,43 @@ void test_csv_host_time_and_internal_gaps() {
     TEST_ASSERT((gaps == std::vector<std::string>{"1700000000.323456789", "1700000000.523456789"}));
 }
 
+void test_csv_host_time_regression_without_sample_gap() {
+    const auto source = test::temp_directory() / "host_time_overlap.lsrec";
+    const auto csv = test::temp_directory() / "host_time_overlap.csv";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 1000.0, 1));
+    auto first = make_batch(0, 256, 1);
+    first.host_timestamp_ns = 1'000'000'000;
+    TEST_ASSERT(writer.write_batch(first));
+    auto second = make_batch(1, 2, 1);
+    second.host_timestamp_ns = 1'254'500'000;
+    TEST_ASSERT(writer.write_batch(second));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    ExportOptions options;
+    options.time_reference = TimeReference::AbsoluteTimestamp;
+    options.chunk_samples = 256;
+    const auto result = StreamingExporter{}.export_to_file(reader, csv, options);
+    TEST_ASSERT(result && result->gaps_recorded == 0);
+
+    std::ifstream input(csv);
+    std::string previous;
+    size_t markers = 0;
+    for (std::string line; std::getline(input, line);) {
+        if (line.starts_with("# HostTimeRegressionAtSampleIndex:")) {
+            ++markers;
+            TEST_ASSERT(line == "# HostTimeRegressionAtSampleIndex: 256");
+            TEST_ASSERT(previous.starts_with("1.255000000,") && previous.ends_with(",0"));
+            TEST_ASSERT(std::getline(input, line));
+            TEST_ASSERT(line.starts_with("1.254500000,") && line.ends_with(",0"));
+        }
+        previous = line;
+    }
+    TEST_ASSERT(markers == 1);
+}
+
 void test_export_mixed_segment_layout() {
     const auto directory = test::temp_directory();
     const auto manifest = directory / "mixed_layout.json";
@@ -820,6 +857,7 @@ int main() {
     run_test("test_export_nonfinite_samples", test_export_nonfinite_samples);
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
+    run_test("test_csv_host_time_regression_without_sample_gap", test_csv_host_time_regression_without_sample_gap);
     run_test("test_csv_numeric_locale", test_csv_numeric_locale);
     run_test("test_export_unknown_clock", test_export_unknown_clock);
     run_test("test_terminal_gap_export", test_terminal_gap_export);
