@@ -571,7 +571,7 @@ private:
     void cancel_replay_index();
     std::shared_ptr<recording::CaptureReader> replay_reader_;
     std::shared_ptr<recording::IndexedCaptureReader> replay_index_;
-    std::shared_ptr<storage::IndexedScopeDrc> replay_drc_;
+    std::shared_ptr<storage::IndexedScopeDrcSession> replay_drc_;
     void show_scope_drc_frame(core::SampleBatch batch);
     std::shared_ptr<std::atomic<bool>> replay_index_cancel_;
     size_t replay_block_ = 0;

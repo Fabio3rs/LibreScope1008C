@@ -255,11 +255,11 @@ No replay, `0x004404A0` busca a posição do quadro, chama `0x0043DC00` para cad
 
 `IndexedScopeDrc::read_display_frame()` entrega um `SampleBatch` com valores nominais e unidades de ponta dos canais disponíveis, sequência baseada no quadro e qualidade temporal desconhecida. O chamador passa um limite total de amostras do quadro. O teste de formatos legados verifica os valores convertidos, a leitura em mais de um lote, a ausência de taxa válida e a rejeição de um quadro que excede esse limite.
 
-No Qt Quick, **Abrir captura** aceita um segmento DRC. O aplicativo indexa o arquivo em segundo plano e permite escolher o quadro pelo seletor. A interface indica tempo desconhecido e deixa disponíveis as inspeções que operam sobre amostras. A visualização aceita até 1.048.576 amostras por quadro, somadas as dos canais. A sequência entre múltiplos segmentos ainda está pendente.
+No Qt Quick, **Abrir captura** aceita segmentos DRC. Ao selecionar um arquivo `nome.N.drc`, o aplicativo reúne os segmentos com o mesmo prefixo na pasta, ordena pelo número e abre o primeiro quadro disponível. A indexação ocorre em segundo plano. O seletor usa um índice global de quadro e sinaliza um segmento ausente na primeira imagem após o salto de numeração. A duração da lacuna permanece desconhecida. Um segmento inválido interrompe a abertura da sequência. A visualização aceita até 1.048.576 amostras por quadro, somadas as dos canais.
 
 ## 8. Implementação e Testes no LibreScope1008C
 
-A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro de um único segmento e a exportação offline. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
+A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro de segmentos numerados e a exportação offline por segmento. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
 
 Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)

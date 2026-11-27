@@ -464,6 +464,28 @@ void test_scope_drc_stream() {
     }
     const auto incomplete = IndexedScopeDrc::open(broken_path);
     TEST_ASSERT(!incomplete && incomplete.error() == ScopeDrcError::Truncated);
+
+    const auto segment0 = path.parent_path() / "series.0.drc";
+    const auto segment2 = path.parent_path() / "series.2.drc";
+    const auto segment10 = path.parent_path() / "series.10.drc";
+    std::filesystem::copy_file(path, segment0);
+    std::filesystem::copy_file(path, segment2);
+    {
+        std::ofstream output(segment10, std::ios::binary);
+        data[data.size() - 2] = 43;
+        output.write(data.data(), data.size());
+        TEST_ASSERT(output.good());
+    }
+    auto series = IndexedScopeDrcSession::open(segment2);
+    TEST_ASSERT(series && series->frame_count() == 6);
+    const auto first_in_series = series->read_display_frame(0, 8194);
+    const auto after_missing = series->read_display_frame(2, 8194);
+    const auto inside_segment = series->read_display_frame(3, 8194);
+    const auto last = series->read_display_frame(5, 8194);
+    TEST_ASSERT(first_in_series && !first_in_series->has_gap_before());
+    TEST_ASSERT(after_missing && after_missing->sequence_id == 3 && after_missing->has_gap_before());
+    TEST_ASSERT(inside_segment && inside_segment->sequence_id == 4 && !inside_segment->has_gap_before());
+    TEST_ASSERT(last && last->channels[7][0] == *scope_export_raw_to_physical(43, 0, 4));
 }
 
 int main() {

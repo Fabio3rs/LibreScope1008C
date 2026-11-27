@@ -4,6 +4,11 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
+#include <fstream>
+#include <limits>
+#include <optional>
+#include <string_view>
 
 namespace hantek::storage {
 namespace {
@@ -52,6 +57,24 @@ std::expected<void, ScopeDrcError> skip_acquisition_tail(std::istream& input) {
 }
 
 using ChannelProbes = std::array<int, 8>;
+
+std::optional<std::uint64_t> segment_number(const std::filesystem::path& path) {
+    const auto suffix = path.stem().extension().u8string();
+    if (suffix.size() < 2 || (suffix[1] == u8'0' && suffix.size() > 2)) return std::nullopt;
+    const std::string text(suffix.begin() + 1, suffix.end());
+    std::uint64_t number{};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+    if (error != std::errc{} || end != text.data() + text.size()) return std::nullopt;
+    return number;
+}
+
+bool is_drc_path(const std::filesystem::path& path) {
+    return std::ranges::equal(path.extension().u8string(), std::u8string_view(u8".drc"),
+        [](char8_t actual, char8_t expected) {
+            return actual == expected || (actual >= u8'A' && actual <= u8'Z' &&
+                                           actual - u8'A' + u8'a' == expected);
+        });
+}
 
 std::expected<ChannelProbes, ScopeDrcError> read_metadata(std::istream& input) {
     if (!skip(input, 0x14)) return std::unexpected(ScopeDrcError::Truncated);
@@ -131,8 +154,7 @@ std::expected<std::uint64_t, ScopeDrcError> read_scope_drc(
 std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(
     const std::filesystem::path& path, const std::atomic<bool>* cancel) {
     IndexedScopeDrc result;
-    auto& input = result.input_;
-    input.open(path, std::ios::binary);
+    std::ifstream input(path, std::ios::binary);
     if (!input) return std::unexpected(ScopeDrcError::OpenFailed);
     input.seekg(0, std::ios::end);
     const auto length = input.tellg();
@@ -157,15 +179,17 @@ std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(
     }
     if (offset != length || result.frame_offsets_.empty())
         return std::unexpected(ScopeDrcError::Truncated);
+    result.path_ = path;
     return result;
 }
 
 std::expected<void, ScopeDrcError> IndexedScopeDrc::read_frame(
     std::size_t frame, const std::function<bool(const ScopeDrcWaveform&)>& visitor) {
     if (frame >= frame_offsets_.size()) return std::unexpected(ScopeDrcError::FrameOutOfRange);
-    input_.clear();
-    if (!input_.seekg(frame_offsets_[frame])) return std::unexpected(ScopeDrcError::Truncated);
-    return decode_frame(input_, probe_indices_, frame, visitor);
+    std::ifstream input(path_, std::ios::binary);
+    if (!input) return std::unexpected(ScopeDrcError::OpenFailed);
+    if (!input.seekg(frame_offsets_[frame])) return std::unexpected(ScopeDrcError::Truncated);
+    return decode_frame(input, probe_indices_, frame, visitor);
 }
 
 std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrc::read_display_frame(
@@ -198,6 +222,60 @@ std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrc::read_display_fr
         return true;
     });
     if (!result) return std::unexpected(result.error() == ScopeDrcError::Cancelled ? failure : result.error());
+    return batch;
+}
+
+std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::open(
+    const std::filesystem::path& path, const std::atomic<bool>* cancel) {
+    using Candidate = std::pair<std::uint64_t, std::filesystem::path>;
+    std::vector<Candidate> candidates;
+    if (is_drc_path(path) && segment_number(path)) {
+        const auto base = path.stem().stem();
+        const auto parent = path.has_parent_path() ? path.parent_path() : std::filesystem::path(".");
+        std::error_code error;
+        for (std::filesystem::directory_iterator entry(parent, error), end;
+             !error && entry != end; entry.increment(error)) {
+            if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
+            const auto filename = entry->path().filename();
+            if (!is_drc_path(filename) || filename.stem().stem() != base) continue;
+            if (const auto number = segment_number(filename); number && entry->is_regular_file(error))
+                candidates.emplace_back(*number, entry->path());
+        }
+        if (error) return std::unexpected(ScopeDrcError::OpenFailed);
+        if (std::ranges::none_of(candidates, [&](const Candidate& candidate) {
+                return candidate.second.filename() == path.filename();
+            }))
+            return std::unexpected(ScopeDrcError::OpenFailed);
+        std::ranges::sort(candidates, {}, &Candidate::first);
+    } else {
+        candidates.emplace_back(0, path);
+    }
+
+    IndexedScopeDrcSession result;
+    std::optional<std::uint64_t> previous;
+    for (const auto& [number, candidate] : candidates) {
+        if (previous == number) return std::unexpected(ScopeDrcError::InvalidRecord);
+        auto indexed = IndexedScopeDrc::open(candidate, cancel);
+        if (!indexed) return std::unexpected(indexed.error());
+        if (indexed->frame_count() > std::numeric_limits<std::size_t>::max() - result.frame_count_)
+            return std::unexpected(ScopeDrcError::InvalidRecord);
+        const bool gap = previous ? number - *previous > 1 : number > 0;
+        result.segments_.push_back({result.frame_count_, gap, std::move(*indexed)});
+        result.frame_count_ += result.segments_.back().index.frame_count();
+        previous = number;
+    }
+    return result;
+}
+
+std::expected<core::SampleBatch, ScopeDrcError> IndexedScopeDrcSession::read_display_frame(
+    std::size_t frame, std::size_t max_samples) {
+    if (frame >= frame_count_) return std::unexpected(ScopeDrcError::FrameOutOfRange);
+    auto segment = std::ranges::upper_bound(segments_, frame, {}, &Segment::first_frame);
+    --segment;
+    auto batch = segment->index.read_display_frame(frame - segment->first_frame, max_samples);
+    if (!batch) return batch;
+    batch->sequence_id = frame + 1;
+    batch->has_discontinuity = segment->gap_before && frame == segment->first_frame;
     return batch;
 }
 

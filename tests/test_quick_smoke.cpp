@@ -2061,22 +2061,28 @@ int main(int argc, char* argv[]) {
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
 
-        QFile nativeDrc(gapDir.filePath(QStringLiteral("captura legada Ω.DRC")));
+        QFile nativeDrc(gapDir.filePath(QStringLiteral("captura legada Ω.0.DRC")));
+        QFile nextDrc(gapDir.filePath(QStringLiteral("captura legada Ω.2.DRC")));
         QByteArray drc(0x14 + 30 + 7 * 4 + 2968, '\0');
         drc[0x14] = 1;
         constexpr char firstFrame[]{2, 0, 0, 0, 6, 0, 17, 0, 20, 0, 32, 0};
         constexpr char nextFrame[]{2, 0, 0, 0, 6, 0, 17, 0, 45, 0, 60, 0};
-        drc.append(firstFrame, sizeof(firstFrame));
-        drc.append(nextFrame, sizeof(nextFrame));
-        if (!nativeDrc.open(QIODevice::WriteOnly) || nativeDrc.write(drc) != drc.size())
+        const auto writeSegment = [&](QFile& file, QByteArray frame) {
+            if (!file.open(QIODevice::WriteOnly)) return false;
+            const auto complete = file.write(drc) == drc.size() && file.write(frame) == frame.size();
+            file.close();
+            return complete;
+        };
+        if (!writeSegment(nativeDrc, QByteArray(firstFrame, sizeof(firstFrame))) ||
+            !writeSegment(nextDrc, QByteArray(nextFrame, sizeof(nextFrame))))
             return smoke_failure(__LINE__);
-        nativeDrc.close();
         if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeDrc.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
             !QTest::qWaitFor([&] { return scope_ctrl.scope_drc_loaded(); }) ||
             scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 1 ||
             scope_ctrl.sample_timing_available() || scope_ctrl.getChannelUnit(0) != "V" ||
             !scope_ctrl.seekReplayBlock(2) || scope_ctrl.replay_block_number() != 2 ||
+            !scope_ctrl.replay_position().contains("Segmento ausente") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({
                 std::bit_cast<float>(0x3db535b4u), std::bit_cast<float>(0x3df0f303u)}))
             return smoke_failure(__LINE__);

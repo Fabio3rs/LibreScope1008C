@@ -5,7 +5,6 @@
 #include <atomic>
 #include <expected>
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <istream>
 #include <span>
@@ -50,9 +49,27 @@ public:
     read_display_frame(std::size_t frame, std::size_t max_samples);
 
 private:
-    std::ifstream input_;
+    std::filesystem::path path_;
     std::array<int, 8> probe_indices_{};
     std::vector<std::streamoff> frame_offsets_;
+};
+
+class IndexedScopeDrcSession {
+public:
+    [[nodiscard]] static std::expected<IndexedScopeDrcSession, ScopeDrcError>
+    open(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr);
+    [[nodiscard]] std::size_t frame_count() const noexcept { return frame_count_; }
+    [[nodiscard]] std::expected<core::SampleBatch, ScopeDrcError>
+    read_display_frame(std::size_t frame, std::size_t max_samples);
+
+private:
+    struct Segment {
+        std::size_t first_frame;
+        bool gap_before;
+        IndexedScopeDrc index;
+    };
+    std::vector<Segment> segments_;
+    std::size_t frame_count_{};
 };
 
 } // namespace hantek::storage

@@ -1162,7 +1162,7 @@ bool OscilloscopeController::loadScopeDrcFile(const QString& path) {
     replay_index_cancel_ = cancel;
     replay_position_ = tr("Indexando DRC");
     emit replayPositionChanged();
-    using Index = std::shared_ptr<storage::IndexedScopeDrc>;
+    using Index = std::shared_ptr<storage::IndexedScopeDrcSession>;
     auto* watcher = new QFutureWatcher<Index>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, local] {
         auto index = watcher->result();
@@ -1195,13 +1195,14 @@ bool OscilloscopeController::loadScopeDrcFile(const QString& path) {
     });
     watcher->setFuture(QtConcurrent::run([cancel, source = QFileInfo(local).filesystemFilePath()]() -> Index {
         if (cancel->load()) return {};
-        auto index = storage::IndexedScopeDrc::open(source, cancel.get());
-        return index && !cancel->load() ? std::make_shared<storage::IndexedScopeDrc>(std::move(*index)) : Index{};
+        auto index = storage::IndexedScopeDrcSession::open(source, cancel.get());
+        return index && !cancel->load() ? std::make_shared<storage::IndexedScopeDrcSession>(std::move(*index)) : Index{};
     }));
     return true;
 }
 
 void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
+    const bool gap = batch.has_gap_before();
     replay_block_ = batch.sequence_id;
     for (std::size_t ch = 0; ch < channels_.size(); ++ch) {
         channels_[ch].active = !batch.channels[ch].empty();
@@ -1214,6 +1215,7 @@ void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
     }
     refresh_replay_analysis();
     replay_position_ = tr("DRC · Quadro %1 · Tempo desconhecido").arg(replay_block_);
+    if (gap) replay_position_ += tr(" · Segmento ausente antes deste quadro");
     for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
     emit replayPositionChanged();
     emit dataUpdated();
