@@ -311,7 +311,8 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
 
 std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples,
                                                                BlockHeader* decoded_header, uint32_t* file_crc,
-                                                               const PayloadVisitor& visit_payload) {
+                                                               const PayloadVisitor& visit_payload,
+                                                               bool include_session_id) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -442,7 +443,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (output) {
         output->sequence_id = b_hdr.seq_id;
         output->source = core::SignalSource::RecordingReplay;
-        output->session_id = session_id_;
+        if (include_session_id) output->session_id = session_id_;
         output->host_timestamp_ns = static_cast<uint64_t>(b_hdr.timestamp_ns);
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)

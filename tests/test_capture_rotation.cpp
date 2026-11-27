@@ -157,6 +157,10 @@ void test_rotation_preserves_raw_transforms() {
     TEST_ASSERT(across_rotation && across_rotation->sample_count(0) == 10);
     TEST_ASSERT(across_rotation->session_id == manifest.at("session_uuid").string_value());
     TEST_ASSERT(!across_rotation->is_sample_rate_valid());
+    indexed.set_cache_memory_limit(0);
+    const auto uncached = indexed.read_window(195, 10);
+    TEST_ASSERT(uncached && uncached->session_id == across_rotation->session_id &&
+                uncached->channels[0] == across_rotation->channels[0]);
     const auto legacy = base.parent_path() / "legacy.manifest.json";
     manifest["manifest_version"] = 1;
     manifest.erase("session_uuid");

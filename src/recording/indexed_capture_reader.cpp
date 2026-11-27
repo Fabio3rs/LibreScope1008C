@@ -834,7 +834,8 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
             }
         };
     }
-    const auto decoded = reader.decode_next_block(&batch, nullptr, !slice, &header, nullptr, visit_payload);
+    const auto decoded = reader.decode_next_block(&batch, nullptr, !slice, &header, nullptr, visit_payload,
+                                                  /*include_session_id=*/!slice);
     if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
     if (header.seq_id != sequence_at(block_index) || header.timestamp_ns != entry.timestamp_ns ||
         header.points_per_channel != entry.points_per_channel || header.flags != entry.flags ||
@@ -988,7 +989,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             if (samples_collected == 0) {
                 result.sample_rate_hz = span.sample_rate_hz;
                 // A v2 manifest verifies the same session UUID for every segment.
-                result.session_id = batch.session_id;
+                result.session_id = read_slice ? cursor.reader.session_id_ : batch.session_id;
                 if (take == count) result.time_quality = batch.time_quality;
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
                 if (result.host_timestamp_ns)
