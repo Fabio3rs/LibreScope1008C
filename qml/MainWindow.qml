@@ -901,7 +901,8 @@ ApplicationWindow {
                                 objectName: "replayExportDisplayedBlockItem"
                                 height: Math.max(44, implicitHeight)
                                 enabled: scopeController && scopeController.replayBlockNumber > 0 &&
-                                         !scopeController.replayIndexing && !scopeController.running
+                                         !scopeController.replayIndexing && !scopeController.running &&
+                                         scopeController.analysisWindowPoints > 0
                                 text: "Bloco exibido (índice de amostra)"
                                 onTriggered: replayExportMenu.selectTimeReference("sample", true)
                             }

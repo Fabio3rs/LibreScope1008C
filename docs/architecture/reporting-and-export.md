@@ -30,7 +30,7 @@ O motor de relatórios está estruturado no módulo `hantek::storage::ReportGene
 
 ### Exportar o bloco exibido no replay
 
-Com um manifesto de sessão aberto e a reprodução pausada, escolha **Exportar captura → Bloco exibido (índice de amostra)**. O CSV contém o bloco que está na tela, inclusive quando a interface mostra o bloco anterior a uma lacuna. O índice de cada amostra continua relativo ao início da sessão. As demais opções do menu exportam a captura completa.
+Com um manifesto de sessão aberto e a reprodução pausada, escolha **Exportar captura → Bloco exibido (índice de amostra)**. O CSV contém o bloco que está na tela, inclusive quando a interface mostra o bloco anterior a uma lacuna. O índice de cada amostra continua relativo ao início da sessão. O recorte reutiliza o índice carregado pelo replay. As demais opções do menu exportam a captura completa.
 
 ### Abrir um CSV nativo do Scope.exe
 

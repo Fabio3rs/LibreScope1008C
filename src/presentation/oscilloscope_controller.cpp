@@ -1683,7 +1683,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
     options.time_reference = reference;
     if (displayedBlockOnly) {
         const auto number = replay_block_number();
-        if (!is_manifest || replay_indexing() || replay_pending_ || number < 1) return false;
+        if (!is_manifest || replay_indexing() || replay_pending_ || is_running_ ||
+            analysis_window_points_ == 0 || number < 1) return false;
         const auto entry = replay_index_->index_entry(static_cast<size_t>(number - 1));
         options.start_sample = entry.global_sample_offset;
         options.sample_count = entry.points_per_channel;
@@ -1691,8 +1692,9 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
     const auto source = QFileInfo(replay_path_).filesystemFilePath();
     const QUrl url(filePath);
     const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
+    const auto block_index = displayedBlockOnly ? replay_index_ : nullptr;
     replay_export_cancel_ = std::make_shared<std::atomic<bool>>(false);
-    replay_export_status_ = tr("Indexando para exportação");
+    replay_export_status_ = block_index ? tr("Escrevendo CSV (0%)") : tr("Indexando para exportação");
     emit replayExportChanged();
     using ReplayExportResult = std::expected<recording::ExportSummary, core::DeviceError>;
     auto* watcher = new QFutureWatcher<ReplayExportResult>(this);
@@ -1722,22 +1724,26 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         }
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, cancel = replay_export_cancel_]
+    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, block_index, cancel = replay_export_cancel_]
                                        (QPromise<ReplayExportResult>& promise) mutable {
         promise.setProgressRange(0, 100);
-        recording::IndexedCaptureReader reader(recording::IndexedCaptureReader::EnvelopeMode::Skip);
-        reader.set_cache_memory_limit(0);
-        const auto opened = is_manifest ? reader.open_session(source, cancel.get())
-                                        : reader.open_file(source, cancel.get());
-        if (!opened || cancel->load()) {
-            promise.addResult(std::unexpected(opened ? core::DeviceError::OperationCancelled : opened.error()));
-            return;
+        std::optional<recording::IndexedCaptureReader> standalone;
+        auto* reader = block_index.get();
+        if (!reader) {
+            reader = &standalone.emplace(recording::IndexedCaptureReader::EnvelopeMode::Skip);
+            reader->set_cache_memory_limit(0);
+            const auto opened = is_manifest ? reader->open_session(source, cancel.get())
+                                            : reader->open_file(source, cancel.get());
+            if (!opened) {
+                promise.addResult(std::unexpected(opened.error()));
+                return;
+            }
         }
         promise.setProgressValue(1);
         recording::StreamingExporter exporter;
-        if (options.time_reference == recording::TimeReference::RelativeSeconds && reader.total_duration_seconds() <= 0)
+        if (options.time_reference == recording::TimeReference::RelativeSeconds && reader->total_duration_seconds() <= 0)
             options.time_reference = recording::TimeReference::SampleIndex;
-        const auto result = exporter.export_to_file(reader, output, options, [&](const recording::ExportProgress& progress) {
+        const auto result = exporter.export_to_file(*reader, output, options, [&](const recording::ExportProgress& progress) {
             const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));
             promise.setProgressValue(percent + 1);
             return !cancel->load();
