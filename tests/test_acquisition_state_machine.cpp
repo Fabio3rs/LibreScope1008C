@@ -148,7 +148,8 @@ public:
         std::span<const uint8_t> data, uint32_t) override {
         command_ = data.front();
         if (command_ == 0xB0) {
-            if (sessions_ && !allow_reopen_)
+            // Fail the first handshake after the timeout, even when a retry can succeed.
+            if (sessions_ && (++reopen_attempts_ == 1 || !allow_reopen_))
                 return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
             ++sessions_;
             polls_ = 0;
@@ -180,6 +181,7 @@ private:
     uint8_t command_{};
     unsigned sessions_{};
     unsigned polls_{};
+    unsigned reopen_attempts_{};
 };
 
 void check_roll_read_interruption(bool allow_reopen) {
@@ -208,7 +210,7 @@ void check_roll_read_interruption(bool allow_reopen) {
 
     const auto gap = preview.gap_status();
     if (allow_reopen) {
-        TEST_ASSERT(log.contains("[USB] Rearme apos 1 tentativa(s), em "));
+        TEST_ASSERT(log.contains("[USB] Rearme apos 2 tentativa(s), em "));
         TEST_ASSERT(log.contains(" ms; primeira sequencia prevista 2."));
         TEST_ASSERT(!gap.pending);
         TEST_ASSERT(gap.last && gap.last->first == 1 && gap.last->second == 2);
