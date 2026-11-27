@@ -222,7 +222,30 @@ private:
     bool is_open_{false};
     std::vector<IndexedSegment> segments_;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
-    std::deque<BlockIndexMetadata> entries_;
+    struct StoredBlock {
+        uint64_t file_offset;
+        uint64_t timestamp_ns;
+        uint64_t global_sample_offset;
+        uint32_t points_per_channel;
+        uint32_t block_crc32;
+    };
+    static_assert(sizeof(StoredBlock) == 32);
+    struct BlockAttributes {
+        uint8_t trailing_adc_words{};
+        uint8_t physical_scan_width{};
+        bool gap_before{};
+        uint8_t flags{};
+        bool operator==(const BlockAttributes&) const = default;
+    };
+    struct AttributeRun {
+        size_t first_block;
+        BlockAttributes attributes;
+    };
+    [[nodiscard]] size_t segment_at(size_t block) const;
+    [[nodiscard]] BlockAttributes attributes_at(size_t block) const;
+    [[nodiscard]] BlockIndexMetadata block_metadata(size_t block) const;
+    std::deque<StoredBlock> entries_;
+    std::vector<AttributeRun> attribute_runs_;
     struct SequenceRun {
         size_t first_block;
         uint64_t first_sequence;

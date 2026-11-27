@@ -60,6 +60,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    attribute_runs_ = std::move(other.attribute_runs_);
     sequence_runs_ = std::move(other.sequence_runs_);
     envelope_mode_ = other.envelope_mode_;
     overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
@@ -81,6 +82,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    attribute_runs_ = std::move(other.attribute_runs_);
     sequence_runs_ = std::move(other.sequence_runs_);
     envelope_mode_ = other.envelope_mode_;
     overview_blocks_per_envelope_ = other.overview_blocks_per_envelope_;
@@ -101,6 +103,7 @@ void IndexedCaptureReader::close() {
     is_open_ = false;
     segments_.clear();
     entries_.clear();
+    attribute_runs_.clear();
     sequence_runs_.clear();
     envelopes_.clear();
     overview_blocks_per_envelope_ = 1;
@@ -139,7 +142,7 @@ double IndexedCaptureReader::sample_rate_hz_at(uint64_t sample_index) const noex
     std::lock_guard lock(mutex_);
     const auto block = seek_by_sample_index(sample_index);
     if (!block) return 0.0;
-    return segment_sample_rate(segments_[entries_[*block].segment_index].header);
+    return segment_sample_rate(segments_[segment_at(*block)].header);
 }
 
 uint8_t IndexedCaptureReader::channel_mask() const noexcept {
@@ -153,7 +156,7 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
     const auto first = seek_by_sample_index(start);
     if (!first || count == 0) return 0;
     uint8_t mask = 0;
-    for (size_t i = entries_[*first].segment_index; i < segments_.size(); ++i) {
+    for (size_t i = segment_at(*first); i < segments_.size(); ++i) {
         const auto& segment = segments_[i];
         const auto offset = segment.start_global_sample;
         if (offset >= start && offset - start >= count) break;
@@ -171,7 +174,7 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
     if (!first || count == 0) return units;
 
     uint8_t seen = 0;
-    for (size_t i = entries_[*first].segment_index; i < segments_.size(); ++i) {
+    for (size_t i = segment_at(*first); i < segments_.size(); ++i) {
         const auto& segment = segments_[i];
         const auto offset = segment.start_global_sample;
         if (offset >= start && offset - start >= count) break;
@@ -448,23 +451,18 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             return std::unexpected(indexed_read_error(decoded.error()));
         }
 
-        BlockIndexMetadata entry{};
-        entry.segment_index = static_cast<uint32_t>(segment_idx);
-        entry.file_offset = offset;
-        entry.timestamp_ns = b_hdr.timestamp_ns;
-        entry.global_sample_offset = running_sample_offset;
-        entry.points_per_channel = b_hdr.points_per_channel;
-        entry.flags = b_hdr.flags;
+        const StoredBlock entry{offset, b_hdr.timestamp_ns, running_sample_offset,
+                                b_hdr.points_per_channel, b_hdr.block_crc32};
         constexpr uint8_t gap_flags = Flag_GapDetected | Flag_BufferOverrun | Flag_Truncated | Flag_HardwareError;
-        entry.gap_before = gap_before_segment || pending_terminal_gap ||
-                           (expected && *expected != b_hdr.seq_id) || (entry.flags & gap_flags);
+        const bool gap_before = gap_before_segment || pending_terminal_gap ||
+                                (expected && *expected != b_hdr.seq_id) || (b_hdr.flags & gap_flags);
         gap_before_segment = false;
         pending_terminal_gap = false;
         expected = b_hdr.seq_id + 1;
 
-        entry.block_crc32 = b_hdr.block_crc32;
-        entry.trailing_adc_words = b_hdr.trailing_adc_words;
-        entry.physical_scan_width = b_hdr.physical_scan_width;
+        const BlockAttributes attributes{b_hdr.trailing_adc_words, b_hdr.physical_scan_width, gap_before, b_hdr.flags};
+        if (attributes != (attribute_runs_.empty() ? BlockAttributes{} : attribute_runs_.back().attributes))
+            attribute_runs_.push_back({entries_.size(), attributes});
         if (envelope_mode_ != EnvelopeMode::Skip) {
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
                 auto& minimum = envelope.min_volts[ch];
@@ -544,7 +542,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 }
 
 void IndexedCaptureReader::index_timestamp_order() {
-    const auto stamp = [](const BlockIndexMetadata& entry) { return entry.timestamp_ns; };
+    const auto stamp = [](const StoredBlock& entry) { return entry.timestamp_ns; };
     if (std::ranges::is_sorted(entries_, {}, stamp)) return;
     timestamp_order_.resize(entries_.size());
     std::iota(timestamp_order_.begin(), timestamp_order_.end(), size_t{0});
@@ -564,7 +562,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp
     }
 
     auto it = std::upper_bound(entries_.begin(), entries_.end(), timestamp_ns,
-        [](uint64_t val, const BlockIndexMetadata& e) {
+        [](uint64_t val, const StoredBlock& e) {
             return val < e.timestamp_ns;
         });
 
@@ -577,7 +575,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
     if (entries_.empty()) return std::nullopt;
 
     auto it = std::upper_bound(entries_.begin(), entries_.end(), sample_index,
-        [](uint64_t val, const BlockIndexMetadata& e) {
+        [](uint64_t val, const StoredBlock& e) {
             return val < (e.global_sample_offset + e.points_per_channel);
         });
 
@@ -594,7 +592,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double secon
     const auto first = entries_.begin() + segment->first_entry_idx;
     const auto end = first + segment->entry_count;
     const auto rate = segment_sample_rate(segment->header);
-    const auto block = std::ranges::upper_bound(first, end, seconds, {}, [&](const BlockIndexMetadata& entry) {
+    const auto block = std::ranges::upper_bound(first, end, seconds, {}, [&](const StoredBlock& entry) {
         return segment->elapsed_start_seconds +
             static_cast<double>(entry.global_sample_offset - segment->start_global_sample) / rate;
     });
@@ -608,9 +606,27 @@ uint64_t IndexedCaptureReader::sequence_at(size_t block_index) const {
     return run.first_sequence + (block_index - run.first_block);
 }
 
+size_t IndexedCaptureReader::segment_at(size_t block) const {
+    const auto segment = std::ranges::upper_bound(segments_, block, {}, &IndexedSegment::first_entry_idx);
+    return static_cast<size_t>(std::distance(segments_.begin(), segment) - 1);
+}
+
+IndexedCaptureReader::BlockAttributes IndexedCaptureReader::attributes_at(size_t block) const {
+    const auto run = std::ranges::upper_bound(attribute_runs_, block, {}, &AttributeRun::first_block);
+    return run == attribute_runs_.begin() ? BlockAttributes{} : (run - 1)->attributes;
+}
+
+BlockIndexMetadata IndexedCaptureReader::block_metadata(size_t block) const {
+    const auto& entry = entries_.at(block);
+    const auto attributes = attributes_at(block);
+    return {entry.file_offset, entry.timestamp_ns, entry.global_sample_offset,
+            static_cast<uint32_t>(segment_at(block)), entry.points_per_channel, entry.block_crc32,
+            attributes.trailing_adc_words, attributes.physical_scan_width, attributes.gap_before, attributes.flags};
+}
+
 BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
     std::lock_guard lock(mutex_);
-    const auto& entry = entries_.at(block_index);
+    const auto entry = block_metadata(block_index);
     const auto& header = segments_[entry.segment_index].header;
     const bool raw = has_extended_capture_header(header.version) &&
                      header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
@@ -652,7 +668,7 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
         bool has_gap = false;
         if (gaps || seek_targets) {
             for (size_t block = first; block < block_end; ++block) {
-                if (!entries_[block].gap_before) continue;
+                if (!attributes_at(block).gap_before) continue;
                 target = block;
                 has_gap = true;
                 break;
@@ -682,7 +698,7 @@ struct IndexedCaptureReader::DiskCursor {
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(
     size_t block_index, DiskCursor& cursor, std::optional<BlockSlice> slice) {
-    const auto& entry = entries_[block_index];
+    const auto entry = block_metadata(block_index);
     if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
     const auto& seg = segments_[entry.segment_index];
     auto& reader = cursor.reader;
@@ -826,7 +842,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     DiskCursor cursor;
 
     while (curr_block < entries_.size() && samples_collected < count) {
-        const auto& entry = entries_[curr_block];
+        const auto entry = block_metadata(curr_block);
         if (entry.global_sample_offset >= end_sample) break;
 
         const uint64_t block_start = entry.global_sample_offset;
