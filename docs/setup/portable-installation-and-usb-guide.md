@@ -92,6 +92,8 @@ Instale a variante headless ou gráfica correspondente à arquitetura e à distr
 
 Ao gerar um DEB nativo, disponibilize `dpkg-shlibdeps` (pacote `dpkg-dev`) para que o CPack derive as versões mínimas das bibliotecas vinculadas. Para um build cruzado, informe as dependências da distribuição alvo por `CPACK_DEBIAN_PACKAGE_DEPENDS` ao configurar o CMake.
 
+Confira os símbolos exigidos pelos executáveis com `readelf --version-info` e as dependências publicadas com `dpkg-deb -f pacote.deb Depends`. No build ARM64 cruzado validado com o runtime do Ubuntu 24.04, os executáveis exigiram `GLIBC_2.38` e `GLIBCXX_3.4.32`. Esse pacote foi gerado com `libusb-1.0-0, libc6 (>= 2.38), libstdc++6 (>= 13.1)`. Para um destino com bibliotecas anteriores, compile com o sysroot desse destino ou faça um build nativo.
+
 ## Modo quiosque para telas sensíveis ao toque
 
 `hantek_quick --kiosk` inicia em tela cheia. Acrescente `--no-cursor` para

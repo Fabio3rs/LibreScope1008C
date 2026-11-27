@@ -163,6 +163,8 @@ A timestamp offset derived from the rate is an estimate relative to the host sta
 
 For a selection containing blocks with explicitly unknown sample timing, use CSV with `--time-ref sample` to export all values. With `--time-ref absolute`, the host stamp is available at the first sample of each such block. Other timestamps in that block are left blank. Relative CSV, legacy TSV and AMR exports require known sample timing.
 
+Absolute CSV preserves the recorded host-time estimates, including backward steps. Each step appears as a `# HostTimeRegressionAtSampleIndex` comment before the affected row. The index identifies the sample in the capture, including when exporting a selection. The `Gap` column identifies recorded discontinuities separately. In USB Roll and Scan, timestamp estimates from successive blocks can overlap while their sample sequences remain consecutive. Use `--time-ref sample` for a monotonic axis in acquisition order.
+
 Replay by block or overview remains available when a session contains unknown sample timing. The session's elapsed-time seek and duration are unavailable because the unknown interval also affects elapsed times after it. The GUI exports these captures with a `SampleIndex` column.
 
 The LSREC play control advances the displayed block on a 100 ms UI timer when reading keeps up. This playback cadence is independent of the rate and timestamps in the file.
