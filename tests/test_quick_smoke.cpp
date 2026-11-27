@@ -1807,12 +1807,14 @@ int main(int argc, char* argv[]) {
             nativeCsv.write("#CLOCK=0.0005\r\n#SIZE=3\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n0,0,0\r\n2,0,0\r\n") < 0)
             return smoke_failure(__LINE__);
         nativeCsv.close();
+        scope_ctrl.setChannelCustomProbe(0, QStringLiteral("Pinça de teste"), 20.0, QStringLiteral("A"), 0.5);
         auto* captureDialog = window->findChild<QObject*>("captureFileDialog");
         if (!captureDialog ||
             !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
             !scope_ctrl.scope_csv_loaded() || scope_ctrl.sample_timing_available() ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}) ||
+            scope_ctrl.getChannelUnit(0) != QStringLiteral("V") ||
             scope_ctrl.getMeasurement(0, "vpp") != "3,00 V" ||
             replayRate->property("text").toString() != QStringLiteral("—"))
             return smoke_failure(__LINE__);
