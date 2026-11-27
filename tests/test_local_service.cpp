@@ -1,6 +1,7 @@
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/service/socket_name.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/capture_writer.hpp"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -433,6 +434,30 @@ int main(int argc, char** argv) {
             require(inspect.get_channel_data_copy(1) == before, "last good waveform missing at terminal gap");
             inspect.showGapNeighbor();
             require(inspect.get_channel_data_copy(1).empty(), "terminal gap displayed invented samples");
+
+            const auto emptyPath = dir.filePath("terminal-empty.lsrec");
+            hantek::recording::CaptureWriter empty;
+            require(empty.open(QFileInfo(emptyPath).filesystemFilePath(), 50'000, 130).has_value(),
+                    "opening empty terminal segment failed");
+            empty.enable_completion_trailer();
+            require(empty.close().has_value(), "closing empty terminal segment failed");
+            QFile manifest(dir.filePath("terminal-session.json"));
+            const QByteArray json =
+                R"({"segments":[{"file_name":"terminal.lsrec"},{"file_name":"terminal-empty.lsrec"}]})";
+            require(manifest.open(QIODevice::WriteOnly) && manifest.write(json) == json.size(),
+                    "writing terminal session manifest failed");
+            manifest.close();
+            require(inspect.loadReplayManifest(manifest.fileName()), "terminal session open failed");
+            require(poll([&] {
+                const auto overview = inspect.replay_overview();
+                return overview.size() == 1 && overview.front().toList().value(2).toBool() &&
+                       inspect.replay_position().startsWith("Bloco 0");
+            }), "replay overview hid the terminal gap before the empty segment");
+            require(inspect.seekReplayOverviewBin(0) && poll([&] {
+                return inspect.replay_position().startsWith("Bloco 0") &&
+                       inspect.replay_position().contains("Lacuna no fim") &&
+                       inspect.get_channel_data_copy(1) == before;
+            }), "seeking the terminal gap did not preserve the last good waveform");
         }
         QJsonObject tone{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "roll"},
                          {"rate", 3}, {"channels", 1}, {"storage", "volts"}, {"sim_ch1_hz", 1000}};
