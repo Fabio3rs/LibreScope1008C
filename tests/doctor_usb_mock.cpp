@@ -10,8 +10,11 @@ bool scenario(std::string_view expected) {
 }
 
 int token;
+int second_token;
 libusb_device* device = reinterpret_cast<libusb_device*>(&token);
+libusb_device* second_device = reinterpret_cast<libusb_device*>(&second_token);
 libusb_device* devices[] = {device, nullptr};
+libusb_device* multiple[] = {device, second_device, nullptr};
 libusb_device* empty[] = {nullptr};
 libusb_config_descriptor config{};
 libusb_interface interface{};
@@ -29,6 +32,10 @@ void libusb_exit(libusb_context*) {}
 
 ssize_t libusb_get_device_list(libusb_context*, libusb_device*** list) {
     if (scenario("enumeration")) return LIBUSB_ERROR_IO;
+    if (scenario("first-missing-endpoint") || scenario("second-missing-endpoint")) {
+        *list = multiple;
+        return 2;
+    }
     const bool absent = scenario("absent");
     *list = absent ? empty : devices;
     return absent ? 0 : 1;
@@ -44,14 +51,18 @@ int libusb_get_device_descriptor(libusb_device*, libusb_device_descriptor* descr
 }
 
 uint8_t libusb_get_bus_number(libusb_device*) { return 1; }
-uint8_t libusb_get_device_address(libusb_device*) { return 2; }
+uint8_t libusb_get_device_address(libusb_device* target) { return target == device ? 2 : 3; }
 
-int libusb_get_active_config_descriptor(libusb_device*, libusb_config_descriptor** output) {
+int libusb_get_active_config_descriptor(libusb_device* target, libusb_config_descriptor** output) {
+    if (scenario("descriptor-unavailable")) return LIBUSB_ERROR_ACCESS;
     endpoints[0].bEndpointAddress = 0x81;
     endpoints[0].bmAttributes = LIBUSB_TRANSFER_TYPE_BULK;
     endpoints[1].bEndpointAddress = 0x02;
     endpoints[1].bmAttributes = LIBUSB_TRANSFER_TYPE_BULK;
-    alternate.bNumEndpoints = scenario("missing-endpoint") ? 1 : 2;
+    const bool missing = scenario("missing-endpoint") ||
+                         (scenario("first-missing-endpoint") && target == device) ||
+                         (scenario("second-missing-endpoint") && target == second_device);
+    alternate.bNumEndpoints = missing ? 1 : 2;
     alternate.endpoint = endpoints;
     interface.num_altsetting = 1;
     interface.altsetting = &alternate;
@@ -63,7 +74,8 @@ int libusb_get_active_config_descriptor(libusb_device*, libusb_config_descriptor
 
 void libusb_free_config_descriptor(libusb_config_descriptor*) {}
 
-int libusb_open(libusb_device*, libusb_device_handle** handle) {
+int libusb_open(libusb_device* target, libusb_device_handle** handle) {
+    if (target != device) return LIBUSB_ERROR_NO_DEVICE;
     if (scenario("access")) return LIBUSB_ERROR_ACCESS;
     if (scenario("unplug")) return LIBUSB_ERROR_NO_DEVICE;
     if (scenario("unsupported")) return LIBUSB_ERROR_NOT_SUPPORTED;
