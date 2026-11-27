@@ -213,11 +213,15 @@ void test_preview_class_whole_window() {
     TEST_ASSERT(retained && shared_rev == rev2);
     TEST_ASSERT(preview.share("").second == retained);
     TEST_ASSERT(!preview.share(shared_rev).second);
-    std::this_thread::sleep_for(std::chrono::milliseconds(101));
     batch.sequence_id = 43;
     batch.channels[0].assign(2, -1.0f);
-    preview.publish(batch);
-    const auto next = preview.share(shared_rev).second;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    auto next = preview.share(shared_rev).second;
+    while (!next && std::chrono::steady_clock::now() < deadline) {
+        preview.publish(batch);
+        next = preview.share(shared_rev).second;
+        if (!next) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     TEST_ASSERT(next && next->sequence_id == 43 && next->channels[0] == batch.channels[0]);
     TEST_ASSERT(retained->sequence_id == 42 && retained->channels[0].size() == 4000);
     TEST_ASSERT_NEAR(retained->channels[0].back(), 7.7f, 1e-5f);

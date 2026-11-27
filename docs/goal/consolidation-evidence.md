@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C01/C10: a suíte Qt 6.7 Release em Windows, com a revisão de código `a48fda82`, passou em 56/57 na primeira rodada offscreen. O teste da prévia falhou ao tentar publicar uma única vez após uma espera fixa de 101 ms. Com novas tentativas até receber a revisão ou alcançar o limite de um segundo, passou 15 vezes consecutivas. A suíte completa repetida após o ajuste no teste passou em 57/57 (66,84 s). Logs locais em `.work/windows-a48fda82-ctest.log` e `.work/windows-preview-retry-ctest.log`.
+
 C09/C11: a sessão sintética do `TestLocalService` perde o segundo arquivo depois da indexação. O controlador Qt indica a sequência afetada, limpa o traço e invalida a FFT. Ao restaurar o arquivo, o comando Passo relê a sequência sem reabrir o manifesto. O novo traço aparece e a FFT do canal ausente continua indisponível. A regressão passou em `36c471c7` no WSL2 com Qt 6.4.2 (13,08 s) e no Windows com Qt 6.7 (14,30 s), ambos offscreen.
 
 C09/C19: abertura de manifesto em WSL2/ext4, GCC 13.3 `-O3`, comparando `fb76f13a` a `bfe142de`. O manifesto sintético referencia o mesmo arquivo vazio repetidamente entre um segmento interrompido e outro com a retomada. Cada abertura confirmou dois blocos, lacuna antes do segundo e fim normal. Medianas de cinco aberturas alternadas por versão após descartar a primeira: 1.000 entradas vazias, 8,39 → 7,25 ms; 8.000, 122,69 → 57,68 ms; 32.000, 1.250,94 → 222,26 ms. A medição inclui leitura do manifesto e indexação dos segmentos e usa cache de filesystem aquecido. O caso isola a propagação da lacuna em uma sequência longa de segmentos vazios.
