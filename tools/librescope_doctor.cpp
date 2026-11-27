@@ -309,14 +309,14 @@ int main(int argc, char* argv[]) {
                     "Hardware Detection",
                     "WARN",
                     "Multiplas unidades detectadas (" + std::to_string(matched_devices.size()) + " dispositivos)",
-                    "O driver LibreScope selecionara o primeiro dispositivo livre pelo barramento/endereco."
+                    "O diagnostico ativo verifica apenas a primeira unidade enumerada."
                 });
                 warn_count++;
             } else {
                 results.push_back({
                     "Hardware Detection",
                     "OK",
-                    "Hantek 1008C detectado com sucesso",
+                    "Hantek 1008C enumerado. A abertura e a posse da interface sao verificadas separadamente.",
                     ""
                 });
             }
@@ -342,11 +342,20 @@ int main(int argc, char* argv[]) {
                         open_rc
                     });
                     error_count++;
+                } else if (open_rc == LIBUSB_ERROR_NO_DEVICE) {
+                    results.push_back({
+                        "Device Open",
+                        "FAIL",
+                        "Hantek enumerado, mas indisponivel ao abrir (LIBUSB_ERROR_NO_DEVICE)",
+                        "Confira a conexao USB e, em uma VM ou WSL, se o dispositivo ainda esta encaminhado ao ambiente.",
+                        open_rc
+                    });
+                    error_count++;
                 } else if (open_rc == LIBUSB_ERROR_NOT_SUPPORTED) {
                     results.push_back({
                         "USB Driver Configuration",
                         "FAIL",
-                        "Dispositivo presente, mas vinculado a driver proprietario ou incompativel com libusb (LIBUSB_ERROR_NOT_SUPPORTED)",
+                        "A abertura nao e suportada pelo backend libusb (LIBUSB_ERROR_NOT_SUPPORTED). Confira o driver associado.",
                         "No Windows: use Zadig para associar WinUSB ao VID 0783 PID 5725, ou librescope_driver para selecionar um INF WinUSB ja registrado.",
                         open_rc
                     });
