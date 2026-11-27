@@ -265,6 +265,39 @@ void test_policy_block_producer_timeout() {
 
 }
 
+void test_emergency_abort_wakes_blocked_producer() {
+    using namespace std::chrono_literals;
+    std::promise<void> release_sink;
+    auto sink_gate = release_sink.get_future();
+    RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+        if (sink_gate.wait_for(5s) != std::future_status::ready)
+            return std::unexpected(core::DeviceError::Timeout);
+        return {};
+    }, {}, QueueOverflowPolicy::BlockProducer, 2);
+    queue.set_block_timeout(3s);
+    const bool filled = queue.submit(make_batch(0)) && queue.submit(make_batch(1));
+    std::promise<void> submitting;
+    auto producer_started = submitting.get_future();
+    auto producer = std::async(std::launch::async, [&] {
+        auto batch = make_batch(2);
+        submitting.set_value();
+        return queue.submit(batch);
+    });
+    const bool started = producer_started.wait_for(1s) == std::future_status::ready;
+    const bool blocked = producer.wait_for(50ms) == std::future_status::timeout;
+    auto abort = std::async(std::launch::async, [&] { queue.emergency_abort(); });
+    const bool woke_before_sink = producer.wait_for(1s) == std::future_status::ready;
+    release_sink.set_value();
+    abort.get();
+    const bool accepted = producer.get();
+
+    TEST_ASSERT(filled && started && blocked && woke_before_sink && !accepted);
+    const auto stats = queue.statistics();
+    TEST_ASSERT(stats.rejected == 1 && stats.abandoned == 2);
+    TEST_ASSERT(stats.occupied_slots == 0 && stats.in_flight_bytes == 0);
+    TEST_ASSERT(queue.error() == core::DeviceError::OperationCancelled);
+}
+
 // 5. Abort de emergencia fecha em tempo deterministico (< 100 ms) mesmo sob backlog
 void test_emergency_abort_deterministic_time() {
     std::atomic<bool> sink_started{false};
@@ -452,6 +485,7 @@ int main() {
     run_test("test_policy_drop_and_record_gap_with_capture_file", test_policy_drop_and_record_gap_with_capture_file);
     run_test("test_policy_block_producer", test_policy_block_producer);
     run_test("test_policy_block_producer_timeout", test_policy_block_producer_timeout);
+    run_test("test_emergency_abort_wakes_blocked_producer", test_emergency_abort_wakes_blocked_producer);
     run_test("test_emergency_abort_deterministic_time", test_emergency_abort_deterministic_time);
     run_test("test_memory_and_in_flight_accounting", test_memory_and_in_flight_accounting);
     run_test("test_raw16_preservation_in_queue", test_raw16_preservation_in_queue);
