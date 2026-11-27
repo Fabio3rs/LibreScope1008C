@@ -187,8 +187,17 @@ if(PYTHON_EXECUTABLE)
     set(soak_capture "${work}/ensaio manual")
     run_checked("${PYTHON_EXECUTABLE}" "${soak}/run_manual_soak.py" capture
         "${bin}/librescope_acqd${EXE_SUFFIX}" "${soak_capture}" --device sim --seconds 3 --rotate-seconds 1)
-    run_checked("${PYTHON_EXECUTABLE}" "${soak}/run_manual_soak.py" validate
-        "${bin}/librescope_acqd${EXE_SUFFIX}" "${soak_capture}" --device sim --min-span-seconds 2)
+    execute_process(COMMAND "${PYTHON_EXECUTABLE}" "${soak}/run_manual_soak.py" validate
+        "${bin}/librescope_acqd${EXE_SUFFIX}" "${soak_capture}" --device sim --min-span-seconds 2
+        WORKING_DIRECTORY "${work}" RESULT_VARIABLE soak_result OUTPUT_VARIABLE soak_audit)
+    if(NOT soak_result EQUAL 0)
+        message(FATAL_ERROR "Installed soak validation failed: ${soak_result}\n${soak_audit}")
+    endif()
+    file(SHA256 "${soak_capture}/roll.lsrec.manifest.json" soak_manifest_sha256)
+    string(JSON audited_sha256 GET "${soak_audit}" manifest_sha256)
+    if(NOT audited_sha256 STREQUAL soak_manifest_sha256)
+        message(FATAL_ERROR "Installed soak auditor returned a different manifest SHA-256")
+    endif()
 endif()
 
 file(REAL_PATH "${BUILD_DIR}/Testing" test_root)
