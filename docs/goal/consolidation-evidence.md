@@ -22,6 +22,8 @@ O checkpoint seguinte passou com `--min-span-seconds 3600`: 12 segmentos, 145.90
 
 O checkpoint de 80 minutos verificou 16 segmentos, 192.613 blocos e 426.240 amostras por canal. O segmento 13 registrou timeout USB e retomada da sequência 153.298 esperada em 153.299, com 1,121 s entre os dois blocos válidos. A captura prosseguiu com zero overruns e descartes na fila. Na exportação absoluta de 32 amostras por canal, o manifesto parcial e o segmento retornaram os mesmos valores, carimbos e flags. A única linha com Gap=1 foi a primeira após a retomada, no índice global 336.559. O requisito de zero lacunas não pode ser aceito para essa sessão, ainda que ela chegue a oito horas.
 
+No mesmo intervalo registrado no log, o `dmesg` do WSL2 mostrou um cancelamento de URB no controlador USB/IP `vhci_hcd`: `unlink->seqnum 1644184` e `urb->status -104` às 11:24:05,516 UTC−03. O primeiro bloco da retomada foi gravado com carimbo de host às 11:24:06,846 UTC−03. Essa associação temporal não identifica a causa do timeout. O roteiro manual agora aceita `--usb-timing` para preservar as medições de consulta, drenagem e rearme em futuras capturas físicas.
+
 O baseline headless Release mais recente desta rodada passou em 36/36 testes no WSL2. O fluxo Qt que inicia, rotaciona e para a gravação com o serviço simulado passou no Windows e WSL2 em `9ba9326e`. A tabela mantém os critérios de bancada e de distribuição em aberto, incluindo a calibração rastreável, o fluxo físico completo pela GUI, a verificação elétrica de D0–D7, o ciclo completo de drivers, as validações restantes de formatos legados e o Raspberry Pi físico. A aprovação final de G40 depende da evidência por cenário na revisão candidata.
 
 ### Critérios por marco

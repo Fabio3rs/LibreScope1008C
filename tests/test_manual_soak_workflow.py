@@ -12,6 +12,9 @@ with tempfile.TemporaryDirectory() as directory:
     capture_dir = Path(directory) / "new capture"
     capture = [sys.executable, script, "capture", daemon, capture_dir,
                "--device", "sim", "--seconds", "4", "--rotate-seconds", "1"]
+    unsupported_timing = subprocess.run([*capture, "--usb-timing"], capture_output=True, text=True)
+    assert unsupported_timing.returncode == 2 and "--usb-timing requires" in unsupported_timing.stderr
+    assert not capture_dir.exists()
     subprocess.run(capture, check=True)
     validate = [sys.executable, script, "validate", daemon, capture_dir]
     report = json.loads(subprocess.check_output([*validate, "--min-span-seconds", "3"]))

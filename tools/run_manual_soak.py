@@ -41,6 +41,8 @@ def main():
     capture.add_argument("--rate", type=int, help="Acquisition rate index (USB: 10, sim: 3)")
     capture.add_argument("--seconds", type=int, default=28810)
     capture.add_argument("--rotate-seconds", type=int, default=300)
+    capture.add_argument("--usb-timing", action="store_true",
+                         help="Record USB timing and rearm diagnostics in capture.log")
     capture.add_argument("--queue-blocks", type=int, default=64, choices=range(2, 4097),
                          metavar="2..4096")
     validate.add_argument("--min-span-seconds", type=int, default=28800)
@@ -66,12 +68,16 @@ def main():
     rate = args.rate if args.rate is not None else {"usb": 10, "sim": 3}[args.device]
     if args.seconds <= 0 or args.rotate_seconds <= 0 or rate < 0:
         parser.error("Duration and rotation must be positive, and rate must be nonnegative")
+    if args.usb_timing and args.device != "usb":
+        parser.error("--usb-timing requires --device usb")
     directory.mkdir()
     storage = "raw" if args.device == "usb" else "volts"
     command = [daemon, "--device", args.device, "--mode", "roll", "--rate", str(rate),
                "--channels", "8", "--storage", storage, "--duration", str(args.seconds),
                "--rotate-seconds", str(args.rotate_seconds), "--queue-blocks", str(args.queue_blocks),
                "--sync-on-close", "--output", str(output)]
+    if args.usb_timing:
+        command.append("--usb-timing")
     metadata = directory / "run.json"
     run = {"started_utc": datetime.now(timezone.utc).isoformat(), "argv": command}
     metadata.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")

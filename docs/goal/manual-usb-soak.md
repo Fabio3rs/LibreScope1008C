@@ -18,6 +18,8 @@ py -3 tools/run_manual_soak.py capture .\build_qt6_official\librescope_acqd.exe 
 
 O diretório de destino deve ser novo, com o diretório pai já existente. Os padrões são Roll de oito canais, Raw16, índice de taxa 10, fila de 64 blocos, segmentos de cinco minutos e sincronização ao fechar. O daemon roda por 28.810 segundos para dar margem ao mínimo de 28.800 segundos entre os blocos verificados. A execução fica em primeiro plano. Use outro terminal para acompanhar `capture.log` e mantenha a máquina e o USB ativos. O diretório contém o log, `run.json` com a linha de comando e a saída do processo após encerramento normal, os segmentos e o manifesto.
 
+Para investigar pausas ou retomadas, acrescente `--usb-timing` ao comando de captura física. O log registra as consultas, drenagens e tentativas de rearme do daemon quando disponíveis.
+
 ## Validar
 
 Rode o validador depois que o daemon encerrar.
