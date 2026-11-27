@@ -3,13 +3,15 @@ cmake_minimum_required(VERSION 3.20)
 # Keep the install and generated files isolated from the checkout and other tests.
 string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
 set(work "${BUILD_DIR}/Testing/instalação 測試 ${suffix}")
-set(prefix "${work}/package")
+set(install_prefix "${work}/staging")
+set(prefix "${work}/pacote relocável 測試")
 file(MAKE_DIRECTORY "${work}")
-execute_process(COMMAND "${CMAKE_COMMAND}" --install "${BUILD_DIR}" --config "${CONFIG}" --prefix "${prefix}"
+execute_process(COMMAND "${CMAKE_COMMAND}" --install "${BUILD_DIR}" --config "${CONFIG}" --prefix "${install_prefix}"
     OUTPUT_VARIABLE install_log RESULT_VARIABLE result)
 if(NOT result STREQUAL "0")
     message(FATAL_ERROR "Installation failed: ${result}\n${install_log}")
 endif()
+file(RENAME "${install_prefix}" "${prefix}")
 
 if(CMAKE_HOST_WIN32)
     set(ENV{PATH} "$ENV{SystemRoot}\\System32;$ENV{SystemRoot}")
@@ -110,7 +112,7 @@ endif()
 set(rotated "${work}/rotação 測試.lsrec")
 set(manifest "${rotated}.manifest.json")
 run_checked("${bin}/librescope_acqd${EXE_SUFFIX}" --device sim --mode roll --channels 1
-    --duration 2 --rotate-bytes 1 --output "${rotated}")
+    --duration 2 --rotate-bytes 16000 --queue-blocks 256 --output "${rotated}")
 file(READ "${manifest}" manifest_json)
 string(JSON final GET "${manifest_json}" final)
 string(JSON reason GET "${manifest_json}" closure_reason)
