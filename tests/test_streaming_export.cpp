@@ -17,6 +17,7 @@
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
+#include "hantek/storage/scope_csv.hpp"
 
 using namespace hantek;
 using namespace hantek::recording;
@@ -305,6 +306,37 @@ void test_csv_host_time_regression_without_sample_gap() {
     TEST_ASSERT((time_quality == std::vector<std::string>{
         "# SourceTimeQualityAtSampleIndex: 0 HardwareClock",
         "# SourceTimeQualityAtSampleIndex: 256 HostMonotonic"}));
+}
+
+void test_scope_csv_export_selection() {
+    const auto directory = test::temp_directory();
+    const auto input = directory / "scope-selection.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(input, 1000.0, 1));
+    auto first = make_batch(0, 4, 1);
+    first.channels[0] = {-0.8f, -0.6f, 0.6f, 0.8f};
+    TEST_ASSERT(writer.write_batch(first));
+    TEST_ASSERT(writer.write_batch(make_batch(2, 2, 1)));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(input));
+    ExportOptions options;
+    options.format = ExportFileFormat::ScopeCsv;
+    options.scope_csv_settings = {0.0005, 0, 6};
+    options.sample_count = 4;
+    const auto output = directory / "scope-selection.csv";
+    StreamingExporter exporter;
+    const auto result = exporter.export_to_file(reader, output, options);
+    TEST_ASSERT(result && result->samples_written_per_channel == 4);
+    const auto csv = storage::read_scope_csv(output);
+    TEST_ASSERT(csv && csv->samples == first.channels[0] && csv->clock_setting_seconds == 0.0005 &&
+                csv->probe_index == 0 && csv->volt_div_index == 6);
+    options.sample_count.reset();
+    const auto rejected_path = directory / "scope-gap.csv";
+    const auto rejected = exporter.export_to_file(reader, rejected_path, options);
+    TEST_ASSERT(!rejected && rejected.error() == core::DeviceError::NotSupported);
+    TEST_ASSERT(!std::filesystem::exists(rejected_path));
 }
 
 void test_export_mixed_segment_layout() {
@@ -891,6 +923,7 @@ int main() {
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
     run_test("test_csv_host_time_regression_without_sample_gap", test_csv_host_time_regression_without_sample_gap);
+    run_test("test_scope_csv_export_selection", test_scope_csv_export_selection);
     run_test("test_csv_numeric_locale", test_csv_numeric_locale);
     run_test("test_export_unknown_clock", test_export_unknown_clock);
     run_test("test_terminal_gap_export", test_terminal_gap_export);

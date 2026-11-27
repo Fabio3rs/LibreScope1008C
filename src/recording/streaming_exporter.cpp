@@ -9,6 +9,7 @@
 #include <charconv>
 #include <locale>
 #include <optional>
+#include <bit>
 
 namespace hantek::recording {
 
@@ -80,6 +81,15 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
 
     const auto units = reader.channel_units(start, count, effective_mask);
     if (!units) return std::unexpected(core::DeviceError::NotSupported);
+    if (options.format == ExportFileFormat::ScopeCsv &&
+        (!options.scope_csv_settings || options.keep_partial_on_error || !std::has_single_bit(effective_mask) ||
+         count < 2 || count > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
+         options.scope_csv_settings->probe_index > std::numeric_limits<uint16_t>::max() ||
+         options.scope_csv_settings->volt_div_index > std::numeric_limits<uint16_t>::max() ||
+         !std::isfinite(options.scope_csv_settings->seconds_per_division) ||
+         options.scope_csv_settings->seconds_per_division <= 0)) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     if (options.format != ExportFileFormat::Csv &&
         (std::ranges::any_of(*units, [](auto unit) { return unit != core::PhysicalUnit::Volts; }) ||
@@ -101,6 +111,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
             return export_tsv(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
         case ExportFileFormat::Amr:
             return export_amr(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
+        case ExportFileFormat::ScopeCsv:
+            return export_scope_csv(reader, staging.file(), options, start, count, effective_mask, progress_cb, cancel_flag);
         }
         return std::unexpected(core::DeviceError::NotSupported);
     };
@@ -323,6 +335,58 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     summary.host_time_regressions = host_time_regressions;
     summary.output_path = output_path;
 
+    return summary;
+}
+
+std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_scope_csv(
+    IndexedCaptureReader& reader, const std::filesystem::path& output_path,
+    const ExportOptions& options, uint64_t start_sample, uint64_t total_samples,
+    uint8_t effective_mask, ProgressCallback progress_cb, const std::atomic<bool>* cancel_flag) {
+    std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
+    if (!out) return std::unexpected(core::DeviceError::IoError);
+    out.imbue(std::locale::classic());
+    const auto& settings = *options.scope_csv_settings;
+    out << "#CLOCK=" << std::setprecision(std::numeric_limits<double>::max_digits10)
+        << settings.seconds_per_division << "\r\n#SIZE=" << total_samples << "\r\n";
+    // A classic locale and round-trip precision preserve the Float32 input.
+    out << std::setprecision(std::numeric_limits<float>::max_digits10);
+    const auto channel = std::countr_zero(effective_mask);
+    const auto rate = reader.sample_rate_hz_at(start_sample);
+    const auto chunk = std::max<size_t>(256, options.chunk_samples);
+    std::vector<CaptureWindowSpan> spans;
+    uint64_t written = 0;
+    bool known_timing = true;
+    while (written < total_samples) {
+        if (cancel_flag && cancel_flag->load()) return std::unexpected(core::DeviceError::OperationCancelled);
+        const auto take = std::min<uint64_t>(chunk, total_samples - written);
+        const auto batch = reader.read_window(start_sample + written, take, 0, &spans, effective_mask);
+        if (!batch) return std::unexpected(batch.error());
+        for (const auto& span : spans) {
+            if ((span.channel_mask & effective_mask) != effective_mask || span.sample_rate_hz != rate ||
+                span.gap_before) return std::unexpected(core::DeviceError::NotSupported);
+            known_timing &= span.time_quality != core::TimeQuality::Unknown;
+        }
+        for (const auto sample : batch->channels[channel]) {
+            if (!std::isfinite(sample)) return std::unexpected(core::DeviceError::NotSupported);
+            out << sample;
+            if (written == 0) out << ",#PROBE=" << settings.probe_index;
+            else if (written == 1) out << ",#VOLTDIV=" << settings.volt_div_index;
+            else out << ",0,0";
+            out << "\r\n";
+            ++written;
+        }
+        if (!out) return std::unexpected(core::DeviceError::IoError);
+        if (progress_cb && !progress_cb({written, total_samples, static_cast<double>(written) / total_samples}))
+            return std::unexpected(core::DeviceError::OperationCancelled);
+    }
+    const auto size = out.tellp();
+    out.close();
+    if (!out || size < 0) return std::unexpected(core::DeviceError::IoError);
+    ExportSummary summary;
+    summary.samples_written_per_channel = written;
+    summary.active_channels_count = 1;
+    summary.bytes_written = static_cast<uint64_t>(size);
+    summary.duration_seconds = known_timing && rate > 0 ? written / rate : 0;
     return summary;
 }
 

@@ -18,7 +18,14 @@ namespace hantek::recording {
 enum class ExportFileFormat {
     Csv,            ///< CSV RFC 4180 padrão científico (Time_s, CH1_V, ...)
     LegacyTsv,      ///< Formato de texto tabular (.tsv/.txt) compatível com Scope.exe
-    Amr             ///< Formato binário proprietário Hantek HTK-DSO-AM
+    Amr,            ///< Formato binário proprietário Hantek HTK-DSO-AM
+    ScopeCsv        ///< Layout de compatibilidade para o importador Scope.exe 1.0.30
+};
+
+struct ScopeCsvSettings {
+    double seconds_per_division{};
+    unsigned probe_index{};
+    unsigned volt_div_index{};
 };
 
 /// Referência temporal para as colunas de tempo no arquivo exportado
@@ -39,6 +46,7 @@ struct ExportOptions {
     bool keep_partial_on_error{false};      ///< Se falso, remove arquivo parcial em caso de erro ou cancelamento
     size_t chunk_samples{4096};             ///< Tamanho do lote de processamento em memória (streaming O(1))
     int float_precision{5};                 ///< Dígitos de precisão fracionária para tensões
+    std::optional<ScopeCsvSettings> scope_csv_settings;
 };
 
 /// Informações periódicas de progresso da exportação
@@ -94,6 +102,11 @@ public:
     );
 
 private:
+    [[nodiscard]] std::expected<ExportSummary, core::DeviceError> export_scope_csv(
+        IndexedCaptureReader& reader, const std::filesystem::path& output_path,
+        const ExportOptions& options, uint64_t start_sample, uint64_t total_samples,
+        uint8_t effective_mask, ProgressCallback progress_cb, const std::atomic<bool>* cancel_flag);
+
     [[nodiscard]] std::expected<ExportSummary, core::DeviceError> export_csv(
         IndexedCaptureReader& reader,
         const std::filesystem::path& output_path,

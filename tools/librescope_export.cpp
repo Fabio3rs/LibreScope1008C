@@ -15,6 +15,7 @@
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
 #include "hantek/service/acquisition.hpp"
+#include "hantek/storage/scope_csv.hpp"
 
 namespace {
 
@@ -35,7 +36,8 @@ void print_usage(const char* prog) {
               << "Uso: " << prog << " <arquivo.lsrec | session_manifest.json> [opcoes]\n\n"
               << "Opcoes:\n"
               << "  -o, --output <caminho>     Novo arquivo de saida (obrigatorio)\n"
-              << "  -f, --format <formato>     Formato: csv (padrao), tsv (legado Scope.exe), amr\n"
+              << "  -f, --format <formato>     Formato: csv (padrao), tsv, amr, scope-csv (Scope.exe 1.0.30)\n"
+              << "  --scope-template <csv>    Copia CLOCK, PROBE e VOLTDIV para scope-csv\n"
               << "  --channels <lista>         Canais separados por virgula (ex: 1,2,3) ou 'all' (padrao: all)\n"
               << "  --time-ref <ref>           Referencia temporal: relative (padrao), absolute, sample\n"
               << "                             absolute: carimbo do host no arquivo, sem garantia de UTC\n"
@@ -43,7 +45,7 @@ void print_usage(const char* prog) {
               << "  --count <qtd>              Quantidade de amostras a exportar (padrao: ate o final)\n"
               << "  --chunk <tamanho>          Tamanho do lote de streaming (padrao: 4096)\n"
               << "  --replay-cache-mib <N>    Limite de cache dos blocos (padrao: 0, desativado)\n"
-              << "  --precision <digitos>      Precisao decimal das voltagens (padrao: 5)\n"
+              << "  --precision <digitos>      Precisao decimal das voltagens (padrao: 5; scope-csv usa precisao Float32)\n"
               << "  --keep-partial             Preserva arquivo parcial em caso de cancelamento\n"
               << "  -h, --help                 Exibe esta ajuda\n";
 }
@@ -58,6 +60,7 @@ static int run_export(int argc, char* argv[]) try {
 
     std::filesystem::path input_path;
     std::filesystem::path output_path;
+    std::filesystem::path scope_template;
     hantek::recording::ExportOptions options;
     constexpr size_t mib = 1024 * 1024;
     size_t cache_limit = 0;
@@ -78,10 +81,13 @@ static int run_export(int argc, char* argv[]) try {
             if (fmt == "csv") options.format = hantek::recording::ExportFileFormat::Csv;
             else if (fmt == "tsv" || fmt == "txt") options.format = hantek::recording::ExportFileFormat::LegacyTsv;
             else if (fmt == "amr") options.format = hantek::recording::ExportFileFormat::Amr;
+            else if (fmt == "scope-csv") options.format = hantek::recording::ExportFileFormat::ScopeCsv;
             else {
-                std::cerr << "Erro: formato desconhecido '" << fmt << "'. Escolha: csv, tsv, amr.\n";
+                std::cerr << "Erro: formato desconhecido '" << fmt << "'. Escolha: csv, tsv, amr, scope-csv.\n";
                 return 1;
             }
+        } else if (arg == "--scope-template" && i + 1 < argc) {
+            scope_template = hantek::service::argument_path(argv[++i]);
         } else if (arg == "--channels" && i + 1 < argc) {
             std::string chs = argv[++i];
             if (chs != "all") {
@@ -139,6 +145,15 @@ static int run_export(int argc, char* argv[]) try {
         std::cerr << "Erro: caminho de saida (-o) nao especificado.\n";
         return 1;
     }
+    if (options.format == hantek::recording::ExportFileFormat::ScopeCsv) {
+        if (scope_template.empty()) return bad_argument("--scope-template");
+        const auto settings = hantek::storage::read_scope_csv(scope_template);
+        if (!settings) return bad_argument("--scope-template");
+        options.scope_csv_settings = {settings->clock_setting_seconds, settings->probe_index,
+                                      settings->volt_div_index};
+    } else if (!scope_template.empty()) {
+        return bad_argument("--scope-template");
+    }
 
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
@@ -193,9 +208,14 @@ static int run_export(int argc, char* argv[]) try {
                 std::cerr << "Selecione um intervalo com unidade constante para cada canal exportado.\n";
                 if (options.time_reference == hantek::recording::TimeReference::RelativeSeconds)
                     std::cerr << "Para blocos sem relogio conhecido, use --time-ref sample ou absolute.\n";
+            } else if (options.format == hantek::recording::ExportFileFormat::ScopeCsv) {
+                std::cerr << "O Scope CSV requer um intervalo sem lacunas, com taxa constante e amostras finitas em volts.\n";
             } else {
                 std::cerr << "Use CSV para preservar lacunas, mudancas de taxa ou canais e unidades por canal.\n";
             }
+        } else if (res.error() == hantek::core::DeviceError::InvalidParameter &&
+                   options.format == hantek::recording::ExportFileFormat::ScopeCsv) {
+            std::cerr << "Selecione um canal, duas ou mais amostras e um modelo valido. Nao use --keep-partial.\n";
         }
         return 3;
     }

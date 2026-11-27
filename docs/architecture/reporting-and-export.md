@@ -36,6 +36,14 @@ Sem Qt, execute `librescope_acqd --inspect-scope-csv arquivo.csv` para consultar
 
 Para reabrir um CSV nativo no Scope.exe 1.0.30 sem descartar as duas últimas amostras, use `librescope_acqd --convert-scope-csv entrada.csv saida.csv`. O comando exige duas ou mais amostras e cria um novo arquivo. Ele coloca os dois primeiros valores nas linhas que o importador original lê tanto como dados quanto como metadados. O ensaio em modo Demo confirmou as 2.048 posições do buffer e os valores de configuração da fixture. A conversão recebe um CSV nativo ou já compatível. Ela não recebe LSREC nem o CSV científico, que tem campos próprios de tempo e lacunas.
 
+Para exportar uma região LSREC diretamente para esse importador, use um CSV do Scope com a configuração de exibição desejada como modelo:
+
+```text
+librescope_export captura.lsrec -o scope.csv --format scope-csv --scope-template modelo.csv --channels 1 --start 0 --count 2048
+```
+
+O modelo fornece `CLOCK`, `PROBE` e `VOLTDIV`. Escolha uma escala vertical apropriada para o sinal. A seleção precisa conter um canal em volts, pelo menos duas amostras finitas, taxa constante e nenhuma lacuna. O formato carrega os valores na ordem da captura, com a precisão Float32 no texto. O Scope.exe aplica sua própria conversão para palavras de amostra durante a abertura. Use o CSV científico quando precisar dos carimbos, das lacunas ou de mais de um canal.
+
 ### 3.1. Imagens de Formas de Onda (PNG, JPG, BMP)
 - **Tema de Impressão (Print-Friendly):** Fundo branco (`#FFFFFF`), reticulado de alta legibilidade (`#EAECF0`) e traços com contraste calibrado (ex.: amarelo primário escurecido para ocre `#D98200` para perfeita visualização em papel e economia de tinta).
 - **Tema Escuro (Dark Mode):** Fundo escuro nativo (`#0D1117`), reproduzindo exatamente a visualização de tela do instrumento.
