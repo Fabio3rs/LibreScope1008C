@@ -381,6 +381,14 @@ target_link_libraries(test_capture_rec PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRecording COMMAND test_capture_rec)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND Python3_Interpreter_FOUND AND NOT ENABLE_SANITIZERS)
+    add_library(doctor_usb_mock MODULE tests/doctor_usb_mock.cpp)
+    target_link_libraries(doctor_usb_mock PRIVATE libusb)
+    add_test(NAME TestDoctorUsbStages COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doctor_usb_stages.py"
+        "$<TARGET_FILE:librescope_doctor>" "$<TARGET_FILE:doctor_usb_mock>")
+    set_tests_properties(TestDoctorUsbStages PROPERTIES TIMEOUT 15)
+endif()
 if(Python3_Interpreter_FOUND)
     add_test(NAME TestAcqdArguments COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_acqd_arguments.py" $<TARGET_FILE:librescope_acqd>)
