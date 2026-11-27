@@ -1339,15 +1339,17 @@ ApplicationWindow {
                 invalidTime = true
         }
 
-        contentItem: ColumnLayout {
+        contentItem: Column {
+            spacing: 6
+
             Label {
-                Layout.fillWidth: true
+                width: parent.width
                 text: I18n.tr("tempo_sem_lacunas")
                 wrapMode: Text.WordWrap
             }
             Label {
                 objectName: "replayTimeDuration"
-                Layout.fillWidth: true
+                width: parent.width
                 text: scopeController ? I18n.tr("duracao_gravada")
                     .arg(scopeController.replayDurationSeconds.toLocaleString(Qt.locale(I18n.language), "g", 8)) : ""
                 wrapMode: Text.WordWrap
@@ -1355,22 +1357,22 @@ ApplicationWindow {
             TextField {
                 id: replayTimeInput
                 objectName: "replayTimeInput"
-                Layout.fillWidth: true
-                Layout.minimumHeight: 48
+                width: parent.width
+                height: Math.max(48, implicitHeight)
                 inputMethodHints: Qt.ImhFormattedNumbersOnly
                 Accessible.name: I18n.tr("tempo_em_segundos")
                 onAccepted: replayTimeDialog.seek()
             }
             Label {
-                Layout.fillWidth: true
+                width: parent.width
                 visible: replayTimeDialog.errorText.length > 0
                 text: replayTimeDialog.errorText
                 wrapMode: Text.WordWrap
             }
             TouchButton {
                 text: I18n.tr("localizar_bloco")
-                Layout.fillWidth: true
-                Layout.minimumHeight: 48
+                width: parent.width
+                height: Math.max(48, implicitHeight)
                 onClicked: replayTimeDialog.seek()
             }
         }
