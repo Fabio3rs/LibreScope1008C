@@ -859,6 +859,8 @@ A indexação com overview passou a calcular os extremos por canal durante a lei
 
 No A/B Windows x64 Release com o snapshot USB de 37 segmentos sob teto de 128 MiB, as seis execuções abriram a sessão e completaram 128 buscas cada. Em três pares alternados, a mediana até o primeiro bloco passou de 535,56 para 480,72 ms. A mediana dos P95 de busca ficou em 22,54 e 22,97 ms. O pico mediano de memória privada comprometida ficou em 129.884.160 e 129.519.616 bytes. A amostra pequena, com cache do sistema disponível e gravações concorrentes, caracteriza esse cenário. Logs `ab-chunked-*.log` no diretório do snapshot USB.
 
+No Windows i686 Release, a CLI também verificou o CRC do manifesto com bloco de 48 MiB sob teto de 24 MiB de memória privada comprometida. Exportou as duas amostras do bloco seguinte em 98 ms com pico de 1.449.984 bytes. O CSV teve o mesmo SHA-256 do WSL2. O manifesto com CRC alterado foi rejeitado sem criar destino. TestIndexedCaptureReplay passou, incluindo a regressão da fronteira de 64 KiB. Artefatos em `.work/x86-chunked-4f9c0f24-8f05-4c1f-bf19-4a007be7a6fa`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
