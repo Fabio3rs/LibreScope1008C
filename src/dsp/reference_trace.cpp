@@ -43,8 +43,8 @@ ReferenceTrace ReferenceManager::capture_from_channel(
             transform.cal_offset, transform.inverted, batch.channel_skew_ns[channel_index]
         };
         ref.timing = ReferenceTiming{
-            batch.time_quality, batch.host_timestamp_ns, batch.has_discontinuity,
-            batch.has_discontinuity && batch.gap_duration_ns
+            batch.time_quality, batch.host_timestamp_ns, batch.has_gap_before(),
+            batch.gap_duration_ns
                 ? std::optional{batch.gap_duration_ns} : std::nullopt
         };
     }

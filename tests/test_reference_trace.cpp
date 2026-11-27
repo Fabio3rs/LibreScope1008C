@@ -44,6 +44,12 @@ void test_capture_reference_from_channel() {
     if (ref.source_description != "Captura de CH1 (RecordingReplay)")
         throw std::runtime_error("Reference lost replay provenance");
 
+    batch.has_discontinuity = false;
+    batch.gap_duration_ns = 123'456;
+    const auto timed_gap = dsp::ReferenceManager::capture_from_channel(0, batch, transform);
+    assert(timed_gap.timing && timed_gap.timing->gap_before);
+    assert(timed_gap.timing->gap_duration_ns == batch.gap_duration_ns);
+
     batch.time_quality = core::TimeQuality::Unknown;
     const auto untimed = dsp::ReferenceManager::capture_from_channel(0, batch, transform);
     if (untimed.sample_rate_hz != 0.0 || untimed.statistics.freq_valid || untimed.size() != ref.size())
