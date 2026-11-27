@@ -64,6 +64,7 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    elapsed_timing_known_ = other.elapsed_timing_known_;
     offset_runs_ = std::move(other.offset_runs_);
     attribute_runs_ = std::move(other.attribute_runs_);
     dense_attributes_ = std::move(other.dense_attributes_);
@@ -88,6 +89,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     is_open_ = other.is_open_;
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
+    elapsed_timing_known_ = other.elapsed_timing_known_;
     offset_runs_ = std::move(other.offset_runs_);
     attribute_runs_ = std::move(other.attribute_runs_);
     dense_attributes_ = std::move(other.dense_attributes_);
@@ -111,6 +113,7 @@ void IndexedCaptureReader::close() {
     is_open_ = false;
     segments_.clear();
     entries_.clear();
+    elapsed_timing_known_ = true;
     offset_runs_.clear();
     attribute_runs_.clear();
     dense_attributes_.clear();
@@ -225,7 +228,7 @@ uint64_t IndexedCaptureReader::end_timestamp_ns() const noexcept {
 
 double IndexedCaptureReader::total_duration_seconds() const noexcept {
     std::lock_guard lock(mutex_);
-    return segments_.empty() ? 0.0 : segments_.back().elapsed_end_seconds;
+    return segments_.empty() || !elapsed_timing_known_ ? 0.0 : segments_.back().elapsed_end_seconds;
 }
 
 std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(
@@ -484,6 +487,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         expected = b_hdr.seq_id + 1;
 
         append_attributes({b_hdr.trailing_adc_words, b_hdr.physical_scan_width, gap_before, b_hdr.flags});
+        if (header.version >= CAPTURE_FORMAT_VERSION_3 &&
+            decode_block_time_quality(b_hdr.flags) == core::TimeQuality::Unknown)
+            elapsed_timing_known_ = false;
         if (envelope_mode_ != EnvelopeMode::Skip) {
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
                 auto& minimum = envelope.min_volts[ch];
@@ -605,7 +611,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
 
 std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double seconds) const {
     std::lock_guard lock(mutex_);
-    if (!std::isfinite(seconds) || seconds < 0) return std::nullopt;
+    if (!elapsed_timing_known_ || !std::isfinite(seconds) || seconds < 0) return std::nullopt;
 
     const auto segment = std::ranges::upper_bound(segments_, seconds, {}, &IndexedSegment::elapsed_end_seconds);
     if (segment == segments_.end()) return std::nullopt;

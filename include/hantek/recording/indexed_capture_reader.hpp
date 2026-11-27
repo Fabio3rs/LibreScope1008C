@@ -266,6 +266,7 @@ private:
     [[nodiscard]] BlockAttributes attributes_at(size_t block) const;
     [[nodiscard]] BlockIndexMetadata block_metadata(size_t block) const;
     std::deque<StoredBlock> entries_;
+    bool elapsed_timing_known_{true};
     std::vector<OffsetRun> offset_runs_;
     std::vector<AttributeRun> attribute_runs_;
     std::deque<BlockAttributes> dense_attributes_;

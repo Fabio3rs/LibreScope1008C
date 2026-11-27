@@ -181,6 +181,8 @@ void test_recorded_block_time_quality() {
     CaptureReader sequential;
     IndexedCaptureReader indexed;
     TEST_ASSERT(sequential.open(path) && indexed.open_file(path));
+    TEST_ASSERT(indexed.total_duration_seconds() == 0);
+    TEST_ASSERT(!indexed.seek_by_elapsed_seconds(0));
     for (size_t i = 0; i < qualities.size(); ++i) {
         const auto decoded = sequential.read_next_block();
         const auto window = indexed.read_window(i * 4 + 1, 2);

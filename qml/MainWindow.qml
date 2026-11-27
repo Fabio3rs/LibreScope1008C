@@ -892,6 +892,7 @@ ApplicationWindow {
                 TouchButton {
                     objectName: "replayTimeButton"
                     Layout.minimumHeight: 48
+                    enabled: scopeController && scopeController.replayDurationSeconds > 0
                     text: I18n.tr("ir_ao_tempo")
                     onClicked: replayTimeDialog.open()
                 }
