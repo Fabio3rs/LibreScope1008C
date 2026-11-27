@@ -1730,6 +1730,11 @@ int main(int argc, char* argv[]) {
     }
     if (!sawHeader || sessionRows != 512) return smoke_failure(__LINE__);
     const auto absoluteCsv = gapDir.filePath(QStringLiteral("sessao-host.csv"));
+    const auto replayWindowSize = window->size();
+    window->resize(800, 480);
+    if (!QTest::qWaitFor([&] { return window->size() == QSize(800, 480); }))
+        return smoke_failure(__LINE__);
+    QCoreApplication::processEvents();
     auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
     auto* hostTimeItem = window->findChild<QQuickItem*>("replayExportHostTimeItem");
     auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
@@ -1750,6 +1755,7 @@ int main(int argc, char* argv[]) {
     if (!absoluteContents.contains("HostTime_s,CH1_V,Gap\n") ||
         !absoluteContents.contains("# HostTimeRegressionAtSampleIndex: 256\n1.100000000,3.00000,1\n"))
         return smoke_failure(__LINE__);
+    window->resize(replayWindowSize);
 
     // With 257 blocks the first overview bin contains two blocks.
     block.sequence_id = 0;
