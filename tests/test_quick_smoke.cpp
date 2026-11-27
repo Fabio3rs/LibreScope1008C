@@ -1678,10 +1678,12 @@ int main(int argc, char* argv[]) {
 
     // With 257 blocks the first overview bin contains two blocks.
     block.sequence_id = 0;
+    block.channels[0].assign(256, 1.0f);
     const auto groupedPath = gapDir.filePath(QStringLiteral("grouped.lsrec"));
     if (!writer.open(QFileInfo(groupedPath).filesystemFilePath(), 1000, 1,
                      recording::SampleStorageFormat::Float32_Volts) ||
         !writer.write_batch(block)) return smoke_failure(__LINE__);
+    block.channels[0].assign(256, 3.0f);
     for (uint64_t sequence = 2; sequence <= 257; ++sequence) {
         block.sequence_id = sequence;
         if (!writer.write_batch(block)) return smoke_failure(__LINE__);
@@ -1707,6 +1709,17 @@ int main(int argc, char* argv[]) {
         std::cerr << "Grouped overview did not seek to the discontinuity\n";
         return smoke_failure(__LINE__);
     }
+    if (scope_ctrl.gap_neighbor_action().isEmpty() ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
+    scope_ctrl.showGapNeighbor();
+    if (!scope_ctrl.replay_position().startsWith("Bloco 0") ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
+    scope_ctrl.showGapNeighbor();
+    if (!scope_ctrl.replay_position().startsWith("Bloco 2") ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     if (!scope_ctrl.seekReplayOverviewBin(255) ||
         !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 257") && position.contains("Lacuna no fim"); })) {

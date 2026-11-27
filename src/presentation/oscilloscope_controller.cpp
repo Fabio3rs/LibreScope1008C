@@ -1267,6 +1267,7 @@ void OscilloscopeController::advance_replay() {
     struct Frame {
         std::expected<core::SampleBatch, recording::ReadError> batch;
         std::array<core::ChannelStatistics, 8> stats{};
+        std::optional<GapNeighbor> previous;
         QString gap;
         QString error;
         bool terminal_gap = false;
@@ -1283,7 +1284,9 @@ void OscilloscopeController::advance_replay() {
         if (reader != replay_reader_ || index != replay_index_) return;
         replay_pending_ = false;
         if (frame->cache_bytes) replay_cache_bytes_ = *frame->cache_bytes;
-        if (!frame->gap.isEmpty()) {
+        if (frame->previous) {
+            gap_neighbor_ = std::move(frame->previous);
+        } else if (!index && !frame->gap.isEmpty()) {
             std::lock_guard lock(data_mutex_);
             if (latest_batch_.max_voltage_sample_count()) {
                 gap_neighbor_.emplace(GapNeighbor{std::move(latest_batch_), stats_,
@@ -1292,7 +1295,6 @@ void OscilloscopeController::advance_replay() {
         }
         if (frame->batch) {
             auto& batch = *frame->batch;
-            batch.source = core::SignalSource::RecordingReplay;
             replay_position_ = tr("Bloco %1").arg(batch.sequence_id);
             if (index) ++replay_block_;
             if (reader && recording::has_extended_capture_header(reader->header().version) &&
@@ -1324,6 +1326,14 @@ void OscilloscopeController::advance_replay() {
     });
     watcher->setFuture(QtConcurrent::run([reader, index, block, stop = replay_stop_.get_token()] {
         auto frame = std::make_shared<Frame>();
+        const auto prepare = [](core::SampleBatch& batch, std::array<core::ChannelStatistics, 8>& stats) {
+            batch.source = core::SignalSource::RecordingReplay;
+            for (size_t ch = 0; ch < 8; ++ch) {
+                if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty())
+                    core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
+                stats[ch] = batch.calculate_statistics(ch);
+            }
+        };
         if (index) {
             frame->batch = std::unexpected(recording::ReadError::EndOfFile);
             const auto blocks = index->total_blocks();
@@ -1331,9 +1341,19 @@ void OscilloscopeController::advance_replay() {
                 const auto& entry = index->index_entry(block);
                 if (entry.gap_before) frame->gap = tr("Lacuna antes da sequência %1").arg(entry.seq_id);
                 auto batch = index->read_block(block);
+                if (batch) {
+                    frame->batch = std::move(*batch);
+                    if (entry.gap_before && block > 0 && !stop.stop_requested()) {
+                        if (auto previous = index->read_block(block - 1)) {
+                            const auto position = tr("Bloco %1 | %2").arg(previous->sequence_id).arg(frame->gap);
+                            auto& neighbor = frame->previous.emplace(GapNeighbor{std::move(*previous), {}, position});
+                            prepare(neighbor.batch, neighbor.stats);
+                        }
+                    }
+                } else {
+                    frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
+                }
                 frame->cache_bytes = index->cache_memory_bytes();
-                if (batch) frame->batch = std::move(*batch);
-                else frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
                 if (block + 1 == blocks) {
                     const auto gaps = index->terminal_gap_offsets();
                     frame->terminal_gap = !gaps.empty() && gaps.back() == index->total_samples_per_channel();
@@ -1359,15 +1379,7 @@ void OscilloscopeController::advance_replay() {
                 .arg(gap.resumed_sequence ? QString::number(*gap.resumed_sequence) : tr("indisponível"))
                 .arg(gap.begin_offset).arg(gap.end_offset);
         }, stop);
-        if (frame->batch) {
-            auto& batch = *frame->batch;
-            for (size_t ch = 0; ch < 8; ++ch) {
-                if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty()) {
-                    core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
-                }
-                frame->stats[ch] = batch.calculate_statistics(ch);
-            }
-        }
+        if (frame->batch) prepare(*frame->batch, frame->stats);
         return frame;
     }));
 }
