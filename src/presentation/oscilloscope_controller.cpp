@@ -362,10 +362,11 @@ void OscilloscopeController::service_reply() {
     const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
     const bool generator_reply = pending_.value("op").toString().startsWith("generator_");
     const auto discard_deferred_acquisition = [this] {
-        while (!deferred_.isEmpty()) {
-            const auto op = deferred_.first().value("op").toString();
-            if (op != "start" && op != "arm_single") break;
-            deferred_.removeFirst();
+        for (qsizetype i = 0; i < deferred_.size();) {
+            const auto op = deferred_.at(i).value("op").toString();
+            if (op == "configure") break;
+            if (op == "start" || op == "arm_single") deferred_.removeAt(i);
+            else ++i;
         }
     };
     if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {

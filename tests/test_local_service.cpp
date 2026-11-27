@@ -892,6 +892,7 @@ int main(int argc, char** argv) {
         auto mismatched = QJsonDocument::fromJson(stalled->readLine()).object();
         require(mismatched["op"] == "configure", "unexpected request before mismatched ACK");
         waiting.start();
+        waiting.set_history_budget_bytes(1024 * 1024);
         waiting.single();
         mismatched["v"] = 1;
         mismatched["ok"] = true;
@@ -899,10 +900,15 @@ int main(int argc, char** argv) {
         mismatched["channel_mask"] = 3;
         stalled->write(QJsonDocument(mismatched).toJson(QJsonDocument::Compact) + '\n');
         stalled->flush();
-        require(poll([&] { return waiting.service_status().contains("não confirmou") || stalled->canReadLine(); }) &&
-                waiting.service_status().contains("não confirmou") && !stalled->canReadLine() &&
-                waiting.current_preset_name() == prior,
-                "mismatched configuration armed acquisition or changed the confirmed preset");
+        require(poll([&] { return stalled->canReadLine(); }), "deferred history request was lost");
+        require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure_history",
+                "mismatched configuration sent Start instead of the independent history request");
+        stalled->write("{\"v\":1,\"ok\":true,\"state\":\"idle\",\"history_bytes\":\"0\","
+                       "\"history_budget_bytes\":\"1048576\"}\n");
+        stalled->flush();
+        require(poll([&] { return waiting.history_budget_bytes() == 1024 * 1024; }) &&
+                !stalled->canReadLine() && waiting.current_preset_name() == prior,
+                "mismatched configuration armed Single or changed the confirmed preset");
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for timeout test");
         require(poll([&] { return stalled->canReadLine(); }), "missing preset request");
         require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure", "wrong pending operation");
