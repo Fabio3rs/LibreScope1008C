@@ -7,6 +7,7 @@
 #include <cmath>
 #include <algorithm>
 #include <charconv>
+#include <locale>
 
 namespace hantek::recording {
 
@@ -125,6 +126,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     if (!os.is_open()) {
         return std::unexpected(core::DeviceError::IoError);
     }
+    os.imbue(std::locale::classic());
 
     auto cleanup_on_abort = [&]() {
         os.close();

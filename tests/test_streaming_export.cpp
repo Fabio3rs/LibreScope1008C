@@ -7,6 +7,7 @@
 #include <sstream>
 #include <cmath>
 #include <cassert>
+#include <locale>
 
 #include "hantek/core/errors.hpp"
 #include "hantek/core/samples.hpp"
@@ -67,6 +68,34 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
         }
     }
     return b;
+}
+
+void test_csv_numeric_locale() {
+    const auto source = test::temp_directory() / "csv_numeric_locale.lsrec";
+    const auto output = test::temp_directory() / "csv_numeric_locale.csv";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 50'000.0, 1, SampleStorageFormat::Float32_Volts));
+    TEST_ASSERT(writer.write_batch(make_batch(0, 2, 1)));
+    TEST_ASSERT(writer.close());
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+
+    struct CommaDecimal : std::numpunct<char> {
+        char do_decimal_point() const override { return ','; }
+    };
+    struct RestoreLocale {
+        std::locale previous;
+        ~RestoreLocale() { std::locale::global(previous); }
+    } restore{std::locale::global(std::locale(std::locale::classic(), new CommaDecimal))};
+
+    ExportOptions options;
+    options.float_precision = 150;
+    StreamingExporter exporter;
+    TEST_ASSERT(exporter.export_to_file(reader, output, options));
+    std::ifstream csv(output);
+    const std::string contents{std::istreambuf_iterator<char>(csv), {}};
+    TEST_ASSERT(contents.find("# InitialSampleRateHz: 50000.000\n") != std::string::npos);
+    TEST_ASSERT(contents.find("\n0.000000000,0.5") != std::string::npos);
 }
 
 void test_terminal_gap_export() {
@@ -763,6 +792,7 @@ int main() {
     run_test("test_export_nonfinite_samples", test_export_nonfinite_samples);
     run_test("test_export_mixed_segment_layout", test_export_mixed_segment_layout);
     run_test("test_csv_host_time_and_internal_gaps", test_csv_host_time_and_internal_gaps);
+    run_test("test_csv_numeric_locale", test_csv_numeric_locale);
     run_test("test_terminal_gap_export", test_terminal_gap_export);
     run_test("test_export_starting_at_gap_boundary", test_export_starting_at_gap_boundary);
     run_test("test_csv_export_counts_and_values", test_csv_export_counts_and_values);
