@@ -522,6 +522,13 @@ add_executable(test_capture_rotation tests/test_capture_rotation.cpp)
 target_link_libraries(test_capture_rotation PRIVATE hantek_core hantek_recording)
 add_test(NAME TestCaptureRotation COMMAND test_capture_rotation)
 set_tests_properties(TestCaptureRotation PROPERTIES TIMEOUT 15)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME TestSoakManifestAudit COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_soak_manifest_audit.py"
+        "$<TARGET_FILE:test_capture_rotation>" "$<TARGET_FILE:librescope_acqd>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/audit_soak_manifest.py")
+    set_tests_properties(TestSoakManifestAudit PROPERTIES TIMEOUT 15)
+endif()
 
 add_executable(test_capture_durability_and_faults tests/test_capture_durability_and_faults.cpp)
 target_link_libraries(test_capture_durability_and_faults PRIVATE hantek_core hantek_recording)

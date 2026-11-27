@@ -550,7 +550,18 @@ void test_disk_reserve_during_segment_switch() {
     TEST_ASSERT(writer.segments().front().closure_reason == ClosureReason::IoError);
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        RotationPolicy policy;
+        policy.max_segment_bytes = 1;
+        RotatingCaptureWriter writer;
+        if (!writer.open(argv[1], 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
+                         0, CaptureCreation::Exclusive, std::nullopt, policy)) return 1;
+        for (const auto sequence : {0u, 2u, 3u}) {
+            if (!writer.write_batch(make_batch(sequence, 4, 1))) return 1;
+        }
+        return writer.close(ClosureReason::Normal) ? 0 : 1;
+    }
     std::cout << "=== TestCaptureRotation (G16) ===\n";
     run_test("test_session_manifest_checkpoints_do_not_collide", test_session_manifest_checkpoints_do_not_collide);
 #ifdef _WIN32
