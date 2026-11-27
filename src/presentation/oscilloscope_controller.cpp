@@ -1827,7 +1827,10 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
                                        (QPromise<ReplayExportResult>& promise) mutable {
         promise.setProgressRange(0, 100);
         if (is_drc) {
-            const auto result = storage::export_scope_drc_csv(source, output, true, cancel.get());
+            const auto result = storage::export_scope_drc_csv(source, output, true, cancel.get(),
+                [&](std::size_t frames_written, std::size_t total_frames) {
+                    promise.setProgressValue(1 + static_cast<int>(100.0 * frames_written / total_frames));
+                });
             if (!result) {
                 const auto error = result.error();
                 promise.addResult(std::unexpected(

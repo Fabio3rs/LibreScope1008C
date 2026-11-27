@@ -329,7 +329,8 @@ std::expected<void, ScopeDrcError> IndexedScopeDrcSession::visit_frames(
 
 std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     const std::filesystem::path& input_path, const std::filesystem::path& output_path,
-    bool recover_session, const std::atomic<bool>* cancel) {
+    bool recover_session, const std::atomic<bool>* cancel,
+    const std::function<void(std::size_t, std::size_t)>& progress) {
     if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
     std::ifstream input;
     if (!recover_session) {
@@ -379,7 +380,16 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     if (recover_session) {
         auto session = IndexedScopeDrcSession::open(input_path, cancel);
         if (!session) return std::unexpected(session.error());
-        const auto result = session->visit_frames(write);
+        const auto total_frames = session->frame_count();
+        std::uint64_t current_frame = 0;
+        if (progress) progress(0, total_frames);
+        const auto result = session->visit_frames([&](const ScopeDrcWaveform& waveform, bool gap, bool terminal) {
+            if (progress && waveform.frame != current_frame) {
+                current_frame = waveform.frame;
+                progress(static_cast<std::size_t>(current_frame), total_frames);
+            }
+            return write(waveform, gap, terminal);
+        });
         if (!result)
             return std::unexpected(result.error() == ScopeDrcError::Cancelled ? failure : result.error());
         summary.frames = session->frame_count();

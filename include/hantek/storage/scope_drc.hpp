@@ -91,6 +91,7 @@ struct ScopeDrcCsvSummary {
 
 [[nodiscard]] std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     const std::filesystem::path& input, const std::filesystem::path& output,
-    bool recover_session, const std::atomic<bool>* cancel = nullptr);
+    bool recover_session, const std::atomic<bool>* cancel = nullptr,
+    const std::function<void(std::size_t frames_written, std::size_t total_frames)>& progress = {});
 
 } // namespace hantek::storage

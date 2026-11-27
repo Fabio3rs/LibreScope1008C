@@ -524,9 +524,19 @@ void test_scope_drc_stream() {
     TEST_ASSERT(std::filesystem::file_size(csv) == size);
 
     const auto new_csv = path.parent_path() / "not-published.csv";
-    const std::atomic<bool> cancel_export{true};
+    std::atomic<bool> cancel_export{true};
     const auto cancelled_export = export_scope_drc_csv(unreadable, new_csv, true, &cancel_export);
     TEST_ASSERT(!cancelled_export && cancelled_export.error() == ScopeDrcError::Cancelled);
+    cancel_export = false;
+    std::vector<std::size_t> progress;
+    const auto mid_export = export_scope_drc_csv(unreadable, new_csv, true, &cancel_export,
+        [&](std::size_t written, std::size_t total) {
+            TEST_ASSERT(total == 6);
+            progress.push_back(written);
+            if (written == 1) cancel_export = true;
+        });
+    TEST_ASSERT(!mid_export && mid_export.error() == ScopeDrcError::Cancelled);
+    TEST_ASSERT((progress == std::vector<std::size_t>{0, 1}));
     const auto truncated_export = export_scope_drc_csv(broken_path, new_csv, false);
     TEST_ASSERT(!truncated_export && truncated_export.error() == ScopeDrcError::Truncated);
     TEST_ASSERT(!std::filesystem::exists(new_csv));
