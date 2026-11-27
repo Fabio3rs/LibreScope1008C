@@ -4,7 +4,48 @@
 #include <chrono>
 #include <condition_variable>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace hantek::backends {
+
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+namespace {
+class SimulationTimer {
+public:
+    ~SimulationTimer() {
+        if (timer_) CloseHandle(timer_);
+        if (stop_) CloseHandle(stop_);
+    }
+
+    void cancel() const {
+        if (stop_) SetEvent(stop_);
+    }
+
+    bool wait_until(std::chrono::steady_clock::time_point deadline) const {
+        if (!timer_ || !stop_) return false;
+        using TimerTick = std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>;
+        const auto ticks = std::chrono::ceil<TimerTick>(deadline - std::chrono::steady_clock::now()).count();
+        if (ticks <= 0) return true;
+        LARGE_INTEGER due{};
+        due.QuadPart = -ticks;
+        if (!SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) return false;
+        const HANDLE handles[] = {stop_, timer_};
+        const DWORD result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+        return result == WAIT_OBJECT_0 || result == WAIT_OBJECT_0 + 1;
+    }
+
+private:
+    HANDLE timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                          SYNCHRONIZE | TIMER_MODIFY_STATE);
+    HANDLE stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+};
+}
+#endif
 
 SimulatedDevice::SimulatedDevice() {
     // Inicialização padrão dos canais sintéticos
@@ -204,6 +245,10 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
     std::mutex pace_mutex;
     std::unique_lock pace_lock(pace_mutex);
     auto deadline = std::chrono::steady_clock::now();
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+    SimulationTimer timer;
+    std::stop_callback cancel_timer(stop_tok, [&timer] { timer.cancel(); });
+#endif
 
     while (!stop_tok.stop_requested() && acquiring_) {
         const auto start_time = std::chrono::steady_clock::now();
@@ -233,6 +278,9 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
             std::chrono::duration<double>(std::max(batch_duration_sec, 0.010)));
         deadline += interval;
         if (deadline <= start_time) deadline = start_time + interval;
+#if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
+        if (timer.wait_until(deadline)) continue;
+#endif
         pace.wait_until(pace_lock, stop_tok, deadline, [] { return false; });
     }
 }
