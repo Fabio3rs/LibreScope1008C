@@ -191,10 +191,21 @@ void check_roll_read_interruption(bool allow_reopen) {
     for (auto& arg : args) argv.push_back(arg.data());
     std::atomic_bool running{true};
     std::ostringstream errors;
+    hantek::service::Preview preview;
     const auto result = hantek::service::run_acquisition(
-        static_cast<int>(argv.size()), argv.data(), running, nullptr, errors, {},
+        static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
         std::make_unique<InterruptedRollTransport>(allow_reopen));
     if (result != 0) throw std::runtime_error(errors.str());
+
+    const auto gap = preview.gap_status();
+    if (allow_reopen) {
+        TEST_ASSERT(!gap.pending);
+        TEST_ASSERT(gap.last && gap.last->first == 1 && gap.last->second == 2);
+        TEST_ASSERT(gap.last_host_recovery_ns && *gap.last_host_recovery_ns > 0);
+    } else {
+        TEST_ASSERT(gap.pending == 1);
+        TEST_ASSERT(!gap.last && !gap.last_host_recovery_ns);
+    }
 
     hantek::recording::CaptureReader reader;
     TEST_ASSERT(reader.open(path));
