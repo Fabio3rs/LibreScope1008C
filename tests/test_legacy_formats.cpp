@@ -535,6 +535,16 @@ void test_scope_drc_stream() {
     TEST_ASSERT(series && series->frame_count() == 6);
     const auto dfr_alias = IndexedScopeDrcSession::open(path.parent_path() / "series.DFR");
     TEST_ASSERT(dfr_alias && dfr_alias->frame_count() == series->frame_count());
+#ifdef _WIN32
+    std::error_code case_error;
+    const auto case_variant = path.parent_path() / "SERIES.2.DRC";
+    if (std::filesystem::equivalent(segment2, case_variant, case_error)) {
+        const auto mixed_case_segment = IndexedScopeDrcSession::open(case_variant);
+        const auto mixed_case_alias = IndexedScopeDrcSession::open(path.parent_path() / "SERIES.DFR");
+        TEST_ASSERT(mixed_case_segment && mixed_case_segment->frame_count() == series->frame_count());
+        TEST_ASSERT(mixed_case_alias && mixed_case_alias->frame_count() == series->frame_count());
+    }
+#endif
     const auto nonexistent_alias = IndexedScopeDrcSession::open(path.parent_path() / "unrelated.dfr");
     TEST_ASSERT(!nonexistent_alias && nonexistent_alias.error() == ScopeDrcError::OpenFailed);
     const auto absent_segment = IndexedScopeDrcSession::open(path.parent_path() / "series.9.drc");

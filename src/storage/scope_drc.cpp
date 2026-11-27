@@ -254,7 +254,18 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
             if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
             const auto name_component = std::prev(entry->path().end());
             const auto& filename = *name_component;
-            if (!has_extension(filename, u8".drc") || filename.stem().stem() != base) continue;
+            if (!has_extension(filename, u8".drc")) continue;
+            if (filename.stem().stem() != base) {
+#ifdef _WIN32
+                auto requested_name = base;
+                requested_name += filename.stem().extension().native();
+                requested_name += filename.extension().native();
+                std::error_code compare_error;
+                if (!std::filesystem::equivalent(entry->path(), parent / requested_name, compare_error)) continue;
+#else
+                continue;
+#endif
+            }
             const auto number = segment_number(filename);
             if (!number) continue;
             std::error_code status_error;
@@ -265,7 +276,13 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
         }
         if (error) return std::unexpected(ScopeDrcError::OpenFailed);
         if (candidates.empty() || (!dfr_alias && std::ranges::none_of(candidates, [&](const Candidate& candidate) {
-                return candidate.second.filename() == path.filename();
+                if (candidate.second.filename() == path.filename()) return true;
+#ifdef _WIN32
+                std::error_code compare_error;
+                return std::filesystem::equivalent(candidate.second, path, compare_error);
+#else
+                return false;
+#endif
             })))
             return std::unexpected(ScopeDrcError::OpenFailed);
         std::ranges::sort(candidates, {}, &Candidate::first);
