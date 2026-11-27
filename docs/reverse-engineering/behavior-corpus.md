@@ -37,6 +37,8 @@ C:/mingw32_msvcrt_posix/bin/g++ -std=c++23 -O2 -static -o vendor_meas_probe.exe 
 vendor_meas_probe.exe "C:/Program Files (x86)/Hantek1008C/MeasDll.dll"
 ```
 
+Em `389ae187`, o probe recompilado com GCC MinGW x86 e o gerador compartilhado executou as sete entradas na DLL instalada com o mesmo SHA-256. Após normalizar as quebras de linha para LF, a saída coincidiu byte a byte com o JSONL versionado.
+
 ---
 
 ## 2. Execução Automatizada

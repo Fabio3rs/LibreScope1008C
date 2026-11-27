@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C09/C11/C14/C17: no Windows com MinGW 13.1 e Qt 6.7 Release, após rebuild dirigido de `650cfdb6`, passaram `TestBehaviorCorpus`, `TestTwentyMeasurements` e `TestQuickSoftwareSmoke` (3/3, 12,04 s). A rodada inclui as sete entradas compartilhadas com o probe da MeasDll e o toque sintetizado na opção de exportar o bloco exibido por tempo relativo. O smoke usou o diálogo Qt offscreen e uma sessão sintética com temporização mista.
+
 C09/C19: com o CSV de `9b0da564`, cache desativado e as mesmas 100.000 amostras por canal do segmento físico USB 33, foram comparados cinco tamanhos de lote no WSL2/ext4. São seis medições de parede por tamanho após descartar a primeira, em ordem rotativa, e uma execução separada de DHAT por tamanho.
 
 | Amostras por lote | Mediana | Mínimo–máximo | Pico de heap vivo | Alocações |
@@ -97,7 +99,7 @@ Em `61c915c2`, oito pares alternados de `benchmark_pipeline --channels 8 --raw16
 
 | Critério | Evidência já disponível | Validação restante |
 | --- | --- | --- |
-| C01 · Baseline | O build limpo Qt Release de `65c9ba18` com MinGW 13.1 e Qt 6.7 passou offscreen no Windows (57/57, 70,25 s). O rebuild incremental de `a48fda82` com Qt 6.4.2 passou offscreen no WSL2 (58/58, 56,71 s). Incluem instalação headless, gravação simulada, recuperação e os smokes Qt. A regra udev passou sem privilégios. O build limpo headless Debug em WSL2, com GCC 13.3 e ASan/UBSan, passou 37/37 em 66,92 s em `d40bb1bb`. O log do CTest ficou sem diagnósticos dos sanitizers. | Revalidar os builds limpos e a matriz de CI na revisão final. |
+| C01 · Baseline | O build limpo Qt Release de `65c9ba18` com MinGW 13.1 e Qt 6.7 passou offscreen no Windows (57/57, 70,25 s). O build limpo Qt Release de `b8d0109f` com GCC 13.3 e Qt 6.4.2 passou offscreen no WSL2 (58/58, 56,79 s). Incluem instalação headless, gravação simulada, recuperação e os smokes Qt. A regra udev passou sem privilégios. O build limpo headless Debug em WSL2, com GCC 13.3 e ASan/UBSan, passou 37/37 em 66,92 s em `d40bb1bb`. O log do CTest ficou sem diagnósticos dos sanitizers. | Revalidar os builds limpos e a matriz de CI na revisão final. |
 | C02 · Matriz | Inventário, evidências por commit e 16 roteiros de G40 registrados abaixo. | Atualizar cada cenário com a revisão final e conferir a procedência das referências restantes. |
 | C03 · Conversão | Raw16 V4 grava a transformação por canal. A bancada WSL2 confirmou ponta 10× e inversão em quatro segmentos. CSV, replay, GUI e relatório têm regressões de unidade com arquivos sintéticos. | Aferir a calibração em bancada com referência independente e validar transdutores físicos nos fluxos da GUI e do daemon. |
 | C04 · Tempo e gaps | O LSREC preserva a qualidade temporal, confirmada no rearme injetado em `641ad47`. Na captura Roll física pós-queda, a leitura independente dos cabeçalhos confirmou a marca `HostMonotonic` nos 11.784 blocos íntegros do primeiro segmento LSREC v5. O CSV absoluto reproduziu essa marca e identificou o carimbo do bloco e o deslocamento estimado das amostras. | Validar continuidade do ADC com referência independente e conferir a proveniência temporal no restante dos modos físicos. |
