@@ -76,11 +76,21 @@ for index, segment in enumerate(segments, start=1):
     samples = int(audit["total_samples_per_channel"])
     check(gaps == int(segment["gaps"]) and int(audit["corrupted_blocks"]) == 0,
           f"Gap or corruption: {path}")
-    check(int(audit["first_verified_sequence"]) == int(segment["first_sequence"]) == next_sequence
+    first_sequence = int(audit["first_verified_sequence"])
+    check(first_sequence == int(segment["first_sequence"]) and first_sequence >= next_sequence
           and int(audit["last_verified_sequence"]) == int(segment[last_sequence_key]),
           f"Sequence mismatch: {path}")
-    sequence_span = int(audit["last_verified_sequence"]) - next_sequence + 1
-    check(sequence_span >= blocks + gaps and (gaps or sequence_span == blocks),
+    if first_sequence > next_sequence:
+        check(gaps > 0, f"Unmarked sequence gap at segment start: {path}")
+        scan = subprocess.run([args.daemon, "--scan-gaps", path], stdout=subprocess.PIPE, text=True)
+        events = (json.loads(line) for line in scan.stdout.splitlines())
+        check(scan.returncode == 0 and any(
+            event.get("event") == "gap" and event.get("reason") == "Sequence discontinuity"
+            and event.get("previous_block_time_ns") is None
+            and event.get("resumed_sequence") == str(first_sequence)
+            for event in events), f"Unmarked sequence gap at segment start: {path}")
+    sequence_span = int(audit["last_verified_sequence"]) - first_sequence + 1
+    check(sequence_span >= blocks and (gaps or sequence_span == blocks),
           f"Sequence span mismatch: {path}")
     check(blocks == int(segment["total_blocks"]) == int(audit["trailer_total_blocks"])
           and samples == int(segment["total_samples_per_channel"]), f"Count mismatch: {path}")
@@ -97,14 +107,14 @@ for index, segment in enumerate(segments, start=1):
         first_timestamp = start
     if previous_end is not None and start - previous_end > max_between_segments:
         max_between_segments = start - previous_end
-        rotation_location = dict(segment=index, end_sequence=next_sequence, end_timestamp_ns=start)
+        rotation_location = dict(segment=index, end_sequence=first_sequence, end_timestamp_ns=start)
     interval = int(audit["max_verified_block_interval_ns"])
     if interval > max_within_segment:
         max_within_segment = interval
         if "max_interval_end_sequence" in audit and "max_interval_end_timestamp_ns" in audit:
             end_sequence = int(audit["max_interval_end_sequence"])
             end_timestamp = int(audit["max_interval_end_timestamp_ns"])
-            check(next_sequence < end_sequence <= int(audit["last_verified_sequence"])
+            check(first_sequence < end_sequence <= int(audit["last_verified_sequence"])
                   and start <= end_timestamp - interval <= end_timestamp <= end,
                   f"Invalid maximum interval location: {path}")
             within_location = dict(segment=index, end_sequence=end_sequence, end_timestamp_ns=end_timestamp)
