@@ -30,6 +30,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert short.returncode == 1 and "Verified span too short" in short.stderr
     invalid_acceptance = subprocess.run([*validate, "--expected-gaps", "1"], capture_output=True, text=True)
     assert invalid_acceptance.returncode == 2 and "requires --checkpoint" in invalid_acceptance.stderr
+    recovery = subprocess.run(
+        [*validate, "--min-span-seconds", "3", "--expected-gaps", "1", "--verify-gap-export", "unused"],
+        capture_output=True, text=True)
+    assert recovery.returncode == 1 and "Expected 1 gaps, found 0" in recovery.stderr
     wrong_gap_count = subprocess.run(
         [*validate, "--checkpoint", "--min-span-seconds", "3", "--expected-gaps", "1"],
         capture_output=True, text=True)

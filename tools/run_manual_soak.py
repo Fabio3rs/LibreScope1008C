@@ -73,7 +73,9 @@ def main():
                           help="Required capture backend for final validation (default: usb)")
     validate.add_argument("--checkpoint", action="store_true")
     validate.add_argument("--expected-gaps", type=int, default=0,
-                          help="Expected gap count when inspecting a checkpoint")
+                          help="Expected gap count for a checkpoint or recovery run")
+    validate.add_argument("--verify-gap-export", metavar="EXPORTER",
+                          help="Verify CSV markers on a completed recovery run")
     args = parser.parse_args()
 
     daemon = shutil.which(args.daemon)
@@ -86,8 +88,10 @@ def main():
     if args.action == "validate":
         if args.expected_gaps < 0:
             parser.error("Expected gap count must be nonnegative")
-        if args.expected_gaps and not args.checkpoint:
-            parser.error("A nonzero expected gap count requires --checkpoint")
+        if args.expected_gaps and not (args.checkpoint or args.verify_gap_export):
+            parser.error("A nonzero expected gap count requires --checkpoint or --verify-gap-export")
+        if args.verify_gap_export and (args.checkpoint or args.expected_gaps == 0):
+            parser.error("--verify-gap-export requires a final run with a positive --expected-gaps")
         auditor = Path(__file__).with_name("audit_soak_manifest.py")
         command = [sys.executable, str(auditor), daemon, str(manifest),
                    "--min-span-seconds", str(args.min_span_seconds),
@@ -100,6 +104,8 @@ def main():
                 command.extend(["--expected-manifest-sha256", run["manifest_sha256"]])
             command.extend(["--expected-storage", "raw" if args.device == "usb" else "volts"])
             command.extend(["--expected-channel-mask", "255"])
+            if args.verify_gap_export:
+                command.extend(["--verify-gap-export", args.verify_gap_export])
         return subprocess.run(command).returncode
 
     rate = args.rate if args.rate is not None else {"usb": 10, "sim": 3}[args.device]
