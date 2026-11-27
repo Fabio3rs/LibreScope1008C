@@ -1047,3 +1047,5 @@ A rotação USB 67 fechou normalmente com 39.456 blocos consecutivos, CRC32 inte
 Após recompilar o build Qt Release no WSL2 na revisão ce4dd9f, os 53 testes passaram em 44,38 s com dois jobs, Qt offscreen e diretório privado para o IPC. A execução cobre a interface, o serviço, a rotação LSREC v5, a recuperação e a leitura do formato legado.
 
 A rotação USB 68 fechou com 40.820 blocos consecutivos, zero novas lacunas e zero corrupção. O CRC32 integral 6a8ecb27 coincidiu com o manifesto. A sessão simulada seguia com 26 rotações fechadas. O volume C: tinha 6,15 GB livres, dos quais 4 GiB são a reserva configurada. A projeção pelas taxas observadas é de cerca de 0,42 GB adicionais para concluir os dois ensaios.
+
+Na revisão 85917a3, o rebuild Windows x64 com MinGW 13.1 e Qt 6.7 passou a suíte completa em Release, 54/54 testes em 55,16 s com dois jobs. A execução inclui instalação, interface, serviço e regressões de integridade e identidade no formato rotativo.
