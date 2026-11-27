@@ -152,6 +152,10 @@ struct SampleBatch {
         transforms = source_batch.transforms;
     }
 
+    [[nodiscard]] bool has_gap_before() const noexcept {
+        return has_discontinuity || gap_duration_ns != 0;
+    }
+
     [[nodiscard]] bool is_sample_rate_valid() const noexcept {
         return std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 && time_quality != TimeQuality::Unknown;
     }

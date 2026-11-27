@@ -52,7 +52,7 @@ inline std::filesystem::path argument_path(std::string_view text) {
     if (before.source != after.source || before.session_id != after.session_id ||
         before.utc_anchor_ns != after.utc_anchor_ns || before.time_quality != after.time_quality ||
         after.time_quality == core::TimeQuality::HostMonotonic ||
-        after.has_discontinuity || after.gap_duration_ns != 0 ||
+        after.has_gap_before() ||
         before.trigger_sample_index || after.trigger_sample_index ||
         !same_channel_configuration(before, after, channel) || !after.is_sample_rate_valid() ||
         !before.trailing_adc_words.empty()) {

@@ -71,7 +71,7 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
         {"time_quality", static_cast<int>(batch.time_quality)}, {"unit", static_cast<int>(batch.transforms[ch].unit)},
         {"source", static_cast<int>(batch.source)},
         {"configuration_segment", static_cast<double>(batch.configuration_segment_id)},
-        {"gap_before", batch.has_discontinuity}};
+        {"gap_before", batch.has_gap_before()}};
     if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);
     if (batch.gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch.gap_duration_ns);
     if (batch.host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch.host_timestamp_ns);
@@ -322,7 +322,7 @@ struct Session {
                 }
                 auto span = history_page(*block, ch, 0);
                 const char* boundary = "continuity_unverified";
-                if (block->has_discontinuity) boundary = "acquisition_gap";
+                if (block->has_gap_before()) boundary = "acquisition_gap";
                 else if (!previous) boundary = index == 0 ? "range_start" : "unavailable_before";
                 else if (!same_channel_configuration(*previous, *block, ch) ||
                          block->source != previous->source) boundary = "configuration_change";
@@ -457,7 +457,7 @@ struct Session {
                 Json::array units;
                 size_t analysis_blocks = 1;
                 uint64_t analysis_first_sequence = batch.sequence_id;
-                bool analysis_gap_before = batch.has_discontinuity;
+                bool analysis_gap_before = batch.has_gap_before();
                 uint64_t analysis_gap_duration_ns = batch.gap_duration_ns;
                 auto analysis_time_quality = batch.time_quality;
                 auto analysis_host_time = batch.host_timestamp_ns;
@@ -494,7 +494,7 @@ struct Session {
                         analysis_blocks = history->size() - begin;
                         if (analysis_blocks > 1) {
                             analysis_first_sequence = (*history)[begin]->sequence_id;
-                            analysis_gap_before = (*history)[begin]->has_discontinuity;
+                            analysis_gap_before = (*history)[begin]->has_gap_before();
                             analysis_gap_duration_ns = (*history)[begin]->gap_duration_ns;
                             analysis_time_quality = (*history)[begin]->time_quality;
                             analysis_host_time = (*history)[begin]->host_timestamp_ns;
