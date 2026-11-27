@@ -397,6 +397,14 @@ void test_history_does_not_return_a_flattened_gap() {
     assert(history.read_continuous_channel_span(generation, 10, 3, 0, continuous).empty() && !continuous);
     assert(history.read_continuous_channel_span(generation, 10, 1, 1, continuous).empty() && !continuous);
     assert(history.read_continuous_channel_span(generation, 9, 2, 0, continuous).empty() && !continuous);
+
+    history.reset(hantek::service::AcquisitionHistory::default_budget);
+    auto partial = history_block(10, 1, 10);
+    partial.channels[0].resize(8);
+    partial.raw_channels[0].resize(10);
+    history.publish(partial);
+    history.publish(history_block(11, 1, 10));
+    assert(history.read_continuous_channel_span(history.generation(), 10, 2, 0, continuous).empty() && !continuous);
 }
 
 int main() {

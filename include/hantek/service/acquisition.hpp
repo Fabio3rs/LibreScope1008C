@@ -285,7 +285,8 @@ public:
         size_t points = 0;
         const core::SampleBatch* prev = nullptr;
         for (const auto& block : *shared) {
-            if (!block || block->channels[channel].empty()) return {};
+            if (!block || block->channels[channel].empty() ||
+                block->channels[channel].size() != block->sample_count(channel)) return {};
             // A gap flag on the first block describes data before the span.
             if (prev && !contiguous_sample_batches(*prev, *block, channel)) return {};
             points += block->channels[channel].size();

@@ -509,8 +509,10 @@ struct Session {
                             bool continuous = true;
                             for (size_t ch = 0; ch < before.channels.size(); ++ch) {
                                 const auto n = before.channels[ch].size();
+                                const auto after_points = after.channels[ch].size();
                                 previous_points = std::max(previous_points, n);
-                                if ((n != 0) != !after.channels[ch].empty() ||
+                                if ((n != 0) != (after_points != 0) ||
+                                    n != before.sample_count(ch) || after_points != after.sample_count(ch) ||
                                     (n && !contiguous_sample_batches(before, after, ch))) {
                                     continuous = false;
                                     break;
