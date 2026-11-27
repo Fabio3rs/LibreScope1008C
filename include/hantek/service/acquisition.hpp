@@ -295,6 +295,7 @@ private:
         for (auto& channel : slot.channels) fit(channel);
         for (auto& channel : slot.raw_channels) fit(channel);
         fit(slot.trailing_adc_words);
+        fit(slot.session_id);
     }
 
     [[nodiscard]] bool fits(size_t incoming, size_t reclaimable = 0) const noexcept {

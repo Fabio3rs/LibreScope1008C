@@ -230,7 +230,8 @@ private:
 
     static size_t retained_slot_bytes(const Slot& slot) noexcept {
         const auto& batch = slot.batch;
-        size_t bytes = sizeof(Slot) + batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
+        size_t bytes = sizeof(Slot) + batch.session_id.capacity() + 1 +
+            batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
         for (const auto& channel : batch.channels)
             bytes += channel.capacity() * sizeof(core::VoltageSample);
         for (const auto& channel : batch.raw_channels)
