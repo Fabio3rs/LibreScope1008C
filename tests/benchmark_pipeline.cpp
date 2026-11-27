@@ -1,4 +1,5 @@
 #include <iostream>
+#include <array>
 #include <vector>
 #include <chrono>
 #include <charconv>
@@ -271,13 +272,18 @@ int main(int argc, char** argv) {
     constexpr size_t num_blocks = 1000;
     constexpr size_t samples_per_channel = 500;
     constexpr double channel_rate = 200'000.0;
+    std::array<std::vector<float>, 8> expected_block;
     {
         hantek::recording::CaptureWriter writer;
         const auto channel_mask = static_cast<uint8_t>((1u << channel_count) - 1);
         const auto format = raw_samples ? hantek::recording::SampleStorageFormat::RawAdc12_Int16
                                         : hantek::recording::SampleStorageFormat::Float32_Volts;
-        const auto transforms = raw_samples
+        auto transforms = raw_samples
             ? std::optional(hantek::recording::CaptureTransformExtension{}) : std::nullopt;
+        if (transforms) {
+            for (size_t ch = 0; ch < channel_count; ++ch)
+                transforms->channels[ch].cal_offset = static_cast<float>(ch + 1) / 8;
+        }
         const hantek::recording::CaptureSegmentIdentity identity{.session_uuid = {1}, .index = 1};
         if (!writer.open(bench_lsrec, channel_rate * channel_count, channel_mask, format, channel_rate,
                          0, hantek::recording::CaptureCreation::Exclusive, std::nullopt, true, transforms, identity)) {
@@ -291,11 +297,18 @@ int main(int argc, char** argv) {
         for (size_t ch = 0; ch < channel_count; ++ch) {
             auto signal = generate_synthetic_signal(samples_per_channel, 1000.0f + ch * 100.0f);
             if (raw_samples) {
+                batch.transforms[ch] = transforms->channels[ch].to_transform();
                 auto& raw = batch.raw_channels[ch];
                 raw.reserve(samples_per_channel);
-                for (const auto value : signal) raw.push_back(batch.transforms[ch].physical_to_raw(value));
+                expected_block[ch].reserve(samples_per_channel);
+                for (const auto value : signal) {
+                    const auto code = batch.transforms[ch].physical_to_raw(value);
+                    raw.push_back(code);
+                    expected_block[ch].push_back(batch.transforms[ch].raw_to_physical(code));
+                }
             } else {
                 batch.channels[ch] = std::move(signal);
+                expected_block[ch] = batch.channels[ch];
             }
         }
 
@@ -381,6 +394,27 @@ int main(int argc, char** argv) {
         replay_cache_hits = reader.cache_hits();
         replay_cache_misses = reader.cache_misses();
         replay_cache_bytes = reader.cache_memory_bytes();
+        constexpr size_t boundary = samples_per_channel - 1;
+        const auto across_blocks = reader.read_window(boundary, 3);
+        if (!across_blocks || across_blocks->has_gap_before() || across_blocks->sample_rate_hz != channel_rate) {
+            std::cerr << "FAIL: janela de verificacao LSREC invalida\n";
+            return 1;
+        }
+        for (size_t ch = 0; ch < channel_count; ++ch) {
+            const auto& actual = across_blocks->channels[ch];
+            const auto& expected = expected_block[ch];
+            if (actual.size() != 3 || actual[0] != expected.back() ||
+                actual[1] != expected[0] || actual[2] != expected[1]) {
+                std::cerr << "FAIL: amostras divergentes no replay, CH" << ch + 1 << '\n';
+                return 1;
+            }
+        }
+        hantek::recording::CaptureReader audit;
+        if (!audit.open(bench_lsrec) ||
+            audit.audit_integrity().status != hantek::recording::CaptureIntegrityStatus::Complete) {
+            std::cerr << "FAIL: arquivo LSREC de benchmark incompleto ou corrompido\n";
+            return 1;
+        }
         std::cout << '\n';
     }
 
