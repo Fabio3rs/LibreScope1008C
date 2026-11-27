@@ -302,6 +302,8 @@ A repetição do recorte simulado de 19 segmentos no Windows i686 sob Job Object
 
 No WSL2, SIGINT durante a indexação do manifesto simulado de 5,10 GB retornou código 2 com Operation cancelled, sem destino nem estágio temporário. SIGINT após começar a exportação do snapshot USB retornou código 3. Por padrão, não publicou CSV; com `--keep-partial`, publicou 1.058.776 bytes. Nenhuma das duas execuções deixou diretório de estágio. Logs em `/tmp/ls-cancel-index.dyYrlV` e `/tmp/ls-cancel-output-iiqlv1vx`.
 
+No WSL2 Release, a CLI abriu um único LSREC V4 esparso de 4.328.525.216 bytes lógicos sob teto de 24 MiB. Após validar 86 blocos de 48 MiB, leu o último bloco no offset 4.328.525.084 (acima de 4 GiB) e exportou os índices 270.532.608 e 270.532.609 dos oito canais. Os valores foram 0 e 0,01 V, sem lacunas. Indexação e exportação levaram cerca de 14 s. O arquivo esparso ocupou 356.352 bytes físicos no filesystem Linux e não representa throughput de disco para arquivo denso. Artefatos em `/tmp/ls-offset64-friyqdo9`.
+
 ## C10 — Janela de análise via IPC
 
 - Windows x64 Qt 6.7/MinGW 13.1 Release, revisão `317304f`. Build completo e 53/53 testes offscreen em 26,98 s com três testes em paralelo. O teste de serviço reconecta a GUI a uma captura Roll concluída, confirma a presença de amostras, reinicia a aquisição e verifica que o sinal de início já observa a forma de onda limpa e uma nova geração. Os dados são simulados. Logs em `.work/generation-full-build.log` e `.work/generation-full-ctest.log`.
