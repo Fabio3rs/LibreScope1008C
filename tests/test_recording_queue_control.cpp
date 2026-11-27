@@ -482,6 +482,40 @@ void test_runtime_capacity() {
     TEST_ASSERT((received == std::vector<uint64_t>{0, 1, 2}));
 }
 
+void test_queue_absorbs_periodic_flush_stall() {
+    using namespace std::chrono_literals;
+    std::promise<void> flush_entered;
+    auto entered = flush_entered.get_future();
+    std::promise<void> flush_release;
+    auto release = flush_release.get_future();
+    unsigned flush_count = 0;
+    std::vector<uint64_t> received;
+    RecordingQueue queue([&](const core::SampleBatch& batch) -> std::expected<void, core::DeviceError> {
+        received.push_back(batch.sequence_id);
+        return {};
+    }, [&]() -> std::expected<void, core::DeviceError> {
+        if (++flush_count == 1) {
+            flush_entered.set_value();
+            if (release.wait_for(2s) != std::future_status::ready)
+                return std::unexpected(core::DeviceError::Timeout);
+        }
+        return {};
+    }, QueueOverflowPolicy::StopOnOverflow, 3);
+
+    TEST_ASSERT(queue.submit(make_batch(0)));
+    TEST_ASSERT(entered.wait_for(2s) == std::future_status::ready);
+    for (uint64_t sequence = 1; sequence <= 3; ++sequence)
+        TEST_ASSERT(queue.submit(make_batch(sequence)));
+    const auto stalled = queue.statistics();
+    flush_release.set_value();
+    queue.finish();
+    const auto final = queue.statistics();
+    TEST_ASSERT(stalled.occupied_slots == 3 && stalled.peak_size == 3);
+    TEST_ASSERT(final.occupied_slots == 0 && final.rejected == 0 && final.abandoned == 0);
+    TEST_ASSERT(final.max_flush_ns > 0 && queue.error() == core::DeviceError::None);
+    TEST_ASSERT((received == std::vector<uint64_t>{0, 1, 2, 3}));
+}
+
 int main() {
     std::cout << "=== TestRecordingQueueControl (G15) ===\n";
     run_test("test_policy_stop_on_overflow", test_policy_stop_on_overflow);
@@ -500,6 +534,7 @@ int main() {
     run_test("test_raw16_preservation_in_queue", test_raw16_preservation_in_queue);
     run_test("test_preview_decoupling_under_heavy_load", test_preview_decoupling_under_heavy_load);
     run_test("test_runtime_capacity", test_runtime_capacity);
+    run_test("queue absorbs a periodic flush stall", test_queue_absorbs_periodic_flush_stall);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;
