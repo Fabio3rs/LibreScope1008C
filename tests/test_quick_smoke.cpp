@@ -1871,7 +1871,7 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
 
-    const auto recoveredPath = gapDir.filePath(QStringLiteral("recovered.json"));
+    const auto recoveredPath = gapDir.filePath(QStringLiteral("sessão recuperada.JSON"));
     QFile recoveredManifest(recoveredPath);
     const QByteArray recoveredJson =
         R"({"trailing_omitted_segments":1,"segments":[{"file_name":"segmento2.lsrec","missing_segments_before":2}]})";

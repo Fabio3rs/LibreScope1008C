@@ -1677,6 +1677,7 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
     if (timeReference == "sample") reference = recording::TimeReference::SampleIndex;
     else if (timeReference == "absolute") reference = recording::TimeReference::AbsoluteTimestamp;
     else if (!timeReference.isEmpty()) return false;
+    const bool is_manifest = bool(replay_index_);
     const auto source = QFileInfo(replay_path_).filesystemFilePath();
     const QUrl url(filePath);
     const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
@@ -1709,13 +1710,13 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         }
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, reference, cancel = replay_export_cancel_]
+    watcher->setFuture(QtConcurrent::run([source, output, reference, is_manifest, cancel = replay_export_cancel_]
                                        (QPromise<ReplayExportResult>& promise) {
         promise.setProgressRange(0, 100);
         recording::IndexedCaptureReader reader(recording::IndexedCaptureReader::EnvelopeMode::Skip);
         reader.set_cache_memory_limit(0);
-        const auto opened = source.extension() == ".json" ? reader.open_session(source, cancel.get())
-                                                           : reader.open_file(source, cancel.get());
+        const auto opened = is_manifest ? reader.open_session(source, cancel.get())
+                                        : reader.open_file(source, cancel.get());
         if (!opened || cancel->load()) {
             promise.addResult(std::unexpected(opened ? core::DeviceError::OperationCancelled : opened.error()));
             return;
