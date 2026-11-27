@@ -1965,19 +1965,26 @@ int main(int argc, char* argv[]) {
     scope_ctrl.set_fft_window(static_cast<int>(FftWindowType::Rectangular));
     scope_ctrl.set_fft_scale(static_cast<int>(FftScaleType::Linear));
     scope_ctrl.set_fft_enabled(true);
-    const auto replayFftMatches = [&](double dc) {
+    scope_ctrl.set_math_channel_a(0);
+    scope_ctrl.set_math_operator(static_cast<int>(dsp::MathOperator::Multiply));
+    scope_ctrl.set_math_scalar_b(2);
+    scope_ctrl.set_math_use_scalar_b(true);
+    scope_ctrl.set_math_enabled(true);
+    const auto replayAnalysisMatches = [&](double dc) {
+        const std::vector<float> expectedMath(256, static_cast<float>(2 * dc));
         return QTest::qWaitFor([&] {
             const auto magnitudes = scope_ctrl.getFftMagnitudes();
             return scope_ctrl.fft_valid() && magnitudes.size() == 129 &&
                 std::abs(scope_ctrl.fft_window_duration() - 0.256) < 1e-9 &&
-                magnitudes.front().toDouble() == dc && magnitudes[1].toDouble() == 0.0;
+                magnitudes.front().toDouble() == dc && magnitudes[1].toDouble() == 0.0 &&
+                scope_ctrl.get_math_data_copy() == expectedMath;
         });
     };
-    if (!replayFftMatches(3.0) || scope_ctrl.gap_neighbor_action().isEmpty() ||
+    if (!replayAnalysisMatches(3.0) || scope_ctrl.gap_neighbor_action().isEmpty() ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
-    if (!replayFftMatches(1.0) || !scope_ctrl.replay_position().startsWith("Bloco 0") ||
+    if (!replayAnalysisMatches(1.0) || !scope_ctrl.replay_position().startsWith("Bloco 0") ||
         scope_ctrl.replay_block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
@@ -2004,11 +2011,12 @@ int main(int argc, char* argv[]) {
     if (!displayedContents.contains("SampleIndex,CH1_V,Gap\n0,1.00000,0\n") ||
         !displayedContents.endsWith("\n255,1.00000,0\n")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
-    if (!replayFftMatches(3.0) || !scope_ctrl.replay_position().startsWith("Bloco 2") ||
+    if (!replayAnalysisMatches(3.0) || !scope_ctrl.replay_position().startsWith("Bloco 2") ||
         scope_ctrl.replay_block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.set_fft_enabled(false);
+    scope_ctrl.set_math_enabled(false);
     QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
     if (!scope_ctrl.exportReplayCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
