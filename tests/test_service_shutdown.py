@@ -1,5 +1,6 @@
 """Exercise local daemon signal shutdown in an isolated process group."""
 import base64
+import io
 import json
 from contextlib import ExitStack
 import os
@@ -15,11 +16,12 @@ import uuid
 
 def connect_peer(directory, name):
     if os.name == "nt":
-        return open(r"\\.\pipe\librescope-v1-" + name, "r+b", buffering=0)
+        pipe = open(r"\\.\pipe\librescope-v1-" + name, "r+b", buffering=0)
+        return io.BufferedRWPair(pipe, pipe, 64 * 1024)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(4)
         connection.connect(str(directory / "librescope-v1" / name))
-        return connection.makefile("rwb", buffering=0)
+        return connection.makefile("rwb", buffering=64 * 1024)
 
 
 def check_daemon(executable, directory, fail):
@@ -45,6 +47,7 @@ def check_daemon(executable, directory, fail):
             with peer, ExitStack() as observers:
                 def request(op, expected_ok=True, **fields):
                     peer.write(json.dumps({"v": 1, "op": op, **fields}).encode() + b"\n")
+                    peer.flush()
                     response = json.loads(peer.readline())
                     assert response["ok"] == expected_ok, response
                     return response
@@ -136,9 +139,11 @@ def check_daemon(executable, directory, fail):
                     stalled = observers.enter_context(connect_peer(directory, name))
                     query = b'{"v":1,"op":"latest"}\n'
                     stalled.write(query)
+                    stalled.flush()
                     assert len(json.loads(stalled.readline())["latest"][0]) == 512
                     # Leave more waveform replies pending than the stream can buffer.
                     stalled.write(query * 96)
+                    stalled.flush()
                     assert request("stop")["ok"]
                     finished = wait_status(lambda s: s["state"] == "finished")
                     diagnostics = request("recording")
