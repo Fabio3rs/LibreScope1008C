@@ -6,7 +6,7 @@ import struct
 
 import pefile
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
-from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EAX
+from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EIP
 
 def load(machine, path, expected_sha256):
     contents = path.read_bytes()
@@ -37,6 +37,7 @@ for index, value in zip((68,76,52,60,84),(369,623,-124,-317,-481)):
     words[index] = value
 machine.mem_write(amplitude, struct.pack("<92h", *words))
 table = [0] * 64
+table[40] = 184
 table[48] = 139
 table[56] = 505
 machine.mem_write(offsets, struct.pack("<64H", *table))
@@ -90,3 +91,39 @@ for index, gain in ((1, 513/184), (4, 205.2/139), (8, 513/505)):
     print(index, "4096 cases, mismatches", diffs)
     if diffs != expected_differences[index]:
         raise SystemExit(f"Unexpected calibration differences for index {index}")
+
+# Exercise the caller with a preallocated output buffer and no frame allocation.
+machine.mem_write(0x4861FC, struct.pack("<I", dll + 0x45C0))
+channel_object = 0x20004000
+input_buffer = 0x20005000
+output_buffer = 0x20007000
+adc_codes = tuple(range(4096))
+machine.mem_write(input_buffer, struct.pack("<4096H", *adc_codes))
+windows = (
+    (1892, 513 / 184, (5.0, 2.5)),
+    (1921, 205.2 / 139, (10.0, 5.0, 2.5)),
+    (1987, 513 / 505, (10.0, 5.0, 2.5, 1.0)),
+)
+index = 0
+for zero, gain, zooms in windows:
+    for zoom in zooms:
+        corrected = [emulate(code - zero, index, gain) for code in adc_codes]
+        for inverted in (False, True):
+            machine.mem_write(channel_object + 4, struct.pack("<I", output_buffer))
+            machine.mem_write(channel_object + 0x24, struct.pack("<I", int(inverted)))
+            machine.mem_write(stack, struct.pack(
+                "<IIIIfIIII", stop, input_buffer, len(adc_codes), zero, gain,
+                index, amplitude, 0, offsets,
+            ))
+            machine.reg_write(UC_X86_REG_ESP, stack)
+            machine.reg_write(UC_X86_REG_ECX, channel_object)
+            machine.emu_start(0x406910, stop, count=1_000_000)
+            if machine.reg_read(UC_X86_REG_EIP) != stop:
+                raise SystemExit(f"Calibration caller did not return for index {index}")
+            actual = struct.unpack("<4096H", machine.mem_read(output_buffer, 8192))
+            sign = -1 if inverted else 1
+            expected = tuple((sign * int(sample * zoom)) & 0xffff for sample in corrected)
+            if actual != expected:
+                raise SystemExit(f"Unexpected output words for index {index}, inverted={inverted}")
+        print(index, "caller: 8192 output words matched")
+        index += 1

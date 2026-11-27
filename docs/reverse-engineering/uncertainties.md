@@ -99,6 +99,8 @@ O probe também executou as 4.096 entradas do código de faixa 1 com índice ver
 
 Para repetir os 12.288 casos, instale `pefile==2024.8.26` e `unicorn==2.1.4` em um ambiente Python e rode `python tools/reverse_engineering/compare_scope_calibration.py Scope.exe HTNTLVDll.dll` com os caminhos dos binários originais. O script verifica os SHA-256 antes de usar os endereços e exige exatamente as três diferenças de truncamento documentadas.
 
+O mesmo comando verifica o chamador em VA `0x00406910` com buffer de saída pré-alocado e índices verticais 0–8. Para cada índice, fornece os 4.096 códigos ADC com inversão ligada e desligada, usando os zeros CH1 de 1892, 1921 e 1987 lidos na tabela. As 73.728 palavras de saída coincidiram com a composição independente de subtração do zero, retorno inteiro da interpolação isolada, zoom da DLL, truncamento e inversão. Esse ensaio controla os zeros e o ganho de entrada e verifica a sequência de conversão de palavras. A seleção desses parâmetros na inicialização física e a escala absoluta em volts permanecem abertas.
+
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
 - **Estado Atual:** Protocolo de temporização `[0xB9]` e habilitação `[0xBB]` mapeados.
 - **Dúvida:** O dispositivo suporta aquisição contínua de 8 canais em máxima taxa de amostragem simultaneamente com a geração de pulsos complexos no gerador de sinais, ou existe gargalo de barramento no microcontrolador Cypress/ARM interno?
