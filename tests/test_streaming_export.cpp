@@ -946,6 +946,63 @@ void test_cooperative_cancellation_and_partial_cleanup() {
     safe_remove(csv_kept);
 }
 
+void test_csv_read_failure_after_completed_chunk() {
+    const auto directory = test::temp_directory() / "csv_read_failure";
+    TEST_ASSERT(std::filesystem::create_directory(directory));
+    const auto source = directory / "source.lsrec";
+    constexpr size_t chunk = 256;
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 50'000, 1, SampleStorageFormat::Float32_Volts));
+    TEST_ASSERT(writer.write_batch(make_batch(0, chunk, 1)));
+    TEST_ASSERT(writer.write_batch(make_batch(1, chunk, 1)));
+    TEST_ASSERT(writer.close());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(source));
+    reader.set_cache_memory_limit(0);
+    {
+        const auto payload = reader.index_entry(1).file_offset + sizeof(BlockHeader);
+        std::fstream file(source, std::ios::binary | std::ios::in | std::ios::out);
+        char byte{};
+        file.seekg(payload);
+        file.get(byte);
+        TEST_ASSERT(file);
+        file.seekp(payload);
+        file.put(static_cast<char>(static_cast<unsigned char>(byte) ^ 1));
+        file.close();
+        TEST_ASSERT(file);
+    }
+
+    StreamingExporter exporter;
+    ExportOptions options;
+    options.chunk_samples = chunk;
+    options.time_reference = TimeReference::SampleIndex;
+    const auto output = directory / "output.csv";
+    for (bool keep_partial : {false, true}) {
+        options.keep_partial_on_error = keep_partial;
+        uint64_t written = 0;
+        const auto result = exporter.export_to_file(reader, output, options, [&](const ExportProgress& progress) {
+            written = progress.samples_written;
+            return true;
+        });
+        TEST_ASSERT(!result && result.error() == core::DeviceError::IoError && written == chunk);
+        TEST_ASSERT(std::filesystem::exists(output) == keep_partial);
+        if (keep_partial) {
+            std::ifstream csv(output);
+            size_t rows = 0;
+            for (std::string line; std::getline(csv, line);) {
+                if (line.empty() || line[0] < '0' || line[0] > '9') continue;
+                TEST_ASSERT(line.starts_with(std::to_string(rows) + ','));
+                ++rows;
+            }
+            TEST_ASSERT(rows == chunk);
+        }
+        const auto files = std::distance(std::filesystem::directory_iterator(directory),
+                                        std::filesystem::directory_iterator{});
+        TEST_ASSERT(files == (keep_partial ? 2 : 1));
+    }
+}
+
 // 7. Caminhos com caracteres Unicode e espacos no nome
 void test_unicode_and_spaces_in_path() {
     const std::filesystem::path src_path = test::temp_directory() / u8"test_unicode_波形.lsrec";
@@ -1044,6 +1101,7 @@ int main() {
     run_test("test_amr_export_and_roundtrip", test_amr_export_and_roundtrip);
     run_test("test_region_selection_and_channel_mask", test_region_selection_and_channel_mask);
     run_test("test_cooperative_cancellation_and_partial_cleanup", test_cooperative_cancellation_and_partial_cleanup);
+    run_test("test_csv_read_failure_after_completed_chunk", test_csv_read_failure_after_completed_chunk);
     run_test("test_unicode_and_spaces_in_path", test_unicode_and_spaces_in_path);
     run_test("test_large_streaming_bounded_memory", test_large_streaming_bounded_memory);
 
