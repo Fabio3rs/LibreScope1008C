@@ -460,6 +460,33 @@ void test_legacy_v1_file_guarantees() {
                 recovered_block->channels == indexed->channels);
     index.close();
     safe_remove(recovered);
+
+    // Finish the second block, corrupt its payload, and append a valid third block.
+    const auto third_offset = second_offset + sizeof(bh) + bh.payload_bytes;
+    data.resize(third_offset + sizeof(bh) + bh.payload_bytes);
+    std::memcpy(data.data() + second_offset + sizeof(bh), samples.data(), bh.payload_bytes);
+    data[second_offset + sizeof(bh)] ^= 1;
+    bh.seq_id = 2;
+    bh.timestamp_ns += 100'000;
+    std::fill(samples.begin(), samples.end(), 2.5f);
+    bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(
+        reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
+    std::memcpy(data.data() + third_offset, &bh, sizeof(bh));
+    std::memcpy(data.data() + third_offset + sizeof(bh), samples.data(), bh.payload_bytes);
+    write_entire_file(path, data);
+
+    const auto resumed = recover_capture(path, recovered);
+    TEST_ASSERT(resumed && resumed->success && resumed->valid_blocks_recovered == 2 &&
+                resumed->corrupted_blocks_discarded == 1 && resumed->gaps_detected == 1);
+    TEST_ASSERT(read_entire_file(path) == data);
+    TEST_ASSERT(index.open_file(recovered) && index.total_blocks() == 2 && !index.has_terminal_gap_at_end());
+    const auto final = index.read_block(1);
+    const std::vector<float> final_expected(10, 2.5f);
+    TEST_ASSERT(final && final->sequence_id == 2 && final->has_gap_before() &&
+                final->host_timestamp_ns == bh.timestamp_ns &&
+                final->channels[0] == final_expected && final->channels[1] == final_expected);
+    index.close();
+    safe_remove(recovered);
     safe_remove(path);
 }
 
