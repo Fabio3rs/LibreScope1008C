@@ -232,6 +232,20 @@ void test_usb_generator_readback() {
     require(mock_ptr->recorded_writes.size() == 2, "Expected 2 OUT writes for readback");
     require(mock_ptr->recorded_writes[0] == std::vector<uint8_t>({0xB7, 0x00}), "Slot select 0 mismatch");
     require(mock_ptr->recorded_writes[1] == std::vector<uint8_t>({0xBA}), "Query 0xBA mismatch");
+    const std::vector<uint8_t> cached_pattern(40, 0xff);
+    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) mock_ptr->queue_response({ack});
+    require(dev.configure_generator(50, cached_pattern).has_value(), "could not prime generator cache");
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response(readback_packet);
+    require(dev.readback_generator_pattern().has_value(), "could not read divergent pattern");
+    mock_ptr->recorded_writes.clear();
+    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) mock_ptr->queue_response({ack});
+    require(dev.configure_generator(50, cached_pattern).has_value() && mock_ptr->recorded_writes.size() == 4,
+            "divergent readback did not invalidate generator cache");
+
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response({40, 0, 0xaa});
+    require(!dev.readback_generator_pattern(), "truncated readback was interpreted as a valid pattern");
 
     std::cout << "[PASS] test_usb_generator_readback" << std::endl;
 }

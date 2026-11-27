@@ -456,14 +456,16 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_gener
     if (!ex_res) return std::unexpected(ex_res.error());
 
     const size_t count = first_reply[0] | (size_t{first_reply[1]} << 8);
-    if (count == 0 || count > protocol::DigitalPattern::editor_position_limit) {
+    constexpr size_t first_capacity = 62;
+    if (count == 0 || count > protocol::DigitalPattern::editor_position_limit ||
+        *ex_res < 2 + std::min(count, first_capacity)) {
+        note_error(DeviceError::CommunicationFailed);
         return std::unexpected(DeviceError::CommunicationFailed);
     }
 
     std::vector<std::array<uint8_t, 64>> replies;
     replies.push_back(first_reply);
 
-    constexpr size_t first_capacity = 62;
     constexpr size_t continuation_capacity = 64;
     const size_t first_count = std::min(count, first_capacity);
     const size_t remaining = count - first_count;
@@ -471,17 +473,23 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_gener
 
     for (size_t i = 0; i < continuation_chunks; ++i) {
         std::array<uint8_t, 64> continuation{};
+        const auto required = std::min(remaining - i * continuation_capacity, continuation_capacity);
         auto read = transport_->read_bulk(continuation, 500);
         if (!read || *read < 1) {
-            auto ex = exchange(query, continuation, 1);
-            if (!ex) return std::unexpected(ex.error());
+            read = exchange(query, continuation, required);
+            if (!read) return std::unexpected(read.error());
+        }
+        if (*read < required) {
+            note_error(DeviceError::CommunicationFailed);
+            return std::unexpected(DeviceError::CommunicationFailed);
         }
         replies.push_back(continuation);
     }
 
     auto decoded = protocol::decode_digital_pattern(replies);
     if (!decoded) return std::unexpected(decoded.error());
-    return *decoded;
+    if (!std::ranges::equal(generator_pattern_, *decoded)) generator_configured_ = false;
+    return std::move(*decoded);
 }
 
 std::expected<bool, core::DeviceError> UsbDevice::append_bank(
