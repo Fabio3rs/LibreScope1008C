@@ -1524,7 +1524,9 @@ void OscilloscopeController::advance_replay() {
                         }
                     }
                 } else {
-                    frame->error = tr("Falha ao ler sessão: %1").arg(QString::fromLatin1(core::to_string(batch.error()).data()));
+                    frame->error = tr("Falha ao ler sessão na sequência %1: %2")
+                        .arg(entry.seq_id)
+                        .arg(QString::fromLatin1(core::to_string(batch.error()).data()));
                 }
                 frame->cache_bytes = index->cache_memory_bytes();
                 if (block + 1 == blocks)

@@ -496,7 +496,7 @@ int main(int argc, char** argv) {
             const auto unreadablePath = dir.filePath("terminal-resumed-moved.lsrec");
             require(QFile::rename(resumedPath, unreadablePath), "removing the indexed replay segment failed");
             inspect.single();
-            require(poll([&] { return inspect.replay_position().startsWith("Falha ao ler sessão") &&
+            require(poll([&] { return inspect.replay_position().startsWith("Falha ao ler sessão na sequência 1:") &&
                                       inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid(); }),
                     "failed indexed read displayed the previous waveform or FFT");
             require(QFile::rename(unreadablePath, resumedPath), "restoring the indexed replay segment failed");
