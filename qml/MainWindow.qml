@@ -1365,7 +1365,8 @@ ApplicationWindow {
         objectName: "captureFileDialog"
         title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
-        nameFilters: ["Capturas e sessões (*.lsrec *.amr *.json *.csv)", "Todos os Arquivos (*.*)"]
+        nameFilters: ["Capturas e sessões (*.lsrec *.amr *.json *.csv *.CSV)",
+                      "CSV nativo do Scope.exe (*.csv *.CSV)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
                 var file = selectedFile.toString()

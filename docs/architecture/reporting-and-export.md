@@ -28,6 +28,12 @@ O motor de relatórios está estruturado no módulo `hantek::storage::ReportGene
 
 ## 3. Formatos Suportados e Compatibilidade
 
+### Abrir um CSV nativo do Scope.exe
+
+Em **Abrir captura**, escolha **CSV nativo do Scope.exe** para abrir um arquivo de um canal exportado pelo aplicativo original. O LibreScope exibe as amostras como um traço estático em CH1, com índice de amostra no eixo horizontal. O campo `#CLOCK` informa a configuração em segundos por divisão e o intervalo de amostragem fica desconhecido.
+
+Sem Qt, execute `librescope_acqd --inspect-scope-csv arquivo.csv` para consultar a contagem, os extremos em volts e os metadados em JSON. O comando espera os campos `#CLOCK`, `#SIZE`, `#PROBE` e `#VOLTDIV` do formato original. A exportação científica do LibreScope tem colunas próprias de tempo e lacunas. A compatibilidade dessa exportação com a abertura no Scope.exe ainda está em verificação.
+
 ### 3.1. Imagens de Formas de Onda (PNG, JPG, BMP)
 - **Tema de Impressão (Print-Friendly):** Fundo branco (`#FFFFFF`), reticulado de alta legibilidade (`#EAECF0`) e traços com contraste calibrado (ex.: amarelo primário escurecido para ocre `#D98200` para perfeita visualização em papel e economia de tinta).
 - **Tema Escuro (Dark Mode):** Fundo escuro nativo (`#0D1117`), reproduzindo exatamente a visualização de tela do instrumento.
