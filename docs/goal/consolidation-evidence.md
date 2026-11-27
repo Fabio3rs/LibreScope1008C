@@ -1125,3 +1125,7 @@ No WSL2, a suíte headless Release da revisão 178bfb7 passou 34/34 testes em 26
 Na captura física em ext4, o primeiro checkpoint passou pela auditoria com 39.674 blocos, 132.798 amostras por canal e zero lacunas. O daemon seguia ativo, com pico de fila de 5/1.024 e duração máxima de rotação de 27,7 ms na telemetria inicial. O aceite de oito horas continua em aberto.
 
 No DHAT 3.22 em WSL2, exportar 32 amostras do manifesto USB recuperado de 79 segmentos alocou cumulativamente 107.804.606 bytes antes e 87.174.675 bytes após reutilizar o leitor sequencial entre segmentos, redução de 19,1%. O pico de heap ficou em cerca de 84,3 MB nos dois ensaios, dominado pelo índice dos 3.373.049 blocos. Ao final, zero bytes permaneceram vivos. Os CSVs foram idênticos byte a byte e os três testes de rotação, replay indexado e exportação passaram.
+
+Na revisão 989158c, o índice principal caiu de 24 para 20 bytes por bloco ao inferir o comprimento pela diferença de offsets de amostras. O replay de 79 segmentos produziu CSV idêntico sob limite de 96 MiB de espaço de endereçamento. No WSL2, o exportador também recuperou duas amostras sucessivas nos índices 4.294.967.295 e 4.294.967.296 na fixture esparsa de 8,65 GB, com -20,48000 V nas duas e sem lacuna. Passaram os testes de rotação, replay indexado e exportação no WSL2 e no Windows x64.
+
+O segundo checkpoint USB em ext4 passou pela auditoria. Os dois segmentos fechados somam 81.169 blocos, 265.619 amostras por canal e zero lacunas.
