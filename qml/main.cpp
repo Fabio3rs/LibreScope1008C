@@ -99,17 +99,19 @@ int main(int argc, char* argv[]) {
         return -1;
     }
 
-    // Registra backend RHI efetivamente ativo
+    // Wait for the compositor and Scene Graph to configure the first frame.
     auto* rootWin = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (rootWin) {
+        QObject::connect(rootWin, &QQuickWindow::frameSwapped, rootWin, [rootWin, is_kiosk] {
+            std::cout << " Active Graphics API: " << rootWin->rendererInterface()->graphicsApi() << "\n"
+                      << " Render Window Size: " << rootWin->width() << "x" << rootWin->height() << "\n"
+                      << " Device Pixel Ratio: " << rootWin->devicePixelRatio() << "\n"
+                      << " Kiosk Mode: " << (is_kiosk ? "ENABLED" : "disabled") << "\n"
+                      << "========================================================\n" << std::flush;
+        }, Qt::ConnectionType(Qt::QueuedConnection | Qt::SingleShotConnection));
         if (is_kiosk) {
             rootWin->showFullScreen();
         }
-        std::cout << " Active Graphics API: " << rootWin->rendererInterface()->graphicsApi() << "\n"
-                  << " Render Window Size: " << rootWin->width() << "x" << rootWin->height() << "\n"
-                  << " Device Pixel Ratio: " << rootWin->devicePixelRatio() << "\n"
-                  << " Kiosk Mode: " << (is_kiosk ? "ENABLED" : "disabled") << "\n"
-                  << "========================================================\n" << std::flush;
     }
 
     return app.exec();
