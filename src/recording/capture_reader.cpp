@@ -381,7 +381,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         }
         if (!file_.seekg(payload_start)) return std::unexpected(ReadError::IoError);
     }
-    payload_buffer_.resize(buffer_size);
+    if (payload_buffer_.size() < buffer_size) payload_buffer_.resize(buffer_size);
     const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
     bool invalid_adc = false;
     uint32_t actual_crc = ~block_crc_seed(header_.version, b_hdr);
@@ -392,7 +392,7 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         block_file_crc = Crc32::calculate(header_bytes, ~*file_crc);
     }
     for (size_t offset = 0; offset < payload_size;) {
-        const size_t length = std::min(payload_buffer_.size(), payload_size - offset);
+        const size_t length = std::min(buffer_size, payload_size - offset);
         auto chunk = std::span(payload_buffer_).first(length);
         file_.read(reinterpret_cast<char*>(chunk.data()), length);
         if (file_.bad()) return std::unexpected(ReadError::IoError);

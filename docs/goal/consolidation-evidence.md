@@ -878,6 +878,8 @@ Em `f89852a`, o mesmo recorte de CH1 e CH8 dentro do bloco de 48 MiB foi exporta
 
 A/B de `bdc9e7d` em WSL2 GCC Release com saída em tmpfs. Em cinco pares, cada execução gravou 128 blocos Float32 de oito canais, alternando payloads de 256 bytes e 256 KiB. A mediana de escrita e fechamento passou de 18,54 para 16,72 ms. Os registros de bloco coincidiram byte a byte em todos os pares. Os cabeçalhos de arquivo e trailers foram excluídos devido aos timestamps. O ganho caracteriza essa alternância sintética e não mede escrita sustentada em disco. Fonte e tempos em `/tmp/ls-write-variable.kpTpmA`.
 
+O leitor também passou a manter a área de trabalho inicializada e restringir leitura e CRC ao trecho atual. Os três testes direcionados passaram com ASan/UBSan. Em cinco pares WSL2 GCC Release, lendo os mesmos 128 blocos de tamanhos alternados em cache, a mediana passou de 17,02 para 16,24 ms, com dispersão maior que a diferença e dois pares mais lentos. O ensaio não estabelece ganho de tempo estável. Fonte e tempos em `/tmp/ls-read-variable.6Ftrpc`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
