@@ -230,21 +230,24 @@ void test_policy_block_producer() {
 
 // 4. Politica BlockProducer com timeout configurado
 void test_policy_block_producer_timeout() {
-    std::atomic<bool> hold{true};
+    using namespace std::chrono_literals;
+    std::promise<void> release_sink;
+    auto sink_gate = release_sink.get_future();
 
     RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
-        while (hold.load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
+        if (sink_gate.wait_for(5s) != std::future_status::ready)
+            return std::unexpected(core::DeviceError::Timeout);
         return {};
-    }, {}, QueueOverflowPolicy::BlockProducer);
+    }, {}, QueueOverflowPolicy::BlockProducer, 3);
 
-    queue.set_block_timeout(std::chrono::milliseconds(40));
-    TEST_ASSERT(queue.block_timeout() == std::chrono::milliseconds(40));
+    queue.set_block_timeout(40ms);
+    TEST_ASSERT(queue.block_timeout() == 40ms);
 
     // Preenche capacidade
     for (size_t i = 0; i < queue.capacity(); ++i) {
-        TEST_ASSERT(queue.submit(make_batch(i)));
+        const bool queued = queue.submit(make_batch(i));
+        if (!queued) release_sink.set_value();
+        TEST_ASSERT(queued);
     }
 
     // Proximo submit deve bloquear por ~40ms e entao retornar timeout/BufferOverflow
@@ -252,14 +255,14 @@ void test_policy_block_producer_timeout() {
     bool res = queue.submit(make_batch(999));
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - t0).count();
+    release_sink.set_value();
+    queue.finish();
 
     TEST_ASSERT(!res);
     TEST_ASSERT(elapsed >= 35);
     TEST_ASSERT(queue.error() == core::DeviceError::BufferOverflow);
     TEST_ASSERT(queue.statistics().rejected == 1);
 
-    hold.store(false);
-    queue.finish();
 }
 
 // 5. Abort de emergencia fecha em tempo deterministico (< 100 ms) mesmo sob backlog
