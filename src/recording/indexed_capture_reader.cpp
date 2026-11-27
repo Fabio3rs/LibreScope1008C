@@ -935,10 +935,12 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
         constexpr size_t minimum_streamed_points = 16'384;
         const size_t physical_bytes = static_cast<size_t>(entry.points_per_channel) *
                                       segment.channel_count * sizeof(core::VoltageSample);
+        const bool sparse_channels =
+            (channel_mask & segment.active_channels_mask) != segment.active_channels_mask;
+        const bool large_partial_block = entry.points_per_channel >= minimum_streamed_points &&
+            (slice_begin != 0 || slice_end != entry.points_per_channel);
         const bool read_slice = physical_bytes > cache_limit_bytes_ &&
-            entry.points_per_channel >= minimum_streamed_points &&
-            (slice_begin != 0 || slice_end != entry.points_per_channel ||
-             (channel_mask & segment.active_channels_mask) != segment.active_channels_mask);
+            (sparse_channels || large_partial_block);
 
         // Leitura do bloco via cache interno
         auto it = lru_map_.find(curr_block);
