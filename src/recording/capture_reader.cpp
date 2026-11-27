@@ -319,7 +319,8 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (file_.bad()) return std::unexpected(ReadError::IoError);
     const auto count = file_.gcount();
     if (count == 0 && file_.eof()) return std::unexpected(ReadError::EndOfFile);
-    if (has_extended_capture_header(header_.version) && count == USB_GAP_TRAILER.size() &&
+    if (has_extended_capture_header(header_.version) &&
+        count == static_cast<std::streamsize>(USB_GAP_TRAILER.size()) &&
         file_.eof() && std::memcmp(&b_hdr, USB_GAP_TRAILER.data(), USB_GAP_TRAILER.size()) == 0) {
         ++gaps_detected_;
         return std::unexpected(ReadError::SequenceGap);

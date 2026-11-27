@@ -1267,7 +1267,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
 
 namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
 
-static int run_command(int argc, char** argv) {
+[[maybe_unused]] static int run_command(int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--inspect-usb") {
         const bool tables = argc == 3 && std::string_view(argv[2]) == "--calibration";
         if (argc != 2 && !tables) {
