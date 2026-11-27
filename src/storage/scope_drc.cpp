@@ -153,6 +153,11 @@ std::expected<std::uint64_t, ScopeDrcError> read_scope_drc(
 
 std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(
     const std::filesystem::path& path, const std::atomic<bool>* cancel) {
+    return open_segment(path, cancel, false);
+}
+
+std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open_segment(
+    const std::filesystem::path& path, const std::atomic<bool>* cancel, bool keep_complete_frames) {
     IndexedScopeDrc result;
     std::ifstream input(path, std::ios::binary);
     if (!input) return std::unexpected(ScopeDrcError::OpenFailed);
@@ -173,11 +178,16 @@ std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(
                     return std::unexpected(ScopeDrcError::Truncated);
                 return {};
             });
-        if (!scanned) return std::unexpected(scanned.error());
+        if (!scanned) {
+            if (!keep_complete_frames || result.frame_offsets_.empty())
+                return std::unexpected(scanned.error());
+            result.damaged_tail_ = true;
+            break;
+        }
         result.frame_offsets_.push_back(offset);
         offset = input.tellg();
     }
-    if (offset != length || result.frame_offsets_.empty())
+    if ((!result.damaged_tail_ && offset != length) || result.frame_offsets_.empty())
         return std::unexpected(ScopeDrcError::Truncated);
     result.path_ = path;
     return result;
@@ -253,17 +263,31 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
 
     IndexedScopeDrcSession result;
     std::optional<std::uint64_t> previous;
+    std::optional<ScopeDrcError> first_error;
+    bool gap_pending = false;
     for (const auto& [number, candidate] : candidates) {
+        if (cancel && cancel->load()) return std::unexpected(ScopeDrcError::Cancelled);
         if (previous == number) return std::unexpected(ScopeDrcError::InvalidRecord);
-        auto indexed = IndexedScopeDrc::open(candidate, cancel);
-        if (!indexed) return std::unexpected(indexed.error());
+        const bool gap = gap_pending || (previous ? number - *previous > 1 : number > 0);
+        previous = number;
+        auto indexed = IndexedScopeDrc::open_segment(candidate, cancel, true);
+        if (!indexed) {
+            if (indexed.error() == ScopeDrcError::Cancelled) return std::unexpected(indexed.error());
+            if (!first_error) first_error = indexed.error();
+            ++result.damaged_segment_count_;
+            gap_pending = true;
+            continue;
+        }
         if (indexed->frame_count() > std::numeric_limits<std::size_t>::max() - result.frame_count_)
             return std::unexpected(ScopeDrcError::InvalidRecord);
-        const bool gap = previous ? number - *previous > 1 : number > 0;
+        gap_pending = indexed->damaged_tail_;
+        if (gap_pending) ++result.damaged_segment_count_;
         result.segments_.push_back({result.frame_count_, gap, std::move(*indexed)});
         result.frame_count_ += result.segments_.back().index.frame_count();
-        previous = number;
     }
+    if (result.segments_.empty())
+        return std::unexpected(first_error.value_or(ScopeDrcError::Truncated));
+    result.terminal_gap_ = gap_pending;
     return result;
 }
 

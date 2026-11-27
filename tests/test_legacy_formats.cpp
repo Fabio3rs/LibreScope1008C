@@ -486,6 +486,22 @@ void test_scope_drc_stream() {
     TEST_ASSERT(after_missing && after_missing->sequence_id == 3 && after_missing->has_gap_before());
     TEST_ASSERT(inside_segment && inside_segment->sequence_id == 4 && !inside_segment->has_gap_before());
     TEST_ASSERT(last && last->channels[7][0] == *scope_export_raw_to_physical(43, 0, 4));
+
+    for (const auto* name : {"recover.0.drc", "recover.3.drc"})
+        std::filesystem::copy_file(path, path.parent_path() / name);
+    for (const auto* name : {"recover.1.drc", "recover.4.drc"})
+        std::filesystem::copy_file(broken_path, path.parent_path() / name);
+    const auto unreadable = path.parent_path() / "recover.2.drc";
+    { std::ofstream output(unreadable, std::ios::binary); output << "short"; }
+    auto recovered = IndexedScopeDrcSession::open(unreadable);
+    TEST_ASSERT(recovered && recovered->frame_count() == 6 &&
+                recovered->damaged_segment_count() == 3 && recovered->has_terminal_gap());
+    const auto before_damage = recovered->read_display_frame(2, 8194);
+    const auto resumed = recovered->read_display_frame(3, 8194);
+    const auto last_complete = recovered->read_display_frame(5, 8194);
+    TEST_ASSERT(before_damage && !before_damage->has_gap_before());
+    TEST_ASSERT(resumed && resumed->has_gap_before() && resumed->gap_duration_ns == 0);
+    TEST_ASSERT(last_complete && !last_complete->has_gap_before());
 }
 
 int main() {

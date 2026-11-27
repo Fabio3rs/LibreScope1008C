@@ -1215,7 +1215,11 @@ void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
     }
     refresh_replay_analysis();
     replay_position_ = tr("DRC · Quadro %1 · Tempo desconhecido").arg(replay_block_);
-    if (gap) replay_position_ += tr(" · Segmento ausente antes deste quadro");
+    if (gap) replay_position_ += tr(" · Lacuna antes deste quadro");
+    if (replay_drc_->has_terminal_gap() && replay_block_ == replay_drc_->frame_count())
+        replay_position_ += tr(" · Lacuna após o último quadro legível");
+    if (replay_drc_->damaged_segment_count())
+        replay_position_ += tr(" · Segmentos com erro de leitura: %1").arg(replay_drc_->damaged_segment_count());
     for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
     emit replayPositionChanged();
     emit dataUpdated();

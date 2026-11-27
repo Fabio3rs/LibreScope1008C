@@ -2074,7 +2074,8 @@ int main(int argc, char* argv[]) {
             return complete;
         };
         if (!writeSegment(nativeDrc, QByteArray(firstFrame, sizeof(firstFrame))) ||
-            !writeSegment(nextDrc, QByteArray(nextFrame, sizeof(nextFrame))))
+            !writeSegment(nextDrc, QByteArray(nextFrame, sizeof(nextFrame)) +
+                          QByteArray(firstFrame, sizeof(firstFrame) - 1)))
             return smoke_failure(__LINE__);
         if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeDrc.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
@@ -2082,7 +2083,9 @@ int main(int argc, char* argv[]) {
             scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 1 ||
             scope_ctrl.sample_timing_available() || scope_ctrl.getChannelUnit(0) != "V" ||
             !scope_ctrl.seekReplayBlock(2) || scope_ctrl.replay_block_number() != 2 ||
-            !scope_ctrl.replay_position().contains("Segmento ausente") ||
+            !scope_ctrl.replay_position().contains("Lacuna antes") ||
+            !scope_ctrl.replay_position().contains("Lacuna após") ||
+            !scope_ctrl.replay_position().contains("Segmentos com erro de leitura: 1") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({
                 std::bit_cast<float>(0x3db535b4u), std::bit_cast<float>(0x3df0f303u)}))
             return smoke_failure(__LINE__);

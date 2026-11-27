@@ -255,7 +255,9 @@ No replay, `0x004404A0` busca a posição do quadro, chama `0x0043DC00` para cad
 
 `IndexedScopeDrc::read_display_frame()` entrega um `SampleBatch` com valores nominais e unidades de ponta dos canais disponíveis, sequência baseada no quadro e qualidade temporal desconhecida. O chamador passa um limite total de amostras do quadro. O teste de formatos legados verifica os valores convertidos, a leitura em mais de um lote, a ausência de taxa válida e a rejeição de um quadro que excede esse limite.
 
-No Qt Quick, **Abrir captura** aceita segmentos DRC. Ao selecionar um arquivo `nome.N.drc`, o aplicativo reúne os segmentos com o mesmo prefixo na pasta, ordena pelo número e abre o primeiro quadro disponível. A indexação ocorre em segundo plano. O seletor usa um índice global de quadro e sinaliza um segmento ausente na primeira imagem após o salto de numeração. A duração da lacuna permanece desconhecida. Um segmento inválido interrompe a abertura da sequência. A visualização aceita até 1.048.576 amostras por quadro, somadas as dos canais.
+No Qt Quick, **Abrir captura** aceita segmentos DRC. Ao selecionar um arquivo `nome.N.drc`, o aplicativo reúne os segmentos com o mesmo prefixo na pasta, ordena pelo número e abre o primeiro quadro disponível. A indexação ocorre em segundo plano. O seletor usa um índice global de quadro e sinaliza uma lacuna na retomada após um segmento ausente ou danificado. A duração da lacuna permanece desconhecida. A visualização aceita até 1.048.576 amostras por quadro, somadas as dos canais.
+
+A abertura para inspeção mantém o prefixo de quadros estruturalmente completos quando a leitura de um segmento falha e retoma no próximo segmento numerado. A interface informa quantos segmentos tiveram erro e indica uma lacuna terminal quando a falha ocorreu depois do último quadro legível. A exportação por segmento continua exigindo um arquivo integral. Os arquivos originais são abertos somente para leitura.
 
 ## 8. Implementação e Testes no LibreScope1008C
 

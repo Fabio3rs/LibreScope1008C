@@ -49,9 +49,13 @@ public:
     read_display_frame(std::size_t frame, std::size_t max_samples);
 
 private:
+    friend class IndexedScopeDrcSession;
+    static std::expected<IndexedScopeDrc, ScopeDrcError> open_segment(
+        const std::filesystem::path& path, const std::atomic<bool>* cancel, bool keep_complete_frames);
     std::filesystem::path path_;
     std::array<int, 8> probe_indices_{};
     std::vector<std::streamoff> frame_offsets_;
+    bool damaged_tail_{};
 };
 
 class IndexedScopeDrcSession {
@@ -59,6 +63,8 @@ public:
     [[nodiscard]] static std::expected<IndexedScopeDrcSession, ScopeDrcError>
     open(const std::filesystem::path& path, const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] std::size_t frame_count() const noexcept { return frame_count_; }
+    [[nodiscard]] std::size_t damaged_segment_count() const noexcept { return damaged_segment_count_; }
+    [[nodiscard]] bool has_terminal_gap() const noexcept { return terminal_gap_; }
     [[nodiscard]] std::expected<core::SampleBatch, ScopeDrcError>
     read_display_frame(std::size_t frame, std::size_t max_samples);
 
@@ -70,6 +76,8 @@ private:
     };
     std::vector<Segment> segments_;
     std::size_t frame_count_{};
+    std::size_t damaged_segment_count_{};
+    bool terminal_gap_{};
 };
 
 } // namespace hantek::storage
