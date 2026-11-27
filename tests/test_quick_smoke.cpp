@@ -143,6 +143,23 @@ int main(int argc, char* argv[]) {
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                              run->mapToScene(run->boundingRect().center()).toPoint());
         };
+        if (args.contains("--reject-disk-reserve")) {
+            if (!QMetaObject::invokeMethod(dialog, "open"))
+                return smoke_failure(__LINE__);
+            auto* reserve = dialog->findChild<QObject*>("recordingDiskReserve");
+            if (!reserve || !reserve->setProperty("value", 1048576) ||
+                !QMetaObject::invokeMethod(dialog, "accept"))
+                return smoke_failure(__LINE__);
+            click_run();
+            if (!QTest::qWaitFor([&] {
+                    return scope_ctrl.service_ready() && !scope_ctrl.is_running() && run->isEnabled() &&
+                           scope_ctrl.service_status().contains("Espaco livre abaixo da reserva");
+                }, 8000))
+                return smoke_failure(__LINE__);
+            if (!QMetaObject::invokeMethod(dialog, "open") ||
+                !reserve->setProperty("value", 0) || !QMetaObject::invokeMethod(dialog, "accept"))
+                return smoke_failure(__LINE__);
+        }
         click_run();
         const auto read_manifest = [&] {
             QFile file(scope_ctrl.recording_manifest());
