@@ -599,6 +599,36 @@ void test_preserves_rows_before_failed_drain() {
     check_rows_before_failed_drain(core::AcquisitionMode::Scan);
 }
 
+void test_reports_roll_query_write_timeout() {
+    class QueryWriteTimeout final : public protocol::CaptureReplayTransport {
+    public:
+        std::expected<void, core::DeviceError> write_bulk(std::span<const uint8_t> command,
+                                                         uint32_t timeout) override {
+            if (!command.empty() && command.front() == 0xC7)
+                return std::unexpected(core::DeviceError::Timeout);
+            return CaptureReplayTransport::write_bulk(command, timeout);
+        }
+    };
+    auto replay = std::make_unique<QueryWriteTimeout>();
+    auto& tr = *replay;
+    queue_standard_handshake(tr, 2, core::SampleRateCode::Rate_Roll);
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    tr.add_transaction(0, {0xA4, 2}, {0xA4});
+    tr.add_transaction(0, {0xC0}, {0xC0});
+    tr.add_transaction(0, {0xC2}, {0xC2});
+    tr.add_transaction(0, {0xF3}, {0xF3});
+    backends::UsbDevice dev(std::move(replay));
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
+    TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Roll));
+    wait_for_worker_exit(dev);
+    const auto stopped = dev.stop_acquisition();
+    TEST_ASSERT(!stopped && stopped.error() == core::DeviceError::Timeout);
+    const auto failed = dev.failed_usb_exchange();
+    TEST_ASSERT(failed && failed->opcode == 0xC7 && !failed->inbound);
+    dev.close();
+    TEST_ASSERT(tr.complete());
+}
+
 void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Samples samples) {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
@@ -837,6 +867,8 @@ void test_short_bank_fails_closed_and_reopens() {
     auto failure = dev.stop_acquisition();
     TEST_ASSERT(!failure && failure.error() == core::DeviceError::CommunicationFailed);
     TEST_ASSERT(dev.unpublished_stream_bytes() == 127);
+    const auto failed = dev.failed_usb_exchange();
+    TEST_ASSERT(failed && failed->opcode == 0xA6 && failed->inbound);
     TEST_ASSERT(!dev.is_connected() && !dev.start_acquisition(core::AcquisitionMode::Triggered));
     TEST_ASSERT(delivered.empty());
     dev.close();
@@ -844,6 +876,7 @@ void test_short_bank_fails_closed_and_reopens() {
     TEST_ASSERT(dev.start_acquisition(core::AcquisitionMode::Triggered, 1));
     wait_for_worker_exit(dev);
     TEST_ASSERT(dev.stop_acquisition() && dev.stop_acquisition());
+    TEST_ASSERT(!dev.failed_usb_exchange());
     TEST_ASSERT(delivered.size() == 1 && delivered.front().sequence_id == 1);
     TEST_ASSERT(delivered.front().raw_channels[0] == std::vector<core::RawSample>{0x811});
     TEST_ASSERT(delivered.front().raw_channels[7] == std::vector<core::RawSample>{0x822});
@@ -1172,6 +1205,7 @@ int main() {
     run_test("Strict Roll and Scan protocol and row framing", test_continuous_modes);
     run_test("Partial continuous input remains accounted after error", test_roll_unpublished_partial_row_on_error);
     run_test("Failed drain preserves earlier complete rows", test_preserves_rows_before_failed_drain);
+    run_test("Roll query write timeout identifies outbound opcode", test_reports_roll_query_write_timeout);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
     run_test("Auto trigger falls back once and normal trigger waits", test_auto_trigger_deadline);
     run_test("Send only changed trigger source, slope and level", test_trigger_configuration_deltas);

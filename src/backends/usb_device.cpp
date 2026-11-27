@@ -520,11 +520,13 @@ std::expected<bool, core::DeviceError> UsbDevice::append_bank(
     bytes.reserve(end);
     while (bytes.size() < end && !stop.stop_requested()) {
         const size_t wanted = std::min(reply.size(), end - bytes.size());
-        n = exchange(protocol::encode_read_bank_chunk(bank), reply, 0);
+        const auto command = protocol::encode_read_bank_chunk(bank);
+        n = exchange(command, reply, 0);
         if (!n) return std::unexpected(n.error());
         const size_t received = std::min(*n, wanted);
         bytes.insert(bytes.end(), reply.begin(), reply.begin() + received);
         if (received < wanted) {
+            failed_exchange_ = 0x200 | command.front();
             note_error(DeviceError::CommunicationFailed);
             return std::unexpected(DeviceError::CommunicationFailed);
         }
