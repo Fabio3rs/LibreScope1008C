@@ -618,13 +618,15 @@ void test_audit_detects_evicted_first_block() {
     TEST_ASSERT(report.first_verified_sequence == 11 && report.last_verified_sequence == 11);
 }
 
-void check_integrity_across_byte_boundaries(bool raw) {
+void check_integrity_across_byte_boundaries(bool raw,
+        std::optional<CaptureSegmentIdentity> identity = std::nullopt) {
     const auto original = test::temp_directory() / "byte_boundary_original.lsrec";
     const auto candidate = test::temp_directory() / "byte_boundary_candidate.lsrec";
     const auto recovered = test::temp_directory() / "byte_boundary_recovered.lsrec";
     constexpr size_t points = 4;
     constexpr size_t block_count = 2;
-    const size_t header_bytes = sizeof(CaptureFileHeader) + (raw ? sizeof(CaptureTransformExtension) : 0);
+    const size_t header_bytes = sizeof(CaptureFileHeader) + (raw ? sizeof(CaptureTransformExtension) : 0) +
+                                (identity ? sizeof(CaptureSegmentExtension) : 0);
     const size_t block_bytes = sizeof(BlockHeader) + points * 4 * (raw ? sizeof(core::RawSample) : sizeof(float));
     auto check_candidate = [&](const std::vector<uint8_t>& bytes, size_t complete_blocks,
                                bool header_valid, bool indexable, const std::string& context) {
@@ -658,7 +660,7 @@ void check_integrity_across_byte_boundaries(bool raw) {
     std::optional<CaptureTransformExtension> extension;
     if (raw) extension.emplace();
     TEST_ASSERT(writer.open(original, 100'000.0, 0x0F, format, 0, {}, CaptureCreation::Exclusive,
-                            {}, false, extension));
+                            {}, false, extension, identity));
     writer.enable_completion_trailer(true);
     for (size_t i = 0; i < block_count; ++i) {
         auto batch = make_test_batch(i, 1'000'000'000ULL + i * 10'000'000ULL, points);
@@ -728,6 +730,10 @@ void test_v4_integrity_across_byte_boundaries() {
     check_integrity_across_byte_boundaries(true);
 }
 
+void test_v5_integrity_across_byte_boundaries() {
+    check_integrity_across_byte_boundaries(true, CaptureSegmentIdentity{{1}, 1});
+}
+
 void test_segment_identity_encoding() {
     const CaptureSegmentIdentity identity{
         .session_uuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
@@ -787,6 +793,7 @@ int main() {
     run_test("test_truncated_block_detection", test_truncated_block_detection);
     run_test("test_v3_integrity_across_byte_boundaries", test_v3_integrity_across_byte_boundaries);
     run_test("test_v4_integrity_across_byte_boundaries", test_v4_integrity_across_byte_boundaries);
+    run_test("test_v5_integrity_across_byte_boundaries", test_v5_integrity_across_byte_boundaries);
     run_test("test_removed_blocks_detection", test_removed_blocks_detection);
     run_test("test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees);
     run_test("test_unsupported_version_detection", test_unsupported_version_detection);
