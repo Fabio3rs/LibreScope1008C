@@ -1109,3 +1109,9 @@ Na revisão 92d2853, o Qt Release no WSL2 com o índice de 24 bytes por bloco pa
 ### Entrada de análise no replay da lacuna física
 
 No segmento USB 62, o leitor indexado confirmou 4 amostras por canal no bloco 2.660.868 e 3 no primeiro bloco após a retomada, 2.660.870. A leitura desse bloco reportou has_discontinuity. Um recorte de 32 amostras de CH1 atravessando a lacuna retornou 11 spans e preservou a fronteira tanto no span quanto no lote. A GUI atualmente alimenta a FFT de replay com o bloco exibido e exige 16 amostras. Esses blocos físicos não atingem esse mínimo. O aceite de C10/C11 para análise de janelas extensas de replay permanece aberto. Probe local em .work/test-physical-gap-dsp-input.cpp.
+
+### Encerramento do ensaio USB em DrvFs e nova execução em ext4
+
+O daemon USB em /mnt/c encerrou aos 23.704 s com erro de E/S e pico da fila de 323/1.024. O resumo registrou 3.373.049 blocos confirmados por flush e três descartados (uma recusa e dois abandonos). O manifesto parcial termina no segmento 78. A auditoria direta do segmento 79 encontrou trailer Normal, 37.686 blocos íntegros nas sequências 3.335.364 a 3.373.049 e nenhuma lacuna interna. A falha deixou esse segmento fora do manifesto. A causa específica da falha de E/S ainda não foi isolada. O ensaio não atingiu oito horas.
+
+No filesystem nativo do WSL2, uma nova sessão física curta com sincronização e rotação concluiu normalmente. O verificador auditou o manifesto final com quatro segmentos, 1.065 blocos, 3.532 amostras por canal e zero lacunas. A nova tentativa física de oito horas usa o filesystem nativo em /var/tmp/librescope-usb-native-soak.TdhNNY.
