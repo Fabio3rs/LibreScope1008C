@@ -339,6 +339,26 @@ void test_history_duration_excludes_time_between_blocks() {
     history.publish(second);
     assert(history.status().blocks == 2);
     assert(std::abs(history.status().retained_duration_sec - 0.02) < 1e-9);
+
+    auto raw = first;
+    raw.channels[0].clear();
+    raw.raw_channels[0].resize(10);
+    for (uint64_t seq = 2; seq < 32; ++seq) {
+        raw.sequence_id = seq;
+        history.publish(raw);
+    }
+    const auto full = history.status();
+    assert(full.evicted > 0 && full.first && *full.first >= 2);
+    assert(std::abs(full.retained_duration_sec - 0.01 * full.blocks) < 1e-9);
+
+    raw.sequence_id = 32;
+    raw.time_quality = hantek::core::TimeQuality::Unknown;
+    history.publish(raw);
+    const auto untimed = history.status();
+    assert(untimed.last == 32);
+    assert(std::abs(untimed.retained_duration_sec - 0.01 * (untimed.blocks - 1)) < 1e-9);
+    history.reset(4096);
+    assert(history.status().retained_duration_sec == 0.0);
 }
 
 void test_history_does_not_return_a_flattened_gap() {
