@@ -461,8 +461,9 @@ void test_legacy_v1_file_guarantees() {
     index.close();
     safe_remove(recovered);
 
-    // Finish the second block, corrupt its payload, and append a valid third block.
-    const auto third_offset = second_offset + sizeof(bh) + bh.payload_bytes;
+    // Put a plausible header with a bad CRC between the damaged block and the valid one.
+    const auto decoy_offset = second_offset + sizeof(bh) + bh.payload_bytes;
+    const auto third_offset = decoy_offset + sizeof(bh) + bh.payload_bytes;
     data.resize(third_offset + sizeof(bh) + bh.payload_bytes);
     std::memcpy(data.data() + second_offset + sizeof(bh), samples.data(), bh.payload_bytes);
     data[second_offset + sizeof(bh)] ^= 1;
@@ -471,13 +472,17 @@ void test_legacy_v1_file_guarantees() {
     std::fill(samples.begin(), samples.end(), 2.5f);
     bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
+    auto decoy = bh;
+    decoy.block_crc32 ^= 1;
+    std::memcpy(data.data() + decoy_offset, &decoy, sizeof(decoy));
+    std::memcpy(data.data() + decoy_offset + sizeof(decoy), samples.data(), bh.payload_bytes);
     std::memcpy(data.data() + third_offset, &bh, sizeof(bh));
     std::memcpy(data.data() + third_offset + sizeof(bh), samples.data(), bh.payload_bytes);
     write_entire_file(path, data);
 
     const auto resumed = recover_capture(path, recovered);
     TEST_ASSERT(resumed && resumed->success && resumed->valid_blocks_recovered == 2 &&
-                resumed->corrupted_blocks_discarded == 1 && resumed->gaps_detected == 1);
+                resumed->corrupted_blocks_discarded == 2 && resumed->gaps_detected == 1);
     TEST_ASSERT(read_entire_file(path) == data);
     TEST_ASSERT(index.open_file(recovered) && index.total_blocks() == 2 && !index.has_terminal_gap_at_end());
     const auto final = index.read_block(1);
