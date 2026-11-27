@@ -901,7 +901,9 @@ void test_timestamp_seek_with_regression_across_word_boundary() {
     const auto path = test::temp_directory() / "test_timestamp_regression.lsrec";
     safe_remove(path);
     constexpr uint64_t boundary = uint64_t{1} << 32;
-    constexpr std::array timestamps{boundary - 1, boundary + 100, boundary, boundary + 100};
+    // The first pair appears continuous at 50 kSa/s using only host timestamps.
+    constexpr uint64_t apparent_next = boundary - 1 + 320'000;
+    constexpr std::array timestamps{boundary - 1, apparent_next, boundary, apparent_next};
     CaptureWriter writer;
     TEST_ASSERT(writer.open(path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
     for (size_t block = 0; block < timestamps.size(); ++block) {
@@ -915,8 +917,8 @@ void test_timestamp_seek_with_regression_across_word_boundary() {
     TEST_ASSERT(reader.open_file(path).has_value());
     TEST_ASSERT(reader.seek_by_timestamp(boundary - 2) == 0);
     TEST_ASSERT(reader.seek_by_timestamp(boundary) == 2);
-    TEST_ASSERT(reader.seek_by_timestamp(boundary + 99) == 2);
-    TEST_ASSERT(reader.seek_by_timestamp(boundary + 100) == 3);
+    TEST_ASSERT(reader.seek_by_timestamp(apparent_next - 1) == 2);
+    TEST_ASSERT(reader.seek_by_timestamp(apparent_next) == 3);
     TEST_ASSERT(reader.total_samples_per_channel() == 70);
     for (size_t block = 0; block < timestamps.size(); ++block) {
         const auto entry = reader.index_entry(block);
@@ -925,6 +927,9 @@ void test_timestamp_seek_with_regression_across_word_boundary() {
         TEST_ASSERT(reader.seek_by_sample_index(entry.global_sample_offset + entry.points_per_channel - 1) == block);
     }
     TEST_ASSERT(!reader.seek_by_sample_index(70));
+    const auto window = reader.read_window(0, 33, 0, nullptr, 0x01);
+    TEST_ASSERT(window && window->sample_count(0) == 33 && !window->has_discontinuity);
+    TEST_ASSERT(!window->is_sample_rate_valid());
     reader.close();
     safe_remove(path);
 }
