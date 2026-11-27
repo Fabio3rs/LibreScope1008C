@@ -164,12 +164,18 @@ public:
             if (sessions_ == 1 && polls_ == 2)
                 return std::unexpected(hantek::core::DeviceError::Timeout);
             // Two active channels plus the extra Roll word make a six-byte row.
-            buffer[0] = polls_ == 1 ? 60 : 0;
-            buffer[1] = 0;
+            buffer[0] = 0;
+            buffer[1] = polls_ == 1 ? 60 : 0;
             return 2;
         }
         if (command_ == 0xC8) {
             std::fill(buffer.begin(), buffer.end(), uint8_t{0});
+            for (size_t row = 0; row + 6 <= buffer.size(); row += 6) {
+                buffer[row] = static_cast<uint8_t>(sessions_);
+                buffer[row + 1] = 0xa8;
+                buffer[row + 2] = 0x55;
+                buffer[row + 3] = 0xc9;
+            }
             return buffer.size();
         }
         buffer[0] = command_;
@@ -232,8 +238,19 @@ void check_roll_read_interruption(bool allow_reopen) {
     TEST_ASSERT(report.has_terminal_gap == !allow_reopen);
     TEST_ASSERT(report.total_blocks_found == (allow_reopen ? 2 : 1) && report.gaps_detected == 1);
     TEST_ASSERT(report.first_verified_sequence == 0 && report.last_verified_sequence == (allow_reopen ? 2 : 0));
+    reader.close();
+    TEST_ASSERT(reader.open(path));
+    const auto first = reader.read_next_block();
+    TEST_ASSERT(first && first->time_quality == hantek::core::TimeQuality::HostMonotonic);
+    TEST_ASSERT(first->raw_channels[0] == std::vector<hantek::core::RawSample>(10, 0x801));
+    TEST_ASSERT(first->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
     if (allow_reopen) {
         TEST_ASSERT(report.closure_reason == hantek::recording::ClosureReason::Normal);
+        const auto resumed = reader.read_next_block();
+        TEST_ASSERT(resumed && resumed->time_quality == hantek::core::TimeQuality::HostMonotonic);
+        TEST_ASSERT(resumed->has_gap_before());
+        TEST_ASSERT(resumed->raw_channels[0] == std::vector<hantek::core::RawSample>(10, 0x802));
+        TEST_ASSERT(resumed->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
     }
 }
 
