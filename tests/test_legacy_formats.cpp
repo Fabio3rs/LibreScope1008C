@@ -427,6 +427,35 @@ void test_scope_drc_stream() {
     std::istringstream cancel(data);
     const auto stopped = read_scope_drc(cancel, [](const ScopeDrcWaveform&) { return false; });
     TEST_ASSERT(!stopped && stopped.error() == ScopeDrcError::Cancelled);
+
+    const auto path = test::temp_directory() / "sparse.drc";
+    data.append(last_record, sizeof(last_record));
+    data.append(last_record, sizeof(last_record));
+    {
+        std::ofstream output(path, std::ios::binary);
+        output.write(data.data(), data.size());
+        TEST_ASSERT(output.good());
+    }
+    auto index = IndexedScopeDrc::open(path);
+    TEST_ASSERT(index && index->frame_count() == 2);
+    const auto check_second = [](const ScopeDrcWaveform& waveform) {
+        TEST_ASSERT(waveform.frame == 1 && waveform.samples.size() == 1 && waveform.samples[0] == 42);
+        return true;
+    };
+    TEST_ASSERT(index->read_frame(1, check_second));
+    const auto cancelled = index->read_frame(0, [](const ScopeDrcWaveform&) { return false; });
+    TEST_ASSERT(!cancelled && cancelled.error() == ScopeDrcError::Cancelled);
+    TEST_ASSERT(index->read_frame(1, check_second));
+    const auto outside = index->read_frame(2, check_second);
+    TEST_ASSERT(!outside && outside.error() == ScopeDrcError::FrameOutOfRange);
+    const auto broken_path = path.parent_path() / "truncated.drc";
+    {
+        std::ofstream output(broken_path, std::ios::binary);
+        output.write(data.data(), data.size() - 1);
+        TEST_ASSERT(output.good());
+    }
+    const auto incomplete = IndexedScopeDrc::open(broken_path);
+    TEST_ASSERT(!incomplete && incomplete.error() == ScopeDrcError::Truncated);
 }
 
 int main() {

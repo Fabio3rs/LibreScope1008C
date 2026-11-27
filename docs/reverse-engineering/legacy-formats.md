@@ -251,6 +251,8 @@ O seletor Interval(S) (1402) entrega `CBN_SELCHANGE` ao manipulador `0x0045F1A0`
 
 No replay, `0x004404A0` busca a posição do quadro, chama `0x0043DC00` para cada canal habilitado e memoriza a posição de arquivo seguinte em `+0x115B0`. Ao atingir o EOF, procura o próximo segmento. O caminho verificado avança por quadros e segmentos, sem ler um carimbo temporal por quadro. O formato observado sustenta um eixo por quadro e índice de amostra. A duração das lacunas e a continuidade temporal entre quadros não podem ser estabelecidas por esses campos.
 
+`IndexedScopeDrc` em `hantek_core` indexa os offsets de um segmento imutável. A abertura verifica os limites de cada registro e pula seus payloads, sem decodificá-los. A busca decodifica somente o quadro solicitado por meio do mesmo leitor em lotes usado na exportação. Um probe no Windows leu todos os quadros em ordem inversa e comparou as amostras com a leitura sequencial. Os 36 quadros de oito canais e os 125 de CH1 coincidiram. O índice opera por segmento. A navegação na GUI ainda precisa usar essa API.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.

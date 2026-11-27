@@ -50,56 +50,119 @@ std::expected<void, ScopeDrcError> skip_acquisition_tail(std::istream& input) {
     return {};
 }
 
-} // namespace
+using ChannelProbes = std::array<int, 8>;
 
-std::expected<std::uint64_t, ScopeDrcError> read_scope_drc(
-    std::istream& input, const std::function<bool(const ScopeDrcWaveform&)>& visitor) {
+std::expected<ChannelProbes, ScopeDrcError> read_metadata(std::istream& input) {
     if (!skip(input, 0x14)) return std::unexpected(ScopeDrcError::Truncated);
-    std::array<bool, 8> enabled{};
-    std::array<unsigned, 8> probe_indices{};
-    for (std::size_t channel = 0; channel < enabled.size(); ++channel) {
+    ChannelProbes probes;
+    probes.fill(-1);
+    for (auto& probe : probes) {
         std::array<unsigned char, 4> marker{};
         if (!read(input, marker)) return std::unexpected(ScopeDrcError::Truncated);
         if (dword(marker.data()) == 0) continue;
         std::array<unsigned char, 26> channel_metadata{};
         if (!read(input, channel_metadata)) return std::unexpected(ScopeDrcError::Truncated);
-        enabled[channel] = true;
-        probe_indices[channel] = word(channel_metadata.data() + 4);
+        probe = word(channel_metadata.data() + 4);
     }
-    if (std::ranges::none_of(enabled, [](bool value) { return value; }))
+    if (std::ranges::all_of(probes, [](int probe) { return probe < 0; }))
         return std::unexpected(ScopeDrcError::InvalidRecord);
     if (auto result = skip_acquisition_tail(input); !result) return std::unexpected(result.error());
+    return probes;
+}
 
+template <typename ReadPayload>
+std::expected<void, ScopeDrcError> scan_frame(
+    std::istream& input, const ChannelProbes& probes, std::uint64_t frame, ReadPayload read_payload) {
     std::array<unsigned char, 8> header{};
-    std::array<std::int16_t, 8192> samples{};
-    std::array<unsigned char, samples.size() * 2> payload{};
+    for (std::size_t channel = 0; channel < probes.size(); ++channel) {
+        if (probes[channel] < 0) continue;
+        if (!read(input, header)) return std::unexpected(ScopeDrcError::Truncated);
+        const auto count = dword(header.data());
+        const auto vertical = word(header.data() + 4);
+        const auto timebase = word(header.data() + 6);
+        if (count == 0 || vertical >= 9 || timebase >= 41)
+            return std::unexpected(ScopeDrcError::InvalidRecord);
+        const ScopeDrcWaveform waveform{frame, static_cast<unsigned>(channel + 1),
+            static_cast<unsigned>(probes[channel]), vertical, timebase, 0, count, {}};
+        if (auto result = read_payload(waveform); !result) return result;
+    }
+    return {};
+}
+
+std::expected<void, ScopeDrcError> decode_frame(
+    std::istream& input, const ChannelProbes& probes, std::uint64_t frame,
+    const std::function<bool(const ScopeDrcWaveform&)>& visitor) {
+    std::array<std::int16_t, 8192> samples;
+    std::array<unsigned char, samples.size() * 2> payload;
+    return scan_frame(input, probes, frame, [&](ScopeDrcWaveform waveform)
+        -> std::expected<void, ScopeDrcError> {
+        while (waveform.sample_offset < waveform.sample_count) {
+            const auto length = std::min(waveform.sample_count - waveform.sample_offset,
+                                         static_cast<std::uint32_t>(samples.size()));
+            if (!read(input, std::span(payload).first(length * 2)))
+                return std::unexpected(ScopeDrcError::Truncated);
+            for (std::size_t i = 0; i < length; ++i)
+                samples[i] = std::bit_cast<std::int16_t>(word(payload.data() + i * 2));
+            waveform.samples = std::span(samples).first(length);
+            if (!visitor(waveform)) return std::unexpected(ScopeDrcError::Cancelled);
+            waveform.sample_offset += length;
+        }
+        return {};
+    });
+}
+
+} // namespace
+
+std::expected<std::uint64_t, ScopeDrcError> read_scope_drc(
+    std::istream& input, const std::function<bool(const ScopeDrcWaveform&)>& visitor) {
+    const auto probes = read_metadata(input);
+    if (!probes) return std::unexpected(probes.error());
     std::uint64_t frame = 0;
     while (input.peek() != std::istream::traits_type::eof()) {
-        for (std::size_t channel = 0; channel < enabled.size(); ++channel) {
-            if (!enabled[channel]) continue;
-            if (!read(input, header)) return std::unexpected(ScopeDrcError::Truncated);
-            const auto count = dword(header.data());
-            const auto vertical = word(header.data() + 4);
-            const auto timebase = word(header.data() + 6);
-            if (count == 0 || vertical >= 9 || timebase >= 41)
-                return std::unexpected(ScopeDrcError::InvalidRecord);
-            std::uint32_t offset = 0;
-            while (offset < count) {
-                const auto length = std::min(count - offset, static_cast<std::uint32_t>(samples.size()));
-                if (!read(input, std::span(payload).first(length * 2)))
-                    return std::unexpected(ScopeDrcError::Truncated);
-                for (std::size_t i = 0; i < length; ++i)
-                    samples[i] = std::bit_cast<std::int16_t>(word(payload.data() + i * 2));
-                if (!visitor({frame, static_cast<unsigned>(channel + 1), probe_indices[channel],
-                              vertical, timebase, offset, count, std::span(samples).first(length)}))
-                    return std::unexpected(ScopeDrcError::Cancelled);
-                offset += length;
-            }
-        }
+        if (auto result = decode_frame(input, *probes, frame, visitor); !result)
+            return std::unexpected(result.error());
         ++frame;
     }
     if (input.bad() || !input.eof() || frame == 0) return std::unexpected(ScopeDrcError::Truncated);
     return frame;
+}
+
+std::expected<IndexedScopeDrc, ScopeDrcError> IndexedScopeDrc::open(const std::filesystem::path& path) {
+    IndexedScopeDrc result;
+    auto& input = result.input_;
+    input.open(path, std::ios::binary);
+    if (!input) return std::unexpected(ScopeDrcError::OpenFailed);
+    input.seekg(0, std::ios::end);
+    const auto length = input.tellg();
+    input.seekg(0);
+    const auto probes = read_metadata(input);
+    if (!probes) return std::unexpected(probes.error());
+    result.probe_indices_ = *probes;
+    auto offset = input.tellg();
+    while (offset >= 0 && offset < length) {
+        const auto scanned = scan_frame(input, *probes, result.frame_offsets_.size(),
+            [&](const ScopeDrcWaveform& waveform) -> std::expected<void, ScopeDrcError> {
+                const auto start = input.tellg();
+                const auto bytes = static_cast<std::streamoff>(waveform.sample_count) * 2;
+                if (start < 0 || bytes > length - start || !input.seekg(bytes, std::ios::cur))
+                    return std::unexpected(ScopeDrcError::Truncated);
+                return {};
+            });
+        if (!scanned) return std::unexpected(scanned.error());
+        result.frame_offsets_.push_back(offset);
+        offset = input.tellg();
+    }
+    if (offset != length || result.frame_offsets_.empty())
+        return std::unexpected(ScopeDrcError::Truncated);
+    return result;
+}
+
+std::expected<void, ScopeDrcError> IndexedScopeDrc::read_frame(
+    std::size_t frame, const std::function<bool(const ScopeDrcWaveform&)>& visitor) {
+    if (frame >= frame_offsets_.size()) return std::unexpected(ScopeDrcError::FrameOutOfRange);
+    input_.clear();
+    if (!input_.seekg(frame_offsets_[frame])) return std::unexpected(ScopeDrcError::Truncated);
+    return decode_frame(input_, probe_indices_, frame, visitor);
 }
 
 } // namespace hantek::storage

@@ -1,14 +1,20 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <expected>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <istream>
 #include <span>
+#include <vector>
 
 namespace hantek::storage {
 
-enum class ScopeDrcError { Truncated, UnsupportedMetadata, InvalidRecord, Cancelled };
+enum class ScopeDrcError {
+    Truncated, UnsupportedMetadata, InvalidRecord, Cancelled, OpenFailed, FrameOutOfRange
+};
 
 struct ScopeDrcWaveform {
     std::uint64_t frame;
@@ -25,5 +31,21 @@ struct ScopeDrcWaveform {
 // A caller publishing an output file should stage it until this returns success.
 [[nodiscard]] std::expected<std::uint64_t, ScopeDrcError> read_scope_drc(
     std::istream& input, const std::function<bool(const ScopeDrcWaveform&)>& visitor);
+
+// Indexes the record boundaries of one immutable segment. Frame positions
+// preserve file order and do not represent elapsed acquisition time.
+class IndexedScopeDrc {
+public:
+    [[nodiscard]] static std::expected<IndexedScopeDrc, ScopeDrcError>
+    open(const std::filesystem::path& path);
+    [[nodiscard]] std::size_t frame_count() const noexcept { return frame_offsets_.size(); }
+    [[nodiscard]] std::expected<void, ScopeDrcError> read_frame(
+        std::size_t frame, const std::function<bool(const ScopeDrcWaveform&)>& visitor);
+
+private:
+    std::ifstream input_;
+    std::array<int, 8> probe_indices_{};
+    std::vector<std::streamoff> frame_offsets_;
+};
 
 } // namespace hantek::storage
