@@ -961,3 +961,7 @@ Para reproduzir a auditoria de uma sessão longa no Linux, execute `python3 tool
 No WSL2, uma captura simulada de três segundos com oito canais e rotação a cada segundo passou na verificação de manifesto final, com três segmentos, 24 blocos e 24.000 amostras por canal. Após alterar um byte no primeiro segmento desse fixture descartável, o verificador rejeitou o arquivo por divergência de CRC32.
 
 Aos 285 min, o segmento USB 57 fechou normalmente com 46.087 blocos consecutivos, sem lacunas nem corrupção. O CRC32 integral d8d19f13 coincidiu com o manifesto. O total auditado chegou a 2.491.216 blocos USB. A sessão simulada seguia com 23 segmentos auditados e 192.740 blocos. Ambos os ensaios longos continuavam ativos.
+
+### Revalidação offline de processamento e presets no WSL2
+
+Na revisão 91035ef, reconstruí os alvos e executei oito testes com Qt em modo offscreen. Passaram TestAutomotivePresets, TestPresetApplication, TestMeasurementCorrections, TestTwentyMeasurements, TestFftIntegration, TestMathChannels, TestCursorSystem e TestReferenceTrace. A evidência cobre os respectivos cenários automatizados de C11 a C13. Os ensaios de integração com o serviço e de bancada conservam seus critérios próprios.
