@@ -265,7 +265,7 @@ void test_policy_block_producer_timeout() {
 
 }
 
-void test_emergency_abort_wakes_blocked_producer(bool sink_succeeds) {
+void test_failed_queue_wakes_blocked_producer(bool cancel, bool sink_succeeds) {
     using namespace std::chrono_literals;
     std::promise<void> release_sink;
     auto sink_gate = release_sink.get_future();
@@ -286,17 +286,24 @@ void test_emergency_abort_wakes_blocked_producer(bool sink_succeeds) {
     });
     const bool started = producer_started.wait_for(1s) == std::future_status::ready;
     const bool blocked = producer.wait_for(50ms) == std::future_status::timeout;
-    auto abort = std::async(std::launch::async, [&] { queue.emergency_abort(); });
-    const bool woke_before_sink = producer.wait_for(1s) == std::future_status::ready;
-    release_sink.set_value();
-    abort.get();
+    bool woke_promptly;
+    if (cancel) {
+        auto abort = std::async(std::launch::async, [&] { queue.emergency_abort(); });
+        woke_promptly = producer.wait_for(1s) == std::future_status::ready;
+        release_sink.set_value();
+        abort.get();
+    } else {
+        release_sink.set_value();
+        woke_promptly = producer.wait_for(1s) == std::future_status::ready;
+    }
     const bool accepted = producer.get();
+    queue.finish();
 
-    TEST_ASSERT(filled && started && blocked && woke_before_sink && !accepted);
+    TEST_ASSERT(filled && started && blocked && woke_promptly && !accepted);
     const auto stats = queue.statistics();
     TEST_ASSERT(stats.rejected == 1 && stats.abandoned == (sink_succeeds ? 1u : 2u));
     TEST_ASSERT(stats.occupied_slots == 0 && stats.in_flight_bytes == 0);
-    TEST_ASSERT(queue.error() == core::DeviceError::OperationCancelled);
+    TEST_ASSERT(queue.error() == (cancel ? core::DeviceError::OperationCancelled : core::DeviceError::IoError));
 }
 
 // 5. Abort de emergencia fecha em tempo deterministico (< 100 ms) mesmo sob backlog
@@ -487,8 +494,11 @@ int main() {
     run_test("test_policy_block_producer", test_policy_block_producer);
     run_test("test_policy_block_producer_timeout", test_policy_block_producer_timeout);
     run_test("test_emergency_abort_wakes_blocked_producer", [] {
-        test_emergency_abort_wakes_blocked_producer(true);
-        test_emergency_abort_wakes_blocked_producer(false);
+        test_failed_queue_wakes_blocked_producer(true, true);
+        test_failed_queue_wakes_blocked_producer(true, false);
+    });
+    run_test("test_sink_failure_wakes_blocked_producer", [] {
+        test_failed_queue_wakes_blocked_producer(false, false);
     });
     run_test("test_emergency_abort_deterministic_time", test_emergency_abort_deterministic_time);
     run_test("test_memory_and_in_flight_accounting", test_memory_and_in_flight_accounting);

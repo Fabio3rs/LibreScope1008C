@@ -243,6 +243,7 @@ private:
         statistics_.abandoned += size_;
         size_ = 0;
         in_flight_bytes_ = 0;
+        space_available_.notify_all();
     }
 
     void consume() {
