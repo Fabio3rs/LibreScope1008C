@@ -1075,3 +1075,7 @@ No Windows x64 MinGW Release, TestIndexedCaptureReplay e TestStreamingExport pas
 No WSL2, o daemon simulado atingiu 28.800,0 s e publicou o manifesto final Normal. Foram 28 segmentos, 230.399 blocos e 230.399.000 amostras por canal em oito canais. A auditoria confirmou tamanho, CRC integral, sequência, trailer e totais para o prefixo de 27 segmentos. No segmento final foram verificados 4.139 blocos, sequência inicial 226.260, trailer normal, zero lacunas ou corrupção e CRC32 b667e923. Os totais combinados conferiram com o manifesto final. O log registra fila de pico 43/64, zero recusas, abandonos, lacunas, overruns e erros. O processo encerrou. Artefatos em .work/soak-roll-wsl2-8h-20261126-145748.
 
 A captura física atingiu seis horas. O segmento USB 72 fechou com 42.163 blocos consecutivos, CRC32 bf1532e4, trailer normal e zero novas lacunas ou corrupção. O processo físico seguia gravando.
+
+No WSL2, o replay das últimas 32 amostras por canal pelo manifesto final simulado coincidiu com a leitura direta do segmento 28, incluindo os oito canais e os carimbos absolutos, sem lacunas. Com cache zero e RLIMIT_AS de 128 MiB, o pico residente foi 13.572 KiB. O manifesto completo levou 125,86 s para abrir e exportar o recorte, frente a 2,20 s para o segmento direto. O scanner verifica toda a sessão de aproximadamente 7 GiB antes do primeiro recorte. Probe local em .work/test-sim-soak-tail.py.
+
+Aos 365 min, o segmento USB 73 fechou com 42.405 blocos consecutivos, CRC32 integral d05fe582 igual ao manifesto, trailer normal e zero novas lacunas ou corrupção.
