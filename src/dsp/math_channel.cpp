@@ -118,11 +118,11 @@ namespace {
 
 float divide_sample(float numerator, float denominator, MathResult& result) {
     constexpr auto invalid = std::numeric_limits<float>::quiet_NaN();
-    if (std::isfinite(denominator) && std::abs(denominator) < 1e-7f) {
+    if (!std::isfinite(numerator) || !std::isfinite(denominator)) return invalid;
+    if (std::abs(denominator) < 1e-7f) {
         result.division_by_zero_occurred = true;
         return invalid;
     }
-    if (!std::isfinite(numerator) || !std::isfinite(denominator)) return invalid;
     const float quotient = numerator / denominator;
     if (std::isfinite(quotient)) return quotient;
     result.division_overflow_occurred = true;

@@ -420,6 +420,21 @@ void test_division_overflow_status() {
     }
 }
 
+void test_division_does_not_count_missing_numerator_as_zero_division() {
+    const std::vector<float> input{std::numeric_limits<float>::quiet_NaN(), 6.0f};
+    const std::vector<float> aligned_divisor{0.0f, 2.0f};
+    const std::vector<float> interpolated_divisor{0.0f, 4.0f};
+    const auto aligned = MathProcessor::compute(MathOperator::Divide, input, 1000, PhysicalUnit::Volts,
+                                                aligned_divisor, 1000, PhysicalUnit::Volts);
+    const auto interpolated = MathProcessor::compute(MathOperator::Divide, input, 2000, PhysicalUnit::Volts,
+                                                     interpolated_divisor, 1000, PhysicalUnit::Volts);
+    for (const auto* result : {&aligned, &interpolated}) {
+        TEST_ASSERT(result->valid && result->status == MathStatus::Success);
+        TEST_ASSERT(!result->division_by_zero_occurred && !result->division_overflow_occurred);
+        TEST_ASSERT(std::isnan(result->samples[0]) && result->samples[1] == 3.0f);
+    }
+}
+
 int main() {
     std::cout << "=== TestMathChannels (G22) ===\n";
     run_test("test_math_addition_subtraction_same_units", test_math_addition_subtraction_same_units);
@@ -435,6 +450,8 @@ int main() {
     run_test("test_math_derived_units_volts_squared_and_ratio", test_math_derived_units_volts_squared_and_ratio);
     run_test("test_math_nan_inf_protection", test_math_nan_inf_protection);
     run_test("test_division_overflow_status", test_division_overflow_status);
+    run_test("missing numerator does not report zero division",
+             test_division_does_not_count_missing_numerator_as_zero_division);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;
