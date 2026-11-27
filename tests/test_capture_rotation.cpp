@@ -166,6 +166,37 @@ void test_rotation_preserves_raw_transforms() {
     TEST_ASSERT(!indexed.is_open());
 }
 
+void test_manifest_rejects_a_segment_from_another_session() {
+    const auto directory = test::temp_directory();
+    const auto record = [&](const char* filename) {
+        RotatingCaptureWriter writer;
+        TEST_ASSERT(writer.open(directory / filename, 50'000, 1));
+        TEST_ASSERT(writer.write_batch(make_batch(0, 200, 1)));
+        TEST_ASSERT(writer.close());
+        std::ifstream input(writer.manifest_path());
+        const std::string text((std::istreambuf_iterator<char>(input)), {});
+        std::string error;
+        auto manifest = json11::Json::parse(text, error).object_items();
+        TEST_ASSERT(error.empty());
+        return manifest;
+    };
+    auto original = record("original.lsrec");
+    auto other = record("other.lsrec");
+    TEST_ASSERT(original["session_uuid"] != other["session_uuid"]);
+    // Keep the original session UUID, but take the foreign segment and its valid CRC.
+    original["segments"] = other["segments"];
+    const auto mixed = directory / "mixed.manifest.json";
+    {
+        std::ofstream output(mixed);
+        output << json11::Json(std::move(original)).dump();
+        TEST_ASSERT(output.good());
+    }
+    IndexedCaptureReader indexed;
+    const auto opened = indexed.open_session(mixed);
+    TEST_ASSERT(!opened && opened.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(!indexed.is_open());
+}
+
 void test_rotation_by_duration() {
     const std::filesystem::path base = test::temp_directory() / "test_rot_time.lsrec";
 
@@ -522,6 +553,7 @@ int main() {
 #endif
     run_test("test_rotation_by_size", test_rotation_by_size);
     run_test("test_rotation_preserves_raw_transforms", test_rotation_preserves_raw_transforms);
+    run_test("test_manifest_rejects_a_segment_from_another_session", test_manifest_rejects_a_segment_from_another_session);
     run_test("test_rotation_by_duration", test_rotation_by_duration);
     run_test("test_manifest_generation_and_validation", test_manifest_generation_and_validation);
     run_test("test_low_disk_space_clean_stop", test_low_disk_space_clean_stop);
