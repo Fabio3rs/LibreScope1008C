@@ -528,6 +528,9 @@ static std::expected<std::string, std::string> build_report_html(
              << "<span class=\"meta-value\">Índice de amostra</span></div>\n";
     }
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
+    if (data.time_quality)
+        html << "    <div class=\"meta-item\"><span class=\"meta-label\">Origem do relógio das amostras</span>"
+             << "<span class=\"meta-value\">" << core::to_string(*data.time_quality) << "</span></div>\n";
     if (data.reference_trace)
         html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa da referência</span><span class=\"meta-value\">"
              << format_frequency(data.reference_sample_rate_hz).toStdString() << "</span></div>\n";

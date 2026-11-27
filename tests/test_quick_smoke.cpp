@@ -1820,6 +1820,12 @@ int main(int argc, char* argv[]) {
         if (!unknownExport.open(QIODevice::ReadOnly) ||
             !unknownExport.readAll().contains("SampleIndex,CH1_V,CH2_V,Gap\n0,1.00000,2.00000,0\n"))
             return smoke_failure(__LINE__);
+        QFile unknownReport(gapDir.filePath(QStringLiteral("unknown-clock.html")));
+        if (!scope_ctrl.exportHtmlReport(unknownReport.fileName(), {{"include_waveform_image", false}}) ||
+            !unknownReport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        const auto reportContents = unknownReport.readAll();
+        if (!reportContents.contains("Índice de amostra</span>") ||
+            !reportContents.contains(">Unknown</span>")) return smoke_failure(__LINE__);
         auto knownClock = unknownClock;
         knownClock.time_quality = core::TimeQuality::HardwareClock;
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)

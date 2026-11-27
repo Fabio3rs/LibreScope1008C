@@ -50,6 +50,7 @@ struct ReportOptions {
 /// Dados e traços analógicos e digitais preparados para exportação
 struct WaveformExportData {
     std::optional<core::SignalSource> source;
+    std::optional<core::TimeQuality> time_quality;
     bool gap_before{false};
     uint64_t gap_duration_ns{0};
     double sample_rate_hz{100'000.0};

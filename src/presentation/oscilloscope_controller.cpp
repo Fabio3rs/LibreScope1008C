@@ -4034,6 +4034,7 @@ storage::WaveformExportData prepare_export_data(
     storage::WaveformExportData d;
     if (batch.max_voltage_sample_count() > 0) {
         d.source = batch.source;
+        d.time_quality = batch.time_quality;
         d.gap_before = batch.has_gap_before();
         d.gap_duration_ns = batch.gap_duration_ns;
     }
