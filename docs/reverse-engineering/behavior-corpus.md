@@ -63,6 +63,8 @@ O probe e o verificador aceitam um tamanho opcional `256`, `1024` ou `2048`. Com
 
 O tamanho 512 também é aceito pelos dois programas. No Windows MinGW x86, a mesma DLL passou nos 36 pares de N=512 contra a DFT direta. A saída local `.work/vendor-fft/differential-n512.jsonl` tem SHA-256 `0bbaa6fdf66eeca26da6965b6c9298227b2dbf8b06fe7381ad4e634b3d57d779`.
 
+Passe o tamanho seguido de `--impulse` ao probe e ao verificador para acrescentar um impulso de 1 V na posição N/8. Em N=512, os 48 pares passaram no Windows MinGW x86. Na janela Bartlett, o bin linear 1 foi 6,834 mV na DLL e 1,961 mV no LibreScope, de acordo com os pesos diferentes das duas janelas. A saída `.work/vendor-fft/differential-n512-impulse.jsonl` tem SHA-256 `b868e00158f115088403c5a60b29f86af6ff48acd510c9c6b9c2e621f2529419`. A opção é independente do corpus de 36 pares já publicado.
+
 | Entrada e escala | DLL | LibreScope |
 | --- | --- | --- |
 | Senoide 1 V pico no bin 64, linear, janelas retangular, Hann, Hamming e Blackman | Pico no bin 64 | Mesmo pico e diferença absoluta menor que 1 µV em todos os 512 bins comuns |

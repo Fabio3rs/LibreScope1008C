@@ -1,4 +1,5 @@
 """Check the documented differential FFT cases from vendor_fft_probe JSONL."""
+import argparse
 import itertools
 import cmath
 import json
@@ -9,10 +10,11 @@ from pathlib import Path
 
 
 SIGNALS = ("sine_1vpk_bin64", "sine_1vpk_bin64_5", "dc_1v")
+IMPULSE = "impulse_n_over_8"
 TOLERANCE = 1e-6
 
 
-def reference_linear(n, vendor=False):
+def reference_linear(n, vendor=False, include_impulse=False):
     """Compute the probe spectra directly from the input and window weights."""
     cosines = [(1,), (.5, -.5), (.54, -.46), (.42, -.5, .08), None,
                (.5, -.965, .645, -.194, .0161)]
@@ -31,6 +33,8 @@ def reference_linear(n, vendor=False):
             if not vendor:
                 samples = [struct.unpack("f", struct.pack("f", sample))[0] for sample in samples]
             weighted[signal, window] = [s * w / weight_sum for s, w in zip(samples, weights)]
+        if include_impulse:
+            weighted[IMPULSE, window] = [weights[i] / weight_sum if i == n // 8 else 0 for i in range(n)]
 
     magnitudes = {key: [] for key in weighted}
     for k in range(n // 2 + 1):
@@ -41,10 +45,11 @@ def reference_linear(n, vendor=False):
     return magnitudes
 
 
-def check(path, n):
-    expected = set(itertools.product(SIGNALS, range(6), range(2)))
-    reference = reference_linear(n)
-    vendor_reference = reference_linear(n, vendor=True)
+def check(path, n, include_impulse=False):
+    signals = (*SIGNALS, IMPULSE) if include_impulse else SIGNALS
+    expected = set(itertools.product(signals, range(6), range(2)))
+    reference = reference_linear(n, include_impulse=include_impulse)
+    vendor_reference = reference_linear(n, vendor=True, include_impulse=include_impulse)
     seen = set()
     spectra = {}
     with path.open(encoding="utf-8") as corpus:
@@ -86,7 +91,7 @@ def check(path, n):
                     raise ValueError(f"Vendor Bartlett response no longer matches a ramp for {key}")
     if seen != expected:
         raise ValueError(f"Missing spectra: {sorted(expected - seen)}")
-    for signal, window in itertools.product(SIGNALS, range(6)):
+    for signal, window in itertools.product(signals, range(6)):
         vendor_linear, local_linear = spectra[signal, window, 0]
         vendor_db, local_db = spectra[signal, window, 1]
         previous_db = 0
@@ -102,10 +107,13 @@ def check(path, n):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("256", "512", "1024", "2048")):
-        sys.exit("Usage: check_vendor_fft_corpus.py <differential.jsonl> [256|512|1024|2048]")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("corpus", type=Path)
+    parser.add_argument("n", nargs="?", type=int, choices=(256, 512, 1024, 2048), default=1024)
+    parser.add_argument("--impulse", action="store_true")
+    args = parser.parse_args()
     try:
-        check(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) == 3 else 1024)
+        check(args.corpus, args.n, args.impulse)
     except (ValueError, OSError, KeyError, TypeError) as error:
         sys.exit(str(error))
-    print("36 pairs checked against direct DFT references for LibreScope and the vendor.")
+    print(f"{48 if args.impulse else 36} pairs checked against direct DFT references for LibreScope and the vendor.")
