@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C09/C19: buffer de escrita de 64 KiB na exportação CSV. No WSL2/ext4, 11 pares alternados após aquecimento exportaram 100.000 amostras por canal do segmento físico USB 33, oito canais, cache desativado e lotes de 4.096. A mediana de parede caiu de 92,38 para 86,62 ms, com faixas de 84,16–102,21 ms e 84,02–94,00 ms. O contador `syscw` de `/proc/<pid>/io`, incluindo a saída de progresso redirecionada, caiu de 995 para 148 chamadas por processo. Todos os CSVs tiveram o mesmo SHA-256. `TestStreamingExport` passou no Windows e WSL2. A contagem de chamadas foi medida no WSL2.
+
 C09/C19: no mesmo segmento físico USB 33 e build Release WSL2, um probe abriu o índice uma vez por processo e executou 256 leituras de 4.096 amostras em oito canais, percorrendo a mesma região em ida e volta com passo de 137 amostras. Medianas de cinco rodadas por configuração após descartar a primeira, em ordem rotativa. O p95 abaixo é a mediana dos p95 das rodadas. A medição exclui abertura, verificação da assinatura e renderização Qt.
 
 | Limite do cache | Mediana por janela | p95 por janela | Pico contabilizado no cache | Acertos / faltas |

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <locale>
 #include <optional>
@@ -141,7 +142,10 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     ProgressCallback progress_cb,
     const std::atomic<bool>* cancel_flag
 ) {
-    std::ofstream os(output_path, std::ios::binary | std::ios::trunc);
+    std::array<char, 64 * 1024> output_buffer;
+    std::ofstream os;
+    os.rdbuf()->pubsetbuf(output_buffer.data(), output_buffer.size());
+    os.open(output_path, std::ios::binary | std::ios::trunc);
     if (!os.is_open()) {
         return std::unexpected(core::DeviceError::IoError);
     }
