@@ -1362,6 +1362,7 @@ ApplicationWindow {
 
     FileDialog {
         id: fileDialog
+        objectName: "captureFileDialog"
         title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
         nameFilters: ["Capturas e sessões (*.lsrec *.amr *.json *.csv)", "Todos os Arquivos (*.*)"]

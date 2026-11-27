@@ -1802,12 +1802,15 @@ int main(int argc, char* argv[]) {
 
     {
         if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
-        QFile nativeCsv(gapDir.filePath(QStringLiteral("captura legada.csv")));
+        QFile nativeCsv(gapDir.filePath(QStringLiteral("captura legada Ω.CSV")));
         if (!nativeCsv.open(QIODevice::WriteOnly) ||
             nativeCsv.write("#CLOCK=0.0005\r\n#SIZE=3\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n0,0,0\r\n2,0,0\r\n") < 0)
             return smoke_failure(__LINE__);
         nativeCsv.close();
-        if (!scope_ctrl.loadScopeCsvFile(QUrl::fromLocalFile(nativeCsv.fileName()).toString()) ||
+        auto* captureDialog = window->findChild<QObject*>("captureFileDialog");
+        if (!captureDialog ||
+            !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
+            !QMetaObject::invokeMethod(captureDialog, "accepted") ||
             !scope_ctrl.scope_csv_loaded() || scope_ctrl.sample_timing_available() ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}) ||
             scope_ctrl.getMeasurement(0, "vpp") != "3,00 V" ||
