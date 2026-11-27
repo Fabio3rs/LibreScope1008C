@@ -44,6 +44,10 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C13/C17: com os binários Release recompilados após `e934ea2c`, `librescope_export --drc-session-csv` reexportou os três DRCs do Scope Demo disponíveis no checkout. Os arquivos tinham 36, 27 e 125 quadros. Em cada caso, Windows e WSL2 produziram CSVs com o mesmo SHA-256 entre si e com o controle registrado em [Formatos legados](../reverse-engineering/legacy-formats.md#7-gravador-drc-e-dfr). Artefatos em `.work/drc-recheck-4ef8bd76-01e5-402a-b1ca-b76419b9a116` e `/tmp/librescope-drc-recheck.RQO9ef`. A busca no checkout encontrou somente as três amostras Demo.
+
+C12: em `6882aed6`, `TestLocalService` enfileira Start, ajuste do orçamento de RAM e Single enquanto o preset aguarda confirmação. Com a máscara divergente na resposta, o controlador envia apenas o ajuste independente e mantém o preset anterior. Passou offscreen no Windows com Qt 6.7 (14,32 s) e no WSL2 com Qt 6.4.2 (12,72 s). O cenário usa um peer local simulado.
+
 C07/C18: o auditor de `5fc54938` revalidou os 39 segmentos fechados do checkpoint físico a partir de uma cópia estável do manifesto no WSL2. O `manifest_sha256` do JSON coincidiu com o `sha256sum` independente (`5ea366f3d206fb827c961d44a472569ad7db8c78aa1e350d4ed8158f65c4cec8`). A cópia e o JSON permanecem em `/tmp/librescope-manifest-proof.0eZMGh`. A aquisição continuava ativa durante a leitura dos segmentos fechados.
 
 C07/C08/C18: com o daemon da aquisição física pós-queda ainda ativo no WSL2, o auditor em `272a7af6` conferiu o manifesto parcial com `--checkpoint --expected-gaps 1 --min-span-seconds 10800 --expected-storage raw --expected-channel-mask 255`. Foram 39 segmentos fechados, 464.753 blocos e 1.039.194 amostras por canal em 11.701,717 s. A única lacuna permaneceu no segmento 13 e a captura seguiu pelo menos até o segmento 40. O maior intervalo entre entregas foi de 1.121,152 ms na lacuna e de 45,359 ms em rotação. Resultado em `/tmp/librescope-checkpoint.t91QJE/audit.json`. Este checkpoint confirma a retomada sustentada nessa sessão. O critério final de oito horas com zero lacunas segue em aberto.
