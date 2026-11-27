@@ -122,6 +122,25 @@ void test_usb_generator_protocol_exchange() {
     require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
             "confirmed identical pattern was sent to USB again");
 
+    auto changed = pattern;
+    changed[0] ^= 1;
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response({0xBF});
+    mock_ptr->queue_response({0x00});
+    require(!dev.configure_generator(50, changed) && mock_ptr->recorded_writes.size() == 8,
+            "partial upload did not fail at the first chunk");
+    require(!dev.configure_generator(50, pattern),
+            "previous configuration appeared confirmed after a partial upload");
+
+    dev.close();
+    setup_mock_open(mock_ptr);
+    require(dev.open().has_value(), "could not reopen after a failed generator upload");
+    mock_ptr->recorded_writes.clear();
+    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB8, 0xB9})
+        mock_ptr->queue_response({ack});
+    require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
+            "reopened device did not resend the full configuration");
+
     require(!dev.is_generator_running(), "Generator must not be running yet");
     std::cout << "[PASS] test_usb_generator_protocol_exchange" << std::endl;
 }
