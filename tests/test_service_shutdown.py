@@ -262,6 +262,74 @@ def check_private_socket(executable, directory):
                 service.wait()
 
 
+def check_restart_after_write_failure(executable, directory):
+    import resource
+
+    def limit_capture_size():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (40_000, 40_000))
+
+    name = "write-failure"
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(directory))
+    with subprocess.Popen(
+        [executable, "--serve", name, directory], env=env, preexec_fn=limit_capture_size,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as daemon:
+        try:
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    peer = connect_peer(directory, name)
+                    break
+                except OSError:
+                    if daemon.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError("service endpoint unavailable")
+                    time.sleep(.04)
+            with peer:
+                def request(op, **fields):
+                    peer.write(json.dumps({"v": 1, "op": op, **fields}).encode() + b"\n")
+                    peer.flush()
+                    result = json.loads(peer.readline())
+                    assert result["ok"], result
+                    return result
+
+                def wait_status(predicate):
+                    deadline = time.monotonic() + 5
+                    while True:
+                        status = request("status")
+                        if predicate(status):
+                            return status
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError(f"Unexpected worker state: {status}")
+                        time.sleep(.02)
+
+                request("configure", device="sim", channels=2, rate=3,
+                        storage="volts", mode="triggered")
+                failed = Path(request("start")["file"])
+                status = wait_status(lambda s: s["state"] == "error")
+                assert "I/O error" in status["error"] and failed.stat().st_size == 40_000, status
+                original = failed.read_bytes()
+                started = request("start", rotate_bytes=1)
+                assert Path(started["file"]) != failed and not started["error"], started
+                wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) >= 2)
+                request("stop")
+                finished = wait_status(lambda s: s["state"] in ("finished", "error"))
+                assert finished["state"] == "finished", finished
+                manifest_path = Path(finished["manifest"])
+                manifest = json.loads(manifest_path.read_bytes())
+                assert manifest["final"] and len(manifest["segments"]) >= 2, manifest
+                for segment in manifest["segments"]:
+                    subprocess.run(
+                        [executable, "--verify-file", manifest_path.parent / segment["file_name"]],
+                        check=True, timeout=5,
+                    )
+                assert failed.read_bytes() == original
+        finally:
+            if daemon.poll() is None:
+                daemon.terminate()
+                daemon.wait(timeout=5)
+
+
 def main():
     if os.name == "nt" and "--console-child" not in sys.argv:
         # A process group can receive Ctrl+Break only within the sender's console.
@@ -282,6 +350,8 @@ def main():
         observer = sys.argv[sys.argv.index("--observer") + 1] if "--observer" in sys.argv else None
         check_daemon(sys.argv[1], directory, False, observer)
         check_daemon(sys.argv[1], directory, True)
+        if sys.platform.startswith("linux"):
+            check_restart_after_write_failure(sys.argv[1], directory)
     return 0
 
 
