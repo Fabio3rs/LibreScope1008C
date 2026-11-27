@@ -797,43 +797,43 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 
     core::SampleBatch batch;
     BlockHeader header{};
-    CaptureReader::PayloadVisitor visit_payload;
-    if (slice) {
-        const auto& file_header = reader.header();
-        const bool raw = has_extended_capture_header(file_header.version) &&
-                         file_header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
-        const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
-        visit_payload = [&, raw, sample_bytes](const BlockHeader& block, size_t offset, std::span<const uint8_t> chunk) {
-            if (block.points_per_channel != entry.points_per_channel) return;
-            const size_t channel_bytes = block.points_per_channel * sample_bytes;
-            size_t channel_start = 0;
-            for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-                if (!(block.channel_mask & (1u << ch))) continue;
-                const size_t start = channel_start;
-                channel_start += channel_bytes;
-                if (!(slice->channel_mask & (1u << ch))) continue;
-                const size_t begin = std::max(start + slice->begin * sample_bytes, offset);
-                const size_t end = std::min(start + slice->end * sample_bytes, offset + chunk.size());
-                if (begin >= end) continue;
-                auto& values = batch.channels[ch];
-                if (values.empty()) {
-                    values.reserve(slice->end - slice->begin);
-                    if (raw) batch.transforms[ch] = reader.raw_transform(ch);
-                }
-                for (size_t pos = begin; pos < end; pos += sample_bytes) {
-                    float value;
-                    if (raw) {
-                        core::RawSample code;
-                        std::memcpy(&code, chunk.data() + pos - offset, sizeof(code));
-                        value = batch.transforms[ch].raw_to_physical(code);
-                    } else {
-                        std::memcpy(&value, chunk.data() + pos - offset, sizeof(value));
-                    }
-                    values.push_back(value);
-                }
+    const auto& file_header = reader.header();
+    const bool raw = has_extended_capture_header(file_header.version) &&
+                     file_header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
+    const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
+    const auto visit_slice = [&](const BlockHeader& block, size_t offset, std::span<const uint8_t> chunk) {
+        if (block.points_per_channel != entry.points_per_channel) return;
+        const size_t channel_bytes = block.points_per_channel * sample_bytes;
+        size_t channel_start = 0;
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+            if (!(block.channel_mask & (1u << ch))) continue;
+            const size_t start = channel_start;
+            channel_start += channel_bytes;
+            if (!(slice->channel_mask & (1u << ch))) continue;
+            const size_t begin = std::max(start + slice->begin * sample_bytes, offset);
+            const size_t end = std::min(start + slice->end * sample_bytes, offset + chunk.size());
+            if (begin >= end) continue;
+            auto& values = batch.channels[ch];
+            if (values.empty()) {
+                values.reserve(slice->end - slice->begin);
+                if (raw) batch.transforms[ch] = reader.raw_transform(ch);
             }
-        };
-    }
+            for (size_t pos = begin; pos < end; pos += sample_bytes) {
+                float value;
+                if (raw) {
+                    core::RawSample code;
+                    std::memcpy(&code, chunk.data() + pos - offset, sizeof(code));
+                    value = batch.transforms[ch].raw_to_physical(code);
+                } else {
+                    std::memcpy(&value, chunk.data() + pos - offset, sizeof(value));
+                }
+                values.push_back(value);
+            }
+        }
+    };
+    CaptureReader::PayloadVisitor visit_payload;
+    // The decoder visits the payload synchronously, so it can borrow this callable.
+    if (slice) visit_payload = std::cref(visit_slice);
     const auto decoded = reader.decode_next_block(&batch, nullptr, !slice, &header, nullptr, visit_payload,
                                                   /*include_session_id=*/!slice);
     if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
