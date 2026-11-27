@@ -760,13 +760,29 @@ else()
     set(CPACK_GENERATOR "TGZ;DEB")
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "Fabio Rossini Sluzala <fabio3rs@gmail.com>")
     set(CPACK_DEBIAN_PACKAGE_SECTION "electronics")
-    set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
+    if(NOT CMAKE_CROSSCOMPILING AND NOT DEFINED CPACK_DEBIAN_PACKAGE_SHLIBDEPS)
+        find_program(LIBRESCOPE_DPKG_SHLIBDEPS dpkg-shlibdeps)
+        if(LIBRESCOPE_DPKG_SHLIBDEPS)
+            set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+        endif()
+    endif()
+    if(NOT DEFINED CPACK_DEBIAN_PACKAGE_DEPENDS)
+        if(CPACK_DEBIAN_PACKAGE_SHLIBDEPS)
+            set(CPACK_DEBIAN_PACKAGE_DEPENDS "")
+        else()
+            set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
+        endif()
+    endif()
     if(TARGET hantek_quick AND QT_VERSION_MAJOR EQUAL 6)
-        string(APPEND CPACK_DEBIAN_PACKAGE_DEPENDS
-            ", qt6-qpa-plugins"
-            ", qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates"
-            ", qml6-module-qtquick-layouts, qml6-module-qtquick-window, qml6-module-qtqml-workerscript"
-            ", qml6-module-qtquick-dialogs, qml6-module-qt-labs-folderlistmodel")
+        set(librescope_qml_deps
+            qt6-qpa-plugins
+            qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates
+            qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-workerscript
+            qml6-module-qtquick-dialogs qml6-module-qt-labs-folderlistmodel)
+        if(CPACK_DEBIAN_PACKAGE_DEPENDS)
+            list(PREPEND librescope_qml_deps "${CPACK_DEBIAN_PACKAGE_DEPENDS}")
+        endif()
+        list(JOIN librescope_qml_deps ", " CPACK_DEBIAN_PACKAGE_DEPENDS)
         set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland")
     endif()
     if(CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
