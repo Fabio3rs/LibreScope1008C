@@ -65,7 +65,9 @@ Use uma sessão exclusiva de dois minutos, independente do ensaio de oito horas.
 python3 tools/run_manual_soak.py capture /caminho/librescope_acqd /var/tmp/librescope-usb-retomada --seconds 120 --rotate-seconds 10 --usb-timing
 ```
 
-Após a primeira rotação, desconecte o Hantek e espere o log registrar a interrupção. Reconecte antes de terminar o tempo da sessão. Se estiver usando WSL2 e o dispositivo tiver saído do Linux, restabeleça o encaminhamento USB/IP e anote essa intervenção. Mantenha o mesmo daemon em execução e confirme que os blocos voltaram a chegar.
+Faça uma captura para a retirada física do cabo USB e outra, em um diretório novo, para o corte da alimentação do instrumento. Se retirar o cabo também cortar a alimentação, registre que o ensaio exercitou os dois eventos juntos.
+
+Após a primeira rotação, provoque a interrupção e espere o log registrá-la. Restabeleça a conexão antes de terminar o tempo da sessão. Se estiver usando WSL2 e o dispositivo tiver saído do Linux, restabeleça o encaminhamento USB/IP e anote essa intervenção. Mantenha o mesmo daemon em execução e confirme que os blocos voltaram a chegar. Um ensaio com apenas detach e attach documenta a recuperação do encaminhamento USB/IP.
 
 Depois do encerramento, rode o auditor em modo final com a contagem esperada de lacunas.
 
@@ -83,4 +85,4 @@ Para exportar duas amostras em torno da retomada, use o `sample_index` de `gap_b
 librescope_export /var/tmp/librescope-usb-retomada/roll.lsrec.manifest.json --time-ref sample --start INDICE_ANTERIOR --count 2 -o retomada.csv
 ```
 
-Confira que as duas linhas consecutivas têm `Gap=0` e `Gap=1`, respectivamente. Se `resumed_sequence` for nulo, o índice marca uma lacuna terminal, após a última amostra legível, e o ensaio ainda não demonstrou retomada.
+Confira que as duas linhas consecutivas têm `Gap=0` e `Gap=1`, respectivamente. Com `--report-gap-boundaries`, o auditor exige uma sequência retomada para cada lacuna. Se o arquivo terminar na interrupção, o ensaio de retomada falha, mesmo que os dados anteriores tenham sido preservados.
