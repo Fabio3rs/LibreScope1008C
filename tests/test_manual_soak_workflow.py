@@ -39,6 +39,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert run["returncode"] == 0 and run["finished_utc"]
     assert run["daemon_sha256"] == hashlib.sha256(daemon.read_bytes()).hexdigest()
     assert not metadata.with_suffix(".tmp").exists()
+    run["argv"][2] = "usb"
+    metadata.write_text(json.dumps(run), encoding="utf-8")
+    wrong_storage = subprocess.run([*validate_usb, "--min-span-seconds", "3"], capture_output=True, text=True)
+    assert wrong_storage.returncode == 1 and "Expected raw storage, found volts" in wrong_storage.stderr
+    metadata.write_bytes(original)
     duplicate = subprocess.run(capture, capture_output=True, text=True)
     assert duplicate.returncode == 1 and metadata.read_bytes() == original
 

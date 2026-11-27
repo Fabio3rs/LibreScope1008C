@@ -92,6 +92,7 @@ def main():
             command.append("--checkpoint")
         else:
             check_capture_result(directory, args.device)
+            command.extend(["--expected-storage", "raw" if args.device == "usb" else "volts"])
         return subprocess.run(command).returncode
 
     rate = args.rate if args.rate is not None else {"usb": 10, "sim": 3}[args.device]
