@@ -6,10 +6,28 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <charconv>
 
 namespace hantek::recording {
 
 namespace {
+
+template <typename Float>
+void write_fixed_decimal(std::ostream& os, Float value, int precision) {
+    char buffer[128];
+    if constexpr (requires { std::to_chars(buffer, buffer + sizeof(buffer), value,
+                                           std::chars_format::fixed, precision); }) {
+        if (precision >= 0 && precision < static_cast<int>(sizeof(buffer))) {
+            const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value,
+                                              std::chars_format::fixed, precision);
+            if (result.ec == std::errc{}) {
+                os.write(buffer, result.ptr - buffer);
+                return;
+            }
+        }
+    }
+    os << std::fixed << std::setprecision(precision) << value;
+}
 
 bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t mask,
                             double rate_hz) {
@@ -178,8 +196,6 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     long double elapsed = 0;
     std::vector<CaptureWindowSpan> spans;
 
-    os << std::fixed << std::setprecision(options.float_precision);
-
     while (samples_written < total_samples) {
         if (cancel_flag && cancel_flag->load()) {
             cleanup_on_abort();
@@ -210,7 +226,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 const auto i = span.window_offset + offset;
                 if (options.time_reference == TimeReference::RelativeSeconds) {
                     const auto t = elapsed + static_cast<long double>(offset) / span.sample_rate_hz;
-                    os << std::setprecision(9) << t << std::setprecision(options.float_precision);
+                    write_fixed_decimal(os, t, 9);
                 } else if (options.time_reference == TimeReference::AbsoluteTimestamp) {
                     if (const auto ns = span.estimated_host_time_ns(offset)) {
                         os << *ns / 1'000'000'000 << '.' << std::setfill('0') << std::setw(9)
@@ -224,7 +240,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                     if (!(effective_mask & (1u << ch))) continue;
                     os << ',';
                     if ((span.channel_mask & (1u << ch)) && std::isfinite(batch.channels[ch][i]))
-                        os << batch.channels[ch][i];
+                        write_fixed_decimal(os, batch.channels[ch][i], options.float_precision);
                 }
                 if (options.include_gap_column) os << ',' << (offset == 0 && span.gap_before ? 1 : 0);
                 os << '\n';
