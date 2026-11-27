@@ -667,7 +667,7 @@ void OscilloscopeController::service_reply() {
 }
 
 void OscilloscopeController::single() {
-    if (scope_csv_loaded_) return;
+    if (replay_index_cancel_ || scope_csv_loaded_) return;
     if (mode_ == 2) {
         service_request({{"op", "arm_single"}});
         return;

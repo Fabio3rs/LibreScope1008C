@@ -1615,6 +1615,15 @@ int main(int argc, char* argv[]) {
         manifest.write(R"({"segments":[{"file_name":"segmento0.lsrec"},{"file_name":"segmento2.lsrec","missing_segments_before":1}]})") < 0)
         return smoke_failure(__LINE__);
     manifest.close();
+    {
+        presentation::OscilloscopeController loadingReplay;
+        if (!loadingReplay.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()))
+            return smoke_failure(__LINE__);
+        loadingReplay.single();
+        if (loadingReplay.is_running() ||
+            !QTest::qWaitFor([&] { return loadingReplay.replay_position() == "Bloco 0"; }))
+            return smoke_failure(__LINE__);
+    }
     if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
         !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; })) return smoke_failure(__LINE__);
     const auto* replayRate = window->findChild<QQuickItem*>("channelRateReadout");
