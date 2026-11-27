@@ -100,6 +100,27 @@ int main(int argc, char* argv[]) {
     window->show();
 
     const auto args = app.arguments();
+    const auto recoveredReplay = args.indexOf("--exercise-recovered-replay");
+    if (recoveredReplay >= 0) {
+        if (recoveredReplay + 1 >= args.size()) return smoke_failure(__LINE__);
+        auto* dialog = window->findChild<QObject*>("captureFileDialog");
+        auto* status = window->findChild<QQuickItem*>("captureStatus");
+        if (!dialog || !status ||
+            !dialog->setProperty("selectedFile", QUrl::fromLocalFile(args[recoveredReplay + 1])) ||
+            !QMetaObject::invokeMethod(dialog, "accepted") ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }, 5000))
+            return smoke_failure(__LINE__);
+        scope_ctrl.single();
+        if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position().startsWith("Bloco 1"); }, 5000))
+            return smoke_failure(__LINE__);
+        const auto last = scope_ctrl.get_channel_data_copy(0);
+        scope_ctrl.single();
+        if (last.size() != 4000 || !QTest::qWaitFor([&] {
+                return status->isVisible() && status->property("text").toString().contains("Lacuna no fim da sessão");
+            }, 5000) || scope_ctrl.get_channel_data_copy(0) != last)
+            return smoke_failure(__LINE__);
+        return window->close() ? 0 : 1;
+    }
     if (args.contains("--exercise-service-single")) {
         scope_ctrl.set_mode(2);
         auto* single = window->findChild<QQuickItem*>("singleButton");
