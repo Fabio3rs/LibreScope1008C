@@ -1478,7 +1478,8 @@ void OscilloscopeController::advance_replay() {
         } else {
             replay_eof_ = true;
             stop();
-            if (!frame->gap.isEmpty()) {
+            if (!frame->gap.isEmpty() || !frame->error.isEmpty() ||
+                frame->batch.error() != recording::ReadError::EndOfFile) {
                 std::lock_guard lock(data_mutex_);
                 latest_batch_ = {};
                 stats_ = {};
