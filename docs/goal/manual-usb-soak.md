@@ -1,5 +1,7 @@
 # Ensaio manual de gravação USB por oito horas
 
+O pacote instala os dois scripts e este guia em `share/librescope/soak` sob o prefixo de instalação. Ao usar o pacote, substitua `tools/run_manual_soak.py` nos comandos abaixo pelo caminho do script instalado.
+
 Use Python 3, o `librescope_acqd` da revisão candidata e um Hantek já acessível pelo backend USB. Execute os comandos na raiz do repositório. Feche outras aplicações que estejam usando o osciloscópio. No WSL2, confirme que `lsusb` lista `0783:5725` e grave em um filesystem Linux, como `/var/tmp`. No Windows, confirme a associação WinUSB e use um volume local com espaço disponível.
 
 ## Capturar
@@ -38,7 +40,7 @@ A saída zero exige encerramento bem-sucedido do daemon em `run.json`, resumo de
 
 O daemon atual também expõe o contador de overruns de cada trailer. O auditor rejeita um contador diferente de zero mesmo quando os CRCs e o manifesto conferem. Versões antigas do executável podem omitir esse campo.
 
-Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. Para investigar uma sessão com uma lacuna conhecida, acrescente também `--expected-gaps 1`. Esse modo inspeciona os dados disponíveis. O aceite de oito horas exige zero lacunas e um manifesto final. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o [auditor de manifestos](../../tools/audit_soak_manifest.py) em modo checkpoint.
+Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. Para investigar uma sessão com uma lacuna conhecida, acrescente também `--expected-gaps 1`. Esse modo inspeciona os dados disponíveis. O aceite de oito horas exige zero lacunas e um manifesto final. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o auditor `audit_soak_manifest.py` em modo checkpoint.
 
 ## Teste rápido do roteiro
 

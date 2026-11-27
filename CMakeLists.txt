@@ -678,12 +678,15 @@ if ((WIN32 AND usb_runtime_files) OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
             -DBINDIR=${CMAKE_INSTALL_BINDIR}
             -DDATADIR=${CMAKE_INSTALL_DATADIR}
             -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+            "-DPYTHON_EXECUTABLE=${Python3_EXECUTABLE}"
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_installed_headless.cmake)
     set_tests_properties(${installed_smoke_test} PROPERTIES TIMEOUT 180)
 endif()
 set(librescope_license_dir "${CMAKE_INSTALL_DATADIR}/librescope/licenses")
 install(FILES LICENSE DESTINATION "${librescope_license_dir}")
 install(FILES vendor/json11/LICENSE.txt DESTINATION "${librescope_license_dir}" RENAME json11-LICENSE.txt)
+install(FILES tools/run_manual_soak.py tools/audit_soak_manifest.py docs/goal/manual-usb-soak.md
+    DESTINATION "${CMAKE_INSTALL_DATADIR}/librescope/soak")
 if (WIN32 AND usb_runtime_files)
     install(FILES ${usb_runtime_files} DESTINATION ${CMAKE_INSTALL_BINDIR})
     install(FILES vendor/libusb/COPYING DESTINATION "${librescope_license_dir}" RENAME libusb-COPYING.txt)

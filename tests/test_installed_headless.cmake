@@ -177,6 +177,20 @@ if(NOT boundary_rows STREQUAL expected_rows)
     message(FATAL_ERROR "Rotated replay differs from the two installed segment exports")
 endif()
 
+set(soak "${prefix}/${DATADIR}/librescope/soak")
+foreach(name IN ITEMS run_manual_soak.py audit_soak_manifest.py manual-usb-soak.md)
+    if(NOT EXISTS "${soak}/${name}")
+        message(FATAL_ERROR "Missing installed soak artifact: ${name}")
+    endif()
+endforeach()
+if(PYTHON_EXECUTABLE)
+    set(soak_capture "${work}/ensaio manual")
+    run_checked("${PYTHON_EXECUTABLE}" "${soak}/run_manual_soak.py" capture
+        "${bin}/librescope_acqd${EXE_SUFFIX}" "${soak_capture}" --device sim --seconds 3 --rotate-seconds 1)
+    run_checked("${PYTHON_EXECUTABLE}" "${soak}/run_manual_soak.py" validate
+        "${bin}/librescope_acqd${EXE_SUFFIX}" "${soak_capture}" --device sim --min-span-seconds 2)
+endif()
+
 file(REAL_PATH "${BUILD_DIR}/Testing" test_root)
 file(REAL_PATH "${work}" resolved_work)
 cmake_path(IS_PREFIX test_root "${resolved_work}" NORMALIZE inside_test_root)
