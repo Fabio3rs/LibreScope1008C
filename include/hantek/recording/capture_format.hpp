@@ -38,9 +38,11 @@ inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V3 = {
 };
 inline constexpr uint32_t CAPTURE_FORMAT_VERSION_4 = 4;
 inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V4{'L','S','R','E','C','0','4',0};
+inline constexpr uint32_t CAPTURE_FORMAT_VERSION_5 = 5;
+inline constexpr std::array<uint8_t, 8> CAPTURE_FILE_MAGIC_V5{'L','S','R','E','C','0','5',0};
 
 constexpr bool has_extended_capture_header(uint32_t version) noexcept {
-    return version == CAPTURE_FORMAT_VERSION_2 || version == CAPTURE_FORMAT_VERSION_3 || version == CAPTURE_FORMAT_VERSION_4;
+    return version >= CAPTURE_FORMAT_VERSION_2 && version <= CAPTURE_FORMAT_VERSION_5;
 }
 
 inline constexpr uint8_t HAS_CHANNEL_RATE = 1;
@@ -287,6 +289,11 @@ struct CaptureSegmentIdentity {
 
 using CaptureSegmentExtension = std::array<uint8_t, 24>;
 
+inline bool valid_segment_identity(const CaptureSegmentIdentity& identity) noexcept {
+    return identity.index != 0 &&
+        std::ranges::any_of(identity.session_uuid, [](uint8_t byte) { return byte != 0; });
+}
+
 inline CaptureSegmentExtension encode_segment_identity(const CaptureSegmentIdentity& identity) noexcept {
     CaptureSegmentExtension extension{};
     std::ranges::copy(identity.session_uuid, extension.begin());
@@ -307,7 +314,7 @@ inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
         identity.index |= static_cast<uint32_t>(extension[16 + byte]) << (8 * byte);
         crc |= static_cast<uint32_t>(extension[20 + byte]) << (8 * byte);
     }
-    if (!identity.index || std::ranges::all_of(identity.session_uuid, [](uint8_t byte) { return byte == 0; }) ||
+    if (!valid_segment_identity(identity) ||
         crc != Crc32::calculate(std::span(extension).first<20>()))
         return std::nullopt;
     return identity;
@@ -317,7 +324,7 @@ inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
 // bytes of the packed little-endian block header, excluding its CRC field.
 inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noexcept {
     static_assert(offsetof(BlockHeader, block_crc32) == 32);
-    if (version != CAPTURE_FORMAT_VERSION_3 && version != CAPTURE_FORMAT_VERSION_4) return 0xffffffffu;
+    if (version < CAPTURE_FORMAT_VERSION_3 || version > CAPTURE_FORMAT_VERSION_5) return 0xffffffffu;
     return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
                               offsetof(BlockHeader, block_crc32)});
 }

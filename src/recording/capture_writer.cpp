@@ -75,7 +75,8 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     CaptureCreation creation,
     std::optional<ChannelRanges> ranges,
     bool track_file_checksum,
-    std::optional<CaptureTransformExtension> transforms
+    std::optional<CaptureTransformExtension> transforms,
+    std::optional<CaptureSegmentIdentity> identity
 ) {
     std::lock_guard<std::mutex> lock(write_mutex_);
     if (is_open_) {
@@ -83,6 +84,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     }
 
     if (channel_mask == 0 || (ranges && !valid_channel_ranges(channel_mask, *ranges)) ||
+        (identity && !valid_segment_identity(*identity)) ||
         (transforms && (format != SampleStorageFormat::RawAdc12_Int16 ||
                         !std::ranges::all_of(transforms->channels, valid_capture_transform))) ||
         !std::isfinite(channel_rate_hz) || channel_rate_hz < 0 ||
@@ -115,6 +117,10 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     header_ = CaptureFileHeader{};
     header_.magic = transforms ? CAPTURE_FILE_MAGIC_V4 : CAPTURE_FILE_MAGIC_V3;
     header_.version = transforms ? CAPTURE_FORMAT_VERSION_4 : CAPTURE_FORMAT_VERSION_3;
+    if (identity) {
+        header_.magic = CAPTURE_FILE_MAGIC_V5;
+        header_.version = CAPTURE_FORMAT_VERSION_5;
+    }
     if (channel_rate_hz > 0) {
         header_.reserved_flags = HAS_CHANNEL_RATE;
         header_.channel_rate_hz = channel_rate_hz;
@@ -124,6 +130,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         header_.first_sequence = *first_sequence;
     }
     header_.header_size = sizeof(CaptureFileHeader);
+    if (identity) header_.header_size += sizeof(CaptureSegmentExtension);
     if (transforms) {
         header_.header_size += sizeof(CaptureTransformExtension);
         const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*transforms), offsetof(CaptureTransformExtension, crc32));
@@ -159,6 +166,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     file_bytes_ = 0;
     if (!write_bytes(&header_, sizeof(header_)) ||
         (transforms && !write_bytes(&*transforms, sizeof(*transforms))) ||
+        (identity && !write_bytes(encode_segment_identity(*identity).data(), sizeof(CaptureSegmentExtension))) ||
         std::fflush(file_) != 0 || std::ferror(file_)) {
         std::fclose(std::exchange(file_, nullptr));
         return std::unexpected(core::DeviceError::IoError);

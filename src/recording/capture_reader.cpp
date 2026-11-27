@@ -49,6 +49,7 @@ CaptureReader::CaptureReader(CaptureReader&& other) noexcept
     , path_(std::move(other.path_))
     , header_(other.header_)
     , transform_extension_(other.transform_extension_)
+    , segment_identity_(other.segment_identity_)
     , is_open_(other.is_open_)
     , expected_seq_(other.expected_seq_)
     , valid_blocks_read_(other.valid_blocks_read_)
@@ -71,6 +72,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
         path_ = std::move(other.path_);
         header_ = other.header_;
         transform_extension_ = other.transform_extension_;
+        segment_identity_ = other.segment_identity_;
         is_open_ = other.is_open_;
         expected_seq_ = other.expected_seq_;
         valid_blocks_read_ = other.valid_blocks_read_;
@@ -89,6 +91,7 @@ CaptureReader& CaptureReader::operator=(CaptureReader&& other) noexcept {
 std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& file_path) {
     close();
     transform_extension_.reset();
+    segment_identity_.reset();
     path_ = file_path;
 
     if (!read_buffer_.empty())
@@ -108,7 +111,8 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
 
     // 1. Valida Magic
     if (header_.magic != CAPTURE_FILE_MAGIC && header_.magic != CAPTURE_FILE_MAGIC_V2 &&
-        header_.magic != CAPTURE_FILE_MAGIC_V3 && header_.magic != CAPTURE_FILE_MAGIC_V4) {
+        header_.magic != CAPTURE_FILE_MAGIC_V3 && header_.magic != CAPTURE_FILE_MAGIC_V4 &&
+        header_.magic != CAPTURE_FILE_MAGIC_V5) {
         close();
         return std::unexpected(ReadError::InvalidMagic);
     }
@@ -120,7 +124,10 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     );
     uint32_t expected_crc = Crc32::calculate(header_span);
     const bool v4 = header_.version == CAPTURE_FORMAT_VERSION_4 && header_.magic == CAPTURE_FILE_MAGIC_V4;
-    const bool supported_version = v4 || (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
+    const bool v5 = header_.version == CAPTURE_FORMAT_VERSION_5 && header_.magic == CAPTURE_FILE_MAGIC_V5;
+    const size_t base_size = sizeof(header_) + (v5 ? sizeof(CaptureSegmentExtension) : 0);
+    const bool has_transforms = v4 || (v5 && header_.header_size == base_size + sizeof(CaptureTransformExtension));
+    const bool supported_version = v4 || v5 || (header_.version == CAPTURE_FORMAT_VERSION && header_.magic == CAPTURE_FILE_MAGIC) ||
                                    (header_.version == CAPTURE_FORMAT_VERSION_2 && header_.magic == CAPTURE_FILE_MAGIC_V2) ||
                                    (header_.version == CAPTURE_FORMAT_VERSION_3 && header_.magic == CAPTURE_FILE_MAGIC_V3);
     const bool invalid_channel_rate = has_extended_capture_header(header_.version) &&
@@ -129,7 +136,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     const bool invalid_ranges = has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES) && !valid_channel_ranges(header_.active_channels_mask, header_.channel_ranges);
     if (invalid_ranges || invalid_channel_rate || header_.header_crc32 != expected_crc || !supported_version ||
-        header_.header_size != sizeof(header_) + (v4 ? sizeof(CaptureTransformExtension) : 0) || header_.active_channels_mask == 0 ||
+        header_.header_size != base_size + (has_transforms ? sizeof(CaptureTransformExtension) : 0) || header_.active_channels_mask == 0 ||
         header_.channel_count != std::popcount(header_.active_channels_mask) ||
         !std::isfinite(header_.sample_rate_hz) || header_.sample_rate_hz <= 0 ||
         header_.sample_format > static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16)) {
@@ -137,7 +144,7 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
         return std::unexpected(ReadError::CorruptedHeader);
     }
 
-    if (v4) {
+    if (has_transforms) {
         CaptureTransformExtension extension;
         file_.read(reinterpret_cast<char*>(&extension), sizeof(extension));
         const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&extension), offsetof(CaptureTransformExtension, crc32));
@@ -147,6 +154,14 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
             return std::unexpected(ReadError::CorruptedHeader);
         }
         transform_extension_ = extension;
+    }
+    if (v5) {
+        CaptureSegmentExtension extension{};
+        file_.read(reinterpret_cast<char*>(extension.data()), extension.size());
+        if (!file_ || !(segment_identity_ = decode_segment_identity(extension))) {
+            close();
+            return std::unexpected(ReadError::CorruptedHeader);
+        }
     }
 
     is_open_ = true;
@@ -513,6 +528,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     if (header_.version == CAPTURE_FORMAT_VERSION) {
         report.demonstrated_guarantees = "Versao 1 (legada): CRC32 por bloco e cabecalho; sem trailer de conclusao";
+    } else if (header_.version == CAPTURE_FORMAT_VERSION_5) {
+        report.demonstrated_guarantees = "Versao 5: CRC32 do cabecalho, identidade de sessao, blocos e suporte a trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_4) {
         report.demonstrated_guarantees = "Versao 4: CRC32 do cabecalho, transformacoes, blocos e suporte a trailer LSEND01";
     } else if (header_.version == CAPTURE_FORMAT_VERSION_3) {

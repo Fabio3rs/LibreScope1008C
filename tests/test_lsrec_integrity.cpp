@@ -746,6 +746,27 @@ void test_segment_identity_encoding() {
     }
     TEST_ASSERT(!decode_segment_identity(encode_segment_identity({identity.session_uuid, 0})));
     TEST_ASSERT(!decode_segment_identity(encode_segment_identity({{}, 1})));
+
+    const auto path = test::temp_directory() / "identified-segment.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 100'000.0, 0x0f, SampleStorageFormat::Float32_Volts,
+                            25'000.0, 0, CaptureCreation::Exclusive, std::nullopt, false,
+                            std::nullopt, identity));
+    TEST_ASSERT(writer.write_batch(make_test_batch(0, 1'000'000'000, 200, 25'000.0)));
+    TEST_ASSERT(writer.close(false, ClosureReason::Normal, true));
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(path));
+    TEST_ASSERT(reader.header().version == CAPTURE_FORMAT_VERSION_5);
+    TEST_ASSERT(reader.segment_identity() == identity);
+    TEST_ASSERT(reader.audit_integrity().status == CaptureIntegrityStatus::Complete);
+    reader.close();
+    {
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(sizeof(CaptureFileHeader));
+        file.put(0);
+        TEST_ASSERT(file.good());
+    }
+    TEST_ASSERT(!reader.open(path));
 }
 
 int main() {

@@ -49,7 +49,8 @@ public:
         CaptureCreation creation = CaptureCreation::Replace,
         std::optional<ChannelRanges> ranges = std::nullopt,
         bool track_file_checksum = false,
-        std::optional<CaptureTransformExtension> transforms = std::nullopt
+        std::optional<CaptureTransformExtension> transforms = std::nullopt,
+        std::optional<CaptureSegmentIdentity> identity = std::nullopt
     );
 
     /// Habilita ou desabilita a emissao de trailer de conclusao ao fechar
