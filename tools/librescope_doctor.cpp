@@ -356,7 +356,11 @@ int main(int argc, char* argv[]) {
                         "USB Driver Configuration",
                         "FAIL",
                         "A abertura nao e suportada pelo backend libusb (LIBUSB_ERROR_NOT_SUPPORTED). Confira o driver associado.",
+#ifdef _WIN32
                         "No Windows: use Zadig para associar WinUSB ao VID 0783 PID 5725, ou librescope_driver para selecionar um INF WinUSB ja registrado.",
+#else
+                        "Confira se o backend libusb tem acesso USB direto e, em uma VM ou WSL, se o dispositivo foi encaminhado ao ambiente.",
+#endif
                         open_rc
                     });
                     error_count++;

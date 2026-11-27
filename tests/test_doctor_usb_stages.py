@@ -29,6 +29,8 @@ for scenario, mode, layer, status, code, detail in (
     check = next(item for item in report["checks"] if item["layer"] == layer)
     assert (check["status"], check["libusb_code"]) == (status, code), (scenario, check)
     assert detail in check["detail"], (scenario, check)
+    if scenario == "unsupported":
+        assert "WSL" in check["recommendation"] and "Zadig" not in check["recommendation"], check
     assert result.returncode == report["errors"] == (1 if status == "FAIL" else 0), (scenario, report)
     if layer != "ARM Version":
         assert all(item["layer"] != "ARM Version" for item in report["checks"]), (scenario, report)
