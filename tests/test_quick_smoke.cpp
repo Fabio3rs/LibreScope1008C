@@ -138,7 +138,7 @@ int main(int argc, char* argv[]) {
                     if (scope_ctrl.isChannelActive(ch) != bool(mask & (1 << ch))) return smoke_failure(__LINE__);
                 auto* wave = window->findChild<QQuickItem*>("waveformItem");
                 if (!wave) return smoke_failure(__LINE__);
-                auto* rate = window->findChild<QQuickItem*>("serviceChannelRate");
+                auto* rate = window->findChild<QQuickItem*>("channelRateReadout");
                 if (!rate || !rate->isVisible() || rate->property("hz").toDouble() != scope_ctrl.get_sample_rate())
                     return smoke_failure(__LINE__);
                 std::cout << "Displayed rate: " << rate->property("text").toString().toStdString() << "\n";
@@ -1162,6 +1162,13 @@ int main(int argc, char* argv[]) {
                       << " vmax=" << scope_ctrl.getMeasurement(0, "vmax").toStdString() << '\n';
             return smoke_failure(__LINE__);
         }
+        const auto* rate = window->findChild<QQuickItem*>("channelRateReadout");
+        const auto* simulatorRate = window->findChild<QQuickItem*>("simulatorRateSelector");
+        const auto* sourceStatus = window->findChild<QQuickItem*>("sourceStatus");
+        if (!rate || !rate->isVisible() || rate->property("hz").toDouble() != 1000 ||
+            !rate->property("text").toString().contains(" kSa/s") ||
+            !simulatorRate || simulatorRate->isVisible() || !sourceStatus || sourceStatus->isVisible())
+            return smoke_failure(__LINE__);
         auto* scale = findChannelControl("channelScale0");
         if (!scale) return smoke_failure(__LINE__);
         const auto previousScale = scope_ctrl.getChannelVoltDiv(0);

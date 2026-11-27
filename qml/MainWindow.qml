@@ -196,7 +196,8 @@ ApplicationWindow {
             TouchComboBox {
                 Layout.minimumHeight: 44
                 id: timebaseCombo
-                visible: scopeController && scopeController.mode !== 2
+                objectName: "simulatorRateSelector"
+                visible: scopeController && scopeController.mode === 0
                 model: [
                     "2.4 MSa/s", "800 kSa/s", "400 kSa/s", "200 kSa/s",
                     "80 kSa/s", "40 kSa/s", "20 kSa/s", "8 kSa/s", "4 kSa/s", "2 kSa/s"
@@ -208,9 +209,10 @@ ApplicationWindow {
             }
 
             Label {
-                objectName: "serviceChannelRate"
-                visible: scopeController && scopeController.mode === 2
-                readonly property real hz: scopeController && scopeController.serviceReady && scopeController.sampleTimingAvailable
+                objectName: "channelRateReadout"
+                visible: scopeController && scopeController.mode !== 0
+                readonly property real hz: scopeController && scopeController.sampleTimingAvailable &&
+                    (scopeController.mode === 1 || scopeController.serviceReady)
                     ? scopeController.channelSampleRate : 0
                 text: (hz > 0 && scopeController.sampleTimingInferred ? "≈ " : "") + appWindow.channelRateText(hz)
                 color: ScopeTheme.textPrimary
@@ -301,6 +303,8 @@ ApplicationWindow {
             }
 
             Text {
+                objectName: "sourceStatus"
+                visible: scopeController && scopeController.mode !== 1
                 text: scopeController ? (scopeController.mode === 2 ? scopeController.serviceDevice + " · " + scopeController.serviceStatus : scopeController.currentPresetName) : ""
                 color: "#58A6FF"
                 font.bold: true
