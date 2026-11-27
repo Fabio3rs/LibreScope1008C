@@ -987,3 +987,7 @@ Na revisão b169972, TestLinuxInstalledHeadless passou como usuário nobody. O C
 Na revisão 8729c22, o build completo terminou e o CTest passou 53/53 em 42,51 s com dois jobs, QT_QPA_PLATFORM=offscreen e XDG_RUNTIME_DIR privado. A cobertura inclui replay USB, gravação e recuperação, serviço local, Qt Widgets, Qt Quick e instalação headless. A instalação sem privilégios também foi conferida separadamente. O log desta execução ficou em /tmp/librescope-qt-wsl2.fS9rKc/Testing/Temporary/LastTest.log.
 
 Aos 295 min, o segmento USB 59 fechou normalmente com 43.756 blocos consecutivos, zero lacunas e zero corrupção. O CRC32 integral 8a14744b coincidiu com o manifesto. O total USB auditado chegou a 2.579.726 blocos. O simulador seguia ativo aos 412 min com 23 segmentos fechados.
+
+### Build limpo headless no WSL2
+
+Na revisão 94ffb0f, um diretório novo recebeu configuração Ninja e GCC 13.3 com -DCMAKE_BUILD_TYPE=Release -DLIBRESCOPE_BUILD_GUI=OFF. O build completou 92 etapas e o CTest passou 34/34 em 26 s com dois jobs. O daemon não apresentou dependências Qt em ldd. Log em /tmp/librescope-headless-YOO8xu/Testing/Temporary/LastTest.log.
