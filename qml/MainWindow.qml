@@ -166,7 +166,11 @@ ApplicationWindow {
                 success: scopeController && scopeController.running
                 text: scopeController && scopeController.mode === 2
                       ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
+                      : scopeController && scopeController.canExportReplay
+                      ? (scopeController.running ? "⏸ Pausar" : "▶ Reproduzir")
                       : (scopeController && scopeController.running ? "⏸ Pausar" : "▶ Iniciar")
+                Accessible.name: scopeController && scopeController.canExportReplay && !scopeController.running
+                                 ? "Reproduzir blocos da captura" : text
                 highlighted: scopeController && scopeController.running
                 onClicked: {
                     if (!scopeController) return
