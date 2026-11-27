@@ -1652,6 +1652,38 @@ int main(int argc, char* argv[]) {
     }
     wave->setProperty("zoom", 1.0);
     wave->setProperty("pan", 0.0);
+
+    const auto pinchCenter = wave->mapToScene(QPointF(wave->width() * 0.65, wave->height() * 0.55)).toPoint();
+    const auto pinchAnchor = wave->mapFromScene(pinchCenter).x() / wave->width();
+    const QPoint initialSpread(24, 0);
+    QTest::touchEvent(window, touchscreen)
+        .press(0, pinchCenter - initialSpread, window)
+        .press(1, pinchCenter + initialSpread, window);
+    QTest::qWait(20);
+    for (int step = 1; step <= 6; ++step) {
+        const auto spread = initialSpread + QPoint(step * 8, 0);
+        QTest::touchEvent(window, touchscreen)
+            .move(0, pinchCenter - spread, window)
+            .move(1, pinchCenter + spread, window);
+        QTest::qWait(20);
+    }
+    const QPoint finalSpread(72, 0);
+    QTest::touchEvent(window, touchscreen)
+        .release(0, pinchCenter - finalSpread, window)
+        .release(1, pinchCenter + finalSpread, window);
+    if (!QTest::qWaitFor([&] { return wave->property("zoom").toDouble() > 1.5; }, 500)) {
+        std::cerr << "FAIL: two-finger pinch did not zoom the waveform (zoom="
+                  << wave->property("zoom").toDouble() << ")\n";
+        return smoke_failure(__LINE__);
+    }
+    const auto pinchZoom = wave->property("zoom").toDouble();
+    const auto pinchPan = wave->property("pan").toDouble();
+    if (std::abs(0.5 + (pinchAnchor - 0.5 + pinchPan) / pinchZoom - pinchAnchor) > 0.01) {
+        std::cerr << "FAIL: two-finger pinch did not preserve its anchor\n";
+        return smoke_failure(__LINE__);
+    }
+    wave->setProperty("zoom", 1.0);
+    wave->setProperty("pan", 0.0);
     app.processEvents();
 
     window->grabWindow().save("docs/screenshots/QtQuick-Cursors.png");
