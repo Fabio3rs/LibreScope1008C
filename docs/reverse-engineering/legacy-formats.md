@@ -139,6 +139,8 @@ Os logs `set-differential-{baseline,scale,probe}.log` confirmam a transferência
 
 Em nova execução no mesmo ponto, CDB leu os nove doubles de `ECX+0x11600`, usados por `0x00441A90`: 10, 20, 50, 100, 200, 500, 1.000, 2.000 e 5.000. Log `set-tables-baseline.log`. O inspetor identifica `vertical_scale_index` e `probe_index` em cada registro com flag não nula, além de manter os valores brutos. Ele não aplica a escala de exibição nem altera a configuração do aparelho.
 
+No round-trip em Demo, cada uma das três fixtures foi aberta por Load Setup e salva em um nome novo por Save Setup. Os três arquivos de saída tinham 3.074 bytes e foram idênticos às respectivas entradas em todos os bytes, incluindo os pares de índices `(8,0)`, `(6,0)` e `(8,1)`. A tabela de SHA-256 acima também vale para essas saídas. O diálogo moderno “Save Setups As...” expôs o campo de nome com ID 1001 e confirmou a gravação pelo botão 1. Logs locais `set-save-{baseline,scale,probe}.log`, executados pelo script local `run-set-roundtrip.ps1` no diretório do probe. O ensaio cobre os três arquivos em Demo.
+
 ---
 
 ## 6. Formatos de Exportação (TXT, CSV, XLS, DOC)
