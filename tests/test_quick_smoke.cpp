@@ -781,6 +781,19 @@ int main(int argc, char* argv[]) {
     auto* analysisDialog = window->findChild<QObject*>("analysisToolsDialog");
     auto* fftWindow = window->findChild<QObject*>("fftWindowSelector");
     auto* fftScale = window->findChild<QObject*>("fftScaleSelector");
+    auto* deskew = window->findChild<QObject*>("xyDeskewSelector");
+    const auto savedDeskew = scope_ctrl.xy_deskew_seconds();
+    scope_ctrl.set_xy_deskew_seconds(-100e-9);
+    if (!deskew || deskew->property("currentText").toString() != "-100 ns" ||
+        !QMetaObject::invokeMethod(deskew, "activated", Q_ARG(int, 3)) ||
+        scope_ctrl.xy_deskew_seconds() != 200e-9 ||
+        deskew->property("currentText").toString() != "+200 ns")
+        return smoke_failure(__LINE__);
+    scope_ctrl.set_xy_deskew_seconds(1.5e-6);
+    if (deskew->property("currentIndex").toInt() != -1 ||
+        !deskew->property("displayText").toString().startsWith("1500"))
+        return smoke_failure(__LINE__);
+    scope_ctrl.set_xy_deskew_seconds(savedDeskew);
     const auto savedWindow = scope_ctrl.fft_window();
     const auto savedScale = scope_ctrl.fft_scale();
     if (!fftWindow || !fftScale)

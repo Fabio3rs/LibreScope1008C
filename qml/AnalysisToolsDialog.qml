@@ -432,8 +432,12 @@ Dialog {
 
                         Label { text: "Ajuste Deskew:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
+                            objectName: "xyDeskewSelector"
                             model: ["0 ns", "+50 ns", "+100 ns", "+200 ns", "-50 ns", "-100 ns", "-200 ns"]
                             readonly property var deskews: [0.0, 50e-9, 100e-9, 200e-9, -50e-9, -100e-9, -200e-9]
+                            readonly property real effectiveSeconds: scopeController ? scopeController.xyDeskewSeconds : 0
+                            currentIndex: deskews.indexOf(effectiveSeconds)
+                            displayText: currentIndex >= 0 ? currentText : (effectiveSeconds * 1e9).toPrecision(6) + " ns"
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
                             onActivated: (idx) => { if (scopeController) scopeController.xyDeskewSeconds = deskews[idx] }
