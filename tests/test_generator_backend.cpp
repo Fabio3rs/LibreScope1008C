@@ -278,6 +278,19 @@ void test_usb_generator_readback() {
     require(multiple_packets && *multiple_packets == expected,
             "readback did not preserve the packet boundaries and final byte");
 
+    mock_ptr->recorded_writes.clear();
+    mock_ptr->queue_response({0xB7});
+    mock_ptr->queue_response(first_packet);
+    mock_ptr->queue_response({});
+    mock_ptr->queue_response(continuation);
+    mock_ptr->queue_response({0x33});
+    const auto requested_packets = dev.readback_generator_pattern();
+    require(requested_packets && *requested_packets == expected,
+            "requested continuation changed the readback bytes");
+    require(mock_ptr->recorded_writes == std::vector<std::vector<uint8_t>>{
+                {0xB7, 0x00}, {0xBA}, {0xBA}, {0xBA}},
+            "readback did not request all continuations after an empty passive read");
+
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response(first_packet);
     mock_ptr->queue_response(std::vector<uint8_t>(63, 0x22));
