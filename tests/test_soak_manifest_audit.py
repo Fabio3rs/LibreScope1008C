@@ -66,3 +66,15 @@ with tempfile.TemporaryDirectory() as directory:
             rows = list(csv.DictReader(line for line in stream if not line.startswith("#")))
         assert [int(row["SampleIndex"]) for row in rows] == list(range(count))
         assert [int(row["Gap"]) for row in rows] == [int(i == boundary) for i in range(count)]
+
+    assert original_data[-1][-64:].startswith(b"LSEND01")
+    segments[-1].write_bytes(original_data[-1][:-64])
+    rebuilt.write_bytes(subprocess.check_output([recovery, "--rebuild-manifest", base]))
+    partial_command = [sys.executable, audit, daemon, rebuilt, "--checkpoint", "--expected-gaps", "1"]
+    strict = subprocess.run(partial_command, capture_output=True, text=True)
+    assert strict.returncode == 1 and "Invalid trailer" in strict.stderr
+    partial = json.loads(subprocess.check_output([*partial_command, "--allow-interrupted-tail"]))
+    assert partial == {**report, "final": False, "interrupted_tail": True}
+    final = subprocess.run([*command[:-1], rebuilt, "--allow-interrupted-tail"],
+                           capture_output=True, text=True)
+    assert final.returncode == 1 and "no normal final manifest" in final.stderr

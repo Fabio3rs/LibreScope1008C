@@ -8,6 +8,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("daemon")
 parser.add_argument("manifest", type=Path)
 parser.add_argument("--checkpoint", action="store_true")
+parser.add_argument("--allow-interrupted-tail", action="store_true",
+                    help="Audit an intact trailerless final segment in a reconstructed checkpoint")
 parser.add_argument("--expected-gaps", type=int, default=0)
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--max-block-interval-ms", type=int)
@@ -35,6 +37,8 @@ check(args.max_block_interval_ms is None or args.max_block_interval_ms > 0,
 check(args.max_rotation_interval_ms is None or args.max_rotation_interval_ms > 0,
       "Maximum rotation interval must be positive")
 reconstructed = manifest.get("reconstructed") is True
+check(not args.allow_interrupted_tail or (args.checkpoint and reconstructed),
+      "An interrupted tail requires a reconstructed checkpoint")
 if reconstructed:
     check(args.checkpoint and manifest["final"] is False
           and manifest["closure_reason"] == "Recovered"
@@ -51,6 +55,7 @@ max_within_segment = max_between_segments = 0
 within_segment_regressions = rotation_regressions = max_host_time_regression = 0
 have_host_time_metrics = True
 within_location = rotation_location = None
+interrupted_tail = False
 for index, segment in enumerate(segments, start=1):
     name = segment["file_name"]
     check(Path(name).name == name and name not in seen_names and segment["index"] == index,
@@ -83,10 +88,20 @@ for index, segment in enumerate(segments, start=1):
               and header["channel_rate_hz"] == channel_rate
               and header["storage"] == storage, f"Capture metadata mismatch: {path}")
     gaps = int(audit["gaps_detected"])
-    check(result.returncode == (1 if gaps else 0)
-          and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]
-          and audit["closure_reason"] == segment["closure_reason"] == "Normal"
-          and not audit["has_terminal_gap"] and not audit["is_truncated"], f"Invalid trailer: {path}")
+    interrupted_tail = (
+        args.allow_interrupted_tail and index == len(segments)
+        and result.returncode == 0 and gaps == 0
+        and audit["status"] == segment.get("integrity") == "InterruptedRecoverable"
+        and audit["has_completion_trailer"] is False and segment.get("has_completion_trailer") is False
+        and "closure_reason" not in audit and "closure_reason" not in segment
+    )
+    normal_trailer = (
+        result.returncode == (1 if gaps else 0)
+        and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]
+        and audit["closure_reason"] == segment["closure_reason"] == "Normal"
+    )
+    check((normal_trailer or interrupted_tail) and not audit["has_terminal_gap"]
+          and not audit["is_truncated"], f"Invalid trailer: {path}")
     blocks = int(audit["total_blocks"])
     samples = int(audit["total_samples_per_channel"])
     check(gaps == int(segment["gaps"]) and int(audit["corrupted_blocks"]) == 0,
@@ -107,7 +122,8 @@ for index, segment in enumerate(segments, start=1):
     sequence_span = int(audit["last_verified_sequence"]) - first_sequence + 1
     check(sequence_span >= blocks and (gaps or sequence_span == blocks),
           f"Sequence span mismatch: {path}")
-    check(blocks == int(segment["total_blocks"]) == int(audit["trailer_total_blocks"])
+    check(blocks == int(segment["total_blocks"])
+          and (interrupted_tail or blocks == int(audit["trailer_total_blocks"]))
           and samples == int(segment["total_samples_per_channel"]), f"Count mismatch: {path}")
     check("first_verified_timestamp_ns" in audit and "last_verified_timestamp_ns" in audit
           and "max_verified_block_interval_ns" in audit,
@@ -177,4 +193,5 @@ print(json.dumps(dict(span_ns=span, delivered_samples_per_channel_per_second=del
                       estimated_host_time_rotation_regressions=rotation_regressions if have_host_time_metrics else None,
                       max_estimated_host_time_regression_ns=max_host_time_regression if have_host_time_metrics else None,
                       final=manifest["final"], segments=len(segments), blocks=total_blocks,
-                      samples_per_channel=total_samples, gaps=total_gaps)))
+                      samples_per_channel=total_samples, gaps=total_gaps,
+                      **({"interrupted_tail": True} if interrupted_tail else {}))))
