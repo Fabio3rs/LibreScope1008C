@@ -313,14 +313,17 @@ private:
     // Reuse spare capacity, but release buffers far larger than the new block
     // so a previous wide configuration cannot inflate the accounted bytes.
     static void copy_fitted(core::SampleBatch& slot, const core::SampleBatch& batch) {
-        slot = batch;
-        const auto fit = [](auto& data) {
-            if (data.capacity() > data.size() + data.size() / 4 + 64) data.shrink_to_fit();
+        const auto discard_excess = [](auto& target, size_t incoming) {
+            if (target.capacity() > incoming + incoming / 4 + 64)
+                std::decay_t<decltype(target)>{}.swap(target);
         };
-        for (auto& channel : slot.channels) fit(channel);
-        for (auto& channel : slot.raw_channels) fit(channel);
-        fit(slot.trailing_adc_words);
-        fit(slot.session_id);
+        for (size_t ch = 0; ch < slot.channels.size(); ++ch) {
+            discard_excess(slot.channels[ch], batch.channels[ch].size());
+            discard_excess(slot.raw_channels[ch], batch.raw_channels[ch].size());
+        }
+        discard_excess(slot.trailing_adc_words, batch.trailing_adc_words.size());
+        discard_excess(slot.session_id, batch.session_id.size());
+        slot = batch;
     }
 
     [[nodiscard]] bool fits(size_t incoming, size_t reclaimable = 0) const noexcept {
