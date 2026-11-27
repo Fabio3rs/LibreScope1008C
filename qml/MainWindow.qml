@@ -162,8 +162,9 @@ ApplicationWindow {
             TouchButton {
                 Layout.minimumHeight: 44
                 id: runBtn
+                objectName: "runButton"
                 primary: true
-                enabled: scopeController && !scopeController.scopeCsvLoaded
+                enabled: scopeController && !scopeController.scopeCsvLoaded && !scopeController.replayIndexing
                 success: scopeController && scopeController.running
                 text: scopeController && scopeController.mode === 2
                       ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
@@ -183,6 +184,7 @@ ApplicationWindow {
             TouchButton {
                 Layout.minimumHeight: 44
                 visible: scopeController && scopeController.mode !== 2 && !scopeController.scopeCsvLoaded
+                enabled: scopeController && !scopeController.replayIndexing
                 text: "Single"
                 onClicked: {
                     if (scopeController) scopeController.single()
@@ -901,6 +903,7 @@ ApplicationWindow {
                         objectName: "gapNeighborButton"
                         Layout.minimumHeight: 44
                         visible: scopeController && scopeController.gapNeighborAction.length > 0
+                        enabled: scopeController && !scopeController.replayIndexing
                         text: scopeController ? scopeController.gapNeighborAction : ""
                         onClicked: scopeController.showGapNeighbor()
                     }
@@ -909,6 +912,7 @@ ApplicationWindow {
 
             RowLayout {
                 visible: scopeController && scopeController.replayBlockCount > 0
+                enabled: scopeController && !scopeController.replayIndexing
                 Label { text: "Bloco da sessão" }
                 TouchSpinBox {
                     objectName: "replayBlockSelector"

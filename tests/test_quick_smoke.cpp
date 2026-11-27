@@ -1885,11 +1885,15 @@ int main(int argc, char* argv[]) {
     QFile brokenReplayManifest(gapDir.filePath(QStringLiteral("broken-replay.json")));
     if (!brokenReplayManifest.open(QIODevice::WriteOnly) || brokenReplayManifest.write("{") != 1) return smoke_failure(__LINE__);
     brokenReplayManifest.close();
+    const auto* playbackButton = window->findChild<QQuickItem*>("runButton");
     if (!scope_ctrl.loadReplayManifest(brokenReplayManifest.fileName()) ||
+        !scope_ctrl.replay_indexing() || !playbackButton || playbackButton->isEnabled() ||
+        blockSelector->isEnabled() ||
         !QTest::qWaitFor([&] {
             const auto status = captureStatus->property("text").toString();
             return status.startsWith("Falha ao abrir sessão") && status.contains("--rebuild-manifest");
-        }) || scope_ctrl.replay_block_count() != 1 ||
+        }) || scope_ctrl.replay_indexing() || !playbackButton->isEnabled() ||
+        !blockSelector->isEnabled() || scope_ctrl.replay_block_count() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
         std::cerr << "Invalid manifest did not leave the previous replay available with recovery guidance\n";
         return smoke_failure(__LINE__);

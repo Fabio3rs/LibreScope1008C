@@ -1276,7 +1276,7 @@ QString OscilloscopeController::gap_neighbor_action() const {
 }
 
 void OscilloscopeController::showGapNeighbor() {
-    if (!gap_neighbor_ || replay_pending_) return;
+    if (!gap_neighbor_ || replay_pending_ || replay_indexing()) return;
     if (is_running_) stop();
     {
         std::lock_guard lock(data_mutex_);

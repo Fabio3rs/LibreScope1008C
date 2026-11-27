@@ -70,6 +70,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool sampleTimingInferred READ sample_timing_inferred NOTIFY cursorReadoutsChanged)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
     Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
+    Q_PROPERTY(bool replayIndexing READ replay_indexing NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
     Q_PROPERTY(double replayDurationSeconds READ replay_duration_seconds NOTIFY replayPositionChanged)
     Q_PROPERTY(int replayBlockNumber READ replay_block_number NOTIFY replayPositionChanged)
@@ -212,6 +213,7 @@ public:
     QVariantList replay_overview() const { return replay_index_ ? replay_overview_ : QVariantList{}; }
     int replay_overview_channel() const { return replay_index_ ? replay_overview_channel_ : 0; }
     bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
+    bool replay_indexing() const noexcept { return bool(replay_index_cancel_); }
     bool scope_csv_loaded() const noexcept { return scope_csv_loaded_; }
     bool replay_export_busy() const { return bool(replay_export_cancel_); }
     QString replay_export_status() const { return replay_export_status_; }
