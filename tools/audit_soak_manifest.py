@@ -13,6 +13,7 @@ parser.add_argument("--allow-interrupted-tail", action="store_true",
 parser.add_argument("--expected-gaps", type=int, default=0)
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--expected-storage", choices=("raw", "volts"))
+parser.add_argument("--expected-channel-mask", type=int, choices=range(1, 256), metavar="1..255")
 parser.add_argument("--max-block-interval-ms", type=int)
 parser.add_argument("--max-rotation-interval-ms", type=int)
 args = parser.parse_args()
@@ -78,11 +79,14 @@ for index, segment in enumerate(segments, start=1):
               f"Segment identity mismatch: {path}")
     else:
         check("session_uuid" not in audit, f"Identified segment requires a v2 manifest: {path}")
-    if version == 2 or reconstructed or args.expected_storage:
+    if version == 2 or reconstructed or args.expected_storage or args.expected_channel_mask is not None:
         header = json.loads(subprocess.check_output([args.daemon, "--inspect-file", path], text=True))
     if args.expected_storage:
         check(header["storage"] == args.expected_storage,
               f"Expected {args.expected_storage} storage, found {header['storage']}: {path}")
+    if args.expected_channel_mask is not None:
+        check(header["channel_mask"] == args.expected_channel_mask,
+              f"Expected channel mask {args.expected_channel_mask}, found {header['channel_mask']}: {path}")
     if version == 2 or reconstructed:
         metadata = segment if reconstructed else manifest
         storage = {"RawAdc12_Int16": "raw", "Float32_Volts": "volts"}.get(metadata["sample_format"])

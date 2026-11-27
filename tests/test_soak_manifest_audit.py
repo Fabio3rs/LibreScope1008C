@@ -44,6 +44,12 @@ with tempfile.TemporaryDirectory() as directory:
         assert rejected.returncode == 1 and reason in rejected.stderr
 
     original = json.loads(manifest.read_bytes())
+    with_mask = subprocess.check_output([*with_gap, "--expected-channel-mask", str(original["channel_mask"])])
+    assert json.loads(with_mask) == report
+    mismatched_mask = 1 if original["channel_mask"] != 1 else 2
+    mismatch = subprocess.run([*with_gap, "--expected-channel-mask", str(mismatched_mask)],
+                              capture_output=True, text=True)
+    assert mismatch.returncode == 1 and "Expected channel mask" in mismatch.stderr
     mutated = manifest.with_name("wrong-metadata.json")
     for field, value in (
         ("channel_mask", original["channel_mask"] ^ 2),

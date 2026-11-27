@@ -93,6 +93,7 @@ def main():
         else:
             check_capture_result(directory, args.device)
             command.extend(["--expected-storage", "raw" if args.device == "usb" else "volts"])
+            command.extend(["--expected-channel-mask", "255"])
         return subprocess.run(command).returncode
 
     rate = args.rate if args.rate is not None else {"usb": 10, "sim": 3}[args.device]
