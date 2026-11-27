@@ -339,7 +339,10 @@ std::expected<ScopeDrcCsvSummary, ScopeDrcError> export_scope_drc_csv(
     }
     core::StagedOutput staging;
     if (!staging.prepare(output_path)) return std::unexpected(ScopeDrcError::OutputFailed);
-    std::ofstream output(staging.file(), std::ios::binary);
+    std::array<char, 64 * 1024> output_buffer;
+    std::ofstream output;
+    output.rdbuf()->pubsetbuf(output_buffer.data(), output_buffer.size());
+    output.open(staging.file(), std::ios::binary);
     output.imbue(std::locale::classic());
     output << std::setprecision(std::numeric_limits<float>::max_digits10)
            << "Frame,Channel,SampleInFrame,ProbeIndex,VerticalScaleIndex,TimebaseIndex,Raw,NominalValue,Unit";
