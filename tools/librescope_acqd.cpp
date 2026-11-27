@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <array>
 #include <bit>
@@ -26,6 +27,7 @@
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_recovery.hpp"
 #include "hantek/recording/recording_queue.hpp"
+#include "hantek/storage/scope_csv.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -102,6 +104,23 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
         std::cout << "Trailer de Conclusao:     Sim (Fechamento: "
                   << to_string(static_cast<hantek::recording::ClosureReason>(reader.completion_trailer()->closure_reason)) << ")\n";
     }
+    return 0;
+}
+
+int inspect_scope_csv(const std::filesystem::path& path) {
+    const auto capture = hantek::storage::read_scope_csv(path);
+    if (!capture) {
+        std::cerr << "[ERRO] CSV nativo do Scope.exe invalido ou ilegivel.\n";
+        return 1;
+    }
+    const auto [low, high] = std::ranges::minmax(capture->samples);
+    using json11::Json;
+    std::cout << Json(Json::object{{"format", "scope_csv"},
+        {"clock_setting_seconds_per_division", capture->clock_setting_seconds},
+        {"sample_rate_hz", nullptr}, {"probe_index", static_cast<double>(capture->probe_index)},
+        {"volt_div_index", static_cast<double>(capture->volt_div_index)},
+        {"samples", std::to_string(capture->samples.size())}, {"minimum_volts", low},
+        {"maximum_volts", high}}).dump() << '\n';
     return 0;
 }
 
@@ -332,6 +351,7 @@ void print_help(const char* prog) {
               << "  --recover <in> --recover-out <out>  Recupera dados validos preservando arquivo original\n"
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
+              << "  --inspect-scope-csv <arquivo> Audita amostras e metadados de CSV nativo Scope.exe (JSON)\n"
               << "  --inspect-usb [--calibration] Le diagnosticos USB e, opcionalmente, tabelas brutas (JSON)\n"
               << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
@@ -1173,6 +1193,13 @@ static int run_command(int argc, char** argv) {
             return 1;
         }
         return inspect_capture(hantek::service::argument_path(argv[2]));
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--inspect-scope-csv") {
+        if (argc != 3 || !*argv[2]) {
+            std::cerr << "Uso: --inspect-scope-csv <arquivo.csv>\n";
+            return 1;
+        }
+        return inspect_scope_csv(hantek::service::argument_path(argv[2]));
     }
     if (argc > 1 && std::string_view(argv[1]) == "--scan-gaps") {
         if (argc != 3 || !*argv[2]) { std::cerr << "Uso: --scan-gaps <arquivo.lsrec>\n"; return 1; }
