@@ -1734,19 +1734,30 @@ int main(int argc, char* argv[]) {
     window->resize(800, 480);
     if (!QTest::qWaitFor([&] { return window->size() == QSize(800, 480); }))
         return smoke_failure(__LINE__);
-    QCoreApplication::processEvents();
+    QTest::qWait(100);
     auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
     auto* hostTimeItem = window->findChild<QQuickItem*>("replayExportHostTimeItem");
     auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
-    if (!exportDialog || !tapChannelControl(exportButton) || !QTest::qWaitFor([&] {
+    if (!exportDialog || !tapChannelControl(exportButton)) {
+        if (exportButton) {
+            const auto rect = exportButton->mapRectToScene(exportButton->boundingRect());
+            std::cerr << "Replay export button visible=" << exportButton->isVisible()
+                      << " rect=" << rect.x() << ',' << rect.y() << ' '
+                      << rect.width() << 'x' << rect.height() << '\n';
+        }
+        return smoke_failure(__LINE__);
+    }
+    if (!QTest::qWaitFor([&] {
             return hostTimeItem && hostTimeItem->isVisible();
-        }) || !tapChannelControl(hostTimeItem) || !QTest::qWaitFor([&] {
+        }) || !tapChannelControl(hostTimeItem)) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor([&] {
             return exportDialog->property("visible").toBool() &&
                 exportDialog->property("timeReference").toString() == "absolute";
-        }) || !QMetaObject::invokeMethod(exportDialog, "close") ||
+        })) return smoke_failure(__LINE__);
+    if (!QMetaObject::invokeMethod(exportDialog, "close") ||
         !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(absoluteCsv)) ||
-        !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        !QMetaObject::invokeMethod(exportDialog, "accepted")) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
         scope_ctrl.replay_export_status() != "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)")
         return smoke_failure(__LINE__);
     QFile absoluteOutput(absoluteCsv);
