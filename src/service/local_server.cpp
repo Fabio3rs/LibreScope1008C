@@ -73,6 +73,7 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
         {"time_quality", static_cast<int>(batch.time_quality)}, {"unit", static_cast<int>(batch.transforms[ch].unit)},
         {"source", static_cast<int>(batch.source)},
         {"configuration_segment", static_cast<double>(batch.configuration_segment_id)},
+        {"configuration_segment_id", std::to_string(batch.configuration_segment_id)},
         {"gap_before", batch.has_gap_before()}};
     if (!batch.session_id.empty()) reply["session_id"] = batch.session_id;
     if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);

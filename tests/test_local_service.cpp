@@ -354,7 +354,8 @@ int main(int argc, char** argv) {
             require(segment["sequence"].toString().toULongLong() == first + index - 1 &&
                     segment["total_points"] == "4000" &&
                     segment["boundary_before"] == (index == 1 ? "unavailable_before" : "triggered_window") &&
-                    segment["configuration_segment"].isDouble() && segment["source"].isDouble() &&
+                    segment["configuration_segment"].isDouble() &&
+                    segment["configuration_segment_id"].isString() && segment["source"].isDouble() &&
                     QByteArray::fromBase64(segment["analysis_f32le"].toString().toLatin1()).size() == 16000,
                     "history did not return an independently timed complete block");
         }
@@ -541,6 +542,7 @@ int main(int argc, char** argv) {
         require(rollAnalysis["analysis_generation"] == rollHistory["generation"] &&
                 rollAnalysis["analysis_first_sequence"] == QString::number(lastAnalysisSequence - 3) &&
                 rollAnalysis["analysis_configuration_segment"].isString() &&
+                rollAnalysis["analysis_configuration_segment"] == rollSpans[1].toObject()["configuration_segment_id"] &&
                 rollAnalysis["analysis_gap_before"].isBool(),
                 "daemon did not identify the analysis interval independently of the preview");
         const auto analysisHistory = request({{"v", 1}, {"op", "history_range"},

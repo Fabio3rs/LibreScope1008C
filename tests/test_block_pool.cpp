@@ -340,6 +340,9 @@ void test_history_requires_temporal_continuity() {
     after.session_id = before.session_id;
     before.time_quality = after.time_quality = core::TimeQuality::InterpolatedOrInferred;
     assert(service::contiguous_sample_batches(before, after, 0));
+    before.time_quality = after.time_quality = core::TimeQuality::Unknown;
+    assert(!service::contiguous_sample_batches(before, after, 0));
+    before.time_quality = after.time_quality = core::TimeQuality::InterpolatedOrInferred;
     before.host_timestamp_ns = 1'000'000'000;
     after.host_timestamp_ns = 1'010'000'000;
     assert(!service::contiguous_sample_batches(before, after, 0));
