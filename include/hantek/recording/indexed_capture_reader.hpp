@@ -125,11 +125,13 @@ public:
     [[nodiscard]] uint64_t total_samples_per_channel() const noexcept;
 
     /// Taxa agregada de amostragem em Hz
+    // Nominal rate at the first stored sample, or zero for an empty capture.
     [[nodiscard]] double sample_rate_hz() const noexcept;
     /// Taxa declarada para o bloco da amostra selecionada, ou zero fora da captura.
     [[nodiscard]] double sample_rate_hz_at(uint64_t sample_index) const noexcept;
 
     /// Máscara de canais ativos
+    // Union of channels with stored samples across the session.
     [[nodiscard]] uint8_t channel_mask() const noexcept;
     [[nodiscard]] uint8_t channel_mask(uint64_t start, uint64_t count) const noexcept;
     /// Returns no value if a selected channel changes unit within the range.

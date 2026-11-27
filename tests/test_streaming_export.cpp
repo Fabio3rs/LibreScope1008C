@@ -439,9 +439,14 @@ void test_export_mixed_segment_layout() {
     {
         std::ofstream output(manifest);
         const std::u8string_view first_utf8(first_name);
-        output << R"({"segments":[{"file_name":")"
+        output << R"({"segments":[{"file_name":"mixed_empty.lsrec"},{"file_name":")"
                << std::string(first_utf8.begin(), first_utf8.end())
                << R"("},{"file_name":"mixed_b.lsrec","missing_segments_before":1}]})";
+    }
+    {
+        CaptureWriter writer;
+        TEST_ASSERT(writer.open(directory / "mixed_empty.lsrec", 8000.0, 0x80));
+        TEST_ASSERT(writer.close());
     }
     for (int segment = 0; segment < 2; ++segment) {
         const uint8_t mask = segment == 0 ? 1 : 2;
@@ -457,6 +462,8 @@ void test_export_mixed_segment_layout() {
     }
     IndexedCaptureReader reader;
     TEST_ASSERT(reader.open_session(manifest));
+    TEST_ASSERT(reader.sample_rate_hz() == 1000.0);
+    TEST_ASSERT(reader.channel_mask() == 0x03);
     TEST_ASSERT(reader.seek_by_timestamp(1'500'000'000) == 1);
     TEST_ASSERT(reader.seek_by_timestamp(2'000'000'000) == 0);
     TEST_ASSERT(reader.seek_by_sample_index(0) == 0);
