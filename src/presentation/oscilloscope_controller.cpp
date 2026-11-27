@@ -3380,6 +3380,19 @@ bool OscilloscopeController::setGeneratorBit(int point, int track, bool high) {
     return ok;
 }
 
+bool OscilloscopeController::setGeneratorRange(int first, int last, int track, bool high) {
+    {
+        std::lock_guard lock(generator_mutex_);
+        if (first < 0 || last < first || last >= static_cast<int>(generator_pattern_.point_count()) ||
+            track < 0 || track >= generator_pattern_.track_count()) {
+            return false;
+        }
+        generator_pattern_.set_track_pulse(track, first, last - first + 1, high);
+    }
+    emit generatorPatternChanged();
+    return true;
+}
+
 bool OscilloscopeController::toggleGeneratorBit(int point, int track) {
     bool ok = false;
     {

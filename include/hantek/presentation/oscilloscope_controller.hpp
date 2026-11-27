@@ -338,6 +338,7 @@ public:
     Q_INVOKABLE bool setGeneratorFrequency(double freqHz);
     Q_INVOKABLE bool setGeneratorRpm(double rpm, bool degrees720 = true);
     Q_INVOKABLE bool setGeneratorBit(int point, int track, bool high);
+    Q_INVOKABLE bool setGeneratorRange(int first, int last, int track, bool high);
     Q_INVOKABLE bool toggleGeneratorBit(int point, int track);
     Q_INVOKABLE void invertGeneratorTrack(int track);
     Q_INVOKABLE void clearGeneratorPattern();

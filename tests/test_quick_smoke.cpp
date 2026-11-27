@@ -423,9 +423,43 @@ int main(int argc, char* argv[]) {
                                       Q_ARG(QVariant, files.filePath("missing.squ"))) ||
             result.toBool() || genDialog->property("fileError").toString().isEmpty() ||
             !gen_ctrl.pattern().get_bit(1439, 7)) return smoke_failure(__LINE__);
-        auto* toggleBit = genDialog->findChild<QObject*>("toggleGeneratorBitButton");
-        if (!toggleBit || !QMetaObject::invokeMethod(toggleBit, "clicked") ||
-            !gen_ctrl.pattern().get_bit(0, 0)) return smoke_failure(__LINE__);
+        const auto originalSize = window->size();
+        window->resize(800, 480);
+        QMetaObject::invokeMethod(genDialog, "open");
+        auto* first = genDialog->findChild<QObject*>("generatorFirstPoint");
+        auto* last = genDialog->findChild<QObject*>("generatorLastPoint");
+        auto* high = genDialog->findChild<QQuickItem*>("generatorSetHigh");
+        auto* low = genDialog->findChild<QQuickItem*>("generatorSetLow");
+        if (!first || !last || !high || !low) return smoke_failure(__LINE__);
+        if (!QTest::qWaitFor([&] {
+                return window->size() == QSize(800, 480) && high->isVisible() && high->width() > 0;
+            })) {
+            return smoke_failure(__LINE__);
+        }
+        auto* touch = QTest::createTouchDevice();
+        const auto tap = [&](QQuickItem* button) {
+            const auto center = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+            QTest::touchEvent(window, touch).press(0, center, window);
+            QTest::qWait(35);
+            QTest::touchEvent(window, touch).release(0, center, window);
+            QTest::qWait(35);
+        };
+        first->setProperty("value", 1436);
+        last->setProperty("value", 1439);
+        tap(high);
+        const auto& edited = gen_ctrl.pattern();
+        if (edited.get_bit(1434, 0) || !edited.get_bit(1435, 0) ||
+            !edited.get_bit(1438, 0) || edited.get_bit(1439, 0)) return smoke_failure(__LINE__);
+        first->setProperty("value", 1437);
+        last->setProperty("value", 1438);
+        tap(low);
+        if (!edited.get_bit(1435, 0) || edited.get_bit(1436, 0) ||
+            edited.get_bit(1437, 0) || !edited.get_bit(1438, 0) ||
+            !edited.get_bit(1439, 7) || scope_ctrl.setGeneratorRange(1439, 1440, 0, true)) {
+            return smoke_failure(__LINE__);
+        }
+        QMetaObject::invokeMethod(genDialog, "close");
+        window->resize(originalSize);
         if (!QMetaObject::invokeMethod(genDialog, "applyStep", Q_RETURN_ARG(QVariant, result),
                                       Q_ARG(QVariant, QString("50"))) ||
             !result.toBool() || gen_ctrl.pattern().step_us() != 50.0) return smoke_failure(__LINE__);
@@ -435,7 +469,8 @@ int main(int argc, char* argv[]) {
         const auto reloaded = generator::DigitalPatternModel::load_squ_file(
             QFileInfo(saved).filesystemFilePath());
         if (!reloaded || reloaded->step_us() != 50.0 ||
-            !reloaded->get_bit(0, 0) || !reloaded->get_bit(1439, 7)) return smoke_failure(__LINE__);
+            !reloaded->get_bit(1435, 0) || reloaded->get_bit(1436, 0) ||
+            !reloaded->get_bit(1438, 0) || !reloaded->get_bit(1439, 7)) return smoke_failure(__LINE__);
 
         if (!scope_ctrl.applyGeneratorPreset("CKP_60_2")) return smoke_failure(__LINE__);
         gen_ctrl.set_cursor1_percent(0.25);

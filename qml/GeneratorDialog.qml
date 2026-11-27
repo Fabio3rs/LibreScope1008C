@@ -117,7 +117,7 @@ Dialog {
                 wrapMode: Text.WordWrap
                 text: scopeController.generatorPresetName + "  |  " +
                       scopeController.generatorPointCount + " pontos  |  " +
-                      scopeController.generatorStepUs + " µs/ponto"
+                      scopeController.generatorStepUs.toLocaleString(Qt.locale(), "f", 3) + " µs/ponto"
             }
 
             Label {
@@ -125,6 +125,57 @@ Dialog {
                 wrapMode: Text.WordWrap
                 visible: text.length > 0
                 text: root.fileError
+            }
+
+            Flow {
+                width: parent.width
+                spacing: 8
+
+                Label { text: "De"; topPadding: 14 }
+                SpinBox {
+                    id: firstPoint
+                    objectName: "generatorFirstPoint"
+                    implicitHeight: 48
+                    from: 1
+                    to: scopeController.generatorPointCount
+                    editable: true
+                    Accessible.name: "Primeiro ponto"
+                }
+                Label { text: "Até"; topPadding: 14 }
+                SpinBox {
+                    id: lastPoint
+                    objectName: "generatorLastPoint"
+                    implicitHeight: 48
+                    from: firstPoint.value
+                    to: scopeController.generatorPointCount
+                    editable: true
+                    Accessible.name: "Último ponto"
+                }
+                Label { text: "Trilha D"; topPadding: 14 }
+                SpinBox {
+                    id: editTrack
+                    implicitHeight: 48
+                    from: 0
+                    to: Math.max(0, scopeController.generatorTrackCount - 1)
+                    editable: true
+                    Accessible.name: "Trilha digital"
+                }
+                Button {
+                    objectName: "generatorSetHigh"
+                    text: "Alto"
+                    Accessible.name: "Definir nível alto"
+                    implicitHeight: 48
+                    onClicked: scopeController.setGeneratorRange(firstPoint.value - 1,
+                        lastPoint.value - 1, editTrack.value, true)
+                }
+                Button {
+                    objectName: "generatorSetLow"
+                    text: "Baixo"
+                    Accessible.name: "Definir nível baixo"
+                    implicitHeight: 48
+                    onClicked: scopeController.setGeneratorRange(firstPoint.value - 1,
+                        lastPoint.value - 1, editTrack.value, false)
+                }
             }
 
             // Barra de leitura dos cursores
@@ -158,6 +209,17 @@ Dialog {
                     id: genSceneGraph
                     anchors.fill: parent
                     controller: generatorController
+                }
+
+                Rectangle {
+                    readonly property real pointWidth: parent.width /
+                        Math.max(1, scopeController.generatorPointCount)
+                    x: (firstPoint.value - 1) * pointWidth
+                    y: editTrack.value * parent.height / 8
+                    width: Math.max(1, (lastPoint.value - firstPoint.value + 1) * pointWidth)
+                    height: parent.height / 8
+                    color: "#2644A5FF"
+                    border.color: "#78B9FF"
                 }
 
                 // Labels dos 8 canais na lateral esquerda
@@ -234,36 +296,6 @@ Dialog {
                             }
                         }
                     }
-                }
-            }
-
-            Flow {
-                width: parent.width
-                spacing: 8
-
-                Label { text: "Ponto"; topPadding: 14 }
-                SpinBox {
-                    id: editPoint
-                    implicitHeight: 48
-                    from: 1
-                    to: scopeController.generatorPointCount
-                    editable: true
-                    Accessible.name: "Ponto"
-                }
-                Label { text: "Trilha D"; topPadding: 14 }
-                SpinBox {
-                    id: editTrack
-                    implicitHeight: 48
-                    from: 0
-                    to: Math.max(0, scopeController.generatorTrackCount - 1)
-                    editable: true
-                    Accessible.name: "Trilha digital"
-                }
-                Button {
-                    objectName: "toggleGeneratorBitButton"
-                    text: "Alternar nível"
-                    implicitHeight: 48
-                    onClicked: scopeController.toggleGeneratorBit(editPoint.value - 1, editTrack.value)
                 }
             }
 
