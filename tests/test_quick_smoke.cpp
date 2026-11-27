@@ -10,6 +10,7 @@
 #include <QImage>
 #ifdef QT_TESTLIB_LIB
 #include <QTest>
+#include <QSignalSpy>
 #endif
 #include <QDateTime>
 #include <QFile>
@@ -1237,6 +1238,16 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: replay FFT was not exposed to the spectrum plot\n";
         return smoke_failure(__LINE__);
     }
+    QSignalSpy spectrumPainted(spectrum, SIGNAL(painted()));
+    const auto paintStart = std::chrono::steady_clock::now();
+    if (!spectrumPainted.isValid() || !QMetaObject::invokeMethod(spectrum, "requestPaint") ||
+        !QTest::qWaitFor([&] { return !spectrumPainted.isEmpty(); })) {
+        std::cerr << "FAIL: replay FFT Canvas did not complete a paint\n";
+        return smoke_failure(__LINE__);
+    }
+    std::cout << "Replay FFT Canvas request-to-painted: "
+              << std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - paintStart).count() << " ms\n";
     QMetaObject::invokeMethod(analysisDialog, "close");
     scope_ctrl.set_fft_enabled(false);
     scope_ctrl.set_math_enabled(false);

@@ -1155,3 +1155,5 @@ No teste Qt offscreen com o daemon gravando o simulador em Roll, o controlador p
 Na revisão 46ea640, o build headless WSL2 com ASan e UBSan passou nos testes de histórico/pool, DSP, rotação e replay indexado. A execução habilitou detecção de vazamentos e parada no primeiro diagnóstico de UBSan. Os quatro testes passaram em 1,22 s com dois jobs.
 
 No teste de serviço Qt offscreen, durante gravação simulada em Roll, a conversão completa dos 32.769 bins para QVariantList levou em média 600 µs. A preparação da geometria de até 1.602 pontos para 800 colunas levou 136 µs, em 32 pares de chamadas na mesma janela FFT. A medição inclui a construção da lista C++ e exclui JavaScript, rasterização e composição de tela.
+
+No Qt Quick WSL2, o smoke de replay a 800×480 solicitou uma nova pintura do Canvas FFT e observou o sinal painted após 1,69 ms no smoke padrão offscreen e 1,66 ms no backend software. O fixture de replay tem FFT de 256 pontos. Os tempos incluem a entrega do evento de pintura e não medem apresentação física ou a FFT de 65.536 pontos. A captura física em ext4 teve onze checkpoints verificados, 411.267 blocos e zero lacunas.
