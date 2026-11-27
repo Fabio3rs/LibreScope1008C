@@ -298,11 +298,12 @@ void test_run_acquisition_preview_only_no_record() {
 
 class WaitingForTriggerTransport final : public hantek::protocol::ITransport {
 public:
-    explicit WaitingForTriggerTransport(std::atomic_bool& polled) : polled_(polled) {}
+    WaitingForTriggerTransport(std::atomic_bool& polled, unsigned& forced)
+        : polled_(polled), forced_(forced) {}
     std::expected<void, hantek::core::DeviceError> write_bulk(
         std::span<const uint8_t> data, uint32_t) override {
         command_ = data.front();
-        if (command_ == 0xC2) return std::unexpected(hantek::core::DeviceError::CommunicationFailed);
+        if (command_ == 0xC2) ++forced_;
         return {};
     }
 
@@ -317,6 +318,7 @@ public:
 
 private:
     std::atomic_bool& polled_;
+    unsigned& forced_;
     uint8_t command_{};
 };
 
@@ -325,6 +327,7 @@ void test_acquisition_cancellation() {
     std::atomic_bool running{true};
     std::ostringstream errors;
     std::atomic_bool polled{false};
+    unsigned forced = 0;
     int result = -1;
 
     std::vector<std::string> args = {
@@ -344,7 +347,7 @@ void test_acquisition_cancellation() {
     std::jthread worker([&](std::stop_token st) {
         result = hantek::service::run_acquisition(
             static_cast<int>(argv.size()), argv.data(), running, &preview, errors, st,
-            std::make_unique<WaitingForTriggerTransport>(polled));
+            std::make_unique<WaitingForTriggerTransport>(polled, forced));
     });
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
@@ -356,27 +359,36 @@ void test_acquisition_cancellation() {
     worker.join();
 
     if (result != 0) throw std::runtime_error(errors.str());
+    TEST_ASSERT(forced == 0);
     TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
     TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Ready);
 }
 
-void test_single_trigger_timeout() {
+void check_single_trigger_timeout(bool automatic) {
     std::vector<std::string> args{
         "librescope_acqd", "--device", "usb", "--mode", "triggered",
         "--single", "--channels", "2", "--no-record", "--duration", "0.7"
     };
+    if (automatic) args.insert(args.end(), {"--trigger", "auto"});
     std::vector<char*> argv;
     for (auto& arg : args) argv.push_back(arg.data());
     std::atomic_bool running{true};
     std::atomic_bool polled{false};
+    unsigned forced = 0;
     std::ostringstream errors;
     hantek::service::Preview preview;
     const auto result = hantek::service::run_acquisition(
         static_cast<int>(argv.size()), argv.data(), running, &preview, errors, {},
-        std::make_unique<WaitingForTriggerTransport>(polled));
+        std::make_unique<WaitingForTriggerTransport>(polled, forced));
     TEST_ASSERT(polled && result == 1 && errors.str().contains("expirou"));
+    TEST_ASSERT(forced == (automatic ? 1u : 0u));
     TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
     TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Error);
+}
+
+void test_single_trigger_timeout() {
+    check_single_trigger_timeout(false);
+    check_single_trigger_timeout(true);
 }
 
 int main() {
