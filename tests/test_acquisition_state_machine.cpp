@@ -142,11 +142,11 @@ void test_run_acquisition_single_mode() {
     TEST_ASSERT(snap->channels[0].size() == 512);
 }
 
-class InterruptedRollTransport final : public hantek::protocol::ITransport {
+class InterruptedStreamTransport final : public hantek::protocol::ITransport {
 public:
-    InterruptedRollTransport(bool allow_reopen, hantek::core::DeviceError read_error,
-                             bool interrupt_rearm, uint8_t interrupted_command,
-                             std::stop_source* stop_on_reopen)
+    InterruptedStreamTransport(bool allow_reopen, hantek::core::DeviceError read_error,
+                               bool interrupt_rearm, uint8_t interrupted_command,
+                               std::stop_source* stop_on_reopen)
         : allow_reopen_(allow_reopen), read_error_(read_error), interrupt_rearm_(interrupt_rearm),
           interrupted_command_(interrupted_command), stop_on_reopen_(stop_on_reopen) {}
 
@@ -168,23 +168,32 @@ public:
 
     std::expected<size_t, hantek::core::DeviceError> read_bulk(
         std::span<uint8_t> buffer, uint32_t) override {
-        if (command_ == 0xC7) {
+        if (command_ == 0xE6) {
+            std::fill_n(buffer.begin(), 10, uint8_t{0});
+            return 10;
+        }
+        if (command_ == 0xA5) {
+            buffer[0] = command_;
+            buffer[1] = 2;
+            return 2;
+        }
+        if (command_ == 0xC7 || command_ == 0xC9) {
             ++polls_;
             if (interrupt_rearm_ && sessions_ == 2)
                 return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
             const bool interrupted_poll = sessions_ == 1 && polls_ == 2;
             if (interrupted_poll && interrupted_command_ == command_)
                 return std::unexpected(read_error_);
-            // Two active channels plus the extra Roll word make a six-byte row.
             buffer[0] = 0;
-            buffer[1] = polls_ == 1 || interrupted_poll ? 60 : 0;
+            buffer[1] = polls_ == 1 || interrupted_poll ? (command_ == 0xC7 ? 60 : 40) : 0;
             return 2;
         }
-        if (command_ == 0xC8) {
+        if (command_ == 0xC8 || command_ == 0xCA) {
             if (sessions_ == 1 && polls_ == 2 && interrupted_command_ == command_)
                 return std::unexpected(read_error_);
             std::fill(buffer.begin(), buffer.end(), uint8_t{0});
-            for (size_t row = 0; row + 6 <= buffer.size(); row += 6) {
+            const size_t row_bytes = command_ == 0xC8 ? 6 : 4;
+            for (size_t row = 0; row + row_bytes <= buffer.size(); row += row_bytes) {
                 buffer[row] = static_cast<uint8_t>(sessions_);
                 buffer[row + 1] = 0xa8;
                 buffer[row + 2] = 0x55;
@@ -208,15 +217,17 @@ private:
     unsigned reopen_attempts_{};
 };
 
-void check_roll_read_interruption(
+void check_stream_read_interruption(
     const char* filename, bool allow_reopen,
     hantek::core::DeviceError read_error = hantek::core::DeviceError::Timeout,
     bool interrupt_rearm = false, bool rotate_on_resume = false, uint8_t interrupted_command = 0xC7,
     bool stop_during_reopen = false) {
     const auto path = test::temp_directory() / filename;
+    const bool scan = interrupted_command == 0xCA;
     std::vector<std::string> args{
-        "librescope_acqd", "--device", "usb", "--mode", "roll", "--rate", "8",
-        "--channels", "2", "--storage", "raw", "--duration", "2", "--usb-timing", "--output", path.string()
+        "librescope_acqd", "--device", "usb", "--mode", scan ? "scan" : "roll", "--rate", scan ? "10" : "8",
+        "--channels", "2", "--storage", "raw", "--duration", scan ? "6" : "2",
+        "--usb-timing", "--output", path.string()
     };
     if (rotate_on_resume) args.insert(args.end(), {"--rotate-bytes", "1"});
     std::vector<char*> argv;
@@ -233,13 +244,13 @@ void check_roll_read_interruption(
         } restore{std::cout.rdbuf(output.rdbuf())};
         return hantek::service::run_acquisition(
             static_cast<int>(argv.size()), argv.data(), running, &preview, errors, stop.get_token(),
-            std::make_unique<InterruptedRollTransport>(allow_reopen || stop_during_reopen,
+            std::make_unique<InterruptedStreamTransport>(allow_reopen || stop_during_reopen,
                 read_error, interrupt_rearm, interrupted_command, stop_during_reopen ? &stop : nullptr));
     }();
     if (result != 0) throw std::runtime_error(errors.str());
     if (stop_during_reopen) TEST_ASSERT(stop.stop_requested());
     const auto log = output.str();
-    TEST_ASSERT(log.contains(interrupted_command == 0xC7 ? "0xC7 IN" : "0xC8 IN"));
+    TEST_ASSERT(log.contains(scan ? "0xCA IN" : interrupted_command == 0xC7 ? "0xC7 IN" : "0xC8 IN"));
 
     const auto gap = preview.gap_status();
     const auto& cause = allow_reopen ? gap.last_usb_cause : gap.pending_usb_cause;
@@ -339,30 +350,35 @@ void check_roll_read_interruption(
 }
 
 void test_roll_recovers_from_interrupted_read() {
-    check_roll_read_interruption("roll-recovery.lsrec", true);
+    check_stream_read_interruption("roll-recovery.lsrec", true);
 }
 
 void test_roll_recovers_after_device_returns() {
-    check_roll_read_interruption("roll-device-return.lsrec", true,
+    check_stream_read_interruption("roll-device-return.lsrec", true,
                                  hantek::core::DeviceError::DeviceNotFound, false, true);
 }
 
 void test_roll_recovers_after_payload_read_disconnects() {
-    check_roll_read_interruption("roll-payload-disconnect.lsrec", true,
+    check_stream_read_interruption("roll-payload-disconnect.lsrec", true,
                                  hantek::core::DeviceError::DeviceNotFound, false, true, 0xC8);
 }
 
 void test_roll_recovers_when_rearm_delivers_no_samples() {
-    check_roll_read_interruption("roll-rearm-interrupted.lsrec", true, hantek::core::DeviceError::Timeout, true);
+    check_stream_read_interruption("roll-rearm-interrupted.lsrec", true, hantek::core::DeviceError::Timeout, true);
 }
 
 void test_roll_ends_with_gap_if_reopen_fails() {
-    check_roll_read_interruption("roll-interrupted.lsrec", false);
+    check_stream_read_interruption("roll-interrupted.lsrec", false);
 }
 
 void test_roll_stop_during_reopen_preserves_terminal_gap() {
-    check_roll_read_interruption("roll-stop-during-reopen.lsrec", false,
+    check_stream_read_interruption("roll-stop-during-reopen.lsrec", false,
                                  hantek::core::DeviceError::DeviceNotFound, false, false, 0xC7, true);
+}
+
+void test_scan_recovers_after_payload_read_disconnects() {
+    check_stream_read_interruption("scan-payload-disconnect.lsrec", true,
+                                   hantek::core::DeviceError::DeviceNotFound, false, true, 0xCA);
 }
 
 // 4. Execução de preview sem gravação (--no-record): visualização sem I/O em disco
@@ -600,6 +616,7 @@ int main() {
     run_test("Roll resumes after the device disappears during payload read", test_roll_recovers_after_payload_read_disconnects);
     run_test("Roll records one gap across an interrupted rearm", test_roll_recovers_when_rearm_delivers_no_samples);
     run_test("Stopping during USB reopen preserves a terminal gap", test_roll_stop_during_reopen_preserves_terminal_gap);
+    run_test("Scan resumes after the device disappears during payload read", test_scan_recovers_after_payload_read_disconnects);
     run_test("Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails);
     run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
     run_test("test_acquisition_cancellation", test_acquisition_cancellation);
