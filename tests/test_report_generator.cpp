@@ -487,6 +487,7 @@ void test_data_table_exports() {
         std::ostringstream content;
         content << report.rdbuf();
         assert(content.str().find("Taxa de Amostragem</span><span class=\"meta-value\">Desconhecida") != std::string::npos);
+        assert(content.str().find("Eixo horizontal</span><span class=\"meta-value\">Índice de amostra") != std::string::npos);
     }
 
     std::filesystem::remove_all(test_dir);

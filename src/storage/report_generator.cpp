@@ -227,10 +227,6 @@ QImage ReportGenerator::render_waveform_image(
 
     bool any_channel_rendered = false;
 
-    // Calcular intervalo temporal visível
-    double total_visible_time_s = num_div_x * data.timebase_s_per_div;
-    if (total_visible_time_s <= 0.0) total_visible_time_s = 0.01;
-
     for (const auto& ch : data.channels) {
         if (!ch.active || ch.samples.empty()) continue;
 
@@ -361,9 +357,11 @@ QImage ReportGenerator::render_waveform_image(
 
     // Linha superior: Base de Tempo e Disparo
     p.setPen(QPen(text_color));
-    QString timebase_info = "Base de Tempo: " + format_time_value(data.timebase_s_per_div) + "/div" +
-                            "  |  Taxa: " + format_frequency(data.sample_rate_hz) +
-                            "  |  " + QString::fromStdString(data.trigger_description);
+    const QString horizontal_info = has_known_sample_rate(data)
+        ? "Base configurada: " + format_time_value(data.timebase_s_per_div) + "/div"
+        : "Eixo horizontal por índice de amostra";
+    const QString timebase_info = horizontal_info + "  |  Taxa: " + format_frequency(data.sample_rate_hz) +
+                                  "  |  " + QString::fromStdString(data.trigger_description);
     p.drawText(plot_rect.left(), margin_top - 12, timebase_info);
 
     // Linha inferior: Badges de canais ativos e suas escalas
@@ -505,7 +503,13 @@ static std::expected<std::string, std::string> build_report_html(
             html << "Duração desconhecida";
         html << "</span></div>\n";
     }
-    html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de Tempo</span><span class=\"meta-value\">" << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
+    if (has_known_sample_rate(data)) {
+        html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de tempo configurada</span><span class=\"meta-value\">"
+             << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
+    } else {
+        html << "    <div class=\"meta-item\"><span class=\"meta-label\">Eixo horizontal</span>"
+             << "<span class=\"meta-value\">Índice de amostra</span></div>\n";
+    }
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
     if (has_time_selection(options.start_time_s, options.end_time_s)) {
         const auto start = format_time_value(std::max(0.0, options.start_time_s)).toStdString();
