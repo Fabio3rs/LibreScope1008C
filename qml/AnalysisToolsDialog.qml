@@ -197,8 +197,8 @@ Dialog {
                             }
                             Text {
                                 text: scopeController && scopeController.fftValid
-                                      ? ("Bins: " + scopeController.fftFrequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
-                                         " Hz | Janela: " + (scopeController.fftWindowDuration * 1000).toLocaleString(Qt.locale(), 'f', 2) + " ms")
+                                      ? ("Espaçamento entre bins: " + scopeController.fftFrequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
+                                         " Hz | Duração do sinal: " + (scopeController.fftWindowDuration * 1000).toLocaleString(Qt.locale(), 'f', 2) + " ms")
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
