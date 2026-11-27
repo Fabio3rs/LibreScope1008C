@@ -44,6 +44,10 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C07/C18/C19: aos 14.062,6 s da captura física pós-queda em WSL2, o log registrava uma lacuna, zero overruns e zero descartes de fila. O checkpoint dos 46 segmentos fechados verificou 543.147 blocos e 1.225.749 amostras por canal em 13.802,062 s. A varredura do log localizou o crescimento do pico da fila de 7 para 49 de 64 entre 6.792,5 e 6.794,1 s. Nesse intervalo, o máximo de flush subiu de 1,25 ms para 1.240,62 ms enquanto os máximos de escrita e rotação ficaram em 35,40 e 35,37 ms. A fila já estava vazia no segundo registro. Esses contadores situam a pressão no flush observado pelo gravador, sem identificar a causa no sistema ou no disco. Checkpoint em `/tmp/librescope-usb-checkpoint.khcRvH`.
+
+C11: em `7c41b742`, `TestLocalService` enviou Vpp de `2 × FLT_MAX` por uma conexão IPC com um peer simulado e verificou a exibição em volts no controlador. O mesmo caso manteve a distinção entre campo ausente e valor zero. Passou offscreen no Windows (14,36 s) e no WSL2 (12,61 s).
+
 C11: em `38170ec9`, a regressão MATH avaliou `±FLT_MAX` com uma lacuna e confirmou Vpp e Vamp de `2 × FLT_MAX` em precisão dupla, média zero e RMS igual a `FLT_MAX`. `TestMathChannels` e `TestLocalService` passaram no Windows e no WSL2. A regressão numérica exercita o processador MATH. O teste de serviço cobre a integração geral e não injeta os extremos na conexão IPC.
 
 C07/C08/C20: o daemon do DEB ARM64 de `0677d159` sob QEMU e o daemon x86-64 Release do WSL2 produziram JSONs idênticos ao auditar a cópia estável do checkpoint físico Raw16 de 43 segmentos. Ambas as leituras verificaram 511.602 blocos, oito canais e uma lacuna, com os mesmos índices e valores de temporização. SHA-256 do JSON `8b08dd65e6e16ac184194a4280571534b8917a0387142bd01f4d15158e768c11`. Resultados em `/tmp/librescope-arm64-current.kGEpWz/checkpoint-{arm64,x86-64}.json`. O ensaio ARM64 leu os dados de bancada já gravados, sem aquisição USB emulada ou nativa.
