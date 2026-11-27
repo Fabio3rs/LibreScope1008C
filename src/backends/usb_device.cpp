@@ -357,11 +357,19 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
     std::lock_guard io(io_mutex_);
     if (!is_connected()) return std::unexpected(DeviceError::InvalidState);
 
-    if (generator_configured_ && generator_period_us_ == period_us &&
-        std::ranges::equal(generator_pattern_, pattern)) return {};
+    const bool same_pattern = generator_configured_ && std::ranges::equal(generator_pattern_, pattern);
+    if (same_pattern && generator_period_us_ == period_us) return {};
 
     auto timing = protocol::encode_generator_time(static_cast<double>(period_us), 8);
     if (!timing) return std::unexpected(timing.error());
+    // Scope uses B9 alone for a timing change within the long-interval mode.
+    if (same_pattern && generator_period_us_ >= 20 && period_us >= 20) {
+        generator_configured_ = false;
+        if (const auto ack = acknowledge(*timing); !ack) return ack;
+        generator_period_us_ = period_us;
+        generator_configured_ = true;
+        return {};
+    }
     auto encoded = protocol::encode_digital_pattern(protocol::DigitalPattern{.positions = pattern});
     if (!encoded) return std::unexpected(encoded.error());
     std::vector<uint8_t> new_pattern(pattern.begin(), pattern.end());
@@ -371,18 +379,17 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
     auto slot_ack = acknowledge(protocol::encode_generator_slot(0));
     if (!slot_ack) return std::unexpected(slot_ack.error());
 
-    // 2. Codifica comprimento e blocos B8 de até 62 posições úteis
-    // 3. Anuncia comprimento BF
+    // 2. Anuncia comprimento BF
     auto len_ack = acknowledge(encoded->length);
     if (!len_ack) return std::unexpected(len_ack.error());
 
-    // 4. Transfere blocos B8
+    // 3. Transfere blocos B8
     for (const auto& chunk : encoded->chunks) {
         auto chunk_ack = acknowledge(chunk);
         if (!chunk_ack) return std::unexpected(chunk_ack.error());
     }
 
-    // 5. Ajusta temporização B9
+    // 4. Ajusta temporização B9
     auto timing_ack = acknowledge(*timing);
     if (!timing_ack) return std::unexpected(timing_ack.error());
 

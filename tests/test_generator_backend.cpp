@@ -121,15 +121,21 @@ void test_usb_generator_protocol_exchange() {
     require(ticks == 1200, "Timing count for 50 us must be 1200");
     require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
             "confirmed identical pattern was sent to USB again");
+    mock_ptr->queue_response({0xB9});
+    require(dev.configure_generator(100, pattern).has_value() && mock_ptr->recorded_writes.size() == 6 &&
+            mock_ptr->recorded_writes.back() == std::vector<uint8_t>({0xB9, 1, 0x60, 0x09, 0, 0}),
+            "timing change did not match the vendor B9-only exchange");
+    require(dev.configure_generator(100, pattern).has_value() && mock_ptr->recorded_writes.size() == 6,
+            "confirmed timing was sent again");
 
     auto changed = pattern;
     changed[0] ^= 1;
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response({0xBF});
     mock_ptr->queue_response({0x00});
-    require(!dev.configure_generator(50, changed) && mock_ptr->recorded_writes.size() == 8,
+    require(!dev.configure_generator(100, changed) && mock_ptr->recorded_writes.size() == 9,
             "partial upload did not fail at the first chunk");
-    require(!dev.configure_generator(50, pattern),
+    require(!dev.configure_generator(100, pattern),
             "previous configuration appeared confirmed after a partial upload");
 
     dev.close();
