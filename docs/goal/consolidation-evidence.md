@@ -1079,3 +1079,7 @@ A captura física atingiu seis horas. O segmento USB 72 fechou com 42.163 blocos
 No WSL2, o replay das últimas 32 amostras por canal pelo manifesto final simulado coincidiu com a leitura direta do segmento 28, incluindo os oito canais e os carimbos absolutos, sem lacunas. Com cache zero e RLIMIT_AS de 128 MiB, o pico residente foi 13.572 KiB. O manifesto completo levou 125,86 s para abrir e exportar o recorte, frente a 2,20 s para o segmento direto. O scanner verifica toda a sessão de aproximadamente 7 GiB antes do primeiro recorte. Probe local em .work/test-sim-soak-tail.py.
 
 Aos 365 min, o segmento USB 73 fechou com 42.405 blocos consecutivos, CRC32 integral d05fe582 igual ao manifesto, trailer normal e zero novas lacunas ou corrupção.
+
+### Custo de leitura inicial por filesystem no WSL2
+
+O segmento 28 simulado foi lido a partir do volume Windows via DrvFs e de uma cópia no filesystem ext4 do WSL2. A leitura em trechos de 1 MiB com zlib levou 1,984 s no DrvFs e 0,063 s no ext4, com CRC idêntico b667e923. O exportador com cache zero levou 2,217 s no DrvFs (0,060 s de CPU usuário e 0,302 s kernel) e 0,069 s no ext4 (0,052 s usuário e 0,016 s kernel). Nessa execução, a espera de leitura explica a maior parte da latência no DrvFs. A cópia ext4 havia acabado de ser escrita. O teste não controla o estado do page cache e não estima o desempenho a frio. Probe local em .work/measure-replay-io.py.
