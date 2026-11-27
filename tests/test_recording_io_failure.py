@@ -1,5 +1,7 @@
 """Verify the simulator daemon reports a real OS write failure and exits nonzero."""
 from multiprocessing.connection import Listener
+import hashlib
+import json
 import os
 import re
 import signal
@@ -65,6 +67,42 @@ if b"[VALIDACAO OK]" in result.stdout:
     raise RuntimeError("The daemon verified a failed recording")
 if b"[SEM DADOS]" in result.stderr:
     raise RuntimeError("The daemon reported a write failure as an empty acquisition")
+
+if sys.platform.startswith("linux"):
+    def allow_one_complete_block():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (40_000, 40_000))
+
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "partial.lsrec"
+        recovered = Path(directory) / "recovered.lsrec"
+        failure = subprocess.run(
+            [sys.argv[1], "--device", "sim", "--channels", "2", "--samples", "12000",
+             "--output", str(source), "--verify"],
+            preexec_fn=allow_one_complete_block, capture_output=True, timeout=5,
+        )
+        if failure.returncode != 1 or b"I/O error" not in failure.stderr:
+            raise RuntimeError(f"Expected a file-size limit failure: {failure!r}")
+        partial = source.read_bytes()
+        if len(partial) != 40_000:
+            raise RuntimeError(f"Expected a partially written capture, got {len(partial)} bytes")
+        original_hash = hashlib.sha256(partial).digest()
+        before = json.loads(subprocess.run(
+            [sys.argv[1], "--audit", str(source)], capture_output=True, timeout=5,
+        ).stdout)
+        if not before["is_truncated"] or int(before["total_blocks"]) != 1:
+            raise RuntimeError(f"Expected one intact block followed by a truncated block: {before}")
+        subprocess.run([sys.argv[2], str(source), str(recovered)], check=True, timeout=5)
+        after = json.loads(subprocess.run(
+            [sys.argv[1], "--audit", str(recovered)], capture_output=True, timeout=5,
+        ).stdout)
+        if (after["status"] != "RecordedGaps" or not after["has_terminal_gap"] or
+                int(after["gaps_detected"]) != 1 or int(after["corrupted_blocks"]) != 0 or
+                after["total_samples_per_channel"] != before["total_samples_per_channel"] or
+                after["last_verified_sequence"] != before["last_verified_sequence"]):
+            raise RuntimeError(f"Recovery did not preserve the valid prefix and terminal gap: {after}")
+        if hashlib.sha256(source.read_bytes()).digest() != original_hash:
+            raise RuntimeError("Recovery modified the original recording")
 
 # Opt in on Linux hosts that provide strace fault injection and permit ptrace.
 if sys.platform.startswith("linux") and (strace := os.environ.get("LIBRESCOPE_STRACE")):
