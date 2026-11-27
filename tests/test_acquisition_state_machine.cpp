@@ -296,17 +296,42 @@ void test_run_acquisition_preview_only_no_record() {
     TEST_ASSERT(!snap->channels[0].empty());
 }
 
-// 5. Cancelamento imediato de aquisição armada sem execução residual
+class WaitingForTriggerTransport final : public hantek::protocol::ITransport {
+public:
+    explicit WaitingForTriggerTransport(std::atomic_bool& polled) : polled_(polled) {}
+    std::expected<void, hantek::core::DeviceError> write_bulk(
+        std::span<const uint8_t> data, uint32_t) override {
+        command_ = data.front();
+        return {};
+    }
+
+    std::expected<size_t, hantek::core::DeviceError> read_bulk(
+        std::span<uint8_t> buffer, uint32_t) override {
+        buffer[0] = command_;
+        if (command_ != 0xA5) return 1;
+        buffer[1] = 0;
+        polled_ = true;
+        return 2;
+    }
+
+private:
+    std::atomic_bool& polled_;
+    uint8_t command_{};
+};
+
 void test_acquisition_cancellation() {
     hantek::service::Preview preview;
     std::atomic_bool running{true};
     std::ostringstream errors;
-    std::stop_source stop_src;
+    std::atomic_bool polled{false};
+    int result = -1;
 
     std::vector<std::string> args = {
         "librescope_acqd",
-        "--device", "sim",
+        "--device", "usb",
         "--mode", "triggered",
+        "--trigger", "normal",
+        "--single",
         "--rate", "3",
         "--channels", "2",
         "--no-record",
@@ -316,18 +341,22 @@ void test_acquisition_cancellation() {
     for (auto& a : args) argv.push_back(a.data());
 
     std::jthread worker([&](std::stop_token st) {
-        hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors, st);
-    }, stop_src.get_token());
+        result = hantek::service::run_acquisition(
+            static_cast<int>(argv.size()), argv.data(), running, &preview, errors, st,
+            std::make_unique<WaitingForTriggerTransport>(polled));
+    });
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    TEST_ASSERT(running.load());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!polled && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    TEST_ASSERT(polled && running && preview.get_state() == hantek::service::Preview::State::Armed);
 
-    // Solicita cancelamento via stop_token
-    stop_src.request_stop();
+    worker.request_stop();
     worker.join();
 
-    TEST_ASSERT(!worker.joinable());
-    // Sem execução residual
+    if (result != 0) throw std::runtime_error(errors.str());
+    TEST_ASSERT(preview.single_acquisitions_completed.load() == 0);
+    TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Ready);
 }
 
 int main() {
