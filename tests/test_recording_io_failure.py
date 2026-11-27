@@ -65,3 +65,27 @@ if b"[VALIDACAO OK]" in result.stdout:
     raise RuntimeError("The daemon verified a failed recording")
 if b"[SEM DADOS]" in result.stderr:
     raise RuntimeError("The daemon reported a write failure as an empty acquisition")
+
+# Opt in on Linux hosts that provide strace fault injection and permit ptrace.
+if sys.platform.startswith("linux") and (strace := os.environ.get("LIBRESCOPE_STRACE")):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        for rotate in (False, True):
+            capture = root / ("rotated.lsrec" if rotate else "single.lsrec")
+            trace = capture.with_suffix(".trace")
+            args = [sys.argv[1], "--device", "sim", "--channels", "2", "--samples", "12000",
+                    "--duration", "0", "--sync-on-close", "--verify", "--output", str(capture)]
+            if rotate:
+                args.extend(("--rotate-bytes", "33000"))
+            nth = 3 if rotate else 2
+            failure = subprocess.run(
+                [strace, "-f", "-qq", "-yy", "-e", "trace=fsync",
+                 "-e", f"inject=fsync:error=EIO:when={nth}", "-o", str(trace), *args],
+                capture_output=True, timeout=10,
+            )
+            directory_sync = rb"fsync\(\d+<" + re.escape(os.fsencode(root.resolve())) + rb">\)\s+= -1 EIO"
+            syscall_log = trace.read_bytes()
+            if (failure.returncode != 1 or b"sincronizar" not in failure.stderr or
+                    b"diretorio" not in failure.stderr or b"[VALIDACAO OK]" in failure.stdout or
+                    not re.search(directory_sync, syscall_log)):
+                raise RuntimeError(f"Directory fsync failure was not propagated: {failure!r} {syscall_log!r}")
