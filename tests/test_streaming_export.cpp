@@ -869,6 +869,14 @@ void test_cooperative_cancellation_and_partial_cleanup() {
     TEST_ASSERT(!late_cancel && late_cancel.error() == core::DeviceError::OperationCancelled);
     TEST_ASSERT(!std::filesystem::exists(csv_deleted));
 
+    ExportOptions preserve_partial;
+    preserve_partial.keep_partial_on_error = true;
+    const auto cancelled_before_start = exporter.export_to_file(
+        reader, csv_deleted, preserve_partial, {}, &cancel_at_end);
+    TEST_ASSERT(!cancelled_before_start &&
+                cancelled_before_start.error() == core::DeviceError::OperationCancelled);
+    TEST_ASSERT(!std::filesystem::exists(csv_deleted));
+
     reader.close();
     safe_remove(src_path);
     safe_remove(csv_deleted);

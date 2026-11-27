@@ -58,6 +58,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
     if (!reader.is_open()) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
+    if (cancel_flag && cancel_flag->load()) {
+        return std::unexpected(core::DeviceError::OperationCancelled);
+    }
 
     const uint64_t total_in_reader = reader.total_samples_per_channel();
     if (total_in_reader == 0) {
