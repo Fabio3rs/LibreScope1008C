@@ -1,84 +1,73 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import HantekQml 1.0
 
 Dialog {
     id: root
-    title: "Gerador Digital Virtual (8 Canais)"
+    title: "Editor de padrões digitais · Prévia local"
     modal: false
     width: Math.min(800, parent.width - 16)
-    height: Math.min(520, parent.height - 16)
+    height: Math.min(560, parent.height - 16)
     x: Math.round((parent.width - width) / 2)
     y: Math.round((parent.height - height) / 2)
+    palette.window: ScopeTheme.surfaceDark
+    palette.windowText: ScopeTheme.textPrimary
+    palette.base: ScopeTheme.backgroundDark
+    palette.text: ScopeTheme.textPrimary
+    palette.button: ScopeTheme.surfaceRaised
+    palette.buttonText: ScopeTheme.textPrimary
 
-    background: Rectangle {
-        color: "#141A24"
-        border.color: "#37475A"
-        border.width: 1
-        radius: 6
+    footer: DialogButtonBox {
+        Button {
+            text: "Fechar"
+            implicitHeight: 48
+            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+        }
+        onRejected: root.close()
     }
 
-    header: Rectangle {
-        height: 44
-        color: "#1C2433"
-        border.color: "#37475A"
-        border.width: 1
+    property string fileError: ""
+    property string timingError: ""
 
-        Row {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.left: parent.left
-            anchors.leftMargin: 12
-            spacing: 8
+    function openSqu(path) {
+        const loaded = scopeController.loadGeneratorSqu(path)
+        fileError = loaded ? "" : scopeController.generatorLastError
+        return loaded
+    }
 
-            Text {
-                text: "⚡ Digital Signal Generator — 8 Canais (0° - 720°)"
-                color: "#E0E6ED"
-                font.bold: true
-                font.pixelSize: 13
-            }
+    function saveSqu(path) {
+        const saved = scopeController.saveGeneratorSqu(path)
+        fileError = saved ? "" : "Falha ao salvar o arquivo SQU."
+        return saved
+    }
 
-            Rectangle {
-                height: 22
-                width: badgeText.implicitWidth + 12
-                radius: 4
-                color: "#374151"
-                border.color: "#6B7280"
-                border.width: 1
-                anchors.verticalCenter: parent.verticalCenter
-                Text {
-                    id: badgeText
-                    anchors.centerIn: parent
-                    text: "Prévia Virtual • Hardware Inativo"
-                    color: "#9CA3AF"
-                    font.pixelSize: 10
-                }
-            }
+    function applyStep(text) {
+        let step = NaN
+        try {
+            step = Number.fromLocaleString(Qt.locale(), text)
+        } catch (error) {
+            // An invalid localized number leaves the interval unchanged.
         }
+        const changed = scopeController.setGeneratorStepUs(step)
+        timingError = changed ? "" : "Informe um intervalo de 1 a 30.000.000 µs por ponto."
+        return changed
+    }
 
-        Row {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right
-            anchors.rightMargin: 10
-            spacing: 8
+    FileDialog {
+        id: openPattern
+        title: "Abrir padrão digital"
+        nameFilters: ["Padrões Hantek (*.squ)"]
+        onAccepted: root.openSqu(selectedFile.toString())
+    }
 
-            Button {
-                implicitHeight: 34
-                text: generatorController && generatorController.running ? "⏸ Pausar" : "▶ Iniciar"
-                highlighted: generatorController && generatorController.running
-                onClicked: {
-                    if (generatorController) generatorController.toggle()
-                }
-            }
-
-            Button {
-                width: 36
-                height: 34
-                text: "✕"
-                font.pixelSize: 14
-                font.bold: true
-                onClicked: root.close()
-            }
-        }
+    FileDialog {
+        id: savePattern
+        title: "Salvar padrão digital"
+        nameFilters: ["Padrões Hantek (*.squ)"]
+        defaultSuffix: "squ"
+        fileMode: FileDialog.SaveFile
+        onAccepted: root.saveSqu(selectedFile.toString())
     }
 
     contentItem: Flickable {
@@ -93,7 +82,52 @@ Dialog {
             width: parent.width
             spacing: 8
 
-            // Barra de Leitura dos Cursores T1, T2 e ΔT
+            Flow {
+                width: parent.width
+                spacing: 8
+
+                Button {
+                    text: "Abrir SQU"
+                    implicitHeight: 48
+                    onClicked: openPattern.open()
+                }
+                Button {
+                    text: "Salvar SQU"
+                    implicitHeight: 48
+                    onClicked: savePattern.open()
+                }
+                ComboBox {
+                    id: presets
+                    implicitHeight: 48
+                    textRole: "label"
+                    valueRole: "key"
+                    displayText: "Predefinições"
+                    model: [
+                        { label: "Onda quadrada", key: "SquareWave" },
+                        { label: "Roda fônica 60-2 + CMP", key: "CKP_60_2" },
+                        { label: "Roda fônica 36-1 + CMP", key: "CKP_36_1" },
+                        { label: "Motor de passo", key: "StepperHalf" }
+                    ]
+                    onActivated: scopeController.applyGeneratorPreset(currentValue)
+                }
+            }
+
+            Label {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: scopeController.generatorPresetName + "  |  " +
+                      scopeController.generatorPointCount + " pontos  |  " +
+                      scopeController.generatorStepUs + " µs/ponto"
+            }
+
+            Label {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                visible: text.length > 0
+                text: root.fileError
+            }
+
+            // Barra de leitura dos cursores
             Rectangle {
                 width: parent.width
                 height: 32
@@ -114,7 +148,7 @@ Dialog {
             // Área Central: Item Scene Graph das 8 Trilhas Digitais
             Rectangle {
                 width: parent.width
-                height: Math.min(260, root.height - 210)
+                height: Math.max(120, Math.min(228, root.height - 255))
                 color: "#080B10"
                 border.color: "#2C384B"
                 radius: 3
@@ -140,7 +174,7 @@ Dialog {
                             height: parent.height / 8
                             Text {
                                 anchors.centerIn: parent
-                                text: "D" + (index + 1)
+                                text: "D" + index
                                 color: ["#FFE600", "#00E5FF", "#FF007F", "#00E676", "#FF9100", "#2979FF", "#D500F9", "#ECEFF1"][index]
                                 font.bold: true
                                 font.pixelSize: 10
@@ -203,61 +237,67 @@ Dialog {
                 }
             }
 
-            // Controles de Padrão e Frequência
             Flow {
                 width: parent.width
-                spacing: 12
+                spacing: 8
 
-                Row {
-                    spacing: 6
-                    Text { text: "Padrão:"; color: "#B0BEC5"; anchors.verticalCenter: parent.verticalCenter }
-                    ComboBox {
-                        implicitHeight: 44
-                        model: [
-                            "Onda Quadrada Padrão",
-                            "Roda Fônica 60-2 (Virabrequim)",
-                            "Sensor de Fase (Comando CMP)",
-                            "Sincronismo Duplo (60-2 + CMP)",
-                            "Sequenciador 8-Fases"
-                        ]
-                        currentIndex: generatorController ? generatorController.patternType : 1
-                        onActivated: (index) => {
-                            if (generatorController) generatorController.patternType = index
-                        }
-                    }
+                Label { text: "Ponto"; topPadding: 14 }
+                SpinBox {
+                    id: editPoint
+                    implicitHeight: 48
+                    from: 1
+                    to: scopeController.generatorPointCount
+                    editable: true
+                    Accessible.name: "Ponto"
                 }
-
-                Row {
-                    spacing: 6
-                    Text { text: "Frequência:"; color: "#B0BEC5"; anchors.verticalCenter: parent.verticalCenter }
-                    SpinBox {
-                        implicitHeight: 44
-                        from: 10
-                        to: 100000
-                        stepSize: 100
-                        value: generatorController ? generatorController.frequencyHz : 1000
-                        onValueModified: {
-                            if (generatorController) generatorController.frequencyHz = value
-                        }
-                    }
-                    Text { text: "Hz"; color: "#B0BEC5"; anchors.verticalCenter: parent.verticalCenter }
+                Label { text: "Trilha D"; topPadding: 14 }
+                SpinBox {
+                    id: editTrack
+                    implicitHeight: 48
+                    from: 0
+                    to: Math.max(0, scopeController.generatorTrackCount - 1)
+                    editable: true
+                    Accessible.name: "Trilha digital"
                 }
-
-                Row {
-                    spacing: 6
-                    Text { text: "Duty:"; color: "#B0BEC5"; anchors.verticalCenter: parent.verticalCenter }
-                    SpinBox {
-                        implicitHeight: 44
-                        from: 1
-                        to: 99
-                        value: generatorController ? generatorController.dutyCycle : 50
-                        onValueModified: {
-                            if (generatorController) generatorController.dutyCycle = value
-                        }
-                    }
-                    Text { text: "%"; color: "#B0BEC5"; anchors.verticalCenter: parent.verticalCenter }
+                Button {
+                    objectName: "toggleGeneratorBitButton"
+                    text: "Alternar nível"
+                    implicitHeight: 48
+                    onClicked: scopeController.toggleGeneratorBit(editPoint.value - 1, editTrack.value)
                 }
             }
+
+            Flow {
+                width: parent.width
+                spacing: 8
+
+                TextField {
+                    id: stepInput
+                    implicitHeight: 48
+                    placeholderText: "µs por ponto"
+                    Accessible.name: placeholderText
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    onAccepted: {
+                        if (root.applyStep(text)) clear()
+                    }
+                }
+                Button {
+                    text: "Aplicar intervalo"
+                    implicitHeight: 48
+                    enabled: stepInput.text.length > 0
+                    onClicked: {
+                        if (root.applyStep(stepInput.text)) stepInput.clear()
+                    }
+                }
+            }
+
+            Label {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                visible: text.length > 0
+                text: root.timingError
+            }
+
         }
     }
 }

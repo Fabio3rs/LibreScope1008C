@@ -3309,23 +3309,25 @@ bool OscilloscopeController::saveGeneratorSqu(const QString& path) const {
 }
 
 bool OscilloscopeController::applyGeneratorPreset(const QString& presetName) {
-    std::lock_guard lock(generator_mutex_);
-    if (presetName == "Default" || presetName == "Padrao") {
-        generator_pattern_ = generator::DigitalPatternModel::make_default();
-    } else if (presetName == "SquareWave" || presetName == "OndaQuadrada") {
-        generator_pattern_ = generator::DigitalPatternModel::make_square_wave(1000.0, 40, 0.5);
-    } else if (presetName == "CKP_60_2" || presetName == "CKP60_2") {
-        generator_pattern_ = generator::DigitalPatternModel::make_ckp_60_2(1000.0, 720, true, 1, 90.0);
-    } else if (presetName == "CKP_36_1" || presetName == "CKP36_1") {
-        generator_pattern_ = generator::DigitalPatternModel::make_ckp_36_1(1000.0, 720, true, 1, 90.0);
-    } else if (presetName == "StepperFull" || presetName == "PassoFull") {
-        generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(200.0, generator::StepperMode::FullStep, 10);
-    } else if (presetName == "StepperWave" || presetName == "PassoWave") {
-        generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(200.0, generator::StepperMode::WaveDrive, 10);
-    } else if (presetName == "StepperHalf" || presetName == "PassoHalf") {
-        generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(400.0, generator::StepperMode::HalfStep, 10);
-    } else {
-        return false;
+    {
+        std::lock_guard lock(generator_mutex_);
+        if (presetName == "Default" || presetName == "Padrao") {
+            generator_pattern_ = generator::DigitalPatternModel::make_default();
+        } else if (presetName == "SquareWave" || presetName == "OndaQuadrada") {
+            generator_pattern_ = generator::DigitalPatternModel::make_square_wave(1000.0, 40, 0.5);
+        } else if (presetName == "CKP_60_2" || presetName == "CKP60_2") {
+            generator_pattern_ = generator::DigitalPatternModel::make_ckp_60_2(1000.0, 720, true, 1, 90.0);
+        } else if (presetName == "CKP_36_1" || presetName == "CKP36_1") {
+            generator_pattern_ = generator::DigitalPatternModel::make_ckp_36_1(1000.0, 720, true, 1, 90.0);
+        } else if (presetName == "StepperFull" || presetName == "PassoFull") {
+            generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(200.0, generator::StepperMode::FullStep, 10);
+        } else if (presetName == "StepperWave" || presetName == "PassoWave") {
+            generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(200.0, generator::StepperMode::WaveDrive, 10);
+        } else if (presetName == "StepperHalf" || presetName == "PassoHalf") {
+            generator_pattern_ = generator::DigitalPatternModel::make_stepper_motor(400.0, generator::StepperMode::HalfStep, 10);
+        } else {
+            return false;
+        }
     }
     emit generatorPatternChanged();
     return true;
@@ -3421,6 +3423,11 @@ QList<int> OscilloscopeController::getGeneratorTrackSamples(int track) const {
         result.append(v ? 1 : 0);
     }
     return result;
+}
+
+generator::DigitalPatternModel OscilloscopeController::generator_pattern_snapshot() const {
+    std::lock_guard lock(generator_mutex_);
+    return generator_pattern_;
 }
 
 QVariantMap OscilloscopeController::getGeneratorSummary() const {

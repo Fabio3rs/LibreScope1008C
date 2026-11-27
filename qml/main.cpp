@@ -72,12 +72,13 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<qml::WaveformSceneGraphItem>("HantekQml", 1, 0, "WaveformSceneGraphItem");
     qmlRegisterType<qml::GeneratorSceneGraphItem>("HantekQml", 1, 0, "GeneratorSceneGraphItem");
     qmlRegisterType<presentation::OscilloscopeController>("HantekQml", 1, 0, "OscilloscopeController");
-    qmlRegisterType<presentation::GeneratorController>("HantekQml", 1, 0, "GeneratorController");
+    qmlRegisterUncreatableType<presentation::GeneratorController>(
+        "HantekQml", 1, 0, "GeneratorController", "Provided by the application");
     qmlRegisterSingletonType(QUrl("qrc:/qml/ScopeTheme.qml"), "HantekQml", 1, 0, "ScopeTheme");
     qmlRegisterSingletonType(QUrl("qrc:/qml/I18n.qml"), "HantekQml", 1, 0, "I18n");
 
     presentation::OscilloscopeController scope_ctrl;
-    presentation::GeneratorController gen_ctrl;
+    presentation::GeneratorController gen_ctrl(scope_ctrl);
 
     QSettings preferences;
     qml::bind_interface_preferences(scope_ctrl, preferences);

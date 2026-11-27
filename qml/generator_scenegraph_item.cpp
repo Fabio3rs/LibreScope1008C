@@ -1,6 +1,5 @@
 #include "qml/generator_scenegraph_item.hpp"
-#include <algorithm>
-#include <cmath>
+#include <vector>
 
 namespace hantek::qml {
 
@@ -112,7 +111,7 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
     // Renderiza cada trilha digital
     for (int ch = 0; ch < 8; ++ch) {
         auto* trackNode = static_cast<QSGGeometryNode*>(root->childAtIndex(1 + ch));
-        if (!controller_ || !controller_->is_running()) {
+        if (!controller_ || ch >= controller_->pattern().track_count()) {
             auto* emptyGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 0);
             trackNode->setGeometry(emptyGeom);
             continue;
@@ -122,24 +121,20 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
         float y_high = ch * track_h + 4.0f;
 
         std::vector<QPointF> poly;
-        const int steps = std::max(200, static_cast<int>(w));
-        bool prev_state = controller_->evaluate_track(ch, 0.0);
-        poly.emplace_back(0.0f, prev_state ? y_high : y_low);
-
-        for (int s = 1; s <= steps; ++s) {
-            double phase = static_cast<double>(s) / static_cast<double>(steps);
-            float x = static_cast<float>(s) * (w / static_cast<float>(steps));
-            bool state = controller_->evaluate_track(ch, phase);
-
-            if (state != prev_state) {
-                // Transição vertical
-                poly.emplace_back(x, prev_state ? y_high : y_low);
+        const auto& pattern = controller_->pattern();
+        const auto points = pattern.point_count();
+        bool previous = pattern.get_bit(0, ch);
+        poly.emplace_back(0.0f, previous ? y_high : y_low);
+        for (size_t point = 1; point < points; ++point) {
+            const bool state = pattern.get_bit(point, ch);
+            if (state != previous) {
+                const float x = w * static_cast<float>(point) / static_cast<float>(points);
+                poly.emplace_back(x, previous ? y_high : y_low);
                 poly.emplace_back(x, state ? y_high : y_low);
-                prev_state = state;
-            } else {
-                poly.emplace_back(x, state ? y_high : y_low);
+                previous = state;
             }
         }
+        poly.emplace_back(w, previous ? y_high : y_low);
 
         auto* trackGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(poly.size()));
         trackGeom->setDrawingMode(QSGGeometry::DrawLineStrip);

@@ -57,12 +57,13 @@ int main(int argc, char* argv[]) {
     qmlRegisterType<qml::WaveformSceneGraphItem>("HantekQml", 1, 0, "WaveformSceneGraphItem");
     qmlRegisterType<qml::GeneratorSceneGraphItem>("HantekQml", 1, 0, "GeneratorSceneGraphItem");
     qmlRegisterType<presentation::OscilloscopeController>("HantekQml", 1, 0, "OscilloscopeController");
-    qmlRegisterType<presentation::GeneratorController>("HantekQml", 1, 0, "GeneratorController");
+    qmlRegisterUncreatableType<presentation::GeneratorController>(
+        "HantekQml", 1, 0, "GeneratorController", "Provided by the application");
     qmlRegisterSingletonType(QUrl("qrc:/qml/ScopeTheme.qml"), "HantekQml", 1, 0, "ScopeTheme");
     qmlRegisterSingletonType(QUrl("qrc:/qml/I18n.qml"), "HantekQml", 1, 0, "I18n");
 
     presentation::OscilloscopeController scope_ctrl;
-    presentation::GeneratorController gen_ctrl;
+    presentation::GeneratorController gen_ctrl(scope_ctrl);
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, [](const QList<QQmlError>& warnings) {
@@ -401,16 +402,44 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-VehicleDiagnosis-Latest.png)\n" << std::flush;
 
-    // Passo 9: Modal Gerador Digital Virtual (8 Trilhas Lógicas, CKP 60-2 e Cursores T1/T2)
-    std::cout << "[RUN ] Virtual 8-Track Generator Dialog Presentation & Offscreen Grab ... " << std::flush;
+    std::cout << "[RUN ] Shared digital generator editor ... " << std::flush;
     auto* genDialog = window->findChild<QObject*>("generatorDialog");
-    if (genDialog) {
-        gen_ctrl.set_pattern_type(1); // CKP 60-2 Missing Tooth Pattern
-        gen_ctrl.set_frequency_hz(100.0);
+    if (!genDialog || !scope_ctrl.applyGeneratorPreset("CKP_60_2")) return smoke_failure(__LINE__);
+    {
+        QTemporaryDir files;
+        if (!files.isValid()) return smoke_failure(__LINE__);
+        const auto fixture = files.filePath("pattern input.squ");
+        const auto saved = files.filePath("pattern output.squ");
+        generator::DigitalPatternModel pattern(1440, 25.0);
+        if (!pattern.set_bit(1439, 7, true) ||
+            !pattern.save_squ_file(QFileInfo(fixture).filesystemFilePath())) return smoke_failure(__LINE__);
+
+        QVariant result;
+        if (!QMetaObject::invokeMethod(genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, QUrl::fromLocalFile(fixture).toString())) ||
+            !result.toBool() || gen_ctrl.pattern().point_count() != 1440 ||
+            !gen_ctrl.pattern().get_bit(1439, 7) || gen_ctrl.pattern().step_us() != 25.0) return smoke_failure(__LINE__);
+        if (!QMetaObject::invokeMethod(genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, files.filePath("missing.squ"))) ||
+            result.toBool() || genDialog->property("fileError").toString().isEmpty() ||
+            !gen_ctrl.pattern().get_bit(1439, 7)) return smoke_failure(__LINE__);
+        auto* toggleBit = genDialog->findChild<QObject*>("toggleGeneratorBitButton");
+        if (!toggleBit || !QMetaObject::invokeMethod(toggleBit, "clicked") ||
+            !gen_ctrl.pattern().get_bit(0, 0)) return smoke_failure(__LINE__);
+        if (!QMetaObject::invokeMethod(genDialog, "applyStep", Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, QString("50"))) ||
+            !result.toBool() || gen_ctrl.pattern().step_us() != 50.0) return smoke_failure(__LINE__);
+        if (!QMetaObject::invokeMethod(genDialog, "saveSqu", Q_RETURN_ARG(QVariant, result),
+                                      Q_ARG(QVariant, QUrl::fromLocalFile(saved).toString())) ||
+            !result.toBool()) return smoke_failure(__LINE__);
+        const auto reloaded = generator::DigitalPatternModel::load_squ_file(
+            QFileInfo(saved).filesystemFilePath());
+        if (!reloaded || reloaded->step_us() != 50.0 ||
+            !reloaded->get_bit(0, 0) || !reloaded->get_bit(1439, 7)) return smoke_failure(__LINE__);
+
+        if (!scope_ctrl.applyGeneratorPreset("CKP_60_2")) return smoke_failure(__LINE__);
         gen_ctrl.set_cursor1_percent(0.25);
         gen_ctrl.set_cursor2_percent(0.75);
-        gen_ctrl.start();
-
         QMetaObject::invokeMethod(genDialog, "open");
         for (int i = 0; i < 15; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -427,7 +456,6 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < 4; ++i) {
             app.processEvents();
         }
-        gen_ctrl.stop();
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Generator-Latest.png)\n" << std::flush;
 

@@ -343,6 +343,7 @@ public:
     Q_INVOKABLE void clearGeneratorPattern();
     Q_INVOKABLE int getGeneratorPointMask(int point) const;
     Q_INVOKABLE QList<int> getGeneratorTrackSamples(int track) const;
+    [[nodiscard]] generator::DigitalPatternModel generator_pattern_snapshot() const;
     Q_INVOKABLE QVariantMap getGeneratorSummary() const;
     Q_INVOKABLE bool startGenerator();
     Q_INVOKABLE bool stopGenerator();

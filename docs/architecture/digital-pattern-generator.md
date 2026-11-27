@@ -84,6 +84,10 @@ O controlador expõe as propriedades e métodos `Q_INVOKABLE` para o editor visu
   - `setGeneratorBit(point, track, high)`, `toggleGeneratorBit(point, track)`, `invertGeneratorTrack(track)`
   - `getGeneratorPointMask(point)`, `getGeneratorTrackSamples(track)`, `getGeneratorSummary()`
 
+O editor Qt Quick abre e salva SQU, aplica predefinições, alterna o nível de uma trilha em um ponto e altera o intervalo por ponto. A posição no controle começa em 1 e as trilhas seguem a numeração D0–D7. As operações editam o modelo local compartilhado com a sessão. Upload, leitura de retorno e acionamento de saídas continuam sendo operações explícitas do backend.
+
+A prévia usa uma cópia do modelo atualizada por `generatorPatternChanged`. O Scene Graph desenha cada transição na posição correspondente da tabela, incluindo pulsos de um único ponto em tabelas de 1.440 posições. A leitura dos cursores usa o período do padrão exibido.
+
 ---
 
 ## 7. Testes Automatizados
