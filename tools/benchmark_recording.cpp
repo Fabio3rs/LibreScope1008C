@@ -63,8 +63,8 @@ void print_peak_memory() {
 
 int main(int argc, char** argv) {
     using namespace hantek;
-    if (argc != 3) {
-        std::cerr << "Usage: benchmark_recording duration_seconds new_file.lsrec\n";
+    if (argc < 3 || argc > 5) {
+        std::cerr << "Usage: benchmark_recording duration_seconds new_file.lsrec [channels] [triggered|roll|scan]\n";
         return 2;
     }
     const std::string_view duration_arg(argv[1]);
@@ -75,12 +75,30 @@ int main(int argc, char** argv) {
         std::cerr << "Expected 1..3600 seconds and a new output path\n";
         return 2;
     }
+    unsigned channels = 4;
+    if (argc >= 4) {
+        const std::string_view value(argv[3]);
+        const auto [parsed, error] = std::from_chars(value.data(), value.data() + value.size(), channels);
+        if (error != std::errc{} || parsed != value.data() + value.size() || channels < 1 || channels > 8) {
+            std::cerr << "Expected 1..8 channels\n";
+            return 2;
+        }
+    }
+    const std::string_view mode_name = argc == 5 ? argv[4] : "triggered";
+    auto mode = core::AcquisitionMode::Triggered;
+    if (mode_name == "roll") mode = core::AcquisitionMode::Roll;
+    else if (mode_name == "scan") mode = core::AcquisitionMode::Scan;
+    else if (mode_name != "triggered") {
+        std::cerr << "Expected triggered, roll, or scan mode\n";
+        return 2;
+    }
+    const auto channel_mask = static_cast<uint8_t>((1u << channels) - 1u);
     constexpr double hz = 200000;
     backends::SimulatedDevice sim;
     if (!sim.open() || !sim.configure_sample_rate(core::SampleRateCode::Rate_200kSa)) return 1;
     for (uint8_t ch = 0; ch < 8; ++ch) {
         core::ChannelConfig cfg{};
-        cfg.enabled = ch < 4;
+        cfg.enabled = ch < channels;
         cfg.range = core::VoltageRange::Range_20V;
         if (!sim.configure_channel(ch, cfg)) return 1;
     }
@@ -89,7 +107,7 @@ int main(int argc, char** argv) {
     const bool have_io_before = GetProcessIoCounters(GetCurrentProcess(), &io_before);
 #endif
     recording::CaptureWriter writer;
-    if (!writer.open(argv[2], hz, 0x0f, recording::SampleStorageFormat::Float32_Volts, hz,
+    if (!writer.open(argv[2], hz, channel_mask, recording::SampleStorageFormat::Float32_Volts, hz,
                      std::nullopt, recording::CaptureCreation::Exclusive)) return 1;
     // At most capacity batches can be resident. A failed submit stops the
     // producer before an arrival timestamp for a live slot can be reused.
@@ -115,7 +133,7 @@ int main(int argc, char** argv) {
 
     const auto cpu_before = process_cpu_seconds();
     const auto start = Clock::now();
-    if (!sim.start_acquisition(core::AcquisitionMode::Triggered)) return 1;
+    if (!sim.start_acquisition(mode)) return 1;
     while (!failed.load() && Clock::now() - start < std::chrono::seconds(duration)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
@@ -132,8 +150,11 @@ int main(int argc, char** argv) {
     }
 #endif
     const auto& stats = writer.telemetry();
-    std::cout << "elapsed_seconds=" << elapsed << "\nblocks=" << stats.total_blocks()
+    std::cout << "mode=" << mode_name << "\nchannels=" << channels
+              << "\nconfigured_samples_per_channel_per_second=" << hz
+              << "\nelapsed_seconds=" << elapsed << "\nblocks=" << stats.total_blocks()
               << "\nsamples=" << stats.total_samples() << "\nbytes=" << std::filesystem::file_size(argv[2])
+              << "\ndelivered_samples_per_channel_per_second=" << stats.total_samples() / (channels * elapsed)
               << "\nMiB_per_second=" << stats.total_bytes() / (1048576.0 * elapsed)
               << "\ngaps=" << stats.gap_count() << "\noverruns=" << stats.overrun_count()
               << "\ndropped_blocks=" << queue.dropped() << '\n';
