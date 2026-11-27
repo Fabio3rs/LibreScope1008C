@@ -1908,6 +1908,14 @@ int main(int argc, char* argv[]) {
         scope_ctrl.replay_block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
+    QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
+    if (!scope_ctrl.exportReplayCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+        scope_ctrl.replay_export_status() != QStringLiteral("Captura exportada com uma lacuna") ||
+        !resumedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    const auto resumedContents = resumedExport.readAll();
+    if (!resumedContents.contains("SampleIndex,CH1_V,Gap\n256,3.00000,1\n257,3.00000,0\n") ||
+        !resumedContents.endsWith("\n511,3.00000,0\n")) return smoke_failure(__LINE__);
     if (!scope_ctrl.seekReplayOverviewBin(255) ||
         !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 257") && position.contains("Lacuna no fim"); })) {
