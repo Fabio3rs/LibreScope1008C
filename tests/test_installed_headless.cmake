@@ -123,7 +123,9 @@ endif()
 string(JSON first_samples GET "${manifest_json}" segments 0 total_samples_per_channel)
 math(EXPR boundary_start "${first_samples} - 2")
 set(boundary "${work}/fronteira 測試.csv")
-run_checked("${bin}/librescope_export${EXE_SUFFIX}" "${manifest}" -o "${boundary}"
+set(mixed_case_manifest "${work}/sessão 測試.JsOn")
+configure_file("${manifest}" "${mixed_case_manifest}" COPYONLY)
+run_checked("${bin}/librescope_export${EXE_SUFFIX}" "${mixed_case_manifest}" -o "${boundary}"
     --start "${boundary_start}" --count 4)
 file(STRINGS "${boundary}" boundary_rows REGEX "^[^#]")
 list(POP_FRONT boundary_rows boundary_header)
