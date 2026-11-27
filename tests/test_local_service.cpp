@@ -465,7 +465,7 @@ int main(int argc, char** argv) {
             require(resumed.open(QFileInfo(initialPath).filesystemFilePath(), 50'000, 2).has_value(),
                     "opening initial channel segment failed");
             hantek::core::SampleBatch initialBatch;
-            initialBatch.channels[1] = {1.0f, 2.0f};
+            initialBatch.channels[1] = before;
             require(resumed.write_batch(initialBatch).has_value() && resumed.close().has_value(),
                     "writing initial channel segment failed");
             require(resumed.open(QFileInfo(resumedPath).filesystemFilePath(), 50'000, 1).has_value(),
@@ -480,6 +480,9 @@ int main(int argc, char** argv) {
             require(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
                     manifest.write(resumedJson) == resumedJson.size(), "writing resumed session manifest failed");
             manifest.close();
+            inspect.set_fft_channel(1);
+            inspect.set_fft_size(1024);
+            inspect.set_fft_enabled(true);
             require(inspect.loadReplayManifest(manifest.fileName()), "resumed session open failed");
             require(poll([&] {
                 const auto overview = inspect.replay_overview();
@@ -487,15 +490,21 @@ int main(int argc, char** argv) {
                        overview.front().toList().value(0).isValid() &&
                        !overview.back().toList().value(0).isValid() &&
                        !overview.back().toList().value(2).toBool() &&
-                       !inspect.get_channel_data_copy(1).empty();
+                       inspect.get_channel_data_copy(1) == before && inspect.fft_valid();
             }), "replay overview selected a channel with no samples at the start of the session");
 
             const auto unreadablePath = dir.filePath("terminal-resumed-moved.lsrec");
             require(QFile::rename(resumedPath, unreadablePath), "removing the indexed replay segment failed");
             inspect.single();
             require(poll([&] { return inspect.replay_position().startsWith("Falha ao ler sessão") &&
-                                      inspect.get_channel_data_copy(1).empty(); }),
-                    "failed indexed read displayed the previous waveform");
+                                      inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid(); }),
+                    "failed indexed read displayed the previous waveform or FFT");
+            require(QFile::rename(unreadablePath, resumedPath), "restoring the indexed replay segment failed");
+            require(inspect.seekReplayBlock(2) && poll([&] {
+                return inspect.replay_position().startsWith("Bloco 1") &&
+                       inspect.get_channel_data_copy(0) == resumedBatch.channels[0] &&
+                       inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid();
+            }), "replay did not resume with the restored segment");
         }
         QJsonObject tone{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "roll"},
                          {"rate", 3}, {"channels", 1}, {"storage", "volts"}, {"sim_ch1_hz", 1000}};
