@@ -637,8 +637,12 @@ if (TARGET hantek_presentation AND TARGET Qt6::Gui)
 endif()
 
 if(Python3_Interpreter_FOUND)
+    set(shutdown_observer)
+    if (TARGET test_quick_smoke)
+        set(shutdown_observer --observer $<TARGET_FILE:test_quick_smoke>)
+    endif()
     add_test(NAME TestServiceShutdown COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service_shutdown.py" $<TARGET_FILE:librescope_acqd>)
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service_shutdown.py" $<TARGET_FILE:librescope_acqd> ${shutdown_observer})
     set_tests_properties(TestServiceShutdown PROPERTIES TIMEOUT 45)
 endif()
 

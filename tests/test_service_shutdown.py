@@ -24,7 +24,7 @@ def connect_peer(directory, name):
         return connection.makefile("rwb", buffering=64 * 1024)
 
 
-def check_daemon(executable, directory, fail):
+def check_daemon(executable, directory, fail, observer=None):
     name = "signal-" + uuid.uuid4().hex[:8]
     output = directory / (name + "-\u03a9")
     output.mkdir()
@@ -150,6 +150,17 @@ def check_daemon(executable, directory, fail):
                     assert latest["latest"][2:] == [[]] * 6
                     measured = request("measurements")["measurements"][0]
                     assert measured["vpp"] > 0 and 512 < measured["points"] <= 4000
+                    if observer:
+                        gui_env = dict(env, LIBRESCOPE_ENDPOINT=name, QT_QPA_PLATFORM="offscreen",
+                                       QT_QUICK_BACKEND="software")
+                        observed = subprocess.run([observer, "--observe-service"], env=gui_env,
+                                                  capture_output=True, timeout=15)
+                        assert observed.returncode == 0, observed.stdout + observed.stderr
+                        after_close = request("status")
+                        assert daemon.poll() is None and after_close["state"] == "recording"
+                        continued = wait_status(lambda s: s["state"] == "recording" and
+                                                int(s["blocks"]) > int(after_close["blocks"]))
+                        assert continued["file"] == started["file"]
                     stalled = observers.enter_context(connect_peer(directory, name))
                     query = b'{"v":1,"op":"latest"}\n'
                     stalled.write(query)
@@ -239,7 +250,7 @@ def main():
         startup = subprocess.STARTUPINFO()
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 0
-        child = subprocess.run([sys.executable, __file__, sys.argv[1], "--console-child"],
+        child = subprocess.run([sys.executable, __file__, *sys.argv[1:], "--console-child"],
                                creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup,
                                capture_output=True, timeout=40)
         if child.returncode:
@@ -249,7 +260,8 @@ def main():
         directory = Path(root)
         if os.name != "nt":
             check_private_socket(sys.argv[1], directory)
-        check_daemon(sys.argv[1], directory, False)
+        observer = sys.argv[sys.argv.index("--observer") + 1] if "--observer" in sys.argv else None
+        check_daemon(sys.argv[1], directory, False, observer)
         check_daemon(sys.argv[1], directory, True)
     return 0
 
