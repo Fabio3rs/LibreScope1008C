@@ -1480,3 +1480,34 @@ C09/G40 roteiro 12: o probe Qt com `--benchmark-replay-export <csv> --benchmark-
 C01/C21: em `72d6201a`, o rebuild completo em Ubuntu 24.04 WSL2 x86-64 (GCC 13.3, Qt 6.4.2 Release) passou nos 54 testes com QT_QPA_PLATFORM=offscreen, CTest -j 2, em 50,20 s. Inclui os smokes Qt, exportação, retomada de gravação, auditoria de manifesto e instalação headless. Sem aquisição física nesta suíte.
 
 C09/C19: com o manifesto físico reconstruído de 87 segmentos carregado no Windows/Qt 6.7, o probe com `--benchmark-replay-displayed-block` exportou os oito canais do bloco da última busca da semente 42 (índice global 5.185.257, quatro amostras por canal). A operação levou 4,411 ms até o sinal de conclusão, com teto de 128 MiB aplicado ao processo Qt e pico de 130.662.400 bytes comprometidos durante abertura, buscas e exportação. A CLI exportou o mesmo recorte e produziu SHA-256 idêntico, 216ab1b721f302c5620a89919b0c138882de2c5ca838d005287e14252a22172d. O tempo é de uma operação em NTFS com a sessão já aberta, sem medir flush durável.
+
+C09/C19: em d1eaf1de, o exportador WSL2/GCC 13.3 Release escreveu um milhão de amostras de oito canais a partir do índice 4.100.000 da sessão física reconstruída. O ensaio usou CSV por índice, ext4, três rodadas medidas após uma de aquecimento e ordem embaralhada com semente 42. Os tempos incluem abertura, indexação e escrita sem flush durável. Todos os 32 CSVs tiveram SHA-256 35d4794325ffe3e1083fc67b9b0ce4bd58b7e4a361201a1c1320543bca4f6dd6.
+
+| Amostras por lote | Cache 0 MiB, mediana (mín–máx) | Cache 8 MiB, mediana (mín–máx) |
+| ---: | ---: | ---: |
+| 1.024 | 1,275 s (1,268–1,303) | 1,401 s (1,337–1,438) |
+| 4.096 | 1,273 s (1,260–1,275) | 1,343 s (1,331–1,365) |
+| 16.384 | 1,242 s (1,239–1,246) | 1,336 s (1,328–1,405) |
+| 65.536 | 1,287 s (1,279–1,305) | 1,387 s (1,331–1,463) |
+
+O menor tempo neste perfil foi com 16.384 amostras por lote e cache zero. O ganho sobre o lote padrão de 4.096 com cache zero foi de aproximadamente 2,4%. A sessão tem blocos físicos curtos. A escolha do lote padrão continua em 4.096 até medir outros perfis e o pico de memória de cada configuração.
+
+C09/C19: em 3b20525f, repetição com cache zero, três rodadas medidas após aquecimento e ordem embaralhada. Um milhão de amostras dos oito canais em cada perfil. O perfil físico abriu o manifesto de 87 segmentos em ext4 e selecionou a partir de 4.100.000. O simulado leu o primeiro segmento da sessão de oito horas copiado para ext4 e começou no índice zero. O RSS é o maior ru_maxrss dos três processos por configuração (wait4). Os tempos incluem abertura e escrita.
+
+| Lote | Físico, mediana e pico RSS | Simulado, mediana e pico RSS |
+| ---: | ---: | ---: |
+| 4.096 | 1,421 s / 72.016 KiB | 0,723 s / 17.216 KiB |
+| 16.384 | 1,274 s / 73.224 KiB | 0,711 s / 17.216 KiB |
+| 65.536 | 1,327 s / 77.208 KiB | 0,729 s / 17.216 KiB |
+
+Os CSVs de cada perfil permaneceram idênticos entre configurações. SHA-256 físico 35d4794325ffe3e1083fc67b9b0ce4bd58b7e4a361201a1c1320543bca4f6dd6 e simulado 18fb22d4b67efdbc9324bbb4641d5d19a6439b09a7f06d1bc7d2fc0513af8e1d. O lote de 16.384 foi o mais rápido nos dois perfis nesta rodada. No simulado, a diferença foi de aproximadamente 12 ms e os picos de RSS tiveram a mesma leitura. O teste não mede efeito no Raspberry Pi nem sincronização durável.
+
+C09/C19: repetição Windows x64 MinGW Release em NTFS, com a cópia local de 87 segmentos, um milhão de amostras dos oito canais a partir do índice 4.100.000, exportação por índice e cache zero. Um Job Object impôs teto de 96 MiB. Foram três rodadas medidas após aquecimento, com a ordem dos lotes invertida a cada rodada. O tempo envolve abertura, indexação e escrita, sem medir flush durável. Todos os CSVs tiveram SHA-256 35d4794325ffe3e1083fc67b9b0ce4bd58b7e4a361201a1c1320543bca4f6dd6.
+
+| Lote | Tempo mediano | Máximo de memória comprometida |
+| ---: | ---: | ---: |
+| 4.096 | 1,656 s | 74.702.848 bytes |
+| 16.384 | 1,547 s | 75.538.432 bytes |
+| 65.536 | 1,537 s | 81.608.704 bytes |
+
+O lote de 16.384 reduziu o tempo mediano em 6,6% frente ao padrão, com cerca de 0,8 MiB adicionais. O lote de 65.536 reduziu mais 10 ms e usou cerca de 5,8 MiB adicionais frente a 16.384. A configuração de 16.384 pode ser selecionada pela CLI com --chunk 16384. Os ensaios em Raspberry Pi e outros perfis de gravação seguem pendentes.
