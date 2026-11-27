@@ -981,14 +981,27 @@ private:
 
 void test_range_timing() {
     auto replay = std::make_unique<RangeTimingReplay>();
+    auto& transport = *replay;
     queue_standard_handshake(*replay, 2, core::SampleRateCode::Rate_Roll);
+    replay->add_transaction(0, {0xA2, 2,3,3,3,3,3,3,3}, {0xA2});
     replay->add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
     dev.enable_usb_timing();
     TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll) && dev.open());
     const auto range = dev.range_usb_timing();
     TEST_ASSERT(range.attempts == 1 && range.max_out_ns >= 3'000'000 && range.max_in_ns >= 11'000'000);
+    core::ChannelConfig channel{.enabled = true, .range = core::VoltageRange::Range_2V5};
+    TEST_ASSERT(dev.configure_channel(0, channel));
+    const auto changed = dev.range_usb_timing();
+    TEST_ASSERT(changed.attempts == 2);
+    channel.name = "CH1 relabeled";
+    TEST_ASSERT(dev.configure_channel(0, channel));
+    TEST_ASSERT(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll));
+    const auto unchanged = dev.range_usb_timing();
+    TEST_ASSERT(unchanged.attempts == changed.attempts && unchanged.max_in_ns == changed.max_in_ns &&
+                unchanged.max_out_ns == changed.max_out_ns);
     dev.close();
+    TEST_ASSERT(transport.complete());
 }
 
 void check_stop_during_roll_read(uint8_t available) {
