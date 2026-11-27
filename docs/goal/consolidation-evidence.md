@@ -44,6 +44,19 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C09/C19: no mesmo segmento físico USB 33 e build Release WSL2, um probe abriu o índice uma vez por processo e executou 256 leituras de 4.096 amostras em oito canais, percorrendo a mesma região em ida e volta com passo de 137 amostras. Medianas de cinco rodadas por configuração após descartar a primeira, em ordem rotativa. O p95 abaixo é a mediana dos p95 das rodadas. A medição exclui abertura, verificação da assinatura e renderização Qt.
+
+| Limite do cache | Mediana por janela | p95 por janela | Pico contabilizado no cache | Acertos / faltas |
+|---|---:|---:|---:|---:|
+| 0 MiB | 484 µs | 807 µs | 0 bytes | 0 / 210.632 |
+| 1 MiB | 246 µs | 1.262 µs | 1.048.572 bytes | 131.240 / 79.392 |
+| 8 MiB | 120 µs | 324 µs | 2.050.842 bytes | 208.950 / 1.682 |
+| 32 MiB | 120 µs | 272 µs | 2.050.842 bytes | 208.950 / 1.682 |
+
+Os bits de todas as amostras produziram a assinatura `9968079595862394933` em todas as rodadas. O limite de 1 MiB reduziu a mediana, com pior p95 nessa carga. Os limites de 8 e 32 MiB retiveram o mesmo conjunto de blocos. O pico contabilizado se refere aos blocos do cache. O probe e a fonte local estão em `/tmp/librescope-interactive-cache.SDMmkM`.
+
+C09/C19: no WSL2/ext4 com o exportador Release de `a48fda82`, a exportação CSV por índice de 100.000 amostras dos oito canais do segmento USB 33, em lotes de 4.096, teve medianas de 91,67 ms (cache desativado), 105,57 ms (1 MiB) e 135,19 ms (8 MiB). São cinco tempos de parede por configuração, com ordem alternada após uma rodada de aquecimento e sem instrumentação. Em rodadas DHAT separadas, as contagens foram 5.071, 435.951 e 435.954 alocações, com picos de heap vivo de 1.125.114, 2.232.035 e 9.985.694 bytes. DHAT registrou zero bytes vivos na saída. Os CSVs de todas as execuções tiveram o SHA-256 `a051dc96101f4907640f6fd08a3c55363be4e1a61dead991183956aef9aa94b6`. O resultado usa uma exportação sequencial com uma abertura por processo. Artefatos locais em `/tmp/librescope-40219186-dhat.iPiRuE`.
+
 C01/C10: a suíte Qt 6.7 Release em Windows, com a revisão de código `a48fda82`, passou em 56/57 na primeira rodada offscreen. O teste da prévia falhou ao tentar publicar uma única vez após uma espera fixa de 101 ms. Com novas tentativas até receber a revisão ou alcançar o limite de um segundo, passou 15 vezes consecutivas. A suíte completa repetida após o ajuste no teste passou em 57/57 (66,84 s). Logs locais em `.work/windows-a48fda82-ctest.log` e `.work/windows-preview-retry-ctest.log`.
 
 C09/C11: a sessão sintética do `TestLocalService` perde o segundo arquivo depois da indexação. O controlador Qt indica a sequência afetada, limpa o traço e invalida a FFT. Ao restaurar o arquivo, o comando Passo relê a sequência sem reabrir o manifesto. O novo traço aparece e a FFT do canal ausente continua indisponível. A regressão passou em `36c471c7` no WSL2 com Qt 6.4.2 (13,08 s) e no Windows com Qt 6.7 (14,30 s), ambos offscreen.
@@ -70,7 +83,7 @@ Em `61c915c2`, oito pares alternados de `benchmark_pipeline --channels 8 --raw16
 
 | Critério | Evidência já disponível | Validação restante |
 | --- | --- | --- |
-| C01 · Baseline | Após rebuild incremental de `1e83ff16`, os builds Qt Release passaram offscreen em Windows Qt 6.7 (57/57, 64,95 s) e em WSL2 Qt 6.4.2 no rebuild incremental de `a48fda82` (58/58, 56,71 s). Incluem instalação headless, gravação simulada, recuperação e os smokes Qt. A regra udev passou sem privilégios. O build limpo headless Debug em WSL2, com GCC 13.3 e ASan/UBSan, passou 37/37 em 66,92 s em `d40bb1bb`. O log do CTest ficou sem diagnósticos dos sanitizers. | Revalidar os builds limpos e a matriz de CI na revisão final. |
+| C01 · Baseline | O build limpo Qt Release de `65c9ba18` com MinGW 13.1 e Qt 6.7 passou offscreen no Windows (57/57, 70,25 s). O rebuild incremental de `a48fda82` com Qt 6.4.2 passou offscreen no WSL2 (58/58, 56,71 s). Incluem instalação headless, gravação simulada, recuperação e os smokes Qt. A regra udev passou sem privilégios. O build limpo headless Debug em WSL2, com GCC 13.3 e ASan/UBSan, passou 37/37 em 66,92 s em `d40bb1bb`. O log do CTest ficou sem diagnósticos dos sanitizers. | Revalidar os builds limpos e a matriz de CI na revisão final. |
 | C02 · Matriz | Inventário, evidências por commit e 16 roteiros de G40 registrados abaixo. | Atualizar cada cenário com a revisão final e conferir a procedência das referências restantes. |
 | C03 · Conversão | Raw16 V4 grava a transformação por canal. A bancada WSL2 confirmou ponta 10× e inversão em quatro segmentos. CSV, replay, GUI e relatório têm regressões de unidade com arquivos sintéticos. | Aferir a calibração em bancada com referência independente e validar transdutores físicos nos fluxos da GUI e do daemon. |
 | C04 · Tempo e gaps | O LSREC preserva a qualidade temporal, confirmada no rearme injetado em `641ad47`. Na captura Roll física pós-queda, a leitura independente dos cabeçalhos confirmou a marca `HostMonotonic` nos 11.784 blocos íntegros do primeiro segmento LSREC v5. O CSV absoluto reproduziu essa marca e identificou o carimbo do bloco e o deslocamento estimado das amostras. | Validar continuidade do ADC com referência independente e conferir a proveniência temporal no restante dos modos físicos. |
