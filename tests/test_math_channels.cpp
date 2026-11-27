@@ -433,6 +433,16 @@ void test_division_does_not_count_missing_numerator_as_zero_division() {
         TEST_ASSERT(!result->division_by_zero_occurred && !result->division_overflow_occurred);
         TEST_ASSERT(std::isnan(result->samples[0]) && result->samples[1] == 3.0f);
     }
+
+    const std::span<const float> missing_only(input.data(), 1);
+    const auto scalar_missing = MathProcessor::compute_scalar(
+        MathOperator::Divide, missing_only, 1000, PhysicalUnit::Volts, 0.0f);
+    TEST_ASSERT(scalar_missing.valid && scalar_missing.status == MathStatus::Success);
+    TEST_ASSERT(std::isnan(scalar_missing.samples[0]) && !scalar_missing.statistics.valid);
+    const auto scalar_mixed = MathProcessor::compute_scalar(
+        MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.0f);
+    TEST_ASSERT(scalar_mixed.valid && scalar_mixed.status == MathStatus::ZeroDivisionWarning);
+    TEST_ASSERT(std::isnan(scalar_mixed.samples[0]) && std::isnan(scalar_mixed.samples[1]));
 }
 
 int main() {
