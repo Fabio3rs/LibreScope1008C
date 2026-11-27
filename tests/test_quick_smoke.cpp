@@ -161,6 +161,14 @@ int main(int argc, char* argv[]) {
                 return smoke_failure(__LINE__);
         }
         click_run();
+        if (args.contains("--expect-recording-write-failure")) {
+            if (!QTest::qWaitFor([&] {
+                    return scope_ctrl.service_ready() && !scope_ctrl.is_running() && run->isEnabled() &&
+                           scope_ctrl.service_status().contains("I/O error");
+                }, 8000))
+                return smoke_failure(__LINE__);
+            return window->close() ? 0 : 1;
+        }
         const auto read_manifest = [&] {
             QFile file(scope_ctrl.recording_manifest());
             if (!file.open(QIODevice::ReadOnly)) return QJsonObject{};
