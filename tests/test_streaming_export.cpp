@@ -13,6 +13,7 @@
 #include "hantek/core/samples.hpp"
 #include "hantek/core/amr_parser.hpp"
 #include "hantek/recording/capture_format.hpp"
+#include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_writer.hpp"
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
@@ -254,6 +255,7 @@ void test_csv_host_time_regression_without_sample_gap() {
     const auto csv = test::temp_directory() / "host_time_overlap.csv";
     CaptureWriter writer;
     TEST_ASSERT(writer.open(source, 1000.0, 1));
+    writer.enable_completion_trailer(true);
     auto first = make_batch(0, 256, 1);
     first.host_timestamp_ns = 1'000'000'000;
     TEST_ASSERT(writer.write_batch(first));
@@ -262,6 +264,14 @@ void test_csv_host_time_regression_without_sample_gap() {
     second.time_quality = core::TimeQuality::HostMonotonic;
     TEST_ASSERT(writer.write_batch(second));
     TEST_ASSERT(writer.close());
+
+    CaptureReader sequential;
+    TEST_ASSERT(sequential.open(source));
+    const auto audit = sequential.audit_integrity();
+    TEST_ASSERT(audit.status == CaptureIntegrityStatus::Complete && audit.gaps_detected == 0);
+    TEST_ASSERT(audit.estimated_host_time_regressions == 1);
+    TEST_ASSERT(audit.max_estimated_host_time_regression_ns == 500'000);
+    TEST_ASSERT(audit.last_estimated_sample_host_time_ns == 1'255'500'000);
 
     IndexedCaptureReader reader;
     TEST_ASSERT(reader.open_file(source));

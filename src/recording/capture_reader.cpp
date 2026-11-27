@@ -562,6 +562,8 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     bool timestamp_anomaly = false;
     bool unmarked_sequence_gap = false;
     uint64_t acquisition_only_gaps = 0;
+    const double rate = has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_CHANNEL_RATE)
+        ? header_.channel_rate_hz : header_.sample_rate_hz;
 
     trailer_.reset();
     is_truncated_ = false;
@@ -605,6 +607,15 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
                 }
             }
             previous_timestamp_ns = timestamp_ns;
+            if (report.last_estimated_sample_host_time_ns && timestamp_ns < *report.last_estimated_sample_host_time_ns) {
+                ++report.estimated_host_time_regressions;
+                report.max_estimated_host_time_regression_ns = std::max(
+                    report.max_estimated_host_time_regression_ns, *report.last_estimated_sample_host_time_ns - timestamp_ns);
+            }
+            const auto quality = header_.version >= CAPTURE_FORMAT_VERSION_3
+                ? decode_block_time_quality(block.flags) : core::TimeQuality::InterpolatedOrInferred;
+            report.last_estimated_sample_host_time_ns = estimate_block_host_time_ns(
+                timestamp_ns, block.points_per_channel - 1, rate, quality);
             continue;
         }
 

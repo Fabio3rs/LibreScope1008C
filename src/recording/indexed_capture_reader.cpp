@@ -42,15 +42,8 @@ double segment_sample_rate(const CaptureFileHeader& header) {
 
 std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
     if (offset >= sample_count) return std::nullopt;
-    if (block_offset == 0 && offset == 0) return block_timestamp_ns;
-    if (time_quality == core::TimeQuality::Unknown || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0)
-        return std::nullopt;
-    const auto delta = std::round((static_cast<long double>(block_offset) + offset) *
-                                  1'000'000'000.0L / sample_rate_hz);
-    if (!(delta >= 0 && delta < 0x1p64L)) return std::nullopt;
-    const auto ns = static_cast<uint64_t>(delta);
-    if (ns > std::numeric_limits<uint64_t>::max() - block_timestamp_ns) return std::nullopt;
-    return block_timestamp_ns + ns;
+    return estimate_block_host_time_ns(block_timestamp_ns, static_cast<long double>(block_offset) + offset,
+                                       sample_rate_hz, time_quality);
 }
 
 IndexedCaptureReader::IndexedCaptureReader(EnvelopeMode mode) : envelope_mode_(mode) {}

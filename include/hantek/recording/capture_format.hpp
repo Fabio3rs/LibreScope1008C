@@ -381,6 +381,19 @@ inline bool is_valid_trailer(const CaptureCompletionTrailer& trailer) noexcept {
     return trailer.trailer_crc32 == calculate_trailer_crc32(trailer);
 }
 
+/// Estimate a sample's position in the recorded host time domain.
+[[nodiscard]] inline std::optional<uint64_t> estimate_block_host_time_ns(
+    uint64_t block_stamp, long double sample_offset, double rate, core::TimeQuality quality) noexcept {
+    if (sample_offset == 0) return block_stamp;
+    if (quality == core::TimeQuality::Unknown || !std::isfinite(rate) || rate <= 0)
+        return std::nullopt;
+    const auto delta = std::round(sample_offset * 1'000'000'000.0L / rate);
+    if (!(delta >= 0 && delta < 0x1p64L)) return std::nullopt;
+    const auto ns = static_cast<uint64_t>(delta);
+    if (ns > std::numeric_limits<uint64_t>::max() - block_stamp) return std::nullopt;
+    return block_stamp + ns;
+}
+
 /// Relatório estruturado de integridade de arquivo de captura LSREC
 struct CaptureIntegrityReport {
     CaptureIntegrityStatus status{CaptureIntegrityStatus::Corrupted};
@@ -400,6 +413,9 @@ struct CaptureIntegrityReport {
     uint64_t max_verified_block_interval_ns{0};
     std::optional<uint64_t> max_interval_end_sequence;
     std::optional<uint64_t> max_interval_end_timestamp_ns;
+    uint64_t estimated_host_time_regressions{0};
+    uint64_t max_estimated_host_time_regression_ns{0};
+    std::optional<uint64_t> last_estimated_sample_host_time_ns;
     std::string diagnostic_message;
     std::string demonstrated_guarantees;
 };
