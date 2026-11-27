@@ -769,11 +769,9 @@ else()
         endif()
     endif()
     if(NOT DEFINED CPACK_DEBIAN_PACKAGE_DEPENDS)
-        if(CPACK_DEBIAN_PACKAGE_SHLIBDEPS)
-            set(CPACK_DEBIAN_PACKAGE_DEPENDS "")
-        else()
-            set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
-        endif()
+        # CPack can run with a different PATH from CMake. Keep baseline
+        # dependencies even when CPack cannot run dpkg-shlibdeps.
+        set(CPACK_DEBIAN_PACKAGE_DEPENDS "libusb-1.0-0, libc6, libstdc++6")
     endif()
     if(TARGET hantek_quick AND QT_VERSION_MAJOR EQUAL 6)
         set(librescope_qml_deps
