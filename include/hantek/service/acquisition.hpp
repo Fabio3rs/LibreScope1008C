@@ -160,7 +160,9 @@ public:
         {
             std::lock_guard lock(mutex_);
             if (!budget_) return;
-            if (required > budget_) {
+            // A reader can keep a block alive after reset or eviction.
+            // Reject before copying if evicting every active block would still be insufficient.
+            if (required > budget_ || (!spare_count_ && !fits(required, bytes_))) {
                 missed_.fetch_add(1, std::memory_order_relaxed);
                 return;
             }
