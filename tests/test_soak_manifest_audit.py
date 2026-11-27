@@ -1,5 +1,6 @@
 """Check audit and CSV replay when loss coincides with a rotation boundary."""
 import csv
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -22,6 +23,7 @@ with tempfile.TemporaryDirectory() as directory:
     accepted = subprocess.run([*command, "--expected-gaps", "1"],
                               check=True, capture_output=True, text=True)
     report = json.loads(accepted.stdout)
+    assert report["manifest_sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
     assert report["final"] and report["gaps"] == 1
     assert report["blocks"] == 3 and report["samples_per_channel"] == 12
     assert report["max_between_segments_interval_ns"] == 20_000_000
@@ -90,7 +92,9 @@ with tempfile.TemporaryDirectory() as directory:
     checkpoint = subprocess.run(
         [sys.executable, audit, daemon, rebuilt, "--checkpoint", "--expected-gaps", "1"],
         check=True, capture_output=True, text=True)
-    assert json.loads(checkpoint.stdout) == {**report, "final": False}
+    assert json.loads(checkpoint.stdout) == {
+        **report, "final": False, "manifest_sha256": hashlib.sha256(rebuilt.read_bytes()).hexdigest(),
+    }
     assert [segment.read_bytes() for segment in segments] == original_data
 
     wrong_sequence = json.loads(rebuilt.read_bytes())
@@ -130,7 +134,10 @@ with tempfile.TemporaryDirectory() as directory:
     strict = subprocess.run(partial_command, capture_output=True, text=True)
     assert strict.returncode == 1 and "Invalid trailer" in strict.stderr
     partial = json.loads(subprocess.check_output([*partial_command, "--allow-interrupted-tail"]))
-    assert partial == {**report, "final": False, "interrupted_tail": True}
+    assert partial == {
+        **report, "final": False, "interrupted_tail": True,
+        "manifest_sha256": hashlib.sha256(rebuilt.read_bytes()).hexdigest(),
+    }
     final = subprocess.run([*command[:-1], rebuilt, "--allow-interrupted-tail"],
                            capture_output=True, text=True)
     assert final.returncode == 1 and "no normal final manifest" in final.stderr

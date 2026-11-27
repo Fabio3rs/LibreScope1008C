@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -22,7 +23,8 @@ def check(condition, detail):
     if not condition:
         raise SystemExit(detail)
 
-manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+manifest_bytes = args.manifest.read_bytes()
+manifest = json.loads(manifest_bytes.decode("utf-8"))
 version = manifest.get("manifest_version")
 check(type(version) is int and version in (1, 2), "Unsupported manifest version")
 session_uuid = manifest.get("session_uuid")
@@ -196,7 +198,8 @@ check(args.max_rotation_interval_ms is None or len(segments) > 1,
 check(args.max_rotation_interval_ms is None or max_between_segments <= args.max_rotation_interval_ms * 1_000_000,
       f"Verified rotation interval too long: {max_between_segments} ns")
 delivered_rate = total_samples * 1_000_000_000 / span if span else None
-print(json.dumps(dict(span_ns=span, delivered_samples_per_channel_per_second=delivered_rate,
+print(json.dumps(dict(manifest_sha256=hashlib.sha256(manifest_bytes).hexdigest(),
+                      span_ns=span, delivered_samples_per_channel_per_second=delivered_rate,
                       max_block_interval_ns=max_interval,
                       max_within_segment_interval_ns=max_within_segment,
                       max_between_segments_interval_ns=max_between_segments,

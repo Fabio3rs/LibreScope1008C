@@ -42,6 +42,8 @@ O daemon atual também expõe o contador de overruns de cada trailer. O auditor 
 
 Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. Para investigar uma sessão com uma lacuna conhecida, acrescente também `--expected-gaps 1`. Esse modo inspeciona os dados disponíveis. O aceite de oito horas exige zero lacunas e um manifesto final. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o auditor `audit_soak_manifest.py` em modo checkpoint.
 
+O campo `manifest_sha256` no JSON identifica os bytes do manifesto que o auditor leu. Durante a gravação, o manifesto no disco pode avançar para a próxima rotação enquanto a auditoria ainda verifica os segmentos do checkpoint anterior.
+
 ## Teste rápido do roteiro
 
 ```sh
