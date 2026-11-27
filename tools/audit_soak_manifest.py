@@ -11,6 +11,7 @@ parser.add_argument("--checkpoint", action="store_true")
 parser.add_argument("--expected-gaps", type=int, default=0)
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--max-block-interval-ms", type=int)
+parser.add_argument("--max-rotation-interval-ms", type=int)
 args = parser.parse_args()
 
 def check(condition, detail):
@@ -30,6 +31,8 @@ check(args.expected_gaps >= 0, "Expected gap count must be nonnegative")
 check(args.min_span_seconds >= 0, "Minimum span must be nonnegative")
 check(args.max_block_interval_ms is None or args.max_block_interval_ms > 0,
       "Maximum block interval must be positive")
+check(args.max_rotation_interval_ms is None or args.max_rotation_interval_ms > 0,
+      "Maximum rotation interval must be positive")
 reconstructed = manifest.get("reconstructed") is True
 if reconstructed:
     check(args.checkpoint and manifest["final"] is False
@@ -42,7 +45,7 @@ last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequenc
 total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
 first_timestamp = previous_end = None
-max_interval = 0
+max_within_segment = max_between_segments = 0
 for index, segment in enumerate(segments, start=1):
     name = segment["file_name"]
     check(Path(name).name == name and name not in seen_names and segment["index"] == index,
@@ -92,8 +95,8 @@ for index, segment in enumerate(segments, start=1):
     if first_timestamp is None:
         first_timestamp = start
     if previous_end is not None:
-        max_interval = max(max_interval, start - previous_end)
-    max_interval = max(max_interval, int(audit["max_verified_block_interval_ns"]))
+        max_between_segments = max(max_between_segments, start - previous_end)
+    max_within_segment = max(max_within_segment, int(audit["max_verified_block_interval_ns"]))
     previous_end = end
     next_sequence = int(audit["last_verified_sequence"]) + 1
     total_blocks += blocks
@@ -104,8 +107,16 @@ check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(man
       "Manifest totals mismatch")
 check(total_gaps == args.expected_gaps, f"Expected {args.expected_gaps} gaps, found {total_gaps}")
 span = previous_end - first_timestamp
+max_interval = max(max_within_segment, max_between_segments)
 check(span >= args.min_span_seconds * 1_000_000_000, f"Verified span too short: {span} ns")
 check(args.max_block_interval_ms is None or max_interval <= args.max_block_interval_ms * 1_000_000,
       f"Verified block interval too long: {max_interval} ns")
-print(json.dumps(dict(span_ns=span, max_block_interval_ns=max_interval, final=manifest["final"], segments=len(segments), blocks=total_blocks,
+check(args.max_rotation_interval_ms is None or len(segments) > 1,
+      "A rotation interval limit requires at least two segments")
+check(args.max_rotation_interval_ms is None or max_between_segments <= args.max_rotation_interval_ms * 1_000_000,
+      f"Verified rotation interval too long: {max_between_segments} ns")
+print(json.dumps(dict(span_ns=span, max_block_interval_ns=max_interval,
+                      max_within_segment_interval_ns=max_within_segment,
+                      max_between_segments_interval_ns=max_between_segments,
+                      final=manifest["final"], segments=len(segments), blocks=total_blocks,
                       samples_per_channel=total_samples, gaps=total_gaps)))
