@@ -973,6 +973,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     };
     bool reopening = false;
     std::optional<uint64_t> recovery_sequence;
+    std::chrono::steady_clock::time_point recovery_started;
+    size_t reopen_attempts = 0;
     const auto recoverable_usb_error = [](hantek::core::DeviceError error) {
         using hantek::core::DeviceError;
         return error == DeviceError::Timeout || error == DeviceError::CommunicationFailed ||
@@ -993,6 +995,8 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
             if (!reopening) {
                 const auto ended = usb_device->stop_acquisition();
                 if (ended || !recoverable_usb_error(ended.error())) break;
+                recovery_started = std::chrono::steady_clock::now();
+                reopen_attempts = 0;
                 recovery_bytes += usb_device->unpublished_stream_bytes();
                 usb_device->close();
                 reopening = true;
@@ -1001,12 +1005,22 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                 std::cout << "\n[LACUNA] Leitura USB interrompida (" << to_string(ended.error())
                           << "); reabrindo a sessao na sequencia esperada " << next_sequence << ".\n";
             }
-            if (running && usb_device->open()) {
-                // A new handshake resets the bank cursors. Reserve a sequence
-                // for the interruption; the missing physical duration is unknown.
-                if (usb_device->start_acquisition(acq_mode, next_sequence + 1)) {
-                    reopening = false;
-                } else usb_device->close();
+            if (running) {
+                ++reopen_attempts;
+                if (usb_device->open()) {
+                    // A new handshake resets the bank cursors. Reserve a sequence
+                    // for the interruption; the missing physical duration is unknown.
+                    if (usb_device->start_acquisition(acq_mode, *recovery_sequence + 1)) {
+                        reopening = false;
+                        if (usb_timing) {
+                            const auto elapsed = std::chrono::steady_clock::now() - recovery_started;
+                            std::cout << "[USB] Rearme apos " << reopen_attempts
+                                      << " tentativa(s), em "
+                                      << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
+                                      << " ms; primeira sequencia prevista " << *recovery_sequence + 1 << ".\n";
+                        }
+                    } else usb_device->close();
+                }
             }
         }
         {
