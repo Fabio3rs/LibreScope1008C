@@ -51,6 +51,8 @@ int main(int argc, char* argv[]) {
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
     qputenv("QT_QPA_FONTDIR", "C:\\Windows\\Fonts");
 
+    // The smoke drives QML file dialogs without interacting with the native shell.
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QGuiApplication app(argc, argv);
 
     if (std::filesystem::exists("C:/Windows/Fonts/segoeui.ttf")) {

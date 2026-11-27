@@ -38,6 +38,8 @@ C14: com o mesmo binário e `QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software`,
 
 C14: o smoke no layout de 800×480 agora também injeta dois pontos simultâneos no traço e afasta os dedos de forma simétrica em torno de uma âncora fora do centro. O teste exige zoom acima de 1,5× e deslocamento inferior a 1% da largura normalizada no ponto ancorado. Passou com Wayland/OpenGL no WSLg (11,03 s) e offscreen/software (10,76 s), com Qt 6.4.2. A entrada nesses ensaios foi sintetizada pelo Qt Test.
 
+C14: com Qt 6.7 no Windows, o smoke avançou além da pinça e falhou duas vezes no decorrer do fluxo posterior com Direct3D 11. A execução sob GDB também falhou e localizou o SIGSEGV em uma thread de `qwindows.dll`, após avisos de encerramento da thread de diálogo. Com `AA_DontUseNativeDialogs` aplicado ao processo de teste, passaram o smoke Direct3D 11 (14,57 s) e o smoke software (11,39 s). O fluxo automatizado usa o diálogo Qt e o diálogo nativo continua sem validação nessa rodada. O smoke com a pinça também passou em Wayland/software no WSLg (11,52 s) antes desse ajuste.
+
 O baseline headless Release mais recente desta rodada passou em 36/36 testes no WSL2. O fluxo Qt que inicia, rotaciona e para a gravação com o serviço simulado passou no Windows e WSL2 em `9ba9326e`. A tabela mantém os critérios de bancada e de distribuição em aberto, incluindo a calibração rastreável, o fluxo físico completo pela GUI, a verificação elétrica de D0–D7, o ciclo completo de drivers, as validações restantes de formatos legados e o Raspberry Pi físico. A aprovação final de G40 depende da evidência por cenário na revisão candidata.
 
 ### Critérios por marco
