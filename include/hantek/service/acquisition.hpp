@@ -153,6 +153,7 @@ public:
         spare_count_ = 0;
         bytes_ = peak_bytes_ = evicted_ = 0;
         retained_duration_sec_ = 0;
+        last_published_sequence_.reset();
         missed_.store(0, std::memory_order_relaxed);
         budget_ = budget;
         generation_.fetch_add(1, std::memory_order_relaxed);
@@ -171,7 +172,8 @@ public:
             if (!budget_) return;
             // A reader can keep a block alive after reset or eviction.
             // Reject before copying if evicting every active block would still be insufficient.
-            if (required > budget_ || (!spare_count_ && !fits(required, bytes_))) {
+            if ((last_published_sequence_ && batch.sequence_id <= *last_published_sequence_) ||
+                required > budget_ || (!spare_count_ && !fits(required, bytes_))) {
                 missed_.fetch_add(1, std::memory_order_relaxed);
                 return;
             }
@@ -211,7 +213,7 @@ public:
             lock.lock();
             if (publish_generation != generation()) return;
         }
-        if (!can_admit(used)) {
+        if ((last_published_sequence_ && batch.sequence_id <= *last_published_sequence_) || !can_admit(used)) {
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
@@ -223,6 +225,7 @@ public:
             return;
         }
         slot->accounting.charge(used);
+        last_published_sequence_ = batch.sequence_id;
         bytes_ += used;
         retained_duration_sec_ += block_duration(slot->batch);
         peak_bytes_ = std::max(peak_bytes_, bytes_);
@@ -370,6 +373,7 @@ private:
     std::deque<std::shared_ptr<RetainedBlock>> blocks_;
     std::array<std::shared_ptr<RetainedBlock>, max_spare_blocks> spares_;
     size_t spare_count_{};
+    std::optional<uint64_t> last_published_sequence_;
     std::shared_ptr<std::atomic_size_t> retained_bytes_{std::make_shared<std::atomic_size_t>(0)};
     size_t budget_{0}, bytes_{0}, peak_bytes_{0};
     double retained_duration_sec_{0};

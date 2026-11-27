@@ -268,6 +268,22 @@ void test_history_budget_includes_pinned_blocks() {
     assert(history.status().last == 4 && history.status().retained_bytes <= budget);
 }
 
+void test_history_rejects_stale_sequences() {
+    hantek::service::AcquisitionHistory history;
+    history.publish(history_block(10, 1, 10));
+    history.publish(history_block(12, 1, 10));
+    history.publish(history_block(12, 1, 20));
+    history.publish(history_block(11, 1, 20));
+    const auto status = history.status();
+    assert(status.first == 10 && status.last == 12 && status.blocks == 2 && status.missed == 2);
+    const auto range = history.share_range(status.generation, 10, 3);
+    assert(range && (*range)[0] && !(*range)[1] && (*range)[2]);
+    assert((*range)[2]->channels[0].size() == 10);
+    history.reset(status.budget);
+    history.publish(history_block(0, 1, 10));
+    assert(history.status().last == 0);
+}
+
 void test_history_rejected_publish_preserves_existing_window() {
     constexpr size_t budget = 1024 * 1024;
     hantek::service::AcquisitionHistory history(budget);
@@ -413,6 +429,7 @@ int main() {
     test_history_shared_block_survives_eviction();
     test_history_reader_outlives_history();
     test_history_budget_includes_pinned_blocks();
+    test_history_rejects_stale_sequences();
     test_history_rejected_publish_preserves_existing_window();
     test_history_requires_temporal_continuity();
     test_history_ignores_unused_producer_session_capacity();

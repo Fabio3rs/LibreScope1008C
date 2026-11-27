@@ -1915,13 +1915,18 @@ void OscilloscopeController::set_history_budget_bytes(qint64 bytes) {
 }
 
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
+    bool restart_history = false;
     {
         std::lock_guard lock(data_mutex_);
+        restart_history = batch.source != latest_batch_.source ||
+                          batch.session_id != latest_batch_.session_id ||
+                          batch.sequence_id <= latest_batch_.sequence_id;
         latest_batch_ = batch;
     }
     const auto previous = std::tuple{history_budget_bytes_, history_used_bytes_, history_blocks_count_,
                                      history_duration_sec_, analysis_window_points_};
     if (mode_ != 2) {
+        if (restart_history) local_history_.reset(local_history_.status().budget);
         local_history_.publish(batch);
         const auto h = local_history_.status();
         history_budget_bytes_ = h.budget;
