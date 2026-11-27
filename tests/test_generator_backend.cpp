@@ -147,6 +147,15 @@ void test_usb_generator_protocol_exchange() {
     require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
             "reopened device did not resend the full configuration");
 
+    mock_ptr->queue_response({0x00});
+    const auto timing_failure = dev.configure_generator(100, pattern);
+    require(!timing_failure && mock_ptr->recorded_writes.size() == 6 &&
+            mock_ptr->recorded_writes.back().front() == 0xB9,
+            "invalid timing ACK did not fail the B9-only update");
+    require(!dev.configure_generator(50, pattern) && !dev.configure_generator(100, pattern) &&
+            mock_ptr->recorded_writes.size() == 6,
+            "an unconfirmed timing update was reused or retried on the failed session");
+
     require(!dev.is_generator_running(), "Generator must not be running yet");
     std::cout << "[PASS] test_usb_generator_protocol_exchange" << std::endl;
 }
