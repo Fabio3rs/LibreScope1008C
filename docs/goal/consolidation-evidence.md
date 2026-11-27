@@ -873,6 +873,8 @@ No Windows i686 Release, a CLI também verificou o CRC do manifesto com bloco de
 
 Em janelas recortadas de blocos grandes e com cache desligado, o replay passou a materializar apenas as amostras e canais pedidos. Ainda verifica o CRC e o layout do bloco inteiro em cada leitura. No WSL2, uma exportação sob 24 MiB de espaço virtual extraiu três amostras de CH1 e CH8 de dentro do bloco de 48 MiB. O intervalo cruzou 64 KiB em ambos os canais e os valores foram -20,48 V. A regressão Float32 verificou dois picos na fronteira, canal esparso e offset intrabloco. Replay e exportação passaram com ASan/UBSan.
 
+Em `f89852a`, o mesmo recorte de CH1 e CH8 dentro do bloco de 48 MiB foi exportado com cache configurado em 32 MiB sob teto de 24 MiB de espaço virtual. O CSV coincidiu byte a byte com o caso sem cache. A regressão garante que a fatia não entra na LRU como bloco completo. A leitura integral de um bloco e a vazão da exportação de blocos muito grandes em vários recortes têm critérios separados. CSV `large-slice-cache32.csv` no diretório da fixture.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.
