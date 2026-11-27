@@ -897,6 +897,38 @@ void test_multi_segment_session_navigation() {
     safe_remove(manifest);
 }
 
+void test_timestamp_seek_with_regression_across_word_boundary() {
+    const auto path = test::temp_directory() / "test_timestamp_regression.lsrec";
+    safe_remove(path);
+    constexpr uint64_t boundary = uint64_t{1} << 32;
+    constexpr std::array timestamps{boundary - 1, boundary + 100, boundary, boundary + 100};
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000.0, 0x01, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
+    for (size_t block = 0; block < timestamps.size(); ++block) {
+        auto batch = make_batch(block, 16 + block, 0x01);
+        batch.host_timestamp_ns = timestamps[block];
+        TEST_ASSERT(writer.write_batch(batch).has_value());
+    }
+    TEST_ASSERT(writer.close().has_value());
+
+    IndexedCaptureReader reader;
+    TEST_ASSERT(reader.open_file(path).has_value());
+    TEST_ASSERT(reader.seek_by_timestamp(boundary - 2) == 0);
+    TEST_ASSERT(reader.seek_by_timestamp(boundary) == 2);
+    TEST_ASSERT(reader.seek_by_timestamp(boundary + 99) == 2);
+    TEST_ASSERT(reader.seek_by_timestamp(boundary + 100) == 3);
+    TEST_ASSERT(reader.total_samples_per_channel() == 70);
+    for (size_t block = 0; block < timestamps.size(); ++block) {
+        const auto entry = reader.index_entry(block);
+        TEST_ASSERT(entry.timestamp_ns == timestamps[block]);
+        TEST_ASSERT(entry.points_per_channel == 16 + block);
+        TEST_ASSERT(reader.seek_by_sample_index(entry.global_sample_offset + entry.points_per_channel - 1) == block);
+    }
+    TEST_ASSERT(!reader.seek_by_sample_index(70));
+    reader.close();
+    safe_remove(path);
+}
+
 // 7. Teto estrito de consumo de RAM (< 64 MB) sob leitura intensa de dataset
 void test_ram_ceiling_under_large_replay() {
     const std::filesystem::path file_path = test::temp_directory() / "test_ram_ceiling.lsrec";
@@ -944,6 +976,7 @@ int main() {
     run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
     run_test("test_raw_transform_extension", test_raw_transform_extension);
     run_test("test_indexing_single_file", test_indexing_single_file);
+    run_test("test_timestamp_seek_with_regression_across_word_boundary", test_timestamp_seek_with_regression_across_word_boundary);
     run_test("test_random_seek_latency", test_random_seek_latency);
     run_test("test_lru_cache_hit_and_eviction", test_lru_cache_hit_and_eviction);
     run_test("test_cache_budget_includes_partial_scan", test_cache_budget_includes_partial_scan);
