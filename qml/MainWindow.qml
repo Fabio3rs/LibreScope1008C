@@ -829,7 +829,8 @@ ApplicationWindow {
                         id: captureStatus
                         objectName: "captureStatus"
                         text: scopeController ? ((scopeController.replayPosition || scopeController.diagnosticText)
-                                                  + (scopeController.canExportReplay && scopeController.replayExportStatus
+                                                  + ((scopeController.canExportReplay || scopeController.replayExportBusy)
+                                                     && scopeController.replayExportStatus
                                                      ? " | " + scopeController.replayExportStatus : ""))
                                               : I18n.tr("aguardando_sinal", "Aguardando sinal...")
                         color: ScopeTheme.borderHighlight
@@ -864,7 +865,7 @@ ApplicationWindow {
                     TouchButton {
                         id: replayExportButton
                         objectName: "replayExportButton"
-                        visible: scopeController && scopeController.canExportReplay
+                        visible: scopeController && (scopeController.canExportReplay || scopeController.replayExportBusy)
                         text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
                         onClicked: {
                             if (scopeController.replayExportBusy) scopeController.cancelReplayExport()
