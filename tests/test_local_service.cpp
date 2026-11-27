@@ -11,12 +11,14 @@
 #include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLocale>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUuid>
 #include <iostream>
 #include <bit>
+#include <limits>
 #include <stdexcept>
 
 void require(bool value, const char* detail) {
@@ -962,6 +964,21 @@ int main(int argc, char** argv) {
         require(waiting.getMeasurement(0, "vpp") == "---" && waiting.getMeasurement(0, "vtop") == "---" &&
                 waiting.getMeasurement(0, "vmin") == "0,00 V" && waiting.getMeasurement(0, "vrms") == "3,50 V",
                 "viewer confused unavailable IPC measurements with zero");
+
+        require(poll([&] { return recoveryPeer->canReadLine(); }), "viewer did not request another preview");
+        require(QJsonDocument::fromJson(recoveryPeer->readLine()).object()["op"] == "latest",
+                "unexpected request before the wide Vpp preview");
+        constexpr double wideVpp = 2.0 * std::numeric_limits<float>::max();
+        auto wideMeasurement = resumedMeasurements[0].toObject();
+        wideMeasurement["vpp"] = wideVpp;
+        resumedMeasurements[0] = wideMeasurement;
+        resumed["measurements"] = resumedMeasurements;
+        resumed["preview_revision"] = "4";
+        recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
+        recoveryPeer->flush();
+        const auto expectedVpp = QLocale(QLocale::Portuguese, QLocale::Brazil).toString(wideVpp, 'f', 2) + " V";
+        require(poll([&] { return waiting.getMeasurement(0, "vpp") == expectedVpp; }),
+                "viewer narrowed a finite IPC Vpp to float");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;
