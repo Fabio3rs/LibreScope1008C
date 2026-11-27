@@ -18,7 +18,9 @@
 #include <QUuid>
 #include <iostream>
 #include <bit>
+#include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 void require(bool value, const char* detail) {
@@ -392,6 +394,43 @@ int main(int argc, char** argv) {
                 final_recording["unpublished_usb_bytes"] == "0" &&
                 final_recording["cancelled_window_bytes"] == "0", "wrong final recording diagnostics");
         reader.close();
+        {
+            constexpr double rate = 10'000.0;
+            constexpr double delay = 50e-6;
+            constexpr double frequency = 500.0;
+            const auto path = dir.filePath("deskew-gap.lsrec");
+            hantek::recording::CaptureWriter writer;
+            require(writer.open(QFileInfo(path).filesystemFilePath(), rate, 3).has_value(),
+                    "opening deskew replay fixture failed");
+            hantek::core::SampleBatch batch;
+            batch.time_quality = hantek::core::TimeQuality::HardwareClock;
+            for (int i = 0; i < 1000; ++i) {
+                const double time = i / rate;
+                batch.channels[0].push_back(std::sin(2 * std::numbers::pi * frequency * time));
+                batch.channels[1].push_back(std::sin(2 * std::numbers::pi * frequency * (time + delay)));
+            }
+            require(writer.write_batch(batch).has_value(), "writing deskew window failed");
+            batch.sequence_id = 2;
+            batch.time_quality = hantek::core::TimeQuality::Unknown;
+            require(writer.write_batch(batch).has_value() && writer.close().has_value(),
+                    "writing deskew gap window failed");
+
+            hantek::presentation::OscilloscopeController inspect;
+            inspect.set_xy_channel_x(0);
+            inspect.set_xy_channel_y(1);
+            inspect.set_xy_mode_enabled(true);
+            require(inspect.loadLsrecFile(path) && poll([&] { return inspect.xy_phase_valid(); }),
+                    "replay did not compute phase for the hardware-clock window");
+            require(std::abs(inspect.xy_estimated_phase_deg() - 9.0) < 0.5,
+                    "unexpected phase before deskew");
+            inspect.set_xy_deskew_seconds(delay);
+            require(inspect.xy_phase_valid() && std::abs(inspect.xy_estimated_phase_deg()) < 0.2,
+                    "deskew did not correct replay phase");
+            inspect.single();
+            require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
+                inspect.replay_position().contains("Lacuna") && !inspect.xy_phase_valid(); }),
+                "unknown-clock replay window did not report the gap and invalidate phase");
+        }
         {
             QFile original(file);
             require(original.open(QIODevice::ReadOnly), "opening replay fixture failed");
