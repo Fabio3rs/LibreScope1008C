@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C07/C18: o auditor de `e4c7346f` com `--expected-storage raw` aceitou os quatro segmentos de uma captura física USB Roll de oito segundos feita no WSL2 em 26/11/2026. O manifesto final contém 1.065 blocos, 3.532 amostras por canal e zero lacunas. O log da captura registra oito canais, zero overruns, zero blocos recusados e zero abandonados na fila. O auditor contou 53 retrocessos no tempo estimado do host, sem inferir descontinuidade do ADC. Artefatos em `/tmp/librescope-usb-native-check.MvdmYk`. A verificação reutilizou os arquivos dessa captura para confirmar a checagem de formato Raw16 e integridade. O ensaio físico de oito horas permanece pendente.
+
 C09/C11/C14/C17: no Windows com MinGW 13.1 e Qt 6.7 Release, após rebuild dirigido de `650cfdb6`, passaram `TestBehaviorCorpus`, `TestTwentyMeasurements` e `TestQuickSoftwareSmoke` (3/3, 12,04 s). A rodada inclui as sete entradas compartilhadas com o probe da MeasDll e o toque sintetizado na opção de exportar o bloco exibido por tempo relativo. O smoke usou o diálogo Qt offscreen e uma sessão sintética com temporização mista.
 
 C09/C19: com o CSV de `9b0da564`, cache desativado e as mesmas 100.000 amostras por canal do segmento físico USB 33, foram comparados cinco tamanhos de lote no WSL2/ext4. São seis medições de parede por tamanho após descartar a primeira, em ordem rotativa, e uma execução separada de DHAT por tamanho.
