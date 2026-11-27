@@ -1693,18 +1693,20 @@ int main(int argc, char* argv[]) {
     const auto pinchCenter = wave->mapToScene(QPointF(wave->width() * 0.65, wave->height() * 0.55)).toPoint();
     const auto pinchAnchor = wave->mapFromScene(pinchCenter).x() / wave->width();
     const QPoint initialSpread(24, 0);
+    constexpr int pinchSteps = 8;
+    const QPoint pinchStep(10, 0);
     QTest::touchEvent(window, touchscreen)
         .press(0, pinchCenter - initialSpread, window)
         .press(1, pinchCenter + initialSpread, window);
     QTest::qWait(20);
-    for (int step = 1; step <= 6; ++step) {
-        const auto spread = initialSpread + QPoint(step * 8, 0);
+    for (int step = 1; step <= pinchSteps; ++step) {
+        const auto spread = initialSpread + step * pinchStep;
         QTest::touchEvent(window, touchscreen)
             .move(0, pinchCenter - spread, window)
             .move(1, pinchCenter + spread, window);
         QTest::qWait(20);
     }
-    const QPoint finalSpread(72, 0);
+    const QPoint finalSpread = initialSpread + pinchSteps * pinchStep;
     QTest::touchEvent(window, touchscreen)
         .release(0, pinchCenter - finalSpread, window)
         .release(1, pinchCenter + finalSpread, window);
