@@ -263,7 +263,7 @@ A abertura para inspeção mantém o prefixo de quadros estruturalmente completo
 
 `librescope_export --drc-session-csv nome.N.drc -o saida.csv` exporta os quadros legíveis da sequência usando a mesma política de recuperação da GUI. As colunas `GapBeforeFrame` e `TerminalGapAfterFrame` indicam limites de lacuna em todas as linhas do quadro correspondente. `Frame` é o índice global de quadro, começando em zero. A opção `--drc-csv` mantém a validação estrita por arquivo e o layout anterior.
 
-O comando de sessão também aceita `nome.dfr` como nome-base para procurar os arquivos `nome.N.drc`. Na GUI, selecione um dos segmentos DRC existentes.
+O comando de sessão também aceita `nome.dfr` como nome-base para procurar os arquivos `nome.N.drc`. Se houver um arquivo DFR selecionável, o diálogo **Abrir captura** também usa seu nome-base. Quando o Scope gera apenas os segmentos, selecione qualquer arquivo DRC existente na GUI.
 
 Em `75bdaa63`, os três conjuntos gravados pelo Scope em Demo foram exportados por nome-base DFR no Windows x64 e no WSL2. Cada par de CSVs coincidiu byte a byte, inclusive configuração, amostras e valores nominais. Os CSVs estão em `.work/drc-cross-platform-audit-2620d36e54224414a6b145a74a8086e2`.
 

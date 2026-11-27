@@ -1412,7 +1412,7 @@ ApplicationWindow {
         objectName: "captureFileDialog"
         title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
-        nameFilters: ["Capturas e sessões (*.lsrec *.LSREC *.amr *.AMR *.json *.JSON *.csv *.CSV *.drc *.DRC)",
+        nameFilters: ["Capturas e sessões (*.lsrec *.LSREC *.amr *.AMR *.json *.JSON *.csv *.CSV *.drc *.DRC *.dfr *.DFR)",
                       "CSV nativo do Scope.exe (*.csv *.CSV)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
@@ -1420,7 +1420,8 @@ ApplicationWindow {
                 if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
                 else if (file.toLowerCase().endsWith(".json")) scopeController.loadReplayManifest(file)
                 else if (file.toLowerCase().endsWith(".csv")) scopeController.loadScopeCsvFile(file)
-                else if (file.toLowerCase().endsWith(".drc")) scopeController.loadScopeDrcFile(file)
+                else if (file.toLowerCase().endsWith(".drc") || file.toLowerCase().endsWith(".dfr"))
+                    scopeController.loadScopeDrcFile(file)
                 else scopeController.loadAmrFile(file)
             }
         }

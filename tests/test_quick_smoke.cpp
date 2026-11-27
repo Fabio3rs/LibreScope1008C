@@ -2173,6 +2173,14 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         scope_ctrl.start();
         if (scope_ctrl.is_running() || scope_ctrl.seekReplayTime(0.0)) return smoke_failure(__LINE__);
+        QFile dfrAlias(gapDir.filePath(QStringLiteral("captura legada Ω.DFR")));
+        if (!dfrAlias.open(QIODevice::WriteOnly)) return smoke_failure(__LINE__);
+        dfrAlias.close();
+        if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(dfrAlias.fileName())) ||
+            !QMetaObject::invokeMethod(captureDialog, "accepted") ||
+            !QTest::qWaitFor([&] { return scope_ctrl.scope_drc_loaded() &&
+                scope_ctrl.replay_block_count() == 2 && scope_ctrl.replay_block_number() == 1; }))
+            return smoke_failure(__LINE__);
         if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())))
             return smoke_failure(__LINE__);
 
