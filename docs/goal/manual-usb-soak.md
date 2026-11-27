@@ -36,7 +36,7 @@ A saída zero exige encerramento bem-sucedido do daemon em `run.json`, resumo de
 
 O daemon atual também expõe o contador de overruns de cada trailer. O auditor rejeita um contador diferente de zero mesmo quando os CRCs e o manifesto conferem. Versões antigas do executável podem omitir esse campo.
 
-Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. O resultado parcial não cumpre o aceite de oito horas. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o [auditor de manifestos](../../tools/audit_soak_manifest.py) em modo checkpoint.
+Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. Para investigar uma sessão com uma lacuna conhecida, acrescente também `--expected-gaps 1`. Esse modo inspeciona os dados disponíveis. O aceite de oito horas exige zero lacunas e um manifesto final. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o [auditor de manifestos](../../tools/audit_soak_manifest.py) em modo checkpoint.
 
 ## Teste rápido do roteiro
 

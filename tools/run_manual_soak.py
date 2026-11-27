@@ -47,6 +47,8 @@ def main():
                          metavar="2..4096")
     validate.add_argument("--min-span-seconds", type=int, default=28800)
     validate.add_argument("--checkpoint", action="store_true")
+    validate.add_argument("--expected-gaps", type=int, default=0,
+                          help="Expected gap count when inspecting a checkpoint")
     args = parser.parse_args()
 
     daemon = shutil.which(args.daemon)
@@ -56,9 +58,14 @@ def main():
     directory = args.directory.resolve()
     output = directory / "roll.lsrec"
     if args.action == "validate":
+        if args.expected_gaps < 0:
+            parser.error("Expected gap count must be nonnegative")
+        if args.expected_gaps and not args.checkpoint:
+            parser.error("A nonzero expected gap count requires --checkpoint")
         auditor = Path(__file__).with_name("audit_soak_manifest.py")
         command = [sys.executable, str(auditor), daemon, str(output) + ".manifest.json",
-                   "--min-span-seconds", str(args.min_span_seconds), "--expected-gaps", "0"]
+                   "--min-span-seconds", str(args.min_span_seconds),
+                   "--expected-gaps", str(args.expected_gaps)]
         if args.checkpoint:
             command.append("--checkpoint")
         else:

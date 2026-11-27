@@ -22,6 +22,12 @@ with tempfile.TemporaryDirectory() as directory:
 
     short = subprocess.run(validate, capture_output=True, text=True)
     assert short.returncode == 1 and "Verified span too short" in short.stderr
+    invalid_acceptance = subprocess.run([*validate, "--expected-gaps", "1"], capture_output=True, text=True)
+    assert invalid_acceptance.returncode == 2 and "requires --checkpoint" in invalid_acceptance.stderr
+    wrong_gap_count = subprocess.run(
+        [*validate, "--checkpoint", "--min-span-seconds", "3", "--expected-gaps", "1"],
+        capture_output=True, text=True)
+    assert wrong_gap_count.returncode == 1 and "Expected 1 gaps, found 0" in wrong_gap_count.stderr
 
     metadata = capture_dir / "run.json"
     original = metadata.read_bytes()
