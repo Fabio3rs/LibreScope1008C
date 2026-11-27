@@ -126,3 +126,15 @@ Registrada no CTest como `TestCaptureRotation`, com 5 baterias de testes:
 O gravador gera `<nome-base>.manifest.json` ao lado dos segmentos. Após fechar cada segmento intermediário, publica atomicamente um checkpoint com `final: false` e os segmentos fechados. Ao fechar a sessão, publica a versão com `final: true` e a causa de encerramento. Falha na publicação retorna erro. O checkpoint anterior permanece disponível quando a nova versão não pode ser publicada.
 
 A abertura exclusiva recusa manifesto já existente. Sessões com nomes-base distintos podem compartilhar um diretório. Um segmento ainda aberto no instante de uma interrupção pode estar ausente do último checkpoint. A descoberta desse segmento e a sincronização durável continuam em validação.
+
+## Evolução proposta para a identidade de sessão (C07)
+
+Os manifestos v1 vinculam os arquivos por nome, ordem, sequência e CRC integral. A reconstrução ainda depende da seleção dos arquivos pelo operador. O timestamp de início pertence a cada segmento e pode mudar na rotação.
+
+- Gerar um UUID por abertura bem-sucedida do gravador rotativo e preservá-lo até o encerramento, inclusive após reabertura do transporte USB.
+- Acrescentar uma extensão em uma nova versão LSREC, com os 16 bytes do UUID, índice de segmento de 32 bits little-endian a partir de 1 e CRC32 da extensão. O leitor valida versão, tamanho, UUID e índice antes de expor o segmento ao replay.
+- Publicar o mesmo UUID no manifesto v2 e exigir a correspondência com todos os segmentos e seus índices. O replay continua aceitando manifestos v1 e legados sem campo de versão para capturas antigas.
+- Na reconstrução, agrupar pela identidade gravada no arquivo e usar os índices para marcar lacunas. Recusar conjunto ambíguo com mais de um UUID para o mesmo caminho base. Manter o caminho legado de reconstrução quando todos os segmentos forem antigos.
+- Verificar duas sessões com a mesma configuração e sequência inicial, substituindo um segmento e atualizando o CRC no manifesto. O replay deve rejeitar o UUID divergente. Verificar também índice duplicado, extensão corrompida, manifesto removido e leitura das versões anteriores.
+
+O UUID identifica a origem comum dos segmentos. O CRC32 detecta corrupção acidental.
