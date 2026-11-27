@@ -20,11 +20,15 @@ No checkpoint de 50 minutos da mesma sessão Roll, dez segmentos passaram na aud
 
 O checkpoint seguinte passou com `--min-span-seconds 3600`: 12 segmentos, 145.906 blocos, 319.746 amostras por canal e zero lacunas em 3.600,378 s. O processo seguia ativo, com pico de fila 2/64, zero perdas de fila, erros e overruns no log. O `ps` reportou 5.372 KiB de RSS e CPU acumulada de 11,3% de um núcleo ao longo de 1 h 2 min, para a carga física efetiva de aproximadamente 88,8 Sa/s por canal.
 
+O checkpoint de 80 minutos verificou 16 segmentos, 192.613 blocos e 426.240 amostras por canal. O segmento 13 registrou timeout USB e retomada da sequência 153.298 esperada em 153.299, com 1,121 s entre os dois blocos válidos. A captura prosseguiu com zero overruns e descartes na fila. Na exportação absoluta de 32 amostras por canal, o manifesto parcial e o segmento retornaram os mesmos valores, carimbos e flags. A única linha com Gap=1 foi a primeira após a retomada, no índice global 336.559. O requisito de zero lacunas não pode ser aceito para essa sessão, ainda que ela chegue a oito horas.
+
 O baseline headless Release mais recente desta rodada passou em 36/36 testes no WSL2. O fluxo Qt que inicia, rotaciona e para a gravação com o serviço simulado passou no Windows e WSL2 em `9ba9326e`. A tabela mantém os critérios de bancada e de distribuição em aberto, incluindo a calibração rastreável, o fluxo físico completo pela GUI, a verificação elétrica de D0–D7, o ciclo completo de drivers, as validações restantes de formatos legados e o Raspberry Pi físico. A aprovação final de G40 depende da evidência por cenário na revisão candidata.
 
 ### Critérios por marco
 
 Em `5e73295c`, os rebuilds incrementais Release e as suítes completas de CTest passaram com `QT_QPA_PLATFORM=offscreen` e dois jobs. Windows x64, MinGW 13.1 e Qt 6.7.0, 55/55 em 65,80 s. Ubuntu WSL2 x86-64 e Qt 6.4.2, 55/55 em 54,41 s. As suítes incluem os smokes Qt Quick, o fluxo de gravação pelo serviço, replay, auditoria de rotação e instalação headless. A rodada usou simulação e fixtures nos testes de dispositivo.
+
+Em `244a8176`, o rebuild Release e a suíte Qt completa passaram em 57/57 no Windows (68,83 s) e 58/58 no WSL2 (56,39 s). Ambos usaram offscreen e dois jobs no CTest. A rodada inclui os perfis Float32 e Raw16 do benchmark, o roteiro de gravação manual e a auditoria dos segmentos com binários instalados. O WSL2 executou também o shim de diagnóstico USB.
 
 Em `789ec181`, o build limpo headless Release foi configurado fora da árvore de fontes em `/tmp/librescope-clean-headless.bj0K2a`, com Ninja e GCC 13.3 no WSL2. O CTest passou em 36/36 com dois jobs (31,64 s), incluindo instalação temporária com udev, recuperação, fila de gravação, rotação e auditoria LSREC. O `ldd` confirmou a dependência de libusb e a ausência de dependência dinâmica de Qt no daemon.
 
