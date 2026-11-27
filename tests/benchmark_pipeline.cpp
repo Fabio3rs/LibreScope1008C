@@ -266,22 +266,28 @@ int main(int argc, char** argv) {
     // -------------------------------------------------------------------------
     // 2. Gravação de sessão LSREC com CRC32.
     // -------------------------------------------------------------------------
-    std::cout << "[BENCH 2/8] Gravacao de Captura LSREC v3 (CaptureWriter) ... " << std::flush;
+    std::cout << "[BENCH 2/8] Gravacao de segmento LSREC v5 (CaptureWriter) ... " << std::flush;
     const auto bench_lsrec = test::temp_directory() / "capture.lsrec";
+    constexpr size_t num_blocks = 1000;
+    constexpr size_t samples_per_channel = 500;
+    constexpr double channel_rate = 200'000.0;
     {
         hantek::recording::CaptureWriter writer;
         const auto channel_mask = static_cast<uint8_t>((1u << channel_count) - 1);
         const auto format = raw_samples ? hantek::recording::SampleStorageFormat::RawAdc12_Int16
                                         : hantek::recording::SampleStorageFormat::Float32_Volts;
-        if (!writer.open(bench_lsrec, 200000.0, channel_mask, format)) {
+        const auto transforms = raw_samples
+            ? std::optional(hantek::recording::CaptureTransformExtension{}) : std::nullopt;
+        const hantek::recording::CaptureSegmentIdentity identity{.session_uuid = {1}, .index = 1};
+        if (!writer.open(bench_lsrec, channel_rate * channel_count, channel_mask, format, channel_rate,
+                         0, hantek::recording::CaptureCreation::Exclusive, std::nullopt, true, transforms, identity)) {
             std::cerr << "FAIL: nao foi possivel criar arquivo temporario LSREC\n";
             return 1;
         }
 
-        const size_t num_blocks = 1000;
-        const size_t samples_per_channel = 500;
+        writer.enable_completion_trailer();
         hantek::core::SampleBatch batch{};
-        batch.sample_rate_hz = 200000.0;
+        batch.sample_rate_hz = channel_rate;
         for (size_t ch = 0; ch < channel_count; ++ch) {
             auto signal = generate_synthetic_signal(samples_per_channel, 1000.0f + ch * 100.0f);
             if (raw_samples) {
@@ -299,6 +305,7 @@ int main(int argc, char** argv) {
 
         for (size_t i = 0; i < num_blocks; ++i) {
             batch.sequence_id = i;
+            batch.host_timestamp_ns = 1'000'000'000ULL + i * 2'500'000ULL;
             auto t0 = std::chrono::steady_clock::now();
             auto w_res = writer.write_batch(batch);
             auto t1 = std::chrono::steady_clock::now();
@@ -320,12 +327,12 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        auto stats = BenchmarkStats::compute("LSREC v3 Block Write (" + profile + " x 500 Sa, " + sample_format + ")",
+        auto stats = BenchmarkStats::compute("LSREC v5 Block Write (" + profile + " x 500 Sa, " + sample_format + ")",
                                              times_us, total_bytes_written, num_blocks * samples_per_channel * channel_count);
         results.push_back(stats);
         std::vector<double> close_us{std::chrono::duration<double, std::micro>(close_end - close_start).count()};
         results.push_back(BenchmarkStats::compute(
-            sync_on_close ? "LSREC v3 Close (disk sync)" : "LSREC v3 Close (no disk sync)", close_us));
+            sync_on_close ? "LSREC v5 Close (disk sync)" : "LSREC v5 Close (no disk sync)", close_us));
         std::cout << "OK (Mediana: " << stats.median_us << " us, P95: " << stats.p95_us << " us, Throughput: "
                   << stats.throughput_mbs << " MiB/s)\n";
     }
@@ -340,12 +347,13 @@ int main(int argc, char** argv) {
         const auto index_start = std::chrono::steady_clock::now();
         const auto indexed = reader.open_file(bench_lsrec);
         const auto index_end = std::chrono::steady_clock::now();
-        if (!indexed) {
+        if (!indexed || reader.total_blocks() != num_blocks ||
+            reader.total_samples_per_channel() != num_blocks * samples_per_channel) {
             std::cerr << "FAIL: nao foi possivel abrir o arquivo para leitura indexada\n";
             return 1;
         }
         std::vector<double> index_us{std::chrono::duration<double, std::micro>(index_end - index_start).count()};
-        results.push_back(BenchmarkStats::compute("LSREC v3 Open & Index (1000 blocks)", index_us));
+        results.push_back(BenchmarkStats::compute("LSREC v5 Open & Index (1000 blocks)", index_us));
 
         const size_t total_samples = reader.total_samples_per_channel();
         const size_t seek_iterations = 500;
@@ -777,6 +785,7 @@ int main(int argc, char** argv) {
                  << "  \"sync_on_close\": " << (sync_on_close ? "true" : "false") << ",\n"
                  << "  \"capture_channels\": " << channel_count << ",\n"
                  << "  \"capture_format\": \"" << sample_format << "\",\n"
+                 << "  \"capture_version\": 5,\n"
                  << "  \"replay_cache_enabled\": " << (cache_limit != 0 ? "true" : "false") << ",\n"
                  << "  \"replay_cache_limit_bytes\": " << cache_limit << ",\n"
                  << "  \"replay_cache_hits\": " << replay_cache_hits << ",\n"

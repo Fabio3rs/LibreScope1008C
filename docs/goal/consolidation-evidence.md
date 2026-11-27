@@ -30,6 +30,8 @@ Em `789ec181`, o build limpo headless Release foi configurado fora da árvore de
 
 O rebuild headless Release em `78dbe2b6` passou em 38/38 testes no mesmo diretório (32,90 s), incluindo os novos testes do roteiro de oito horas e dos estágios USB simulados, além da exportação DRC com cancelamento e da importação SET.
 
+C19: o microbenchmark de escrita e índice agora usa um segmento LSREC v5 com identidade, trailer, CRC integral e transformação persistida em Raw16. No WSL2 GCC 13.3 Release, 1.000 blocos de 500 amostras por canal deram P50/P95 de 13,2/31,0 µs em Raw16 de oito canais e 8,2/13,2 µs em Float32 de um canal. Foram medidos separadamente 33,0 ms no fechamento Raw16 com sincronização e 0,094 ms no Float32 sem sincronização. Os perfis diferem em formato, número de canais e política de fechamento. Os JSONs locais são `/tmp/librescope-bench-v5-raw16.json` e `/tmp/librescope-bench-v5-float32.json`. O teste do benchmark passou no Windows e no WSL2. O gravador agrega as escritas em um buffer de 256 KiB.
+
 | Critério | Evidência já disponível | Validação restante |
 | --- | --- | --- |
 | C01 · Baseline | Windows Qt 6.7 Release 55/55 em `5b8302a`. A correção udev `459018d` passou sem privilégios. WSL2 Qt 6.4.2 Release 54/54 em `72d6201a`, headless Debug ASan/UBSan 35/35 em `554a79d` e headless Release 35/35 em `fa3d45f`. | Revalidar as suítes completas e a matriz de CI na revisão final. |
