@@ -3870,7 +3870,11 @@ storage::WaveformExportData prepare_export_data(
     const generator::DigitalPatternModel& gen_pattern)
 {
     storage::WaveformExportData d;
-    if (batch.max_voltage_sample_count() > 0) d.source = batch.source;
+    if (batch.max_voltage_sample_count() > 0) {
+        d.source = batch.source;
+        d.gap_before = batch.has_gap_before();
+        d.gap_duration_ns = batch.gap_duration_ns;
+    }
     d.sample_rate_hz = std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 ? sample_rate_hz : 0.0;
     d.timebase_index = timebase_index;
 

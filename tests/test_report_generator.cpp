@@ -258,6 +258,8 @@ void test_multiple_channels_and_reference() {
 
     auto data = make_sample_data();
     data.source = core::SignalSource::RecordingReplay;
+    data.gap_before = true;
+    data.gap_duration_ns = 123'456;
     // Ativar todos os 8 canais com traços distintos
     for (size_t ch = 2; ch < 8; ++ch) {
         data.channels[ch].active = true;
@@ -295,6 +297,8 @@ void test_multiple_channels_and_reference() {
         std::ostringstream content;
         content << report.rdbuf();
         assert(content.str().find("RecordingReplay") != std::string::npos);
+        assert(content.str().find("Lacuna antes do lote") != std::string::npos);
+        assert(content.str().find("123456 ns (estimativa)") != std::string::npos);
     }
 
     std::filesystem::remove_all(test_dir);

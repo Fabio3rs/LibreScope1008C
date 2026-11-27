@@ -496,6 +496,15 @@ static std::expected<std::string, std::string> build_report_html(
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Instrumento</span><span class=\"meta-value\">Hantek 1008C (LibreScope)</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Origem dos dados</span><span class=\"meta-value\">"
          << (data.source ? core::to_string(*data.source) : "Desconhecida") << "</span></div>\n";
+    if (data.gap_before) {
+        html << "    <div class=\"meta-item\"><span class=\"meta-label\">Lacuna antes do lote</span>"
+             << "<span class=\"meta-value\">";
+        if (data.gap_duration_ns)
+            html << data.gap_duration_ns << " ns (estimativa)";
+        else
+            html << "Duração desconhecida";
+        html << "</span></div>\n";
+    }
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Base de Tempo</span><span class=\"meta-value\">" << format_time_value(data.timebase_s_per_div).toStdString() << "/div</span></div>\n";
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
     if (has_time_selection(options.start_time_s, options.end_time_s)) {
