@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C01/C07/C11/C14: a suíte Qt Release offscreen passou em 58/58 no WSL2 (60,25 s) e 57/57 no Windows (67,73 s) em `6264f41b`. A rodada anterior em ambos os sistemas encontrou uma expectativa desatualizada em `TestReportGenerator`, agora conferindo o Vpp finito no HTML. Na primeira repetição Windows, `TestQuickSmoke` ficou no limiar de zoom da pinça sintetizada (1,5). Passou três vezes isoladamente e na nova suíte completa, sem mudança no gesto. Logs em `/tmp/librescope-amplitude-report-qt-ctest.log` e `.work/windows-amplitude-report-qt-ctest*.log`.
+
 C11: em `e9b91373`, `TestSampleContract` exercitou taxas sintéticas de `1e-100` e `1e100` Sa/s. As medições temporais fora da faixa de representação ficaram indisponíveis e Vpp permaneceu em 4 V. `TestSampleContract`, `TestTwentyMeasurements` e `TestMeasurementCorrections` passaram no Windows e no WSL2.
 
 C11/C19: A/B da estimativa de fase X–Y no WSL2 com GCC `-O3`, comparando o pai de `5d03568b` com o código em `5b06c5aa`. Dez pares em ordem sorteada por perfil, após aquecimento, com 180 chamadas por processo sobre 65.536 pares sintéticos em fase relativa de 60°. Para dados contínuos, a mediana por chamada foi 200,22 → 187,85 µs, com faixas de 186,68–225,17 e 176,53–214,26 µs. Com um ponto inválido a cada 8.192 pares, foi 190,88 → 72,53 µs, com faixas de 181,25–212,81 e 64,94–83,72 µs. Nesse perfil o estimador atual calcula a correlação sobre o trecho contínuo mais longo e ambas as saídas ficaram a menos de 0,05° do valor esperado. A medição isola o estimador e exclui aquisição, criação dos pontos e renderização. Artefatos em `/tmp/librescope-xy-ab._gp90rzv`.
