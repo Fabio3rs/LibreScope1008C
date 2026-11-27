@@ -265,6 +265,16 @@ A abertura para inspeção mantém o prefixo de quadros estruturalmente completo
 
 O comando de sessão também aceita `nome.dfr` como nome-base para procurar os arquivos `nome.N.drc`. Na GUI, selecione um dos segmentos DRC existentes.
 
+Em `75bdaa63`, os três conjuntos gravados pelo Scope em Demo foram exportados por nome-base DFR no Windows x64 e no WSL2. Cada par de CSVs coincidiu byte a byte, inclusive configuração, amostras e valores nominais. Os CSVs estão em `.work/drc-cross-platform-audit-2620d36e54224414a6b145a74a8086e2`.
+
+| Sessão | Quadros | SHA-256 do CSV de sessão |
+|---|---:|---|
+| `demo-record` | 36 | `c31bcdc4a03284072fb59cec3ec3da5d68daf2ab532d5f802bc1039b8abb38f2` |
+| `legacy-record` | 27 | `ffa8308fd31188d86fc6f46aadfa58d1f94b14d218e531de9ab293c45463e78f` |
+| `scale-record` | 125 | `54d56c0499fb940d928263b90b8389474d4c57a581ca5c480b6a1b4563aece50` |
+
+O ensaio confirma a equivalência entre plataformas para os arquivos Demo disponíveis. A validação de outros layouts produzidos com o Hantek conectado segue pendente.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro de segmentos numerados e a exportação offline por segmento. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
