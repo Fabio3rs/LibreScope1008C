@@ -14,6 +14,8 @@ Revisão de referência `f2d6c58`. Cada resultado identifica a revisão efetivam
 
 **Prioridade de gravação e replay.** Após uma falha transitória, a aquisição deve retomar automaticamente quando o dispositivo volta a responder. A primeira amostra válida após a interrupção deve delimitar a lacuna no replay e na exportação. Se a sessão encerrar antes da retomada, a auditoria deve reportar a lacuna terminal. A quantidade de amostras perdidas pode ser desconhecida.
 
+C04/C08/C14: a GUI exibe no aviso de retomada o intervalo medido pelo host, quando o daemon fornece `gap_host_recovery_ns`. A medida vai da detecção ao primeiro bloco válido. `TestLocalService` injeta 125 ms por IPC e confirma o texto localizado, o comando USB e o retorno da forma de onda. Passou em WSL2 (13,99 s) e Windows (14,80 s) com Qt offscreen.
+
 C08/C09: no cenário em que o USB simulado permanece indisponível até o encerramento, o CSV do daemon registra `TerminalGapAtSampleIndex: 10`. A seleção exporta a última amostra válida (índice 9, `Gap=0`), com uma lacuna no resumo e sem linha de amostra adicional. `TestAcquisitionStateMachine` passou no Windows (10,89 s) e no WSL2 (10,50 s).
 
 C04/C08/C09: `TestAcquisitionStateMachine` exporta o LSREC produzido pelo daemon para CSV em lotes de uma amostra. Nos três cenários de retomada USB simulada, o último ponto válido antes da interrupção (índice 9) tem `Gap=0` e o primeiro ponto retomado (índice 10) tem `Gap=1`. O resumo da exportação registra dois pontos por canal e uma lacuna. Passou em Windows (10,81 s) e WSL2 (10,50 s).

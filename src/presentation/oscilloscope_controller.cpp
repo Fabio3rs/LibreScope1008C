@@ -403,6 +403,12 @@ void OscilloscopeController::service_reply() {
         const auto direction = reply.value("gap_usb_direction").toString();
         if (!gap.isEmpty() && opcode >= 0 && opcode <= 255 && (direction == "IN" || direction == "OUT"))
             gap += tr(" · USB 0x%1 %2").arg(QString::number(opcode, 16).toUpper(), direction);
+        if (!gap.isEmpty() && !reply.contains("gap_pending_sequence")) {
+            bool valid_recovery_time = false;
+            const auto recovery_ns = reply.value("gap_host_recovery_ns").toString().toULongLong(&valid_recovery_time);
+            if (valid_recovery_time)
+                gap += tr(" · retomada USB em %L1 ms (host)").arg(recovery_ns / 1'000'000.0, 0, 'f', 1);
+        }
         if (gap != replay_position_) {
             if (reply.contains("gap_pending_sequence")) clear_service_samples();
             replay_position_ = gap;

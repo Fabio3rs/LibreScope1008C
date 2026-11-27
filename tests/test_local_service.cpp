@@ -961,6 +961,7 @@ int main(int argc, char** argv) {
         resumed.remove("gap_pending_sequence");
         resumed["gap_expected_sequence"] = "2";
         resumed["gap_resumed_sequence"] = "3";
+        resumed["gap_host_recovery_ns"] = "125000000";
         resumed["sequence"] = "3";
         resumed["preview_revision"] = "3";
         QJsonArray resumedTraces{QJsonArray{3.0, 4.0}};
@@ -971,8 +972,10 @@ int main(int argc, char** argv) {
         resumed["measurements"] = resumedMeasurements;
         recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
         recoveryPeer->flush();
+        const auto expectedRecoveryTime = QLocale().toString(125.0, 'f', 1) + " ms (host)";
         require(poll([&] { return waiting.replay_position().contains("retomada em 3") &&
                                   waiting.replay_position().contains("0xC7 IN") &&
+                                  waiting.replay_position().contains(expectedRecoveryTime) &&
                                   waiting.get_channel_data_copy(0) == std::vector<float>{3.0f, 4.0f}; }),
                 "USB recovery did not restore the waveform with a gap notice");
         require(waiting.getMeasurement(0, "vpp") == "---" && waiting.getMeasurement(0, "vtop") == "---" &&
