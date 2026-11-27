@@ -275,10 +275,13 @@ struct SampleBatch {
                 bin_sum[bin] += v;
             }
 
-            // Encontra pico modal na metade superior (bins 50..99) e inferior (bins 0..49)
-            size_t top_bin = 50;
+            // Split at the sample mean so an isolated extreme cannot move both
+            // populated modes into the same half of the histogram.
+            const auto split = static_cast<size_t>(std::clamp(
+                (sum / finite_count - min_v) * inv_bin_w, 1.0, static_cast<double>(hist.size() - 1)));
+            size_t top_bin = split;
             size_t max_top_count = 0;
-            for (size_t b = 50; b < 100; ++b) {
+            for (size_t b = split; b < hist.size(); ++b) {
                 if (hist[b] > max_top_count) {
                     max_top_count = hist[b];
                     top_bin = b;
@@ -287,7 +290,7 @@ struct SampleBatch {
 
             size_t base_bin = 0;
             size_t max_base_count = 0;
-            for (size_t b = 0; b < 50; ++b) {
+            for (size_t b = 0; b < split; ++b) {
                 if (hist[b] > max_base_count) {
                     max_base_count = hist[b];
                     base_bin = b;

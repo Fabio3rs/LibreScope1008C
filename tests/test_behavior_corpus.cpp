@@ -2,9 +2,12 @@
 #include <vector>
 #include <cmath>
 #include <cassert>
+#include <fstream>
 #include "fixtures/corpus_signals.hpp"
+#include "fixtures/vendor_measurement_signals.hpp"
 #include "hantek/dsp/measurements.hpp"
 #include "hantek/core/samples.hpp"
+#include "vendor/json11/json11.hpp"
 
 using namespace hantek;
 using namespace hantek::dsp;
@@ -38,7 +41,7 @@ void run_test(const char* name, void (*test_func)()) {
 
 #define TEST_ASSERT_NEAR(a, b, eps) \
     do { \
-        if (std::abs((a) - (b)) > (eps)) { \
+        if (!(std::abs((a) - (b)) <= (eps))) { \
             throw std::runtime_error(std::string("Assertion failed: |") + #a + " (" + std::to_string(a) + ") - " + \
                                      #b + " (" + std::to_string(b) + ")| <= " + std::to_string(eps) + " at line " + std::to_string(__LINE__)); \
         } \
@@ -178,6 +181,39 @@ void test_corpus_few_points_and_incomplete() {
     TEST_ASSERT(!meas.has_value());
 }
 
+void test_versioned_vendor_measurement_inputs() {
+    std::ifstream corpus("docs/reverse-engineering/fixtures/vendor-meas-20261125.jsonl");
+    TEST_ASSERT(corpus);
+    for (const auto& input : vendor_measurements::cases()) {
+        std::string line;
+        TEST_ASSERT(std::getline(corpus, line));
+        std::string error;
+        const auto observed = json11::Json::parse(line, error);
+        TEST_ASSERT(error.empty() && observed["case"].string_value() == input.name);
+        TEST_ASSERT(observed["samples"].number_value() == input.data.size());
+        std::vector<float> volts;
+        volts.reserve(input.data.size());
+        for (auto count : input.data) volts.push_back(count * 0.001f);
+        const auto stats = SignalProcessor::calculate_all_measurements(volts, input.sample_rate_hz);
+        const auto extrema = SignalProcessor::pre_meas(input.data);
+        TEST_ASSERT(stats.valid);
+        TEST_ASSERT(extrema.min_trough() == observed["expected_min"].number_value());
+        TEST_ASSERT(extrema.max_peak() == observed["expected_max"].number_value());
+        TEST_ASSERT_NEAR(stats.min_volts, input.expected_min * 0.001, 1e-6);
+        TEST_ASSERT_NEAR(stats.max_volts, input.expected_max * 0.001, 1e-6);
+        TEST_ASSERT_NEAR(stats.mean_volts, observed["expected_mean"].number_value() * 0.001, 1e-6);
+        if (input.expected_frequency_hz > 0) {
+            TEST_ASSERT(stats.freq_valid);
+            TEST_ASSERT_NEAR(stats.estimated_freq_hz, input.expected_frequency_hz,
+                             input.expected_frequency_hz * 0.001);
+        } else {
+            TEST_ASSERT(!stats.freq_valid);
+        }
+    }
+    std::string extra;
+    TEST_ASSERT(!std::getline(corpus, extra) && corpus.eof());
+}
+
 int main() {
     std::cout << "=== LibreScope1008C - Behavior Corpus Validation Suite (G05) ===\n";
     
@@ -187,6 +223,7 @@ int main() {
     run_test("CORP-PULSE-01: Pulse Width and Duty Cycle Accuracy (20% & 80%)", test_corpus_pulse_duty_cycles);
     run_test("CORP-CLIP-01: Saturated and Clipped Waveform Handling", test_corpus_clipped_sine);
     run_test("CORP-FEW-01: Small Sample Sets and Incomplete Cycles", test_corpus_few_points_and_incomplete);
+    run_test("Versioned MeasDll cases against LibreScope measurements", test_versioned_vendor_measurement_inputs);
     
     std::cout << "\nCorpus Results: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {

@@ -46,6 +46,8 @@ A suíte correspondente está integrada aos testes automatizados do CMake / CTes
 - **Gerador de Sinais:** `tests/fixtures/corpus_signals.hpp`
 - **Target CTest:** `TestBehaviorCorpus`
 
+O probe x86 e o teste CTest compartilham o gerador `tests/fixtures/vendor_measurement_signals.hpp`. O teste lê os sete registros observados e verifica extremos e média contra os valores de referência. Para os sinais periódicos, usa tolerância de 0,1% em relação à frequência teórica. O caso de mínimo isolado no início expôs uma falha do limiar de frequência no LibreScope. Dividir o histograma pela média das amostras mantém os dois modos da senoide em lados distintos nesse caso. O cálculo recupera 1 kHz e preserva o mínimo absoluto de −2 V.
+
 Comando de reprodução:
 ```bash
 ctest -R TestBehaviorCorpus --output-on-failure
