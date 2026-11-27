@@ -250,6 +250,7 @@ int main(int argc, char** argv) {
             require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
             require(!data.contains("measurements"), "plain preview computed unsolicited measurements");
             require(!data.contains("analysis_f32le"), "plain preview sent unsolicited analysis samples");
+            require(!data.contains("analysis_transforms"), "plain preview sent unsolicited analysis metadata");
             require(!data.contains("preview_sample_indices"), "plain preview sent unsolicited coordinates");
             require(poll([&] {
                 const auto [samples, positions] = gui.get_channel_trace_copy(1);
