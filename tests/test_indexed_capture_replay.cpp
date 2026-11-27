@@ -406,21 +406,28 @@ void test_recovery_preserves_explicit_gaps() {
 
 void test_indexed_payload_crc() {
     const auto path = test::temp_directory() / "indexed_crc.lsrec";
+    constexpr size_t points_per_channel = 12;
+    const auto batch = make_batch(0, points_per_channel, 0x05);
     CaptureWriter writer;
-    TEST_ASSERT(writer.open(path, 50'000, 1));
-    TEST_ASSERT(writer.write_batch(make_batch(0, 12, 1)));
+    TEST_ASSERT(writer.open(path, 50'000, 0x05, SampleStorageFormat::Float32_Volts));
+    TEST_ASSERT(writer.write_batch(batch));
     TEST_ASSERT(writer.close());
 
     IndexedCaptureReader cached_index;
     TEST_ASSERT(cached_index.open_file(path));
+    cached_index.set_cache_memory_limit(0);
+    const auto selected = cached_index.read_window(0, points_per_channel, 0, nullptr, 0x01);
+    TEST_ASSERT(selected && selected->channels[0] == batch.channels[0] && selected->channels[2].empty());
+    TEST_ASSERT(cached_index.cache_memory_bytes() == 0);
     {
-        constexpr auto payload_start = sizeof(CaptureFileHeader) + sizeof(BlockHeader);
+        constexpr auto unselected_channel = sizeof(CaptureFileHeader) + sizeof(BlockHeader) +
+                                            points_per_channel * sizeof(float);
         std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
-        file.seekg(payload_start);
+        file.seekg(unselected_channel);
         char byte{};
         file.get(byte);
         TEST_ASSERT(file);
-        file.seekp(payload_start);
+        file.seekp(unselected_channel);
         file.put(static_cast<char>(static_cast<unsigned char>(byte) ^ 1));
         TEST_ASSERT(file);
     }
@@ -429,7 +436,7 @@ void test_indexed_payload_crc() {
     TEST_ASSERT(sequential.open(path));
     const auto corrupt = sequential.read_next_block();
     TEST_ASSERT(!corrupt && corrupt.error() == ReadError::ChecksumMismatch);
-    TEST_ASSERT(!cached_index.read_window(0, 1));
+    TEST_ASSERT(!cached_index.read_window(0, points_per_channel, 0, nullptr, 0x01));
     IndexedCaptureReader rebuilt_index;
     TEST_ASSERT(!rebuilt_index.open_file(path));
 }
