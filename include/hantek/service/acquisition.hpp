@@ -99,9 +99,9 @@ struct RecordingDiagnostics {
 // acquisition thread only waits for pointer bookkeeping, never for a reader
 // copy. Only blocks never handed out to readers can become spare buffers.
 class AcquisitionHistory {
-    struct RetainedBlock {
-        explicit RetainedBlock(std::shared_ptr<std::atomic_size_t> total) : total(std::move(total)) {}
-        ~RetainedBlock() { uncharge(); }
+    struct BlockCharge {
+        explicit BlockCharge(std::shared_ptr<std::atomic_size_t> total) : total(std::move(total)) {}
+        ~BlockCharge() { uncharge(); }
 
         void uncharge() noexcept {
             total->fetch_sub(std::exchange(bytes, 0), std::memory_order_relaxed);
@@ -111,9 +111,17 @@ class AcquisitionHistory {
             total->fetch_add(amount, std::memory_order_relaxed);
         }
 
-        core::SampleBatch batch;
         std::shared_ptr<std::atomic_size_t> total;
         size_t bytes{};
+    };
+
+    struct RetainedBlock {
+        explicit RetainedBlock(std::shared_ptr<std::atomic_size_t> total) : accounting(std::move(total)) {}
+
+        // Members are destroyed in reverse order. Keep the charge until the
+        // sample buffers have been released, including after a reader detaches.
+        BlockCharge accounting;
+        core::SampleBatch batch;
         bool shared_with_reader{};
     };
 
@@ -171,16 +179,16 @@ public:
             if (spare_count_) {
                 slot = std::move(spares_[--spare_count_]);
             } else if (!blocks_.empty() && !blocks_.front()->shared_with_reader && !fits(required) &&
-                       fits(required, blocks_.front()->bytes)) {
+                       fits(required, blocks_.front()->accounting.bytes)) {
                 slot = std::move(blocks_.front());
                 blocks_.pop_front();
-                bytes_ -= slot->bytes;
+                bytes_ -= slot->accounting.bytes;
                 retained_duration_sec_ -= block_duration(slot->batch);
                 ++evicted_;
             }
             // The producer copies into a single staging block outside the
             // lock. Charge its final capacity when it enters retained history.
-            if (slot) slot->uncharge();
+            if (slot) slot->accounting.uncharge();
         }
         try {
             if (!slot) slot = std::make_shared<RetainedBlock>(retained_bytes_);
@@ -214,7 +222,7 @@ public:
             missed_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        slot->charge(used);
+        slot->accounting.charge(used);
         bytes_ += used;
         retained_duration_sec_ += block_duration(slot->batch);
         peak_bytes_ = std::max(peak_bytes_, bytes_);
@@ -224,7 +232,7 @@ public:
         std::lock_guard lock(mutex_);
         Status result{budget_, bytes_, peak_bytes_, blocks_.size(), spare_count_, retained_bytes_->load(std::memory_order_relaxed),
                       evicted_, missed_.load(std::memory_order_relaxed), generation(), 0.0, {}, {}};
-        for (size_t i = 0; i < spare_count_; ++i) result.spare_bytes += spares_[i]->bytes;
+        for (size_t i = 0; i < spare_count_; ++i) result.spare_bytes += spares_[i]->accounting.bytes;
         result.detached_bytes = result.retained_bytes - bytes_ - result.spare_bytes;
         if (!blocks_.empty()) {
             const auto& front = blocks_.front()->batch;
@@ -322,7 +330,7 @@ private:
         // readers may release references while checking, which only frees space.
         for (const auto& block : blocks_) {
             if (block.use_count() == 1) {
-                reclaimable += block->bytes;
+                reclaimable += block->accounting.bytes;
                 if (fits(incoming, reclaimable)) return true;
             }
         }
@@ -332,7 +340,7 @@ private:
     void evict_front(size_t incoming) {
         auto block = std::move(blocks_.front());
         blocks_.pop_front();
-        bytes_ -= block->bytes;
+        bytes_ -= block->accounting.bytes;
         retained_duration_sec_ -= block_duration(block->batch);
         ++evicted_;
         if (!block->shared_with_reader && spare_count_ < max_spare_blocks && fits(incoming))
