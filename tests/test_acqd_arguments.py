@@ -111,6 +111,9 @@ with tempfile.TemporaryDirectory() as temp:
     result = run(directory, "--channel-mask", "138", "--samples", "7", "--duration", "0",
                  "--verify", "--output", str(sparse))
     assert result.returncode == 0, result.stderr
+    assert b"Amostras por canal: 7" in result.stdout
+    assert b"Taxa nominal por canal:" in result.stdout
+    assert b"Taxa gravada por canal:" in result.stdout
     data = sparse.read_bytes()
     assert data[32] == data[64 + 28] == 138 and data[34] == 3
     assert struct.unpack_from("<II", data, 64 + 20) == (7, 7 * 3 * 4)

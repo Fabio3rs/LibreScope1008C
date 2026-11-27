@@ -650,7 +650,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
               << "Backend:         " << device_type << "\n"
               << "Arquivo:         " << output_path << "\n"
               << "Canais Ativos:   " << channel_count << " (mascara " << unsigned(channel_mask) << ")\n"
-              << "Taxa por canal:  " << channel_rate << " Sa/s\n";
+              << "Taxa nominal por canal: " << channel_rate << " Sa/s\n";
     if (device_type == "usb")
         std::cout << "Taxa agregada:   " << sample_rate << (continuous_usb ? " palavras/s\n" : " Sa/s\n");
     std::cout
@@ -883,6 +883,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     });
 
     // 5. Inicia aquisição
+    const auto acquisition_start = std::chrono::steady_clock::now();
     auto start_res = device->start_acquisition(acq_mode);
     if (!start_res) {
         errors << "[ERRO] Falha ao iniciar aquisicao: " << to_string(start_res.error()) << "\n";
@@ -998,6 +999,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
                                   stop.stop_requested();
     const bool stopped_early = !device->is_acquiring() && !intentional_stop;
     auto stopped = device->stop_acquisition();
+    const auto acquisition_seconds = Seconds(std::chrono::steady_clock::now() - acquisition_start).count();
     if (usb_timing) {
         std::cout << "Tempos USB finais";
         print_usb_timing();
@@ -1089,8 +1091,12 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         std::cout << "Blocos recusados pela fila: " << queue_stats.rejected
                   << ", abandonados na fila: " << queue_stats.abandoned << "\n";
         const auto gap_regions = telemetry.gap_count() + terminal_gap;
+        const auto samples_per_channel = telemetry.total_samples() / static_cast<uint64_t>(channel_count);
         std::cout << "Total de Blocos:    " << telemetry.total_blocks() << "\n"
                   << "Total de Amostras:  " << telemetry.total_samples() << "\n"
+                  << "Amostras por canal: " << samples_per_channel << "\n"
+                  << "Taxa gravada por canal: "
+                  << (acquisition_seconds > 0 ? samples_per_channel / acquisition_seconds : 0.0) << " Sa/s\n"
                   << "Total Gravado:      " << (telemetry.total_bytes() / (1024.0 * 1024.0)) << " MB\n"
                   << "Gaps de Sequencia:  " << gap_regions << "\n"
                   << "Overruns de Buffer: " << telemetry.overrun_count() << "\n";
