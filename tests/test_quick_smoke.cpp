@@ -143,9 +143,18 @@ int main(int argc, char* argv[]) {
                   << "; blocks=" << count << '\n';
         const auto exportArg = args.indexOf("--benchmark-replay-export");
         if (exportArg >= 0) {
+            const bool displayed = args.contains("--benchmark-replay-displayed-block");
+            QEventLoop completion;
+            QTimer timeout;
+            timeout.setSingleShot(true);
+            QObject::connect(&timeout, &QTimer::timeout, &completion, &QEventLoop::quit);
+            QObject::connect(&scope_ctrl, &presentation::OscilloscopeController::replayExportChanged,
+                             &completion, [&] {
+                if (!scope_ctrl.replay_export_busy()) completion.quit();
+            });
             const auto start = Clock::now();
             if (exportArg + 1 >= args.size() ||
-                !scope_ctrl.exportReplayCsv(args[exportArg + 1], QStringLiteral("sample")))
+                !scope_ctrl.exportReplayCsv(args[exportArg + 1], QStringLiteral("sample"), displayed))
                 return smoke_failure(__LINE__);
             const bool cancel = args.contains("--benchmark-replay-cancel");
             if (cancel) {
@@ -155,8 +164,11 @@ int main(int argc, char* argv[]) {
                     }, 30000)) return smoke_failure(__LINE__);
                 scope_ctrl.cancelReplayExport();
             }
-            if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }, 120000) ||
-                QFile::exists(args[exportArg + 1]) == cancel ||
+            if (scope_ctrl.replay_export_busy()) {
+                timeout.start(120000);
+                completion.exec();
+            }
+            if (scope_ctrl.replay_export_busy() || QFile::exists(args[exportArg + 1]) == cancel ||
                 (cancel && scope_ctrl.replay_export_status() != "Exportação cancelada"))
                 return smoke_failure(__LINE__);
             std::cout << (cancel ? "Replay export cancellation (ms): " : "Replay export (ms): ")
