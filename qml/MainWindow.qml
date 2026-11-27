@@ -900,6 +900,7 @@ ApplicationWindow {
                                 onTriggered: replayExportMenu.selectTimeReference("absolute")
                             }
                             MenuItem {
+                                id: replayExportDisplayedBlockItem
                                 objectName: "replayExportDisplayedBlockItem"
                                 height: Math.max(44, implicitHeight)
                                 enabled: scopeController && scopeController.replayBlockNumber > 0 &&
@@ -907,6 +908,12 @@ ApplicationWindow {
                                          scopeController.analysisWindowPoints > 0
                                 text: "Bloco exibido (índice de amostra)"
                                 onTriggered: replayExportMenu.selectTimeReference("sample", true)
+                            }
+                            MenuItem {
+                                height: Math.max(44, implicitHeight)
+                                enabled: replayExportDisplayedBlockItem.enabled && scopeController.sampleTimingAvailable
+                                text: "Bloco exibido (tempo relativo)"
+                                onTriggered: replayExportMenu.selectTimeReference("", true)
                             }
                         }
                     }

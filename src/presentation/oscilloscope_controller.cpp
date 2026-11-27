@@ -1794,6 +1794,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         const auto entry = replay_index_->index_entry(static_cast<size_t>(number - 1));
         options.start_sample = entry.global_sample_offset;
         options.sample_count = entry.points_per_channel;
+        if (options.time_reference == recording::TimeReference::RelativeSeconds && !sample_timing_available())
+            options.time_reference = recording::TimeReference::SampleIndex;
     } else {
         // Bounded streaming batch measured on both NTFS and ext4.
         options.chunk_samples = 16'384;
@@ -1868,7 +1870,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         }
         promise.setProgressValue(1);
         recording::StreamingExporter exporter;
-        if (options.time_reference == recording::TimeReference::RelativeSeconds && reader->total_duration_seconds() <= 0)
+        if (!block_index && options.time_reference == recording::TimeReference::RelativeSeconds &&
+            reader->total_duration_seconds() <= 0)
             options.time_reference = recording::TimeReference::SampleIndex;
         const auto result = exporter.export_to_file(*reader, output, options, [&](const recording::ExportProgress& progress) {
             const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));

@@ -2297,6 +2297,23 @@ int main(int argc, char* argv[]) {
             scope_ctrl.get_ref_data_copy() != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
         scope_ctrl.clearReference();
+        QFile mixedTimingManifest(gapDir.filePath(QStringLiteral("mixed-clock.json")));
+        const QByteArray mixedTimingJson = R"({"segments":[{"file_name":"unknown-clock.lsrec"}]})";
+        if (!mixedTimingManifest.open(QIODevice::WriteOnly) ||
+            mixedTimingManifest.write(mixedTimingJson) != mixedTimingJson.size()) return smoke_failure(__LINE__);
+        mixedTimingManifest.close();
+        if (!scope_ctrl.loadReplayManifest(mixedTimingManifest.fileName()) ||
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay_indexing() &&
+                                         scope_ctrl.replay_position() == "Bloco 0"; }) ||
+            !scope_ctrl.seekReplayBlock(2) ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 1" &&
+                                         scope_ctrl.sample_timing_available(); })) return smoke_failure(__LINE__);
+        QFile timedExport(gapDir.filePath(QStringLiteral("timed-block.csv")));
+        if (!scope_ctrl.exportReplayCsv(timedExport.fileName(), {}, true) ||
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+            !timedExport.open(QIODevice::ReadOnly) ||
+            !timedExport.readAll().contains("Time_s,CH1_V,CH2_V,Gap\n0.000000000,3.00000,2.00000,0\n"))
+            return smoke_failure(__LINE__);
         scope_ctrl.set_mode(0);
         scope_ctrl.stop();
         if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
