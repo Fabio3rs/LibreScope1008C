@@ -44,6 +44,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C09/C13: `TestLegacyFormats` passou no Windows em `33993afe` (0,19 s). Os três CSVs de sessão Demo produzidos pelo exportador recompilado mantiveram os SHA-256 de referência. Em um ensaio separado no Windows, o alias DFR abriu duas cópias da amostra de 125 quadros nos segmentos 0 e 2, com um link simbólico quebrado no segmento 1. A exportação recuperou 250 quadros e marcou lacuna somente antes do quadro de índice 125, sem lacuna terminal. Artefatos em `.work/drc-link-a5e9208b-b45f-40b8-be09-932acdac6bec`.
+
 C13/C17: com os binários Release recompilados após `e934ea2c`, `librescope_export --drc-session-csv` reexportou os três DRCs do Scope Demo disponíveis no checkout. Os arquivos tinham 36, 27 e 125 quadros. Em cada caso, Windows e WSL2 produziram CSVs com o mesmo SHA-256 entre si e com o controle registrado em [Formatos legados](../reverse-engineering/legacy-formats.md#7-gravador-drc-e-dfr). Artefatos em `.work/drc-recheck-4ef8bd76-01e5-402a-b1ca-b76419b9a116` e `/tmp/librescope-drc-recheck.RQO9ef`. A busca no checkout encontrou somente as três amostras Demo.
 
 C12: em `6882aed6`, `TestLocalService` enfileira Start, ajuste do orçamento de RAM e Single enquanto o preset aguarda confirmação. Com a máscara divergente na resposta, o controlador envia apenas o ajuste independente e mantém o preset anterior. Passou offscreen no Windows com Qt 6.7 (14,32 s) e no WSL2 com Qt 6.4.2 (12,72 s). O cenário usa um peer local simulado.
