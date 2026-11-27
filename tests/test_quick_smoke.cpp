@@ -1785,6 +1785,7 @@ int main(int argc, char* argv[]) {
 
     {
         presentation::OscilloscopeController xy;
+        xy.stop();
         core::SampleBatch unknownClock;
         unknownClock.sample_rate_hz = 50'000;
         unknownClock.time_quality = core::TimeQuality::Unknown;

@@ -185,13 +185,15 @@ Dialog {
                                 font.pixelSize: 11
                             }
                             Text {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
                                 text: scopeController && scopeController.fftValid
                                       ? ("Pico: " + scopeController.fftPeakFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz @ " +
                                          scopeController.fftPeakMagnitude.toLocaleString(Qt.locale(), 'f', 3) +
                                          (scopeController.fftScale === 2 ? " dBV" :
                                           scopeController.fftScale === 1 ? " dB re 1 V" :
                                           scopeController.fftScale === 3 ? " V RMS" : " V"))
-                                      : "Aguardando sinal para cálculo de FFT..."
+                                      : (scopeController ? scopeController.fftStatusText : "")
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
                             }

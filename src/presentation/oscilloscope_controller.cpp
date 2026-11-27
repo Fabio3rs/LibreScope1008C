@@ -2063,6 +2063,23 @@ void OscilloscopeController::refresh_replay_analysis() {
     trigger_cursor_calculation();
 }
 
+QString OscilloscopeController::fft_status_text() const {
+    if (!fft_enabled_) return tr("FFT desativada.");
+    if (fft_valid()) return {};
+    {
+        std::lock_guard lock(data_mutex_);
+        if (fft_channel_ < 0 || fft_channel_ >= 8 || !latest_batch_.has_voltage_samples(fft_channel_))
+            return tr("Canal selecionado sem amostras para FFT.");
+        if (!latest_batch_.is_sample_rate_valid())
+            return tr("Taxa de amostragem indisponível para FFT.");
+        const auto count = latest_batch_.channels[fft_channel_].size();
+        if (count < 16)
+            return tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.").arg(count);
+    }
+    if (fft_pending_) return tr("Calculando FFT…");
+    return tr("Trecho atual sem espectro válido.");
+}
+
 void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     const auto request = ++fft_request_;
     if (!new_samples) {
@@ -2075,7 +2092,10 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
         }
         if (invalidated) emit fftResultUpdated();
     }
-    if (!fft_enabled_) return;
+    if (!fft_enabled_) {
+        if (!new_samples) emit fftStatusChanged();
+        return;
+    }
 
     const size_t sz = static_cast<size_t>(fft_size_ > 0 ? fft_size_ : 1024);
     std::vector<float> samples;
@@ -2100,6 +2120,7 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
             latest_fft_ = {};
         }
         emit fftResultUpdated();
+        emit fftStatusChanged();
         return;
     }
 
@@ -2110,19 +2131,21 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     auto* watcher = new QFutureWatcher<dsp::FftResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request, configuration] {
         watcher->deleteLater();
+        fft_pending_ = false;
         if (fft_enabled_ && configuration == fft_configuration_revision_) {
             {
                 std::lock_guard lock(fft_mutex_);
                 latest_fft_ = watcher->result();
             }
             emit fftResultUpdated();
+            emit fftStatusChanged();
         }
-        fft_pending_ = false;
         if (fft_enabled_ && request != fft_request_) trigger_fft_calculation(true);
     });
     watcher->setFuture(QtConcurrent::run([s = std::move(samples), rate, win, sc, sz] {
         return dsp::FftProcessor::compute(s, rate, win, sc, sz);
     }));
+    if (!fft_valid()) emit fftStatusChanged();
 }
 
 void OscilloscopeController::set_math_enabled(bool enabled) {

@@ -244,11 +244,6 @@ void test_fft_insufficient_samples_and_unknown_rate() {
 
 // 8. Integração Assíncrona com o OscilloscopeController (Qt Quick)
 void test_oscilloscope_controller_async_fft_integration() {
-    int argc = 1;
-    char arg0[] = "test_fft";
-    char* argv[] = { arg0, nullptr };
-    QCoreApplication app(argc, argv);
-
     presentation::OscilloscopeController controller;
     controller.stop(); // Interrompe aquisição simulada de fundo para isolar o lote injetado
 
@@ -358,6 +353,23 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(controller.getFftMagnitudes().isEmpty());
 }
 
+void test_fft_unavailable_status() {
+    hantek::presentation::OscilloscopeController controller;
+    controller.stop();
+    controller.set_fft_channel(0);
+    controller.set_fft_enabled(true);
+    hantek::core::SampleBatch batch;
+    batch.channels[0] = {0.0f, 1.0f, -1.0f};
+    batch.sample_rate_hz = 1000.0;
+    controller.update_channel_measurements(batch);
+    TEST_ASSERT(!controller.fft_valid());
+    TEST_ASSERT(controller.fft_status_text().contains("Trecho atual: 3"));
+    batch.sample_rate_hz = 0.0;
+    controller.update_channel_measurements(batch);
+    TEST_ASSERT(!controller.fft_valid());
+    TEST_ASSERT(controller.fft_status_text().contains("Taxa de amostragem"));
+}
+
 void test_fft_padding_nyquist_and_gaps() {
     std::vector<float> samples(256);
     for (size_t i = 0; i < samples.size(); ++i)
@@ -413,7 +425,8 @@ void test_fft_plan_and_window_reconfiguration() {
     TEST_ASSERT(restored.magnitudes == initial.magnitudes && restored.phases == initial.phases);
 }
 
-int main() {
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
     std::cout << "=== TestFftIntegration (G21) ===\n";
     run_test("test_fft_sine_peak_frequency_accuracy", test_fft_sine_peak_frequency_accuracy);
     run_test("test_fft_window_spectral_leakage_comparison", test_fft_window_spectral_leakage_comparison);
@@ -421,6 +434,7 @@ int main() {
     run_test("test_fft_harmonics_detection_square_wave", test_fft_harmonics_detection_square_wave);
     run_test("test_fft_phase_sine_vs_cosine", test_fft_phase_sine_vs_cosine);
     run_test("test_fft_region_selection", test_fft_region_selection);
+    run_test("test_fft_unavailable_status", test_fft_unavailable_status);
     run_test("test_fft_padding_nyquist_and_gaps", test_fft_padding_nyquist_and_gaps);
     run_test("test_fft_large_sizes_and_twiddle_stability", test_fft_large_sizes_and_twiddle_stability);
     run_test("test_fft_plan_and_window_reconfiguration", test_fft_plan_and_window_reconfiguration);

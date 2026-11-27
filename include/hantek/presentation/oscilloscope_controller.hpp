@@ -103,6 +103,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(double fftWindowDuration READ fft_window_duration NOTIFY fftResultUpdated)
     Q_PROPERTY(double fftNyquistFrequency READ fft_nyquist_frequency NOTIFY fftResultUpdated)
     Q_PROPERTY(bool fftValid READ fft_valid NOTIFY fftResultUpdated)
+    Q_PROPERTY(QString fftStatusText READ fft_status_text NOTIFY fftStatusChanged)
     Q_PROPERTY(int sampleCount READ sample_count NOTIFY dataUpdated)
     Q_PROPERTY(double timeSpanSeconds READ time_span_seconds NOTIFY dataUpdated)
 
@@ -418,6 +419,7 @@ public:
     [[nodiscard]] double fft_frequency_step() const;
     [[nodiscard]] double fft_window_duration() const;
     [[nodiscard]] double fft_nyquist_frequency() const;
+    [[nodiscard]] QString fft_status_text() const;
     [[nodiscard]] bool fft_valid() const;
     void trigger_fft_calculation(bool new_samples = false);
     void refresh_replay_analysis();
@@ -533,6 +535,7 @@ signals:
     void fftScaleChanged(int scale);
     void fftSizeChanged(int size);
     void fftResultUpdated();
+    void fftStatusChanged();
     void mathConfigChanged();
     void mathResultUpdated();
     void xyConfigChanged();
