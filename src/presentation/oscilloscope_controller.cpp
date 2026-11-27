@@ -9,6 +9,7 @@
 #include <QtConcurrentRun>
 #include "hantek/recording/indexed_capture_reader.hpp"
 #include "hantek/recording/streaming_exporter.hpp"
+#include "hantek/storage/scope_csv.hpp"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include "hantek/service/socket_name.hpp"
@@ -109,7 +110,7 @@ OscilloscopeController::~OscilloscopeController() {
 }
 
 void OscilloscopeController::start() {
-    if (replay_index_cancel_) return;
+    if (replay_index_cancel_ || scope_csv_loaded_) return;
     if (can_export_replay()) {
         if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
         if (replay_eof_) {
@@ -666,6 +667,7 @@ void OscilloscopeController::service_reply() {
 }
 
 void OscilloscopeController::single() {
+    if (scope_csv_loaded_) return;
     if (mode_ == 2) {
         service_request({{"op", "arm_single"}});
         return;
@@ -709,6 +711,7 @@ void OscilloscopeController::set_mode(int mode) {
         service_source_span_ = {};
     }
     mode_ = mode;
+    scope_csv_loaded_ = false;
     generator_output_uncertain_ = false;
     generator_backend_points_ = 0;
     generator_backend_step_us_ = 0;
@@ -1082,6 +1085,43 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     return "---";
 }
 
+bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
+    const QUrl url(path);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : path;
+    auto capture = storage::read_scope_csv(QFileInfo(local).filesystemFilePath());
+    if (!capture) {
+        replay_position_ = tr("CSV inválido ou ilegível. Selecione um CSV nativo do Scope.exe.");
+        emit replayPositionChanged();
+        return false;
+    }
+    if (mode_ != 1) set_mode(1);
+    else stop();
+    replay_stop_.request_stop();
+    cancel_replay_index();
+    replay_reader_.reset();
+    replay_index_.reset();
+    gap_neighbor_.reset();
+    scope_csv_loaded_ = true;
+    current_amr_file_ = QFileInfo(local).fileName();
+    emit currentAmrFileChanged(current_amr_file_);
+    for (int ch = 0; ch < 8; ++ch) {
+        channels_[ch].active = ch == 0;
+        emit channelConfigChanged(ch);
+    }
+    core::SampleBatch batch;
+    batch.source = core::SignalSource::RecordingReplay;
+    batch.time_quality = core::TimeQuality::Unknown;
+    batch.channels[0] = std::move(capture->samples);
+    update_channel_measurements(batch);
+    refresh_automotive_analysis(batch);
+    replay_position_ = tr("CSV Scope.exe · %1 amostras · Tempo desconhecido").arg(batch.channels[0].size());
+    emit replayPositionChanged();
+    emit replayOverviewChanged();
+    emit dataUpdated();
+    emit measurementsUpdated();
+    return true;
+}
+
 bool OscilloscopeController::loadLsrecFile(const QString& path) {
     const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
     auto reader = std::make_shared<recording::CaptureReader>();
@@ -1174,6 +1214,7 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
 }
 
 void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
+    scope_csv_loaded_ = false;
     replay_stop_.request_stop();
     replay_stop_ = std::stop_source{};
     replay_block_ = 0;
@@ -1426,6 +1467,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
 
     sim_device_->use_synthetic_mode(false);
     sim_device_->set_loop_playback(true);
+    scope_csv_loaded_ = false;
     replay_position_ = tr("Replay AMR em loop | Tempo inferido");
     emit replayPositionChanged();
 

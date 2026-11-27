@@ -163,6 +163,7 @@ ApplicationWindow {
                 Layout.minimumHeight: 44
                 id: runBtn
                 primary: true
+                enabled: scopeController && !scopeController.scopeCsvLoaded
                 success: scopeController && scopeController.running
                 text: scopeController && scopeController.mode === 2
                       ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
@@ -181,7 +182,7 @@ ApplicationWindow {
 
             TouchButton {
                 Layout.minimumHeight: 44
-                visible: scopeController && scopeController.mode !== 2
+                visible: scopeController && scopeController.mode !== 2 && !scopeController.scopeCsvLoaded
                 text: "Single"
                 onClicked: {
                     if (scopeController) scopeController.single()
@@ -1363,12 +1364,13 @@ ApplicationWindow {
         id: fileDialog
         title: "Abrir captura"
         currentFolder: "file:Hantek1008C/Auto/wfm"
-        nameFilters: ["Capturas e sessões (*.lsrec *.amr *.json)", "Todos os Arquivos (*.*)"]
+        nameFilters: ["Capturas e sessões (*.lsrec *.amr *.json *.csv)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
                 var file = selectedFile.toString()
                 if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
                 else if (file.toLowerCase().endsWith(".json")) scopeController.loadReplayManifest(file)
+                else if (file.toLowerCase().endsWith(".csv")) scopeController.loadScopeCsvFile(file)
                 else scopeController.loadAmrFile(file)
             }
         }

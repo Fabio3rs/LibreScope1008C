@@ -77,6 +77,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QVariantList replayOverview READ replay_overview NOTIFY replayOverviewChanged)
     Q_PROPERTY(int replayOverviewChannel READ replay_overview_channel NOTIFY replayOverviewChanged)
     Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
+    Q_PROPERTY(bool scopeCsvLoaded READ scope_csv_loaded NOTIFY replayPositionChanged)
     Q_PROPERTY(bool replayExportBusy READ replay_export_busy NOTIFY replayExportChanged)
     Q_PROPERTY(QString replayExportStatus READ replay_export_status NOTIFY replayExportChanged)
     Q_PROPERTY(QString gapNeighborAction READ gap_neighbor_action NOTIFY replayPositionChanged)
@@ -211,11 +212,13 @@ public:
     QVariantList replay_overview() const { return replay_index_ ? replay_overview_ : QVariantList{}; }
     int replay_overview_channel() const { return replay_index_ ? replay_overview_channel_ : 0; }
     bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
+    bool scope_csv_loaded() const noexcept { return scope_csv_loaded_; }
     bool replay_export_busy() const { return bool(replay_export_cancel_); }
     QString replay_export_status() const { return replay_export_status_; }
     QString gap_neighbor_action() const;
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
+    Q_INVOKABLE bool loadScopeCsvFile(const QString& path);
     Q_INVOKABLE bool loadReplayManifest(const QString& path);
     Q_INVOKABLE bool seekReplayBlock(int number);
     Q_INVOKABLE bool seekReplayTime(double seconds);
@@ -568,6 +571,7 @@ private:
     int replay_overview_channel_ = 0;
     std::stop_source replay_stop_;
     QString replay_position_, replay_path_;
+    bool scope_csv_loaded_{false};
     QString replay_export_status_;
     std::shared_ptr<std::atomic<bool>> replay_export_cancel_;
     struct GapNeighbor {

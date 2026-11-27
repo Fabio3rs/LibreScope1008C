@@ -1801,6 +1801,24 @@ int main(int argc, char* argv[]) {
     }
 
     {
+        if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
+        QFile nativeCsv(gapDir.filePath(QStringLiteral("captura legada.csv")));
+        if (!nativeCsv.open(QIODevice::WriteOnly) ||
+            nativeCsv.write("#CLOCK=0.0005\r\n#SIZE=3\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n0,0,0\r\n2,0,0\r\n") < 0)
+            return smoke_failure(__LINE__);
+        nativeCsv.close();
+        if (!scope_ctrl.loadScopeCsvFile(QUrl::fromLocalFile(nativeCsv.fileName()).toString()) ||
+            !scope_ctrl.scope_csv_loaded() || scope_ctrl.sample_timing_available() ||
+            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}) ||
+            scope_ctrl.getMeasurement(0, "vpp") != "3,00 V" ||
+            replayRate->property("text").toString() != QStringLiteral("—"))
+            return smoke_failure(__LINE__);
+        scope_ctrl.start();
+        scope_ctrl.single();
+        if (scope_ctrl.is_running() || scope_ctrl.loadScopeCsvFile(nativeCsv.fileName() + ".missing") ||
+            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
+            return smoke_failure(__LINE__);
+
         presentation::OscilloscopeController xy;
         xy.stop();
         core::SampleBatch unknownClock;
@@ -1808,7 +1826,6 @@ int main(int argc, char* argv[]) {
         unknownClock.time_quality = core::TimeQuality::Unknown;
         unknownClock.channels[0].assign(256, 1.0f);
         unknownClock.channels[1].assign(256, 2.0f);
-        if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
         auto hostClock = unknownClock;
         hostClock.sample_rate_hz = 2000;
         hostClock.time_quality = core::TimeQuality::HostMonotonic;
@@ -1829,7 +1846,7 @@ int main(int argc, char* argv[]) {
         const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
         if (!scope_ctrl.loadLsrecFile(unknownPath) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
-            scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
+            scope_ctrl.scope_csv_loaded() || scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
             !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
             scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
         QFile unknownExport(unknownCsv);
