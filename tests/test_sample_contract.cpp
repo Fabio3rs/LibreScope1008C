@@ -96,6 +96,14 @@ void test_time_quality_and_unknown_rate() {
     batch.sample_rate_hz = std::numeric_limits<double>::quiet_NaN();
     TEST_ASSERT(!batch.is_sample_rate_valid());
     TEST_ASSERT(!batch.calculate_statistics(0).freq_valid);
+
+    for (const double rate : {1e-100, 1e100}) {
+        batch.sample_rate_hz = rate;
+        const auto extreme = batch.calculate_statistics(0);
+        TEST_ASSERT(extreme.valid && extreme.vpp_volts == 4.0);
+        TEST_ASSERT(!extreme.freq_valid && !extreme.pulse_valid && !extreme.transitions_valid);
+        TEST_ASSERT(extreme.estimated_freq_hz == 0.0f && extreme.period_sec == 0.0f);
+    }
 }
 
 void test_invariance_under_visual_transform_changes() {

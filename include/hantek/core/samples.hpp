@@ -353,6 +353,10 @@ struct SampleBatch {
             const auto s = timing_samples;
             const auto n = s.size();
             const double dt = 1.0 / sample_rate_hz;
+            const auto positive_float = [](double value) {
+                return value > 0.0 && value <= std::numeric_limits<float>::max()
+                    ? static_cast<float>(value) : 0.0f;
+            };
             const double thresh = std::midpoint(timing_base, timing_top);
             const double h = timing_amplitude * 0.05; // Histerese de 5% para rejeição de ruído
 
@@ -389,18 +393,15 @@ struct SampleBatch {
             }
 
             // 5. Frequência e Período
-            if (rising_edges.size() >= 2) {
-                const double total_samples_period = (rising_edges.back() - rising_edges.front()) / static_cast<double>(rising_edges.size() - 1);
-                stats.period_sec = static_cast<float>(total_samples_period * dt);
-                if (stats.period_sec > 0.0f) {
-                    stats.estimated_freq_hz = static_cast<float>(1.0 / stats.period_sec);
-                    stats.freq_valid = true;
-                }
-            } else if (falling_edges.size() >= 2) {
-                const double total_samples_period = (falling_edges.back() - falling_edges.front()) / static_cast<double>(falling_edges.size() - 1);
-                stats.period_sec = static_cast<float>(total_samples_period * dt);
-                if (stats.period_sec > 0.0f) {
-                    stats.estimated_freq_hz = static_cast<float>(1.0 / stats.period_sec);
+            const auto& frequency_edges = rising_edges.size() >= 2 ? rising_edges : falling_edges;
+            if (frequency_edges.size() >= 2) {
+                const double samples_per_period = (frequency_edges.back() - frequency_edges.front()) /
+                    static_cast<double>(frequency_edges.size() - 1);
+                const auto period = positive_float(samples_per_period / sample_rate_hz);
+                const auto frequency = positive_float(sample_rate_hz / samples_per_period);
+                if (period > 0.0f && frequency > 0.0f) {
+                    stats.period_sec = period;
+                    stats.estimated_freq_hz = frequency;
                     stats.freq_valid = true;
                 }
             }
@@ -423,11 +424,11 @@ struct SampleBatch {
                 ++cycles;
             }
             if (cycles > 0) {
-                stats.pos_width_sec = static_cast<float>(sum_high * dt / cycles);
-                stats.neg_width_sec = static_cast<float>(sum_low * dt / cycles);
+                stats.pos_width_sec = positive_float(sum_high * dt / cycles);
+                stats.neg_width_sec = positive_float(sum_low * dt / cycles);
                 stats.pos_duty_cycle = static_cast<float>(100.0 * sum_high / (sum_high + sum_low));
                 stats.neg_duty_cycle = 100.0f - stats.pos_duty_cycle;
-                stats.pulse_valid = true;
+                stats.pulse_valid = stats.pos_width_sec > 0.0f && stats.neg_width_sec > 0.0f;
             }
 
             // 7. Vcrms (RMS de ciclo sobre número inteiro de períodos)
@@ -500,15 +501,14 @@ struct SampleBatch {
                 }
 
                 if (count_rise > 0) {
-                    stats.rise_time_sec = static_cast<float>(sum_rise / count_rise);
-                    stats.rise_valid = true;
-                    stats.transitions_valid = true;
+                    stats.rise_time_sec = positive_float(sum_rise / count_rise);
+                    stats.rise_valid = stats.rise_time_sec > 0.0f;
                 }
                 if (count_fall > 0) {
-                    stats.fall_time_sec = static_cast<float>(sum_fall / count_fall);
-                    stats.fall_valid = true;
-                    stats.transitions_valid = true;
+                    stats.fall_time_sec = positive_float(sum_fall / count_fall);
+                    stats.fall_valid = stats.fall_time_sec > 0.0f;
                 }
+                stats.transitions_valid = stats.rise_valid || stats.fall_valid;
             }
         }
 
