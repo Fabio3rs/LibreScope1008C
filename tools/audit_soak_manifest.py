@@ -9,7 +9,7 @@ parser.add_argument("daemon")
 parser.add_argument("manifest", type=Path)
 parser.add_argument("--checkpoint", action="store_true")
 parser.add_argument("--allow-interrupted-tail", action="store_true",
-                    help="Audit an intact trailerless final segment in a reconstructed checkpoint")
+                    help="Audit a trailerless final segment with verified blocks in a reconstructed checkpoint")
 parser.add_argument("--expected-gaps", type=int, default=0)
 parser.add_argument("--min-span-seconds", type=int, default=0)
 parser.add_argument("--max-block-interval-ms", type=int)
@@ -88,16 +88,19 @@ for index, segment in enumerate(segments, start=1):
               and header["channel_rate_hz"] == channel_rate
               and header["storage"] == storage, f"Capture metadata mismatch: {path}")
     gaps = int(audit["gaps_detected"])
+    closed_status = "RecordedGaps" if gaps else "Complete"
+    trailerless_status = "RecordedGaps" if gaps else "InterruptedRecoverable"
+    expected_returncode = 1 if gaps else 0
     interrupted_tail = (
         args.allow_interrupted_tail and index == len(segments)
-        and result.returncode == 0 and gaps == 0
-        and audit["status"] == segment.get("integrity") == "InterruptedRecoverable"
+        and result.returncode == expected_returncode
+        and audit["status"] == segment.get("integrity") == trailerless_status
         and audit["has_completion_trailer"] is False and segment.get("has_completion_trailer") is False
         and "closure_reason" not in audit and "closure_reason" not in segment
     )
     normal_trailer = (
-        result.returncode == (1 if gaps else 0)
-        and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]
+        result.returncode == expected_returncode
+        and audit["status"] == closed_status and audit["has_completion_trailer"]
         and audit["closure_reason"] == segment["closure_reason"] == "Normal"
     )
     check((normal_trailer or interrupted_tail) and not audit["has_terminal_gap"]

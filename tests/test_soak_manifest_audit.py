@@ -78,3 +78,19 @@ with tempfile.TemporaryDirectory() as directory:
     final = subprocess.run([*command[:-1], rebuilt, "--allow-interrupted-tail"],
                            capture_output=True, text=True)
     assert final.returncode == 1 and "no normal final manifest" in final.stderr
+
+    # The second segment starts with a recorded gap. It must remain visible when
+    # that segment is recovered as the tail, and a missing middle trailer is invalid.
+    assert original_data[1][-64:].startswith(b"LSEND01")
+    segments[1].write_bytes(original_data[1][:-64])
+    segments[-1].write_bytes(original_data[-1])
+    rebuilt.write_bytes(subprocess.check_output([recovery, "--rebuild-manifest", base]))
+    partial_command.append("--allow-interrupted-tail")
+    middle = subprocess.run(partial_command, capture_output=True, text=True)
+    assert middle.returncode == 1 and "Invalid trailer" in middle.stderr
+
+    segments[-1].unlink()
+    rebuilt.write_bytes(subprocess.check_output([recovery, "--rebuild-manifest", base]))
+    partial = json.loads(subprocess.check_output(partial_command))
+    assert not partial["final"] and partial["interrupted_tail"]
+    assert partial["segments"] == 2 and partial["blocks"] == 2 and partial["gaps"] == 1
