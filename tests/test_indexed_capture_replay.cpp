@@ -784,6 +784,17 @@ void test_manifest_relative_segment_path() {
     TEST_ASSERT(reader.open_session(manifest));
     TEST_ASSERT(reader.total_samples_per_channel() == 12);
     TEST_ASSERT(reader.read_block(0));
+    for (const auto version : {"2", "1.5", R"("1")"}) {
+        {
+            std::ofstream output(manifest);
+            output << R"({"manifest_version":)" << version
+                   << R"(,"segments":[{"file_path":"nested/segment.lsrec"}]})";
+            TEST_ASSERT(output.good());
+        }
+        const auto invalid = reader.open_session(manifest);
+        TEST_ASSERT(!invalid && invalid.error() == core::DeviceError::InvalidParameter);
+        TEST_ASSERT(!reader.is_open() && reader.total_blocks() == 0);
+    }
     {
         std::ofstream output(manifest, std::ios::binary);
         output << "{\"segments\":[{\"file_path\":\"nested/segment.lsrec\"},"
