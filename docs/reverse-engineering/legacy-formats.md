@@ -117,6 +117,10 @@ Em `0x00442FC0`, o escritor percorre oito índices. Para cada um, grava um DWORD
 
 As duas cópias de `Default.set` contêm o mesmo primeiro registro de 30 bytes em `0x24`, seguido de sete registros de quatro bytes com DWORD zero. Essa sequência termina em `0x5E`, onde o escritor emite uma palavra de `+0x183E0` e um DWORD de `+0x117F4`. A tabela identifica a serialização observada. Os valores apresentados na interface ainda precisam de validação diferencial.
 
+O campo `+0x17EF0` passa pelo setter `0x00441A90`, que aceita índices 0–8 e consulta a tabela de escala vertical em `this + 0x11600 + índice * 8`. O campo `+0x17EF4` alimenta `0x00438920`, que mapeia, por exemplo, 0 para ponta 1× e 1 para ponta 10×. Esses usos sustentam a interpretação dos índices. A inspeção ainda mostra os campos brutos.
+
+Execute `python tools/reverse_engineering/inspect_scope_set.py arquivo.set` para inspecionar essa seção em JSON. As duas cópias produziram o mesmo resultado, com referência 3, primeiro registro com flag 1, campos `[8, 0, 0, 0, 1, 2923, 2923, 65535, 65535]` e fim da seção em 94. O inspetor rejeitou todos os 94 cortes antes do fim da seção. O conteúdo posterior permanece fora da inspeção.
+
 ---
 
 ## 6. Formatos de Exportação (TXT, CSV, XLS, DOC)
