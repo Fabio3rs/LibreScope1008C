@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QUuid>
 #include <iostream>
 #include <bit>
@@ -129,6 +130,12 @@ int main(int argc, char** argv) {
             gui.set_trigger_level(1.5);
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
+            const QTimer* refresh = nullptr;
+            for (const auto* timer : gui.findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (!timer->isSingleShot()) refresh = timer;
+            }
+            require(refresh && refresh->isActive() && refresh->interval() == 150,
+                    "idle GUI did not use the slow service cadence");
             constexpr qint64 budget = 64 * 1024 * 1024;
             gui.set_history_budget_bytes(budget);
             require(poll([&] { return gui.history_budget_bytes() == budget; }), "GUI did not confirm remote history budget");
@@ -235,6 +242,8 @@ int main(int argc, char** argv) {
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
+            require(refresh->isActive() && refresh->interval() == 50,
+                    "active capture did not use the fast service cadence");
             require(gui.applyPreset("IGN_PRI_VOLT_CURR"), "could not request preset while acquisition is active");
             require(poll([&] { return gui.service_status().contains("acquisition in progress"); }),
                     "daemon rejection did not reach the viewer");
