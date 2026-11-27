@@ -10,6 +10,7 @@
 #include "hantek/service/acquisition.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
+#include "hantek/recording/indexed_capture_reader.hpp"
 #include "temp_directory.hpp"
 #include "fixtures/pcap_batch47_fixture.hpp"
 #include "vendor/json11/json11.hpp"
@@ -256,6 +257,14 @@ void check_roll_read_interruption(bool allow_reopen) {
         TEST_ASSERT(resumed->has_gap_before());
         TEST_ASSERT(resumed->raw_channels[0] == std::vector<hantek::core::RawSample>(10, 0x802));
         TEST_ASSERT(resumed->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
+
+        hantek::recording::IndexedCaptureReader indexed;
+        TEST_ASSERT(indexed.open_file(path));
+        std::vector<hantek::recording::CaptureWindowSpan> spans;
+        TEST_ASSERT(indexed.read_window(9, 2, 0, &spans));
+        TEST_ASSERT(spans.size() == 2);
+        TEST_ASSERT(spans[0].window_offset == 0 && !spans[0].gap_before);
+        TEST_ASSERT(spans[1].window_offset == 1 && spans[1].gap_before);
     }
 }
 
