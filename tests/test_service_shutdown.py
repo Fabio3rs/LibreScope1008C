@@ -191,6 +191,12 @@ def check_daemon(executable, directory, fail, observer=None):
                             subprocess.run([executable, "--verify-file", manifest_path.parent / segment["file_name"],
                                             "--expect-blocks", segment["total_blocks"]],
                                            check=True, timeout=5)
+                        gui_single = subprocess.run([observer, "--exercise-service-single"], env=gui_env,
+                                                    capture_output=True, timeout=15)
+                        assert gui_single.returncode == 0, gui_single.stdout + gui_single.stderr
+                        single = request("status")
+                        assert single["state"] == "finished" and single["blocks"] == "1"
+                        assert single["file"] != state["file"]
                     recorded = Path(request("start")["file"])
                     wait_status(lambda s: s["state"] == "recording" and int(s["blocks"]) > 0)
                 daemon.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGTERM)

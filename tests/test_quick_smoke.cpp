@@ -100,6 +100,26 @@ int main(int argc, char* argv[]) {
     window->show();
 
     const auto args = app.arguments();
+    if (args.contains("--exercise-service-single")) {
+        scope_ctrl.set_mode(2);
+        auto* single = window->findChild<QQuickItem*>("singleButton");
+        if (!single || !QTest::qWaitFor([&] {
+                return scope_ctrl.service_ready() && scope_ctrl.service_mode() == "triggered" &&
+                       !scope_ctrl.service_settings().isEmpty() && single->isVisible() && single->isEnabled();
+            }, 5000))
+            return smoke_failure(__LINE__);
+        bool armed = false;
+        QObject::connect(&scope_ctrl, &presentation::OscilloscopeController::acquisitionStateChanged,
+                         window, [&](const QString& state) { armed |= state == "armed"; });
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                         single->mapToScene(single->boundingRect().center()).toPoint());
+        if (!QTest::qWaitFor([&] {
+                return armed && scope_ctrl.acquisition_state() == "completed" &&
+                       !scope_ctrl.get_channel_data_copy(0).empty();
+            }, 8000))
+            return smoke_failure(__LINE__);
+        return window->close() ? 0 : 1;
+    }
     if (args.contains("--exercise-service-recording")) {
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("serviceConfig");

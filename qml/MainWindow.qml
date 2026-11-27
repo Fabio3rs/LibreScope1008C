@@ -14,6 +14,10 @@ ApplicationWindow {
     readonly property bool compact: width < 1050 || height < 600
     readonly property bool isVeryNarrow: width < 850
     readonly property bool isShort: height < 550
+    readonly property bool singleModeAvailable: scopeController &&
+        (scopeController.mode !== 2 || scopeController.serviceMode === "triggered")
+    readonly property bool singleEnabled: singleModeAvailable && !scopeController.replayIndexing &&
+        (scopeController.mode !== 2 || (scopeController.serviceReady && !scopeController.running))
     property bool showCursorsToggle: false
     property bool channelPanelCollapsed: false
     title: "Hantek 1008C Native - Qt Quick Scene Graph Oscilloscope (Linux/RPi)"
@@ -61,7 +65,7 @@ ApplicationWindow {
 
     Shortcut {
         sequence: "S"
-        enabled: scopeController && scopeController.mode !== 2
+        enabled: appWindow.singleEnabled
         onActivated: {
             if (scopeController) scopeController.single()
         }
@@ -182,9 +186,10 @@ ApplicationWindow {
             }
 
             TouchButton {
+                objectName: "singleButton"
                 Layout.minimumHeight: 44
-                visible: scopeController && scopeController.mode !== 2 && !scopeController.scopeCsvLoaded && !scopeController.scopeDrcLoaded
-                enabled: scopeController && !scopeController.replayIndexing
+                visible: appWindow.singleModeAvailable && !scopeController.scopeCsvLoaded && !scopeController.scopeDrcLoaded
+                enabled: appWindow.singleEnabled
                 text: "Single"
                 onClicked: {
                     if (scopeController) scopeController.single()
