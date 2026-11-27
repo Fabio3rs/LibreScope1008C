@@ -134,6 +134,9 @@ void test_complete_recording_with_trailer() {
     TEST_ASSERT(report.closure_reason.has_value() && *report.closure_reason == ClosureReason::Normal);
     TEST_ASSERT(report.total_blocks_found == 5);
     TEST_ASSERT(report.total_samples_per_channel == 1000);
+    TEST_ASSERT(report.first_verified_timestamp_ns == 1'000'000'000ULL);
+    TEST_ASSERT(report.last_verified_timestamp_ns == 1'040'000'000ULL);
+    TEST_ASSERT(report.max_verified_block_interval_ns == 10'000'000ULL);
     TEST_ASSERT(report.gaps_detected == 0);
     TEST_ASSERT(report.corrupted_blocks_count == 0);
     TEST_ASSERT(!report.is_truncated);

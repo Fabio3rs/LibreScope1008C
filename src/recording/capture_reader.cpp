@@ -1,4 +1,5 @@
 #include "hantek/recording/capture_reader.hpp"
+#include <algorithm>
 #include <cstring>
 
 namespace hantek::recording {
@@ -589,8 +590,14 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
             report.last_verified_sequence = sequence;
             report.last_verified_timestamp_ns = timestamp_ns;
             ++blocks_count;
-            if (previous_timestamp_ns && timestamp_ns < *previous_timestamp_ns)
-                timestamp_anomaly = true;
+            if (previous_timestamp_ns) {
+                if (timestamp_ns < *previous_timestamp_ns) {
+                    timestamp_anomaly = true;
+                } else {
+                    report.max_verified_block_interval_ns = std::max(
+                        report.max_verified_block_interval_ns, timestamp_ns - *previous_timestamp_ns);
+                }
+            }
             previous_timestamp_ns = timestamp_ns;
             continue;
         }

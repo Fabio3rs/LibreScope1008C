@@ -9,6 +9,8 @@ parser.add_argument("daemon")
 parser.add_argument("manifest", type=Path)
 parser.add_argument("--checkpoint", action="store_true")
 parser.add_argument("--expected-gaps", type=int, default=0)
+parser.add_argument("--min-span-seconds", type=int, default=0)
+parser.add_argument("--max-block-interval-ms", type=int)
 args = parser.parse_args()
 
 def check(condition, detail):
@@ -25,6 +27,9 @@ check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "N
 segments = manifest["segments"]
 check(segments and len(segments) == manifest["total_segments"], "Invalid segment count")
 check(args.expected_gaps >= 0, "Expected gap count must be nonnegative")
+check(args.min_span_seconds >= 0, "Minimum span must be nonnegative")
+check(args.max_block_interval_ms is None or args.max_block_interval_ms > 0,
+      "Maximum block interval must be positive")
 reconstructed = manifest.get("reconstructed") is True
 if reconstructed:
     check(args.checkpoint and manifest["final"] is False
@@ -36,6 +41,8 @@ if reconstructed:
 last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequence"
 total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
+first_timestamp = previous_end = None
+max_interval = 0
 for index, segment in enumerate(segments, start=1):
     name = segment["file_name"]
     check(Path(name).name == name and name not in seen_names and segment["index"] == index,
@@ -73,6 +80,21 @@ for index, segment in enumerate(segments, start=1):
           f"Sequence span mismatch: {path}")
     check(blocks == int(segment["total_blocks"]) == int(audit["trailer_total_blocks"])
           and samples == int(segment["total_samples_per_channel"]), f"Count mismatch: {path}")
+    check("first_verified_timestamp_ns" in audit and "last_verified_timestamp_ns" in audit
+          and "max_verified_block_interval_ns" in audit,
+          "Audit executable must report verified block timestamps")
+    start = int(audit["first_verified_timestamp_ns"])
+    end = int(audit["last_verified_timestamp_ns"])
+    check(start == int(segment["start_timestamp_ns"]) and end == int(segment["end_timestamp_ns"]),
+          f"Timestamp mismatch: {path}")
+    check(0 <= start <= end and (previous_end is None or previous_end <= start),
+          f"Timestamp order mismatch: {path}")
+    if first_timestamp is None:
+        first_timestamp = start
+    if previous_end is not None:
+        max_interval = max(max_interval, start - previous_end)
+    max_interval = max(max_interval, int(audit["max_verified_block_interval_ns"]))
+    previous_end = end
     next_sequence = int(audit["last_verified_sequence"]) + 1
     total_blocks += blocks
     total_samples += samples
@@ -81,5 +103,9 @@ for index, segment in enumerate(segments, start=1):
 check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(manifest["total_samples_per_channel"]),
       "Manifest totals mismatch")
 check(total_gaps == args.expected_gaps, f"Expected {args.expected_gaps} gaps, found {total_gaps}")
-print(json.dumps(dict(final=manifest["final"], segments=len(segments), blocks=total_blocks,
+span = previous_end - first_timestamp
+check(span >= args.min_span_seconds * 1_000_000_000, f"Verified span too short: {span} ns")
+check(args.max_block_interval_ms is None or max_interval <= args.max_block_interval_ms * 1_000_000,
+      f"Verified block interval too long: {max_interval} ns")
+print(json.dumps(dict(span_ns=span, max_block_interval_ns=max_interval, final=manifest["final"], segments=len(segments), blocks=total_blocks,
                       samples_per_channel=total_samples, gaps=total_gaps)))
