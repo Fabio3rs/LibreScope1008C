@@ -1,0 +1,44 @@
+# Ensaio manual de gravação USB por oito horas
+
+Use Python 3, o `librescope_acqd` da revisão candidata e um Hantek já acessível pelo backend USB. Execute os comandos na raiz do repositório. Feche outras aplicações que estejam usando o osciloscópio. No WSL2, confirme que `lsusb` lista `0783:5725` e grave em um filesystem Linux, como `/var/tmp`. No Windows, confirme a associação WinUSB e use um volume local com espaço disponível.
+
+## Capturar
+
+No Linux ou no WSL2, substitua o caminho do binário pelo da instalação ou do build.
+
+```sh
+python3 tools/run_manual_soak.py capture /caminho/librescope_acqd /var/tmp/librescope-usb-8h
+```
+
+No PowerShell, ajuste os caminhos para o seu build e volume.
+
+```powershell
+py -3 tools/run_manual_soak.py capture .\build_qt6_official\librescope_acqd.exe "$env:USERPROFILE\librescope-usb-8h"
+```
+
+O diretório de destino deve ser novo, com o diretório pai já existente. Os padrões são Roll de oito canais, Raw16, índice de taxa 10, fila de 64 blocos, segmentos de cinco minutos e sincronização ao fechar. O daemon roda por 28.810 segundos para dar margem ao mínimo de 28.800 segundos entre os blocos verificados. A execução fica em primeiro plano. Use outro terminal para acompanhar `capture.log` e mantenha a máquina e o USB ativos. O diretório contém o log, `run.json` com a linha de comando e a saída do processo após encerramento normal, os segmentos e o manifesto.
+
+## Validar
+
+Rode o validador depois que o daemon encerrar.
+
+```sh
+python3 tools/run_manual_soak.py validate /caminho/librescope_acqd /var/tmp/librescope-usb-8h
+```
+
+```powershell
+py -3 tools/run_manual_soak.py validate .\build_qt6_official\librescope_acqd.exe "$env:USERPROFILE\librescope-usb-8h"
+```
+
+A saída zero exige manifesto final normal, pelo menos oito horas verificadas, zero lacunas, CRCs corretos, sequência e identidade coerentes, trailers normais e totais consistentes. Confira também o resumo do `capture.log` para registrar overruns e descartes de fila. Guarde o JSON da auditoria, o log, a revisão do binário e os arquivos da sessão. O JSON reporta cadência de entrega e retrocessos no eixo estimado pelo relógio do host. Essas medidas não determinam continuidade do ADC.
+
+Durante a captura, acrescente `--checkpoint --min-span-seconds 0` para checar os segmentos já fechados, após a primeira rotação. O resultado parcial não cumpre o aceite de oito horas. Se a máquina cair, preserve a pasta original e inicie a próxima tentativa em outra pasta. Para inspecionar uma tentativa interrompida, use `librescope_recovery --rebuild-manifest` e o [auditor de manifestos](../../tools/audit_soak_manifest.py) em modo checkpoint.
+
+## Teste rápido do roteiro
+
+```sh
+python3 tools/run_manual_soak.py capture /caminho/librescope_acqd /var/tmp/librescope-smoke --device sim --seconds 4 --rotate-seconds 1
+python3 tools/run_manual_soak.py validate /caminho/librescope_acqd /var/tmp/librescope-smoke --min-span-seconds 3
+```
+
+O smoke usa o simulador e grava Float32. Ele exercita a criação, a rotação e a validação final.
