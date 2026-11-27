@@ -965,3 +965,7 @@ Aos 285 min, o segmento USB 57 fechou normalmente com 46.087 blocos consecutivos
 ### Revalidação offline de processamento e presets no WSL2
 
 Na revisão 91035ef, reconstruí os alvos e executei oito testes com Qt em modo offscreen. Passaram TestAutomotivePresets, TestPresetApplication, TestMeasurementCorrections, TestTwentyMeasurements, TestFftIntegration, TestMathChannels, TestCursorSystem e TestReferenceTrace. A evidência cobre os respectivos cenários automatizados de C11 a C13. Os ensaios de integração com o serviço e de bancada conservam seus critérios próprios.
+
+### Qt Quick e serviço local no WSL2
+
+Na revisão abfd1c5, reconstruí o daemon e os alvos de teste. TestQuickSoftwareSmoke passou em 10,91 s com Qt offscreen. TestLocalService passou em 12,62 s após apontar XDG_RUNTIME_DIR para um diretório privado criado com mktemp -d. Na primeira execução, o teste do serviço recusou o diretório herdado do WSLg, que pertencia ao UID 1000 enquanto o processo estava sob o UID 0. O teste do serviço usa aquisição simulada e cobre Single, rotação, reconexão e configuração pela interface. O teste Quick usa renderização por software.
