@@ -1802,6 +1802,11 @@ int main(int argc, char* argv[]) {
         unknownClock.time_quality = core::TimeQuality::Unknown;
         unknownClock.channels[0].assign(256, 1.0f);
         unknownClock.channels[1].assign(256, 2.0f);
+        if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
+        scope_ctrl.update_channel_measurements(unknownClock);
+        if (replayRate->property("hz").toDouble() != 0 ||
+            replayRate->property("text").toString() != QStringLiteral("—"))
+            return smoke_failure(__LINE__);
         auto knownClock = unknownClock;
         knownClock.time_quality = core::TimeQuality::HardwareClock;
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
