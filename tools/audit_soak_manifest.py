@@ -46,6 +46,7 @@ if reconstructed:
           and manifest.get("trailing_omitted_segments") == 0
           and all(segment.get("missing_segments_before", 0) == 0 for segment in segments),
           "Reconstructed manifest must be a checkpoint with no omitted segments")
+first_sequence_key = "first_verified_sequence" if reconstructed else "first_sequence"
 last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequence"
 total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
@@ -110,7 +111,7 @@ for index, segment in enumerate(segments, start=1):
     check(gaps == int(segment["gaps"]) and int(audit["corrupted_blocks"]) == 0,
           f"Gap or corruption: {path}")
     first_sequence = int(audit["first_verified_sequence"])
-    check(first_sequence == int(segment["first_sequence"]) and first_sequence >= next_sequence
+    check(first_sequence == int(segment[first_sequence_key]) and first_sequence >= next_sequence
           and int(audit["last_verified_sequence"]) == int(segment[last_sequence_key]),
           f"Sequence mismatch: {path}")
     if first_sequence > next_sequence:

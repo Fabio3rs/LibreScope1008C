@@ -57,6 +57,15 @@ with tempfile.TemporaryDirectory() as directory:
     assert json.loads(checkpoint.stdout) == {**report, "final": False}
     assert [segment.read_bytes() for segment in segments] == original_data
 
+    wrong_sequence = json.loads(rebuilt.read_bytes())
+    segment = wrong_sequence["segments"][1]
+    segment["first_verified_sequence"] = str(int(segment["first_verified_sequence"]) + 1)
+    mutated.write_text(json.dumps(wrong_sequence), encoding="utf-8")
+    mismatch = subprocess.run(
+        [sys.executable, audit, daemon, mutated, "--checkpoint", "--expected-gaps", "1"],
+        capture_output=True, text=True)
+    assert mismatch.returncode == 1 and "Sequence mismatch" in mismatch.stderr
+
     for source, count, boundary in ((original_manifest, 12, 4), (rebuilt, 12, 4),
                                     (base.with_name("capture_part0002.lsrec"), 4, 0)):
         output = base.with_name(source.stem + ".csv")
