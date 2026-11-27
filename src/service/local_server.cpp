@@ -201,6 +201,8 @@ struct Session {
         } else if (worker.joinable()) {
             if (single_mode && preview.get_state() == Preview::State::Completed) {
                 state = "stopping";
+            } else if (single_mode && preview.get_state() == Preview::State::Armed) {
+                state = "armed";
             } else if (preview.recording) {
                 state = "recording";
             } else {
