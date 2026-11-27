@@ -164,6 +164,34 @@ void test_raw_ranges_in_index_and_window() {
     TEST_ASSERT(found_sparse_values);
 }
 
+void test_recorded_block_time_quality() {
+    using core::TimeQuality;
+    constexpr std::array qualities{TimeQuality::HardwareClock, TimeQuality::HostMonotonic,
+                                  TimeQuality::InterpolatedOrInferred, TimeQuality::Unknown};
+    const auto path = test::temp_directory() / "block-clock.lsrec";
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(path, 50'000, 1, SampleStorageFormat::Float32_Volts));
+    for (size_t i = 0; i < qualities.size(); ++i) {
+        auto batch = make_batch(i, 4, 1);
+        batch.time_quality = qualities[i];
+        TEST_ASSERT(writer.write_batch(batch));
+    }
+    TEST_ASSERT(writer.close());
+
+    CaptureReader sequential;
+    IndexedCaptureReader indexed;
+    TEST_ASSERT(sequential.open(path) && indexed.open_file(path));
+    for (size_t i = 0; i < qualities.size(); ++i) {
+        const auto decoded = sequential.read_next_block();
+        const auto window = indexed.read_window(i * 4 + 1, 2);
+        TEST_ASSERT(decoded && decoded->time_quality == qualities[i]);
+        TEST_ASSERT(window && window->time_quality == qualities[i]);
+        TEST_ASSERT(window->is_sample_rate_valid() == (qualities[i] != TimeQuality::Unknown));
+    }
+    const auto across = indexed.read_window(2, 4);
+    TEST_ASSERT(across && across->time_quality == TimeQuality::Unknown);
+}
+
 void test_raw_transform_extension() {
     const auto path = test::temp_directory() / "v4_transform.lsrec";
     CaptureTransformExtension extension{};
@@ -192,7 +220,7 @@ void test_raw_transform_extension() {
     auto decoded = sequential.read_next_block();
     TEST_ASSERT(decoded && decoded->raw_channels[2] == batch.raw_channels[2]);
     TEST_ASSERT(decoded->source == core::SignalSource::RecordingReplay);
-    TEST_ASSERT(decoded->time_quality == core::TimeQuality::InterpolatedOrInferred);
+    TEST_ASSERT(decoded->time_quality == batch.time_quality);
     TEST_ASSERT(std::abs(decoded->transforms[2].raw_to_physical(2548) + 12.75f) < 1e-5f);
     TEST_ASSERT(sequential.audit_integrity().status == CaptureIntegrityStatus::Complete);
     IndexedCaptureReader indexed;
@@ -979,6 +1007,7 @@ int main() {
     run_test("test_recovery_preserves_explicit_gaps", test_recovery_preserves_explicit_gaps);
     run_test("test_window_crosses_multiple_recorded_gaps", test_window_crosses_multiple_recorded_gaps);
     run_test("test_raw_ranges_in_index_and_window", test_raw_ranges_in_index_and_window);
+    run_test("test_recorded_block_time_quality", test_recorded_block_time_quality);
     run_test("test_raw_transform_extension", test_raw_transform_extension);
     run_test("test_indexing_single_file", test_indexing_single_file);
     run_test("test_timestamp_seek_with_regression_across_word_boundary", test_timestamp_seek_with_regression_across_word_boundary);

@@ -272,7 +272,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
 
-    uint8_t flags = extra_flags;
+    uint8_t flags = (extra_flags & ~BLOCK_TIME_QUALITY_MASK) | encode_block_time_quality(batch.time_quality);
     if (batch.has_gap_before() ||
         ((telemetry_.total_blocks() || (header_.reserved_flags & HAS_FIRST_SEQUENCE)) &&
          batch.sequence_id != expected_seq_)) {

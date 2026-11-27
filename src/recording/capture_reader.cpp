@@ -447,8 +447,8 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
             ? header_.channel_rate_hz : header_.sample_rate_hz;
-        // LSREC stores a rate but does not record which clock established it.
-        output->time_quality = core::TimeQuality::InterpolatedOrInferred;
+        output->time_quality = header_.version >= CAPTURE_FORMAT_VERSION_3
+            ? decode_block_time_quality(b_hdr.flags) : core::TimeQuality::InterpolatedOrInferred;
         output->has_discontinuity = false;
     }
     if (copy_samples) {

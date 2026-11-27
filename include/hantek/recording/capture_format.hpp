@@ -131,6 +131,31 @@ enum BlockFlags : uint8_t {
     Flag_HardwareError  = 0x08  ///< Falha de comunicação ou timeout no hardware
 };
 
+// Bits 4–6 of CRC-protected block flags. Zero identifies older files.
+inline constexpr uint8_t BLOCK_TIME_QUALITY_MASK = 0x70;
+
+[[nodiscard]] constexpr uint8_t encode_block_time_quality(core::TimeQuality quality) noexcept {
+    using core::TimeQuality;
+    switch (quality) {
+    case TimeQuality::HardwareClock: return 0x10;
+    case TimeQuality::HostMonotonic: return 0x20;
+    case TimeQuality::InterpolatedOrInferred: return 0x30;
+    case TimeQuality::Unknown: return 0x40;
+    }
+    return 0x40;
+}
+
+[[nodiscard]] constexpr core::TimeQuality decode_block_time_quality(uint8_t flags) noexcept {
+    using core::TimeQuality;
+    switch (flags & BLOCK_TIME_QUALITY_MASK) {
+    case 0x10: return TimeQuality::HardwareClock;
+    case 0x20: return TimeQuality::HostMonotonic;
+    case 0:
+    case 0x30: return TimeQuality::InterpolatedOrInferred;
+    default: return TimeQuality::Unknown;
+    }
+}
+
 #pragma pack(push, 1)
 
 /// Cabeçalho fixo do arquivo de captura (64 bytes exatos)
