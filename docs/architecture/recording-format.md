@@ -184,3 +184,5 @@ Quando a fila de gravação recusa os últimos blocos e não recebe um bloco pos
 As novas gravações da CLI e do daemon incluem trailer verificável por padrão quando a sessão fecha com dados e sem falha. A CLI aceita `--no-trailer` quando é necessário produzir um fluxo sem trailer. Falhas de aquisição ou da fila deixam a captura sem trailer de conclusão, e uma lacuna terminal continua a usar o marcador de perda.
 
 Para comparar a política de fechamento, acrescente "--sync-on-close" após o modo. O benchmark informa o tempo de drenagem da fila e o tempo de fechamento separadamente. As duas variantes gravam e verificam o trailer de conclusão.
+
+Na gravação com rotação em Linux, `--sync-on-close` sincroniza o segmento fechado e os dados do manifesto temporário, publica o manifesto e sincroniza o diretório de destino. Se a sincronização do diretório falhar, a operação retorna erro de E/S. O manifesto pode já estar visível nesse caso.

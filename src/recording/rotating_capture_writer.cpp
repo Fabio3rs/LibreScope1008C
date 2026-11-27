@@ -475,6 +475,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     if (close_status != 0) return failure("fechar temporario", errno);
     if (!staging.publish(manifest_path_, replace)) return failure("publicar");
     manifest_published_ = true;
+#ifndef _WIN32
+    if (policy_.sync_segments && !sync_parent_directory(manifest_path_))
+        return failure("sincronizar diretorio", errno);
+#endif
     return {};
 }
 
