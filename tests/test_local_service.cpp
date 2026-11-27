@@ -123,6 +123,12 @@ int main(int argc, char** argv) {
         require(configure("usb","triggered",1) && op("status")["trigger_level_volts"].toDouble(-1) == 0,
                 "omitted level did not reset to zero");
         require(configure("sim","triggered",3), "failed to restore simulation after trigger tests");
+        const auto refreshTimer = [](const hantek::presentation::OscilloscopeController& viewer) -> const QTimer* {
+            for (const auto* timer : viewer.findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (!timer->isSingleShot()) return timer;
+            }
+            return nullptr;
+        };
         QString file;
         {
             hantek::presentation::OscilloscopeController gui;
@@ -130,10 +136,7 @@ int main(int argc, char** argv) {
             gui.set_trigger_level(1.5);
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
-            const QTimer* refresh = nullptr;
-            for (const auto* timer : gui.findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
-                if (!timer->isSingleShot()) refresh = timer;
-            }
+            const auto* refresh = refreshTimer(gui);
             require(refresh && refresh->isActive() && refresh->interval() == 150,
                     "idle GUI did not use the slow service cadence");
             constexpr qint64 budget = 64 * 1024 * 1024;
@@ -763,9 +766,16 @@ int main(int argc, char** argv) {
             require(restarted["capture_generation"].isString() &&
                     restarted["capture_generation"] != rollHistory["generation"],
                     "restarted capture reused the previous generation");
+            const auto* refresh = refreshTimer(viewer);
+            require(refresh && poll([&] { return viewer.service_status() == "recording" &&
+                                                 refresh->isActive() && refresh->interval() == 50; }),
+                    "restarted Roll capture did not use the fast cadence");
             viewer.stop();
             require(poll([&] { return op("status")["state"] == "finished"; }),
                     "could not stop the restarted Roll capture");
+            require(poll([&] { return viewer.service_status() == "finished" &&
+                                     refresh->isActive() && refresh->interval() == 150; }),
+                    "finished Roll capture did not restore the slow cadence");
         }
         require(configure("sim", "triggered", 3), "could not restore Triggered mode");
         QString previousSingleFile;
