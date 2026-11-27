@@ -204,7 +204,7 @@ A rotina descompilada em `0x004630f0` e `0x00462b90` prova que **XLS e DOC são 
 
 ## 7. Implementação e Testes no LibreScope1008C
 
-A importação SET cobre escala vertical e ponta por canal. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
+A importação SET cobre escala vertical e ponta por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A importação de gravações DFR/DRC segue indisponível. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md). A conversão dos demais campos depende de amostras e de validação no aplicativo original.
 
 Os módulos foram implementados em C++23 com semântica estrita de tipos, `std::expected` para propagação segura de erros e tolerância zero a corrupção de memória:
 - `include/hantek/storage/squ_format.hpp` (`SquFormat::read`, `SquFormat::write`)

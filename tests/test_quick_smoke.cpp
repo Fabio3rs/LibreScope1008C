@@ -723,6 +723,31 @@ int main(int argc, char* argv[]) {
             std::cerr << "Session dialog did not report the corrupt file without changing the configuration\n";
             return smoke_failure(__LINE__);
         }
+        const auto setPath = sessionDir.filePath(QStringLiteral("ajustes #%.SET"));
+        constexpr char signature[] = "H\0T\0K\0-\0D\0S\0O\0";
+        QByteArray setup(0x24 + 30 + 7 * 4, '\0');
+        std::copy_n(signature, sizeof(signature) - 1, setup.data());
+        setup[0x24] = 1;
+        setup[0x28] = 6;
+        setup[0x2c] = 7;
+        QFile setFile(setPath);
+        if (!setFile.open(QIODevice::WriteOnly) || setFile.write(setup) != setup.size())
+            return smoke_failure(__LINE__);
+        setFile.close();
+        const auto secondScale = scope_ctrl.getChannelVoltDiv(1);
+        if (!acceptFile(restoreDialog, setPath) || sessionDialog->property("fileError").toBool() ||
+            scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A" ||
+            scope_ctrl.getChannelVoltDiv(1) != secondScale)
+            return smoke_failure(__LINE__);
+
+        if (!setFile.open(QIODevice::WriteOnly | QIODevice::Truncate) || setFile.write(setup.left(0x30)) != 0x30)
+            return smoke_failure(__LINE__);
+        setFile.close();
+        if (!acceptFile(restoreDialog, setPath) || !sessionDialog->property("fileError").toBool() ||
+            scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A")
+            return smoke_failure(__LINE__);
+        if (!acceptFile(restoreDialog, sessionPath) || sessionDialog->property("fileError").toBool())
+            return smoke_failure(__LINE__);
         QMetaObject::invokeMethod(sessionDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
     } else {

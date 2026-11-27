@@ -217,13 +217,14 @@ Dialog {
     FileDialog {
         id: restoreSessionDialog
         objectName: "restoreSessionFileDialog"
-        title: "Restaurar Arquivo de Sessão"
-        nameFilters: ["Arquivos de Sessão (*.json)"]
+        title: "Abrir sessão ou ajustes verticais Hantek"
+        nameFilters: ["Arquivos compatíveis (*.json *.set)"]
         onAccepted: {
             if (scopeController) {
                 const result = scopeController.restoreSession(selectedFile.toString())
                 root.fileError = !result.success
-                root.fileStatus = result.success ? "Sessão restaurada." : result.error
+                root.fileStatus = !result.success ? result.error :
+                    (result.imported_set ? "Escalas e sondas importadas." : "Sessão restaurada.")
             }
         }
     }

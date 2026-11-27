@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <bit>
 #include <fstream>
+#include "hantek/storage/scope_set.hpp"
 #include <cmath>
 #include <filesystem>
 #include <tuple>
@@ -3872,6 +3873,47 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
     const QUrl url(filePath);
     const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
+    if (QFileInfo(local).suffix().compare(QStringLiteral("set"), Qt::CaseInsensitive) == 0) {
+        if (mode_ != 0) {
+            return {{"success", false}, {"error", tr("Selecione o modo Sintético para importar ajustes verticais SET.")}};
+        }
+        std::ifstream input(QFileInfo(local).filesystemFilePath(), std::ios::binary);
+        if (!input) return {{"success", false}, {"error", tr("Não foi possível abrir o arquivo SET.")}};
+        const auto settings = storage::read_scope_set_channels(input);
+        if (!settings) {
+            return {{"success", false}, {"error", settings.error() == storage::ScopeSetError::InvalidHeader
+                ? tr("Cabeçalho SET inválido.") : tr("Tabela de canais SET truncada.")}};
+        }
+        auto doc = storage::SessionDocument::create_default();
+        doc.trigger.channel = trigger_channel_;
+        doc.trigger.level_volts = trigger_level_;
+        for (size_t ch = 0; ch < channels_.size(); ++ch) {
+            doc.channels[ch].profile = channels_[ch].profile;
+            doc.channels[ch].offset_volts = channels_[ch].offset_volts;
+        }
+        const auto applied = storage::apply_scope_set_vertical(*settings, doc);
+        if (!applied) return {{"success", false}, {"error", QString::fromStdString(applied.error())}};
+
+        {
+            std::lock_guard lock(data_mutex_);
+            for (size_t ch = 0; ch < channels_.size(); ++ch) {
+                if (!settings->channels[ch]) continue;
+                channels_[ch].volt_div = doc.channels[ch].volt_div;
+                channels_[ch].offset_volts = doc.channels[ch].offset_volts;
+                channels_[ch].profile = doc.channels[ch].profile;
+                channels_[ch].probe_type = doc.channels[ch].probe_type;
+                if (latest_batch_.source != core::SignalSource::RecordingReplay) {
+                    latest_batch_.transforms[ch] = channels_[ch].profile.to_transform();
+                }
+            }
+        }
+        trigger_level_ = doc.trigger.level_volts;
+        for (size_t ch = 0; ch < channels_.size(); ++ch) {
+            if (settings->channels[ch]) emit channelConfigChanged(static_cast<int>(ch));
+        }
+        emit triggerConfigChanged();
+        return {{"success", true}, {"imported_set", true}};
+    }
     auto [opt_doc, res] = storage::SessionDocument::load_from_file(QFileInfo(local).filesystemFilePath());
     if (!opt_doc.has_value()) {
         result["success"] = false;
