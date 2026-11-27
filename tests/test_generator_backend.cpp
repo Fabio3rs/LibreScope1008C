@@ -426,6 +426,16 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
                           {"pattern", QJsonArray{1.5}}}).value("ok").toBool(),
                 "fractional generator position was accepted");
 
+        hantek::presentation::OscilloscopeController viewer;
+        viewer.set_mode(2);
+        require(poll_condition([&] { return viewer.service_ready(); }), "controller is offline");
+        require(viewer.readbackGeneratorPattern() && viewer.generator_request_pending(),
+                "unconfigured readback was not dispatched");
+        require(poll_condition([&] {
+            return !viewer.generator_request_pending() && !viewer.generator_last_error().isEmpty();
+        }) && viewer.generator_state_origin() == "unknown",
+                "controller did not publish the readback rejection");
+
         // 2. Configura gerador via IPC
         QJsonArray pat_arr;
         for (int i = 0; i < 40; ++i) pat_arr.append((i % 2 == 0) ? 0xFF : 0x00);
@@ -447,8 +457,6 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(st1.value("generator_running").toBool(), "status must report generator running");
         require(st1.value("generator_configured").toBool(), "status must report generator configured");
 
-        hantek::presentation::OscilloscopeController viewer;
-        viewer.set_mode(2);
         require(poll_condition([&] { return viewer.service_ready() && viewer.generator_running(); }),
                 "controller did not observe the active generator");
         const auto savedSession = dir.filePath("generator-session.json");
@@ -479,8 +487,13 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
             observer_received_pattern = snapshot.point_count() == 40 &&
                 snapshot.get_point_mask(0) == 0xFF && snapshot.get_point_mask(1) == 0x00;
         });
-        require(viewer.readbackGeneratorPattern(), "controller readback request was rejected");
-        require(poll_condition([&] { return observer_received_pattern; }),
+        require(viewer.readbackGeneratorPattern() && viewer.generator_request_pending(),
+                "controller readback was not marked pending");
+        require(!viewer.stopGenerator() && viewer.generator_running(),
+                "a second operation was accepted during readback");
+        require(poll_condition([&] {
+            return observer_received_pattern && !viewer.generator_request_pending();
+        }),
                 "readback did not update the preview observer");
 
         // 6. Para gerador via IPC
@@ -491,14 +504,28 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
                 viewer.restoreSession(savedSession).value("success").toBool(),
                 "controller could not restore after generator stop");
 
+        require(!viewer.generator_request_pending(),
+                "session restore queued a generator operation");
+        require(request({{"op", "generator_readback"}}).value("readback_pattern").toArray() == pat_arr,
+                "session restore replaced the remote generator pattern");
+
+        viewer.resetToDefaults();
+        require(viewer.generator_configured() && !viewer.generator_request_pending(),
+                "local reset changed the known remote generator state");
+
         // 7. Reconnect invalida inferências para "unknown"
         auto rec_reply = request({{"op", "reconnect"}});
         require(rec_reply.value("ok").toBool(), "reconnect failed");
         require(rec_reply.value("generator_state_origin").toString() == "unknown", "Reconnect must invalidate state origin to unknown");
 
         client.disconnectFromServer();
-        daemon.terminate();
-        daemon.waitForFinished(3000);
+        daemon.kill();
+        require(daemon.waitForFinished(3000), "test daemon did not exit");
+        require(poll_condition([&] { return !viewer.service_ready(); }),
+                "viewer did not observe daemon disconnect");
+        require(!viewer.startGenerator() && !viewer.generator_request_pending() &&
+                    !viewer.generator_last_error().isEmpty(),
+                "disconnected controller accepted an operation");
         std::cout << "[PASS] test_local_service_ipc_generator" << std::endl;
     } catch (...) {
         daemon.kill();

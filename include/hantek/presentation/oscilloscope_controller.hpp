@@ -160,6 +160,7 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool generatorRunning READ generator_running WRITE set_generator_running NOTIFY generatorStateChanged)
     Q_PROPERTY(bool generatorConfigured READ generator_configured NOTIFY generatorStateChanged)
     Q_PROPERTY(QString generatorStateOrigin READ generator_state_origin NOTIFY generatorStateChanged)
+    Q_PROPERTY(bool generatorRequestPending READ generator_request_pending NOTIFY generatorStateChanged)
     Q_PROPERTY(QString generatorLastError READ generator_last_error NOTIFY generatorStateChanged)
     Q_PROPERTY(bool generatorHardwareReadbackSupported READ generator_readback_supported NOTIFY generatorStateChanged)
     Q_PROPERTY(int generatorPointCount READ generator_point_count NOTIFY generatorPatternChanged)
@@ -382,6 +383,7 @@ public:
     void set_language(const QString& lang);
     [[nodiscard]] QString current_session_file() const { return current_session_file_; }
     [[nodiscard]] QStringList session_warnings() const { return session_warnings_; }
+    [[nodiscard]] bool generator_request_pending() const noexcept { return generator_request_pending_; }
     [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
     void set_generator_running(bool running);
     [[nodiscard]] bool generator_configured() const noexcept { return generator_configured_; }
@@ -568,6 +570,7 @@ private:
     std::optional<GapNeighbor> gap_neighbor_;
     bool replay_pending_{}, replay_eof_{};
     void service_request(const QJsonObject& request);
+    bool request_service_generator(const QJsonObject& request);
     void service_reply();
     void detach_service();
     QLocalSocket service_;
@@ -660,6 +663,7 @@ private:
     void set_ref_file_error(QString error);
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
+    bool generator_request_pending_{false};
     bool generator_running_{false};
     bool generator_configured_{false};
     QString generator_state_origin_{"unknown"};

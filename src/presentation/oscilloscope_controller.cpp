@@ -211,6 +211,12 @@ void OscilloscopeController::detach_service() {
         service_.abort();
     }
     is_running_ = false;
+    if (generator_request_pending_) {
+        generator_request_pending_ = false;
+        generator_state_origin_ = "unknown";
+        generator_last_error_ = tr("Operação do gerador interrompida. Estado remoto desconhecido.");
+        emit generatorStateChanged();
+    }
     emit runningChanged(false);
 }
 
@@ -330,6 +336,20 @@ void OscilloscopeController::service_request(const QJsonObject& request) {
     service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
 }
 
+bool OscilloscopeController::request_service_generator(const QJsonObject& request) {
+    if (generator_request_pending_) return false;
+    if (!service_ready()) {
+        generator_last_error_ = tr("Serviço desconectado");
+        emit generatorStateChanged();
+        return false;
+    }
+    generator_request_pending_ = true;
+    generator_last_error_.clear();
+    service_request(request);
+    emit generatorStateChanged();
+    return true;
+}
+
 void OscilloscopeController::service_reply() {
     if (!service_.canReadLine()) {
         if (service_.bytesAvailable() >= static_cast<qint64>(service::max_reply_bytes))
@@ -338,12 +358,17 @@ void OscilloscopeController::service_reply() {
     }
     service_reply_timer_->stop();
     const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
+    const bool generator_reply = pending_.value("op").toString().startsWith("generator_");
     if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {
         if (pending_.value("op") == "configure" && !deferred_.isEmpty() &&
             deferred_.first().value("op") == "start") deferred_.removeFirst();
         service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
         service_status_ = service_error_;
         if (pending_.value("op") == "configure_history") emit historyTelemetryChanged();
+        if (generator_reply) {
+            generator_last_error_ = service_error_;
+            generator_state_origin_ = "unknown";
+        }
     } else {
         const auto generation = reply.value("capture_generation").toString();
         if (!generation.isEmpty() && generation != service_capture_generation_) {
@@ -615,6 +640,10 @@ void OscilloscopeController::service_reply() {
     }
     emit serviceChanged();
     pending_ = {};
+    if (generator_reply) {
+        generator_request_pending_ = false;
+        emit generatorStateChanged();
+    }
     while (pending_.isEmpty() && !deferred_.isEmpty())
         service_request(deferred_.takeFirst());
 }
@@ -3138,8 +3167,7 @@ QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current
 
 bool OscilloscopeController::startGenerator() {
     if (mode_ == 2) {
-        service_request({{"op", "generator_start"}});
-        return true;
+        return request_service_generator({{"op", "generator_start"}});
     }
     if (sim_device_) {
         if (!generator_configured_) {
@@ -3165,8 +3193,7 @@ bool OscilloscopeController::startGenerator() {
 
 bool OscilloscopeController::stopGenerator() {
     if (mode_ == 2) {
-        service_request({{"op", "generator_stop"}});
-        return true;
+        return request_service_generator({{"op", "generator_stop"}});
     }
     if (sim_device_) {
         const auto res = sim_device_->stop_generator();
@@ -3193,8 +3220,8 @@ bool OscilloscopeController::uploadGeneratorPattern() {
     if (mode_ == 2) {
         QJsonArray arr;
         for (uint8_t b : positions) arr.append(b);
-        service_request({{"op", "generator_configure"}, {"period_us", static_cast<int>(period_us)}, {"pattern", arr}});
-        return true;
+        return request_service_generator({{"op", "generator_configure"},
+            {"period_us", static_cast<int>(period_us)}, {"pattern", arr}});
     }
     if (sim_device_) {
         auto res = sim_device_->configure_generator(period_us, positions);
@@ -3217,8 +3244,7 @@ bool OscilloscopeController::uploadGeneratorPattern() {
 
 bool OscilloscopeController::readbackGeneratorPattern() {
     if (mode_ == 2) {
-        service_request({{"op", "generator_readback"}});
-        return true;
+        return request_service_generator({{"op", "generator_readback"}});
     }
     if (sim_device_) {
         auto res = sim_device_->readback_generator_pattern();
@@ -3659,6 +3685,12 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
     const auto& doc = *opt_doc;
 
+    if (generator_request_pending_) {
+        result["success"] = false;
+        result["error"] = tr("Aguarde a resposta do gerador antes de restaurar a sessão.");
+        return result;
+    }
+
     if (generator_running_ && (mode_ == 2 || !stopGenerator())) {
         result["success"] = false;
         result["error"] = tr("Pare o gerador antes de restaurar a sessão.");
@@ -3758,9 +3790,10 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
                 generator_pattern_.set_point_mask(p, doc.generator.pattern_bytes[p]);
             }
         }
-        generator_configured_ = doc.generator.configured;
-        // REGRA DE SEGURANÇA G32: O gerador NUNCA deve auto-iniciar ao restaurar
-        generator_running_ = false;
+        if (mode_ != 2) {
+            generator_configured_ = doc.generator.configured;
+            generator_running_ = false;
+        }
     }
     emit generatorPatternChanged();
     emit generatorStateChanged();
@@ -3786,11 +3819,6 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         configureServiceMask(service_device_.isEmpty() ? "sim" : service_device_,
                              mask, doc.acquisition.sample_rate_code,
                              QString::fromStdString(doc.acquisition.mode));
-
-        // Se o gerador estiver configurado, faz upload automático do padrão restaurado para o serviço/hardware
-        if (generator_configured_) {
-            uploadGeneratorPattern();
-        }
     }
 
     current_session_file_ = local;
@@ -3814,6 +3842,11 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 }
 
 void OscilloscopeController::resetToDefaults() {
+    if (generator_request_pending_) {
+        session_warnings_ = {tr("Aguarde a resposta do gerador antes de restaurar os padrões.")};
+        emit sessionWarningsChanged();
+        return;
+    }
     if (generator_running_ && (mode_ == 2 || !stopGenerator())) {
         session_warnings_ = {tr("Pare o gerador antes de restaurar os padrões.")};
         emit sessionWarningsChanged();
@@ -3854,8 +3887,10 @@ void OscilloscopeController::resetToDefaults() {
     {
         std::lock_guard lock(generator_mutex_);
         generator_pattern_ = generator::DigitalPatternModel::make_square_wave(1000.0, 40);
-        generator_configured_ = false;
-        generator_running_ = false;
+        if (mode_ != 2) {
+            generator_configured_ = false;
+            generator_running_ = false;
+        }
     }
     emit generatorPatternChanged();
     emit generatorStateChanged();
