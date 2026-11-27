@@ -896,6 +896,8 @@ O Helgrind em TestRecordingQueueControl sinalizou escritas no preview simultâne
 
 A/B do histórico imutável de `222e8e3` no WSL2 GCC Release, três pares, 20.000 publicações cronometradas com oito canais no orçamento de 16 MiB. Com dois leitores, a mediana dos P95/P99 de publicação passou de 65,6/143,8 para 79,9/179,4 µs. Sem leitores, a mediana dos P95/P99 passou de 11,0/58,2 para 11,3/63,2 µs. A retenção final foi 16.773.440 bytes e houve zero recusas em todos os perfis. O custo sob leitura concorrente é uma pendência de desempenho. Logs em `/tmp/ls-history-immutable.2cAmWY/results.log`.
 
+O intervalo do preview agora tem uma consulta atômica antes do try-lock e é conferido novamente sob o mutex. O descarte por intervalo não precisa disputar o mutex. Os testes de gravação e fila passaram no WSL2 Release. Em cinco pares sem leitores e um milhão de chamadas por execução, as medianas do probe foram 7,86 e 7,90 µs por chamada, sem ganho de tempo observado. O ensaio inclui a consulta de relógio e não mede contenção. Fonte e resultados em `/tmp/ls-preview-drop.sMhpSi`.
+
 ### C03 — Unidade física no replay e na exportação
 
 - Em `0d993fa`, passaram 4/4 testes direcionados no WSL2 headless Debug com ASan/UBSan, incluindo replay USB, gravação, envelope de preview e replay indexado. A suíte direcionada no build Qt Release passou 8/8, incluindo argumentos e IPC do daemon.

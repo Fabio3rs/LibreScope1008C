@@ -345,12 +345,16 @@ public:
     static constexpr size_t measurement_points = 65536; // Expanded from 4000 to 65536 for deep DSP (C06/C10)
     void publish(const core::SampleBatch& batch) {
         const auto now = std::chrono::steady_clock::now();
-        std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock || now < next_) {
+        if (now < next_.load(std::memory_order_relaxed)) {
             preview_drops_.fetch_add(1, std::memory_order_relaxed);
             return;
         }
-        next_ = now + std::chrono::milliseconds(100);
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock || now < next_.load(std::memory_order_relaxed)) {
+            preview_drops_.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        next_.store(now + std::chrono::milliseconds(100), std::memory_order_relaxed);
         // A reader may still own any previously published revision.
         auto snapshot = std::make_shared<core::SampleBatch>();
         auto& latest = *snapshot;
@@ -425,7 +429,7 @@ public:
         diagnostics_ = {};
         gaps_ = {};
         recovery_started_.reset();
-        next_ = {};
+        next_.store({}, std::memory_order_relaxed);
         preview_drops_.store(0, std::memory_order_relaxed);
         state.store(State::Ready);
         is_single.store(false);
@@ -453,7 +457,7 @@ public:
             recovery_started_ = std::chrono::steady_clock::now();
         gaps_.pending = expected;
         latest_ = std::make_shared<core::SampleBatch>();
-        next_ = {};
+        next_.store({}, std::memory_order_relaxed);
         ++revision_;
     }
 
@@ -491,7 +495,7 @@ private:
     std::optional<std::chrono::steady_clock::time_point> recovery_started_;
     std::shared_ptr<const core::SampleBatch> latest_ = std::make_shared<core::SampleBatch>();
     uint64_t revision_{};
-    std::chrono::steady_clock::time_point next_{};
+    std::atomic<std::chrono::steady_clock::time_point> next_{};
     std::atomic_uint64_t preview_drops_{0};
 };
 
