@@ -22,6 +22,8 @@ O diretório de destino deve ser novo, com o diretório pai já existente. Os pa
 
 Para investigar pausas ou retomadas, acrescente `--usb-timing` ao comando de captura física. O log registra as consultas, drenagens e tentativas de rearme do daemon quando disponíveis.
 
+Para comparar o agrupamento de escritas, acrescente `--flush-ms N` à captura (1 a 60.000 ms). Sem a opção, vale o padrão de 250 ms do daemon. Um intervalo maior pode reduzir as chamadas de escrita, mas mantém mais dados no buffer C por mais tempo. A opção de sincronização no fechamento continua ativa.
+
 Quando uma troca USB falha durante a aquisição, a linha `[LACUNA]` registra o opcode e a direção IN ou OUT, se conhecidos. Preserve essa linha junto com o manifesto e o resultado da auditoria.
 
 ## Validar

@@ -13,10 +13,12 @@ with tempfile.TemporaryDirectory() as directory:
     capture_dir = Path(directory) / "new capture"
     capture = [sys.executable, script, "capture", daemon, capture_dir,
                "--device", "sim", "--seconds", "4", "--rotate-seconds", "1"]
+    invalid_flush = subprocess.run([*capture, "--flush-ms", "0"], capture_output=True, text=True)
+    assert invalid_flush.returncode == 2 and "--flush-ms must be between" in invalid_flush.stderr
     unsupported_timing = subprocess.run([*capture, "--usb-timing"], capture_output=True, text=True)
     assert unsupported_timing.returncode == 2 and "--usb-timing requires" in unsupported_timing.stderr
     assert not capture_dir.exists()
-    subprocess.run(capture, check=True)
+    subprocess.run([*capture, "--flush-ms", "2000"], check=True)
     validate_usb = [sys.executable, script, "validate", daemon, capture_dir]
     wrong_device = subprocess.run([*validate_usb, "--min-span-seconds", "3"], capture_output=True, text=True)
     assert wrong_device.returncode == 1 and "not recorded with --device usb" in wrong_device.stderr
@@ -38,6 +40,7 @@ with tempfile.TemporaryDirectory() as directory:
     run = json.loads(original)
     assert run["returncode"] == 0 and run["finished_utc"]
     assert run["daemon_sha256"] == hashlib.sha256(daemon.read_bytes()).hexdigest()
+    assert run["argv"][-2:] == ["--flush-ms", "2000"]
     manifest = capture_dir / "roll.lsrec.manifest.json"
     manifest_bytes = manifest.read_bytes()
     assert run["manifest_sha256"] == report["manifest_sha256"] == hashlib.sha256(manifest_bytes).hexdigest()

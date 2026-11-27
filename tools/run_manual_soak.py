@@ -66,6 +66,8 @@ def main():
                          help="Record USB timing and rearm diagnostics in capture.log")
     capture.add_argument("--queue-blocks", type=int, default=64, choices=range(2, 4097),
                          metavar="2..4096")
+    capture.add_argument("--flush-ms", type=int, metavar="1..60000",
+                         help="Override the daemon's periodic C buffer flush interval")
     validate.add_argument("--min-span-seconds", type=int, default=28800)
     validate.add_argument("--device", choices=("usb", "sim"), default="usb",
                           help="Required capture backend for final validation (default: usb)")
@@ -105,6 +107,8 @@ def main():
         parser.error("Duration and rotation must be positive, and rate must be nonnegative")
     if args.usb_timing and args.device != "usb":
         parser.error("--usb-timing requires --device usb")
+    if args.flush_ms is not None and not 1 <= args.flush_ms <= 60_000:
+        parser.error("--flush-ms must be between 1 and 60000")
     daemon_hash = file_sha256(daemon)
     directory.mkdir()
     storage = "raw" if args.device == "usb" else "volts"
@@ -114,6 +118,8 @@ def main():
                "--sync-on-close", "--output", str(output)]
     if args.usb_timing:
         command.append("--usb-timing")
+    if args.flush_ms is not None:
+        command.extend(["--flush-ms", str(args.flush_ms)])
     metadata = directory / "run.json"
     run = {"started_utc": datetime.now(timezone.utc).isoformat(),
            "daemon_sha256": daemon_hash, "argv": command}
