@@ -173,6 +173,30 @@ void test_fft_dbv_scaling_and_windows() {
     TEST_ASSERT_NEAR(res_dc.magnitudes[0], 2.0, 1e-4); // Bin 0 (DC) deve medir exatamente 2.0 V
 }
 
+void test_fft_two_coherent_tones() {
+    constexpr size_t n = 1024;
+    constexpr double fs = 64'000.0;
+    constexpr size_t first_bin = 16, second_bin = 23;
+    std::vector<float> samples(n);
+    for (size_t i = 0; i < n; ++i) {
+        const auto phase = 2 * std::numbers::pi * i / n;
+        samples[i] = static_cast<float>(0.25 + std::sin(first_bin * phase) +
+                                        0.4 * std::cos(second_bin * phase));
+    }
+    const auto result = FftProcessor::compute(samples, fs, FftWindowType::Rectangular,
+                                               FftScaleType::Linear, n);
+    TEST_ASSERT(result.valid && result.magnitudes.size() == n / 2 + 1);
+    TEST_ASSERT(result.peak_bin_index == first_bin);
+    TEST_ASSERT_NEAR(result.peak_frequency, first_bin * fs / n, 1e-5);
+    TEST_ASSERT_NEAR(result.magnitudes[0], 0.25, 1e-6);
+    TEST_ASSERT_NEAR(result.magnitudes[first_bin], 1.0, 1e-6);
+    TEST_ASSERT_NEAR(result.magnitudes[second_bin], 0.4, 1e-6);
+    for (size_t bin = 1; bin < result.magnitudes.size(); ++bin) {
+        if (bin != first_bin && bin != second_bin)
+            TEST_ASSERT_NEAR(result.magnitudes[bin], 0.0, 1e-6);
+    }
+}
+
 void test_fft_nyquist_bin_scaling() {
     constexpr size_t n = 256;
     constexpr double fs = 16'000.0;
@@ -222,6 +246,7 @@ int main() {
     run_test("FFT 1000 Hz Sine Peak Detection (Hanning)", test_fft_sine_peak);
     run_test("FFT dBV Scaling (Peak vs RMS -3.01 dB) & DC Validation", test_fft_dbv_scaling_and_windows);
     run_test("FFT Nyquist bin scaling", test_fft_nyquist_bin_scaling);
+    run_test("FFT resolves two coherent tones and DC", test_fft_two_coherent_tones);
 
     std::cout << "\nResults: " << passed_tests << " / " << total_tests << " tests passed.\n";
     if (passed_tests != total_tests) {
