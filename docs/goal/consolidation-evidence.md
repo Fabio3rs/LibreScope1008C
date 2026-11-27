@@ -1005,3 +1005,5 @@ Com 5 h 02 min de USB e 6 h 59 min de simulação, ps e /proc mostraram RSS e pi
 A leitura de /proc/25385/task/25389/stat separou 175,78 s em espaço de usuário e 3.229,79 s em modo kernel na thread dominante do daemon USB (94,8% do tempo de CPU da thread no kernel). Uma leitura de syscall a encontrou em poll. A distribuição orienta a investigar primeiro o custo de transporte e do kernel USB/IP. A amostra pontual não atribui CPU a poll nem separa USB/IP, usbfs e escalonamento. perf não estava instalado na distribuição. A coleta por /proc preservou a execução do ensaio.
 
 Em uma janela de 20 s durante o Roll USB, a mesma thread consumiu 3,45 s no kernel e 0,17 s em espaço de usuário. Houve 18.169 trocas de contexto voluntárias e uma involuntária, cerca de 908 trocas voluntárias por segundo. A amostragem por /proc fornece a cadência agregada de suspensões da thread, sem identificar a operação que motivou cada troca.
+
+Aos 305 min, o segmento USB 61 fechou com 40.131 blocos consecutivos, trailer normal, zero lacunas e zero corrupção. CRC32 integral 0699e666, igual ao manifesto. O prefixo USB auditado passou a 2.659.661 blocos.
