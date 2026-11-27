@@ -1878,7 +1878,11 @@ int main(int argc, char* argv[]) {
     if (!recoveredManifest.open(QIODevice::WriteOnly) ||
         recoveredManifest.write(recoveredJson) != recoveredJson.size()) return smoke_failure(__LINE__);
     recoveredManifest.close();
-    if (!captureStatus || !scope_ctrl.loadReplayManifest(recoveredPath) ||
+    auto* captureDialog = window->findChild<QObject*>("captureFileDialog");
+    if (!captureStatus || !captureDialog ||
+        !captureDialog->property("nameFilters").toStringList().value(0).contains("*.JSON") ||
+        !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(recoveredPath)) ||
+        !QMetaObject::invokeMethod(captureDialog, "accepted") ||
         !QTest::qWaitFor([&] {
             const auto position = captureStatus->property("text").toString();
             return captureStatus->isVisible() && scope_ctrl.replay_block_number() == 1 &&
@@ -1941,7 +1945,6 @@ int main(int argc, char* argv[]) {
         const auto backgroundExport = gapDir.filePath(QStringLiteral("background-export.csv"));
         if (!scope_ctrl.exportReplayCsv(backgroundExport)) return smoke_failure(__LINE__);
         scope_ctrl.setChannelCustomProbe(0, QStringLiteral("Pinça de teste"), 20.0, QStringLiteral("A"), 0.5);
-        auto* captureDialog = window->findChild<QObject*>("captureFileDialog");
         if (!captureDialog ||
             !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
