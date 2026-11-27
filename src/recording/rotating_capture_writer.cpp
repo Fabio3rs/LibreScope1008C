@@ -4,6 +4,7 @@
 #include "vendor/json11/json11.hpp"
 
 #include <cstdio>
+#include <cerrno>
 #include <iomanip>
 #include <sstream>
 #include <fstream>
@@ -176,7 +177,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segm
 
     auto close_res = current_writer_.close(terminal_gap, reason,
                                            complete && policy_.enable_completion_trailer, policy_.sync_segments);
-    if (!close_res) return close_res;
+    if (!close_res) {
+        std::fprintf(stderr, "[LSREC] Falha ao fechar segmento: %s\n", utf8_path(current_segment_path_).c_str());
+        return close_res;
+    }
 
     SegmentRecord rec;
     rec.index = current_segment_index_;
@@ -442,19 +446,34 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     const std::string json_text = Json(root).dump();
     core::StagedOutput staging;
     const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
-    if (!staging.prepare(manifest_path_, replace)) return std::unexpected(core::DeviceError::IoError);
+    const auto failure = [&](const char* operation, int error = 0) {
+        const auto path = utf8_path(manifest_path_);
+        if (error)
+            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s, errno=%d): %s\n",
+                         operation, error, path.c_str());
+        else
+            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s): %s\n", operation, path.c_str());
+        return std::unexpected(core::DeviceError::IoError);
+    };
+    if (!staging.prepare(manifest_path_, replace)) return failure("preparar");
 #ifdef _WIN32
     auto* file = _wfopen(staging.file().c_str(), L"wb");
 #else
     auto* file = std::fopen(staging.file().c_str(), "wb");
 #endif
-    if (!file) return std::unexpected(core::DeviceError::IoError);
-    const bool written = std::fwrite(json_text.data(), 1, json_text.size(), file) == json_text.size();
-    const bool flushed = written && std::fflush(file) == 0 && !std::ferror(file);
-    const bool synced = !policy_.sync_segments || (flushed && sync_flushed_file(file));
-    const bool closed = std::fclose(file) == 0;
-    if (!flushed || !synced || !closed || !staging.publish(manifest_path_, replace))
-        return std::unexpected(core::DeviceError::IoError);
+    if (!file) return failure("abrir temporario", errno);
+    const char* failed_operation = nullptr;
+    if (std::fwrite(json_text.data(), 1, json_text.size(), file) != json_text.size())
+        failed_operation = "escrever";
+    else if (std::fflush(file) != 0 || std::ferror(file))
+        failed_operation = "flush";
+    else if (policy_.sync_segments && !sync_flushed_file(file))
+        failed_operation = "sincronizar";
+    const int stream_error = failed_operation ? errno : 0;
+    const int close_status = std::fclose(file);
+    if (failed_operation) return failure(failed_operation, stream_error);
+    if (close_status != 0) return failure("fechar temporario", errno);
+    if (!staging.publish(manifest_path_, replace)) return failure("publicar");
     manifest_published_ = true;
     return {};
 }
