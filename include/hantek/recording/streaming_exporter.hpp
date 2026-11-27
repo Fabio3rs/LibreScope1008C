@@ -56,6 +56,7 @@ struct ExportSummary {
     double duration_seconds{0.0}; ///< Sum of sample spans excluding gaps, or zero if timing is unknown.
     size_t gaps_recorded{0};
     std::filesystem::path output_path;
+    uint64_t host_time_regressions{0}; ///< Backward steps between adjacent estimated CSV host times.
 };
 
 /// Callback periódico de progresso. Retornar false solicita cancelamento cooperativo.

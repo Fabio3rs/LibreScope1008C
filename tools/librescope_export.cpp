@@ -205,6 +205,10 @@ static int run_export(int argc, char* argv[]) try {
         std::cerr << "[AVISO] Foram solicitadas " << *options.sample_count << " amostras por canal, mas apenas "
                   << sum.samples_written_per_channel << " estavam disponiveis no intervalo aberto.\n";
     }
+    if (sum.host_time_regressions) {
+        std::cerr << "[AVISO] Retrocessos no tempo estimado do host: " << sum.host_time_regressions
+                  << ". Consulte HostTimeRegressionAtSampleIndex no CSV.\n";
+    }
     const auto output_utf8 = sum.output_path.u8string();
     std::cout << "[SUCESSO] Exportacao concluida com exito!\n"
               << "  Arquivo:           " << std::string(output_utf8.begin(), output_utf8.end()) << "\n"

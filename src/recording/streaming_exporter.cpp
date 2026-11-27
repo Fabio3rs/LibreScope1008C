@@ -200,6 +200,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     long double elapsed = 0;
     bool duration_known = true;
     std::optional<uint64_t> previous_host_time_ns;
+    uint64_t host_time_regressions = 0;
     std::vector<CaptureWindowSpan> spans;
 
     while (samples_written < total_samples) {
@@ -243,6 +244,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                     const auto ns = span.estimated_host_time_ns(offset);
                     if (ns) {
                         if (previous_host_time_ns && *ns < *previous_host_time_ns) {
+                            ++host_time_regressions;
                             os << "# HostTimeRegressionAtSampleIndex: " << current_sample + i << '\n';
                         }
                         os << *ns / 1'000'000'000 << '.' << std::setfill('0') << std::setw(9)
@@ -304,6 +306,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     summary.bytes_written = (final_pos >= 0) ? static_cast<uint64_t>(final_pos) : 0;
     summary.duration_seconds = duration_known ? static_cast<double>(elapsed) : 0.0;
     summary.gaps_recorded = gaps_recorded;
+    summary.host_time_regressions = host_time_regressions;
     summary.output_path = output_path;
 
     return summary;

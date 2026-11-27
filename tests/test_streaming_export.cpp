@@ -268,6 +268,7 @@ void test_csv_host_time_regression_without_sample_gap() {
     options.chunk_samples = 256;
     const auto result = StreamingExporter{}.export_to_file(reader, csv, options);
     TEST_ASSERT(result && result->gaps_recorded == 0);
+    TEST_ASSERT(result->host_time_regressions == 1);
 
     std::ifstream input(csv);
     std::string previous;
