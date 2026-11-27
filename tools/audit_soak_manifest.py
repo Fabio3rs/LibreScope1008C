@@ -30,7 +30,8 @@ if reconstructed:
     check(args.checkpoint and manifest["final"] is False
           and manifest["closure_reason"] == "Recovered"
           and manifest.get("omitted_segments") == []
-          and manifest.get("trailing_omitted_segments") == 0,
+          and manifest.get("trailing_omitted_segments") == 0
+          and all(segment.get("missing_segments_before", 0) == 0 for segment in segments),
           "Reconstructed manifest must be a checkpoint with no omitted segments")
 last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequence"
 total_blocks = total_samples = total_gaps = next_sequence = 0
