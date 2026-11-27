@@ -121,6 +121,13 @@ def check_daemon(executable, directory, fail):
                         4000, int(block["voltage_points"])
                     )
                     assert len(block.get("raw16", [])) == min(4000, int(block["raw_points"]))
+                    region = request("history_range", generation=history["generation"],
+                                     sequence=history["first_sequence"], channel=1, blocks=128)
+                    assert len(region["spans"]) == 128 and 0 < region["page_points"] < 4000
+                    first = region["spans"][0]
+                    assert len(base64.b64decode(first["analysis_f32le"], validate=True)) == 4 * min(
+                        region["page_points"], int(first["voltage_points"])
+                    )
                     latest = request("latest", if_preview_revision=cleared["preview_revision"])
                     assert latest["sample_rate_hz"] == 200000 and len(latest["latest"][1]) == 512
                     assert latest["latest"][2:] == [[]] * 6

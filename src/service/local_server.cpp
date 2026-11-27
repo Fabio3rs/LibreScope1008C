@@ -63,9 +63,11 @@ std::string encode_analysis_samples(std::span<const float> samples) {
     return result;
 }
 
-Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t start) {
+constexpr size_t history_page_points = 4000;
+
+Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t start,
+                          size_t page_points = history_page_points) {
     const auto count = batch.sample_count(ch);
-    constexpr size_t page_points = 4000;
     Json::object reply{{"sequence", std::to_string(batch.sequence_id)}, {"offset", static_cast<double>(start)}, {"total_points", std::to_string(count)},
         {"sample_rate_hz", batch.sample_rate_hz}, {"time", batch.timestamp_seconds},
         {"time_quality", static_cast<int>(batch.time_quality)}, {"unit", static_cast<int>(batch.transforms[ch].unit)},
@@ -337,6 +339,10 @@ struct Session {
                 return error("history_range requires an integer block count from 1 to " + std::to_string(AcquisitionHistory::max_query_blocks));
             const auto range = preview.history.share_range(capture, id, static_cast<size_t>(count));
             if (!range) return error("invalid history generation or sequence range");
+            // Per point, allow six bytes for raw16 plus comma and six
+            // for base64 float32. Leave room for each span's metadata.
+            const auto page_points = std::min(history_page_points,
+                (max_reply_bytes / range->size() - 1024) / 12);
             Json::array spans;
             const core::SampleBatch* previous = nullptr;
             for (size_t index = 0; index < range->size(); ++index) {
@@ -347,7 +353,7 @@ struct Session {
                     previous = nullptr;
                     continue;
                 }
-                auto span = history_page(*block, ch, 0);
+                auto span = history_page(*block, ch, 0, page_points);
                 const char* boundary = "continuity_unverified";
                 if (block->has_gap_before()) boundary = "acquisition_gap";
                 else if (!previous) boundary = index == 0 ? "range_start" : "unavailable_before";
@@ -363,7 +369,8 @@ struct Session {
                 spans.emplace_back(std::move(span));
                 previous = &*block;
             }
-            return Json::object{{"ok", true}, {"generation", generation}, {"spans", std::move(spans)}};
+            return Json::object{{"ok", true}, {"generation", generation},
+                                {"page_points", static_cast<int>(page_points)}, {"spans", std::move(spans)}};
         }
         if (op == "recording") {
             auto reply = status();
