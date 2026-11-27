@@ -1,5 +1,6 @@
 #include "hantek/recording/streaming_exporter.hpp"
 #include "hantek/core/staged_output.hpp"
+#include "hantek/storage/scope_csv.hpp"
 
 #include <fstream>
 #include <iomanip>
@@ -41,11 +42,6 @@ bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t
     }
     return true;
 }
-
-// Scope.exe 1.0.30 probe lookup (0x00438920) and HTNTLVDll dsoGetVoltDIVFactor.
-constexpr std::array scope_probe_factors{1, 10, 100, 1000, 10000, 20, 10, 100, 100, 1000, 100, 1000, 1, 1};
-constexpr std::array scope_vertical_factors{414.4f, 207.2f, 82.98f, 41.44f, 20.72f,
-                                            8.298f, 4.144f, 2.072f, 0.8298f};
 
 } // namespace
 
@@ -89,8 +85,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
     if (options.format == ExportFileFormat::ScopeCsv &&
         (!options.scope_csv_settings || options.keep_partial_on_error || !std::has_single_bit(effective_mask) ||
          count < 2 || count > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
-         options.scope_csv_settings->probe_index >= scope_probe_factors.size() ||
-         options.scope_csv_settings->volt_div_index >= scope_vertical_factors.size() ||
+         !storage::valid_scope_csv_scale(options.scope_csv_settings->probe_index,
+                                         options.scope_csv_settings->volt_div_index) ||
          !std::isfinite(options.scope_csv_settings->seconds_per_division) ||
          options.scope_csv_settings->seconds_per_division <= 0)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
@@ -354,8 +350,6 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_scope_
     out << "#CLOCK=" << std::setprecision(std::numeric_limits<double>::max_digits10)
         << settings.seconds_per_division << "\r\n#SIZE=" << total_samples << "\r\n";
     // The vendor parses as double. Keep the same value in its floating-point conversion.
-    const auto probe = scope_probe_factors[settings.probe_index];
-    const double vertical = scope_vertical_factors[settings.volt_div_index];
     const auto channel = std::countr_zero(effective_mask);
     const auto rate = reader.sample_rate_hz_at(start_sample);
     const auto chunk = std::max<size_t>(256, options.chunk_samples);
@@ -373,9 +367,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_scope_
             known_timing &= span.time_quality != core::TimeQuality::Unknown;
         }
         for (const auto sample : batch->channels[channel]) {
-            const double scaled = (static_cast<double>(sample) / probe * vertical / 10.0 + 1.65) * 4095.0 / 3.3 - 2048.0;
-            const double code = std::trunc(scaled);
-            if (!(code >= std::numeric_limits<int16_t>::min() && code <= std::numeric_limits<int16_t>::max()))
+            if (!storage::scope_csv_sample_representable(sample, settings.probe_index, settings.volt_div_index))
                 return std::unexpected(core::DeviceError::NotSupported);
             out << sample;
             if (written == 0) out << ",#PROBE=" << settings.probe_index;

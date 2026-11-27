@@ -118,6 +118,7 @@ int report_scope_csv_error(hantek::storage::ScopeCsvError error) {
     case ScopeCsvError::SampleCountMismatch: std::cerr << "[ERRO] Contagem de amostras difere de #SIZE.\n"; break;
     case ScopeCsvError::ReadFailed: std::cerr << "[ERRO] Falha durante a leitura do CSV.\n"; break;
     case ScopeCsvError::TooFewSamples: std::cerr << "[ERRO] O CSV compativel requer duas ou mais amostras.\n"; break;
+    case ScopeCsvError::IncompatibleScale: std::cerr << "[ERRO] Amostra ou escala fora da faixa de representacao do Scope.exe.\n"; break;
     }
     return 1;
 }

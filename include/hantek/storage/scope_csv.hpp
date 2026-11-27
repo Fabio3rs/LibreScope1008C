@@ -9,6 +9,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <array>
+#include <cstdint>
+#include <limits>
 
 namespace hantek::storage {
 
@@ -19,7 +22,25 @@ struct ScopeCsvCapture {
     std::vector<float> samples;
 };
 
-enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCountMismatch, ReadFailed, TooFewSamples };
+enum class ScopeCsvError {
+    OpenFailed, InvalidHeader, InvalidSample, SampleCountMismatch, ReadFailed, TooFewSamples, IncompatibleScale
+};
+
+// Scope.exe 1.0.30 probe lookup (0x00438920) and HTNTLVDll dsoGetVoltDIVFactor.
+inline constexpr std::array scope_probe_factors{1, 10, 100, 1000, 10000, 20, 10, 100, 100, 1000, 100, 1000, 1, 1};
+inline constexpr std::array scope_vertical_factors{414.4f, 207.2f, 82.98f, 41.44f, 20.72f,
+                                                  8.298f, 4.144f, 2.072f, 0.8298f};
+
+[[nodiscard]] constexpr bool valid_scope_csv_scale(unsigned probe, unsigned vertical) noexcept {
+    return probe < scope_probe_factors.size() && vertical < scope_vertical_factors.size();
+}
+
+[[nodiscard]] inline bool scope_csv_sample_representable(double sample, unsigned probe, unsigned vertical) noexcept {
+    if (!valid_scope_csv_scale(probe, vertical)) return false;
+    const double code = std::trunc((sample / scope_probe_factors[probe] * scope_vertical_factors[vertical] /
+                                    10.0 + 1.65) * 4095.0 / 3.3 - 2048.0);
+    return code >= std::numeric_limits<int16_t>::min() && code <= std::numeric_limits<int16_t>::max();
+}
 
 // The optional stream must be staged by the caller until parsing has succeeded.
 [[nodiscard]] inline std::expected<ScopeCsvCapture, ScopeCsvError> parse_scope_csv(
@@ -74,11 +95,21 @@ enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCount
         return std::unexpected(ScopeCsvError::InvalidHeader);
     const bool hybrid = !capture.samples.empty();
     if (hybrid) write_line(line);
+    const auto compatible_sample = [&](std::string_view token) {
+        if (!compatible_output) return true;
+        double sample{};
+        return parse(token, sample) &&
+            scope_csv_sample_representable(sample, capture.probe_index, capture.volt_div_index);
+    };
+    const std::string first_hybrid_sample = compatible_output && hybrid ? line.substr(0, line.find(',')) : "";
     if (!layout_field("#VOLTDIV=", capture.volt_div_index, volt_div) ||
         capture.samples.size() != (hybrid ? 2u : 0u))
         return std::unexpected(ScopeCsvError::InvalidHeader);
     if (hybrid) {
         if (count < 2) return std::unexpected(ScopeCsvError::TooFewSamples);
+        if (!compatible_sample(first_hybrid_sample) ||
+            !compatible_sample(std::string_view(line).substr(0, line.find(','))))
+            return std::unexpected(ScopeCsvError::IncompatibleScale);
         write_line(line);
     }
 
@@ -89,6 +120,8 @@ enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCount
         if (delimiter == std::string::npos || !parse(std::string_view(line).substr(0, delimiter), sample) ||
             !std::isfinite(sample))
             return std::unexpected(ScopeCsvError::InvalidSample);
+        if (!compatible_sample(std::string_view(line).substr(0, delimiter)))
+            return std::unexpected(ScopeCsvError::IncompatibleScale);
         if (compatible_output && capture.samples.size() < 2) {
             // Scope 1.0.30 also reads these two positional metadata lines as samples.
             *compatible_output << std::string_view(line).substr(0, delimiter) << ','

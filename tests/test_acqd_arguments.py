@@ -132,6 +132,13 @@ with tempfile.TemporaryDirectory() as temp:
     rejected_csv = directory / "not-created.csv"
     result = run(directory, "--convert-scope-csv", str(scope_csv), str(rejected_csv))
     assert result.returncode == 1 and b"duas ou mais" in result.stderr and not rejected_csv.exists(), result
+    for normal in (valid_scope_csv, compatible_bytes):
+        too_sensitive = normal.replace(b"#VOLTDIV=6", b"#VOLTDIV=0")
+        scope_csv.write_bytes(too_sensitive)
+        result = run(directory, "--convert-scope-csv", str(scope_csv), str(rejected_csv))
+        assert result.returncode == 1 and b"faixa de representacao" in result.stderr, result
+        assert not rejected_csv.exists()
+        assert run(directory, "--inspect-scope-csv", str(scope_csv)).returncode == 0
     for old, new, diagnostic in [
         (b"#SIZE=2", b"#SIZE=3", b"difere de #SIZE"),
         (b"#SIZE=2", b"#SIZE=1", b"difere de #SIZE"),

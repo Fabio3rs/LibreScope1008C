@@ -1110,6 +1110,9 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
         case ScopeCsvError::TooFewSamples:
             replay_position_ = tr("O CSV de compatibilidade requer pelo menos duas amostras.");
             break;
+        case ScopeCsvError::IncompatibleScale:
+            replay_position_ = tr("Amostra ou escala fora da faixa do Scope.exe.");
+            break;
         }
         emit replayPositionChanged();
         return false;

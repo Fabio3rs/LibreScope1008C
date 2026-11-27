@@ -34,7 +34,7 @@ Em **Abrir captura**, escolha **CSV nativo do Scope.exe** para abrir um arquivo 
 
 Sem Qt, execute `librescope_acqd --inspect-scope-csv arquivo.csv` para consultar a contagem, os extremos em volts e os metadados em JSON. O leitor aceita os CSVs nativos e os gerados pelo comando de compatibilidade abaixo.
 
-Para reabrir um CSV nativo no Scope.exe 1.0.30 sem descartar as duas últimas amostras, use `librescope_acqd --convert-scope-csv entrada.csv saida.csv`. O comando exige duas ou mais amostras e cria um novo arquivo. Ele coloca os dois primeiros valores nas linhas que o importador original lê tanto como dados quanto como metadados. O ensaio em modo Demo confirmou as 2.048 posições do buffer e os valores de configuração da fixture. A conversão recebe um CSV nativo ou já compatível. Ela não recebe LSREC nem o CSV científico, que tem campos próprios de tempo e lacunas.
+Para reabrir um CSV nativo no Scope.exe 1.0.30 sem descartar as duas últimas amostras, use `librescope_acqd --convert-scope-csv entrada.csv saida.csv`. O comando exige duas ou mais amostras representáveis na escala do arquivo e cria um novo destino. Ele coloca os dois primeiros valores nas linhas que o importador original lê tanto como dados quanto como metadados. O Scope.exe em modo Demo importou as 4.000 amostras do CSV Demo convertido com esse comando.
 
 Para exportar uma região LSREC diretamente para esse importador, use um CSV do Scope com a configuração de exibição desejada como modelo:
 
