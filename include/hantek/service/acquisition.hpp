@@ -88,7 +88,7 @@ struct RecordingDiagnostics {
 // Retained blocks are immutable once published and shared by pointer. Readers
 // take references under the lock and copy samples after releasing it, so the
 // acquisition thread only waits for pointer bookkeeping, never for a reader
-// copy. Evicted blocks that no reader holds are kept as spare buffers.
+// copy. Only blocks never handed out to readers can become spare buffers.
 class AcquisitionHistory {
     struct RetainedBlock {
         explicit RetainedBlock(std::shared_ptr<std::atomic_size_t> total) : total(std::move(total)) {}
@@ -105,6 +105,7 @@ class AcquisitionHistory {
         core::SampleBatch batch;
         std::shared_ptr<std::atomic_size_t> total;
         size_t bytes{};
+        bool shared_with_reader{};
     };
 
 public:
@@ -156,7 +157,7 @@ public:
             publish_generation = generation();
             if (spare_count_) {
                 slot = std::move(spares_[--spare_count_]);
-            } else if (!blocks_.empty() && blocks_.front().use_count() == 1 && !fits(required) &&
+            } else if (!blocks_.empty() && !blocks_.front()->shared_with_reader && !fits(required) &&
                        fits(required, blocks_.front()->bytes)) {
                 slot = std::move(blocks_.front());
                 blocks_.pop_front();
@@ -229,6 +230,7 @@ public:
         auto it = std::ranges::lower_bound(blocks_, first, {}, sequence_of);
         for (size_t index = 0; index < count && it != blocks_.end(); ++index) {
             if ((*it)->batch.sequence_id == first + index) {
+                (*it)->shared_with_reader = true;
                 result[index] = std::shared_ptr<const core::SampleBatch>(*it, &(*it)->batch);
                 ++it;
             }
@@ -311,7 +313,7 @@ private:
         blocks_.pop_front();
         bytes_ -= block->bytes;
         ++evicted_;
-        if (block.use_count() == 1 && spare_count_ < max_spare_blocks && fits(incoming))
+        if (!block->shared_with_reader && spare_count_ < max_spare_blocks && fits(incoming))
             spares_[spare_count_++] = std::move(block);
     }
 
