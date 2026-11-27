@@ -8,20 +8,35 @@ import struct
 
 
 FRAME_CHANNEL_HEADER = struct.Struct("<IHH")
-CURSOR_PAYLOAD_BYTES = (2, 6, 6)
-CURSOR_COMMON_BYTES = 26  # Four-byte field before options and 22 bytes after them.
+TRIGGER_PAYLOAD_BYTES = (2, 6, 6)
+GLOBAL_TRIGGER_TAIL_BYTES = 22
+CHANNEL_TRIGGER_TAIL_BYTES = 14
 FFT_OPTIONS_BYTES = 28
 METADATA_TAIL_BYTES = 2934
 
 
+def trigger_mode(source):
+    field = source.read(2)
+    if len(field) != 2:
+        raise ValueError("truncated trigger metadata")
+    return struct.unpack("<H", field)[0]
+
+
+def skip_trigger_payload(source, mode, tail_bytes):
+    if mode >= len(TRIGGER_PAYLOAD_BYTES):
+        raise ValueError(f"unsupported trigger mode {mode}; supply --waveform-offset")
+    source.seek(TRIGGER_PAYLOAD_BYTES[mode] + tail_bytes, 1)
+
+
 def metadata_end(source):
-    cursor_type = source.read(2)
-    if len(cursor_type) != 2:
-        raise ValueError("truncated cursor metadata")
-    mode, = struct.unpack("<H", cursor_type)
-    if mode >= len(CURSOR_PAYLOAD_BYTES):
-        raise ValueError(f"unsupported cursor mode {mode}; supply --waveform-offset")
-    source.seek(CURSOR_PAYLOAD_BYTES[mode] + CURSOR_COMMON_BYTES, 1)
+    mode = trigger_mode(source)
+    source.seek(4, 1)
+    if mode == 3:
+        source.seek(2, 1)
+        for _ in range(8):
+            skip_trigger_payload(source, trigger_mode(source), CHANNEL_TRIGGER_TAIL_BYTES)
+    else:
+        skip_trigger_payload(source, mode, GLOBAL_TRIGGER_TAIL_BYTES)
     fft_marker = source.read(4)
     if len(fft_marker) != 4:
         raise ValueError("truncated FFT marker")
