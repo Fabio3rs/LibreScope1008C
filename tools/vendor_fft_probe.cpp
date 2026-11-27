@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
                 const auto status = fft(signal.samples.data(), n, window, magnitudes.data(), decibels);
                 using namespace hantek::dsp;
                 const auto result = FftProcessor::compute(samples, n, static_cast<FftWindowType>(window),
-                    decibels ? FftScaleType::Decibels : FftScaleType::Linear, n);
+                    decibels ? FftScaleType::Decibels : FftScaleType::Linear, n, 0, 0, FftOutput::MagnitudeOnly);
                 std::printf("{\"signal\":\"%s\",\"n\":%u,\"window\":%u,\"decibels\":%d,\"status\":%d,\"magnitudes\":[",
                             signal.name.c_str(), n, window, decibels, status);
                 const auto invalid = print_magnitudes(magnitudes);

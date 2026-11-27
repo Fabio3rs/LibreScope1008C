@@ -389,6 +389,12 @@ void test_fft_padding_nyquist_and_gaps() {
     const auto padded = FftProcessor::compute(impulse, 2000.0, FftWindowType::Hanning,
         FftScaleType::Linear, transform_size, start, count);
     TEST_ASSERT(padded.valid && padded.magnitudes.size() == transform_size / 2 + 1);
+    const auto magnitude_only = FftProcessor::compute(impulse, 2000.0, FftWindowType::Hanning,
+        FftScaleType::Linear, transform_size, start, count, FftOutput::MagnitudeOnly);
+    TEST_ASSERT(magnitude_only.valid && magnitude_only.phases.empty() &&
+                magnitude_only.magnitudes == padded.magnitudes &&
+                magnitude_only.peak_frequency == padded.peak_frequency &&
+                magnitude_only.peak_magnitude == padded.peak_magnitude);
     TEST_ASSERT_NEAR(padded.window_duration, count / 2000.0, 1e-9);
     const auto angle = 2 * std::numbers::pi * impulse_index / (count - 1);
     const auto weighted_impulse = (1 - std::cos(angle)) / (count - 1);

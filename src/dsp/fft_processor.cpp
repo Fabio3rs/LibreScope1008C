@@ -122,7 +122,8 @@ FftResult FftProcessor::compute(
     FftScaleType scale,
     size_t target_size,
     size_t start_offset,
-    size_t count
+    size_t count,
+    FftOutput output
 ) {
     FftResult result;
     std::span<const float> slice = samples;
@@ -195,7 +196,8 @@ FftResult FftProcessor::compute(
     // Extrair magnitudes e fases dos bins positivos (0 até N/2)
     const size_t num_bins = n / 2 + 1;
     result.magnitudes.resize(num_bins, 0.0);
-    result.phases.resize(num_bins, 0.0);
+    const bool include_phase = output == FftOutput::MagnitudeAndPhase;
+    if (include_phase) result.phases.resize(num_bins, 0.0);
     result.frequency_step = frequency_step;
     result.window_duration = window_duration;
     result.nyquist_frequency = sample_rate * 0.5;
@@ -234,7 +236,7 @@ FftResult FftProcessor::compute(
         }
 
         result.magnitudes[k] = mag;
-        result.phases[k] = std::arg(buffer[k]);
+        if (include_phase) result.phases[k] = std::arg(buffer[k]);
 
         if (mag > max_mag) {
             max_mag = mag;

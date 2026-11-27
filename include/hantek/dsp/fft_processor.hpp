@@ -38,6 +38,8 @@ struct FftResult {
     bool valid{false};              ///< Indica se o cálculo foi concluído com sucesso
 };
 
+enum class FftOutput { MagnitudeAndPhase, MagnitudeOnly };
+
 /**
  * @brief Processador de Transformada Rápida de Fourier (FFT)
  * 
@@ -60,6 +62,7 @@ public:
      * @param target_size Tamanho da FFT (potência de 2: 512, 1024, 2048, 4096; 0 para auto)
      * @param start_offset Deslocamento inicial da região (0 para início)
      * @param count Quantidade de amostras da região (0 para até o fim)
+     * @param output Use MagnitudeOnly para deixar o vetor de fases vazio
      * @return FftResult Estrutura com os bins e métricas de frequência
      */
     [[nodiscard]] static FftResult compute(
@@ -69,7 +72,8 @@ public:
         FftScaleType scale = FftScaleType::Decibels,
         size_t target_size = 1024,
         size_t start_offset = 0,
-        size_t count = 0
+        size_t count = 0,
+        FftOutput output = FftOutput::MagnitudeAndPhase
     );
 
     /// Gera os coeficientes da janela de ponderação selecionada
