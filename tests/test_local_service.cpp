@@ -584,6 +584,7 @@ int main(int argc, char** argv) {
             replay.set_fft_enabled(true);
             require(replay.loadLsrecFile(rollFile), "1 kHz LSREC replay did not open");
             require(poll([&] { return replay.fft_valid() && replay.get_channel_data_copy(0).size() == 1000 &&
+                    replay.analysis_window_points() == 1000 &&
                     std::abs(replay.fft_peak_frequency() - 1000.0) <= replay.fft_frequency_step(); }),
                     "1 kHz LSREC replay FFT did not match the reference within one bin");
         }
@@ -595,7 +596,8 @@ int main(int argc, char** argv) {
             bool clearedAtStart = false;
             QObject::connect(&viewer, &hantek::presentation::OscilloscopeController::runningChanged,
                              &viewer, [&](bool running) {
-                if (running) clearedAtStart = viewer.get_channel_data_copy(0).empty();
+                if (running) clearedAtStart = viewer.get_channel_data_copy(0).empty() &&
+                    viewer.analysis_window_points() == 0;
             });
             viewer.start();
             require(poll([&] { return viewer.is_running(); }) && clearedAtStart,

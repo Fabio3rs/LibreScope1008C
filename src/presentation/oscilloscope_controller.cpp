@@ -2056,6 +2056,15 @@ QVariantList OscilloscopeController::getFftFrequencies() const {
 }
 
 void OscilloscopeController::refresh_replay_analysis() {
+    int points;
+    {
+        std::lock_guard lock(data_mutex_);
+        points = static_cast<int>(latest_batch_.max_voltage_sample_count());
+    }
+    if (analysis_window_points_ != points) {
+        analysis_window_points_ = points;
+        emit historyTelemetryChanged();
+    }
     {
         std::lock_guard lock(fft_mutex_);
         latest_fft_ = {};
