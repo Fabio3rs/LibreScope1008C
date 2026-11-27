@@ -644,6 +644,7 @@ void check_integrity_across_byte_boundaries(bool raw,
     const size_t header_bytes = sizeof(CaptureFileHeader) + (raw ? sizeof(CaptureTransformExtension) : 0) +
                                 (identity ? sizeof(CaptureSegmentExtension) : 0);
     const size_t block_bytes = sizeof(BlockHeader) + points * 4 * (raw ? sizeof(core::RawSample) : sizeof(float));
+    const bool check_index = raw || identity.has_value();
     auto check_candidate = [&](const std::vector<uint8_t>& bytes, size_t complete_blocks,
                                bool header_valid, bool indexable, const std::string& context) {
         write_entire_file(candidate, bytes);
@@ -651,7 +652,7 @@ void check_integrity_across_byte_boundaries(bool raw,
         if (reader.open(candidate).has_value() != header_valid)
             throw std::runtime_error(context + ": unexpected file header verdict");
         if (!header_valid) {
-            if (raw) {
+            if (check_index) {
                 IndexedCaptureReader index;
                 TEST_ASSERT(!index.open_file(candidate));
                 const auto result = recover_capture(candidate, recovered);
@@ -662,7 +663,7 @@ void check_integrity_across_byte_boundaries(bool raw,
         const auto report = reader.audit_integrity();
         if (report.status == CaptureIntegrityStatus::Complete || report.total_blocks_found > complete_blocks)
             throw std::runtime_error(context + ": audit accepted more data than the file can verify");
-        if (raw) {
+        if (check_index) {
             IndexedCaptureReader index;
             if (index.open_file(candidate).has_value() != indexable ||
                 (indexable && index.total_blocks() != complete_blocks))
@@ -705,11 +706,56 @@ void check_integrity_across_byte_boundaries(bool raw,
     }
 
     auto changed = valid;
-    for (size_t offset = raw ? 0 : header_bytes; offset < changed.size(); ++offset) {
+    for (size_t offset = check_index ? 0 : header_bytes; offset < changed.size(); ++offset) {
         changed[offset] ^= 1;
         check_candidate(changed, block_count, offset >= header_bytes, false,
                         "single-bit change at byte " + std::to_string(offset));
         changed[offset] ^= 1;
+    }
+    if (identity) {
+        CaptureReader baseline;
+        TEST_ASSERT(baseline.open(original));
+        const auto expected = baseline.read_next_block();
+        TEST_ASSERT(expected);
+        auto damaged_payload = valid;
+        damaged_payload[header_bytes + block_bytes + sizeof(BlockHeader)] ^= 1;
+        const auto recover_prefix = [&](const std::vector<uint8_t>& damaged) {
+            write_entire_file(candidate, damaged);
+            const auto result = recover_capture(candidate, recovered);
+            TEST_ASSERT(result && result->success && result->valid_blocks_recovered == 1);
+            TEST_ASSERT(read_entire_file(candidate) == damaged);
+            CaptureReader sequential;
+            TEST_ASSERT(sequential.open(recovered));
+            const auto audit = sequential.audit_integrity();
+            TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps &&
+                        audit.total_blocks_found == 1 && audit.has_terminal_gap &&
+                        !audit.has_completion_trailer);
+            TEST_ASSERT(sequential.open(recovered));
+            const auto actual = sequential.read_next_block();
+            TEST_ASSERT(actual && actual->sequence_id == expected->sequence_id &&
+                        actual->host_timestamp_ns == expected->host_timestamp_ns &&
+                        actual->time_quality == expected->time_quality);
+            TEST_ASSERT(actual->channels == expected->channels && actual->raw_channels == expected->raw_channels);
+            IndexedCaptureReader index;
+            TEST_ASSERT(index.open_file(recovered) && index.total_blocks() == 1);
+            TEST_ASSERT(index.terminal_gap_offsets().size() == 1);
+            const auto indexed = index.read_block(0);
+            TEST_ASSERT(indexed && indexed->sequence_id == actual->sequence_id);
+            if (raw) {
+                for (size_t ch = 0; ch < 4; ++ch) {
+                    std::vector<float> physical;
+                    core::convert_adc_to_physical(actual->raw_channels[ch], actual->transforms[ch], physical);
+                    TEST_ASSERT(indexed->channels[ch] == physical);
+                }
+            } else {
+                TEST_ASSERT(indexed->channels == actual->channels);
+            }
+            sequential.close();
+            index.close();
+            safe_remove(recovered);
+        };
+        recover_prefix({valid.begin(), valid.begin() + header_bytes + block_bytes + sizeof(BlockHeader) + 1});
+        recover_prefix(damaged_payload);
     }
     if (raw) {
         constexpr float largest = std::numeric_limits<float>::max();
@@ -748,6 +794,7 @@ void test_v4_integrity_across_byte_boundaries() {
 
 void test_v5_integrity_across_byte_boundaries() {
     check_integrity_across_byte_boundaries(true, CaptureSegmentIdentity{{1}, 1});
+    check_integrity_across_byte_boundaries(false, CaptureSegmentIdentity{{2}, 1});
 }
 
 void test_segment_identity_encoding() {
