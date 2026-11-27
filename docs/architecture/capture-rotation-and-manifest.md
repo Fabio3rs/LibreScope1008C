@@ -127,14 +127,14 @@ O gravador gera `<nome-base>.manifest.json` ao lado dos segmentos. Após fechar 
 
 A abertura exclusiva recusa manifesto já existente. Sessões com nomes-base distintos podem compartilhar um diretório. Um segmento ainda aberto no instante de uma interrupção pode estar ausente do último checkpoint. A descoberta desse segmento e a sincronização durável continuam em validação.
 
-## Evolução proposta para a identidade de sessão (C07)
+## Identidade de sessão no LSREC v5 e no manifesto v2 (C07)
 
 Os manifestos v1 vinculam os arquivos por nome, ordem, sequência e CRC integral. A reconstrução ainda depende da seleção dos arquivos pelo operador. O timestamp de início pertence a cada segmento e pode mudar na rotação.
 
-- Gerar um UUID por abertura bem-sucedida do gravador rotativo e preservá-lo até o encerramento, inclusive após reabertura do transporte USB.
-- Acrescentar uma extensão em uma nova versão LSREC, com os 16 bytes do UUID, índice de segmento de 32 bits little-endian a partir de 1 e CRC32 da extensão. O leitor valida versão, tamanho, UUID e índice antes de expor o segmento ao replay.
-- Publicar o mesmo UUID no manifesto v2 e exigir a correspondência com todos os segmentos e seus índices. O replay continua aceitando manifestos v1 e legados sem campo de versão para capturas antigas.
-- Na reconstrução, agrupar pela identidade gravada no arquivo e usar os índices para marcar lacunas. Recusar conjunto ambíguo com mais de um UUID para o mesmo caminho base. Manter o caminho legado de reconstrução quando todos os segmentos forem antigos.
+- O gravador rotativo gera um UUID por sessão e o preserva até o encerramento, inclusive após reabertura do transporte USB.
+- O LSREC v5 acrescenta 24 bytes após o cabeçalho fixo e a extensão de transformação, quando presente. São 16 bytes de UUID, quatro de índice de segmento little-endian a partir de 1 e quatro de CRC32 little-endian sobre os 20 bytes anteriores. O leitor valida versão, tamanho, UUID e índice antes de expor o segmento ao replay.
+- O manifesto v2 publica o mesmo UUID e o replay exige correspondência com todos os segmentos e seus índices. O replay continua aceitando manifestos v1 e legados sem campo de versão para capturas antigas.
+- A reconstrução confere os índices com os nomes dos arquivos, marca lacunas e recusa múltiplos UUIDs para o mesmo caminho base. Se todos os segmentos encontrados forem legados, emite um manifesto v1.
 - Verificar duas sessões com a mesma configuração e sequência inicial, substituindo um segmento e atualizando o CRC no manifesto. O replay deve rejeitar o UUID divergente. Verificar também índice duplicado, extensão corrompida, manifesto removido e leitura das versões anteriores.
 
 O UUID identifica a origem comum dos segmentos. O CRC32 detecta corrupção acidental.
