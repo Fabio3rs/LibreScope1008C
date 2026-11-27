@@ -998,6 +998,7 @@ struct Session {
         preview.blocks = 0;
         preview.recording = record_enabled;
         preview.is_single = single_mode;
+        if (single_mode) preview.set_state(Preview::State::Armed);
         worker_error.clear();
         last_error.clear();
         state = single_mode ? "armed" : (record_enabled ? "starting" : "acquiring");
