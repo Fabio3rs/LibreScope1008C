@@ -1,4 +1,4 @@
-"""Inspect raw DRC frames starting at a verified waveform offset."""
+"""Inspect raw DRC frames without assuming a sample rate or a calibration."""
 
 import argparse
 import hashlib
@@ -8,9 +8,28 @@ import struct
 
 
 FRAME_CHANNEL_HEADER = struct.Struct("<IHH")
+CURSOR_PAYLOAD_BYTES = (2, 6, 6)
+CURSOR_COMMON_BYTES = 26  # Four-byte field before options and 22 bytes after them.
+FFT_OPTIONS_BYTES = 28
+METADATA_TAIL_BYTES = 2934
 
 
-def inspect(source, waveform_offset):
+def metadata_end(source):
+    cursor_type = source.read(2)
+    if len(cursor_type) != 2:
+        raise ValueError("truncated cursor metadata")
+    mode, = struct.unpack("<H", cursor_type)
+    if mode >= len(CURSOR_PAYLOAD_BYTES):
+        raise ValueError(f"unsupported cursor mode {mode}; supply --waveform-offset")
+    source.seek(CURSOR_PAYLOAD_BYTES[mode] + CURSOR_COMMON_BYTES, 1)
+    fft_marker = source.read(4)
+    if len(fft_marker) != 4:
+        raise ValueError("truncated FFT marker")
+    fft_enabled, = struct.unpack("<I", fft_marker)
+    return source.tell() + (FFT_OPTIONS_BYTES if fft_enabled else 0) + METADATA_TAIL_BYTES
+
+
+def inspect(source, waveform_offset=None):
     source.seek(0, 2)
     file_size = source.tell()
     source.seek(0x14)
@@ -24,7 +43,10 @@ def inspect(source, waveform_offset):
                 raise ValueError(f"truncated channel metadata for CH{channel}")
             enabled_channels.append(channel)
 
-    if not source.tell() <= waveform_offset < file_size:
+    channel_table_end = source.tell()
+    if waveform_offset is None:
+        waveform_offset = metadata_end(source)
+    if not channel_table_end <= waveform_offset < file_size:
         raise ValueError("waveform offset is outside the data following the channel table")
     if not enabled_channels:
         raise ValueError("no enabled channels in the segment")
@@ -72,8 +94,8 @@ def inspect(source, waveform_offset):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
-    parser.add_argument("--waveform-offset", required=True, type=lambda arg: int(arg, 0),
-                        help="verified first waveform byte, in decimal or hexadecimal")
+    parser.add_argument("--waveform-offset", type=lambda arg: int(arg, 0),
+                        help="override the first waveform byte, in decimal or hexadecimal")
     args = parser.parse_args()
     try:
         with args.file.open("rb") as source:
