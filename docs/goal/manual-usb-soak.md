@@ -56,3 +56,21 @@ python3 tools/run_manual_soak.py validate /caminho/librescope_acqd /var/tmp/libr
 O smoke usa o simulador e grava Float32. Ele exercita a criação, a rotação e a validação final. A validação final espera uma captura USB por padrão e confere o backend registrado no comando em `run.json` e verifica o formato Raw16 e a presença dos oito canais no cabeçalho de cada segmento. Use `--device sim` para validar explicitamente uma sessão simulada.
 
 Com o projeto compilado, `ctest --test-dir <build> -R TestManualSoakWorkflow --output-on-failure` automatiza esse smoke. O teste também verifica que a duração padrão de oito horas recusa uma sessão curta, que um diretório usado não é sobrescrito e que um overrun no log impede o aceite final.
+
+## Teste de retomada USB em bancada
+
+Use uma sessão exclusiva de dois minutos, independente do ensaio de oito horas. No Windows, execute os mesmos comandos com `py -3` e caminhos Windows para os binários e a pasta.
+
+```sh
+python3 tools/run_manual_soak.py capture /caminho/librescope_acqd /var/tmp/librescope-usb-retomada --seconds 120 --rotate-seconds 10 --usb-timing
+```
+
+Após a primeira rotação, desconecte o Hantek e espere o log registrar a interrupção. Reconecte antes de terminar o tempo da sessão. Se estiver usando WSL2 e o dispositivo tiver saído do Linux, restabeleça o encaminhamento USB/IP e anote essa intervenção. Mantenha o mesmo daemon em execução e confirme que os blocos voltaram a chegar.
+
+Depois do encerramento, rode o auditor em modo final com a contagem esperada de lacunas.
+
+```sh
+python3 tools/audit_soak_manifest.py /caminho/librescope_acqd /var/tmp/librescope-usb-retomada/roll.lsrec.manifest.json --expected-gaps 1 --expected-storage raw --expected-channel-mask 255
+```
+
+Guarde o log com o opcode, a sequência esperada, as tentativas de rearme e a sequência retomada. Confira em `run.json` a saída zero e em `capture.log` os contadores de overruns e descartes de fila. No replay, navegue para os dois lados da lacuna e exporte um recorte que cruze a fronteira. No CSV, apenas a primeira amostra válida após a retomada deve ter `Gap=1`. Registre separadamente se o USB/IP precisou de nova associação e quanto tempo transcorreu até a retomada do daemon.
