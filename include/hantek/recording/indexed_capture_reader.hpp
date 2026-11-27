@@ -68,6 +68,7 @@ struct IndexedSegment {
     std::filesystem::path path;
     CaptureFileHeader header{};
     uint32_t transform_crc32{};
+    std::optional<CaptureSegmentIdentity> identity;
     std::array<core::PhysicalUnit, 8> channel_units{};
     uint64_t start_global_sample{0};
     uint64_t total_samples_per_channel{0};

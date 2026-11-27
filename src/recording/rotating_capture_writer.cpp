@@ -8,6 +8,8 @@
 #include <sstream>
 #include <fstream>
 #include <algorithm>
+#include <limits>
+#include <random>
 
 namespace hantek::recording {
 
@@ -40,6 +42,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     current_writer_ = std::move(other.current_writer_);
     current_segment_path_ = std::move(other.current_segment_path_);
     current_segment_index_ = other.current_segment_index_;
+    session_uuid_ = other.session_uuid_;
     max_rotation_ns_.store(other.max_rotation_ns(), std::memory_order_relaxed);
     current_segment_first_seq_ = other.current_segment_first_seq_;
     current_segment_last_seq_ = other.current_segment_last_seq_;
@@ -78,6 +81,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     current_writer_ = std::move(other.current_writer_);
     current_segment_path_ = std::move(other.current_segment_path_);
     current_segment_index_ = other.current_segment_index_;
+    session_uuid_ = other.session_uuid_;
     max_rotation_ns_.store(other.max_rotation_ns(), std::memory_order_relaxed);
     current_segment_first_seq_ = other.current_segment_first_seq_;
     current_segment_last_seq_ = other.current_segment_last_seq_;
@@ -130,6 +134,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::check_disk_reserve
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(uint64_t next_seq) {
+    if (current_segment_index_ >= std::numeric_limits<uint32_t>::max())
+        return std::unexpected(core::DeviceError::BufferOverflow);
     ++current_segment_index_;
     current_segment_path_ = make_segment_path(current_segment_index_);
 
@@ -145,7 +151,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
         creation_,
         ranges_,
         true,
-        transforms_
+        transforms_,
+        CaptureSegmentIdentity{session_uuid_, static_cast<uint32_t>(current_segment_index_)}
     );
     if (!res) return res;
 
@@ -227,6 +234,14 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     }
 
     current_segment_index_ = 0;
+    try {
+        std::random_device random;
+        for (auto& byte : session_uuid_) byte = static_cast<uint8_t>(random());
+    } catch (const std::exception&) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
+    session_uuid_[6] = (session_uuid_[6] & 0x0f) | 0x40;
+    session_uuid_[8] = (session_uuid_[8] & 0x3f) | 0x80;
     max_rotation_ns_.store(0, std::memory_order_relaxed);
     global_total_blocks_ = 0;
     global_total_samples_per_channel_ = 0;
@@ -410,7 +425,8 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     }
 
     Json::object root;
-    root["manifest_version"] = 1;
+    root["manifest_version"] = 2;
+    root["session_uuid"] = format_session_uuid(session_uuid_);
     root["base_file_path"] = utf8_path(base_path_);
     root["sample_rate_hz"] = sample_rate_;
     root["channel_rate_hz"] = channel_rate_hz_;

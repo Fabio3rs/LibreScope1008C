@@ -245,8 +245,13 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     std::string err;
     auto json = json11::Json::parse(text, err);
     if (!err.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
-    if (json.object_items().contains("manifest_version") &&
-        (!json["manifest_version"].is_number() || json["manifest_version"].number_value() != 1))
+    const auto& version = json["manifest_version"];
+    const bool identified = version.is_number() && version.number_value() == 2;
+    if (json.object_items().contains("manifest_version") && !identified &&
+        (!version.is_number() || version.number_value() != 1))
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    const auto& session_uuid = json["session_uuid"].string_value();
+    if (identified && session_uuid.size() != 36)
         return std::unexpected(core::DeviceError::InvalidParameter);
 
     auto segs_array = json["segments"].array_items();
@@ -317,6 +322,13 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             close();
             return res;
         }
+        const auto& identity = segments_.back().identity;
+        if (identified && (!identity || identity->index != i + 1 ||
+            segment["index"].number_value() != identity->index ||
+            format_session_uuid(identity->session_uuid) != session_uuid)) {
+            close();
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
     }
 
     if (json["trailing_omitted_segments"].number_value() > 0)
@@ -350,6 +362,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     if (expected_crc) {
         accumulate_crc(header);
         if (reader.transform_extension()) accumulate_crc(*reader.transform_extension());
+        if (reader.segment_identity()) accumulate_crc(encode_segment_identity(*reader.segment_identity()));
     }
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
@@ -510,6 +523,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         static_cast<double>(seg.total_samples_per_channel) / segment_sample_rate(header);
     seg.terminal_gap = terminal_gap || gap_before_segment;
 
+    seg.identity = reader.segment_identity();
     segments_.push_back(std::move(seg));
     return {};
 }
@@ -660,7 +674,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     if (cursor.segment != entry.segment_index) {
         if (const auto opened = reader.open(seg.path); !opened)
             return std::unexpected(indexed_read_error(opened.error()));
-        if (reader.header().header_crc32 != seg.header.header_crc32 ||
+        if (reader.header().header_crc32 != seg.header.header_crc32 || reader.segment_identity() != seg.identity ||
             (reader.transform_extension() ? reader.transform_extension()->crc32 : 0) != seg.transform_crc32)
             return std::unexpected(core::DeviceError::IoError);
         cursor.segment = entry.segment_index;

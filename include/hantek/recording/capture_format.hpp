@@ -289,6 +289,18 @@ struct CaptureSegmentIdentity {
 
 using CaptureSegmentExtension = std::array<uint8_t, 24>;
 
+inline std::string format_session_uuid(const std::array<uint8_t, 16>& uuid) {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::string result;
+    result.reserve(36);
+    for (size_t i = 0; i < uuid.size(); ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) result.push_back('-');
+        result.push_back(digits[uuid[i] >> 4]);
+        result.push_back(digits[uuid[i] & 15]);
+    }
+    return result;
+}
+
 inline bool valid_segment_identity(const CaptureSegmentIdentity& identity) noexcept {
     return identity.index != 0 &&
         std::ranges::any_of(identity.session_uuid, [](uint8_t byte) { return byte != 0; });

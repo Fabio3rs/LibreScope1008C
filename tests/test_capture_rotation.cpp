@@ -139,7 +139,8 @@ void test_rotation_preserves_raw_transforms() {
     for (const auto& segment : segments) {
         CaptureReader reader;
         TEST_ASSERT(reader.open(segment.file_path));
-        TEST_ASSERT(reader.header().version == CAPTURE_FORMAT_VERSION_4);
+        TEST_ASSERT(reader.header().version == CAPTURE_FORMAT_VERSION_5);
+        TEST_ASSERT(reader.segment_identity() && reader.segment_identity()->index == segment.index);
         TEST_ASSERT(std::abs(reader.raw_transform(0).raw_to_physical(2548) + 50.0f) < 1e-5f);
         TEST_ASSERT(reader.audit_integrity().status == CaptureIntegrityStatus::Complete);
     }
@@ -216,7 +217,8 @@ void test_manifest_generation_and_validation() {
     auto json = json11::Json::parse(json_text, err);
     TEST_ASSERT(err.empty());
 
-    TEST_ASSERT(json["manifest_version"].int_value() == 1);
+    TEST_ASSERT(json["manifest_version"].int_value() == 2);
+    TEST_ASSERT(json["session_uuid"].string_value().size() == 36);
     TEST_ASSERT(json["total_blocks"].string_value() == "12");
     TEST_ASSERT(json["total_samples_per_channel"].string_value() == std::to_string(12 * 200));
     TEST_ASSERT(json["closure_reason"].string_value() == "Normal");
@@ -231,6 +233,8 @@ void test_manifest_generation_and_validation() {
         TEST_ASSERT(std::filesystem::exists(seg_path));
         CaptureReader reader;
         TEST_ASSERT(reader.open(seg_path));
+        TEST_ASSERT(reader.segment_identity());
+        TEST_ASSERT(format_session_uuid(reader.segment_identity()->session_uuid) == json["session_uuid"].string_value());
         const auto first = reader.read_next_block();
         TEST_ASSERT(first && first->host_timestamp_ns);
         auto last_stamp = *first->host_timestamp_ns;

@@ -141,6 +141,7 @@ private:
     CaptureWriter current_writer_;
     std::filesystem::path current_segment_path_;
     size_t current_segment_index_{0};
+    std::array<uint8_t, 16> session_uuid_{};
     std::atomic_uint64_t max_rotation_ns_{0};
     uint64_t current_segment_first_seq_{0};
     uint64_t current_segment_last_seq_{0};
