@@ -246,6 +246,20 @@ void test_batch_frequency_partial_periods() {
     TEST_ASSERT(batch.calculate_statistics(0).estimated_freq_hz == 0);
 }
 
+void test_edge_measurements_reject_nonfinite_input() {
+    const std::array<float, 6> pulse{0, 0, 1, 1, 0, 0};
+    for (const double dt : {std::numeric_limits<double>::infinity(),
+                            std::numeric_limits<double>::quiet_NaN()}) {
+        TEST_ASSERT(!SignalProcessor::calculate_rise_time(pulse, dt));
+        TEST_ASSERT(!SignalProcessor::calculate_fall_time(pulse, dt));
+    }
+    const auto inf = std::numeric_limits<float>::infinity();
+    const std::array<float, 5> signal{-1, inf, -1, 1, -1};
+    TEST_ASSERT(SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Rising, 0) == 3);
+    TEST_ASSERT(SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Falling, 0) == 4);
+    TEST_ASSERT(!SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Falling, inf));
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - DSP & Measurements Tests ===\n";
 
@@ -254,6 +268,7 @@ int main() {
     run_test("Pulse 25% Duty Cycle & Width Measurement", test_pulse_width_25_percent);
     run_test("Pulse measurement requires a complete cycle between gaps", test_pulse_does_not_cross_invalid_samples);
     run_test("Software Trigger Point Edge Detection", test_soft_trigger_detection);
+    run_test("Edge measurements reject non-finite input", test_edge_measurements_reject_nonfinite_input);
     run_test("Signal Decimation and Linear Interpolation", test_decimation_and_interpolation);
     run_test("PreMeas Outlier Rejection and Calibrated Vpp", test_pre_meas_and_calibrated_vpp);
     run_test("FFT 1000 Hz Sine Peak Detection (Hanning)", test_fft_sine_peak);

@@ -143,7 +143,7 @@ public:
         std::span<const float> samples,
         double dt
     ) {
-        if (samples.size() < 4 || dt <= 0.0) return std::nullopt;
+        if (samples.size() < 4 || !std::isfinite(dt) || dt <= 0.0) return std::nullopt;
         float vmin = std::numeric_limits<float>::infinity();
         float vmax = -std::numeric_limits<float>::infinity();
         size_t finite_count = 0;
@@ -205,7 +205,7 @@ public:
         std::span<const float> samples,
         double dt
     ) {
-        if (samples.size() < 4 || dt <= 0.0) return std::nullopt;
+        if (samples.size() < 4 || !std::isfinite(dt) || dt <= 0.0) return std::nullopt;
         float vmin = std::numeric_limits<float>::infinity();
         float vmax = -std::numeric_limits<float>::infinity();
         size_t finite_count = 0;
@@ -331,9 +331,10 @@ public:
         core::TriggerSlope slope,
         float level_volts
     ) {
-        if (samples.size() < 2) return std::nullopt;
+        if (samples.size() < 2 || !std::isfinite(level_volts)) return std::nullopt;
 
         for (size_t i = 1; i < samples.size(); ++i) {
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) continue;
             if (slope == core::TriggerSlope::Rising) {
                 if (samples[i - 1] <= level_volts && samples[i] > level_volts) {
                     return i;
