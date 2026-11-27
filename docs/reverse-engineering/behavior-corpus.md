@@ -83,3 +83,9 @@ Execute `python tools/check_vendor_fft_corpus.py <differential.jsonl>` para veri
 Nos 18 pares linear/dB da DLL, amplitudes positivas seguiram `20 log10(magnitude)`. Bins de magnitude zero repetiram a leitura em dB do último bin positivo. Em DC retangular de 1 V, os 511 bins nulos repetiram 6,0206 dB. Uma varredura com DC entre 0 e 10 µV observou 0 dB para entrada nula e −1.993,98 dB para 10⁻¹⁰⁰ V, confirmando ausência de um piso fixo nessa faixa. O LibreScope exibe −120 dB para magnitudes até 10⁻¹² V. Dados da varredura em `.work/vendor-fft/db-floor.csv`.
 
 Na revisão ae4b459, reexecutei o probe Windows x86 em N=1.024 com a HTFFTDll.dll do hash acima. Os 36 pares passaram no verificador DFT. A diferença máxima entre as magnitudes novas e as de differential-n1024.jsonl foi zero em ambas as implementações. Saída local differential-ae4b459.jsonl com SHA-256 76e96c492ae0ff194aee2f06791979a4ccfe56a3b172c637ce363a39fd070530.
+
+### Sinal na frequência de Nyquist
+
+O argumento `--nyquist` acrescenta ao probe um sinal que alterna +1 V e −1 V a cada amostra. Execute `vendor_fft_probe <DLL> <N> --nyquist` e passe o JSONL ao `check_vendor_fft_corpus.py <JSONL> <N> --nyquist`. No Windows x86, a DLL identificada acima e o LibreScope passaram nas referências DFT independentes para N de 256, 512, 1.024 e 2.048. Foram 48 pares por tamanho, com seis janelas e duas escalas.
+
+Com janela retangular e escala linear, a DLL retornou zero em todos os seus N/2 bins para esse sinal. O LibreScope retornou 1 V de pico no bin N/2, que está incluído em sua saída. As outras janelas foram conferidas contra suas próprias referências de ponderação. Em N=256, os modos anteriores também passaram com 36 pares no modo padrão e 48 com `--impulse`.

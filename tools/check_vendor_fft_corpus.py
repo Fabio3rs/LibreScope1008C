@@ -11,10 +11,11 @@ from pathlib import Path
 
 SIGNALS = ("sine_1vpk_bin64", "sine_1vpk_bin64_5", "dc_1v")
 IMPULSE = "impulse_n_over_8"
+NYQUIST = "nyquist_1vpk"
 TOLERANCE = 1e-6
 
 
-def reference_linear(n, vendor=False, include_impulse=False):
+def reference_linear(n, vendor=False, extra=None):
     """Compute the probe spectra directly from the input and window weights."""
     cosines = [(1,), (.5, -.5), (.54, -.46), (.42, -.5, .08), None,
                (.5, -.965, .645, -.194, .0161)]
@@ -33,8 +34,11 @@ def reference_linear(n, vendor=False, include_impulse=False):
             if not vendor:
                 samples = [struct.unpack("f", struct.pack("f", sample))[0] for sample in samples]
             weighted[signal, window] = [s * w / weight_sum for s, w in zip(samples, weights)]
-        if include_impulse:
+        if extra == IMPULSE:
             weighted[IMPULSE, window] = [weights[i] / weight_sum if i == n // 8 else 0 for i in range(n)]
+        if extra == NYQUIST:
+            weighted[NYQUIST, window] = [(-1 if i % 2 else 1) * w / weight_sum
+                                         for i, w in enumerate(weights)]
 
     magnitudes = {key: [] for key in weighted}
     for k in range(n // 2 + 1):
@@ -45,11 +49,11 @@ def reference_linear(n, vendor=False, include_impulse=False):
     return magnitudes
 
 
-def check(path, n, include_impulse=False):
-    signals = (*SIGNALS, IMPULSE) if include_impulse else SIGNALS
+def check(path, n, extra=None):
+    signals = (*SIGNALS, extra) if extra else SIGNALS
     expected = set(itertools.product(signals, range(6), range(2)))
-    reference = reference_linear(n, include_impulse=include_impulse)
-    vendor_reference = reference_linear(n, vendor=True, include_impulse=include_impulse)
+    reference = reference_linear(n, extra=extra)
+    vendor_reference = reference_linear(n, vendor=True, extra=extra)
     seen = set()
     spectra = {}
     with path.open(encoding="utf-8") as corpus:
@@ -110,10 +114,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
     parser.add_argument("n", nargs="?", type=int, choices=(256, 512, 1024, 2048), default=1024)
-    parser.add_argument("--impulse", action="store_true")
+    extras = parser.add_mutually_exclusive_group()
+    extras.add_argument("--impulse", dest="extra", action="store_const", const=IMPULSE)
+    extras.add_argument("--nyquist", dest="extra", action="store_const", const=NYQUIST)
     args = parser.parse_args()
     try:
-        check(args.corpus, args.n, args.impulse)
+        check(args.corpus, args.n, args.extra)
     except (ValueError, OSError, KeyError, TypeError) as error:
         sys.exit(str(error))
-    print(f"{48 if args.impulse else 36} pairs checked against direct DFT references for LibreScope and the vendor.")
+    print(f"{48 if args.extra else 36} pairs checked against direct DFT references for LibreScope and the vendor.")
