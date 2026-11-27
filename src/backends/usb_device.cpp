@@ -646,6 +646,8 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
         if (!result) return result;
     }
     if (scan) {
+        // The original sends C2 about 1.87 s after C0 even when A5 still
+        // reports zero. See the Scan startup trace in usb-protocol.md.
         const auto deadline = std::chrono::steady_clock::now() + 1870ms;
         while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline) {
             {
