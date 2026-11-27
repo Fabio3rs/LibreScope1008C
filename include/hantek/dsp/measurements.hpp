@@ -364,11 +364,15 @@ public:
             size_t end = std::min(static_cast<size_t>((i + 1) * step), input.size());
             if (start >= end) start = end - 1;
 
-            float sum = 0.0f;
+            double sum = 0.0;
             for (size_t j = start; j < end; ++j) {
+                if (!std::isfinite(input[j])) {
+                    sum = std::numeric_limits<double>::quiet_NaN();
+                    break;
+                }
                 sum += input[j];
             }
-            output.push_back(sum / static_cast<float>(end - start));
+            output.push_back(static_cast<float>(sum / static_cast<double>(end - start)));
         }
 
         return output;
@@ -389,11 +393,15 @@ public:
             size_t idx = static_cast<size_t>(pos);
             double frac = pos - idx;
 
-            if (idx + 1 < input.size()) {
+            if (i == target_points - 1) {
+                output.push_back(input.back());
+            } else if (frac == 0.0) {
+                output.push_back(input[idx]);
+            } else if (!std::isfinite(input[idx]) || !std::isfinite(input[idx + 1])) {
+                output.push_back(std::numeric_limits<float>::quiet_NaN());
+            } else {
                 float val = static_cast<float>((1.0 - frac) * input[idx] + frac * input[idx + 1]);
                 output.push_back(val);
-            } else {
-                output.push_back(input.back());
             }
         }
 

@@ -260,6 +260,20 @@ void test_edge_measurements_reject_nonfinite_input() {
     TEST_ASSERT(!SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Falling, inf));
 }
 
+void test_resampling_preserves_gaps_and_finite_values() {
+    const auto high = std::numeric_limits<float>::max();
+    const auto gap = std::numeric_limits<float>::quiet_NaN();
+    const std::array<float, 4> samples{high, high, 1.0f, gap};
+    const auto reduced = SignalProcessor::decimate(samples, 2);
+    TEST_ASSERT(reduced.size() == 2 && reduced[0] == high && std::isnan(reduced[1]));
+
+    const std::array<float, 4> trace{1.0f, gap, 3.0f, 5.0f};
+    const auto expanded = SignalProcessor::interpolate_linear_2x(trace);
+    TEST_ASSERT(expanded.size() == 7);
+    TEST_ASSERT(expanded[0] == 1 && expanded[4] == 3 && expanded[5] == 4 && expanded[6] == 5);
+    TEST_ASSERT(std::isnan(expanded[1]) && std::isnan(expanded[2]) && std::isnan(expanded[3]));
+}
+
 int main() {
     std::cout << "=== Hantek 1008C - DSP & Measurements Tests ===\n";
 
@@ -270,6 +284,7 @@ int main() {
     run_test("Software Trigger Point Edge Detection", test_soft_trigger_detection);
     run_test("Edge measurements reject non-finite input", test_edge_measurements_reject_nonfinite_input);
     run_test("Signal Decimation and Linear Interpolation", test_decimation_and_interpolation);
+    run_test("Resampling preserves gaps and finite values", test_resampling_preserves_gaps_and_finite_values);
     run_test("PreMeas Outlier Rejection and Calibrated Vpp", test_pre_meas_and_calibrated_vpp);
     run_test("FFT 1000 Hz Sine Peak Detection (Hanning)", test_fft_sine_peak);
     run_test("FFT dBV Scaling (Peak vs RMS -3.01 dB) & DC Validation", test_fft_dbv_scaling_and_windows);
