@@ -84,7 +84,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     connect(&service_, &QLocalSocket::connected, this, [this] {
         preview_revision_.clear();
         service_request({{"op", "latest"}});
-        timer_->start(150);
+        timer_->start(50);
     });
     connect(&service_, &QLocalSocket::readyRead, this, &OscilloscopeController::service_reply);
     service_reply_timer_ = new QTimer(this);
