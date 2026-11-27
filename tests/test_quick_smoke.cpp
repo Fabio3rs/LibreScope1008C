@@ -790,7 +790,9 @@ int main(int argc, char* argv[]) {
         std::copy_n(signature, sizeof(signature) - 1, setup.data());
         setup[0x24] = 1;
         setup[0x28] = 6;
+        setup[0x2a] = 1;
         setup[0x2c] = 7;
+        setup[0x2e] = 1;
         setup[0x32] = 1;
         QFile setFile(setPath);
         if (!setFile.open(QIODevice::WriteOnly) || setFile.write(setup) != setup.size())
@@ -802,7 +804,8 @@ int main(int argc, char* argv[]) {
         if (!acceptFile(restoreDialog, setPath) || sessionDialog->property("fileError").toBool() ||
             scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A" ||
             !scope_ctrl.isChannelInverted(0) || scope_ctrl.getChannelVoltDiv(1) != secondScale ||
-            !scope_ctrl.isChannelActive(0) || scope_ctrl.isChannelActive(1))
+            !scope_ctrl.isChannelActive(0) || scope_ctrl.isChannelActive(1) ||
+            !sessionDialog->property("fileStatus").toString().contains("acoplamento e o limite de banda"))
             return smoke_failure(__LINE__);
 
         if (!setFile.open(QIODevice::WriteOnly | QIODevice::Truncate) || setFile.write(setup.left(0x30)) != 0x30)

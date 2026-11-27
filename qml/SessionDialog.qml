@@ -225,6 +225,8 @@ Dialog {
                 root.fileError = !result.success
                 root.fileStatus = !result.success ? result.error :
                     (result.imported_set ? "Ajustes verticais importados." : "Sessão restaurada.")
+                if (result.success && result.import_notice)
+                    root.fileStatus += " " + result.import_notice
             }
         }
     }
