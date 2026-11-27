@@ -482,7 +482,7 @@ void test_runtime_capacity() {
     TEST_ASSERT((received == std::vector<uint64_t>{0, 1, 2}));
 }
 
-void test_queue_absorbs_periodic_flush_stall() {
+void check_periodic_flush_stall(bool fail_flush) {
     using namespace std::chrono_literals;
     std::promise<void> flush_entered;
     auto entered = flush_entered.get_future();
@@ -498,6 +498,7 @@ void test_queue_absorbs_periodic_flush_stall() {
             flush_entered.set_value();
             if (release.wait_for(2s) != std::future_status::ready)
                 return std::unexpected(core::DeviceError::Timeout);
+            if (fail_flush) return std::unexpected(core::DeviceError::IoError);
         }
         return {};
     }, QueueOverflowPolicy::StopOnOverflow, 3);
@@ -511,9 +512,15 @@ void test_queue_absorbs_periodic_flush_stall() {
     queue.finish();
     const auto final = queue.statistics();
     TEST_ASSERT(stalled.occupied_slots == 3 && stalled.peak_size == 3);
-    TEST_ASSERT(final.occupied_slots == 0 && final.rejected == 0 && final.abandoned == 0);
-    TEST_ASSERT(final.max_flush_ns > 0 && queue.error() == core::DeviceError::None);
-    TEST_ASSERT((received == std::vector<uint64_t>{0, 1, 2, 3}));
+    TEST_ASSERT(final.occupied_slots == 0 && final.in_flight_bytes == 0 && final.rejected == 0);
+    TEST_ASSERT(final.max_flush_ns > 0);
+    if (fail_flush) {
+        TEST_ASSERT(queue.error() == core::DeviceError::IoError && final.abandoned == 3);
+        TEST_ASSERT(received == std::vector<uint64_t>{0});
+    } else {
+        TEST_ASSERT(queue.error() == core::DeviceError::None && final.abandoned == 0);
+        TEST_ASSERT((received == std::vector<uint64_t>{0, 1, 2, 3}));
+    }
 }
 
 int main() {
@@ -534,7 +541,9 @@ int main() {
     run_test("test_raw16_preservation_in_queue", test_raw16_preservation_in_queue);
     run_test("test_preview_decoupling_under_heavy_load", test_preview_decoupling_under_heavy_load);
     run_test("test_runtime_capacity", test_runtime_capacity);
-    run_test("queue absorbs a periodic flush stall", test_queue_absorbs_periodic_flush_stall);
+    run_test("queue absorbs a periodic flush stall", [] { check_periodic_flush_stall(false); });
+    run_test("queue accounts for pending blocks when periodic flush fails",
+             [] { check_periodic_flush_stall(true); });
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;
