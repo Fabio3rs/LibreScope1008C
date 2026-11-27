@@ -898,6 +898,7 @@ ApplicationWindow {
                                 onTriggered: replayExportMenu.selectTimeReference("absolute")
                             }
                             MenuItem {
+                                objectName: "replayExportDisplayedBlockItem"
                                 height: Math.max(44, implicitHeight)
                                 enabled: scopeController && scopeController.replayBlockNumber > 0 &&
                                          !scopeController.replayIndexing && !scopeController.running

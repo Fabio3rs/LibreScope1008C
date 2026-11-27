@@ -1870,12 +1870,21 @@ int main(int argc, char* argv[]) {
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
     const auto displayedCsv = gapDir.filePath(QStringLiteral("bloco exibido.csv"));
-    if (!exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(displayedCsv)) ||
-        !exportDialog->setProperty("timeReference", "sample") ||
-        !exportDialog->setProperty("displayedBlockOnly", true) ||
+    window->resize(800, 480);
+    auto* displayedItem = window->findChild<QQuickItem*>("replayExportDisplayedBlockItem");
+    if (!QTest::qWaitFor([&] { return window->size() == QSize(800, 480) && exportFitsBanner(); }) ||
+        !tapChannelControl(exportButton) ||
+        !QTest::qWaitFor([&] { return displayedItem && displayedItem->isVisible(); }) ||
+        !tapChannelControl(displayedItem) ||
+        !QTest::qWaitFor([&] { return exportDialog->property("visible").toBool() &&
+                                     exportDialog->property("displayedBlockOnly").toBool() &&
+                                     exportDialog->property("timeReference").toString() == "sample"; }) ||
+        !QMetaObject::invokeMethod(exportDialog, "close") ||
+        !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(displayedCsv)) ||
         !QMetaObject::invokeMethod(exportDialog, "accepted") ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }))
         return smoke_failure(__LINE__);
+    window->resize(replayWindowSize);
     QFile displayedExport(displayedCsv);
     if (!displayedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     const auto displayedContents = displayedExport.readAll();
