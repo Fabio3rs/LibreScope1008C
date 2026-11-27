@@ -526,7 +526,8 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME TestSoakManifestAudit COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_soak_manifest_audit.py"
         "$<TARGET_FILE:test_capture_rotation>" "$<TARGET_FILE:librescope_acqd>"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/audit_soak_manifest.py")
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/audit_soak_manifest.py"
+        "$<TARGET_FILE:librescope_export>")
     set_tests_properties(TestSoakManifestAudit PROPERTIES TIMEOUT 15)
 endif()
 

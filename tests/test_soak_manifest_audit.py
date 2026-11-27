@@ -1,11 +1,12 @@
-"""Check the audit against a real recording with loss at a rotation boundary."""
+"""Check audit and CSV replay when loss coincides with a rotation boundary."""
+import csv
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
-fixture, daemon, audit = map(Path, sys.argv[1:])
+fixture, daemon, audit, exporter = map(Path, sys.argv[1:])
 with tempfile.TemporaryDirectory() as directory:
     base = Path(directory) / "capture.lsrec"
     subprocess.run([fixture, base], check=True)
@@ -23,3 +24,13 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["blocks"] == 3 and report["samples_per_channel"] == 12
     assert report["max_between_segments_location"]["segment"] == 2
     assert report["max_between_segments_location"]["end_sequence"] == 2
+
+    for source, count, boundary in ((manifest, 12, 4),
+                                    (base.with_name("capture_part0002.lsrec"), 4, 0)):
+        output = base.with_name(source.stem + ".csv")
+        subprocess.run([exporter, source, "-o", output, "--time-ref", "sample"],
+                       check=True, capture_output=True)
+        with output.open(newline="", encoding="utf-8") as stream:
+            rows = list(csv.DictReader(line for line in stream if not line.startswith("#")))
+        assert [int(row["SampleIndex"]) for row in rows] == list(range(count))
+        assert [int(row["Gap"]) for row in rows] == [int(i == boundary) for i in range(count)]
