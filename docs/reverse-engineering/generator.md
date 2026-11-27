@@ -352,3 +352,7 @@ Os arquivos originais teste3.squ (SHA-256 884fabff438d1b914d1199ccfa4a32c5d13453
 Na revisão f11ac88, o caminho de produção DigitalPatternModel::load_squ_file e save_squ_file regravou as três amostras originais byte a byte no WSL2. hantek_save_generator_screen.squ tem 40 posições e passo de 50 µs. teste3.squ tem 100 posições e teste4.squ tem 300, ambos com passo de 100 µs. Os SHA-256 das cópias coincidiram com os originais. Probe local em .work/test-real-squ-roundtrip.cpp.
 
 Na revisão b21f150, Windows x64 MinGW 13.1 / Qt 6.7 passou nos testes de formatos legados, padrão digital, backend do gerador e documento de sessão. O probe com a gravação atômica regravou os três SQU originais com SHA-256 idênticos também no Windows. O teste do backend usa simulação e transporte mock; a validação elétrica segue pendente.
+
+### Leitura física do padrão de 1.440 posições
+
+No WSL2 via USB/IP, uma sonda ligada ao backend LibreScope abriu o Hantek em duas sessões e chamou somente a leitura de padrão do gerador, que seleciona o slot 0 com B7 e lê via BA. A sonda não enviou BF, B8, B9, BB nem EA. As duas leituras retornaram os mesmos 1.440 bytes, SHA-256 3c59f83eb9869e5bfba876cf75d707272521983dbb2b718712c774d3b88892f1. A sequência inteira correspondeu à fórmula do padrão sintético de 1.440 posições publicado acima, incluindo todas as fronteiras de pacote. O ensaio confirma o conteúdo acessível no aparelho nesse momento. A origem temporal desse conteúdo e a persistência após desligamento não foram aferidas. Sonda e dumps em /var/tmp/librescope-generator-ba-J5qsyZ.
