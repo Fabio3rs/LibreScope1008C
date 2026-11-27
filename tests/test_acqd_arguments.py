@@ -21,7 +21,7 @@ with tempfile.TemporaryDirectory() as temp:
     sentinel.write_bytes(b"keep existing recording")
     single = directory / "single.lsrec"
     result = run(directory, "--device", "sim", "--mode", "triggered", "--single", "--channels", "1",
-                 "--output", str(single), "--verify")
+                 "--output", str(single), "--verify", "--flush-ms", "60000")
     assert result.returncode == 0, result.stderr
     result = run(directory, "--audit", str(single))
     assert result.returncode == 0, result.stderr
@@ -29,6 +29,10 @@ with tempfile.TemporaryDirectory() as temp:
     assert single_audit["status"] == "Complete" and single_audit["closure_reason"] == "SingleCompleted"
     assert single_audit["trailer_total_blocks"] == "1"
     single.unlink()
+    for value in ("0", "60001", "-1", "abc"):
+        result = run(directory, "--output", str(single), "--flush-ms", value)
+        assert result.returncode == 1 and b"--flush-ms" in result.stderr
+        assert not single.exists()
     for backend, mode in (("sim", "roll"), ("usb", "roll"), ("usb", "scan")):
         result = run(directory, "--device", backend, "--mode", mode, "--single", "--output", str(single))
         assert result.returncode == 1 and b"--single requer --mode triggered" in result.stderr

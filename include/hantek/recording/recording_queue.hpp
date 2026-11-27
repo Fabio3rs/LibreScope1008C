@@ -34,6 +34,7 @@ public:
     static constexpr size_t default_capacity = 64;
     static constexpr size_t min_capacity = 2;
     static constexpr size_t max_capacity_limit = 4096;
+    static constexpr auto default_flush_interval = std::chrono::milliseconds(250);
     struct Statistics {
         size_t peak_size{};
         uint64_t rejected{};
@@ -50,8 +51,10 @@ public:
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
     explicit RecordingQueue(Sink sink, Flush flush = {}, QueueOverflowPolicy policy = QueueOverflowPolicy::StopOnOverflow,
-                            size_t capacity = default_capacity)
+                            size_t capacity = default_capacity,
+                            std::chrono::milliseconds flush_interval = default_flush_interval)
         : sink_(std::move(sink)), flush_(std::move(flush)), policy_(policy),
+          flush_interval_(flush_interval),
           slots_(std::clamp(capacity, min_capacity, max_capacity_limit)), worker_([this] { consume(); }) {}
     ~RecordingQueue() { finish(); }
 
@@ -315,7 +318,7 @@ private:
                 return;
             }
             space_available_.notify_one();
-            if (flush_ && !deadline) deadline = Clock::now() + std::chrono::milliseconds(250);
+            if (flush_ && !deadline) deadline = Clock::now() + flush_interval_;
         }
     }
 
@@ -338,6 +341,7 @@ private:
     Sink sink_;
     Flush flush_;
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
+    const std::chrono::milliseconds flush_interval_;
     std::chrono::milliseconds block_timeout_{1000};
     std::vector<Slot> slots_;
     const size_t empty_slot_bytes_{retained_slot_bytes(slots_.front())};
