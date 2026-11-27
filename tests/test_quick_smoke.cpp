@@ -8,6 +8,8 @@
 #include <QQuickItem>
 #include <QPixmap>
 #include <QImage>
+#include <QEventLoop>
+#include <QTimer>
 #ifdef QT_TESTLIB_LIB
 #include <QTest>
 #include <QSignalSpy>
@@ -24,6 +26,7 @@
 #include <random>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/presentation/generator_controller.hpp"
 #include "hantek/recording/capture_writer.hpp"
@@ -95,13 +98,32 @@ int main(int argc, char* argv[]) {
     if (replayBench >= 0) {
         if (replayBench + 1 >= args.size()) return smoke_failure(__LINE__);
         using Clock = std::chrono::steady_clock;
-        const auto elapsed_ms = [](auto start) {
-            return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        const auto measure_block = [&](int block, int timeout_ms, auto request) -> std::optional<double> {
+            QEventLoop loop;
+            QTimer timeout;
+            timeout.setSingleShot(true);
+            QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+            std::optional<Clock::time_point> delivered;
+            const auto connection = QObject::connect(
+                &scope_ctrl, &presentation::OscilloscopeController::replayPositionChanged, &loop, [&] {
+                    if (scope_ctrl.replay_block_number() != block) return;
+                    delivered = Clock::now();
+                    loop.quit();
+                });
+            const auto start = Clock::now();
+            if (request() && !delivered) {
+                timeout.start(timeout_ms);
+                loop.exec();
+            }
+            QObject::disconnect(connection);
+            if (!delivered) return std::nullopt;
+            return std::chrono::duration<double, std::milli>(*delivered - start).count();
         };
-        const auto opened = Clock::now();
-        if (!scope_ctrl.loadReplayManifest(args[replayBench + 1]) ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == 1; }, 30000)) return smoke_failure(__LINE__);
-        std::cout << "Replay open to first block (ms): " << elapsed_ms(opened) << '\n';
+        const auto opened = measure_block(1, 30000, [&] {
+            return scope_ctrl.loadReplayManifest(args[replayBench + 1]);
+        });
+        if (!opened) return smoke_failure(__LINE__);
+        std::cout << "Replay open to first block (ms): " << *opened << '\n';
         auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
         if (!overview || !overview->isVisible() || scope_ctrl.replay_overview().isEmpty()) return smoke_failure(__LINE__);
         std::mt19937 random(42);
@@ -110,10 +132,9 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < 128; ++i) {
             const int block = 1 + random() % count;
             if (block == scope_ctrl.replay_block_number()) continue;
-            const auto start = Clock::now();
-            if (!scope_ctrl.seekReplayBlock(block) ||
-                !QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == block; })) return smoke_failure(__LINE__);
-            timings.push_back(elapsed_ms(start));
+            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.seekReplayBlock(block); });
+            if (!elapsed) return smoke_failure(__LINE__);
+            timings.push_back(*elapsed);
         }
         if (timings.empty()) return smoke_failure(__LINE__);
         std::sort(timings.begin(), timings.end());
