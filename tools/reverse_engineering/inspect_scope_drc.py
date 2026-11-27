@@ -49,6 +49,8 @@ def inspect(source, waveform_offset):
             channel = channels[number]
             if frames == 0:
                 channel["first_aux_words"] = [word1, word2]
+                channel["first_vertical_scale_index"] = word1
+                channel["first_timebase_index"] = word2
             while remaining:
                 chunk_size = min(remaining, 64 * 1024)
                 chunk = source.read(chunk_size)
