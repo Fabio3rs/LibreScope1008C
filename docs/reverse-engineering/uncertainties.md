@@ -123,6 +123,10 @@ Subtraindo dos zeros inferidos do GND os zeros correspondentes da EEPROM, os del
 
 Para reproduzir a comparação, execute `python -B tools/usb_trace_analysis/startup_calibration.py nova_saida.pcapng --tshark <caminho-para-tshark>`. O script verifica o hash do PCAP e imprime em JSON os zeros por canal, os deltas e a comparação das tabelas.
 
+### Comparação offline entre faixas com o caminho do Scope
+
+Nas 12 capturas alternadas de CH1 em `/var/tmp/librescope-range-ab-5j55gc9g`, os códigos Raw16 foram recuperados dos CSVs pelo LSB nominal e verificados contra a grade de quantização. A conversão offline usou os zeros estimados do PCAP (1922 e 1988), os ganhos B6, a interpolação emulada, o zoom dos índices 4 e 8, o truncamento e a fórmula de volts do exportador Scope (VA `0x00442E00`, ponta 1×). A excursão entre decis de 20 V passou de 1,970 V nominal para 1,94230 V. A de 2,5 V passou de 2,10875–2,11000 V para 2,16128–2,16245 V. Nessa combinação, a diferença entre faixas aumentou de aproximadamente 0,139 V para 0,219–0,220 V. O ensaio combina zeros de outra sessão e capturas do LibreScope. Ele testa a hipótese de transpor a correção e ainda requer aferição independente de tensão.
+
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
 - **Estado Atual:** Protocolo de temporização `[0xB9]` e habilitação `[0xBB]` mapeados.
 - **Dúvida:** O dispositivo suporta aquisição contínua de 8 canais em máxima taxa de amostragem simultaneamente com a geração de pulsos complexos no gerador de sinais, ou existe gargalo de barramento no microcontrolador Cypress/ARM interno?
