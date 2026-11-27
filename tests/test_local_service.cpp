@@ -430,12 +430,16 @@ int main(int argc, char** argv) {
                     "loading another file retained a gap from the previous recording");
             require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "terminal fixture not ready");
             inspect.single();
-            require(poll([&] { return inspect.replay_position().startsWith("Fim da captura") && inspect.replay_position().contains("falha de aquisição") &&
-                    inspect.get_channel_data_copy(1).empty(); }), "terminal gap drew stale samples");
+            require(poll([&] {
+                const auto position = inspect.replay_position();
+                return position.startsWith("Fim da captura") &&
+                       position.contains("falha de aquisição") &&
+                       position.contains("Lacuna no fim") &&
+                       inspect.get_channel_data_copy(1) == before;
+            }), "terminal gap did not preserve the last good waveform and warning");
+            require(inspect.gap_neighbor_action().isEmpty(), "terminal gap offered an unavailable next block");
             inspect.showGapNeighbor();
-            require(inspect.get_channel_data_copy(1) == before, "last good waveform missing at terminal gap");
-            inspect.showGapNeighbor();
-            require(inspect.get_channel_data_copy(1).empty(), "terminal gap displayed invented samples");
+            require(inspect.get_channel_data_copy(1) == before, "terminal gap action changed the last good waveform");
 
             const auto emptyPath = dir.filePath("terminal-empty.lsrec");
             hantek::recording::CaptureWriter empty;
