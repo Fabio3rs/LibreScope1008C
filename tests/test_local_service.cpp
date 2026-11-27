@@ -474,6 +474,22 @@ int main(int argc, char** argv) {
             }),
                     "Qt did not compute FFT from the deep Roll window above the old IPC frame limit");
             std::cout << "Deep Roll IPC and FFT ready in " << deepAnalysisTimer.elapsed() << " ms\n";
+            constexpr int geometryIterations = 32;
+            qint64 fullGeometryNs = 0;
+            qint64 envelopeGeometryNs = 0;
+            for (int i = 0; i < geometryIterations; ++i) {
+                QElapsedTimer geometryTimer;
+                geometryTimer.start();
+                const auto full = viewer.getFftMagnitudes();
+                fullGeometryNs += geometryTimer.nsecsElapsed();
+                geometryTimer.restart();
+                const auto envelope = viewer.getFftEnvelope(800);
+                envelopeGeometryNs += geometryTimer.nsecsElapsed();
+                require(full.size() == 32769 && envelope.size() >= 2 && envelope.size() <= 1602,
+                        "deep FFT returned unexpected plot geometry");
+            }
+            std::cout << "Deep FFT plot preparation mean ns: full=" << fullGeometryNs / geometryIterations
+                      << " envelope=" << envelopeGeometryNs / geometryIterations << '\n';
         }
         require(op("stop")["ok"].toBool() &&
                 poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
