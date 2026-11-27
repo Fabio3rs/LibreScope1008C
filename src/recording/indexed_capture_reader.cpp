@@ -1032,6 +1032,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
                 if (result.host_timestamp_ns)
                     result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
+            } else if (span.gap_before || result.sample_rate_hz != span.sample_rate_hz) {
+                // The individual spans retain their rates for segmented analysis and export.
+                result.sample_rate_hz = 0.0;
             }
             result.has_discontinuity |= span.gap_before;
             for (size_t ch = 0; ch < 8; ++ch) {

@@ -317,6 +317,7 @@ void test_window_crosses_multiple_recorded_gaps() {
     std::vector<CaptureWindowSpan> spans;
     const auto data = reader.read_window(126, 260, 0, &spans, 1);
     TEST_ASSERT(data && data->has_discontinuity);
+    TEST_ASSERT(data->sample_rate_hz == 0.0);
     TEST_ASSERT(data->time_quality == core::TimeQuality::Unknown);
     TEST_ASSERT(data->channels[0].size() == 260);
     TEST_ASSERT(spans.size() == 4);
@@ -324,8 +325,11 @@ void test_window_crosses_multiple_recorded_gaps() {
     TEST_ASSERT(!spans[0].gap_before && !spans[2].gap_before);
     TEST_ASSERT(spans[1].gap_before && spans[1].window_offset == 2);
     TEST_ASSERT(spans[3].gap_before && spans[3].window_offset == 258);
+    TEST_ASSERT(spans[0].sample_rate_hz == 50'000 && spans[3].sample_rate_hz == 50'000);
     TEST_ASSERT(data->host_timestamp_ns == start_ns + 2'520'000ULL);
     TEST_ASSERT(spans[3].estimated_host_time_ns(1) == start_ns + 30'020'000ULL);
+    const auto after_gap = reader.read_window(128, 128);
+    TEST_ASSERT(after_gap && after_gap->has_discontinuity && after_gap->sample_rate_hz == 50'000);
 
     const auto display = reader.read_window(126, 260, 260, nullptr, 1);
     TEST_ASSERT(display && display->channels[0].size() == 260);

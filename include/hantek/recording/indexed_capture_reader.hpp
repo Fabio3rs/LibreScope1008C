@@ -173,6 +173,7 @@ public:
      * @brief Lê uma janela contínua de amostras por fatia de amostras [start_sample, start_sample + count)
      * Monta o lote concatenando blocos necessários a partir do disco/cache com decimação opcional.
      * Solicite spans com max_display_points == 0 para obter as fronteiras.
+     * A taxa do lote fica indisponível se a janela cruzar uma lacuna ou mudança de taxa.
      * Canais que faltam em parte da janela são preenchidos com NaN nessas posições.
      * Retorna NotSupported se a unidade física de um canal selecionado mudar na janela.
      */
