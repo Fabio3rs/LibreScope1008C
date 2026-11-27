@@ -76,6 +76,18 @@ void test_pulse_width_25_percent() {
     TEST_ASSERT_NEAR(meas->duty_cycle_percent, 25.0f, 1.0f);
 }
 
+void test_pulse_does_not_cross_invalid_samples() {
+    const auto gap = std::numeric_limits<float>::quiet_NaN();
+    std::vector<float> samples{0, 0, 1, 1, gap, 1, 0, 0, 1, 1};
+    TEST_ASSERT(!SignalProcessor::measure_pulse(samples, 1000.0));
+    samples.insert(samples.end(), {0, 0, 1});
+    const auto measured = SignalProcessor::measure_pulse(samples, 1000.0);
+    TEST_ASSERT(measured);
+    TEST_ASSERT_NEAR(measured->period_sec, 0.004, 1e-8);
+    TEST_ASSERT_NEAR(measured->duty_cycle_percent, 50.0, 1e-6);
+    TEST_ASSERT(!SignalProcessor::measure_pulse(samples, std::numeric_limits<double>::infinity()));
+}
+
 void test_soft_trigger_detection() {
     std::vector<float> sine = {-2.0f, -1.0f, 0.1f, 1.5f, 2.0f, 1.5f, -0.5f, -2.0f};
 
@@ -240,6 +252,7 @@ int main() {
     run_test("Frequency in windows with partial periods", test_batch_frequency_partial_periods);
     run_test("Square Wave 50% Duty Cycle Measurement", test_duty_cycle_measurement);
     run_test("Pulse 25% Duty Cycle & Width Measurement", test_pulse_width_25_percent);
+    run_test("Pulse measurement requires a complete cycle between gaps", test_pulse_does_not_cross_invalid_samples);
     run_test("Software Trigger Point Edge Detection", test_soft_trigger_detection);
     run_test("Signal Decimation and Linear Interpolation", test_decimation_and_interpolation);
     run_test("PreMeas Outlier Rejection and Calibrated Vpp", test_pre_meas_and_calibrated_vpp);

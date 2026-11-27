@@ -264,7 +264,7 @@ public:
         std::span<const float> samples,
         double sample_rate_hz
     ) {
-        if (samples.size() < 10 || sample_rate_hz <= 0.0) {
+        if (samples.size() < 10 || !std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
             return std::nullopt;
         }
 
@@ -291,7 +291,11 @@ public:
         double next_rise_idx = -1.0;
 
         for (size_t i = 1; i < samples.size(); ++i) {
-            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) continue;
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) {
+                start_idx = -1.0;
+                fall_idx = -1.0;
+                continue;
+            }
             const double prev = samples[i - 1];
             const double curr = samples[i];
             const auto crossing = [&](double lvl) {
