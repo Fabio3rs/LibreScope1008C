@@ -108,7 +108,8 @@ with tempfile.TemporaryDirectory() as temp:
         assert sentinel.read_bytes() == b"keep existing recording"
     output = directory / "valid-\u03a9.lsrec"
     scope_csv = directory / "scope-\u03a9.csv"
-    scope_csv.write_bytes(b"#CLOCK=0.0005\r\n#SIZE=2\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n2,0,0\r\n")
+    valid_scope_csv = b"#CLOCK=0.0005\r\n#SIZE=2\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n2,0,0\r\n"
+    scope_csv.write_bytes(valid_scope_csv)
     result = run(directory, "--inspect-scope-csv", str(scope_csv))
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {
@@ -116,9 +117,15 @@ with tempfile.TemporaryDirectory() as temp:
         "sample_rate_hz": None, "probe_index": 0, "volt_div_index": 6,
         "samples": "2", "minimum_volts": -1, "maximum_volts": 2,
     }
-    scope_csv.write_bytes(scope_csv.read_bytes().replace(b"#SIZE=2", b"#SIZE=3"))
-    result = run(directory, "--inspect-scope-csv", str(scope_csv))
-    assert result.returncode == 1 and not result.stdout, result
+    for old, new, diagnostic in [
+        (b"#SIZE=2", b"#SIZE=3", b"difere de #SIZE"),
+        (b"#SIZE=2", b"#SIZE=1", b"difere de #SIZE"),
+        (b"#CLOCK=0.0005", b"#CLOCK=nan", b"Cabecalho CSV"),
+        (b"2,0,0", b"inf,0,0", b"Amostra CSV"),
+    ]:
+        scope_csv.write_bytes(valid_scope_csv.replace(old, new))
+        result = run(directory, "--inspect-scope-csv", str(scope_csv))
+        assert result.returncode == 1 and not result.stdout and diagnostic in result.stderr, result
     sparse = directory / "sparse.lsrec"
     result = run(directory, "--channel-mask", "138", "--samples", "7", "--duration", "0",
                  "--verify", "--output", str(sparse))

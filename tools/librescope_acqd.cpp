@@ -110,7 +110,14 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
 int inspect_scope_csv(const std::filesystem::path& path) {
     const auto capture = hantek::storage::read_scope_csv(path);
     if (!capture) {
-        std::cerr << "[ERRO] CSV nativo do Scope.exe invalido ou ilegivel.\n";
+        using hantek::storage::ScopeCsvError;
+        switch (capture.error()) {
+        case ScopeCsvError::OpenFailed: std::cerr << "[ERRO] Nao foi possivel abrir o CSV.\n"; break;
+        case ScopeCsvError::InvalidHeader: std::cerr << "[ERRO] Cabecalho CSV do Scope.exe invalido.\n"; break;
+        case ScopeCsvError::InvalidSample: std::cerr << "[ERRO] Amostra CSV invalida.\n"; break;
+        case ScopeCsvError::SampleCountMismatch: std::cerr << "[ERRO] Contagem de amostras difere de #SIZE.\n"; break;
+        case ScopeCsvError::ReadFailed: std::cerr << "[ERRO] Falha durante a leitura do CSV.\n"; break;
+        }
         return 1;
     }
     const auto [low, high] = std::ranges::minmax(capture->samples);
