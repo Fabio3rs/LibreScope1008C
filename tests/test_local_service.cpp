@@ -500,7 +500,8 @@ int main(int argc, char** argv) {
                                       inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid(); }),
                     "failed indexed read displayed the previous waveform or FFT");
             require(QFile::rename(unreadablePath, resumedPath), "restoring the indexed replay segment failed");
-            require(inspect.seekReplayBlock(2) && poll([&] {
+            inspect.single();
+            require(poll([&] {
                 return inspect.replay_position().startsWith("Bloco 1") &&
                        inspect.get_channel_data_copy(0) == resumedBatch.channels[0] &&
                        inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid();

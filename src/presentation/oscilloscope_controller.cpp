@@ -1476,7 +1476,8 @@ void OscilloscopeController::advance_replay() {
             stats_ = frame->stats;
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
         } else {
-            replay_eof_ = true;
+            // Indexed reads leave the cursor on the failed block so Step can retry it.
+            replay_eof_ = !index || frame->error.isEmpty();
             stop();
             if (!frame->gap.isEmpty() || !frame->error.isEmpty() ||
                 frame->batch.error() != recording::ReadError::EndOfFile) {
