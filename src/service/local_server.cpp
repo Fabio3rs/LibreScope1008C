@@ -70,6 +70,7 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     const auto count = batch.sample_count(ch);
     Json::object reply{{"sequence", std::to_string(batch.sequence_id)}, {"offset", static_cast<double>(start)}, {"total_points", std::to_string(count)},
         {"sample_rate_hz", batch.sample_rate_hz}, {"time", batch.timestamp_seconds},
+        {"channel_skew_ns", batch.channel_skew_ns[ch]},
         {"time_quality", static_cast<int>(batch.time_quality)}, {"unit", static_cast<int>(batch.transforms[ch].unit)},
         {"source", static_cast<int>(batch.source)},
         {"configuration_segment", static_cast<double>(batch.configuration_segment_id)},
@@ -78,6 +79,7 @@ Json::object history_page(const core::SampleBatch& batch, size_t ch, size_t star
     if (!batch.session_id.empty()) reply["session_id"] = batch.session_id;
     if (batch.trigger_sample_index) reply["trigger_sample_index"] = std::to_string(*batch.trigger_sample_index);
     if (batch.gap_duration_ns) reply["gap_duration_ns"] = std::to_string(batch.gap_duration_ns);
+    if (batch.utc_anchor_ns) reply["utc_anchor_ns"] = std::to_string(batch.utc_anchor_ns);
     if (batch.host_timestamp_ns) reply["host_time_ns"] = std::to_string(*batch.host_timestamp_ns);
     if (batch.host_arrival_ns) reply["host_arrival_ns"] = std::to_string(*batch.host_arrival_ns);
     const auto& volts = batch.channels[ch];

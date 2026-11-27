@@ -359,6 +359,17 @@ int main(int argc, char** argv) {
                     QByteArray::fromBase64(segment["analysis_f32le"].toString().toLatin1()).size() == 16000,
                     "history did not return an independently timed complete block");
         }
+        const auto firstSpan = spans[1].toObject();
+        const auto tailPage = request({{"v", 1}, {"op", "history_block"}, {"generation", retained["generation"]},
+                                      {"sequence", firstSpan["sequence"]}, {"channel", 2}, {"offset", 17}});
+        require(tailPage["ok"].toBool() && tailPage["offset"] == 17 &&
+                tailPage["time"].isDouble() && tailPage["time"] == firstSpan["time"] &&
+                tailPage["channel_skew_ns"].isDouble() && tailPage["channel_skew_ns"].toDouble() == 0 &&
+                tailPage["channel_skew_ns"] == firstSpan["channel_skew_ns"] &&
+                !tailPage.contains("utc_anchor_ns") && !firstSpan.contains("utc_anchor_ns") &&
+                QByteArray::fromBase64(tailPage["analysis_f32le"].toString().toLatin1()) ==
+                    QByteArray::fromBase64(firstSpan["analysis_f32le"].toString().toLatin1()).mid(17 * sizeof(float)),
+                "history page did not preserve its block timing and sample offset");
         region["channel"] = 3;
         require(request(region)["spans"].toArray()[1].toObject()["unavailable"] == "channel_absent",
                 "inactive history channel implied captured samples");
