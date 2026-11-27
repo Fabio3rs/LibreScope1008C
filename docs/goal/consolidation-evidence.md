@@ -14,11 +14,15 @@ O [roteiro de oito horas](manual-usb-soak.md) fornece comandos de captura, audit
 
 Na fronteira física de índice 26.644, a exportação absoluta pelo manifesto parcial no WSL2 retornou as mesmas 32 linhas que os dois recortes diretos (16 antes e 16 depois), incluindo os valores dos oito canais, o tempo do host e Gap=0. O `TestSoakManifestAudit` também passou no Windows e WSL2 com comparação de todas as linhas de uma fixture com lacuna em rotação, pelos manifestos original e reconstruído e pelos arquivos individuais.
 
+Em `7523da39`, cinco testes headless passaram no WSL2 com ASan e UBSan configurados para parar no primeiro erro (6,26 s): DSP, gravação, rotação, integridade LSREC e auditoria do manifesto. A rodada inclui a contagem de lacunas por falha de aquisição e a comparação entre os leitores sequencial e indexado. O auditor atualizado também conferiu seis segmentos do checkpoint Roll físico, com zero lacunas em 72.688 blocos e 1.800,160 s verificados. O maior intervalo de entrega entre segmentos foi de 37,671 ms. A sessão ainda estava em andamento.
+
 O baseline headless Release mais recente desta rodada passou em 36/36 testes no WSL2. O fluxo Qt que inicia, rotaciona e para a gravação com o serviço simulado passou no Windows e WSL2 em `9ba9326e`. A tabela mantém os critérios de bancada e de distribuição em aberto, incluindo a calibração rastreável, o fluxo físico completo pela GUI, a verificação elétrica de D0–D7, o ciclo completo de drivers, as validações restantes de formatos legados e o Raspberry Pi físico. A aprovação final de G40 depende da evidência por cenário na revisão candidata.
 
 ### Critérios por marco
 
 Em `5e73295c`, os rebuilds incrementais Release e as suítes completas de CTest passaram com `QT_QPA_PLATFORM=offscreen` e dois jobs. Windows x64, MinGW 13.1 e Qt 6.7.0, 55/55 em 65,80 s. Ubuntu WSL2 x86-64 e Qt 6.4.2, 55/55 em 54,41 s. As suítes incluem os smokes Qt Quick, o fluxo de gravação pelo serviço, replay, auditoria de rotação e instalação headless. A rodada usou simulação e fixtures nos testes de dispositivo.
+
+Em `789ec181`, o build limpo headless Release foi configurado fora da árvore de fontes em `/tmp/librescope-clean-headless.bj0K2a`, com Ninja e GCC 13.3 no WSL2. O CTest passou em 36/36 com dois jobs (31,64 s), incluindo instalação temporária com udev, recuperação, fila de gravação, rotação e auditoria LSREC. O `ldd` confirmou a dependência de libusb e a ausência de dependência dinâmica de Qt no daemon.
 
 | Critério | Evidência já disponível | Validação restante |
 | --- | --- | --- |
