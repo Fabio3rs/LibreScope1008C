@@ -1566,6 +1566,21 @@ int main(int argc, char* argv[]) {
         !tapChannelControl(findChannelControl("decreaseChannelOffset0")) ||
         !QTest::qWaitFor([&] { return scope_ctrl.getChannelOffset(0) == priorOffset; })) return smoke_failure(__LINE__);
 
+    window->resize(800, 480);
+    if (!QTest::qWaitFor([&] {
+        return window->size() == QSize(800, 480) &&
+               std::abs(wave->width() - (expandedWidth - 224)) < 1.0;
+    })) return smoke_failure(__LINE__);
+    const auto compactExpandedWidth = wave->width();
+    if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
+        return window->property("channelPanelCollapsed").toBool() &&
+               std::abs(wave->width() - compactExpandedWidth - (264 - 60)) < 1.0;
+    })) return smoke_failure(__LINE__);
+    if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
+        return !window->property("channelPanelCollapsed").toBool() &&
+               wave->width() == compactExpandedWidth;
+    })) return smoke_failure(__LINE__);
+
     // Resolução 1280x720 (Desktop HD)
     window->resize(1280, 720);
     for (int i = 0; i < 6; ++i) {
