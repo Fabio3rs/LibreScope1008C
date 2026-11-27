@@ -880,6 +880,22 @@ int main(int argc, char** argv) {
                 waiting.service_status() == "preset rejected" && !stalled->canReadLine() &&
                 waiting.current_preset_name() == prior,
                 "rejected configuration armed Single or changed the confirmed preset");
+        require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for mismatched ACK");
+        require(poll([&] { return stalled->canReadLine(); }), "missing preset request before mismatched ACK");
+        auto mismatched = QJsonDocument::fromJson(stalled->readLine()).object();
+        require(mismatched["op"] == "configure", "unexpected request before mismatched ACK");
+        waiting.start();
+        waiting.single();
+        mismatched["v"] = 1;
+        mismatched["ok"] = true;
+        mismatched["state"] = "idle";
+        mismatched["channel_mask"] = 3;
+        stalled->write(QJsonDocument(mismatched).toJson(QJsonDocument::Compact) + '\n');
+        stalled->flush();
+        require(poll([&] { return waiting.service_status().contains("não confirmou") || stalled->canReadLine(); }) &&
+                waiting.service_status().contains("não confirmou") && !stalled->canReadLine() &&
+                waiting.current_preset_name() == prior,
+                "mismatched configuration armed acquisition or changed the confirmed preset");
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for timeout test");
         require(poll([&] { return stalled->canReadLine(); }), "missing preset request");
         require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure", "wrong pending operation");
