@@ -115,6 +115,8 @@ In a simulated Windows CLI recording, a named-pipe reader closed after receiving
 
 `occupied_queue_blocks` reports the number of occupied writer slots at the last diagnostic sample, including a block currently being written. Compare it with `peak_queue_blocks` to see whether the queue has drained after reaching its peak.
 
+`in_flight_bytes` reports the accounted capacity of occupied slots. `retained_queue_bytes` also includes reusable buffers in empty slots and the queue's own storage. It reports the latest sample while the worker is active and zero after the worker has been joined. After the join, `last_retained_queue_bytes` preserves the final diagnostic sample until the next start. These fields are decimal strings.
+
 In three consecutive physical CH1 sessions on Windows, a named-pipe client observed 15 flushed blocks while recording at −0.4 V and 16 after stop. At +4 V the scope waited for a trigger with zero occupied slots and zero blocks. Back at 0 V the client observed 15 live and 17 final blocks. Both nonempty files passed independent verification. Peak occupancy was one slot in both and the loss counters remained zero. Bench files are in `.work/record-diag-20261123-110924/`.
 
 The service retains up to 65,536 uniform samples per channel for an analysis snapshot at most once every 100 ms. The display response uses up to 512 samples. Measurements use the retained window and are calculated on request. Frequency uses the distance between rising edges. When fewer than two rising edges occur, the estimator uses falling edges with the same hysteresis thresholds. The first observed level establishes the initial state. A window with fewer than two edges of either single polarity reports zero.
