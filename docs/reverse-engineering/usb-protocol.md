@@ -376,6 +376,12 @@ No Ghidra, `HTNTLVDll.dll!dsoSetCHVolt` em `0x10006160` chama a escrita dos nove
 
 Para reproduzir cada linha, execute `python tools/usb_trace_analysis/range_timing.py captura1.pcapng` e repita com a segunda captura. A saída CSV identifica o frame OUT e a configuração. Uma transação incompleta ou ambígua encerra a análise com erro. Se o arquivo terminar após o ACK, o intervalo até o próximo OUT fica em branco.
 
+A reanálise de `nova_saida.pcapng` encontrou quatro A2 com espera IN de 213,101 a 213,164 ms. Em `captura_tela_gerador.pcapng`, os quatro primeiros ficaram entre 213,116 e 213,134 ms. Oito reaplicações posteriores de `A2 03 03 03 03 03 03 03 03` ficaram entre 227,321 e 227,402 ms, somando 1,819 s de espera IN. Nelas, OUT levou 129–189 µs e a próxima leitura foi submetida 18–42 µs após sua conclusão.
+
+No primeiro caso de 227 ms (frame 326256), a última leitura A6 termina no frame 326247. Em seguida aparecem A0, AA, A2, AC, F3, E4, E6 e uma nova captura A4. O byte de ganho em todos os canais ficou igual ao A2 anterior. A associação estabelece a ordem dos comandos e a mudança na latência observada. A causa da mudança permanece indeterminada.
+
+Os SHA-256 são `0774a28a3f24d1705a3d7d73275c2efa1ac863e5f7cebd952965426dc95d880b` para `nova_saida.pcapng` e `a9ccc9ac9540aeee82604251749473ae60f4c55bdaef0d5b15e96791bd72af35` para `captura_tela_gerador.pcapng`. O script `range_timing.py` produziu os resultados no barramento 1, endereço 2.
+
 ---
 
 ## 4. Calibração de Fábrica e Estrutura da EEPROM (G07)
