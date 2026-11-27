@@ -1667,28 +1667,37 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
     replay_export_cancel_ = std::make_shared<std::atomic<bool>>(false);
     replay_export_status_ = tr("Indexando para exportação");
     emit replayExportChanged();
-    auto* watcher = new QFutureWatcher<core::DeviceError>(this);
+    using ReplayExportResult = std::expected<size_t, core::DeviceError>;
+    auto* watcher = new QFutureWatcher<ReplayExportResult>(this);
     connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this](int progress) {
         if (progress <= 0 || !replay_export_cancel_ || replay_export_cancel_->load()) return;
         replay_export_status_ = tr("Escrevendo CSV (%1%)").arg(progress - 1);
         emit replayExportChanged();
     });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
-        const auto error = watcher->result();
+        const auto result = watcher->result();
         watcher->deleteLater();
         replay_export_cancel_.reset();
-        replay_export_status_ = error == core::DeviceError::None ? tr("Captura exportada") :
-            tr("Exportação interrompida: %1").arg(QString::fromLatin1(core::to_string(error).data()));
+        if (!result) {
+            replay_export_status_ = tr("Exportação interrompida: %1")
+                .arg(QString::fromLatin1(core::to_string(result.error()).data()));
+        } else if (*result == 1) {
+            replay_export_status_ = tr("Captura exportada com uma lacuna");
+        } else if (*result > 1) {
+            replay_export_status_ = tr("Captura exportada com %1 lacunas").arg(*result);
+        } else {
+            replay_export_status_ = tr("Captura exportada");
+        }
         emit replayExportChanged();
     });
     watcher->setFuture(QtConcurrent::run([source, output, cancel = replay_export_cancel_]
-                                       (QPromise<core::DeviceError>& promise) {
+                                       (QPromise<ReplayExportResult>& promise) {
         promise.setProgressRange(0, 100);
         recording::IndexedCaptureReader reader;
         const auto opened = source.extension() == ".json" ? reader.open_session(source, cancel.get())
                                                            : reader.open_file(source, cancel.get());
         if (!opened || cancel->load()) {
-            promise.addResult(opened ? core::DeviceError::OperationCancelled : opened.error());
+            promise.addResult(std::unexpected(opened ? core::DeviceError::OperationCancelled : opened.error()));
             return;
         }
         promise.setProgressValue(1);
@@ -1701,7 +1710,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
             promise.setProgressValue(percent + 1);
             return !cancel->load();
         }, cancel.get());
-        promise.addResult(result ? core::DeviceError::None : result.error());
+        if (result) promise.addResult(result->gaps_recorded);
+        else promise.addResult(std::unexpected(result.error()));
     }));
     return true;
 }

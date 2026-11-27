@@ -1709,7 +1709,7 @@ int main(int argc, char* argv[]) {
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
         scope_ctrl.replay_export_status() != "Indexando para exportação" ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
+        scope_ctrl.replay_export_status() != "Captura exportada com uma lacuna") return smoke_failure(__LINE__);
     QFile sessionOutput(sessionCsv);
     if (!sessionOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     bool sawHeader = false;
@@ -1720,6 +1720,7 @@ int main(int argc, char* argv[]) {
             sawHeader = line == "Time_s,CH1_V,Gap";
             continue;
         }
+        if (line.startsWith('#')) continue;
         const auto fields = line.split(',');
         const auto expectedValue = sessionRows < 256 ? "1.00000" : "3.00000";
         const auto expectedGap = sessionRows == 256 ? "1" : "0";
@@ -1799,7 +1800,7 @@ int main(int argc, char* argv[]) {
     const auto recoveredCsvPath = gapDir.filePath(QStringLiteral("recovered.csv"));
     if (!scope_ctrl.exportReplayCsv(recoveredCsvPath) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
+        scope_ctrl.replay_export_status() != "Captura exportada com 2 lacunas") return smoke_failure(__LINE__);
     QFile recoveredCsv(recoveredCsvPath);
     if (!recoveredCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     bool sawTerminalGap = false;
