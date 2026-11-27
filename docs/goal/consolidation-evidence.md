@@ -18,6 +18,8 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+Em `5e73295c`, os rebuilds incrementais Release e as suítes completas de CTest passaram com `QT_QPA_PLATFORM=offscreen` e dois jobs. Windows x64, MinGW 13.1 e Qt 6.7.0, 55/55 em 65,80 s. Ubuntu WSL2 x86-64 e Qt 6.4.2, 55/55 em 54,41 s. As suítes incluem os smokes Qt Quick, o fluxo de gravação pelo serviço, replay, auditoria de rotação e instalação headless. A rodada usou simulação e fixtures nos testes de dispositivo.
+
 | Critério | Evidência já disponível | Validação restante |
 | --- | --- | --- |
 | C01 · Baseline | Windows Qt 6.7 Release 55/55 em `5b8302a`. A correção udev `459018d` passou sem privilégios. WSL2 Qt 6.4.2 Release 54/54 em `72d6201a`, headless Debug ASan/UBSan 35/35 em `554a79d` e headless Release 35/35 em `fa3d45f`. | Revalidar as suítes completas e a matriz de CI na revisão final. |
