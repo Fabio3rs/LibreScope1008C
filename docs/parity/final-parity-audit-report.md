@@ -1,12 +1,12 @@
 # Relatório de Auditoria de Paridade Funcional e Revisão Final (G40)
 ## LibreScope1008C — C++23 & Qt Quick Reconstruction
 
-> **G40 reaberta.** Este relatório histórico registra os resultados declarados na rodada anterior. A [matriz de consolidação](../goal/consolidation-evidence.md) acompanha sua revalidação no HEAD.
+> **G40 reaberta.** Os vereditos e números abaixo pertencem à rodada de 24/11/2026. O aceite atual segue a [matriz de consolidação](../goal/consolidation-evidence.md) e os 16 roteiros de revalidação. A rodada atual ainda precisa verificar a gravação física de oito horas, a calibração rastreável, o fluxo físico pela GUI, as saídas D0–D7 e o pacote no Raspberry Pi físico.
 **Data da Auditoria:** 24 de novembro de 2026  
 **Versão Auditada:** LibreScope1008C v1.0.0-rc1  
 **Software de Referência:** Hantek Scope.exe v1.0.14 (Build 2016/2018)  
 **Ambiente de Homologação:** Windows 10/11 x86_64, MinGW-w64 GCC 13.1.0, Qt 6.7.0 MinGW, libusb-1.0.30  
-**Status do Marco M9:** **100% CONCLUÍDO (APROVADO)**  
+**Status declarado do Marco M9 na rodada histórica:** **100% CONCLUÍDO (APROVADO)**
 
 ---
 
@@ -23,7 +23,7 @@ Todas as funcionalidades do software original `Scope.exe` v1.0.14 foram identifi
 5. **Gerador Digital Programável D0..D7:** 8 saídas lógicas com editor interativo, suporte a arquivos `.squ`, upload de memória flash interna e execução autônoma em hardware sem jitter do host.
 6. **Interface Gráfica Tátil e Desktop:** Interface reativa em Qt Quick com aceleração via Scene Graph, alvos táteis confortáveis ($\ge 44\,\text{px}$), suporte a telas de 800×480 a 4K, internacionalização completa (`pt-BR`, `en-US`, `es-ES`) e temas ergonômicos (Automotive Dark, Light e Alto Contraste).
 
-**Veredito Oficial:** **PARIDADE PLENA ALCANÇADA E SUPERADA (47/47 testes CTest aprovados, 100% de sucesso).**
+**Veredito declarado na rodada histórica:** **PARIDADE PLENA ALCANÇADA E SUPERADA (47/47 testes CTest aprovados, 100% de sucesso).**
 
 ---
 
