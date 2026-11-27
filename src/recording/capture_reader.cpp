@@ -263,7 +263,7 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
     for (;;) {
         if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
         BlockHeader block{};
-        auto result = decode_next_block(output, nullptr, include_samples, &block);
+        auto result = decode_next_block(output, nullptr, include_samples, &block, nullptr, {}, true, true);
         if (result && !(block.flags & acquisition_error_flags)) {
             const uint64_t sequence = block.seq_id;
             if (!reason && ((expected && *expected != sequence) || (block.flags & Flag_GapDetected)))
@@ -312,7 +312,7 @@ std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
 std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatch* output, uint8_t* flags, bool include_samples,
                                                                BlockHeader* decoded_header, uint32_t* file_crc,
                                                                const PayloadVisitor& visit_payload,
-                                                               bool include_session_id) {
+                                                               bool include_session_id, bool recovering) {
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
@@ -345,8 +345,17 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         }
         if (tr.total_blocks != valid_blocks_read_ ||
             tr.total_samples_per_channel != total_samples_per_channel_) {
-            ++corrupted_blocks_;
-            return std::unexpected(ReadError::InvalidBlock);
+            // Skipping a damaged middle block changes the decoded totals.
+            // Only accept that mismatch when the original contiguous ending is known.
+            const bool reached_original_end = recovering && corrupted_blocks_ > 0 && valid_blocks_read_ > 0 &&
+                has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_FIRST_SEQUENCE) &&
+                tr.gaps_count == 0 && tr.first_sequence == header_.first_sequence &&
+                tr.total_blocks > valid_blocks_read_ && tr.total_samples_per_channel > total_samples_per_channel_ &&
+                expected_seq_ >= tr.first_sequence && expected_seq_ - tr.first_sequence == tr.total_blocks;
+            if (!reached_original_end) {
+                ++corrupted_blocks_;
+                return std::unexpected(ReadError::InvalidBlock);
+            }
         }
         const auto next = file_.peek();
         if (file_.bad()) return std::unexpected(ReadError::IoError);

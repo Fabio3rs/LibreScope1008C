@@ -131,7 +131,8 @@ private:
     std::expected<void, ReadError> decode_next_block(core::SampleBatch* output, uint8_t* flags = nullptr, bool include_samples = true,
                                                     BlockHeader* decoded_header = nullptr, uint32_t* file_crc = nullptr,
                                                     const PayloadVisitor& visit_payload = {},
-                                                    bool include_session_id = true);
+                                                    bool include_session_id = true,
+                                                    bool recovering = false);
     bool find_next_marker(std::streamoff start, std::stop_token stop);
     std::vector<char> read_buffer_;
     std::ifstream file_;

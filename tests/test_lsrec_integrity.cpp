@@ -801,6 +801,39 @@ void test_v5_integrity_across_byte_boundaries() {
     check_integrity_across_byte_boundaries(false, CaptureSegmentIdentity{{2}, 1});
 }
 
+void test_recovery_with_intact_final_block_and_trailer() {
+    const auto directory = test::temp_directory();
+    const auto source = directory / "damaged-middle.lsrec";
+    const auto target = directory / "recovered-middle.lsrec";
+    const CaptureSegmentIdentity identity{{1}, 1};
+    constexpr size_t points = 4;
+    constexpr size_t block_bytes = sizeof(BlockHeader) + points * 4 * sizeof(float);
+    CaptureWriter writer;
+    TEST_ASSERT(writer.open(source, 100'000, 0x0F, SampleStorageFormat::Float32_Volts,
+                            0, 10, CaptureCreation::Exclusive, {}, false, {}, identity));
+    for (uint64_t seq = 10; seq < 13; ++seq)
+        TEST_ASSERT(writer.write_batch(make_test_batch(seq, 1'000'000'000 + seq * 10'000'000, points)));
+    TEST_ASSERT(writer.close(false, ClosureReason::Normal, true));
+    auto damaged = read_entire_file(source);
+    damaged[sizeof(CaptureFileHeader) + sizeof(CaptureSegmentExtension) + block_bytes + sizeof(BlockHeader)] ^= 1;
+    write_entire_file(source, damaged);
+
+    const auto result = recover_capture(source, target);
+    TEST_ASSERT(result && result->success && result->valid_blocks_recovered == 2 &&
+                result->corrupted_blocks_discarded == 1 && result->gaps_detected == 1);
+    TEST_ASSERT(read_entire_file(source) == damaged);
+    CaptureReader reader;
+    TEST_ASSERT(reader.open(target) && reader.segment_identity() == identity);
+    const auto audit = reader.audit_integrity();
+    TEST_ASSERT(audit.status == CaptureIntegrityStatus::RecordedGaps && audit.gaps_detected == 1 &&
+                audit.first_verified_sequence == 10 && audit.last_verified_sequence == 12 &&
+                !audit.has_terminal_gap && audit.closure_reason == ClosureReason::Recovered);
+    IndexedCaptureReader index;
+    TEST_ASSERT(index.open_file(target) && index.total_blocks() == 2 && index.terminal_gap_offsets().empty());
+    const auto resumed = index.read_block(1);
+    TEST_ASSERT(resumed && resumed->sequence_id == 12 && resumed->has_gap_before());
+}
+
 void test_segment_identity_encoding() {
     const CaptureSegmentIdentity identity{
         .session_uuid = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
@@ -864,6 +897,7 @@ int main() {
     run_test("test_v3_integrity_across_byte_boundaries", test_v3_integrity_across_byte_boundaries);
     run_test("test_v4_integrity_across_byte_boundaries", test_v4_integrity_across_byte_boundaries);
     run_test("test_v5_integrity_across_byte_boundaries", test_v5_integrity_across_byte_boundaries);
+    run_test("test_recovery_with_intact_final_block_and_trailer", test_recovery_with_intact_final_block_and_trailer);
     run_test("test_removed_blocks_detection", test_removed_blocks_detection);
     run_test("test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees);
     run_test("test_unsupported_version_detection", test_unsupported_version_detection);
