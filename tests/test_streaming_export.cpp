@@ -337,6 +337,13 @@ void test_scope_csv_export_selection() {
     const auto rejected = exporter.export_to_file(reader, rejected_path, options);
     TEST_ASSERT(!rejected && rejected.error() == core::DeviceError::NotSupported);
     TEST_ASSERT(!std::filesystem::exists(rejected_path));
+    options.sample_count = 4;
+    options.scope_csv_settings->volt_div_index = 0;
+    const auto overflow = exporter.export_to_file(reader, rejected_path, options);
+    TEST_ASSERT(!overflow && overflow.error() == core::DeviceError::NotSupported);
+    TEST_ASSERT(!std::filesystem::exists(rejected_path));
+    options.scope_csv_settings->probe_index = 1;
+    TEST_ASSERT(exporter.export_to_file(reader, directory / "scope-attenuated.csv", options));
 }
 
 void test_export_mixed_segment_layout() {

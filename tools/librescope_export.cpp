@@ -209,7 +209,7 @@ static int run_export(int argc, char* argv[]) try {
                 if (options.time_reference == hantek::recording::TimeReference::RelativeSeconds)
                     std::cerr << "Para blocos sem relogio conhecido, use --time-ref sample ou absolute.\n";
             } else if (options.format == hantek::recording::ExportFileFormat::ScopeCsv) {
-                std::cerr << "O Scope CSV requer um intervalo sem lacunas, com taxa constante e amostras finitas em volts.\n";
+                std::cerr << "O Scope CSV requer um intervalo sem lacunas, com taxa constante e amostras em volts representaveis na escala do modelo.\n";
             } else {
                 std::cerr << "Use CSV para preservar lacunas, mudancas de taxa ou canais e unidades por canal.\n";
             }
