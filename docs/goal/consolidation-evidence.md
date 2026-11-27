@@ -44,6 +44,10 @@ O baseline headless Release mais recente desta rodada passou em 36/36 testes no 
 
 ### Critérios por marco
 
+C07/C14: em `ae8fe5ef`, o painel Qt Quick enviou o intervalo de flush ao controlador e o teste de integração confirmou `flush_ms=175` no gravador simulado. `TestQuickSoftwareSmoke`, `TestServiceShutdown` e `TestLocalService` passaram offscreen no Windows e no WSL2.
+
+C07/C08/C18: o checkpoint físico após quatro horas confirmou 49 segmentos fechados, 575.345 blocos e 1.305.700 amostras por canal em 14.702,192 s, com uma lacuna no segmento 13. O processo continuava ativo e o log aos 14.733,6 s mantinha zero overruns, recusas e abandonos de fila. Artefatos em `/tmp/librescope-four-hour.RUmTVw`. A captura usa a configuração anterior de flush e não satisfaz o critério de zero lacunas.
+
 C07/C20: em `565fcf4e`, o serviço local aceitou `flush_ms=200` ao iniciar uma gravação simulada e reportou o intervalo efetivo após atualizar os diagnósticos. Rejeitou 0, 2,5, 60.001 e a opção em prévia sem gravação. `TestLocalService` passou no WSL2 (13,40 s) e Windows (15,27 s). `TestWindowsInstalledHeadless` passou também (9,06 s), com o roteiro instalado usando o padrão de flush. O ciclo USB físico com intervalo personalizado segue pendente.
 
 C07/C19: `librescope_acqd --flush-ms N` ajusta o prazo de flush do buffer C para novas capturas pela CLI (1 a 60.000 ms, padrão 250 ms). A fila ainda descarrega pendências no fechamento. No WSL2/ext4, duas gravações simuladas Roll de quatro segundos, oito canais e índice 9, passaram em `--verify` com nove blocos cada. O strace registrou nove escritas de payload de 32.036 bytes com 250 ms e duas, de 128.144 e 160.180 bytes, com 2.000 ms. As duas sessões usaram `--sync-on-close`. A rodada demonstra agrupamento de escritas. A espera maior também posterga a passagem dos dados do buffer C ao sistema operacional. Artefatos em `/var/tmp/librescope-flush-ab.Qwalmo`.
