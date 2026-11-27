@@ -1769,7 +1769,8 @@ bool OscilloscopeController::sample_timing_available() const {
 
 bool OscilloscopeController::sample_timing_inferred() const {
     std::lock_guard lock(data_mutex_);
-    return latest_batch_.time_quality == core::TimeQuality::InterpolatedOrInferred;
+    return latest_batch_.time_quality == core::TimeQuality::InterpolatedOrInferred ||
+           latest_batch_.time_quality == core::TimeQuality::HostMonotonic;
 }
 
 int OscilloscopeController::sample_count() const {

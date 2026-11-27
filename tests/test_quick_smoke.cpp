@@ -1803,6 +1803,16 @@ int main(int argc, char* argv[]) {
         unknownClock.channels[0].assign(256, 1.0f);
         unknownClock.channels[1].assign(256, 2.0f);
         if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
+        auto hostClock = unknownClock;
+        hostClock.sample_rate_hz = 2000;
+        hostClock.time_quality = core::TimeQuality::HostMonotonic;
+        scope_ctrl.update_channel_measurements(hostClock);
+        if (!replayRate->property("text").toString().startsWith(QStringLiteral("≈ ")))
+            return smoke_failure(__LINE__);
+        hostClock.time_quality = core::TimeQuality::HardwareClock;
+        scope_ctrl.update_channel_measurements(hostClock);
+        if (replayRate->property("text").toString().startsWith(QStringLiteral("≈ ")))
+            return smoke_failure(__LINE__);
         scope_ctrl.update_channel_measurements(unknownClock);
         if (replayRate->property("hz").toDouble() != 0 ||
             replayRate->property("text").toString() != QStringLiteral("—"))
