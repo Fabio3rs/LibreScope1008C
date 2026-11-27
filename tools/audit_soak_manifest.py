@@ -45,6 +45,8 @@ for index, segment in enumerate(segments, start=1):
     if version == 2:
         check(audit.get("session_uuid") == session_uuid and audit.get("segment_index") == index,
               f"Segment identity mismatch: {path}")
+    else:
+        check("session_uuid" not in audit, f"Identified segment requires a v2 manifest: {path}")
     gaps = int(audit["gaps_detected"])
     check(result.returncode == (1 if gaps else 0)
           and audit["status"] == ("RecordedGaps" if gaps else "Complete") and audit["has_completion_trailer"]

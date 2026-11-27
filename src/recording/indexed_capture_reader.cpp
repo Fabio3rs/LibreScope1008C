@@ -324,6 +324,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             return res;
         }
         const auto& identity = segments_.back().identity;
+        if (!identified && identity) {
+            close();
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
         if (identified) {
             const auto missing = segment["missing_segments_before"].number_value();
             const bool valid_index = identity && identity->index >= next_segment_index &&

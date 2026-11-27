@@ -147,6 +147,23 @@ void test_rotation_preserves_raw_transforms() {
     IndexedCaptureReader indexed;
     TEST_ASSERT(indexed.open_session(writer.manifest_path()));
     TEST_ASSERT(indexed.total_samples_per_channel() == 600);
+
+    std::ifstream input(writer.manifest_path());
+    const std::string manifest_text((std::istreambuf_iterator<char>(input)), {});
+    std::string error;
+    auto manifest = json11::Json::parse(manifest_text, error).object_items();
+    TEST_ASSERT(error.empty());
+    const auto legacy = base.parent_path() / "legacy.manifest.json";
+    manifest["manifest_version"] = 1;
+    manifest.erase("session_uuid");
+    {
+        std::ofstream output(legacy);
+        output << json11::Json(std::move(manifest)).dump();
+        TEST_ASSERT(output.good());
+    }
+    const auto opened = indexed.open_session(legacy);
+    TEST_ASSERT(!opened && opened.error() == core::DeviceError::InvalidParameter);
+    TEST_ASSERT(!indexed.is_open());
 }
 
 void test_rotation_by_duration() {
