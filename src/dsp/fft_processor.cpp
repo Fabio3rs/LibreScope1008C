@@ -170,7 +170,8 @@ FftResult FftProcessor::compute(
     const double window_sum = coefficients.sum;
 
     // Preencher buffer complexo com janela aplicada
-    std::vector<std::complex<double>> buffer(n, std::complex<double>(0.0, 0.0));
+    thread_local std::vector<std::complex<double>> buffer;
+    buffer.assign(n, {});
     for (size_t i = 0; i < copy_len; ++i) {
         if (!std::isfinite(slice[i])) return result;
         buffer[plan.reversed[i]] = {static_cast<double>(slice[i]) * coefficients.values[i], 0.0};
