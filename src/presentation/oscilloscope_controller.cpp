@@ -85,7 +85,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     connect(&service_, &QLocalSocket::connected, this, [this] {
         preview_revision_.clear();
         service_request({{"op", "latest"}});
-        timer_->start(50);
+        timer_->start(150);
     });
     connect(&service_, &QLocalSocket::readyRead, this, &OscilloscopeController::service_reply);
     service_reply_timer_ = new QTimer(this);
@@ -392,6 +392,11 @@ void OscilloscopeController::service_reply() {
             clear_service_samples();
         }
         const QString state = reply.value("state").toString();
+        if (!state.isEmpty()) {
+            const bool producing = state == "recording" || state == "acquiring";
+            const int interval = producing ? 50 : 150;
+            if (timer_->interval() != interval) timer_->setInterval(interval);
+        }
         const auto detail = reply.value("error").toString();
         service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);
         QString gap;
