@@ -495,6 +495,12 @@ void test_scope_drc_stream() {
     TEST_ASSERT(after_missing && after_missing->sequence_id == 3 && after_missing->has_gap_before());
     TEST_ASSERT(inside_segment && inside_segment->sequence_id == 4 && !inside_segment->has_gap_before());
     TEST_ASSERT(last && last->channels[7][0] == *scope_export_raw_to_physical(43, 0, 4));
+#ifndef _WIN32
+    std::filesystem::create_symlink("missing-target.drc", path.parent_path() / "series.11.drc");
+    const auto missing_tail = IndexedScopeDrcSession::open(path.parent_path() / "series.dfr");
+    TEST_ASSERT(missing_tail && missing_tail->frame_count() == 6 &&
+                missing_tail->damaged_segment_count() == 2 && missing_tail->has_terminal_gap());
+#endif
 
     for (const auto* name : {"recover.0.drc", "recover.3.drc"})
         std::filesystem::copy_file(path, path.parent_path() / name);

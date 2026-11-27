@@ -256,9 +256,9 @@ std::expected<IndexedScopeDrcSession, ScopeDrcError> IndexedScopeDrcSession::ope
             const auto number = segment_number(filename);
             if (!number) continue;
             std::error_code status_error;
-            if (entry->is_regular_file(status_error))
+            if (entry->is_regular_file(status_error) || status_error == std::errc::no_such_file_or_directory)
                 candidates.emplace_back(*number, entry->path());
-            else if (status_error && status_error != std::errc::no_such_file_or_directory)
+            else if (status_error)
                 return std::unexpected(ScopeDrcError::OpenFailed);
         }
         if (error) return std::unexpected(ScopeDrcError::OpenFailed);
