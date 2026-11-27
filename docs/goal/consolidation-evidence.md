@@ -997,3 +997,7 @@ O pacote TGZ headless gerado com CPack foi extraído como usuário nobody, fora 
 Aos 300 min, o segmento USB 60 fechou normalmente com 39.804 blocos consecutivos, zero lacunas e zero corrupção. O CRC32 integral 6b0700b7 coincidiu com o manifesto. O total auditado chegou a 2.619.530 blocos USB. As duas sessões ainda estavam ativas.
 
 O segmento simulado 24 fechou com 8.380 blocos consecutivos, sem lacunas ou corrupção e com trailer normal. O CRC32 integral 439d5444 coincidiu com o manifesto. O prefixo auditado chegou a 201.120 blocos. Os dois processos continuavam ativos.
+
+### CPU e memória durante as gravações longas no WSL2
+
+Com 5 h 02 min de USB e 6 h 59 min de simulação, ps e /proc mostraram RSS e pico residente de 7.344 KiB no daemon USB e 7.284 KiB no simulado. O tempo acumulado de CPU foi de 1 h 07 min no USB (22,2% de um núcleo em média) e 3 min no simulador (0,7%). Dos 67 min de CPU do processo USB, cerca de 57 estavam concentrados em uma única thread, que aguardava poll no instante da amostragem. Isso prioriza a atribuição por função na próxima medição. As duas execuções usam taxas, formatos e filas diferentes. Os valores são por processo e excluem page cache e consumo do host Windows.
