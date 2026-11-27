@@ -510,6 +510,9 @@ int main(int argc, char** argv) {
         require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
         const auto firstAnalysis = analysisHistory[0].toObject();
+        require(!firstAnalysis["session_id"].toString().isEmpty() &&
+                rollAnalysis["analysis_session_id"] == firstAnalysis["session_id"],
+                "analysis session identity did not match the history");
         require(firstAnalysis["time_quality"].isDouble() &&
                 rollAnalysis["analysis_time_quality"] == firstAnalysis["time_quality"] &&
                 rollAnalysis["analysis_host_time_ns"] == firstAnalysis["host_time_ns"],

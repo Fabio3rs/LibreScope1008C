@@ -61,7 +61,7 @@ With analysis enabled, `analysis_blocks` requests blocks ending at the preview s
 
 `analysis_generation` is the decimal capture generation used by `history_range`. Together with `analysis_first_sequence` and `analysis_blocks`, it identifies the window even when a later acquisition reuses sequence numbers.
 
-`analysis_session_id` carries the producer's session identity when available.
+`analysis_session_id` carries the producer's session identity when available. For a live acquisition without a producer ID, the service assigns a process-local identity at capture start.
 
 For Roll, `analysis_points` is an optional target per channel between 1 and 65,536. The service walks backward over up to `analysis_blocks` (maximum 128) and retains whole contiguous blocks, stopping at the target, a history boundary, or the 65,536-point ceiling. The returned sample arrays report the actual available count. JSON replies are newline-delimited and bounded to 4 MiB including the delimiter.
 

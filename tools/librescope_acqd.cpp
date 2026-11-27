@@ -789,6 +789,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         stop_event.notify_one();
     };
     std::stop_callback service_stop(stop, request_stop);
+    const auto preview_session_id = preview ? "live:" + std::to_string(preview->history.generation()) : std::string{};
     device->set_data_callback([&](const hantek::core::SampleBatch& input) {
         if (single_mode && preview && preview->single_acquisitions_completed.load() >= 1) return;
         if (max_samples && samples_submitted >= max_samples) return;
@@ -830,6 +831,7 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         }
         if (preview) {
             auto processed_batch = inverted ? std::move(*inverted) : input;
+            if (processed_batch.session_id.empty()) processed_batch.session_id = preview_session_id;
             processed_batch.has_discontinuity |= sequence_gap;
             if (device_type == "usb") {
                 for (size_t ch = 0; ch < processed_batch.channels.size(); ++ch) {
