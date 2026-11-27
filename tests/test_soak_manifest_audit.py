@@ -79,8 +79,10 @@ with tempfile.TemporaryDirectory() as directory:
         capture_output=True, text=True)
     assert mismatch.returncode == 1 and "Sequence mismatch" in mismatch.stderr
 
+    session_rows = None
+    direct_rows = []
     for source, count, boundary in ((original_manifest, 12, 4), (rebuilt, 12, 4),
-                                    (base.with_name("capture_part0002.lsrec"), 4, 0)):
+                                    *zip(segments, (4, 4, 4), (-1, 0, -1))):
         output = base.with_name(source.stem + ".csv")
         subprocess.run([exporter, source, "-o", output, "--time-ref", "sample"],
                        check=True, capture_output=True)
@@ -88,6 +90,15 @@ with tempfile.TemporaryDirectory() as directory:
             rows = list(csv.DictReader(line for line in stream if not line.startswith("#")))
         assert [int(row["SampleIndex"]) for row in rows] == list(range(count))
         assert [int(row["Gap"]) for row in rows] == [int(i == boundary) for i in range(count)]
+        if source == original_manifest:
+            session_rows = rows
+        elif source == rebuilt:
+            assert rows == session_rows
+        else:
+            offset = len(direct_rows)
+            direct_rows.extend({**row, "SampleIndex": str(offset + i)}
+                               for i, row in enumerate(rows))
+    assert direct_rows == session_rows
 
     assert original_data[-1][-64:].startswith(b"LSEND01")
     segments[-1].write_bytes(original_data[-1][:-64])

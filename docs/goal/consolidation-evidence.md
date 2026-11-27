@@ -12,6 +12,8 @@ Revisão de referência `f2d6c58`. Cada resultado identifica a revisão efetivam
 
 O [roteiro de oito horas](manual-usb-soak.md) fornece comandos de captura, auditoria final e checkpoint para Linux/WSL2 e Windows. O smoke simulado fechou quatro segmentos e passou na auditoria final nos dois ambientes (400 blocos no WSL2 e 402 no Windows, sem lacunas). O validador também conferiu os dois primeiros segmentos da captura física pós-queda com manifesto parcial: 23.688 blocos, 53.293 amostras por canal, 599,974 s verificados e zero lacunas. O aceite físico de oito horas segue pendente e pode ser executado com o roteiro, independentemente desta sessão.
 
+Na fronteira física de índice 26.644, a exportação absoluta pelo manifesto parcial no WSL2 retornou as mesmas 32 linhas que os dois recortes diretos (16 antes e 16 depois), incluindo os valores dos oito canais, o tempo do host e Gap=0. O `TestSoakManifestAudit` também passou no Windows e WSL2 com comparação de todas as linhas de uma fixture com lacuna em rotação, pelos manifestos original e reconstruído e pelos arquivos individuais.
+
 O baseline headless Release mais recente desta rodada passou em 36/36 testes no WSL2. O fluxo Qt que inicia, rotaciona e para a gravação com o serviço simulado passou no Windows e WSL2 em `9ba9326e`. A tabela mantém os critérios de bancada e de distribuição em aberto, incluindo a calibração rastreável, o fluxo físico completo pela GUI, a verificação elétrica de D0–D7, o ciclo completo de drivers, as validações restantes de formatos legados e o Raspberry Pi físico. A aprovação final de G40 depende da evidência por cenário na revisão candidata.
 
 ### Critérios por marco
