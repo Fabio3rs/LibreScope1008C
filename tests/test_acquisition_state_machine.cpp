@@ -260,6 +260,8 @@ void check_roll_read_interruption(
     TEST_ASSERT(first && first->time_quality == hantek::core::TimeQuality::HostMonotonic);
     TEST_ASSERT(first->raw_channels[0] == std::vector<hantek::core::RawSample>(10, 0x801));
     TEST_ASSERT(first->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
+    hantek::recording::IndexedCaptureReader indexed;
+    TEST_ASSERT(indexed.open_file(path));
     if (allow_reopen) {
         TEST_ASSERT(report.closure_reason == hantek::recording::ClosureReason::Normal);
         const auto resumed = reader.read_next_block();
@@ -269,31 +271,38 @@ void check_roll_read_interruption(
         TEST_ASSERT(resumed->raw_channels[0] == std::vector<hantek::core::RawSample>(10, resumed_sample));
         TEST_ASSERT(resumed->raw_channels[1] == std::vector<hantek::core::RawSample>(10, 0x955));
 
-        hantek::recording::IndexedCaptureReader indexed;
-        TEST_ASSERT(indexed.open_file(path));
         std::vector<hantek::recording::CaptureWindowSpan> spans;
         TEST_ASSERT(indexed.read_window(9, 2, 0, &spans));
         TEST_ASSERT(spans.size() == 2);
         TEST_ASSERT(spans[0].window_offset == 0 && !spans[0].gap_before);
         TEST_ASSERT(spans[1].window_offset == 1 && spans[1].gap_before);
 
-        hantek::recording::ExportOptions options;
-        options.start_sample = 9;
-        options.sample_count = 2;
-        options.chunk_samples = 1;
-        options.time_reference = hantek::recording::TimeReference::SampleIndex;
-        auto csv_path = path;
-        csv_path.replace_extension(".csv");
-        const auto exported = hantek::recording::StreamingExporter{}.export_to_file(indexed, csv_path, options);
-        TEST_ASSERT(exported && exported->samples_written_per_channel == 2 && exported->gaps_recorded == 1);
+    }
 
-        std::ifstream csv(csv_path);
-        std::string row;
-        while (std::getline(csv, row) && row.starts_with('#')) {}
-        TEST_ASSERT(row.ends_with(",Gap"));
-        TEST_ASSERT(std::getline(csv, row) && row.starts_with("9,") && row.ends_with(",0"));
+    hantek::recording::ExportOptions options;
+    options.start_sample = 9;
+    const uint64_t expected_rows = allow_reopen ? 2 : 1;
+    options.sample_count = expected_rows;
+    options.chunk_samples = 1;
+    options.time_reference = hantek::recording::TimeReference::SampleIndex;
+    auto csv_path = path;
+    csv_path.replace_extension(".csv");
+    const auto exported = hantek::recording::StreamingExporter{}.export_to_file(indexed, csv_path, options);
+    TEST_ASSERT(exported && exported->samples_written_per_channel == expected_rows && exported->gaps_recorded == 1);
+
+    std::ifstream csv(csv_path);
+    std::string row;
+    bool terminal_gap = false;
+    while (std::getline(csv, row) && row.starts_with('#')) {
+        terminal_gap |= row == "# TerminalGapAtSampleIndex: 10";
+    }
+    TEST_ASSERT(terminal_gap == !allow_reopen);
+    TEST_ASSERT(row.ends_with(",Gap"));
+    TEST_ASSERT(std::getline(csv, row) && row.starts_with("9,") && row.ends_with(",0"));
+    if (allow_reopen) {
         TEST_ASSERT(std::getline(csv, row) && row.starts_with("10,") && row.ends_with(",1"));
     }
+    TEST_ASSERT(!std::getline(csv, row));
 }
 
 void test_roll_recovers_from_interrupted_read() {
