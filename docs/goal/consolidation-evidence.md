@@ -1099,3 +1099,7 @@ O índice principal passou de 32 para 24 bytes por bloco ao reter os bits altos 
 Uma fixture LSREC raw16 V4 esparsa de 8.650.758.200 bytes lógicos e 679.936 bytes alocados validou os bits altos do índice no WSL2. O bloco 82 começa em 4.299.164.812 bytes e o bloco 164 em 8.598.329.364 bytes, após 4.299.161.600 amostras por canal. As buscas por bloco e por amostra recuperaram esses offsets e os recortes nas amostras 4.294.967.295 e 4.294.967.296 retornaram os valores esperados. A fixture tem CRC por bloco e termina na fronteira do último payload, sem trailer. Gerador e probe em .work/test-wide-index-fixture.py, .work/fix-wide-index-fixture.py e .work/test-wide-index.cpp.
 
 As rotações USB 76 e 77 fecharam normalmente com 39.028 e 33.105 blocos consecutivos, respectivamente. Os CRCs integrais 197316cf e 3b2ff962 coincidiram com o manifesto. Não houve novas lacunas ou corrupção. O Hantek continuava gravando aos 385 min.
+
+### LSREC v5 e índice compactado no pacote ARM64
+
+Na revisão ee424f2, o build cruzado GCC 13.3 Release passou nos quatro testes ARM64 de integridade, rotação, replay e exportação via QEMU. O pacote local arm64 foi extraído e executado com QEMU. Gravou 25 blocos em três segmentos LSREC v5, auditados pelo leitor x86-64 com UUID e CRC correspondentes e zero lacunas. O exportador ARM64 abriu o manifesto v2 e exportou 16 amostras por canal. SHA-256 do .deb: 93984455551e4230737ca166afab78d96687f255203c59e145c8ea271155ffcb. O teste físico no Pi permanece pendente.
