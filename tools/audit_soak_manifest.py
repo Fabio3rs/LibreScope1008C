@@ -25,6 +25,14 @@ check(args.checkpoint or (manifest["final"] and manifest["closure_reason"] == "N
 segments = manifest["segments"]
 check(segments and len(segments) == manifest["total_segments"], "Invalid segment count")
 check(args.expected_gaps >= 0, "Expected gap count must be nonnegative")
+reconstructed = manifest.get("reconstructed") is True
+if reconstructed:
+    check(args.checkpoint and manifest["final"] is False
+          and manifest["closure_reason"] == "Recovered"
+          and manifest.get("omitted_segments") == []
+          and manifest.get("trailing_omitted_segments") == 0,
+          "Reconstructed manifest must be a checkpoint with no omitted segments")
+last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequence"
 total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
 for index, segment in enumerate(segments, start=1):
@@ -57,7 +65,7 @@ for index, segment in enumerate(segments, start=1):
     check(gaps == int(segment["gaps"]) and int(audit["corrupted_blocks"]) == 0,
           f"Gap or corruption: {path}")
     check(int(audit["first_verified_sequence"]) == int(segment["first_sequence"]) == next_sequence
-          and int(audit["last_verified_sequence"]) == int(segment["last_sequence"]),
+          and int(audit["last_verified_sequence"]) == int(segment[last_sequence_key]),
           f"Sequence mismatch: {path}")
     sequence_span = int(audit["last_verified_sequence"]) - next_sequence + 1
     check(sequence_span >= blocks + gaps and (gaps or sequence_span == blocks),
