@@ -281,7 +281,8 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     const size_t payload_bytes = total_samples * sample_bytes + tail_bytes;
     if (payload_bytes > MAX_BLOCK_PAYLOAD_BYTES) return std::unexpected(core::DeviceError::InvalidParameter);
     const size_t channel_bytes = points_per_channel * sample_bytes;
-    payload_buffer_.resize(payload_bytes);
+    // Every byte in the active prefix is overwritten before CRC or I/O.
+    if (payload_buffer_.size() < payload_bytes) payload_buffer_.resize(payload_bytes);
     uint8_t* dst = payload_buffer_.data();
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         if (!(active_mask & (1u << ch))) continue;
@@ -308,7 +309,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     b_hdr.flags = flags;
     b_hdr.trailing_adc_words = static_cast<uint8_t>(tail.size());
     b_hdr.physical_scan_width = batch.physical_scan_width;
-    b_hdr.block_crc32 = Crc32::calculate(payload_buffer_, block_crc_seed(header_.version, b_hdr));
+    b_hdr.block_crc32 = Crc32::calculate(std::span(payload_buffer_).first(payload_bytes), block_crc_seed(header_.version, b_hdr));
 
     // Grava cabeçalho e payload
     if (!write_bytes(&b_hdr, sizeof(b_hdr)) ||

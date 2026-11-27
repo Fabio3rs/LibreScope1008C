@@ -81,10 +81,11 @@ void test_basic_write_read_roundtrip() {
         TEST_ASSERT(observer.valid_blocks_read() == 0);
     }
 
-    const size_t num_blocks = 5;
-    const size_t pts_per_block = 200;
+    constexpr std::array block_sizes{200u, 7u, 180u, 1u, 300u};
+    const size_t num_blocks = block_sizes.size();
 
     for (size_t b = 0; b < num_blocks; ++b) {
+        const auto pts_per_block = block_sizes[b];
         core::SampleBatch batch{};
         batch.sequence_id = b;
         batch.timestamp_seconds = static_cast<double>(b) * 0.001;
@@ -132,6 +133,7 @@ void test_basic_write_read_roundtrip() {
 
     // Valida igualdade numérica exata
     for (size_t b = 0; b < num_blocks; ++b) {
+        const auto pts_per_block = block_sizes[b];
         const auto& batch = (*all_batches)[b];
         TEST_ASSERT(batch.sequence_id == b);
         TEST_ASSERT(batch.channels[0].size() == pts_per_block);
