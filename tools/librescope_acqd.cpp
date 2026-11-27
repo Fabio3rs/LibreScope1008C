@@ -29,6 +29,7 @@
 #include "hantek/recording/file_sync.hpp"
 #include "hantek/recording/recording_queue.hpp"
 #include "hantek/storage/scope_csv.hpp"
+#include "hantek/core/staged_output.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "vendor/json11/json11.hpp"
 
@@ -108,19 +109,39 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
     return 0;
 }
 
+int report_scope_csv_error(hantek::storage::ScopeCsvError error) {
+    using hantek::storage::ScopeCsvError;
+    switch (error) {
+    case ScopeCsvError::OpenFailed: std::cerr << "[ERRO] Nao foi possivel abrir o CSV.\n"; break;
+    case ScopeCsvError::InvalidHeader: std::cerr << "[ERRO] Cabecalho CSV do Scope.exe invalido.\n"; break;
+    case ScopeCsvError::InvalidSample: std::cerr << "[ERRO] Amostra CSV invalida.\n"; break;
+    case ScopeCsvError::SampleCountMismatch: std::cerr << "[ERRO] Contagem de amostras difere de #SIZE.\n"; break;
+    case ScopeCsvError::ReadFailed: std::cerr << "[ERRO] Falha durante a leitura do CSV.\n"; break;
+    case ScopeCsvError::TooFewSamples: std::cerr << "[ERRO] O CSV compativel requer duas ou mais amostras.\n"; break;
+    }
+    return 1;
+}
+
+int convert_scope_csv(const std::filesystem::path& source, const std::filesystem::path& destination) {
+    std::ifstream input(source, std::ios::binary);
+    if (!input) return report_scope_csv_error(hantek::storage::ScopeCsvError::OpenFailed);
+    hantek::core::StagedOutput staged;
+    if (staged.prepare(destination)) {
+        std::ofstream output(staged.file(), std::ios::binary);
+        if (output) {
+            const auto capture = hantek::storage::parse_scope_csv(input, &output);
+            if (!capture) return report_scope_csv_error(capture.error());
+            output.close();
+            if (output && staged.publish(destination)) return 0;
+        }
+    }
+    std::cerr << "[ERRO] Nao foi possivel criar um novo CSV no destino.\n";
+    return 1;
+}
+
 int inspect_scope_csv(const std::filesystem::path& path) {
     const auto capture = hantek::storage::read_scope_csv(path);
-    if (!capture) {
-        using hantek::storage::ScopeCsvError;
-        switch (capture.error()) {
-        case ScopeCsvError::OpenFailed: std::cerr << "[ERRO] Nao foi possivel abrir o CSV.\n"; break;
-        case ScopeCsvError::InvalidHeader: std::cerr << "[ERRO] Cabecalho CSV do Scope.exe invalido.\n"; break;
-        case ScopeCsvError::InvalidSample: std::cerr << "[ERRO] Amostra CSV invalida.\n"; break;
-        case ScopeCsvError::SampleCountMismatch: std::cerr << "[ERRO] Contagem de amostras difere de #SIZE.\n"; break;
-        case ScopeCsvError::ReadFailed: std::cerr << "[ERRO] Falha durante a leitura do CSV.\n"; break;
-        }
-        return 1;
-    }
+    if (!capture) return report_scope_csv_error(capture.error());
     const auto [low, high] = std::ranges::minmax(capture->samples);
     using json11::Json;
     std::cout << Json(Json::object{{"format", "scope_csv"},
@@ -366,6 +387,7 @@ void print_help(const char* prog) {
               << "  --verify-file <arquivo> [--expect-blocks N]  Verifica um arquivo e a contagem informada\n"
               << "  --inspect-file <arquivo>   Le o cabecalho LSREC e mostra os metadados em JSON\n"
               << "  --inspect-scope-csv <arquivo> Audita amostras e metadados de CSV nativo Scope.exe (JSON)\n"
+              << "  --convert-scope-csv <entrada> <saida> Cria um CSV compativel com o Scope.exe 1.0.30\n"
               << "  --inspect-usb [--calibration] Le diagnosticos USB e, opcionalmente, tabelas brutas (JSON)\n"
               << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
@@ -1248,6 +1270,14 @@ static int run_command(int argc, char** argv) {
             return 1;
         }
         return inspect_scope_csv(hantek::service::argument_path(argv[2]));
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "--convert-scope-csv") {
+        if (argc != 4 || !*argv[2] || !*argv[3]) {
+            std::cerr << "Uso: --convert-scope-csv <entrada.csv> <saida.csv>\n";
+            return 1;
+        }
+        return convert_scope_csv(hantek::service::argument_path(argv[2]),
+                                 hantek::service::argument_path(argv[3]));
     }
     if (argc > 1 && std::string_view(argv[1]) == "--scan-gaps") {
         if (argc != 3 || !*argv[2]) { std::cerr << "Uso: --scan-gaps <arquivo.lsrec>\n"; return 1; }

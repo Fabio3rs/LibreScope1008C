@@ -19,13 +19,11 @@ struct ScopeCsvCapture {
     std::vector<float> samples;
 };
 
-enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCountMismatch, ReadFailed };
+enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCountMismatch, ReadFailed, TooFewSamples };
 
-[[nodiscard]] inline std::expected<ScopeCsvCapture, ScopeCsvError> read_scope_csv(
-    const std::filesystem::path& path) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) return std::unexpected(ScopeCsvError::OpenFailed);
-
+// The optional stream must be staged by the caller until parsing has succeeded.
+[[nodiscard]] inline std::expected<ScopeCsvCapture, ScopeCsvError> parse_scope_csv(
+    std::istream& input, std::ostream* compatible_output = nullptr) {
     const auto parse = [](std::string_view text, auto& value) {
         if (text.empty()) return false;
         const auto last = text.data() + text.size();
@@ -42,15 +40,47 @@ enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCount
         return next_line() && line.starts_with(label) &&
                parse(std::string_view(line).substr(label.size()), value);
     };
+    const auto write_line = [&](std::string_view value) {
+        if (compatible_output) *compatible_output << value << "\r\n";
+    };
 
     ScopeCsvCapture capture;
     std::size_t count{};
     if (!header("#CLOCK=", capture.clock_setting_seconds) ||
-        !std::isfinite(capture.clock_setting_seconds) || capture.clock_setting_seconds <= 0 ||
-        !header("#SIZE=", count) || count == 0 ||
-        !header("#PROBE=", capture.probe_index) ||
-        !header("#VOLTDIV=", capture.volt_div_index))
+        !std::isfinite(capture.clock_setting_seconds) || capture.clock_setting_seconds <= 0)
         return std::unexpected(ScopeCsvError::InvalidHeader);
+    write_line(line);
+    if (!header("#SIZE=", count) || count == 0)
+        return std::unexpected(ScopeCsvError::InvalidHeader);
+    if (compatible_output && count < 2) return std::unexpected(ScopeCsvError::TooFewSamples);
+    write_line(line);
+
+    const auto layout_field = [&](std::string_view label, unsigned& value, std::string& field) {
+        if (!next_line()) return false;
+        const std::string_view row(line);
+        const auto separator = row.find(',');
+        const auto metadata = separator == row.npos ? row : row.substr(separator + 1);
+        if (!metadata.starts_with(label) || !parse(metadata.substr(label.size()), value)) return false;
+        if (separator != row.npos) {
+            float sample{};
+            if (!parse(row.substr(0, separator), sample) || !std::isfinite(sample)) return false;
+            capture.samples.push_back(sample);
+        }
+        field = metadata;
+        return true;
+    };
+    std::string probe, volt_div;
+    if (!layout_field("#PROBE=", capture.probe_index, probe))
+        return std::unexpected(ScopeCsvError::InvalidHeader);
+    const bool hybrid = !capture.samples.empty();
+    if (hybrid) write_line(line);
+    if (!layout_field("#VOLTDIV=", capture.volt_div_index, volt_div) ||
+        capture.samples.size() != (hybrid ? 2u : 0u))
+        return std::unexpected(ScopeCsvError::InvalidHeader);
+    if (hybrid) {
+        if (count < 2) return std::unexpected(ScopeCsvError::TooFewSamples);
+        write_line(line);
+    }
 
     while (next_line()) {
         if (capture.samples.size() == count) return std::unexpected(ScopeCsvError::SampleCountMismatch);
@@ -59,11 +89,25 @@ enum class ScopeCsvError { OpenFailed, InvalidHeader, InvalidSample, SampleCount
         if (delimiter == std::string::npos || !parse(std::string_view(line).substr(0, delimiter), sample) ||
             !std::isfinite(sample))
             return std::unexpected(ScopeCsvError::InvalidSample);
+        if (compatible_output && capture.samples.size() < 2) {
+            // Scope 1.0.30 also reads these two positional metadata lines as samples.
+            *compatible_output << std::string_view(line).substr(0, delimiter) << ','
+                               << (capture.samples.empty() ? probe : volt_div) << "\r\n";
+        } else {
+            write_line(line);
+        }
         capture.samples.push_back(sample);
     }
     if (input.bad()) return std::unexpected(ScopeCsvError::ReadFailed);
     if (capture.samples.size() != count) return std::unexpected(ScopeCsvError::SampleCountMismatch);
     return capture;
+}
+
+[[nodiscard]] inline std::expected<ScopeCsvCapture, ScopeCsvError> read_scope_csv(
+    const std::filesystem::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return std::unexpected(ScopeCsvError::OpenFailed);
+    return parse_scope_csv(input);
 }
 
 } // namespace hantek::storage

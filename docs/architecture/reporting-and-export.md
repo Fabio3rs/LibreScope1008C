@@ -32,7 +32,9 @@ O motor de relatórios está estruturado no módulo `hantek::storage::ReportGene
 
 Em **Abrir captura**, escolha **CSV nativo do Scope.exe** para abrir um arquivo de um canal exportado pelo aplicativo original. O LibreScope exibe as amostras como um traço estático em CH1, com índice de amostra no eixo horizontal. O campo `#CLOCK` informa a configuração em segundos por divisão e o intervalo de amostragem fica desconhecido.
 
-Sem Qt, execute `librescope_acqd --inspect-scope-csv arquivo.csv` para consultar a contagem, os extremos em volts e os metadados em JSON. O comando espera os campos `#CLOCK`, `#SIZE`, `#PROBE` e `#VOLTDIV` do formato original. A exportação científica do LibreScope tem colunas próprias de tempo e lacunas. A compatibilidade dessa exportação com a abertura no Scope.exe ainda está em verificação.
+Sem Qt, execute `librescope_acqd --inspect-scope-csv arquivo.csv` para consultar a contagem, os extremos em volts e os metadados em JSON. O leitor aceita os CSVs nativos e os gerados pelo comando de compatibilidade abaixo.
+
+Para reabrir um CSV nativo no Scope.exe 1.0.30 sem descartar as duas últimas amostras, use `librescope_acqd --convert-scope-csv entrada.csv saida.csv`. O comando exige duas ou mais amostras e cria um novo arquivo. Ele coloca os dois primeiros valores nas linhas que o importador original lê tanto como dados quanto como metadados. O ensaio em modo Demo confirmou as 2.048 posições do buffer e os valores de configuração da fixture. A conversão recebe um CSV nativo ou já compatível. Ela não recebe LSREC nem o CSV científico, que tem campos próprios de tempo e lacunas.
 
 ### 3.1. Imagens de Formas de Onda (PNG, JPG, BMP)
 - **Tema de Impressão (Print-Friendly):** Fundo branco (`#FFFFFF`), reticulado de alta legibilidade (`#EAECF0`) e traços com contraste calibrado (ex.: amarelo primário escurecido para ocre `#D98200` para perfeita visualização em papel e economia de tinta).

@@ -1107,6 +1107,9 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
         case ScopeCsvError::ReadFailed:
             replay_position_ = tr("Falha durante a leitura do CSV.");
             break;
+        case ScopeCsvError::TooFewSamples:
+            replay_position_ = tr("O CSV de compatibilidade requer pelo menos duas amostras.");
+            break;
         }
         emit replayPositionChanged();
         return false;

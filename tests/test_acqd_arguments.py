@@ -117,6 +117,21 @@ with tempfile.TemporaryDirectory() as temp:
         "sample_rate_hz": None, "probe_index": 0, "volt_div_index": 6,
         "samples": "2", "minimum_volts": -1, "maximum_volts": 2,
     }
+    original_report = result.stdout
+    compatible_csv = directory / "compativel-Ω.csv"
+    result = run(directory, "--convert-scope-csv", str(scope_csv), str(compatible_csv))
+    assert result.returncode == 0, result.stderr
+    compatible_bytes = b"#CLOCK=0.0005\r\n#SIZE=2\r\n-1,#PROBE=0\r\n2,#VOLTDIV=6\r\n"
+    assert compatible_csv.read_bytes() == compatible_bytes
+    assert scope_csv.read_bytes() == valid_scope_csv
+    result = run(directory, "--inspect-scope-csv", str(compatible_csv))
+    assert result.returncode == 0 and result.stdout == original_report, result
+    result = run(directory, "--convert-scope-csv", str(scope_csv), str(compatible_csv))
+    assert result.returncode == 1 and compatible_csv.read_bytes() == compatible_bytes, result
+    scope_csv.write_bytes(valid_scope_csv.replace(b"#SIZE=2", b"#SIZE=1").replace(b"2,0,0\r\n", b""))
+    rejected_csv = directory / "not-created.csv"
+    result = run(directory, "--convert-scope-csv", str(scope_csv), str(rejected_csv))
+    assert result.returncode == 1 and b"duas ou mais" in result.stderr and not rejected_csv.exists(), result
     for old, new, diagnostic in [
         (b"#SIZE=2", b"#SIZE=3", b"difere de #SIZE"),
         (b"#SIZE=2", b"#SIZE=1", b"difere de #SIZE"),
@@ -126,6 +141,8 @@ with tempfile.TemporaryDirectory() as temp:
         scope_csv.write_bytes(valid_scope_csv.replace(old, new))
         result = run(directory, "--inspect-scope-csv", str(scope_csv))
         assert result.returncode == 1 and not result.stdout and diagnostic in result.stderr, result
+        result = run(directory, "--convert-scope-csv", str(scope_csv), str(rejected_csv))
+        assert result.returncode == 1 and not rejected_csv.exists(), result
     sparse = directory / "sparse.lsrec"
     result = run(directory, "--channel-mask", "138", "--samples", "7", "--duration", "0",
                  "--verify", "--output", str(sparse))
