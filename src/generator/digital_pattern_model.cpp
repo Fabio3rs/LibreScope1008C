@@ -362,12 +362,14 @@ storage::SquPattern DigitalPatternModel::to_squ_pattern() const {
     squ.speed_us = speed_us_;
     squ.num_tracks = num_tracks_;
     squ.num_points = num_points_;
+    squ.initial_levels = initial_levels_;
     squ.words = words_;
     return squ;
 }
 
 DigitalPatternModel DigitalPatternModel::from_squ_pattern(const storage::SquPattern& squ) {
     DigitalPatternModel model(squ.num_points, squ.speed_us, squ.num_tracks);
+    model.initial_levels_ = squ.initial_levels;
     model.words_ = squ.words;
     return model;
 }

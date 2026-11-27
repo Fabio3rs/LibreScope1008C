@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <cstring>
 #include "hantek/storage/squ_format.hpp"
+#include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/storage/rfc_format.hpp"
 #include "hantek/storage/legacy_tsv_export.hpp"
 
@@ -83,6 +84,7 @@ void test_squ_round_trip() {
     original.speed_us = 125.5;
     original.num_tracks = 8;
     original.num_points = 60; // Padrão 60 dentes de virabrequim
+    original.initial_levels = {0, 1, 0x1234, 0x8000, 0xffff, 0, 0, 0};
 
     // Configura dentes: dente 58 e 59 faltantes
     for (size_t i = 0; i < original.num_points; ++i) {
@@ -102,6 +104,7 @@ void test_squ_round_trip() {
     // Tamanho deve ser exatamente 2926 bytes
     std::string data = ss.str();
     TEST_ASSERT(data.size() == SquPattern::kTotalFileSize);
+    TEST_ASSERT(static_cast<uint8_t>(data[34]) == 0x34 && static_cast<uint8_t>(data[35]) == 0x12);
 
     // Lê de volta
     ss.seekg(0);
@@ -112,6 +115,13 @@ void test_squ_round_trip() {
     TEST_ASSERT_NEAR(parsed.speed_us, 125.5, 1e-9);
     TEST_ASSERT(parsed.num_tracks == 8);
     TEST_ASSERT(parsed.num_points == 60);
+    TEST_ASSERT(parsed.initial_levels == original.initial_levels);
+    const auto model = hantek::generator::DigitalPatternModel::from_squ_pattern(parsed);
+    TEST_ASSERT(model.to_squ_pattern().initial_levels == original.initial_levels);
+    auto zero_levels = parsed;
+    zero_levels.initial_levels.fill(0);
+    TEST_ASSERT(model.to_protocol_bytes() ==
+                hantek::generator::DigitalPatternModel::from_squ_pattern(zero_levels).to_protocol_bytes());
 
     for (size_t i = 0; i < original.num_points; ++i) {
         TEST_ASSERT(parsed.get_bit(i, 0) == original.get_bit(i, 0));

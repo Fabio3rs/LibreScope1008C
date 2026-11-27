@@ -99,6 +99,7 @@ private:
     double speed_us_{kDefaultSpeedUs};
     uint16_t num_tracks_{kDefaultTracks};
     uint32_t num_points_{kDefaultPoints};
+    std::array<uint16_t, 8> initial_levels_{};
     std::array<uint16_t, kMaxPoints> words_{};
 };
 

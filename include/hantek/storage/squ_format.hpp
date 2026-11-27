@@ -29,6 +29,7 @@ struct SquPattern {
     double speed_us{50.0};       // Velocidade do passo em microssegundos (ex: 50.0, 100.0)
     uint16_t num_tracks{8};      // Normalmente 8 saídas lógicas (D0..D7)
     uint32_t num_points{40};     // Quantidade de posições ativas (1 a 1440)
+    std::array<uint16_t, 8> initial_levels{}; // Metadados de arquivo do editor Scope.
     
     // Cada palavra armazena os estados das trilhas (D0..D7 no byte menos significativo)
     std::array<uint16_t, kMaxPoints> words{};
@@ -85,6 +86,11 @@ public:
             return std::unexpected(SquError::TooManyPoints);
         }
 
+        for (size_t i = 0; i < pat.initial_levels.size(); ++i) {
+            pat.initial_levels[i] = static_cast<uint16_t>(ptr[30 + i * 2]) |
+                                    (static_cast<uint16_t>(ptr[31 + i * 2]) << 8);
+        }
+
         // Offset 0x2E (46): 2880 bytes com 1440 uint16_t
         const uint8_t* buf_ptr = ptr + SquPattern::kHeaderSize;
         for (size_t i = 0; i < SquPattern::kMaxPoints; ++i) {
@@ -119,7 +125,10 @@ public:
         // Points
         std::memcpy(out.data() + 26, &pat.num_points, sizeof(uint32_t));
 
-        // Reserved (16 zeros) already zeroed by std::array initialization
+        for (size_t i = 0; i < pat.initial_levels.size(); ++i) {
+            out[30 + i * 2] = static_cast<uint8_t>(pat.initial_levels[i]);
+            out[31 + i * 2] = static_cast<uint8_t>(pat.initial_levels[i] >> 8);
+        }
 
         // Buffer de 1440 palavras uint16_t em little-endian
         uint8_t* buf_ptr = out.data() + SquPattern::kHeaderSize;
