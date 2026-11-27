@@ -494,14 +494,19 @@ std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_gener
     const size_t remaining = count - first_count;
     const size_t continuation_chunks = (remaining + continuation_capacity - 1) / continuation_capacity;
 
+    // Some firmware waits for another BA instead of streaming the next packet.
+    // Once the fallback works, use that mode for the rest of this readback.
+    bool request_continuation = false;
     for (size_t i = 0; i < continuation_chunks; ++i) {
         std::array<uint8_t, 64> continuation{};
         const auto required = std::min(remaining - i * continuation_capacity, continuation_capacity);
-        auto read = transport_->read_bulk(continuation, 500);
-        if (!read || *read < 1) {
+        auto read = request_continuation ? exchange(query, continuation, required)
+                                         : transport_->read_bulk(continuation, 500);
+        if (!request_continuation && (!read || *read < 1)) {
             read = exchange(query, continuation, required);
-            if (!read) return std::unexpected(read.error());
+            request_continuation = true;
         }
+        if (!read) return std::unexpected(read.error());
         if (*read < required) {
             note_error(DeviceError::CommunicationFailed);
             return std::unexpected(DeviceError::CommunicationFailed);
