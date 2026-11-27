@@ -1629,7 +1629,10 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath) {
         }
         promise.setProgressValue(1);
         recording::StreamingExporter exporter;
-        const auto result = exporter.export_to_file(reader, output, {}, [&](const recording::ExportProgress& progress) {
+        recording::ExportOptions options;
+        if (reader.total_duration_seconds() <= 0)
+            options.time_reference = recording::TimeReference::SampleIndex;
+        const auto result = exporter.export_to_file(reader, output, options, [&](const recording::ExportProgress& progress) {
             const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));
             promise.setProgressValue(percent + 1);
             return !cancel->load();

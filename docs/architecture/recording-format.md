@@ -163,7 +163,7 @@ A timestamp offset derived from the rate is an estimate relative to the host sta
 
 For a selection containing blocks with explicitly unknown sample timing, use CSV with `--time-ref sample` to export all values. With `--time-ref absolute`, the host stamp is available at the first sample of each such block. Other timestamps in that block are left blank. Relative CSV, legacy TSV and AMR exports require known sample timing.
 
-Replay by block or overview remains available when a session contains unknown sample timing. The session's elapsed-time seek and duration are unavailable because the unknown interval also affects elapsed times after it.
+Replay by block or overview remains available when a session contains unknown sample timing. The session's elapsed-time seek and duration are unavailable because the unknown interval also affects elapsed times after it. The GUI exports these captures with a `SampleIndex` column.
 
 Em uma execução de 20,036 s com o código de `82ee0ae`, MinGW-w64 GCC 16.2 em Release, o benchmark sintético verificou 639 blocos e gravou 1,948 MiB/s. O P99 do callback ao retorno da escrita foi 0,322 ms, o P99 de submissão foi 22,6 µs e a fila atingiu 1/8. O processo usou 0,531 s de CPU e teve pico residente de 4.980.736 bytes. A telemetria reportou zero lacunas, overruns e descartes. A carga de floats sintéticos é distinta da captura física em ADC bruto. A execução mostra a capacidade do gravador na VM frente aos cerca de 0,144 MiB/s entregues pela aquisição física Triggered perfilada separadamente. Arquivo local em `.work/standalone-service/recording-a6cf44ff725547768d56566aae1121c3.lsrec`.
 

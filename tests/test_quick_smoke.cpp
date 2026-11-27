@@ -1807,6 +1807,19 @@ int main(int argc, char* argv[]) {
         if (replayRate->property("hz").toDouble() != 0 ||
             replayRate->property("text").toString() != QStringLiteral("—"))
             return smoke_failure(__LINE__);
+        const auto unknownPath = gapDir.filePath(QStringLiteral("unknown-clock.lsrec"));
+        if (!writer.open(QFileInfo(unknownPath).filesystemFilePath(), 50'000, 3) ||
+            !writer.write_batch(unknownClock) || !writer.close()) return smoke_failure(__LINE__);
+        const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
+        if (!scope_ctrl.loadLsrecFile(unknownPath) ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
+            scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+            scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
+        QFile unknownExport(unknownCsv);
+        if (!unknownExport.open(QIODevice::ReadOnly) ||
+            !unknownExport.readAll().contains("SampleIndex,CH1_V,CH2_V,Gap\n0,1.00000,2.00000,0\n"))
+            return smoke_failure(__LINE__);
         auto knownClock = unknownClock;
         knownClock.time_quality = core::TimeQuality::HardwareClock;
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
