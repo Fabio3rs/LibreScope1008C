@@ -111,7 +111,7 @@ void test_basic_write_read_roundtrip() {
         }
     }
 
-    writer.close();
+    TEST_ASSERT(writer.close());
     TEST_ASSERT(!writer.is_open());
     TEST_ASSERT(writer.flushed_blocks() == num_blocks);
 
@@ -172,7 +172,7 @@ void test_sequence_gap_detection() {
     b10.channels[0] = {5.0f, 6.0f};
     (void)writer.write_batch(b10);
 
-    writer.close();
+    TEST_ASSERT(writer.close());
 
     CaptureReader reader;
     (void)reader.open(test_path);
@@ -199,7 +199,7 @@ void test_corrupted_crc_detection() {
     b.sequence_id = 0;
     b.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f};
     (void)writer.write_batch(b);
-    writer.close();
+    TEST_ASSERT(writer.close());
 
     // Corrompe um byte do payload diretamente no disco
     {
@@ -233,7 +233,7 @@ void test_truncated_recovery_simulating_crash() {
         b.channels[0] = {10.0f, 20.0f, 30.0f};
         (void)writer.write_batch(b);
     }
-    writer.close();
+    TEST_ASSERT(writer.close());
 
     auto full_size = std::filesystem::file_size(test_path);
     // Trunca o arquivo no meio do último bloco (apagando os últimos 10 bytes)
@@ -275,7 +275,7 @@ void test_simulated_streaming_to_writer() {
 
     (void)sim.stop_acquisition();
     sim.close();
-    writer.close();
+    TEST_ASSERT(writer.close());
 
     TEST_ASSERT(batches_received.load() >= 2);
     TEST_ASSERT(std::filesystem::exists(test_path));

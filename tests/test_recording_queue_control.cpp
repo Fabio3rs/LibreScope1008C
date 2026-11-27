@@ -167,7 +167,7 @@ void test_policy_drop_and_record_gap_with_capture_file() {
     }
 
     queue.finish();
-    writer.close();
+    TEST_ASSERT(writer.close());
 
     // 5. Inspeciona o arquivo com CaptureReader para verificar deteccao da lacuna
     CaptureReader reader;
