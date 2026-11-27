@@ -443,6 +443,10 @@ $$G_{\text{amp}} = \begin{cases}
 \end{cases}$$
 Se $\Delta = 0$, retorna fallback nominal $1.0\text{f}$.
 
+No PE32 `HTNTLVDll.dll` (SHA-256 `c4e15d775b9b8286473fa63cf0650321066825f3b4d1c18c28dda89809ac9117`), a exportação recebe três argumentos de pilha e retorna com `ret 0x0c`. O primeiro é o ponteiro da tabela. A rotina usa os 16 bits inferiores do segundo como canal e os 16 bits inferiores de `terceiro + 3` para selecionar o grupo. Os intervalos desse valor são `0–1 → 0`, `2–4 → 1`, `5–7 → 2`, `8–11 → 3` e `12–65535 → 0`.
+
+As duas leituras em VA `0x10003DA5` e `0x10003DAD` usam `movzx`. A diferença é calculada em 32 bits e convertida como inteira com sinal em `0x10003DB9`. Os numeradores Float32 ficam em `0x10045554` (1028) e `0x10045550` (513). Essa ABI estabelece a interpretação na entrada da rotina. A origem e eventual preparação dos valores passados à DLL ainda precisam ser verificadas no chamador antes de aplicar esta etapa aos bytes lidos por USB.
+
 ### 4.3. Sensor de Temperatura Interno e Versão ARM
 * **Temperatura de Calibração de Fábrica (`0xE5`):**
   * Retorna 2 bytes em little-endian representando a palavra bruta do ADC obtida na calibração inicial (ex.: 1764 contagens).

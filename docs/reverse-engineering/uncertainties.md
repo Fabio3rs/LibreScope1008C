@@ -17,6 +17,8 @@ O hardware devolveu cinco tabelas pelos comandos de leitura descritos em EV-013.
 
 Em `Scope.exe:0x00406910`, o código subtrai um offset e chama `0x00406380`. Esta segunda função seleciona trechos de interpolação com base no sinal, na faixa e em pontos de calibração por canal. Aplicar um único fator ou assumir a ordem das faixas na tabela pode introduzir erro de escala. Na chamada em `0x0043E923`, o offset vem de `base+0x118AA+2*(8*faixa+canal)`. Na inicialização em `0x00435020`, o aplicativo comuta as entradas para GND, calcula médias por canal em três configurações e grava 24 valores a partir de `base+0x118BA`. O estado de GND é liberado antes de ler a tabela de amplitude em `base+0x17DF8`. O ganho linear inicial calculado em `0x004378D0` usa uma entrada da tabela em `base+0x118EA`; a correção posterior pode depender da polaridade e amplitude. Esses dados explicam por que ler B5/B6 por si só é insuficiente para reproduzir a conversão do Scope. A validação por faixa ainda requer sinais de amplitude e zero conhecidos. A conversão em volts do LibreScope permanece nominal.
 
+No PE32 de SHA-256 `aada415a9b864592ce670bca061e23dd4e2ef46a319b03713a07e63d3903dab9`, o chamador em VA `0x0043E8DC` passa `base+0x17DF8` como ponteiro dos pontos de amplitude. Em `0x00406389`, a IAT `0x00486200` resolve `_dsoGetRealVoltDIV@4`. O caminho amostra a amostra subtrai o zero em 16 bits, passa o resultado à rotina por trechos em `0x00406380` e estende o retorno de 16 bits com sinal. Em `0x00406A39`, multiplica esse retorno pelo Float32 de `dsoGetVoltZoom` (IAT `0x004861FC`), trunca para inteiro e armazena a palavra de 16 bits. A variante em `0x004069DE` ainda nega a palavra antes de armazenar. O caminho observado chama a interpolação local. A exportação `dsoGetAmpCalData` analisada na DLL não consta na tabela de importações dessa cópia do Scope.exe.
+
 Nos PCAPs do software oficial, três ciclos F5–F6 permitem medir o zero interno diretamente no barramento. Os comandos de início e fim estão nos frames 61–1773 e 21221–22869 de `captura1.pcapng` e 13714–15378 de `captura2.pcapng`. Em cada ciclo, AA habilitou oito canais, A3 selecionou 0x11 e A2 aplicou sucessivamente os códigos 1, 2 e 3 aos oito canais. Para reproduzir a média, concatene os dados A6 dos bancos 2 e 3 até o comprimento de cada C6 (big-endian), descartando o preenchimento do último pacote. Interprete os 8000 bytes como 4000 palavras little-endian e faça a média de cada oitava palavra a partir do índice do canal.
 
 | Faixa CH1 | Primeiro ciclo | Segundo ciclo | Terceiro ciclo | Offset lido em B5 |
@@ -60,6 +62,40 @@ Para os primeiros 468 pontos das 29 janelas pareadas, todos os valores de CH1 fi
 Para reproduzir a comparação linear de A2=3 nos frames associados à imagem 13, execute `python tools/usb_trace_analysis/triggered_amplitude.py captura1.pcapng 222981 239457 --lanes 8 --points 468 --zero 2008 --gain 1.015841584158416 --volts-per-count 0.009768009768009768`. O CSV lista o frame final e as estimativas por patamar e extremos. O script usa bancos 2 e 3 completos do dispositivo 2 e recebe os parâmetros de calibração como entrada. Ele não implementa as correções não lineares do Scope.
 
 ---
+
+### Interpolação no código de faixa 1
+
+No mesmo PE32, o ramo `0x00406526–0x004066B9` usa seis pontos da tabela de amplitude. Para o canal de índice zero `ch`, os índices de palavra são `ch+4, ch+12, ch+20` no lado positivo e `ch+28, ch+36, ch+44` no negativo. As comparações e a extensão para a aritmética tratam cada ponto como Int16. As constantes Float32 em `0x00489B28`, `0x00489B34`, `0x00489B38`, `0x00489B40`, `0x00489B4C` e `0x00489B5C` valem, respectivamente, 308, 1026, 1642, −308, −1026 e −1642.
+
+Para dois pontos adjacentes `p1, p2` com alvos `t1, t2`, o ramo comum em `0x00406598` interpola o ganho entre `t1/p1` e `t2/p2` em função da amostra centrada `x`. Em seguida, multiplica o ganho interpolado por `x` e trunca o resultado. Perto de zero e além do último ponto, o ramo usa o ganho do ponto mais próximo. Na leitura física mais recente, os seis pontos de CH1 foram `104, 408, 717, −93, −262, −360` quando interpretados como Int16. Esta é uma reconstrução estática do ramo de faixa 1. Ainda falta comparar a saída com a execução do Scope e validar as demais faixas.
+
+### Interpolação no código de faixa 2
+
+O ramo em VA `0x004066BA–0x004068EC` usa o divisor B6 `D` como limite do primeiro trecho positivo. Para amostra centrada `0 ≤ x ≤ D`, retorna `trunc(x * ganho_linear)`. No trecho seguinte, interpola entre `ganho_linear` em `D` e `513/p1` em `p1`. Os pontos positivos `p1,p2` vêm das palavras de amplitude `ch+68,ch+76`, com alvos 513 e 820,8. Para `x > p2`, mantém o ganho `820,8/p2`.
+
+Os três pontos negativos vêm das palavras `ch+52,ch+60,ch+84`, interpretadas como Int16, com alvos Float32 −205, −615,6 e −1231,8. O ganho fica constante entre zero e o primeiro ponto negativo e além do terceiro. Nos intervalos intermediários, o código interpola o ganho e multiplica pela amostra centrada antes de truncar. Da leitura física de CH1, os pontos positivos foram 369 e 623, e os negativos foram −124, −317 e −481. Com `D=139`, o patamar alto do ensaio a 2,5 V ficou além de 623 após subtrair o zero registrado. Portanto, esse patamar cai no ramo de ganho `820,8/623` antes da etapa posterior de zoom. A análise estática ainda precisa de confirmação no Scope.exe com amostras conhecidas.
+
+### Interpolação no código de faixa 3
+
+O ramo `0x004063AC–0x00406525` usa os quatro primeiros pontos Int16 da tabela de amplitude, em offsets de byte 0, 2, 4 e 6. Nesse ramo o índice de canal não é somado ao ponteiro. Para pontos decrescentes `p0, p1, p2, p3`, o código mantém o ganho linear se `p0=0` ou `x>p0`. Para `p1<x≤p0`, interpola entre o ganho linear em `p0` e `−1024/p1`. Para `p2<x≤p1`, interpola entre `−1024/p1` e `−1229/p2`. Para `x≤p2`, interpola entre `−1229/p2` e `−1536/p3`, inclusive por extrapolação abaixo de `p3`. Pontos adjacentes iguais desviam para o ganho linear. Os alvos Float32 estão em VA `0x00489B48`, `0x00489B50` e `0x00489B58`.
+
+Os pontos lidos do aparelho foram −728, −1078, −1315 e −1675. Os dois patamares medidos em CH1 a 20 V, centrados pelo zero de fábrica, ficaram em +3 e +200 contagens. Ambos cairiam no ramo linear de 20 V. Na faixa de 2,5 V, o patamar alto fica no trecho externo positivo descrito acima. Essa comparação combina código estático e dados capturados separadamente. Ainda falta validar os valores de zero e zoom efetivamente usados pelo Scope no mesmo ensaio.
+
+### Seleção de faixa e zoom na DLL
+
+Na `HTNTLVDll.dll` de SHA-256 `c4e15d775b9b8286473fa63cf0650321066825f3b4d1c18c28dda89809ac9117`, `_dsoGetRealVoltDIV@4` começa em RVA `0x4410` e `dsoGetVoltZoom` em RVA `0x45C0`. Ambas usam os 16 bits inferiores de `índice + 3`. Para os nove índices verticais 0–8, a primeira retorna os códigos `[1,1,2,2,2,3,3,3,3]` e a segunda os fatores `[5,2.5,10,5,2.5,10,5,2.5,1]`. Os três fatores não unitários estão em VA `0x100454B0` (5), `0x10045408` (2,5) e `0x10045538` (10). O índice 7 e o índice 8 usam o mesmo código físico 3, mas têm multiplicadores de saída distintos.
+
+Em `Scope.exe:0x00406926`, o zoom recebe o mesmo índice passado ao seletor físico em `0x00406386`. Assim, a análise diferencial deve comparar as palavras corrigidas com o zoom do índice vertical específico. A faixa física sozinha não determina essas palavras nem sua escala final em volts.
+
+Um probe x86 MinGW chamou as duas exportações e confirmou exatamente todos os pares de faixa e zoom para índices 0–8. O mesmo processo chamou `dsoGetAmpCalData` com tabela sintética: palavras 65000 e 65500 no grupo 0 deram 2,05599999, palavras 65000 e 100 no grupo 1 deram −0,0079044681, e palavras iguais deram 1. Os resultados coincidiram com as fórmulas Float32 e a extensão sem sinal dos operandos. Fonte e log local em `.work/vendor-cal-dc316a7f12a040319e44412a6805e451`. O probe executou a DLL original sem aquisição física. A interpolação local de Scope.exe continua sem comparação em execução.
+
+### Comparação em emulação x86
+
+O probe local em `.work/scope-cal-emulation` mapeou em Unicorn 2.1.4 os dois PE32 identificados acima pelos seus endereços preferidos. A única entrada de IAT usada pela rotina isolada foi ligada à implementação original de `_dsoGetRealVoltDIV@4`. Foram fornecidos os divisores e pontos Int16 lidos de CH1 e executada a rotina original em `0x00406380`, antes do zoom, para cada amostra centrada de −2048 a 2047 nos índices verticais 4 e 8.
+
+No índice 4, os 4.096 retornos inteiros coincidiram com a reconstrução. No índice 8, 4.095 coincidiram com a fórmula em double. Em `x=−1826`, o retorno original foi −1660 e o modelo double deu −1661. Repetir as operações em Float32 na ordem da sequência SSE resultou em −1660,9998779296875 antes do truncamento e explicou a diferença. O ensaio isolou a interpolação. A origem do zero e o comportamento do fluxo completo de aquisição ainda requerem verificação em execução.
+
+O probe também executou as 4.096 entradas do código de faixa 1 com índice vertical 1. O modelo double coincidiu em 4.094 casos. Nos pontos centrados −360 e 717, os retornos originais foram −1641 e 1641, enquanto o modelo double retornou −1642 e 1642. A ordem SSE Float32, que multiplica pela amostra antes de dividir pela distância entre os pontos nesse ramo, reproduziu −1641,99951171875 e 1641,9998779296875 antes do truncamento. Os três códigos físicos estão cobertos por essa comparação isolada com os pontos de CH1. Artefatos locais `probe-three-ranges.py` e `three-ranges.log`.
 
 ### Lacuna L-003: Sincronismo do Gerador de Sinais e Limitações Simultâneas
 - **Estado Atual:** Protocolo de temporização `[0xB9]` e habilitação `[0xBB]` mapeados.
