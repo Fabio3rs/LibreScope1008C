@@ -858,6 +858,17 @@ void test_cooperative_cancellation_and_partial_cleanup() {
         TEST_ASSERT(std::filesystem::exists(csv_kept));
     }
 
+    // A cancellation arriving after the final write must still prevent publication.
+    std::atomic<bool> cancel_at_end{false};
+    const auto late_cancel = exporter.export_to_file(reader, csv_deleted, ExportOptions{},
+        [&](const ExportProgress& progress) {
+            if (progress.samples_written == progress.total_samples) cancel_at_end.store(true);
+            return true;
+        }, &cancel_at_end);
+    TEST_ASSERT(cancel_at_end.load());
+    TEST_ASSERT(!late_cancel && late_cancel.error() == core::DeviceError::OperationCancelled);
+    TEST_ASSERT(!std::filesystem::exists(csv_deleted));
+
     reader.close();
     safe_remove(src_path);
     safe_remove(csv_deleted);

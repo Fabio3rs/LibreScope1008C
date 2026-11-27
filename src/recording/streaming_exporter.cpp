@@ -117,6 +117,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::NotSupported);
     };
     auto result = write();
+    if (result && cancel_flag && cancel_flag->load())
+        result = std::unexpected(core::DeviceError::OperationCancelled);
     std::error_code error;
     if (result || (options.keep_partial_on_error && std::filesystem::exists(staging.file(), error))) {
         if (!staging.publish(output_path)) return std::unexpected(core::DeviceError::IoError);
