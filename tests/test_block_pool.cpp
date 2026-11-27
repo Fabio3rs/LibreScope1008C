@@ -226,6 +226,24 @@ void test_history_shared_block_survives_eviction() {
     std::cout << "[PASS] test_history_shared_block_survives_eviction\n";
 }
 
+void test_history_reader_outlives_history() {
+    using hantek::service::AcquisitionHistory;
+    auto retained = [] {
+        AcquisitionHistory history;
+        history.publish(history_block(7, 1, 250'000));
+        auto held = history.share_range(history.generation(), 7, 1);
+        assert(held && (*held)[0]);
+        return std::move((*held)[0]);
+    }();
+    std::thread reader([block = std::move(retained)]() mutable {
+        assert(block->sequence_id == 7);
+        assert(block->channels[0].size() == 250'000);
+        assert(block->channels[0].front() == 7.0f && block->channels[0].back() == 7.0f);
+        block.reset();
+    });
+    reader.join();
+}
+
 void test_history_budget_includes_pinned_blocks() {
     using hantek::service::AcquisitionHistory;
     constexpr size_t budget = 1024 * 1024;
@@ -385,6 +403,7 @@ int main() {
     std::cout << "Running test_block_pool (C06)...\n";
     test_history_spare_capacity_does_not_inflate_budget();
     test_history_shared_block_survives_eviction();
+    test_history_reader_outlives_history();
     test_history_budget_includes_pinned_blocks();
     test_history_rejected_publish_preserves_existing_window();
     test_history_requires_temporal_continuity();
