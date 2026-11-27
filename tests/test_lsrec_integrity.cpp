@@ -246,6 +246,9 @@ void test_timestamp_inversion_detection() {
     auto report = reader.audit_integrity();
     TEST_ASSERT(report.status == CaptureIntegrityStatus::Corrupted);
     TEST_ASSERT(report.diagnostic_message.find("timestamp inconsistente") != std::string::npos);
+    TEST_ASSERT(report.block_timestamp_regressions == 1);
+    TEST_ASSERT(report.max_block_timestamp_regression_ns == 1'000'000'000);
+    TEST_ASSERT(report.corrupted_blocks_count == 0 && report.gaps_detected == 0);
 
     reader.close();
     safe_remove(path);

@@ -270,6 +270,7 @@ void test_csv_host_time_regression_without_sample_gap() {
     const auto audit = sequential.audit_integrity();
     TEST_ASSERT(audit.status == CaptureIntegrityStatus::Complete && audit.gaps_detected == 0);
     TEST_ASSERT(audit.estimated_host_time_regressions == 1);
+    TEST_ASSERT(audit.block_timestamp_regressions == 0);
     TEST_ASSERT(audit.max_estimated_host_time_regression_ns == 500'000);
     TEST_ASSERT(audit.last_estimated_sample_host_time_ns == 1'255'500'000);
 

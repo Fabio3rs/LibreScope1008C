@@ -559,7 +559,6 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
 
     uint64_t blocks_count = 0;
     std::optional<uint64_t> previous_timestamp_ns;
-    bool timestamp_anomaly = false;
     bool unmarked_sequence_gap = false;
     uint64_t acquisition_only_gaps = 0;
     const double rate = has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_CHANNEL_RATE)
@@ -598,7 +597,9 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
             ++blocks_count;
             if (previous_timestamp_ns) {
                 if (timestamp_ns < *previous_timestamp_ns) {
-                    timestamp_anomaly = true;
+                    ++report.block_timestamp_regressions;
+                    report.max_block_timestamp_regression_ns = std::max(
+                        report.max_block_timestamp_regression_ns, *previous_timestamp_ns - timestamp_ns);
                 } else if (const auto interval = timestamp_ns - *previous_timestamp_ns;
                            interval > report.max_verified_block_interval_ns) {
                     report.max_verified_block_interval_ns = interval;
@@ -647,7 +648,7 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
         report.trailer_total_blocks = trailer_total_blocks;
     }
 
-    if (timestamp_anomaly) {
+    if (report.block_timestamp_regressions != 0) {
         report.status = CaptureIntegrityStatus::Corrupted;
         report.diagnostic_message = "Inversao temporal / timestamp inconsistente entre blocos";
         return report;

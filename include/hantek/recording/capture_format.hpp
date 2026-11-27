@@ -413,6 +413,8 @@ struct CaptureIntegrityReport {
     uint64_t max_verified_block_interval_ns{0};
     std::optional<uint64_t> max_interval_end_sequence;
     std::optional<uint64_t> max_interval_end_timestamp_ns;
+    uint64_t block_timestamp_regressions{0};
+    uint64_t max_block_timestamp_regression_ns{0};
     uint64_t estimated_host_time_regressions{0};
     uint64_t max_estimated_host_time_regression_ns{0};
     std::optional<uint64_t> last_estimated_sample_host_time_ns;

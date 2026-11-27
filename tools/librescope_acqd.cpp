@@ -284,6 +284,8 @@ int audit_capture(const std::filesystem::path& path) {
     if (report.last_verified_timestamp_ns)
         out["last_verified_timestamp_ns"] = std::to_string(*report.last_verified_timestamp_ns);
     out["max_verified_block_interval_ns"] = std::to_string(report.max_verified_block_interval_ns);
+    out["block_timestamp_regressions"] = std::to_string(report.block_timestamp_regressions);
+    out["max_block_timestamp_regression_ns"] = std::to_string(report.max_block_timestamp_regression_ns);
     out["estimated_host_time_regressions"] = std::to_string(report.estimated_host_time_regressions);
     out["max_estimated_host_time_regression_ns"] = std::to_string(report.max_estimated_host_time_regression_ns);
     if (report.last_estimated_sample_host_time_ns)
