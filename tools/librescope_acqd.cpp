@@ -246,11 +246,19 @@ int scan_gaps(const std::filesystem::path& path) {
         std::optional<uint64_t> missing_blocks;
         if (gap.expected_sequence && gap.resumed_sequence && *gap.resumed_sequence > *gap.expected_sequence)
             missing_blocks = *gap.resumed_sequence - *gap.expected_sequence;
+        std::optional<std::string> block_time_delta_ns;
+        if (previous_time_ns && resumed_time_ns) {
+            const auto before = *previous_time_ns;
+            const auto after = *resumed_time_ns;
+            block_time_delta_ns = after >= before ? std::to_string(after - before)
+                                                  : "-" + std::to_string(before - after);
+        }
         std::cout << Json(Json::object{{"event", "gap"}, {"reason", std::string(to_string(gap.reason))},
             {"begin_offset", std::to_string(gap.begin_offset)}, {"end_offset", std::to_string(gap.end_offset)},
             {"previous_block_time_s", seconds(previous_time_ns)},
             {"resumed_block_time_s", seconds(resumed_time_ns)},
             {"previous_block_time_ns", decimal(previous_time_ns)}, {"resumed_block_time_ns", decimal(resumed_time_ns)},
+            {"block_time_delta_ns", block_time_delta_ns ? Json(*block_time_delta_ns) : Json()},
             {"expected_sequence", decimal(gap.expected_sequence)}, {"resumed_sequence", decimal(gap.resumed_sequence)},
             {"missing_sequence_count", decimal(missing_blocks)}}).dump() << '\n';
         ++gaps;

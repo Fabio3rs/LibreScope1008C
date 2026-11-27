@@ -369,8 +369,15 @@ with tempfile.TemporaryDirectory() as temp:
         before = str(base_ns + lost - 1) if lost else None
         after = str(base_ns + lost + 1) if lost + 1 < len(offsets) else None
         assert (gap["previous_block_time_ns"], gap["resumed_block_time_ns"]) == (before, after)
+        assert gap["block_time_delta_ns"] == ("2" if before and after else None)
         assert gap["previous_block_time_s"] == (int(before) / 1e9 if before else None)
         assert gap["resumed_block_time_s"] == (int(after) / 1e9 if after else None)
+    reversed_time = stamps.copy()
+    reversed_time[offsets[1]+36] ^= 1
+    reversed_time[offsets[2]+12:offsets[2]+20] = (base_ns - 1).to_bytes(8, "little")
+    refresh_block_crc(reversed_time, offsets[2])
+    gap, _ = scan(reversed_time)
+    assert gap["block_time_delta_ns"] == "-1"
     # Two adjacent bad blocks form one unreadable region. A later terminal
     # failure must be reported separately, retaining the last good timestamp.
     bad = stamps.copy()
