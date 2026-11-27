@@ -1051,3 +1051,7 @@ A rotação USB 68 fechou com 40.820 blocos consecutivos, zero novas lacunas e z
 Na revisão 85917a3, o rebuild Windows x64 com MinGW 13.1 e Qt 6.7 passou a suíte completa em Release, 54/54 testes em 55,16 s com dois jobs. A execução inclui instalação, interface, serviço e regressões de integridade e identidade no formato rotativo.
 
 Aos 345 min, o segmento USB 69 fechou com 40.392 blocos consecutivos, trailer normal e CRC32 integral c147d099 igual ao manifesto. O segmento não apresentou novas lacunas nem corrupção. Os contadores dos daemons mostravam uma lacuna no USB e zero no simulador, sem overruns nem erros em ambos.
+
+### Limite de memória do índice no recorte USB físico
+
+No WSL2, exportar 32 amostras por canal em torno da lacuna física pelo manifesto parcial de 69 segmentos excedeu RLIMIT_AS de 128 MiB, inclusive com cache de replay desativado. Com limite de 256 MiB e cache desativado, a janela saiu em 5,05 s com pico residente de 126.352 KiB e uma marca de lacuna. A abertura indexa a sessão antes de entregar o recorte. O pico RSS e o limite de espaço de endereçamento medem grandezas distintas. Probe local em .work/test-usb-gap-memory.py.
