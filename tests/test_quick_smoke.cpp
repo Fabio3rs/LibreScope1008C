@@ -1567,7 +1567,8 @@ int main(int argc, char* argv[]) {
         const auto name = QStringLiteral("segmento%1.lsrec").arg(sequence);
         block.sequence_id = sequence;
         block.channels[0].assign(256, 1.0f + sequence);
-        if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(), 1000, 1,
+        const double segmentRate = sequence == 0 ? 1000 : 2000;
+        if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(), segmentRate, 1,
                          recording::SampleStorageFormat::Float32_Volts, 0, sequence) ||
             !writer.write_batch(block) || !writer.close()) return smoke_failure(__LINE__);
     }
@@ -1578,9 +1579,12 @@ int main(int argc, char* argv[]) {
     manifest.close();
     if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
         !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; })) return smoke_failure(__LINE__);
+    const auto* replayRate = window->findChild<QQuickItem*>("channelRateReadout");
+    if (!replayRate || replayRate->property("hz").toDouble() != 1000) return smoke_failure(__LINE__);
     scope_ctrl.single();
     if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return smoke_failure(__LINE__);
+    if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
     auto* blockSelector = window->findChild<QQuickItem*>("replayBlockSelector");
     auto* cacheUsage = window->findChild<QQuickItem*>("replayCacheUsage");
     if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay_cache_bytes() == 0 ||
@@ -1631,7 +1635,7 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     if (!replayTimeDuration || !replayTimeDuration->isVisible() ||
-        !replayTimeDuration->property("text").toString().contains(QStringLiteral("0,512"))) {
+        !replayTimeDuration->property("text").toString().contains(QStringLiteral("0,384"))) {
         std::cerr << "Replay time dialog did not display the recorded duration\n";
         return smoke_failure(__LINE__);
     }
@@ -1645,11 +1649,11 @@ int main(int argc, char* argv[]) {
     }
     scope_ctrl.set_language("en-US");
     if (replayTimeDialog->property("title").toString() != "Go to recording time" ||
-        !replayTimeDuration->property("text").toString().contains("0.512") ||
+        !replayTimeDuration->property("text").toString().contains("0.384") ||
         !replayTimeDialog->property("errorText").toString().startsWith("Enter a time")) return smoke_failure(__LINE__);
     scope_ctrl.set_language("es-ES");
     if (replayTimeDialog->property("title").toString() != "Ir al tiempo de la grabación" ||
-        !replayTimeDuration->property("text").toString().contains("0,512")) return smoke_failure(__LINE__);
+        !replayTimeDuration->property("text").toString().contains("0,384")) return smoke_failure(__LINE__);
     scope_ctrl.set_language("pt-BR");
     replayTimeInput->setProperty("text", QStringLiteral("0,125"));
     QTest::keyClick(window, Qt::Key_Return);
