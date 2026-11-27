@@ -536,6 +536,8 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(!ctrl.generator_running());
 
     // 4. Restaurar a sessão salva
+    ctrl.applyGeneratorPreset("ckp60_2");
+    assert(ctrl.startGenerator() && ctrl.generator_running());
     QVariantMap restore_res = ctrl.restoreSession(session_url);
     assert(restore_res.value("success").toBool());
 

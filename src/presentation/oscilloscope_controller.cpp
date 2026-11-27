@@ -3163,7 +3163,8 @@ bool OscilloscopeController::stopGenerator() {
         return true;
     }
     if (sim_device_) {
-        auto res = sim_device_->stop_generator();
+        const auto res = sim_device_->stop_generator();
+        if (!res) return false;
         generator_running_ = false;
         generator_state_origin_ = "inferred_confirmed";
         generator_last_error_.clear();
@@ -3627,6 +3628,12 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     }
 
     const auto& doc = *opt_doc;
+
+    if (generator_running_ && (mode_ == 2 || !stopGenerator())) {
+        result["success"] = false;
+        result["error"] = tr("Pare o gerador antes de restaurar a sessão.");
+        return result;
+    }
 
     // 1. Canais
     for (size_t ch = 0; ch < 8; ++ch) {
