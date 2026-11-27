@@ -46,7 +46,10 @@ last_sequence_key = "last_verified_sequence" if reconstructed else "last_sequenc
 total_blocks = total_samples = total_gaps = next_sequence = 0
 seen_names = set()
 first_timestamp = previous_end = None
+previous_sample_host_time = None
 max_within_segment = max_between_segments = 0
+within_segment_regressions = rotation_regressions = max_host_time_regression = 0
+have_host_time_metrics = True
 within_location = rotation_location = None
 for index, segment in enumerate(segments, start=1):
     name = segment["file_name"]
@@ -133,6 +136,18 @@ for index, segment in enumerate(segments, start=1):
         else:
             within_location = None
     previous_end = end
+    if "estimated_host_time_regressions" in audit and "max_estimated_host_time_regression_ns" in audit:
+        within_segment_regressions += int(audit["estimated_host_time_regressions"])
+        max_host_time_regression = max(max_host_time_regression,
+                                       int(audit["max_estimated_host_time_regression_ns"]))
+        if previous_sample_host_time is not None and previous_sample_host_time > start:
+            rotation_regressions += 1
+            max_host_time_regression = max(max_host_time_regression, previous_sample_host_time - start)
+        last_estimate = audit.get("last_estimated_sample_host_time_ns")
+        previous_sample_host_time = int(last_estimate) if last_estimate is not None else None
+    else:
+        have_host_time_metrics = False
+        previous_sample_host_time = None
     next_sequence = int(audit["last_verified_sequence"]) + 1
     total_blocks += blocks
     total_samples += samples
@@ -157,5 +172,9 @@ print(json.dumps(dict(span_ns=span, delivered_samples_per_channel_per_second=del
                       max_between_segments_interval_ns=max_between_segments,
                       max_within_segment_location=within_location,
                       max_between_segments_location=rotation_location,
+                      estimated_host_time_regressions=(
+                          within_segment_regressions + rotation_regressions if have_host_time_metrics else None),
+                      estimated_host_time_rotation_regressions=rotation_regressions if have_host_time_metrics else None,
+                      max_estimated_host_time_regression_ns=max_host_time_regression if have_host_time_metrics else None,
                       final=manifest["final"], segments=len(segments), blocks=total_blocks,
                       samples_per_channel=total_samples, gaps=total_gaps)))

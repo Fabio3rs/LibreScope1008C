@@ -24,6 +24,9 @@ with tempfile.TemporaryDirectory() as directory:
     assert report["blocks"] == 3 and report["samples_per_channel"] == 12
     assert report["max_between_segments_location"]["segment"] == 2
     assert report["max_between_segments_location"]["end_sequence"] == 2
+    assert report["estimated_host_time_regressions"] == 1
+    assert report["estimated_host_time_rotation_regressions"] == 1
+    assert report["max_estimated_host_time_regression_ns"] == 30_000
 
     original = json.loads(manifest.read_bytes())
     mutated = manifest.with_name("wrong-metadata.json")

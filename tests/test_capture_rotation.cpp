@@ -558,7 +558,9 @@ int main(int argc, char** argv) {
         if (!writer.open(argv[1], 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
                          0, CaptureCreation::Exclusive, std::nullopt, policy)) return 1;
         for (const auto sequence : {0u, 2u, 3u}) {
-            if (!writer.write_batch(make_batch(sequence, 4, 1))) return 1;
+            auto batch = make_batch(sequence, 4, 1);
+            if (sequence == 3) batch.host_timestamp_ns = 1'020'030'000ULL;
+            if (!writer.write_batch(batch)) return 1;
         }
         return writer.close(ClosureReason::Normal) ? 0 : 1;
     }
