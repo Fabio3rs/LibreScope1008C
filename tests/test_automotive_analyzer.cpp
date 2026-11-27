@@ -283,6 +283,17 @@ void test_oscilloscope_controller_automotive_integration() {
     assert(applied);
     assert(controller.active_procedure_id() == "PROC_IGN_PRI_VI");
 
+    controller.stop();
+    core::SampleBatch batch;
+    batch.sample_rate_hz = 20'000.0;
+    batch.time_quality = core::TimeQuality::HardwareClock;
+    for (size_t i = 0; i < 1000; ++i) {
+        const auto sample = 5.0f * std::sin(static_cast<float>(i) * 0.3f);
+        batch.channels[0].push_back(sample);
+        batch.channels[1].push_back(-sample);
+    }
+    controller.update_channel_measurements(batch);
+
     // Executar análise de ignição via Q_INVOKABLE
     auto ign_map = controller.runIgnitionAnalysis(0, 0);
     assert(ign_map.contains("valid"));
