@@ -3,8 +3,10 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
+import tempfile
 
 
 FRAME_CHANNEL_HEADER = struct.Struct("<IHH")
@@ -44,7 +46,7 @@ def metadata_end(source):
     return source.tell() + (FFT_OPTIONS_BYTES if fft_enabled else 0) + METADATA_TAIL_BYTES
 
 
-def inspect(source, waveform_offset=None):
+def inspect(source, waveform_offset=None, *, raw_channel=None, raw_sink=None):
     source.seek(0, 2)
     file_size = source.tell()
     source.seek(0x14)
@@ -65,6 +67,8 @@ def inspect(source, waveform_offset=None):
         raise ValueError("waveform offset is outside the data following the channel table")
     if not enabled_channels:
         raise ValueError("no enabled channels in the segment")
+    if raw_channel is not None and raw_channel not in enabled_channels:
+        raise ValueError(f"CH{raw_channel} is disabled in the segment")
 
     channels = {
         number: {"samples": 0, "first_samples": [], "first_aux_words": None}
@@ -94,6 +98,8 @@ def inspect(source, waveform_offset=None):
                 if len(chunk) != chunk_size:
                     raise ValueError(f"truncated CH{number} payload at {offset:#x}")
                 hashes[number].update(chunk)
+                if raw_sink is not None and number == raw_channel:
+                    raw_sink.write(chunk)
                 preview_count = min(8 - len(channel["first_samples"]), chunk_size // 2)
                 if preview_count:
                     channel["first_samples"].extend(struct.unpack_from(f"<{preview_count}h", chunk))
@@ -106,15 +112,38 @@ def inspect(source, waveform_offset=None):
             "channels": channels}
 
 
+def export_raw(source, waveform_offset, channel, destination):
+    # Publish the complete file without overwriting an existing destination.
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=destination.parent,
+                                         prefix=".drc-", delete=False) as temporary:
+            temp_path = Path(temporary.name)
+            summary = inspect(source, waveform_offset, raw_channel=channel, raw_sink=temporary)
+        os.link(temp_path, destination)
+        return summary
+    finally:
+        if temp_path is not None:
+            temp_path.unlink()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", type=Path)
     parser.add_argument("--waveform-offset", type=lambda arg: int(arg, 0),
                         help="override the first waveform byte, in decimal or hexadecimal")
+    parser.add_argument("--raw-channel", type=int, choices=range(1, 9),
+                        help="channel to extract as signed 16-bit little-endian samples")
+    parser.add_argument("--raw-output", type=Path, help="new raw sample file")
     args = parser.parse_args()
+    if (args.raw_channel is None) != (args.raw_output is None):
+        parser.error("--raw-channel and --raw-output must be used together")
     try:
         with args.file.open("rb") as source:
-            summary = inspect(source, args.waveform_offset)
+            if args.raw_output is None:
+                summary = inspect(source, args.waveform_offset)
+            else:
+                summary = export_raw(source, args.waveform_offset, args.raw_channel, args.raw_output)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
     print(json.dumps(summary, indent=2))
