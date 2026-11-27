@@ -396,6 +396,7 @@ void test_scope_set_channels() {
 }
 
 void test_scope_drc_acquisition_variants() {
+    const auto path = test::temp_directory() / "trigger-fft.drc";
     for (unsigned mode : {0u, 1u, 2u, 3u}) {
         for (bool fft : {false, true}) {
             std::string data(0x14 + 30 + 7 * 4, '\0');
@@ -418,13 +419,27 @@ void test_scope_drc_acquisition_variants() {
             data.append(frame, sizeof(frame));
 
             std::istringstream input(data);
-            const auto count = read_scope_drc(input, [](const ScopeDrcWaveform& waveform) {
+            const auto check_frame = [](const ScopeDrcWaveform& waveform) {
                 TEST_ASSERT(waveform.channel == 1 && waveform.frame == 0);
                 TEST_ASSERT(waveform.samples.size() == 2 && waveform.samples[0] == 42 &&
                             waveform.samples[1] == -1);
                 return true;
-            });
+            };
+            const auto count = read_scope_drc(input, check_frame);
             TEST_ASSERT(count && *count == 1);
+
+            {
+                std::ofstream output(path, std::ios::binary);
+                TEST_ASSERT(output.write(data.data(), data.size()));
+            }
+            {
+                auto index = IndexedScopeDrc::open(path);
+                TEST_ASSERT(index && index->frame_count() == 1 && index->read_frame(0, check_frame));
+            }
+            // Truncate the metadata tail one byte before the frame.
+            std::filesystem::resize_file(path, data.size() - sizeof(frame) - 1);
+            const auto truncated = IndexedScopeDrc::open(path);
+            TEST_ASSERT(!truncated && truncated.error() == ScopeDrcError::Truncated);
         }
     }
 }
