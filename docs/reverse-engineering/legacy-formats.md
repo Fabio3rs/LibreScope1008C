@@ -283,6 +283,8 @@ Na exportação da sessão `demo-record`, um buffer de saída de 64 KiB reduziu 
 
 Com o buffer de 64 KiB em ambas as variantes, a substituição da formatação de cada campo pelo `std::to_chars` reduziu a mediana para a sessão `demo-record` de 0,547 s para 0,131 s. Foram oito pares alternados, após um de aquecimento, com entrada e saída em ext4, WSL2 GCC 13.3 Release e `86616fbc` como base. A comparação de SHA-256 entre as duas variantes cobriu os três arquivos Demo, em exportação de segmento e de sessão. Os seis pares coincidiram.
 
+O teste diferencial em `353d320c` também usou 12 DRCs sintéticos de um canal, um por perfil de ponta. Cada arquivo tinha nove quadros, um por escala, com os 4.096 códigos ADC assinados e os dois extremos de Int16. As 442.584 linhas de dados produziram o mesmo SHA-256 por arquivo nas duas variantes. `TestLegacyFormats` passou com ASan e UBSan no WSL2.
+
 ## 8. Implementação e Testes no LibreScope1008C
 
 A importação SET cobre escala vertical, ponta e inversão por canal. No modo Sintético, o diálogo de sessão também aceita SET e aplica esses ajustes à sessão aberta, que pode então ser salva em JSON. A integração DRC cobre a inspeção por quadro, a exportação de sessões na interface e a exportação headless de sessões ou segmentos. Para configurações e referências, use o [documento de sessão JSON](../architecture/session-persistence-and-migration.md). Para gravação contínua e replay, use [LSREC](../architecture/capture-durability-and-recovery.md).
