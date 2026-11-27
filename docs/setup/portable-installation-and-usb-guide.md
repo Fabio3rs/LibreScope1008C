@@ -86,6 +86,12 @@ repita o comando com o INF original. O código de saída 3 indica que o
 Windows pediu reinício antes da verificação. Na distribuição instalada,
 o script PowerShell e o INF modelo ficam em `share/librescope/windows`.
 
+## Instalação por pacote Debian
+
+Instale a variante headless ou gráfica correspondente à arquitetura e à distribuição do sistema. Use `apt install ./arquivo.deb` para resolver as dependências declaradas. No Ubuntu Noble mínimo, habilite o componente `universe` nos repositórios APT antes de instalar a variante gráfica, pois os pacotes Qt e QML vêm desse componente.
+
+Ao gerar um DEB nativo, disponibilize `dpkg-shlibdeps` (pacote `dpkg-dev`) para que o CPack derive as versões mínimas das bibliotecas vinculadas. Para um build cruzado, informe as dependências da distribuição alvo por `CPACK_DEBIAN_PACKAGE_DEPENDS` ao configurar o CMake.
+
 ## Modo quiosque para telas sensíveis ao toque
 
 `hantek_quick --kiosk` inicia em tela cheia. Acrescente `--no-cursor` para
