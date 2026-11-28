@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte) e `243a00d1` (`ReplayState`).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`) e `df11443b` (`CursorEngine`).
 
 ### Arquitetura resultante
 
@@ -114,6 +114,7 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
     - `generator::PatternEditor`: o padrão do gerador, thread-safe e sem Qt;
     - `GeneratorController`: a API QML de edição do padrão;
     - `SpectrumEngine`: configuração, cálculo assíncrono e resultado do FFT;
+    - `MathEngine`, `XyEngine` e `CursorEngine`: configuração, cálculo e resultado de MATH, X–Y e cursores, que recebem as janelas dos canais por callback (`ChannelWindow`);
     - `read_replay_frame()`: leitura de frames de replay na thread de trabalho;
     - `ReplayState`: o estado da gravação aberta;
   - `MainWindow.qml` passou de 1.483 para 899 linhas, com `ServiceConfigDialog`, `ChannelPanel` e `ReplayTimeDialog`.
@@ -165,14 +166,27 @@ Regressões encontradas e corrigidas:
 ### Limitações
 
 - **Hardware:**
-  - nenhuma medição em Raspberry Pi ou em ARM físico (só QEMU);
-  - os benchmarks usam o simulador, sem USB físico.
+  - nenhuma medição em ARM físico (só QEMU);
+  - o Hantek físico foi medido via USB/IP no WSL2 (benchmarks e gravação de ponta a ponta); o caminho USB nativo do Windows não foi medido com o RPC novo.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** continua sendo a fachada QML de canais, trigger, medições, MATH, X–Y, cursores e referências. O controle da saída do gerador fica nele de propósito, porque depende do dispositivo ou do serviço anexado. A aplicação dos frames de replay na tela também continua nele.
+- **Controller:** continua sendo a fachada QML (as propriedades e os métodos que o QML usa) e o dono do estado de canais, trigger, medições e referências. As análises (FFT, MATH, X–Y, cursores), o padrão do gerador e o estado do replay ficam em componentes próprios. O controle da saída do gerador e a aplicação dos frames de replay na tela continuam nele, porque dependem do dispositivo anexado e do estado de exibição.
+- **Raspberry Pi:** fora do escopo desta rodada.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
 
-- MATH, X–Y e cursores no mesmo modelo do `SpectrumEngine`.
+- Curvas de referência no mesmo modelo dos engines de análise.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
+
+### Validação com o Hantek físico
+
+Com o aparelho anexado ao WSL2 (`usbipd attach`, busid 1-18):
+
+- **`--inspect-usb`:** leu firmware ARM 1.9 e temperatura de calibração 1731.
+- **RPC de ponta a ponta** (`tests/librescope_rpc.py`):
+  - configurou USB com CH1 em 400 mV;
+  - assinou o preview e recebeu 21 frames e 22 eventos de status;
+  - gravou com rotação a cada 2 s, sem lacunas e sem perdas;
+  - os 3 segmentos passaram no `--verify-file`.
+- **Benchmarks:** em `ipc-benchmarks.md`.
