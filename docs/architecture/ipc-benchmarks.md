@@ -56,3 +56,29 @@ The first command of a binary connection took 6.8 ms. It includes creating that 
 - Allocation counts: not instrumented. On the binary path the daemon encodes analysis windows straight from the preview snapshot and retained history blocks; it allocates the decimated display buffers once per connection and reuses them.
 
 Reproduce with `librescope_ipc_bench <librescope_acqd> --seconds 10 [--channels N] [--rate CODE] [--interval-ms MS] [--no-analysis] [--record] [--push]`.
+
+## Linux (WSL2) and the reply path
+
+The first binary transport queued each response for the connection's writer thread. On Linux (WSL2, kernel 6.18, Ryzen 9 5900X, GCC 13.3, Qt 6, offscreen) that hand-off added about 0.3 ms to every request. The JSON server wrote its replies directly. Since the "Write RPC responses from the connection's reader thread" commit the reader thread writes its own responses under the connection's write mutex; the writer thread only sends events and stream frames. The tables above were measured before that change on Windows; the rows below and the "Windows, direct replies" row are after it.
+
+| Scenario | Protocol | Round trip P50 / P95 / P99 (ms) | Client decode P95 (ms) | Daemon CPU | Client CPU |
+|---|---|---:|---:|---:|---:|
+| Linux, 8 ch analysis, 50 ms requests | JSON | 0.84 / 6.16 / 6.87 | 1.97 | 7.1 % | 3.8 % |
+| | binary | 0.85 / 1.21 / 2.65 | 0.04 | 4.1 % | 2.1 % |
+| Linux, 8 ch, 2.4 MSa/s, 50 ms | JSON | 0.88 / 5.65 / 6.57 | 1.80 | 9.1 % | 3.8 % |
+| | binary | 0.79 / 1.16 / 1.68 | 0.04 | 6.8 % | 2.1 % |
+| Linux, 1 ch, 50 ms | JSON | 0.93 / 1.87 / 2.19 | 0.56 | 2.6 % | 2.3 % |
+| | binary | 0.72 / 0.87 / 1.16 | 0.02 | 3.2 % | 2.0 % |
+| Linux, 8 ch analysis, recording, 50 ms | JSON | 0.94 / 6.27 / 6.71 | 1.87 | 9.6 % | 4.0 % |
+| | binary | 0.78 / 1.21 / 1.85 | 0.07 | 6.8 % | 2.2 % |
+| Linux, back-to-back polling | JSON | 0.37 / 0.56 / 0.81 (2,328 req/s) | 0.02 | 31.2 % | 84.9 % |
+| | binary | 0.37 / 0.60 / 0.84 (2,456 req/s) | 0.02 | 28.8 % | 87.9 % |
+| Linux, subscription | binary | — | 0.06 | 5.2 % | 1.4 % |
+| Linux, subscription, recording | binary | — | 0.05 | 7.0 % | 1.4 % |
+| Windows, direct replies, 50 ms | binary | 0.35 / 0.71 / 1.07 | 0.10 | 5.5 % | 0.2 % |
+| Windows, direct replies, back-to-back | binary | 0.12 / 0.19 / 0.27 (6,790 req/s) | 0.01 | 23.1 % | 99.7 % |
+| Windows, direct replies, subscription | binary | — | 0.10 | 6.5 % | 0.6 % |
+
+`service.status` on the second connection during streaming, P50 / P95: Linux JSON 0.65 / 0.95 ms, binary 0.67 / 1.01 ms (subscription); Windows binary with direct replies 0.25 / 0.35 ms. The first command of a binary connection took 1–2.5 ms on Linux and 7–11 ms on Windows; it includes the peer's thread creation and, on Windows, the next pipe instance.
+
+Requests that change nothing cost the same in both protocols on Linux; the binary protocol's gain is in the frames that carry samples (P95 about 5× lower) and in subscribing instead of polling.
