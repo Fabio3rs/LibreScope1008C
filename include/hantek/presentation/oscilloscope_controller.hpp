@@ -134,42 +134,14 @@ class OscilloscopeController : public QObject {
     // Canal Matemático Integrado (G22)
     // FFT of a displayed channel; QML reads its settings and result here.
     Q_PROPERTY(hantek::presentation::SpectrumEngine* spectrum READ spectrum_object CONSTANT)
-    Q_PROPERTY(bool mathEnabled READ math_enabled WRITE set_math_enabled NOTIFY mathConfigChanged)
-    Q_PROPERTY(int mathOperator READ math_operator WRITE set_math_operator NOTIFY mathConfigChanged)
-    Q_PROPERTY(int mathChannelA READ math_channel_a WRITE set_math_channel_a NOTIFY mathConfigChanged)
-    Q_PROPERTY(int mathChannelB READ math_channel_b WRITE set_math_channel_b NOTIFY mathConfigChanged)
-    Q_PROPERTY(double mathScalarB READ math_scalar_b WRITE set_math_scalar_b NOTIFY mathConfigChanged)
-    Q_PROPERTY(bool mathUseScalarB READ math_use_scalar_b WRITE set_math_use_scalar_b NOTIFY mathConfigChanged)
-    Q_PROPERTY(QString mathUnit READ math_unit NOTIFY mathResultUpdated)
-    Q_PROPERTY(QString mathStatus READ math_status NOTIFY mathResultUpdated)
-    Q_PROPERTY(bool mathValid READ math_valid NOTIFY mathResultUpdated)
+    // MATH channel, X-Y plot and measurement cursors.
+    Q_PROPERTY(hantek::presentation::MathEngine* math READ math_object CONSTANT)
+    Q_PROPERTY(hantek::presentation::XyEngine* xy READ xy_object CONSTANT)
+    Q_PROPERTY(hantek::presentation::CursorEngine* cursors READ cursors_object CONSTANT)
 
     // Modo X-Y Integrado (G23)
-    Q_PROPERTY(bool xyModeEnabled READ xy_mode_enabled WRITE set_xy_mode_enabled NOTIFY xyConfigChanged)
-    Q_PROPERTY(int xyChannelX READ xy_channel_x WRITE set_xy_channel_x NOTIFY xyConfigChanged)
-    Q_PROPERTY(int xyChannelY READ xy_channel_y WRITE set_xy_channel_y NOTIFY xyConfigChanged)
-    Q_PROPERTY(double xyDeskewSeconds READ xy_deskew_seconds WRITE set_xy_deskew_seconds NOTIFY xyConfigChanged)
-    Q_PROPERTY(double xyEstimatedPhaseDeg READ xy_estimated_phase_deg NOTIFY xyDataUpdated)
-    Q_PROPERTY(bool xyPhaseValid READ xy_phase_valid NOTIFY xyDataUpdated)
-    Q_PROPERTY(QString xyUnitX READ xy_unit_x NOTIFY xyDataUpdated)
-    Q_PROPERTY(QString xyUnitY READ xy_unit_y NOTIFY xyDataUpdated)
-    Q_PROPERTY(bool xyValid READ xy_valid NOTIFY xyDataUpdated)
 
     // Sistema de Cursores Integrado (G24)
-    Q_PROPERTY(int cursorMode READ cursor_mode WRITE set_cursor_mode NOTIFY cursorConfigChanged)
-    Q_PROPERTY(int cursorSource READ cursor_source WRITE set_cursor_source NOTIFY cursorConfigChanged)
-    Q_PROPERTY(double cursor1Time READ cursor1_time WRITE set_cursor1_time NOTIFY cursorConfigChanged)
-    Q_PROPERTY(double cursor2Time READ cursor2_time WRITE set_cursor2_time NOTIFY cursorConfigChanged)
-    Q_PROPERTY(double cursor1Voltage READ cursor1_voltage WRITE set_cursor1_voltage NOTIFY cursorConfigChanged)
-    Q_PROPERTY(double cursor2Voltage READ cursor2_voltage WRITE set_cursor2_voltage NOTIFY cursorConfigChanged)
-    Q_PROPERTY(QString cursorTime1Readout READ cursor_time1_readout NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(QString cursorTime2Readout READ cursor_time2_readout NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(QString cursorDeltaTime READ cursor_delta_time NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(QString cursorInvDeltaTime READ cursor_inv_delta_time NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(QString cursorVolt1Readout READ cursor_volt1_readout NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(QString cursorVolt2Readout READ cursor_volt2_readout NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(QString cursorDeltaVoltage READ cursor_delta_voltage NOTIFY cursorReadoutsChanged)
-    Q_PROPERTY(bool cursorValid READ cursor_valid NOTIFY cursorReadoutsChanged)
 
     // Curvas de Referência Independentes (G25)
     Q_PROPERTY(bool refEnabled READ ref_enabled WRITE set_ref_enabled NOTIFY referenceChanged)
@@ -322,17 +294,10 @@ public:
     // Métodos Q_INVOKABLE para extração de dados FFT (G21)
 
     // Métodos Q_INVOKABLE para extração de dados do Canal Matemático (G22)
-    Q_INVOKABLE QList<double> getMathSamples() const;
-    Q_INVOKABLE QString getMathMeasurement(const QString& param) const;
 
     // Métodos Q_INVOKABLE para extração de dados do Modo X-Y (G23)
-    Q_INVOKABLE QVariantList getXyPoints() const;
-    Q_INVOKABLE void resetXyPlot();
 
     // Métodos Q_INVOKABLE para posicionamento de Cursores (G24)
-    Q_INVOKABLE void setCursor1Position(double time_s, double volt);
-    Q_INVOKABLE void setCursor2Position(double time_s, double volt);
-    Q_INVOKABLE void moveCursorDelta(int cursor_index, double dt_s, double dv);
 
     // Métodos Q_INVOKABLE para Curvas de Referência (G25)
     Q_INVOKABLE void captureReference(int source_channel);
@@ -415,64 +380,25 @@ public:
     [[nodiscard]] SpectrumEngine& spectrum() noexcept { return spectrum_; }
     [[nodiscard]] const SpectrumEngine& spectrum() const noexcept { return spectrum_; }
     [[nodiscard]] SpectrumEngine* spectrum_object() noexcept { return &spectrum_; }
+    [[nodiscard]] MathEngine& math() noexcept { return math_; }
+    [[nodiscard]] const MathEngine& math() const noexcept { return math_; }
+    [[nodiscard]] MathEngine* math_object() noexcept { return &math_; }
+    [[nodiscard]] XyEngine& xy() noexcept { return xy_; }
+    [[nodiscard]] const XyEngine& xy() const noexcept { return xy_; }
+    [[nodiscard]] XyEngine* xy_object() noexcept { return &xy_; }
+    [[nodiscard]] CursorEngine& cursors() noexcept { return cursors_; }
+    [[nodiscard]] const CursorEngine& cursors() const noexcept { return cursors_; }
+    [[nodiscard]] CursorEngine* cursors_object() noexcept { return &cursors_; }
     void refresh_replay_analysis();
     void refresh_automotive_analysis(const core::SampleBatch& batch);
 
     // Métodos e controle do Canal Matemático (G22)
-    [[nodiscard]] bool math_enabled() const noexcept { return math_.enabled(); }
-    void set_math_enabled(bool enabled);
-    [[nodiscard]] int math_operator() const noexcept { return math_.op(); }
-    void set_math_operator(int op);
-    [[nodiscard]] int math_channel_a() const noexcept { return math_.channel_a(); }
-    void set_math_channel_a(int ch);
-    [[nodiscard]] int math_channel_b() const noexcept { return math_.channel_b(); }
-    void set_math_channel_b(int ch);
-    [[nodiscard]] double math_scalar_b() const noexcept { return math_.scalar_b(); }
-    void set_math_scalar_b(double val);
-    [[nodiscard]] bool math_use_scalar_b() const noexcept { return math_.use_scalar_b(); }
-    void set_math_use_scalar_b(bool use);
-    [[nodiscard]] QString math_unit() const;
-    [[nodiscard]] QString math_status() const;
-    [[nodiscard]] bool math_valid() const;
     void trigger_math_calculation();
 
     // Métodos e controle do Modo X-Y (G23)
-    [[nodiscard]] bool xy_mode_enabled() const noexcept { return xy_.enabled(); }
-    void set_xy_mode_enabled(bool enabled);
-    [[nodiscard]] int xy_channel_x() const noexcept { return xy_.channel_x(); }
-    void set_xy_channel_x(int ch);
-    [[nodiscard]] int xy_channel_y() const noexcept { return xy_.channel_y(); }
-    void set_xy_channel_y(int ch);
-    [[nodiscard]] double xy_deskew_seconds() const noexcept { return xy_.deskew_seconds(); }
-    void set_xy_deskew_seconds(double s);
-    [[nodiscard]] double xy_estimated_phase_deg() const;
-    [[nodiscard]] bool xy_phase_valid() const;
-    [[nodiscard]] QString xy_unit_x() const;
-    [[nodiscard]] QString xy_unit_y() const;
-    [[nodiscard]] bool xy_valid() const;
     void trigger_xy_calculation();
 
     // Métodos e controle do Sistema de Cursores (G24)
-    [[nodiscard]] int cursor_mode() const noexcept { return cursors_.mode(); }
-    void set_cursor_mode(int mode);
-    [[nodiscard]] int cursor_source() const noexcept { return cursors_.source(); }
-    void set_cursor_source(int source);
-    [[nodiscard]] double cursor1_time() const noexcept { return cursors_.time1(); }
-    void set_cursor1_time(double t);
-    [[nodiscard]] double cursor2_time() const noexcept { return cursors_.time2(); }
-    void set_cursor2_time(double t);
-    [[nodiscard]] double cursor1_voltage() const noexcept { return cursors_.voltage1(); }
-    void set_cursor1_voltage(double v);
-    [[nodiscard]] double cursor2_voltage() const noexcept { return cursors_.voltage2(); }
-    void set_cursor2_voltage(double v);
-    [[nodiscard]] QString cursor_time1_readout() const;
-    [[nodiscard]] QString cursor_time2_readout() const;
-    [[nodiscard]] QString cursor_delta_time() const;
-    [[nodiscard]] QString cursor_inv_delta_time() const;
-    [[nodiscard]] QString cursor_volt1_readout() const;
-    [[nodiscard]] QString cursor_volt2_readout() const;
-    [[nodiscard]] QString cursor_delta_voltage() const;
-    [[nodiscard]] bool cursor_valid() const;
     void trigger_cursor_calculation();
 
     // Métodos e controle de Curva de Referência (G25)
@@ -494,8 +420,6 @@ public:
     std::vector<float> get_channel_data_copy(size_t ch) const;
     std::pair<std::vector<float>, std::vector<double>> get_channel_trace_copy(size_t ch) const;
     std::vector<float> get_ref_data_copy() const;
-    std::vector<float> get_math_data_copy() const;
-    std::vector<dsp::XyPoint> get_xy_data_copy() const;
     [[nodiscard]] double get_sample_rate() const;
     [[nodiscard]] bool sample_timing_available() const;
     [[nodiscard]] bool sample_timing_inferred() const;
@@ -522,11 +446,6 @@ signals:
     void acquisitionStateChanged(const QString& state);
     void recordingChanged(bool recording);
     void historyTelemetryChanged();
-    void mathConfigChanged();
-    void mathResultUpdated();
-    void xyConfigChanged();
-    void xyDataUpdated();
-    void cursorConfigChanged();
     void cursorReadoutsChanged();
     void referenceChanged();
     void referenceFileErrorChanged();

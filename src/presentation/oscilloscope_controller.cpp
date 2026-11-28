@@ -761,13 +761,7 @@ std::vector<float> OscilloscopeController::get_ref_data_copy() const {
     return reference_.read([](const auto& r) { return r.samples; });
 }
 
-std::vector<float> OscilloscopeController::get_math_data_copy() const {
-    return math_.read([](const auto& r) { return r.samples; });
-}
 
-std::vector<dsp::XyPoint> OscilloscopeController::get_xy_data_copy() const {
-    return xy_.read([](const auto& r) { return r.points; });
-}
 
 double OscilloscopeController::get_sample_rate() const {
     std::lock_guard<std::mutex> lock(data_mutex_);

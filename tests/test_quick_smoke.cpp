@@ -455,10 +455,10 @@ int main(int argc, char* argv[]) {
                 scope_ctrl.spectrum().set_channel(0);
                 scope_ctrl.spectrum().set_size(fftPoints);
                 scope_ctrl.spectrum().set_enabled(true);
-                scope_ctrl.set_math_channel_a(0);
-                scope_ctrl.set_math_channel_b(1);
-                scope_ctrl.set_math_operator(1);
-                scope_ctrl.set_math_enabled(true);
+                scope_ctrl.math().set_channel_a(0);
+                scope_ctrl.math().set_channel_b(1);
+                scope_ctrl.math().set_operator(1);
+                scope_ctrl.math().set_enabled(true);
             }
         } else {
             scope_ctrl.set_mode(0);
@@ -472,14 +472,14 @@ int main(int argc, char* argv[]) {
                 const bool hasSamples = !scope_ctrl.get_channel_data_copy(ch).empty();
                 if (hasSamples != (ch < channelCount)) return false;
             }
-            return !analysis || (scope_ctrl.spectrum().valid() && scope_ctrl.math_valid() &&
+            return !analysis || (scope_ctrl.spectrum().valid() && scope_ctrl.math().valid() &&
                 std::llround(scope_ctrl.spectrum().window_duration() * scope_ctrl.get_sample_rate()) == fftPoints &&
-                scope_ctrl.get_math_data_copy().size() >= fftPoints);
+                scope_ctrl.math().samples_copy().size() >= fftPoints);
         })) return smoke_failure(__LINE__);
         QTest::qWait(1000);
         if (analysis)
             std::cout << "FFT input samples: " << fftPoints
-                      << ", MATH samples: " << scope_ctrl.get_math_data_copy().size() << '\n';
+                      << ", MATH samples: " << scope_ctrl.math().samples_copy().size() << '\n';
         const auto times = std::make_shared<FrameTimes>();
         times->swaps.reserve(static_cast<size_t>(benchmarkSeconds) * 120);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
@@ -814,18 +814,18 @@ int main(int argc, char* argv[]) {
     auto* fftWindow = window->findChild<QObject*>("fftWindowSelector");
     auto* fftScale = window->findChild<QObject*>("fftScaleSelector");
     auto* deskew = window->findChild<QObject*>("xyDeskewSelector");
-    const auto savedDeskew = scope_ctrl.xy_deskew_seconds();
-    scope_ctrl.set_xy_deskew_seconds(-100e-9);
+    const auto savedDeskew = scope_ctrl.xy().deskew_seconds();
+    scope_ctrl.xy().set_deskew_seconds(-100e-9);
     if (!deskew || deskew->property("currentText").toString() != "-100 ns" ||
         !QMetaObject::invokeMethod(deskew, "activated", Q_ARG(int, 3)) ||
-        scope_ctrl.xy_deskew_seconds() != 200e-9 ||
+        scope_ctrl.xy().deskew_seconds() != 200e-9 ||
         deskew->property("currentText").toString() != "+200 ns")
         return smoke_failure(__LINE__);
-    scope_ctrl.set_xy_deskew_seconds(1.5e-6);
+    scope_ctrl.xy().set_deskew_seconds(1.5e-6);
     if (deskew->property("currentIndex").toInt() != -1 ||
         !deskew->property("displayText").toString().startsWith("1500"))
         return smoke_failure(__LINE__);
-    scope_ctrl.set_xy_deskew_seconds(savedDeskew);
+    scope_ctrl.xy().set_deskew_seconds(savedDeskew);
     const auto savedWindow = scope_ctrl.spectrum().window();
     const auto savedScale = scope_ctrl.spectrum().scale();
     if (!fftWindow || !fftScale)
@@ -878,10 +878,10 @@ int main(int argc, char* argv[]) {
     std::cout << "[RUN ] Analytical Traces (MATH, REF, Lissajous X-Y) Verification ... " << std::flush;
     scope_ctrl.set_ref_enabled(true);
     scope_ctrl.captureReference(0);
-    scope_ctrl.set_math_enabled(true);
-    scope_ctrl.set_math_operator(0); // A + B
-    scope_ctrl.set_math_channel_a(0);
-    scope_ctrl.set_math_channel_b(1);
+    scope_ctrl.math().set_enabled(true);
+    scope_ctrl.math().set_operator(0); // A + B
+    scope_ctrl.math().set_channel_a(0);
+    scope_ctrl.math().set_channel_b(1);
     for (int i = 0; i < 10; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
@@ -892,9 +892,9 @@ int main(int argc, char* argv[]) {
     }
 
     // Ativa Modo X-Y (Lissajous)
-    scope_ctrl.set_xy_mode_enabled(true);
-    scope_ctrl.set_xy_channel_x(0);
-    scope_ctrl.set_xy_channel_y(1);
+    scope_ctrl.xy().set_enabled(true);
+    scope_ctrl.xy().set_channel_x(0);
+    scope_ctrl.xy().set_channel_y(1);
     for (int i = 0; i < 10; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
@@ -903,8 +903,8 @@ int main(int argc, char* argv[]) {
     if (!grabXy.isNull()) {
         grabXy.save("docs/screenshots/QtQuick-Lissajous-Latest.png");
     }
-    scope_ctrl.set_xy_mode_enabled(false);
-    scope_ctrl.set_math_enabled(false);
+    scope_ctrl.xy().set_enabled(false);
+    scope_ctrl.math().set_enabled(false);
     scope_ctrl.set_ref_enabled(false);
     for (int i = 0; i < 4; ++i) app.processEvents();
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Lissajous-Latest.png)\n" << std::flush;
@@ -1017,18 +1017,18 @@ int main(int argc, char* argv[]) {
         auto* selection = reportDialog->findChild<QObject*>("reportUseTimeSelection");
         if (!exportDir.isValid() || !destination || !format || !selection) return smoke_failure(__LINE__);
 
-        const auto oldCursorMode = scope_ctrl.cursor_mode();
-        const auto oldCursor1 = scope_ctrl.cursor1_time();
-        const auto oldCursor2 = scope_ctrl.cursor2_time();
+        const auto oldCursorMode = scope_ctrl.cursors().mode();
+        const auto oldCursor1 = scope_ctrl.cursors().time1();
+        const auto oldCursor2 = scope_ctrl.cursors().time2();
         const bool wasRunning = scope_ctrl.is_running();
         if (wasRunning) scope_ctrl.stop();
         core::SampleBatch exportBatch;
         exportBatch.sample_rate_hz = 1000.0;
         exportBatch.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
         scope_ctrl.update_channel_measurements(exportBatch);
-        scope_ctrl.set_cursor_mode(1);
-        scope_ctrl.set_cursor1_time(0.0015);
-        scope_ctrl.set_cursor2_time(0.0035);
+        scope_ctrl.cursors().set_mode(1);
+        scope_ctrl.cursors().set_time1(0.0015);
+        scope_ctrl.cursors().set_time2(0.0035);
 
         const auto targetPath = exportDir.filePath(QStringLiteral("recorte 測試 #%.csv"));
         if (!format->setProperty("currentIndex", 4) ||
@@ -1045,8 +1045,8 @@ int main(int argc, char* argv[]) {
         }
 
         if (!QMetaObject::invokeMethod(reportDialog, "open")) return smoke_failure(__LINE__);
-        scope_ctrl.set_cursor1_time(0.020);
-        scope_ctrl.set_cursor2_time(0.030);
+        scope_ctrl.cursors().set_time1(0.020);
+        scope_ctrl.cursors().set_time2(0.030);
         if (!selection->setProperty("checked", true) ||
             !QMetaObject::invokeMethod(destination, "accepted") ||
             !reportDialog->property("visible").toBool() ||
@@ -1068,9 +1068,9 @@ int main(int argc, char* argv[]) {
         QFile sampleIndexCsv(unknownTimeCsv);
         if (!sampleIndexCsv.open(QIODevice::ReadOnly) ||
             sampleIndexCsv.readLine().trimmed() != "SampleIndex,CH1_V") return smoke_failure(__LINE__);
-        scope_ctrl.set_cursor1_time(oldCursor1);
-        scope_ctrl.set_cursor2_time(oldCursor2);
-        scope_ctrl.set_cursor_mode(oldCursorMode);
+        scope_ctrl.cursors().set_time1(oldCursor1);
+        scope_ctrl.cursors().set_time2(oldCursor2);
+        scope_ctrl.cursors().set_mode(oldCursorMode);
         if (wasRunning) scope_ctrl.start();
         QMetaObject::invokeMethod(reportDialog, "close");
         for (int i = 0; i < 4; ++i) app.processEvents();
@@ -1579,11 +1579,11 @@ int main(int argc, char* argv[]) {
         scope_ctrl.setChannelOffset(0, offset);
     }
     core::SampleBatch block{};
-    scope_ctrl.set_math_channel_a(0);
-    scope_ctrl.set_math_operator(0);
-    scope_ctrl.set_math_scalar_b(1);
-    scope_ctrl.set_math_use_scalar_b(true);
-    scope_ctrl.set_math_enabled(true);
+    scope_ctrl.math().set_channel_a(0);
+    scope_ctrl.math().set_operator(0);
+    scope_ctrl.math().set_scalar_b(1);
+    scope_ctrl.math().set_use_scalar_b(true);
+    scope_ctrl.math().set_enabled(true);
     scope_ctrl.spectrum().set_channel(0);
     scope_ctrl.spectrum().set_size(256);
     scope_ctrl.spectrum().set_enabled(true);
@@ -1633,14 +1633,14 @@ int main(int argc, char* argv[]) {
                       << " font=" << captureStatus->property("font").value<QFont>().family().toStdString() << '\n';
         return smoke_failure(__LINE__);
     }
-    const auto savedCursorMode = scope_ctrl.cursor_mode();
-    const auto savedCursorSource = scope_ctrl.cursor_source();
-    const auto savedCursor1Time = scope_ctrl.cursor1_time();
-    const auto savedCursor2Time = scope_ctrl.cursor2_time();
-    scope_ctrl.set_cursor_source(0);
-    scope_ctrl.set_cursor_mode(4);
-    scope_ctrl.set_cursor1_time(0.0);
-    scope_ctrl.set_cursor2_time(0.256);
+    const auto savedCursorMode = scope_ctrl.cursors().mode();
+    const auto savedCursorSource = scope_ctrl.cursors().source();
+    const auto savedCursor1Time = scope_ctrl.cursors().time1();
+    const auto savedCursor2Time = scope_ctrl.cursors().time2();
+    scope_ctrl.cursors().set_source_index(0);
+    scope_ctrl.cursors().set_mode(4);
+    scope_ctrl.cursors().set_time1(0.0);
+    scope_ctrl.cursors().set_time2(0.256);
     for (const auto sequence : {0, 2}) {
         // Let the banner finish its layout before locating the button, and
         // space the taps: Qt 6.4 merges a second zero-duration tap at the
@@ -1680,21 +1680,21 @@ int main(int argc, char* argv[]) {
                       << scope_ctrl.replay_position().toStdString() << "', expected block " << sequence << '\n';
             return smoke_failure(__LINE__);
         }
-        const auto math = scope_ctrl.get_math_data_copy();
+        const auto math = scope_ctrl.math().samples_copy();
         const double expected = sequence == 0 ? 2.0 : 4.0;
-        if (!scope_ctrl.math_valid() || math.size() != 256 || math.front() != expected) return smoke_failure(__LINE__);
+        if (!scope_ctrl.math().valid() || math.size() != 256 || math.front() != expected) return smoke_failure(__LINE__);
         const auto expectedCursor = sequence == 0 ? QStringLiteral("1.000 V") : QStringLiteral("3.000 V");
-        if (scope_ctrl.cursor_volt1_readout() != expectedCursor ||
-            scope_ctrl.cursor_volt2_readout() != QStringLiteral("---")) return smoke_failure(__LINE__);
+        if (scope_ctrl.cursors().volt1_readout() != expectedCursor ||
+            scope_ctrl.cursors().volt2_readout() != QStringLiteral("---")) return smoke_failure(__LINE__);
         const auto frequency = sequence == 0 ? 62.5 : 125.0;
         if (!QTest::qWaitFor([&] {
             return scope_ctrl.spectrum().valid() && std::abs(scope_ctrl.spectrum().peak_frequency() - frequency) < 3.91;
         })) return smoke_failure(__LINE__);
     }
-    scope_ctrl.set_cursor_mode(savedCursorMode);
-    scope_ctrl.set_cursor_source(savedCursorSource);
-    scope_ctrl.set_cursor1_time(savedCursor1Time);
-    scope_ctrl.set_cursor2_time(savedCursor2Time);
+    scope_ctrl.cursors().set_mode(savedCursorMode);
+    scope_ctrl.cursors().set_source_index(savedCursorSource);
+    scope_ctrl.cursors().set_time1(savedCursor1Time);
+    scope_ctrl.cursors().set_time2(savedCursor2Time);
     if (!analysisDialog || !QMetaObject::invokeMethod(analysisDialog, "open")) return smoke_failure(__LINE__);
     auto* spectrum = analysisDialog->findChild<QQuickItem*>("fftSpectrum");
     if (!spectrum || !QTest::qWaitFor([&] {
@@ -1749,7 +1749,7 @@ int main(int argc, char* argv[]) {
     }
     QMetaObject::invokeMethod(analysisDialog, "close");
     scope_ctrl.spectrum().set_enabled(false);
-    scope_ctrl.set_math_enabled(false);
+    scope_ctrl.math().set_enabled(false);
 #endif
 
     // Teste e Capturas Multi-Resolução Responsivas (UX-03 & UX-11)
@@ -2215,11 +2215,11 @@ int main(int argc, char* argv[]) {
     scope_ctrl.spectrum().set_window(static_cast<int>(FftWindowType::Rectangular));
     scope_ctrl.spectrum().set_scale(static_cast<int>(FftScaleType::Linear));
     scope_ctrl.spectrum().set_enabled(true);
-    scope_ctrl.set_math_channel_a(0);
-    scope_ctrl.set_math_operator(static_cast<int>(dsp::MathOperator::Multiply));
-    scope_ctrl.set_math_scalar_b(2);
-    scope_ctrl.set_math_use_scalar_b(true);
-    scope_ctrl.set_math_enabled(true);
+    scope_ctrl.math().set_channel_a(0);
+    scope_ctrl.math().set_operator(static_cast<int>(dsp::MathOperator::Multiply));
+    scope_ctrl.math().set_scalar_b(2);
+    scope_ctrl.math().set_use_scalar_b(true);
+    scope_ctrl.math().set_enabled(true);
     const auto replayAnalysisMatches = [&](double dc) {
         const std::vector<float> expectedMath(256, static_cast<float>(2 * dc));
         return QTest::qWaitFor([&] {
@@ -2227,7 +2227,7 @@ int main(int argc, char* argv[]) {
             return scope_ctrl.spectrum().valid() && magnitudes.size() == 129 &&
                 std::abs(scope_ctrl.spectrum().window_duration() - 0.256) < 1e-9 &&
                 magnitudes.front().toDouble() == dc && magnitudes[1].toDouble() == 0.0 &&
-                scope_ctrl.get_math_data_copy() == expectedMath;
+                scope_ctrl.math().samples_copy() == expectedMath;
         });
     };
     if (!replayAnalysisMatches(3.0) || scope_ctrl.gap_neighbor_action().isEmpty() ||
@@ -2266,7 +2266,7 @@ int main(int argc, char* argv[]) {
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.spectrum().set_enabled(false);
-    scope_ctrl.set_math_enabled(false);
+    scope_ctrl.math().set_enabled(false);
     QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
     if (!scope_ctrl.exportReplayCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
@@ -2570,32 +2570,32 @@ int main(int argc, char* argv[]) {
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
             knownClock.channels[0][i] = std::sin(static_cast<double>(i) * 0.1);
         xy.spectrum().set_enabled(true);
-        xy.set_math_enabled(true);
-        xy.set_xy_mode_enabled(true);
+        xy.math().set_enabled(true);
+        xy.xy().set_enabled(true);
         xy.update_channel_measurements(knownClock);
-        if (!xy.math_valid() || !xy.xy_valid()) return smoke_failure(__LINE__);
+        if (!xy.math().valid() || !xy.xy().valid()) return smoke_failure(__LINE__);
         if (!xy.sample_timing_available() || xy.sample_timing_inferred()) return smoke_failure(__LINE__);
         if (!QTest::qWaitFor([&] { return xy.spectrum().valid(); })) return smoke_failure(__LINE__);
-        xy.set_cursor_mode(3);
-        xy.set_cursor1_time(0.001);
-        xy.set_cursor2_time(0.002);
-        xy.set_cursor1_voltage(1);
-        xy.set_cursor2_voltage(2);
-        if (xy.cursor_delta_time() == "---") return smoke_failure(__LINE__);
+        xy.cursors().set_mode(3);
+        xy.cursors().set_time1(0.001);
+        xy.cursors().set_time2(0.002);
+        xy.cursors().set_voltage1(1);
+        xy.cursors().set_voltage2(2);
+        if (xy.cursors().delta_time() == "---") return smoke_failure(__LINE__);
         xy.update_channel_measurements(unknownClock);
         if (xy.sample_timing_available() || xy.sample_timing_inferred()) return smoke_failure(__LINE__);
-        if (xy.spectrum().valid() || xy.math_valid() || xy.xy_valid()) return smoke_failure(__LINE__);
-        if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() == "---") return smoke_failure(__LINE__);
-        xy.set_cursor_mode(4);
-        if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() != "---") return smoke_failure(__LINE__);
+        if (xy.spectrum().valid() || xy.math().valid() || xy.xy().valid()) return smoke_failure(__LINE__);
+        if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() == "---") return smoke_failure(__LINE__);
+        xy.cursors().set_mode(4);
+        if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() != "---") return smoke_failure(__LINE__);
         xy.captureReference(0);
         if (!xy.ref_valid() || xy.ref_sample_rate() != 0.0) return smoke_failure(__LINE__);
-        xy.set_cursor_source(9);
-        if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() != "---") return smoke_failure(__LINE__);
-        xy.set_cursor_source(0);
-        xy.set_cursor_mode(0);
-        xy.set_math_enabled(false);
-        xy.set_xy_mode_enabled(false);
+        xy.cursors().set_source_index(9);
+        if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() != "---") return smoke_failure(__LINE__);
+        xy.cursors().set_source_index(0);
+        xy.cursors().set_mode(0);
+        xy.math().set_enabled(false);
+        xy.xy().set_enabled(false);
         xy.spectrum().set_enabled(false);
         for (const auto& diagnosis : {xy.runIgnitionAnalysis(), xy.runCrankshaftAnalysis(),
                                      xy.runInjectorAnalysis(), xy.runCkpCmpCorrelation()}) {
@@ -2615,9 +2615,9 @@ int main(int argc, char* argv[]) {
         xy.setChannelVoltDiv(1, 1);
         xy.setChannelOffset(0, 0);
         xy.setChannelOffset(1, 0);
-        xy.set_xy_channel_x(0);
-        xy.set_xy_channel_y(1);
-        xy.set_xy_mode_enabled(true);
+        xy.xy().set_channel_x(0);
+        xy.xy().set_channel_y(1);
+        xy.xy().set_enabled(true);
         core::SampleBatch gapped;
         gapped.sample_rate_hz = 1000;
         gapped.channels[0] = {-3, -2, 0, 2, 3};
@@ -2662,11 +2662,11 @@ int main(int argc, char* argv[]) {
         }
         xy.setChannelVoltDiv(0, 1);
         xy.setChannelVoltDiv(1, 1);
-        xy.set_xy_mode_enabled(false);
-        xy.set_math_channel_a(0);
-        xy.set_math_channel_b(1);
-        xy.set_math_operator(static_cast<int>(dsp::MathOperator::Divide));
-        xy.set_math_enabled(true);
+        xy.xy().set_enabled(false);
+        xy.math().set_channel_a(0);
+        xy.math().set_channel_b(1);
+        xy.math().set_operator(static_cast<int>(dsp::MathOperator::Divide));
+        xy.math().set_enabled(true);
         gapped.channels[0].assign(9, 0);
         gapped.channels[1] = {1, 1, 1, 0, 0, 0, 1, 1, 1};
         xy.update_channel_measurements(gapped);

@@ -5,46 +5,43 @@
 
 namespace hantek::presentation {
 
-bool CursorEngine::changed(bool value) {
-    if (value) {
-        emit configChanged();
-        compute();
-    }
-    return value;
+void CursorEngine::changed() {
+    emit configChanged();
+    compute();
 }
 
-bool CursorEngine::set_mode(int mode) {
-    if (mode_ == mode || mode < 0 || mode > 4) return false;
+void CursorEngine::set_mode(int mode) {
+    if (mode_ == mode || mode < 0 || mode > 4) return;
     mode_ = mode;
-    return changed(true);
+    changed();
 }
-bool CursorEngine::set_source_index(int source) {
-    if (source_index_ == source || source < 0 || source > 9) return false;
+void CursorEngine::set_source_index(int source) {
+    if (source_index_ == source || source < 0 || source > 9) return;
     source_index_ = source;
-    return changed(true);
+    changed();
 }
-bool CursorEngine::set_time1(double t) {
-    if (time1_ == t) return false;
+void CursorEngine::set_time1(double t) {
+    if (time1_ == t) return;
     time1_ = t;
-    return changed(true);
+    changed();
 }
-bool CursorEngine::set_time2(double t) {
-    if (time2_ == t) return false;
+void CursorEngine::set_time2(double t) {
+    if (time2_ == t) return;
     time2_ = t;
-    return changed(true);
+    changed();
 }
-bool CursorEngine::set_voltage1(double v) {
-    if (voltage1_ == v) return false;
+void CursorEngine::set_voltage1(double v) {
+    if (voltage1_ == v) return;
     voltage1_ = v;
-    return changed(true);
+    changed();
 }
-bool CursorEngine::set_voltage2(double v) {
-    if (voltage2_ == v) return false;
+void CursorEngine::set_voltage2(double v) {
+    if (voltage2_ == v) return;
     voltage2_ = v;
-    return changed(true);
+    changed();
 }
 
-void CursorEngine::set_position(int cursor, double time_s, double volts) {
+void CursorEngine::setPosition(int cursor, double time_s, double volts) {
     if (cursor == 1) {
         time1_ = time_s;
         voltage1_ = volts;
@@ -52,7 +49,7 @@ void CursorEngine::set_position(int cursor, double time_s, double volts) {
         time2_ = time_s;
         voltage2_ = volts;
     }
-    changed(true);
+    changed();
 }
 
 void CursorEngine::move(int cursor, double dt_s, double dv) {
@@ -64,7 +61,7 @@ void CursorEngine::move(int cursor, double dt_s, double dv) {
         time2_ += dt_s;
         voltage2_ += dv;
     }
-    changed(true);
+    changed();
 }
 
 void CursorEngine::compute() {

@@ -86,153 +86,30 @@ std::optional<ChannelWindow> OscilloscopeController::channel_window(int channel)
 // X-Y is computed by XyEngine from the same windows.
 void OscilloscopeController::setup_xy() {
     xy_.set_source([this](int channel) { return channel_window(channel); });
-    connect(&xy_, &XyEngine::configChanged, this, &OscilloscopeController::xyConfigChanged);
-    connect(&xy_, &XyEngine::dataUpdated, this, &OscilloscopeController::xyDataUpdated);
 }
 
 // MATH is computed by MathEngine from the displayed channel windows.
 void OscilloscopeController::setup_math() {
     math_.set_source([this](int channel) { return channel_window(channel); });
-    connect(&math_, &MathEngine::configChanged, this, &OscilloscopeController::mathConfigChanged);
-    connect(&math_, &MathEngine::resultUpdated, this, &OscilloscopeController::mathResultUpdated);
 }
 
-void OscilloscopeController::set_math_enabled(bool enabled) { math_.set_enabled(enabled); }
-void OscilloscopeController::set_math_operator(int op) { math_.set_operator(op); }
-void OscilloscopeController::set_math_channel_a(int ch) { math_.set_channel_a(ch); }
-void OscilloscopeController::set_math_channel_b(int ch) { math_.set_channel_b(ch); }
-void OscilloscopeController::set_math_scalar_b(double val) { math_.set_scalar_b(val); }
-void OscilloscopeController::set_math_use_scalar_b(bool use) { math_.set_use_scalar_b(use); }
 
-QString OscilloscopeController::math_unit() const {
-    return math_.read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit).data()); });
-}
 
-QString OscilloscopeController::math_status() const {
-    return math_.read([](const auto& r) {
-        if (!r.error_message.empty()) return QString::fromStdString(r.error_message);
-        return QString::fromUtf8(dsp::to_string(r.status).data());
-    });
-}
 
-bool OscilloscopeController::math_valid() const { return math_.read([](const auto& r) { return r.valid; }); }
 
-QList<double> OscilloscopeController::getMathSamples() const {
-    const auto math_result = math_.read([](const auto& r) { return r; });
-    QList<double> list;
-    list.reserve(static_cast<qsizetype>(math_result.samples.size()));
-    for (float v : math_result.samples) {
-        list.append(static_cast<double>(v));
-    }
-    return list;
-}
 
-QString OscilloscopeController::getMathMeasurement(const QString& param) const {
-    const auto math_result = math_.read([](const auto& r) { return r; });
-    if (!math_result.valid) return "---";
-    const auto& s = math_result.statistics;
-    const QString unit = QString::fromUtf8(core::to_string(math_result.unit).data());
-    const QString p = param.toLower();
-
-    auto format_time = [](float t_sec) -> QString {
-        if (t_sec <= 0.0f) return "0.0 s";
-        if (t_sec >= 1.0f) return QString::number(t_sec, 'f', 3) + " s";
-        if (t_sec >= 1e-3f) return QString::number(t_sec * 1e3f, 'f', 3) + " ms";
-        if (t_sec >= 1e-6f) return QString::number(t_sec * 1e6f, 'f', 3) + " us";
-        return QString::number(t_sec * 1e9f, 'f', 1) + " ns";
-    };
-
-    auto format_freq = [](float f_hz) -> QString {
-        if (f_hz >= 1e6f) return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
-        if (f_hz >= 1e3f) return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
-        return QString::number(f_hz, 'f', 1) + " Hz";
-    };
-
-    // 12 Medidas de Nível
-    if (p == "vpp" || p == "pp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
-    if (p == "vmax" || p == "max") return QString::number(s.max_volts, 'f', 2) + " " + unit;
-    if (p == "vmin" || p == "min") return QString::number(s.min_volts, 'f', 2) + " " + unit;
-    if (p == "vmean" || p == "mean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
-    if (p == "vamp" || p == "amp") return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
-    if (p == "vtop" || p == "top") return QString::number(s.top_volts, 'f', 2) + " " + unit;
-    if (p == "vbase" || p == "base") return QString::number(s.base_volts, 'f', 2) + " " + unit;
-    if (p == "vmid" || p == "mid") return QString::number(s.mid_volts, 'f', 2) + " " + unit;
-    if (p == "vrms" || p == "rms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
-    if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
-        return s.cycle_rms_valid ? QString::number(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
-    }
-    if (p == "overshoot" || p == "+overshoot") {
-        return s.overshoot_valid ? QString::number(s.overshoot_percent, 'f', 1) + " %" : "---";
-    }
-    if (p == "preshoot" || p == "-overshoot") {
-        return s.overshoot_valid ? QString::number(s.preshoot_percent, 'f', 1) + " %" : "---";
-    }
-
-    // 8 Medidas Temporais
-    if (p == "freq" || p == "frequency") {
-        return s.freq_valid ? format_freq(s.estimated_freq_hz) : "---";
-    }
-    if (p == "period") {
-        return s.freq_valid ? format_time(s.period_sec) : "---";
-    }
-    if (p == "rise" || p == "rise_time" || p == "risetime") {
-        return s.rise_valid ? format_time(s.rise_time_sec) : "---";
-    }
-    if (p == "fall" || p == "fall_time" || p == "falltime") {
-        return s.fall_valid ? format_time(s.fall_time_sec) : "---";
-    }
-    if (p == "pos_width" || p == "+width" || p == "pwidth") {
-        return s.pulse_valid ? format_time(s.pos_width_sec) : "---";
-    }
-    if (p == "neg_width" || p == "-width" || p == "nwidth") {
-        return s.pulse_valid ? format_time(s.neg_width_sec) : "---";
-    }
-    if (p == "pos_duty" || p == "+duty" || p == "duty") {
-        return s.pulse_valid ? QString::number(s.pos_duty_cycle, 'f', 1) + " %" : "---";
-    }
-    if (p == "neg_duty" || p == "-duty") {
-        return s.pulse_valid ? QString::number(s.neg_duty_cycle, 'f', 1) + " %" : "---";
-    }
-
-    return "---";
-}
 
 void OscilloscopeController::trigger_math_calculation() { math_.compute(); }
 
-void OscilloscopeController::set_xy_mode_enabled(bool enabled) { xy_.set_enabled(enabled); }
-void OscilloscopeController::set_xy_channel_x(int ch) { xy_.set_channel_x(ch); }
-void OscilloscopeController::set_xy_channel_y(int ch) { xy_.set_channel_y(ch); }
-void OscilloscopeController::set_xy_deskew_seconds(double s) { xy_.set_deskew_seconds(s); }
 
-double OscilloscopeController::xy_estimated_phase_deg() const {
-    return xy_.read([](const auto& r) { return r.estimated_phase_deg; });
-}
-bool OscilloscopeController::xy_phase_valid() const { return xy_.read([](const auto& r) { return r.phase_valid; }); }
-QString OscilloscopeController::xy_unit_x() const {
-    return xy_.read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit_x).data()); });
-}
-QString OscilloscopeController::xy_unit_y() const {
-    return xy_.read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit_y).data()); });
-}
-bool OscilloscopeController::xy_valid() const { return xy_.read([](const auto& r) { return r.valid; }); }
 
-QVariantList OscilloscopeController::getXyPoints() const {
-    return xy_.read([](const auto& r) {
-        QVariantList list;
-        list.reserve(static_cast<qsizetype>(r.points.size()));
-        for (const auto& pt : r.points)
-            list.append(QVariantMap{{"x", static_cast<double>(pt.x)}, {"y", static_cast<double>(pt.y)}, {"valid", pt.valid}});
-        return list;
-    });
-}
 
-void OscilloscopeController::resetXyPlot() { xy_.reset(); }
 
 void OscilloscopeController::trigger_xy_calculation() { xy_.compute(); }
 
 // Cursor readouts are computed by CursorEngine from the selected source.
 void OscilloscopeController::setup_cursors() {
-    cursors_.set_source([this](int source) -> std::optional<CursorEngine::Input> {
+    cursors_.set_input([this](int source) -> std::optional<CursorEngine::Input> {
         if (source >= 0 && source < 8) {
             std::lock_guard lock(data_mutex_);
             if (!latest_batch_.has_voltage_samples(source)) return std::nullopt;
@@ -255,35 +132,17 @@ void OscilloscopeController::setup_cursors() {
         }
         return std::nullopt;
     });
-    connect(&cursors_, &CursorEngine::configChanged, this, &OscilloscopeController::cursorConfigChanged);
     connect(&cursors_, &CursorEngine::readoutsChanged, this, &OscilloscopeController::cursorReadoutsChanged);
 }
 
-void OscilloscopeController::set_cursor_mode(int mode) { cursors_.set_mode(mode); }
-void OscilloscopeController::set_cursor_source(int source) { cursors_.set_source_index(source); }
-void OscilloscopeController::set_cursor1_time(double t) { cursors_.set_time1(t); }
-void OscilloscopeController::set_cursor2_time(double t) { cursors_.set_time2(t); }
-void OscilloscopeController::set_cursor1_voltage(double v) { cursors_.set_voltage1(v); }
-void OscilloscopeController::set_cursor2_voltage(double v) { cursors_.set_voltage2(v); }
-void OscilloscopeController::setCursor1Position(double time_s, double volt) { cursors_.set_position(1, time_s, volt); }
-void OscilloscopeController::setCursor2Position(double time_s, double volt) { cursors_.set_position(2, time_s, volt); }
-void OscilloscopeController::moveCursorDelta(int cursor_index, double dt_s, double dv) { cursors_.move(cursor_index, dt_s, dv); }
 
-QString OscilloscopeController::cursor_time1_readout() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_t1); }); }
-QString OscilloscopeController::cursor_time2_readout() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_t2); }); }
-QString OscilloscopeController::cursor_delta_time() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_dt); }); }
-QString OscilloscopeController::cursor_inv_delta_time() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_inv_dt); }); }
-QString OscilloscopeController::cursor_volt1_readout() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_v1); }); }
-QString OscilloscopeController::cursor_volt2_readout() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_v2); }); }
-QString OscilloscopeController::cursor_delta_voltage() const { return cursors_.read([](const auto& r) { return QString::fromStdString(r.str_dv); }); }
-bool OscilloscopeController::cursor_valid() const { return cursors_.valid(); }
 
 void OscilloscopeController::trigger_cursor_calculation() { cursors_.compute(); }
 
 // Reference trace (REF), held by ReferenceStore.
 void OscilloscopeController::reference_replaced() {
     emit referenceChanged();
-    if (cursor_mode() > 0 && cursor_source() == 9) trigger_cursor_calculation();
+    if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
 }
 
 void OscilloscopeController::set_ref_enabled(bool enabled) {

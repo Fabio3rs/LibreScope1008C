@@ -263,13 +263,13 @@ void test_oscilloscope_controller_xy_integration() {
     controller.setChannelProbe(1, "Pinça CC-65 (10 mA/mV)");
 
     // Configura modo X-Y
-    controller.set_xy_channel_x(0);
-    controller.set_xy_channel_y(1);
-    controller.set_xy_mode_enabled(true);
+    controller.xy().set_channel_x(0);
+    controller.xy().set_channel_y(1);
+    controller.xy().set_enabled(true);
 
-    TEST_ASSERT(controller.xy_mode_enabled());
-    TEST_ASSERT(controller.xy_channel_x() == 0);
-    TEST_ASSERT(controller.xy_channel_y() == 1);
+    TEST_ASSERT(controller.xy().enabled());
+    TEST_ASSERT(controller.xy().channel_x() == 0);
+    TEST_ASSERT(controller.xy().channel_y() == 1);
 
     // Injeta lote de dados em quadratura (90 deg)
     SampleBatch batch;
@@ -286,26 +286,26 @@ void test_oscilloscope_controller_xy_integration() {
     batch.transforms[1].unit = PhysicalUnit::Amperes;
 
     bool updated = false;
-    QObject::connect(&controller, &presentation::OscilloscopeController::xyDataUpdated, [&]() {
+    QObject::connect(&controller.xy(), &hantek::presentation::XyEngine::dataUpdated, [&]() {
         updated = true;
     });
 
     controller.update_channel_measurements(batch);
 
     TEST_ASSERT(updated);
-    TEST_ASSERT(controller.xy_valid());
-    TEST_ASSERT(controller.xy_phase_valid());
-    TEST_ASSERT_NEAR(controller.xy_estimated_phase_deg(), 90.0, 0.5);
-    TEST_ASSERT(controller.xy_unit_x() == "V");
-    TEST_ASSERT(controller.xy_unit_y() == "A");
+    TEST_ASSERT(controller.xy().valid());
+    TEST_ASSERT(controller.xy().phase_valid());
+    TEST_ASSERT_NEAR(controller.xy().estimated_phase_deg(), 90.0, 0.5);
+    TEST_ASSERT(controller.xy().unit_x() == "V");
+    TEST_ASSERT(controller.xy().unit_y() == "A");
 
-    auto points = controller.getXyPoints();
+    auto points = controller.xy().points();
     TEST_ASSERT(!points.isEmpty());
     TEST_ASSERT(points.size() == 1000);
 
     // Testa reset do gráfico X-Y
-    controller.resetXyPlot();
-    TEST_ASSERT(controller.getXyPoints().isEmpty());
+    controller.xy().reset();
+    TEST_ASSERT(controller.xy().points().isEmpty());
 }
 
 void test_xy_rejects_unusable_alignment() {

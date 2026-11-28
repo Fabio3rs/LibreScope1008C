@@ -305,15 +305,15 @@ void test_oscilloscope_controller_math_integration() {
     controller.setChannelProbe(1, "Pinça CC-65 (10 mA/mV)");
 
     // Configura canal matemático: P = CH0 * CH1
-    controller.set_math_channel_a(0);
-    controller.set_math_channel_b(1);
-    controller.set_math_operator(2); // Multiply
-    controller.set_math_enabled(true);
+    controller.math().set_channel_a(0);
+    controller.math().set_channel_b(1);
+    controller.math().set_operator(2); // Multiply
+    controller.math().set_enabled(true);
 
-    TEST_ASSERT(controller.math_enabled());
-    TEST_ASSERT(controller.math_operator() == 2);
-    TEST_ASSERT(controller.math_channel_a() == 0);
-    TEST_ASSERT(controller.math_channel_b() == 1);
+    TEST_ASSERT(controller.math().enabled());
+    TEST_ASSERT(controller.math().op() == 2);
+    TEST_ASSERT(controller.math().channel_a() == 0);
+    TEST_ASSERT(controller.math().channel_b() == 1);
 
     // Injeta lote de dados
     SampleBatch batch;
@@ -325,30 +325,30 @@ void test_oscilloscope_controller_math_integration() {
     batch.transforms[1].unit = PhysicalUnit::Amperes;
 
     bool notified = false;
-    QObject::connect(&controller, &presentation::OscilloscopeController::mathResultUpdated, [&]() {
+    QObject::connect(&controller.math(), &hantek::presentation::MathEngine::resultUpdated, [&]() {
         notified = true;
     });
 
     controller.update_channel_measurements(batch);
 
     TEST_ASSERT(notified);
-    TEST_ASSERT(controller.math_valid());
-    TEST_ASSERT(controller.math_unit() == "W");
+    TEST_ASSERT(controller.math().valid());
+    TEST_ASSERT(controller.math().unit() == "W");
 
-    auto samples = controller.getMathSamples();
+    auto samples = controller.math().samples();
     TEST_ASSERT(!samples.isEmpty());
     TEST_ASSERT_NEAR(samples[0], 30.0, 1e-3); // 12 * 2.5 = 30 W
 
     // Medição em Watts
-    QString mean_power = controller.getMathMeasurement("vmean");
+    QString mean_power = controller.math().measurement("vmean");
     TEST_ASSERT(mean_power.contains("30.00 W") || mean_power.contains("30.0 W"));
 
     // Testa alteração para operação incompatível: CH0 + CH1 (V + A)
-    controller.set_math_operator(0); // Add
+    controller.math().set_operator(0); // Add
     controller.update_channel_measurements(batch);
-    TEST_ASSERT(!controller.math_valid());
-    TEST_ASSERT(controller.math_status().contains("incompat"));
-    TEST_ASSERT(controller.getMathMeasurement("vmean") == "---");
+    TEST_ASSERT(!controller.math().valid());
+    TEST_ASSERT(controller.math().status().contains("incompat"));
+    TEST_ASSERT(controller.math().measurement("vmean") == "---");
 }
 
 // 11. Unidades derivadas adicionais (V * V -> V², V / V -> adimensional) e representação em string

@@ -1,34 +1,50 @@
 #include "hantek/presentation/xy_engine.hpp"
 
+#include <QVariantMap>
+
 namespace hantek::presentation {
 
-bool XyEngine::changed(bool value) {
-    if (value) {
-        emit configChanged();
-        compute();
-    }
-    return value;
+void XyEngine::changed() {
+    emit configChanged();
+    compute();
 }
 
-bool XyEngine::set_enabled(bool enabled) {
-    if (enabled_ == enabled) return false;
+void XyEngine::set_enabled(bool enabled) {
+    if (enabled_ == enabled) return;
     enabled_ = enabled;
-    return changed(true);
+    changed();
 }
-bool XyEngine::set_channel_x(int channel) {
-    if (channel_x_ == channel || channel < 0 || channel >= 8) return false;
+void XyEngine::set_channel_x(int channel) {
+    if (channel_x_ == channel || channel < 0 || channel >= 8) return;
     channel_x_ = channel;
-    return changed(true);
+    changed();
 }
-bool XyEngine::set_channel_y(int channel) {
-    if (channel_y_ == channel || channel < 0 || channel >= 8) return false;
+void XyEngine::set_channel_y(int channel) {
+    if (channel_y_ == channel || channel < 0 || channel >= 8) return;
     channel_y_ = channel;
-    return changed(true);
+    changed();
 }
-bool XyEngine::set_deskew_seconds(double seconds) {
-    if (deskew_seconds_ == seconds) return false;
+void XyEngine::set_deskew_seconds(double seconds) {
+    if (deskew_seconds_ == seconds) return;
     deskew_seconds_ = seconds;
-    return changed(true);
+    changed();
+}
+
+QString XyEngine::unit_x() const {
+    return read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit_x).data()); });
+}
+QString XyEngine::unit_y() const {
+    return read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit_y).data()); });
+}
+
+QVariantList XyEngine::points() const {
+    return read([](const auto& r) {
+        QVariantList list;
+        list.reserve(static_cast<qsizetype>(r.points.size()));
+        for (const auto& pt : r.points)
+            list.append(QVariantMap{{"x", static_cast<double>(pt.x)}, {"y", static_cast<double>(pt.y)}, {"valid", pt.valid}});
+        return list;
+    });
 }
 
 void XyEngine::compute() {

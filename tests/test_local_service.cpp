@@ -345,13 +345,13 @@ int main(int argc, char** argv) {
             gui.spectrum().set_channel(1);
             gui.spectrum().set_size(4096);
             gui.spectrum().set_enabled(true);
-            gui.set_math_channel_a(1);
-            gui.set_math_use_scalar_b(true);
-            gui.set_math_scalar_b(1);
-            gui.set_math_enabled(true);
-            gui.set_xy_channel_x(1);
-            gui.set_xy_channel_y(7);
-            gui.set_xy_mode_enabled(true);
+            gui.math().set_channel_a(1);
+            gui.math().set_use_scalar_b(true);
+            gui.math().set_scalar_b(1);
+            gui.math().set_enabled(true);
+            gui.xy().set_channel_x(1);
+            gui.xy().set_channel_y(7);
+            gui.xy().set_enabled(true);
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
@@ -407,8 +407,8 @@ int main(int argc, char** argv) {
             }
             require(poll([&] { return gui.spectrum().valid() &&
                 std::abs(gui.spectrum().peak_frequency() - 100.0) <= gui.spectrum().frequency_step() &&
-                gui.math_valid() && gui.get_math_data_copy().size() > 512 &&
-                gui.xy_valid() && gui.get_xy_data_copy().size() == 4000; }),
+                gui.math().valid() && gui.math().samples_copy().size() > 512 &&
+                gui.xy().valid() && gui.xy().points_copy().size() == 4000; }),
                 "Qt analyzed the display envelope instead of the full service window");
             require(poll([&] { const auto f = gui.getMeasurement(1, "freq"); return f == "100.0 Hz" || f == "100,0 Hz"; }),
                     "Qt failed to use the complete CH2 measurement window");
@@ -425,7 +425,7 @@ int main(int argc, char** argv) {
             require(!start(), "duplicate start accepted");
             file = QString::fromStdString(data.status->file);
             gui.set_mode(1);
-            require(!gui.spectrum().valid() && !gui.math_valid(), "service analysis leaked into another mode");
+            require(!gui.spectrum().valid() && !gui.math().valid(), "service analysis leaked into another mode");
             require(gui.trigger_channel() == 5 && gui.trigger_level() == 1.5,
                     "remote trigger changes leaked into replay");
             gui.set_mode(2);
@@ -534,19 +534,19 @@ int main(int argc, char** argv) {
                     "writing deskew gap window failed");
 
             hantek::presentation::OscilloscopeController inspect;
-            inspect.set_xy_channel_x(0);
-            inspect.set_xy_channel_y(1);
-            inspect.set_xy_mode_enabled(true);
-            require(inspect.loadLsrecFile(path) && poll([&] { return inspect.xy_phase_valid(); }),
+            inspect.xy().set_channel_x(0);
+            inspect.xy().set_channel_y(1);
+            inspect.xy().set_enabled(true);
+            require(inspect.loadLsrecFile(path) && poll([&] { return inspect.xy().phase_valid(); }),
                     "replay did not compute phase for the hardware-clock window");
-            require(std::abs(inspect.xy_estimated_phase_deg() - 9.0) < 0.5,
+            require(std::abs(inspect.xy().estimated_phase_deg() - 9.0) < 0.5,
                     "unexpected phase before deskew");
-            inspect.set_xy_deskew_seconds(delay);
-            require(inspect.xy_phase_valid() && std::abs(inspect.xy_estimated_phase_deg()) < 0.2,
+            inspect.xy().set_deskew_seconds(delay);
+            require(inspect.xy().phase_valid() && std::abs(inspect.xy().estimated_phase_deg()) < 0.2,
                     "deskew did not correct replay phase");
             inspect.single();
             require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
-                inspect.replay_position().contains("Lacuna") && !inspect.xy_phase_valid(); }),
+                inspect.replay_position().contains("Lacuna") && !inspect.xy().phase_valid(); }),
                 "unknown-clock replay window did not report the gap and invalidate phase");
         }
         {
@@ -694,17 +694,17 @@ int main(int argc, char** argv) {
         {
             hantek::presentation::OscilloscopeController viewer;
             viewer.set_mode(2);
-            viewer.set_math_channel_a(0);
-            viewer.set_math_use_scalar_b(true);
-            viewer.set_math_scalar_b(1);
-            viewer.set_math_enabled(true);
+            viewer.math().set_channel_a(0);
+            viewer.math().set_use_scalar_b(true);
+            viewer.math().set_scalar_b(1);
+            viewer.math().set_enabled(true);
             viewer.spectrum().set_channel(0);
             viewer.spectrum().set_size(4096);
             viewer.spectrum().set_size(4097);
             require(viewer.spectrum().size() == 4096, "controller accepted an unsupported FFT size");
             viewer.spectrum().set_enabled(true);
-            require(poll([&] { return viewer.service_ready() && viewer.math_valid() &&
-                    viewer.get_math_data_copy().size() == 4000 &&
+            require(poll([&] { return viewer.service_ready() && viewer.math().valid() &&
+                    viewer.math().samples_copy().size() == 4000 &&
                     viewer.get_channel_data_copy(0).size() == 512 &&
                     viewer.spectrum().valid() && std::abs(viewer.spectrum().peak_frequency() - 1000.0) <= viewer.spectrum().frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");

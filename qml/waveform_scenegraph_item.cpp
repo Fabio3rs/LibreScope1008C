@@ -84,9 +84,9 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
                     this, &QQuickItem::update);
             connect(controller_, &presentation::OscilloscopeController::referenceChanged,
                     this, &QQuickItem::update);
-            connect(controller_, &presentation::OscilloscopeController::mathResultUpdated,
+            connect(&controller_->math(), &hantek::presentation::MathEngine::resultUpdated,
                     this, &QQuickItem::update);
-            connect(controller_, &presentation::OscilloscopeController::xyDataUpdated,
+            connect(&controller_->xy(), &hantek::presentation::XyEngine::dataUpdated,
                     this, &QQuickItem::update);
             connect(controller_, &presentation::OscilloscopeController::preferencesChanged,
                     this, &QQuickItem::update);
@@ -275,7 +275,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         gndNode->markDirty(QSGNode::DirtyGeometry);
     }
 
-    if (controller_ && controller_->xy_mode_enabled() && controller_->xy_valid()) {
+    if (controller_ && controller_->xy().enabled() && controller_->xy().valid()) {
         // Modo X-Y: oculta canais temporais e plota Lissajous
         for (int i = 0; i < 8; ++i) {
             auto* chNode = static_cast<QSGGeometryNode*>(root->childAtIndex(3 + i));
@@ -287,9 +287,9 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
         mathNode->markDirty(QSGNode::DirtyGeometry);
 
-        auto xy_pts = controller_->get_xy_data_copy();
-        int ch_x = controller_->xy_channel_x();
-        int ch_y = controller_->xy_channel_y();
+        auto xy_pts = controller_->xy().points_copy();
+        int ch_x = controller_->xy().channel_x();
+        int ch_y = controller_->xy().channel_y();
         double vd_x = controller_->getChannelVoltDiv(ch_x);
         double vd_y = controller_->getChannelVoltDiv(ch_y);
         double off_x = controller_->getChannelOffset(ch_x);
@@ -329,9 +329,9 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         }
 
         // Atualiza curva do canal matemático (MATH)
-        if (controller_ && controller_->math_enabled() && controller_->math_valid()) {
-            auto math_samples = controller_->get_math_data_copy();
-            int ch_a = controller_->math_channel_a();
+        if (controller_ && controller_->math().enabled() && controller_->math().valid()) {
+            auto math_samples = controller_->math().samples_copy();
+            int ch_a = controller_->math().channel_a();
             double v_div = controller_->getChannelVoltDiv(ch_a);
             double offset = 0.0;
             build_channel_geometry(mathNode, math_samples, v_div, offset, w, h);

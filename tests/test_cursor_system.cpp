@@ -222,15 +222,15 @@ void test_oscilloscope_controller_cursor_integration() {
     controller.setChannelProbe(0, "1X (Direta)");
 
     // Ativa modo Tracking no CH0
-    controller.set_cursor_mode(4); // Tracking
-    controller.set_cursor_source(0);
-    controller.setCursor1Position(0.002, 0.0);
-    controller.setCursor2Position(0.008, 0.0);
+    controller.cursors().set_mode(4); // Tracking
+    controller.cursors().set_source_index(0);
+    controller.cursors().setPosition(1, 0.002, 0.0);
+    controller.cursors().setPosition(2, 0.008, 0.0);
 
-    TEST_ASSERT(controller.cursor_mode() == 4);
-    TEST_ASSERT(controller.cursor_source() == 0);
-    TEST_ASSERT_NEAR(controller.cursor1_time(), 0.002, 1e-6);
-    TEST_ASSERT_NEAR(controller.cursor2_time(), 0.008, 1e-6);
+    TEST_ASSERT(controller.cursors().mode() == 4);
+    TEST_ASSERT(controller.cursors().source() == 0);
+    TEST_ASSERT_NEAR(controller.cursors().time1(), 0.002, 1e-6);
+    TEST_ASSERT_NEAR(controller.cursors().time2(), 0.008, 1e-6);
 
     // Injeta lote de dados
     SampleBatch batch;
@@ -250,22 +250,22 @@ void test_oscilloscope_controller_cursor_integration() {
     controller.update_channel_measurements(batch);
 
     TEST_ASSERT(updated);
-    TEST_ASSERT(controller.cursor_valid());
-    TEST_ASSERT(controller.cursor_delta_time() == "6.000 ms");
-    TEST_ASSERT(controller.cursor_inv_delta_time().contains("166.7 Hz") || controller.cursor_inv_delta_time().contains("166.6"));
-    TEST_ASSERT(controller.cursor_volt1_readout().contains("5.000 V"));
-    TEST_ASSERT(controller.cursor_volt2_readout().contains("5.000 V"));
-    TEST_ASSERT(controller.cursor_delta_voltage().contains("0.000 V"));
+    TEST_ASSERT(controller.cursors().valid());
+    TEST_ASSERT(controller.cursors().delta_time() == "6.000 ms");
+    TEST_ASSERT(controller.cursors().inv_delta_time().contains("166.7 Hz") || controller.cursors().inv_delta_time().contains("166.6"));
+    TEST_ASSERT(controller.cursors().volt1_readout().contains("5.000 V"));
+    TEST_ASSERT(controller.cursors().volt2_readout().contains("5.000 V"));
+    TEST_ASSERT(controller.cursors().delta_voltage().contains("0.000 V"));
 
     // Move cursor 1 com delta incremental (drag / touch)
-    controller.moveCursorDelta(1, 0.001, 0.0); // t1 agora é 3 ms
-    TEST_ASSERT_NEAR(controller.cursor1_time(), 0.003, 1e-6);
-    TEST_ASSERT(controller.cursor_delta_time() == "5.000 ms");
+    controller.cursors().move(1, 0.001, 0.0); // t1 agora é 3 ms
+    TEST_ASSERT_NEAR(controller.cursors().time1(), 0.003, 1e-6);
+    TEST_ASSERT(controller.cursors().delta_time() == "5.000 ms");
 
     // Desativa cursores (Off)
-    controller.set_cursor_mode(0);
-    TEST_ASSERT(controller.cursor_mode() == 0);
-    TEST_ASSERT(!controller.cursor_valid());
+    controller.cursors().set_mode(0);
+    TEST_ASSERT(controller.cursors().mode() == 0);
+    TEST_ASSERT(!controller.cursors().valid());
 }
 
 int main() {

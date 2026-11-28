@@ -470,10 +470,10 @@ void test_controller_session_integration(int argc, char* argv[]) {
     ctrl.spectrum().set_enabled(true);
     ctrl.spectrum().set_channel(1);
     ctrl.spectrum().set_window(2);
-    ctrl.set_math_enabled(true);
-    ctrl.set_math_operator(1); // Subtract
-    ctrl.set_xy_mode_enabled(true);
-    ctrl.set_cursor_mode(3); // Crosshair
+    ctrl.math().set_enabled(true);
+    ctrl.math().set_operator(1); // Subtract
+    ctrl.xy().set_enabled(true);
+    ctrl.cursors().set_mode(3); // Crosshair
 
     ctrl.set_theme("light");
     ctrl.set_grid_style("cross");
@@ -534,9 +534,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.trigger_channel() == 0);
     assert(ctrl.trigger_slope() == 0);
     assert(!ctrl.spectrum().enabled());
-    assert(!ctrl.math_enabled());
-    assert(!ctrl.xy_mode_enabled());
-    assert(ctrl.cursor_mode() == 0);
+    assert(!ctrl.math().enabled());
+    assert(!ctrl.xy().enabled());
+    assert(ctrl.cursors().mode() == 0);
     assert(ctrl.theme() == "dark");
     assert(ctrl.grid_style() == "full");
     assert(ctrl.language() == "pt-BR");
@@ -564,10 +564,10 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.spectrum().enabled());
     assert(ctrl.spectrum().channel() == 1);
     assert(ctrl.spectrum().window() == 2);
-    assert(ctrl.math_enabled());
-    assert(ctrl.math_operator() == 1);
-    assert(ctrl.xy_mode_enabled());
-    assert(ctrl.cursor_mode() == 3);
+    assert(ctrl.math().enabled());
+    assert(ctrl.math().op() == 1);
+    assert(ctrl.xy().enabled());
+    assert(ctrl.cursors().mode() == 3);
 
     assert(ctrl.theme() == "light");
     assert(ctrl.grid_style() == "cross");
@@ -654,9 +654,9 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.current_session_file() == QUrl(reference_url).toLocalFile());
     assert(fresh.ref_sample_rate() == 2000.0);
     assert(fresh.ref_unit() == "bar");
-    assert(fresh.cursor_volt1_readout().contains("2.000 bar"));
-    fresh.setCursor1Position(0.0015, 0.0);
-    assert(fresh.cursor_volt1_readout() == "---");
+    assert(fresh.cursors().volt1_readout().contains("2.000 bar"));
+    fresh.cursors().setPosition(1, 0.0015, 0.0);
+    assert(fresh.cursors().volt1_readout() == "---");
 
     const QTemporaryDir saved_dir;
     assert(saved_dir.isValid());

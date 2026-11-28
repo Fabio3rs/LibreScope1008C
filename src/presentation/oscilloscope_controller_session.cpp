@@ -81,26 +81,26 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.fft.size = spectrum_.size();
 
     // 5. Math
-    doc.math.enabled = math_enabled();
-    doc.math.op = math_operator();
-    doc.math.channel_a = math_channel_a();
-    doc.math.channel_b = math_channel_b();
-    doc.math.scalar_b = math_scalar_b();
-    doc.math.use_scalar_b = math_use_scalar_b();
+    doc.math.enabled = math_.enabled();
+    doc.math.op = math_.op();
+    doc.math.channel_a = math_.channel_a();
+    doc.math.channel_b = math_.channel_b();
+    doc.math.scalar_b = math_.scalar_b();
+    doc.math.use_scalar_b = math_.use_scalar_b();
 
     // 6. X-Y
-    doc.xy.enabled = xy_mode_enabled();
-    doc.xy.channel_x = xy_channel_x();
-    doc.xy.channel_y = xy_channel_y();
-    doc.xy.deskew_seconds = xy_deskew_seconds();
+    doc.xy.enabled = xy_.enabled();
+    doc.xy.channel_x = xy_.channel_x();
+    doc.xy.channel_y = xy_.channel_y();
+    doc.xy.deskew_seconds = xy_.deskew_seconds();
 
     // 7. Cursors
-    doc.cursors.mode = cursor_mode();
-    doc.cursors.source = cursor_source();
-    doc.cursors.cursor1_time = cursor1_time();
-    doc.cursors.cursor2_time = cursor2_time();
-    doc.cursors.cursor1_voltage = cursor1_voltage();
-    doc.cursors.cursor2_voltage = cursor2_voltage();
+    doc.cursors.mode = cursors_.mode();
+    doc.cursors.source = cursors_.source();
+    doc.cursors.cursor1_time = cursors_.time1();
+    doc.cursors.cursor2_time = cursors_.time2();
+    doc.cursors.cursor1_voltage = cursors_.voltage1();
+    doc.cursors.cursor2_voltage = cursors_.voltage2();
 
     // 8. REF
     {
@@ -268,24 +268,24 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     spectrum_.set_scale(doc.fft.scale);
     spectrum_.set_size(doc.fft.size);
 
-    set_math_enabled(doc.math.enabled);
-    set_math_operator(doc.math.op);
-    set_math_channel_a(doc.math.channel_a);
-    set_math_channel_b(doc.math.channel_b);
-    set_math_scalar_b(doc.math.scalar_b);
-    set_math_use_scalar_b(doc.math.use_scalar_b);
+    math_.set_enabled(doc.math.enabled);
+    math_.set_operator(doc.math.op);
+    math_.set_channel_a(doc.math.channel_a);
+    math_.set_channel_b(doc.math.channel_b);
+    math_.set_scalar_b(doc.math.scalar_b);
+    math_.set_use_scalar_b(doc.math.use_scalar_b);
 
-    set_xy_mode_enabled(doc.xy.enabled);
-    set_xy_channel_x(doc.xy.channel_x);
-    set_xy_channel_y(doc.xy.channel_y);
-    set_xy_deskew_seconds(doc.xy.deskew_seconds);
+    xy_.set_enabled(doc.xy.enabled);
+    xy_.set_channel_x(doc.xy.channel_x);
+    xy_.set_channel_y(doc.xy.channel_y);
+    xy_.set_deskew_seconds(doc.xy.deskew_seconds);
 
-    set_cursor_mode(doc.cursors.mode);
-    set_cursor_source(doc.cursors.source);
-    set_cursor1_time(doc.cursors.cursor1_time);
-    set_cursor2_time(doc.cursors.cursor2_time);
-    set_cursor1_voltage(doc.cursors.cursor1_voltage);
-    set_cursor2_voltage(doc.cursors.cursor2_voltage);
+    cursors_.set_mode(doc.cursors.mode);
+    cursors_.set_source_index(doc.cursors.source);
+    cursors_.set_time1(doc.cursors.cursor1_time);
+    cursors_.set_time2(doc.cursors.cursor2_time);
+    cursors_.set_voltage1(doc.cursors.cursor1_voltage);
+    cursors_.set_voltage2(doc.cursors.cursor2_voltage);
 
     // 4. Curva de Referência (REF)
     {
@@ -318,7 +318,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     }
     emit referenceChanged();
 
-    if (cursor_mode() > 0 && cursor_source() == 9) trigger_cursor_calculation();
+    if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
 
     // 5. Gerador Digital D0..D7
     generator_editor_.update([&](generator::DigitalPatternModel& pattern) {
@@ -412,9 +412,9 @@ void OscilloscopeController::resetToDefaults() {
     set_trigger_level(default_doc.trigger.level_volts);
 
     spectrum_.set_enabled(false);
-    set_math_enabled(false);
-    set_xy_mode_enabled(false);
-    set_cursor_mode(0);
+    math_.set_enabled(false);
+    xy_.set_enabled(false);
+    cursors_.set_mode(0);
 
     {
         reference_.clear();
@@ -462,9 +462,9 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["triggerChannel"] = trigger_channel_ + 1;
     summary["triggerLevel"] = trigger_level_;
     summary["fftEnabled"] = spectrum_.enabled();
-    summary["mathEnabled"] = math_enabled();
-    summary["xyEnabled"] = xy_mode_enabled();
-    summary["cursorsEnabled"] = (cursor_mode() != 0);
+    summary["mathEnabled"] = math_.enabled();
+    summary["xyEnabled"] = xy_.enabled();
+    summary["cursorsEnabled"] = (cursors_.mode() != 0);
     summary["refEnabled"] = ref_enabled();
     summary["generatorConfigured"] = generator_configured_;
     summary["generatorRunning"] = generator_running_;

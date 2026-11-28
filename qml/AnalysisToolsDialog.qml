@@ -284,10 +284,10 @@ Dialog {
                             id: mathToggle
                             palette.windowText: "#E0E6ED"
                             text: "Ativar Canal Matemático (Trace Magenta)"
-                            checked: scopeController ? scopeController.mathEnabled : false
+                            checked: scopeController ? scopeController.math.enabled : false
                             Layout.minimumHeight: 44
                             onToggled: {
-                                if (scopeController) scopeController.mathEnabled = checked
+                                if (scopeController) scopeController.math.enabled = checked
                             }
                         }
                     }
@@ -301,49 +301,49 @@ Dialog {
                         Label { text: "Operação:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             model: ["A + B (Soma)", "A - B (Diferença)", "A × B (Multiplicação)", "A / B (Divisão)"]
-                            currentIndex: scopeController ? scopeController.mathOperator : 0
+                            currentIndex: scopeController ? scopeController.math.operation : 0
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.mathOperator = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.math.operation = idx }
                         }
 
                         Label { text: "Canal A:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
-                            currentIndex: scopeController ? scopeController.mathChannelA : 0
+                            currentIndex: scopeController ? scopeController.math.channelA : 0
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.mathChannelA = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.math.channelA = idx }
                         }
 
                         Label { text: "Fonte B:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             model: ["Canal Analógico", "Constante Escalar"]
-                            currentIndex: scopeController && scopeController.mathUseScalarB ? 1 : 0
+                            currentIndex: scopeController && scopeController.math.useScalarB ? 1 : 0
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.mathUseScalarB = (idx === 1) }
+                            onActivated: (idx) => { if (scopeController) scopeController.math.useScalarB = (idx === 1) }
                         }
 
                         Label {
-                            text: scopeController && scopeController.mathUseScalarB ? "Escalar B:" : "Canal B:"
+                            text: scopeController && scopeController.math.useScalarB ? "Escalar B:" : "Canal B:"
                             color: ScopeTheme.textSecondary
                         }
                         TouchComboBox {
-                            visible: !scopeController || !scopeController.mathUseScalarB
+                            visible: !scopeController || !scopeController.math.useScalarB
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
-                            currentIndex: scopeController ? scopeController.mathChannelB : 1
+                            currentIndex: scopeController ? scopeController.math.channelB : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.mathChannelB = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.math.channelB = idx }
                         }
                         TextField {
-                            visible: scopeController && scopeController.mathUseScalarB
-                            text: scopeController ? String(scopeController.mathScalarB) : "1.0"
+                            visible: scopeController && scopeController.math.useScalarB
+                            text: scopeController ? String(scopeController.math.scalarB) : "1.0"
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
                             onEditingFinished: {
-                                if (scopeController) scopeController.mathScalarB = Number(text)
+                                if (scopeController) scopeController.math.scalarB = Number(text)
                             }
                         }
                     }
@@ -367,17 +367,17 @@ Dialog {
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.mathValid
-                                      ? ("Status: " + scopeController.mathStatus + " | Unidade: " + scopeController.mathUnit)
+                                text: scopeController && scopeController.math.valid
+                                      ? ("Status: " + scopeController.math.status + " | Unidade: " + scopeController.math.unit)
                                       : "Canal matemático desativado ou aguardando dados."
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.mathValid
-                                      ? ("Vpp: " + scopeController.getMathMeasurement("vpp") +
-                                         " | Vrms: " + scopeController.getMathMeasurement("vrms") +
-                                         " | Vmean: " + scopeController.getMathMeasurement("vmean"))
+                                text: scopeController && scopeController.math.valid
+                                      ? ("Vpp: " + scopeController.math.measurement("vpp") +
+                                         " | Vrms: " + scopeController.math.measurement("vrms") +
+                                         " | Vmean: " + scopeController.math.measurement("vmean"))
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
@@ -398,10 +398,10 @@ Dialog {
                             id: xyToggle
                             palette.windowText: "#E0E6ED"
                             text: "Ativar Modo X-Y (Figura de Lissajous)"
-                            checked: scopeController ? scopeController.xyModeEnabled : false
+                            checked: scopeController ? scopeController.xy.enabled : false
                             Layout.minimumHeight: 44
                             onToggled: {
-                                if (scopeController) scopeController.xyModeEnabled = checked
+                                if (scopeController) scopeController.xy.enabled = checked
                             }
                         }
                     }
@@ -415,19 +415,19 @@ Dialog {
                         Label { text: "Eixo X (Horizontal):"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
-                            currentIndex: scopeController ? scopeController.xyChannelX : 0
+                            currentIndex: scopeController ? scopeController.xy.channelX : 0
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.xyChannelX = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.xy.channelX = idx }
                         }
 
                         Label { text: "Eixo Y (Vertical):"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
-                            currentIndex: scopeController ? scopeController.xyChannelY : 1
+                            currentIndex: scopeController ? scopeController.xy.channelY : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.xyChannelY = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.xy.channelY = idx }
                         }
 
                         Label { text: "Ajuste Deskew:"; color: ScopeTheme.textSecondary }
@@ -435,12 +435,12 @@ Dialog {
                             objectName: "xyDeskewSelector"
                             model: ["0 ns", "+50 ns", "+100 ns", "+200 ns", "-50 ns", "-100 ns", "-200 ns"]
                             readonly property var deskews: [0.0, 50e-9, 100e-9, 200e-9, -50e-9, -100e-9, -200e-9]
-                            readonly property real effectiveSeconds: scopeController ? scopeController.xyDeskewSeconds : 0
+                            readonly property real effectiveSeconds: scopeController ? scopeController.xy.deskewSeconds : 0
                             currentIndex: deskews.indexOf(effectiveSeconds)
                             displayText: currentIndex >= 0 ? currentText : (effectiveSeconds * 1e9).toPrecision(6) + " ns"
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.xyDeskewSeconds = deskews[idx] }
+                            onActivated: (idx) => { if (scopeController) scopeController.xy.deskewSeconds = deskews[idx] }
                         }
                     }
 
@@ -463,15 +463,15 @@ Dialog {
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.xyPhaseValid
-                                      ? ("Diferença de Fase (Δϕ): " + scopeController.xyEstimatedPhaseDeg.toLocaleString(Qt.locale(), 'f', 1) + "°")
-                                      : (scopeController && scopeController.xyValid ? "Figura de Lissajous em exibição" : "Modo X-Y desativado.")
+                                text: scopeController && scopeController.xy.phaseValid
+                                      ? ("Diferença de Fase (Δϕ): " + scopeController.xy.estimatedPhaseDeg.toLocaleString(Qt.locale(), 'f', 1) + "°")
+                                      : (scopeController && scopeController.xy.valid ? "Figura de Lissajous em exibição" : "Modo X-Y desativado.")
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.xyValid
-                                      ? ("Unidades: X=" + scopeController.xyUnitX + " | Y=" + scopeController.xyUnitY)
+                                text: scopeController && scopeController.xy.valid
+                                      ? ("Unidades: X=" + scopeController.xy.unitX + " | Y=" + scopeController.xy.unitY)
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
