@@ -1050,8 +1050,11 @@ void check_stop_during_roll_read(uint8_t available) {
     TEST_ASSERT(timing.drains == (available > 64 ? 2 : 1));
     TEST_ASSERT(timing.max_query_ns > 0);
     TEST_ASSERT(timing.max_drain_ns >= 5'000'000);
+    // The in-memory replay answers SetChannelVolt within one steady_clock tick on Windows
+    // (QPC ~100 ns), so OUT/IN durations may be zero here. test_range_timing checks the
+    // durations with injected delays; this test only checks that one range exchange ran.
     const auto range = dev.range_usb_timing();
-    TEST_ASSERT(range.attempts == 1 && range.max_out_ns > 0 && range.max_in_ns > 0);
+    TEST_ASSERT(range.attempts == 1);
     dev.close();
     TEST_ASSERT(tr.complete());
 }
