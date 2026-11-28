@@ -18,6 +18,9 @@
         <file>TouchDrawer.qml</file>
         <file>TouchKeypad.qml</file>
         <file>WaveformCursors.qml</file>
+        <file>ServiceConfigDialog.qml</file>
+        <file>ChannelPanel.qml</file>
+        <file>ReplayTimeDialog.qml</file>
         <file>qmldir</file>
     </qresource>
 </RCC>
