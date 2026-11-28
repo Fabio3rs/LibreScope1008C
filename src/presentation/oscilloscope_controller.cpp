@@ -76,6 +76,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     setup_service();
     setup_spectrum();
     setup_math();
+    setup_xy();
     start();
 }
 
@@ -765,8 +766,7 @@ std::vector<float> OscilloscopeController::get_math_data_copy() const {
 }
 
 std::vector<dsp::XyPoint> OscilloscopeController::get_xy_data_copy() const {
-    std::lock_guard lock(xy_mutex_);
-    return latest_xy_.points;
+    return xy_.read([](const auto& r) { return r.points; });
 }
 
 double OscilloscopeController::get_sample_rate() const {

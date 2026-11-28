@@ -89,10 +89,10 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.math.use_scalar_b = math_use_scalar_b();
 
     // 6. X-Y
-    doc.xy.enabled = xy_mode_enabled_;
-    doc.xy.channel_x = xy_channel_x_;
-    doc.xy.channel_y = xy_channel_y_;
-    doc.xy.deskew_seconds = xy_deskew_seconds_;
+    doc.xy.enabled = xy_mode_enabled();
+    doc.xy.channel_x = xy_channel_x();
+    doc.xy.channel_y = xy_channel_y();
+    doc.xy.deskew_seconds = xy_deskew_seconds();
 
     // 7. Cursors
     doc.cursors.mode = cursor_mode_;
@@ -466,7 +466,7 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["triggerLevel"] = trigger_level_;
     summary["fftEnabled"] = fft_enabled();
     summary["mathEnabled"] = math_enabled();
-    summary["xyEnabled"] = xy_mode_enabled_;
+    summary["xyEnabled"] = xy_mode_enabled();
     summary["cursorsEnabled"] = (cursor_mode_ != 0);
     summary["refEnabled"] = ref_enabled_;
     summary["generatorConfigured"] = generator_configured_;

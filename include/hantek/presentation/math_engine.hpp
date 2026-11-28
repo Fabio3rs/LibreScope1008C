@@ -5,6 +5,7 @@
 // source for the operand windows when the settings or the samples change.
 #include "hantek/core/types.hpp"
 #include "hantek/dsp/math_channel.hpp"
+#include "hantek/presentation/channel_window.hpp"
 
 #include <QObject>
 
@@ -19,11 +20,7 @@ namespace hantek::presentation {
 class MathEngine : public QObject {
     Q_OBJECT
 public:
-    struct Operand {
-        std::vector<float> samples;
-        double sample_rate_hz{};
-        core::PhysicalUnit unit{core::PhysicalUnit::Volts};
-    };
+    using Operand = ChannelWindow;
     // The displayed window of `channel`, or nullopt when it has no samples.
     using Source = std::function<std::optional<Operand>(int channel)>;
 

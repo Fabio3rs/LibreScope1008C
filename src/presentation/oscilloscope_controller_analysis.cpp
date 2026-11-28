@@ -147,16 +147,26 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     spectrum_.request(new_samples);
 }
 
+// The displayed window of a channel, for MATH and X-Y.
+std::optional<ChannelWindow> OscilloscopeController::channel_window(int channel) const {
+    std::lock_guard lock(data_mutex_);
+    if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= 8 ||
+        !latest_batch_.has_voltage_samples(channel))
+        return std::nullopt;
+    return ChannelWindow{latest_batch_.channels[channel], latest_batch_.sample_rate_hz,
+                         latest_batch_.transforms[channel].unit};
+}
+
+// X-Y is computed by XyEngine from the same windows.
+void OscilloscopeController::setup_xy() {
+    xy_.set_source([this](int channel) { return channel_window(channel); });
+    connect(&xy_, &XyEngine::configChanged, this, &OscilloscopeController::xyConfigChanged);
+    connect(&xy_, &XyEngine::dataUpdated, this, &OscilloscopeController::xyDataUpdated);
+}
+
 // MATH is computed by MathEngine from the displayed channel windows.
 void OscilloscopeController::setup_math() {
-    math_.set_source([this](int channel) -> std::optional<MathEngine::Operand> {
-        std::lock_guard lock(data_mutex_);
-        if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= 8 ||
-            !latest_batch_.has_voltage_samples(channel))
-            return std::nullopt;
-        return MathEngine::Operand{latest_batch_.channels[channel], latest_batch_.sample_rate_hz,
-                                   latest_batch_.transforms[channel].unit};
-    });
+    math_.set_source([this](int channel) { return channel_window(channel); });
     connect(&math_, &MathEngine::configChanged, this, &OscilloscopeController::mathConfigChanged);
     connect(&math_, &MathEngine::resultUpdated, this, &OscilloscopeController::mathResultUpdated);
 }
@@ -263,128 +273,36 @@ QString OscilloscopeController::getMathMeasurement(const QString& param) const {
 
 void OscilloscopeController::trigger_math_calculation() { math_.compute(); }
 
-void OscilloscopeController::set_xy_mode_enabled(bool enabled) {
-    if (xy_mode_enabled_ != enabled) {
-        xy_mode_enabled_ = enabled;
-        emit xyConfigChanged();
-        trigger_xy_calculation();
-    }
-}
-
-void OscilloscopeController::set_xy_channel_x(int ch) {
-    if (xy_channel_x_ != ch && ch >= 0 && ch < 8) {
-        xy_channel_x_ = ch;
-        emit xyConfigChanged();
-        trigger_xy_calculation();
-    }
-}
-
-void OscilloscopeController::set_xy_channel_y(int ch) {
-    if (xy_channel_y_ != ch && ch >= 0 && ch < 8) {
-        xy_channel_y_ = ch;
-        emit xyConfigChanged();
-        trigger_xy_calculation();
-    }
-}
-
-void OscilloscopeController::set_xy_deskew_seconds(double s) {
-    if (xy_deskew_seconds_ != s) {
-        xy_deskew_seconds_ = s;
-        emit xyConfigChanged();
-        trigger_xy_calculation();
-    }
-}
+void OscilloscopeController::set_xy_mode_enabled(bool enabled) { xy_.set_enabled(enabled); }
+void OscilloscopeController::set_xy_channel_x(int ch) { xy_.set_channel_x(ch); }
+void OscilloscopeController::set_xy_channel_y(int ch) { xy_.set_channel_y(ch); }
+void OscilloscopeController::set_xy_deskew_seconds(double s) { xy_.set_deskew_seconds(s); }
 
 double OscilloscopeController::xy_estimated_phase_deg() const {
-    std::lock_guard lock(xy_mutex_);
-    return latest_xy_.estimated_phase_deg;
+    return xy_.read([](const auto& r) { return r.estimated_phase_deg; });
 }
-
-bool OscilloscopeController::xy_phase_valid() const {
-    std::lock_guard lock(xy_mutex_);
-    return latest_xy_.phase_valid;
-}
-
+bool OscilloscopeController::xy_phase_valid() const { return xy_.read([](const auto& r) { return r.phase_valid; }); }
 QString OscilloscopeController::xy_unit_x() const {
-    std::lock_guard lock(xy_mutex_);
-    return QString::fromUtf8(core::to_string(latest_xy_.unit_x).data());
+    return xy_.read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit_x).data()); });
 }
-
 QString OscilloscopeController::xy_unit_y() const {
-    std::lock_guard lock(xy_mutex_);
-    return QString::fromUtf8(core::to_string(latest_xy_.unit_y).data());
+    return xy_.read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit_y).data()); });
 }
-
-bool OscilloscopeController::xy_valid() const {
-    std::lock_guard lock(xy_mutex_);
-    return latest_xy_.valid;
-}
+bool OscilloscopeController::xy_valid() const { return xy_.read([](const auto& r) { return r.valid; }); }
 
 QVariantList OscilloscopeController::getXyPoints() const {
-    std::lock_guard lock(xy_mutex_);
-    QVariantList list;
-    list.reserve(static_cast<qsizetype>(latest_xy_.points.size()));
-    for (const auto& pt : latest_xy_.points) {
-        QVariantMap map;
-        map["x"] = static_cast<double>(pt.x);
-        map["y"] = static_cast<double>(pt.y);
-        map["valid"] = pt.valid;
-        list.append(map);
-    }
-    return list;
+    return xy_.read([](const auto& r) {
+        QVariantList list;
+        list.reserve(static_cast<qsizetype>(r.points.size()));
+        for (const auto& pt : r.points)
+            list.append(QVariantMap{{"x", static_cast<double>(pt.x)}, {"y", static_cast<double>(pt.y)}, {"valid", pt.valid}});
+        return list;
+    });
 }
 
-void OscilloscopeController::resetXyPlot() {
-    {
-        std::lock_guard lock(xy_mutex_);
-        latest_xy_ = {};
-    }
-    emit xyDataUpdated();
-}
+void OscilloscopeController::resetXyPlot() { xy_.reset(); }
 
-void OscilloscopeController::trigger_xy_calculation() {
-    if (!xy_mode_enabled_) return;
-
-    std::vector<float> samples_x, samples_y;
-    double rate_x = 0.0, rate_y = 0.0;
-    core::PhysicalUnit unit_x = core::PhysicalUnit::Volts;
-    core::PhysicalUnit unit_y = core::PhysicalUnit::Volts;
-
-    {
-        std::lock_guard lock(data_mutex_);
-        if (latest_batch_.is_sample_rate_valid() && xy_channel_x_ >= 0 && xy_channel_x_ < 8 &&
-            latest_batch_.has_voltage_samples(xy_channel_x_)) {
-            samples_x = latest_batch_.channels[xy_channel_x_];
-            rate_x = latest_batch_.sample_rate_hz;
-            if (static_cast<size_t>(xy_channel_x_) < latest_batch_.transforms.size()) {
-                unit_x = latest_batch_.transforms[xy_channel_x_].unit;
-            } else if (xy_channel_x_ >= 0 && xy_channel_x_ < 8) {
-                unit_x = channels_[xy_channel_x_].profile.probe.unit;
-            }
-        }
-        if (latest_batch_.is_sample_rate_valid() && xy_channel_y_ >= 0 && xy_channel_y_ < 8 &&
-            latest_batch_.has_voltage_samples(xy_channel_y_)) {
-            samples_y = latest_batch_.channels[xy_channel_y_];
-            rate_y = latest_batch_.sample_rate_hz;
-            if (static_cast<size_t>(xy_channel_y_) < latest_batch_.transforms.size()) {
-                unit_y = latest_batch_.transforms[xy_channel_y_].unit;
-            } else if (xy_channel_y_ >= 0 && xy_channel_y_ < 8) {
-                unit_y = channels_[xy_channel_y_].profile.probe.unit;
-            }
-        }
-    }
-
-    auto res = dsp::XyProcessor::compute(
-        samples_x, rate_x, unit_x,
-        samples_y, rate_y, unit_y,
-        xy_deskew_seconds_);
-
-    {
-        std::lock_guard lock(xy_mutex_);
-        latest_xy_ = std::move(res);
-    }
-    emit xyDataUpdated();
-}
+void OscilloscopeController::trigger_xy_calculation() { xy_.compute(); }
 
 void OscilloscopeController::set_cursor_mode(int mode) {
     if (cursor_mode_ != mode && mode >= 0 && mode <= 4) {

@@ -229,6 +229,9 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         src/presentation/spectrum_engine.cpp
         include/hantek/presentation/math_engine.hpp
         src/presentation/math_engine.cpp
+        include/hantek/presentation/channel_window.hpp
+        include/hantek/presentation/xy_engine.hpp
+        src/presentation/xy_engine.cpp
         include/hantek/presentation/replay_frames.hpp
         include/hantek/presentation/replay_state.hpp
         include/hantek/presentation/generator_controller.hpp

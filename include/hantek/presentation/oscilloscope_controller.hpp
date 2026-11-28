@@ -38,6 +38,7 @@
 #include "hantek/presentation/service_link.hpp"
 #include "hantek/presentation/spectrum_engine.hpp"
 #include "hantek/presentation/math_engine.hpp"
+#include "hantek/presentation/xy_engine.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
 
@@ -461,13 +462,13 @@ public:
     void trigger_math_calculation();
 
     // Métodos e controle do Modo X-Y (G23)
-    [[nodiscard]] bool xy_mode_enabled() const noexcept { return xy_mode_enabled_; }
+    [[nodiscard]] bool xy_mode_enabled() const noexcept { return xy_.enabled(); }
     void set_xy_mode_enabled(bool enabled);
-    [[nodiscard]] int xy_channel_x() const noexcept { return xy_channel_x_; }
+    [[nodiscard]] int xy_channel_x() const noexcept { return xy_.channel_x(); }
     void set_xy_channel_x(int ch);
-    [[nodiscard]] int xy_channel_y() const noexcept { return xy_channel_y_; }
+    [[nodiscard]] int xy_channel_y() const noexcept { return xy_.channel_y(); }
     void set_xy_channel_y(int ch);
-    [[nodiscard]] double xy_deskew_seconds() const noexcept { return xy_deskew_seconds_; }
+    [[nodiscard]] double xy_deskew_seconds() const noexcept { return xy_.deskew_seconds(); }
     void set_xy_deskew_seconds(double s);
     [[nodiscard]] double xy_estimated_phase_deg() const;
     [[nodiscard]] bool xy_phase_valid() const;
@@ -580,6 +581,8 @@ private:
     void setup_service();
     void setup_spectrum();
     void setup_math();
+    void setup_xy();
+    [[nodiscard]] std::optional<ChannelWindow> channel_window(int channel) const;
     void attach_service();
     void update_service_subscription(bool force = false);
     void request_service_configuration(const QString& device, const QJsonObject& settings,
@@ -647,12 +650,7 @@ private:
     MathEngine math_{this}; // MATH settings and latest result (a QObject child)
 
     // Estado do Modo X-Y (G23)
-    bool xy_mode_enabled_{false};
-    int xy_channel_x_{0};
-    int xy_channel_y_{1};
-    double xy_deskew_seconds_{0.0};
-    mutable std::mutex xy_mutex_;
-    dsp::XyResult latest_xy_{};
+    XyEngine xy_{this}; // X-Y settings and latest plot (a QObject child)
 
     // Estado do Sistema de Cursores (G24)
     int cursor_mode_{0}; // 0 = Off, 1 = Vertical, 2 = Horizontal, 3 = Crosshair, 4 = Tracking
