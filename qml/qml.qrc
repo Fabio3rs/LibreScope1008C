@@ -1,6 +1,11 @@
 <RCC>
     <qresource prefix="/qml">
         <file>MainWindow.qml</file>
+        <file>MainToolBar.qml</file>
+        <file>WaveformView.qml</file>
+        <file>CaptureStatusBar.qml</file>
+        <file>ReplayNavigator.qml</file>
+        <file>MeasurementsPanel.qml</file>
         <file>FunctionSelectorDialog.qml</file>
         <file>VehicleDiagnosisDialog.qml</file>
         <file>GeneratorDialog.qml</file>
