@@ -74,6 +74,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     connect(timer_, &QTimer::timeout, this, &OscilloscopeController::on_timer_tick);
 
     setup_service();
+    setup_spectrum();
     start();
 }
 

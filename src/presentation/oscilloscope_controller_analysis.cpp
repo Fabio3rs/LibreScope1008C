@@ -33,135 +33,79 @@
 
 namespace hantek::presentation {
 
+// The spectrum is computed by SpectrumEngine from the channel window this
+// controller currently displays.
+void OscilloscopeController::setup_spectrum() {
+    spectrum_.set_source([this](int channel, std::size_t points) -> std::optional<SpectrumEngine::Input> {
+        std::lock_guard lock(data_mutex_);
+        if (channel < 0 || channel >= 8 || !latest_batch_.has_voltage_samples(channel) ||
+            !latest_batch_.is_sample_rate_valid())
+            return std::nullopt;
+        const auto& samples = latest_batch_.channels[channel];
+        if (samples.size() < 16) return std::nullopt;
+        return SpectrumEngine::Input{
+            std::vector<float>(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(std::min(samples.size(), points))),
+            latest_batch_.sample_rate_hz};
+    });
+    connect(&spectrum_, &SpectrumEngine::resultUpdated, this, &OscilloscopeController::fftResultUpdated);
+    connect(&spectrum_, &SpectrumEngine::statusChanged, this, &OscilloscopeController::fftStatusChanged);
+}
+
 void OscilloscopeController::set_fft_enabled(bool enabled) {
-    if (fft_enabled_ != enabled) {
-        fft_enabled_ = enabled;
-        update_service_subscription();
-        emit fftEnabledChanged(enabled);
-        trigger_fft_calculation();
-    }
+    if (!spectrum_.set_enabled(enabled)) return;
+    update_service_subscription();
+    emit fftEnabledChanged(enabled);
 }
 
 void OscilloscopeController::set_fft_channel(int ch) {
-    if (fft_channel_ != ch && ch >= 0 && ch < 8) {
-        fft_channel_ = ch;
-        emit fftChannelChanged(ch);
-        trigger_fft_calculation();
-    }
+    if (spectrum_.set_channel(ch)) emit fftChannelChanged(ch);
 }
 
 void OscilloscopeController::set_fft_window(int win) {
-    if (fft_window_ != win && win >= 0 && win <= 5) {
-        fft_window_ = win;
-        emit fftWindowChanged(win);
-        trigger_fft_calculation();
-    }
+    if (spectrum_.set_window(win)) emit fftWindowChanged(win);
 }
 
 void OscilloscopeController::set_fft_scale(int sc) {
-    if (fft_scale_ != sc && sc >= 0 && sc <= 3) {
-        fft_scale_ = sc;
-        emit fftScaleChanged(sc);
-        trigger_fft_calculation();
-    }
+    if (spectrum_.set_scale(sc)) emit fftScaleChanged(sc);
 }
 
 void OscilloscopeController::set_fft_size(int sz) {
-    if (fft_size_ != sz && dsp::FftProcessor::valid_configured_size(sz)) {
-        fft_size_ = sz;
-        update_service_subscription();
-        emit fftSizeChanged(sz);
-        trigger_fft_calculation();
-    }
+    if (!spectrum_.set_size(sz)) return;
+    update_service_subscription();
+    emit fftSizeChanged(sz);
 }
 
-double OscilloscopeController::fft_peak_frequency() const {
-    std::lock_guard lock(fft_mutex_);
-    return latest_fft_.peak_frequency;
-}
+double OscilloscopeController::fft_peak_frequency() const { return spectrum_.read([](const auto& r) { return r.peak_frequency; }); }
+double OscilloscopeController::fft_peak_magnitude() const { return spectrum_.read([](const auto& r) { return r.peak_magnitude; }); }
+double OscilloscopeController::fft_frequency_step() const { return spectrum_.read([](const auto& r) { return r.frequency_step; }); }
+double OscilloscopeController::fft_nyquist_frequency() const { return spectrum_.read([](const auto& r) { return r.nyquist_frequency; }); }
+double OscilloscopeController::fft_window_duration() const { return spectrum_.read([](const auto& r) { return r.window_duration; }); }
+bool OscilloscopeController::fft_valid() const { return spectrum_.read([](const auto& r) { return r.valid; }); }
 
-double OscilloscopeController::fft_peak_magnitude() const {
-    std::lock_guard lock(fft_mutex_);
-    return latest_fft_.peak_magnitude;
-}
-
-double OscilloscopeController::fft_frequency_step() const {
-    std::lock_guard lock(fft_mutex_);
-    return latest_fft_.frequency_step;
-}
-
-double OscilloscopeController::fft_nyquist_frequency() const {
-    std::lock_guard lock(fft_mutex_);
-    return latest_fft_.nyquist_frequency;
-}
-
-double OscilloscopeController::fft_window_duration() const {
-    std::lock_guard lock(fft_mutex_);
-    return latest_fft_.window_duration;
-}
-
-bool OscilloscopeController::fft_valid() const {
-    std::lock_guard lock(fft_mutex_);
-    return latest_fft_.valid;
+static QVariantList to_variant_list(const std::vector<double>& values) {
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(values.size()));
+    for (double v : values) list.append(v);
+    return list;
 }
 
 QVariantList OscilloscopeController::getFftMagnitudes() const {
-    std::lock_guard lock(fft_mutex_);
-    QVariantList list;
-    list.reserve(static_cast<qsizetype>(latest_fft_.magnitudes.size()));
-    for (double v : latest_fft_.magnitudes) {
-        list.append(v);
-    }
-    return list;
+    return spectrum_.read([](const auto& r) { return to_variant_list(r.magnitudes); });
 }
 
-QVariantList OscilloscopeController::getFftEnvelope(int columns) const {
-    std::lock_guard lock(fft_mutex_);
-    const auto& bins = latest_fft_.magnitudes;
-    if (columns <= 0 || bins.size() < 2) return {};
-    const auto buckets = std::min(bins.size(), static_cast<size_t>(std::min(columns, 4096)));
-    if (fft_envelope_buckets_ == buckets && !fft_envelope_cache_.isEmpty())
-        return fft_envelope_cache_;
-    QVariantList points;
-    points.reserve(static_cast<qsizetype>(2 * buckets + 2));
-    const auto append = [&](size_t index) {
-        const double x = static_cast<double>(index) / static_cast<double>(bins.size() - 1);
-        points.append(QPointF(x, bins[index]));
-    };
-    append(0);
-    for (size_t bucket = 0; bucket < buckets; ++bucket) {
-        const auto begin = bins.begin() + bucket * bins.size() / buckets;
-        const auto end = bins.begin() + (bucket + 1) * bins.size() / buckets;
-        const auto [minimum, maximum] = std::minmax_element(begin, end);
-        const auto [first, last] = std::minmax(minimum, maximum);
-        if (first != bins.begin() && first != bins.end() - 1) append(first - bins.begin());
-        if (last != first && last != bins.end() - 1) append(last - bins.begin());
-    }
-    append(bins.size() - 1);
-    fft_envelope_buckets_ = buckets;
-    fft_envelope_cache_ = std::move(points);
-    return fft_envelope_cache_;
-}
+QVariantList OscilloscopeController::getFftEnvelope(int columns) const { return spectrum_.envelope(columns); }
 
 QVariantList OscilloscopeController::getFftPhases() const {
-    std::lock_guard lock(fft_mutex_);
-    QVariantList list;
-    list.reserve(static_cast<qsizetype>(latest_fft_.phases.size()));
-    for (double v : latest_fft_.phases) {
-        list.append(v);
-    }
-    return list;
+    return spectrum_.read([](const auto& r) { return to_variant_list(r.phases); });
 }
 
 QVariantList OscilloscopeController::getFftFrequencies() const {
-    std::lock_guard lock(fft_mutex_);
-    QVariantList list;
-    const size_t n = latest_fft_.magnitudes.size();
-    list.reserve(static_cast<qsizetype>(n));
-    for (size_t i = 0; i < n; ++i) {
-        list.append(static_cast<double>(i) * latest_fft_.frequency_step);
-    }
-    return list;
+    return spectrum_.read([](const auto& r) {
+        QVariantList list;
+        list.reserve(static_cast<qsizetype>(r.magnitudes.size()));
+        for (size_t i = 0; i < r.magnitudes.size(); ++i) list.append(static_cast<double>(i) * r.frequency_step);
+        return list;
+    });
 }
 
 void OscilloscopeController::refresh_replay_analysis() {
@@ -174,19 +118,16 @@ void OscilloscopeController::refresh_replay_analysis() {
         analysis_window_points_ = points;
         emit historyTelemetryChanged();
     }
-    {
-        std::lock_guard lock(fft_mutex_);
-        latest_fft_ = {};
-    }
-    emit fftResultUpdated();
-    trigger_fft_calculation();
+    spectrum_.clear();
+    spectrum_.request();
     trigger_math_calculation();
     trigger_xy_calculation();
     trigger_cursor_calculation();
 }
 
 QString OscilloscopeController::fft_status_text() const {
-    if (!fft_enabled_) return tr("FFT desativada.");
+    if (!spectrum_.enabled()) return tr("FFT desativada.");
+    const int fft_channel_ = spectrum_.channel();
     if (fft_valid()) return {};
     {
         std::lock_guard lock(data_mutex_);
@@ -198,77 +139,12 @@ QString OscilloscopeController::fft_status_text() const {
         if (count < 16)
             return tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.").arg(count);
     }
-    if (fft_pending_) return tr("Calculando FFT…");
+    if (spectrum_.pending()) return tr("Calculando FFT…");
     return tr("Trecho atual sem espectro válido.");
 }
 
 void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
-    const auto request = ++fft_request_;
-    if (!new_samples) {
-        ++fft_configuration_revision_;
-        bool invalidated = false;
-        {
-            std::lock_guard lock(fft_mutex_);
-            invalidated = latest_fft_.valid;
-            latest_fft_ = {};
-        }
-        if (invalidated) emit fftResultUpdated();
-    }
-    if (!fft_enabled_) {
-        if (!new_samples) emit fftStatusChanged();
-        return;
-    }
-
-    const size_t sz = static_cast<size_t>(fft_size_ > 0 ? fft_size_ : 1024);
-    std::vector<float> samples;
-    double rate = 0.0;
-    {
-        std::lock_guard lock(data_mutex_);
-        if (fft_channel_ >= 0 && fft_channel_ < 8 && latest_batch_.has_voltage_samples(fft_channel_) &&
-            latest_batch_.is_sample_rate_valid()) {
-            const auto& channel = latest_batch_.channels[fft_channel_];
-            if (channel.size() >= 16) {
-                if (fft_pending_) return;
-                samples.assign(channel.begin(), channel.begin() + std::min(channel.size(), sz));
-                rate = latest_batch_.sample_rate_hz;
-            }
-        }
-    }
-
-    if (samples.size() < 16 || rate <= 0.0) {
-        ++fft_configuration_revision_;
-        {
-            std::lock_guard lock(fft_mutex_);
-            latest_fft_ = {};
-        }
-        emit fftResultUpdated();
-        emit fftStatusChanged();
-        return;
-    }
-
-    const auto win = static_cast<dsp::FftWindowType>(std::clamp(fft_window_, 0, 5));
-    const auto sc = static_cast<dsp::FftScaleType>(std::clamp(fft_scale_, 0, 3));
-    const auto configuration = fft_configuration_revision_;
-    fft_pending_ = true;
-    auto* watcher = new QFutureWatcher<dsp::FftResult>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request, configuration] {
-        watcher->deleteLater();
-        fft_pending_ = false;
-        if (fft_enabled_ && configuration == fft_configuration_revision_) {
-            {
-                std::lock_guard lock(fft_mutex_);
-                latest_fft_ = watcher->result();
-                fft_envelope_cache_.clear();
-            }
-            emit fftResultUpdated();
-            emit fftStatusChanged();
-        }
-        if (fft_enabled_ && request != fft_request_) trigger_fft_calculation(true);
-    });
-    watcher->setFuture(QtConcurrent::run([s = std::move(samples), rate, win, sc, sz] {
-        return dsp::FftProcessor::compute(s, rate, win, sc, sz);
-    }));
-    if (!fft_valid()) emit fftStatusChanged();
+    spectrum_.request(new_samples);
 }
 
 void OscilloscopeController::set_math_enabled(bool enabled) {

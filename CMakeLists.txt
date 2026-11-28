@@ -225,6 +225,8 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         src/presentation/oscilloscope_controller_analysis.cpp
         src/presentation/oscilloscope_controller_generator.cpp
         src/presentation/oscilloscope_controller_session.cpp
+        include/hantek/presentation/spectrum_engine.hpp
+        src/presentation/spectrum_engine.cpp
             src/storage/report_generator.cpp
         )
         target_link_libraries(hantek_presentation PUBLIC

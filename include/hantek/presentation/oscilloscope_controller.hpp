@@ -36,6 +36,7 @@
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/service/acquisition.hpp"
 #include "hantek/presentation/service_link.hpp"
+#include "hantek/presentation/spectrum_engine.hpp"
 
 namespace hantek::presentation {
 
@@ -438,15 +439,15 @@ public:
     [[nodiscard]] double generator_rpm() const noexcept;
     [[nodiscard]] QString generator_preset_name() const;
 
-    [[nodiscard]] bool fft_enabled() const noexcept { return fft_enabled_; }
+    [[nodiscard]] bool fft_enabled() const noexcept { return spectrum_.enabled(); }
     void set_fft_enabled(bool enabled);
-    [[nodiscard]] int fft_channel() const noexcept { return fft_channel_; }
+    [[nodiscard]] int fft_channel() const noexcept { return spectrum_.channel(); }
     void set_fft_channel(int ch);
-    [[nodiscard]] int fft_window() const noexcept { return fft_window_; }
+    [[nodiscard]] int fft_window() const noexcept { return spectrum_.window(); }
     void set_fft_window(int win);
-    [[nodiscard]] int fft_scale() const noexcept { return fft_scale_; }
+    [[nodiscard]] int fft_scale() const noexcept { return spectrum_.scale(); }
     void set_fft_scale(int sc);
-    [[nodiscard]] int fft_size() const noexcept { return fft_size_; }
+    [[nodiscard]] int fft_size() const noexcept { return spectrum_.size(); }
     void set_fft_size(int sz);
     [[nodiscard]] double fft_peak_frequency() const;
     [[nodiscard]] double fft_peak_magnitude() const;
@@ -595,6 +596,7 @@ private:
     static QJsonObject settings_from(const service::api::AcquisitionConfig& config);
     static std::optional<service::api::AcquisitionConfig> config_from(const QString& device, const QJsonObject& settings);
     void setup_service();
+    void setup_spectrum();
     void attach_service();
     void update_service_subscription(bool force = false);
     void request_service_configuration(const QString& device, const QJsonObject& settings,
@@ -676,18 +678,7 @@ private:
     std::array<core::ChannelStatistics, 8> stats_{};
 
     // Estado da ferramenta FFT (G21)
-    bool fft_enabled_{false};
-    int fft_channel_{0};
-    int fft_window_{1}; // 1 = Hanning
-    int fft_scale_{1};  // 1 = Decibels (HTFFTDll)
-    int fft_size_{1024};
-    mutable std::mutex fft_mutex_;
-    dsp::FftResult latest_fft_{};
-    mutable QVariantList fft_envelope_cache_;
-    mutable size_t fft_envelope_buckets_{};
-    uint64_t fft_request_{};
-    uint64_t fft_configuration_revision_{};
-    bool fft_pending_{false};
+    SpectrumEngine spectrum_{this}; // settings, calculation and latest result (a QObject child)
 
     // Estado do canal matemático (G22)
     bool math_enabled_{false};

@@ -155,7 +155,7 @@ void OscilloscopeController::update_service_subscription(bool force) {
     shape.positions = true;
     shape.analysis = true;
     const bool roll = service_mode() == "roll";
-    const int points = roll && fft_enabled_ && fft_size_ > 4096 ? fft_size_ : 0;
+    const int points = roll && fft_enabled() && fft_size() > 4096 ? fft_size() : 0;
     if (roll) shape.analysis_blocks = points ? service::max_analysis_blocks : 4;
     shape.analysis_points = static_cast<std::uint32_t>(points);
     if (force) service_link_.reset_subscription();
