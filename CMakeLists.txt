@@ -216,6 +216,14 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         )
     endif()
 
+    # IPC benchmark: same request/decoding load as the Qt client, against librescope_acqd --serve.
+    add_executable(librescope_ipc_bench tools/librescope_ipc_bench.cpp)
+    target_include_directories(librescope_ipc_bench PRIVATE tools)
+    target_link_libraries(librescope_ipc_bench PRIVATE hantek_core Qt${QT_VERSION_MAJOR}::Network)
+    if(WIN32)
+        target_link_libraries(librescope_ipc_bench PRIVATE psapi)
+    endif()
+
     # 1. Frontend Qt Widgets (Legado preservado)
     add_executable(hantek_gui
         ui/main.cpp

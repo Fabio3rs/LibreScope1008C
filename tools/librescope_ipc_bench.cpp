@@ -1,0 +1,211 @@
+// IPC benchmark for the acquisition service.
+//
+// Starts librescope_acqd --serve, configures a simulated acquisition and
+// repeats the request the Qt client issues for each displayed frame. It reports
+// round-trip latency, reply bytes, decode time, daemon/client CPU and peak RSS,
+// and the latency of a small status command issued on a second connection
+// while frames stream.
+//
+// Usage: librescope_ipc_bench ACQD [--channels N] [--rate CODE] [--seconds S]
+//        [--interval-ms MS] [--no-analysis] [--record] [--fft-points N]
+#include "hantek/service/ipc_limits.hpp"
+#include "hantek/service/socket_name.hpp"
+#include "bench_ipc_client.hpp"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QUuid>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <iostream>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#else
+#include <fstream>
+#include <sstream>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
+namespace {
+
+struct ProcessUsage {
+    double cpu_seconds{};
+    double peak_rss_mib{};
+};
+
+ProcessUsage process_usage(qint64 pid) {
+    ProcessUsage usage;
+#ifdef _WIN32
+    HANDLE process = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid))
+                         : GetCurrentProcess();
+    if (!process) return usage;
+    FILETIME created, exited, kernel, user;
+    if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
+        const auto ticks = [](FILETIME t) {
+            return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
+        };
+        usage.cpu_seconds = static_cast<double>(ticks(kernel) + ticks(user)) / 1e7;
+    }
+    PROCESS_MEMORY_COUNTERS memory{};
+    if (GetProcessMemoryInfo(process, &memory, sizeof(memory)))
+        usage.peak_rss_mib = static_cast<double>(memory.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    if (pid) CloseHandle(process);
+#else
+    const auto path = pid ? "/proc/" + std::to_string(pid) : std::string("/proc/self");
+    std::ifstream stat(path + "/stat");
+    std::string text((std::istreambuf_iterator<char>(stat)), {});
+    const auto close = text.rfind(')');
+    if (close != std::string::npos) {
+        std::istringstream fields(text.substr(close + 2));
+        std::string skip;
+        for (int i = 0; i < 11; ++i) fields >> skip;
+        double user = 0, system = 0;
+        fields >> user >> system;
+        usage.cpu_seconds = (user + system) / static_cast<double>(sysconf(_SC_CLK_TCK));
+    }
+    std::ifstream status(path + "/status");
+    for (std::string line; std::getline(status, line);)
+        if (line.rfind("VmHWM:", 0) == 0) usage.peak_rss_mib = std::stod(line.substr(6)) / 1024.0;
+#endif
+    return usage;
+}
+
+double percentile(std::vector<double> values, double fraction) {
+    if (values.empty()) return 0;
+    std::sort(values.begin(), values.end());
+    const auto index = static_cast<size_t>(fraction * static_cast<double>(values.size() - 1) + 0.5);
+    return values[std::min(index, values.size() - 1)];
+}
+
+void print_latency(const char* name, const std::vector<double>& ms) {
+    std::printf("%-26s n=%zu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms\n", name, ms.size(), percentile(ms, 0.5),
+                percentile(ms, 0.95), percentile(ms, 0.99), ms.empty() ? 0.0 : *std::max_element(ms.begin(), ms.end()));
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if (argc < 2) {
+        std::cerr << "Usage: librescope_ipc_bench ACQD [--channels N] [--rate CODE] [--seconds S] "
+                     "[--interval-ms MS] [--no-analysis] [--record] [--fft-points N]\n";
+        return 2;
+    }
+    bench::Load load;
+    double seconds = 10;
+    int interval_ms = 50;
+    for (int i = 2; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const auto next = [&] { return i + 1 < argc ? std::atof(argv[++i]) : 0.0; };
+        if (arg == "--channels") load.channels = static_cast<int>(next());
+        else if (arg == "--rate") load.rate = static_cast<int>(next());
+        else if (arg == "--seconds") seconds = next();
+        else if (arg == "--interval-ms") interval_ms = static_cast<int>(next());
+        else if (arg == "--no-analysis") load.analysis = false;
+        else if (arg == "--record") load.record = true;
+        else if (arg == "--fft-points") load.analysis_points = static_cast<int>(next());
+        else { std::cerr << "unknown argument " << arg << '\n'; return 2; }
+    }
+    if (load.channels < 1 || load.channels > 8) return 2;
+
+    QTemporaryDir directory;
+    if (!directory.isValid()) return 2;
+#ifndef Q_OS_WIN
+    QTemporaryDir runtime("/tmp/ls-bench-XXXXXX");
+    if (!runtime.isValid() || !qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()))) return 2;
+#endif
+    const auto name = "ls-bench-" + QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    QProcess daemon;
+    daemon.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    daemon.setStandardOutputFile(QProcess::nullDevice());
+    daemon.start(QString::fromLocal8Bit(argv[1]), {"--serve", name, directory.path()});
+    if (!daemon.waitForStarted(5000)) { std::cerr << "daemon start failed\n"; return 1; }
+
+    const auto endpoint = hantek::service::socket_name(name);
+    bench::Client stream;
+    QElapsedTimer wait;
+    wait.start();
+    while (!stream.connect(endpoint) && wait.elapsed() < 5000) QThread::msleep(20);
+    if (!stream.connected()) { std::cerr << "connect failed\n"; return 1; }
+
+    if (!stream.configure(load) || !stream.start(load)) {
+        std::cerr << "configure/start failed: " << stream.last_error() << '\n';
+        return 1;
+    }
+    // Let the acquisition fill the preview and history before measuring.
+    QThread::msleep(500);
+
+    std::atomic_bool running{true};
+    std::vector<double> control_ms;
+    std::thread commands([&] {
+        // The control connection lives on this thread: Qt sockets are thread affine.
+        bench::Client control;
+        if (!control.connect(endpoint)) return;
+        while (running) {
+            const auto begin = std::chrono::steady_clock::now();
+            if (!control.status()) break;
+            control_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        control.close();
+    });
+
+    const auto daemon_before = process_usage(daemon.processId());
+    const auto client_before = process_usage(0);
+    std::vector<double> frame_ms, decode_ms;
+    size_t frames = 0, new_frames = 0;
+    uint64_t bytes = 0, samples = 0;
+    QElapsedTimer clock;
+    clock.start();
+    auto deadline = std::chrono::steady_clock::now();
+    while (clock.elapsed() < seconds * 1000.0) {
+        bench::FrameResult result;
+        const auto begin = std::chrono::steady_clock::now();
+        if (!stream.frame(load, result)) { std::cerr << "frame failed: " << stream.last_error() << '\n'; break; }
+        frame_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        decode_ms.push_back(result.decode_ms);
+        ++frames;
+        bytes += result.bytes;
+        if (result.fresh) { ++new_frames; samples += result.samples; }
+        if (interval_ms > 0) {
+            deadline += std::chrono::milliseconds(interval_ms);
+            std::this_thread::sleep_until(deadline);
+        }
+    }
+    const double elapsed = clock.elapsed() / 1000.0;
+    const auto daemon_after = process_usage(daemon.processId());
+    const auto client_after = process_usage(0);
+    running = false;
+    commands.join();
+    (void)stream.stop();
+
+    std::printf("protocol=%s channels=%d rate=%d analysis=%d fft_points=%d record=%d interval_ms=%d seconds=%.1f\n",
+                bench::protocol_name, load.channels, load.rate, load.analysis, load.analysis_points, load.record,
+                interval_ms, elapsed);
+    print_latency("frame round trip", frame_ms);
+    print_latency("client decode", decode_ms);
+    print_latency("status during stream", control_ms);
+    std::printf("frames=%zu fresh=%zu fresh_per_s=%.1f bytes_per_frame=%.0f MiB_per_s=%.3f samples_per_fresh=%.0f\n",
+                frames, new_frames, new_frames / elapsed, frames ? double(bytes) / frames : 0.0,
+                bytes / elapsed / (1024.0 * 1024.0), new_frames ? double(samples) / new_frames : 0.0);
+    std::printf("daemon_cpu_percent=%.1f client_cpu_percent=%.1f daemon_peak_rss_mib=%.1f client_peak_rss_mib=%.1f\n",
+                100.0 * (daemon_after.cpu_seconds - daemon_before.cpu_seconds) / elapsed,
+                100.0 * (client_after.cpu_seconds - client_before.cpu_seconds) / elapsed,
+                daemon_after.peak_rss_mib, client_after.peak_rss_mib);
+    stream.close();
+    daemon.terminate();
+    if (!daemon.waitForFinished(3000)) daemon.kill();
+    return 0;
+}
