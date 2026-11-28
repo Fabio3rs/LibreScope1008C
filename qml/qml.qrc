@@ -10,6 +10,10 @@
         <file>VehicleDiagnosisDialog.qml</file>
         <file>GeneratorDialog.qml</file>
         <file>AnalysisToolsDialog.qml</file>
+        <file>FftSection.qml</file>
+        <file>MathSection.qml</file>
+        <file>XySection.qml</file>
+        <file>ReferenceSection.qml</file>
         <file>SessionDialog.qml</file>
         <file>ReportExportDialog.qml</file>
         <file>PreferencesDialog.qml</file>
