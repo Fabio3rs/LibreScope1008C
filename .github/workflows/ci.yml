@@ -88,6 +88,7 @@ jobs:
         version: '6.7.0'
         arch: 'win64_mingw'
         tools: 'tools_ninja tools_mingw1310'
+        cache: true
 
     - name: Add Tools to PATH
       shell: pwsh
