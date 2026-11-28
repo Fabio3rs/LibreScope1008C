@@ -472,7 +472,9 @@ if(Python3_Interpreter_FOUND)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_recovery_interruption.py"
         $<TARGET_FILE:librescope_recovery> $<TARGET_FILE:librescope_acqd> $<TARGET_FILE:librescope_export>)
     set_tests_properties(TestRecoveryInterruption PROPERTIES TIMEOUT 40)
-    if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ENABLE_SANITIZERS)
+    # The fault is injected with LD_PRELOAD, which a statically linked executable ignores.
+    string(REGEX MATCH "(^| )-static( |$)" librescope_static_link "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_INIT}")
+    if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ENABLE_SANITIZERS AND NOT librescope_static_link)
         add_library(recovery_sync_fault MODULE tests/recovery_sync_fault.cpp)
         target_link_libraries(recovery_sync_fault PRIVATE ${CMAKE_DL_LIBS})
         add_test(NAME TestRecoverySyncFailure COMMAND "${Python3_EXECUTABLE}"
@@ -510,8 +512,8 @@ add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
 add_test(NAME TestBenchmarkPipelineRaw16
     COMMAND benchmark_pipeline --channels 8 --raw16 --no-replay-cache --sync-on-close)
 set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 30)
-if (ENABLE_SANITIZERS)
-    # Full Debug ASan/UBSan pipeline requires extended timeout under instrumentation.
+if (ENABLE_SANITIZERS OR CMAKE_CROSSCOMPILING_EMULATOR)
+    # Sanitizer instrumentation and user-mode emulation (QEMU) both run the pipeline several times slower.
     set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 600)
 endif()
 
