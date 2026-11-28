@@ -1,3 +1,10 @@
+#include "case_runner.hpp"
+#include <array>
+#include <chrono>
+#include <string>
+#include <utility>
+#include <string_view>
+#include <algorithm>
 #include <future>
 #include "temp_directory.hpp"
 #include <iostream>
@@ -19,22 +26,6 @@ using namespace hantek::recording;
 
 namespace {
 
-int total_tests = 0;
-int passed_tests = 0;
-
-void run_test(const char* name, void (*test_func)()) {
-    ++total_tests;
-    std::cout << "[RUN ] " << name << " ... ";
-    try {
-        test_func();
-        std::cout << "OK\n";
-        ++passed_tests;
-    } catch (const std::exception& e) {
-        std::cout << "FAILED: " << e.what() << "\n";
-    } catch (...) {
-        std::cout << "FAILED: unknown exception\n";
-    }
-}
 
 #define TEST_ASSERT(cond) \
     do { \
@@ -998,31 +989,33 @@ void test_segment_identity_encoding() {
     TEST_ASSERT(!reader.open(path));
 }
 
-int main() {
+// No arguments runs every case. Arguments select cases by name, and a
+// leading '-' excludes one, so CTest can run the slow exhaustive cases as
+// separate tests in parallel with the rest.
+int main(int argc, char** argv) {
     std::cout << "=== Bateria de Testes G14: Integridade LSREC v2 e Encerramento Verificavel ===\n";
-
-    run_test("test_crc32_unaligned_and_incremental", test_crc32_unaligned_and_incremental);
-    run_test("test_segment_identity_encoding", test_segment_identity_encoding);
-    run_test("test_audit_counts_each_gap_once_on_repeat", test_audit_counts_each_gap_once_on_repeat);
-    run_test("test_audit_detects_evicted_first_block", test_audit_detects_evicted_first_block);
-    run_test("test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output);
-    run_test("test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations);
-    run_test("test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility);
-    run_test("test_trailer_structure_and_crc", test_trailer_structure_and_crc);
-    run_test("test_complete_recording_with_trailer", test_complete_recording_with_trailer);
-    run_test("test_interrupted_recoverable_at_block_boundary", test_interrupted_recoverable_at_block_boundary);
-    run_test("test_corrupted_payload_detection", test_corrupted_payload_detection);
-    run_test("test_timestamp_inversion_detection", test_timestamp_inversion_detection);
-    run_test("test_truncated_block_detection", test_truncated_block_detection);
-    run_test("test_v3_integrity_across_byte_boundaries", test_v3_integrity_across_byte_boundaries);
-    run_test("test_v4_integrity_across_byte_boundaries", test_v4_integrity_across_byte_boundaries);
-    run_test("test_v5_integrity_across_byte_boundaries", test_v5_integrity_across_byte_boundaries);
-    run_test("test_recovery_with_intact_final_block_and_trailer", test_recovery_with_intact_final_block_and_trailer);
-    run_test("test_removed_blocks_detection", test_removed_blocks_detection);
-    run_test("test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees);
-    run_test("test_unsupported_version_detection", test_unsupported_version_detection);
-    run_test("test_recovery_conserves_origin_and_produces_complete_output", test_recovery_conserves_origin_and_produces_complete_output);
-
-    std::cout << "\nResultado: " << passed_tests << " de " << total_tests << " testes passaram.\n";
-    return (passed_tests == total_tests) ? 0 : 1;
+    static constexpr auto cases = std::to_array<test::Case>({
+        {"test_crc32_unaligned_and_incremental", test_crc32_unaligned_and_incremental},
+        {"test_segment_identity_encoding", test_segment_identity_encoding},
+        {"test_audit_counts_each_gap_once_on_repeat", test_audit_counts_each_gap_once_on_repeat},
+        {"test_audit_detects_evicted_first_block", test_audit_detects_evicted_first_block},
+        {"test_recovery_does_not_publish_empty_output", test_recovery_does_not_publish_empty_output},
+        {"test_recovery_refuses_aliases_and_existing_destinations", test_recovery_refuses_aliases_and_existing_destinations},
+        {"test_v3_metadata_crc_and_v2_compatibility", test_v3_metadata_crc_and_v2_compatibility},
+        {"test_trailer_structure_and_crc", test_trailer_structure_and_crc},
+        {"test_complete_recording_with_trailer", test_complete_recording_with_trailer},
+        {"test_interrupted_recoverable_at_block_boundary", test_interrupted_recoverable_at_block_boundary},
+        {"test_corrupted_payload_detection", test_corrupted_payload_detection},
+        {"test_timestamp_inversion_detection", test_timestamp_inversion_detection},
+        {"test_truncated_block_detection", test_truncated_block_detection},
+        {"test_v3_integrity_across_byte_boundaries", test_v3_integrity_across_byte_boundaries},
+        {"test_v4_integrity_across_byte_boundaries", test_v4_integrity_across_byte_boundaries},
+        {"test_v5_integrity_across_byte_boundaries", test_v5_integrity_across_byte_boundaries},
+        {"test_recovery_with_intact_final_block_and_trailer", test_recovery_with_intact_final_block_and_trailer},
+        {"test_removed_blocks_detection", test_removed_blocks_detection},
+        {"test_legacy_v1_file_guarantees", test_legacy_v1_file_guarantees},
+        {"test_unsupported_version_detection", test_unsupported_version_detection},
+        {"test_recovery_conserves_origin_and_produces_complete_output", test_recovery_conserves_origin_and_produces_complete_output},
+    });
+    return test::run_cases(cases, argc, argv);
 }

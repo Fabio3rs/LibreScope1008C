@@ -518,6 +518,13 @@ add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
 add_test(NAME TestBenchmarkPipelineRaw16
     COMMAND benchmark_pipeline --channels 8 --raw16 --no-replay-cache --sync-on-close)
 set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 30)
+# The benchmarks assert correctness only; their timings are informative and
+# contended under `ctest -j`. For reference numbers run them alone:
+#   ctest -L benchmark --parallel 1
+set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES LABELS benchmark)
+if (TARGET benchmark_renderer)
+    set_tests_properties(TestBenchmarkRenderer PROPERTIES LABELS benchmark)
+endif()
 if (ENABLE_SANITIZERS)
     # Full Debug ASan/UBSan pipeline requires extended timeout under instrumentation.
     set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 600)
@@ -591,8 +598,29 @@ set_tests_properties(TestBlockPool PROPERTIES TIMEOUT 15)
 
 add_executable(test_acquisition_state_machine tests/test_acquisition_state_machine.cpp)
 target_link_libraries(test_acquisition_state_machine PRIVATE hantek_core hantek_recording hantek_usb librescope_local_server)
-add_test(NAME TestAcquisitionStateMachine COMMAND test_acquisition_state_machine WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(TestAcquisitionStateMachine PROPERTIES TIMEOUT 30)
+# The USB recovery scenarios run for fixed wall-clock durations; they are
+# separate tests so they overlap with the rest under `ctest -j`.
+set(acquisition_roll_recovery
+    "Roll resumes recording after a USB read timeout"
+    "Roll resumes recording after a missing USB device returns"
+    "Roll resumes after the device disappears during payload read"
+    "Roll records one gap across an interrupted rearm"
+    "Stopping during USB reopen preserves a terminal gap"
+    "Roll records a terminal gap if USB does not reopen")
+set(acquisition_scan_recovery "Scan resumes after the device disappears during payload read")
+list(TRANSFORM acquisition_roll_recovery PREPEND "-" OUTPUT_VARIABLE acquisition_core_excluded)
+list(APPEND acquisition_core_excluded "-${acquisition_scan_recovery}")
+add_test(NAME TestAcquisitionStateMachine
+    COMMAND test_acquisition_state_machine ${acquisition_core_excluded}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME TestAcquisitionRollRecovery
+    COMMAND test_acquisition_state_machine ${acquisition_roll_recovery}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME TestAcquisitionScanRecovery
+    COMMAND test_acquisition_state_machine ${acquisition_scan_recovery}
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+set_tests_properties(TestAcquisitionStateMachine TestAcquisitionRollRecovery TestAcquisitionScanRecovery
+    PROPERTIES TIMEOUT 30)
 
 add_executable(test_probe_and_calibration_profiles tests/test_probe_and_calibration_profiles.cpp)
 target_link_libraries(test_probe_and_calibration_profiles PRIVATE hantek_core hantek_recording)
@@ -601,8 +629,18 @@ set_tests_properties(TestProbeAndCalibrationProfiles PROPERTIES TIMEOUT 15)
 
 add_executable(test_lsrec_integrity tests/test_lsrec_integrity.cpp)
 target_link_libraries(test_lsrec_integrity PRIVATE hantek_core hantek_recording)
-add_test(NAME TestLsrecIntegrity COMMAND test_lsrec_integrity)
+# The byte-boundary cases rewrite and reopen a file for every truncation point
+# and bit flip; each runs as its own test so they proceed in parallel.
+set(lsrec_exhaustive_cases test_v3_integrity_across_byte_boundaries
+    test_v4_integrity_across_byte_boundaries test_v5_integrity_across_byte_boundaries)
+list(TRANSFORM lsrec_exhaustive_cases PREPEND "-" OUTPUT_VARIABLE lsrec_exhaustive_excluded)
+add_test(NAME TestLsrecIntegrity COMMAND test_lsrec_integrity ${lsrec_exhaustive_excluded})
 set_tests_properties(TestLsrecIntegrity PROPERTIES TIMEOUT 30)
+foreach(lsrec_case IN LISTS lsrec_exhaustive_cases)
+    string(REGEX REPLACE "^test_(v[0-9])_.*" "\\1" lsrec_version "${lsrec_case}")
+    add_test(NAME TestLsrecIntegrityBoundaries_${lsrec_version} COMMAND test_lsrec_integrity ${lsrec_case})
+    set_tests_properties(TestLsrecIntegrityBoundaries_${lsrec_version} PROPERTIES TIMEOUT 30)
+endforeach()
 
 add_executable(test_recording_queue_control tests/test_recording_queue_control.cpp)
 target_link_libraries(test_recording_queue_control PRIVATE hantek_core hantek_recording)
@@ -734,6 +772,10 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME TestServiceShutdown COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_service_shutdown.py" $<TARGET_FILE:librescope_acqd> ${shutdown_observer})
     set_tests_properties(TestServiceShutdown PROPERTIES TIMEOUT 45)
+    # Two simulated daemons with private sandboxes and endpoints run side by side.
+    add_test(NAME TestMultiInstance COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_multi_instance.py" $<TARGET_FILE:librescope_acqd>)
+    set_tests_properties(TestMultiInstance PROPERTIES TIMEOUT 60)
 endif()
 
 # ==============================================================================

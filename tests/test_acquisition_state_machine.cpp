@@ -1,3 +1,5 @@
+#include "case_runner.hpp"
+#include <array>
 #include <iostream>
 #include <vector>
 #include <string>
@@ -19,22 +21,6 @@
 
 namespace {
 
-int total_tests = 0;
-int passed_tests = 0;
-
-void run_test(const char* name, void (*test_func)()) {
-    ++total_tests;
-    std::cout << "[RUN ] " << name << " ... ";
-    try {
-        test_func();
-        std::cout << "OK\n";
-        ++passed_tests;
-    } catch (const std::exception& e) {
-        std::cout << "FAILED: " << e.what() << "\n";
-    } catch (...) {
-        std::cout << "FAILED: unknown exception\n";
-    }
-}
 
 #define TEST_ASSERT(cond) \
     do { \
@@ -49,6 +35,14 @@ void run_test(const char* name, void (*test_func)()) {
             throw std::runtime_error(std::string("Assertion failed: |") + #a + " - " + #b + "| <= " + #eps + " at line " + std::to_string(__LINE__)); \
         } \
     } while (0)
+
+// Polls a condition the caller then asserts. The deadline only bounds a hung
+// worker; a slow host waits longer instead of failing.
+template <class Condition> void wait_until(Condition ready) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!ready() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+}
 
 } // namespace
 
@@ -67,10 +61,7 @@ void test_simulated_device_single_shot() {
     TEST_ASSERT(dev.start_acquisition(hantek::core::AcquisitionMode::Triggered).has_value());
 
     // Aguarda a emissão de exatamente 1 lote e a finalização automática do loop
-    for (int i = 0; i < 50; ++i) {
-        if (!dev.is_acquiring()) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
+    wait_until([&] { return !dev.is_acquiring(); });
 
     TEST_ASSERT(!dev.is_acquiring());
     TEST_ASSERT(batches_received.load() == 1);
@@ -125,11 +116,13 @@ void test_run_acquisition_single_mode() {
         hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors);
     });
 
-    // Aguarda conclusão (deve terminar automaticamente após exatamente 1 lote)
-    for (int i = 0; i < 50; ++i) {
-        if (preview.single_acquisitions_completed.load() >= 1) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
+    // Aguarda conclusão (deve terminar automaticamente após exatamente 1 lote).
+    // The worker counts the window before it publishes Completed, so wait for
+    // both; the deadline only bounds a hung worker.
+    wait_until([&] {
+        return preview.single_acquisitions_completed.load() >= 1 &&
+               preview.get_state() == hantek::service::Preview::State::Completed;
+    });
 
     TEST_ASSERT(preview.single_acquisitions_completed.load() == 1);
     TEST_ASSERT(preview.get_state() == hantek::service::Preview::State::Completed);
@@ -428,13 +421,23 @@ public:
         if (command_ != 0xA5) return 1;
         buffer[1] = 0;
         polled_ = true;
+        polls_.fetch_add(1);
         return 2;
+    }
+
+    // Device time advances with each "not triggered" poll, so the 500 ms auto
+    // trigger is due after a few polls whatever the host's scheduling delay;
+    // the test's wall-clock --duration then only has to cover those polls.
+    [[nodiscard]] Clock::time_point monotonic_now() const noexcept override {
+        return origin_ + polls_.load() * std::chrono::milliseconds(100);
     }
 
 private:
     std::atomic_bool& polled_;
     unsigned& forced_;
     uint8_t command_{};
+    const Clock::time_point origin_ = Clock::now();
+    std::atomic<long long> polls_{0};
 };
 
 void check_acquisition_cancellation(bool record) {
@@ -606,23 +609,23 @@ void test_single_records_captured_usb_window() {
                 static_cast<uint32_t>(hantek::recording::ClosureReason::SingleCompleted));
 }
 
-int main() {
+int main(int argc, char** argv) {
     std::cout << "=== TestAcquisitionStateMachine (G12) ===\n";
-    run_test("test_simulated_device_single_shot", test_simulated_device_single_shot);
-    run_test("test_preview_state_transitions", test_preview_state_transitions);
-    run_test("test_run_acquisition_single_mode", test_run_acquisition_single_mode);
-    run_test("Roll resumes recording after a USB read timeout", test_roll_recovers_from_interrupted_read);
-    run_test("Roll resumes recording after a missing USB device returns", test_roll_recovers_after_device_returns);
-    run_test("Roll resumes after the device disappears during payload read", test_roll_recovers_after_payload_read_disconnects);
-    run_test("Roll records one gap across an interrupted rearm", test_roll_recovers_when_rearm_delivers_no_samples);
-    run_test("Stopping during USB reopen preserves a terminal gap", test_roll_stop_during_reopen_preserves_terminal_gap);
-    run_test("Scan resumes after the device disappears during payload read", test_scan_recovers_after_payload_read_disconnects);
-    run_test("Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails);
-    run_test("test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record);
-    run_test("test_acquisition_cancellation", test_acquisition_cancellation);
-    run_test("Single reports timeout without a trigger", test_single_trigger_timeout);
-    run_test("Single records one captured USB window headlessly", test_single_records_captured_usb_window);
-
-    std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram.\n";
-    return (passed_tests == total_tests) ? 0 : 1;
+    static constexpr auto cases = std::to_array<test::Case>({
+        {"test_simulated_device_single_shot", test_simulated_device_single_shot},
+        {"test_preview_state_transitions", test_preview_state_transitions},
+        {"test_run_acquisition_single_mode", test_run_acquisition_single_mode},
+        {"Roll resumes recording after a USB read timeout", test_roll_recovers_from_interrupted_read},
+        {"Roll resumes recording after a missing USB device returns", test_roll_recovers_after_device_returns},
+        {"Roll resumes after the device disappears during payload read", test_roll_recovers_after_payload_read_disconnects},
+        {"Roll records one gap across an interrupted rearm", test_roll_recovers_when_rearm_delivers_no_samples},
+        {"Stopping during USB reopen preserves a terminal gap", test_roll_stop_during_reopen_preserves_terminal_gap},
+        {"Scan resumes after the device disappears during payload read", test_scan_recovers_after_payload_read_disconnects},
+        {"Roll records a terminal gap if USB does not reopen", test_roll_ends_with_gap_if_reopen_fails},
+        {"test_run_acquisition_preview_only_no_record", test_run_acquisition_preview_only_no_record},
+        {"test_acquisition_cancellation", test_acquisition_cancellation},
+        {"Single reports timeout without a trigger", test_single_trigger_timeout},
+        {"Single records one captured USB window headlessly", test_single_records_captured_usb_window},
+    });
+    return test::run_cases(cases, argc, argv);
 }
