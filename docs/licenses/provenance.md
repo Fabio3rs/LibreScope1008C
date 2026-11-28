@@ -47,6 +47,8 @@ As referências foram mantidas fora do versionamento, em `.work/references/`, se
 
 `.gitignore` exclui `Hantek1008C/`. Esse diretório é a cópia local da instalação do software original e contém, entre outros, os arquivos `Auto/wfm/*.amr` usados como formas de onda de referência.
 
+O manual do fabricante, `docs/Hantek1008_Manual_EN.pdf` (SHA-256 `66a921dd…a577`, citado em [`generator.md`](../reverse-engineering/generator.md)), também existe só como cópia local: `*.pdf` está no `.gitignore`. O mesmo vale para o instalador e o driver do fabricante em `.work/`.
+
 - `TestSimulatedVendorReplay` só é registrado quando `Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr` existe localmente.
 - O catálogo automotivo e o carregador de presets apontam para esses arquivos por caminho. Sem eles, os procedimentos funcionam sem a forma de onda de referência.
 - `tools/package_linux.sh` e `tools/deploy_windows.ps1` copiam esses `.amr` para o pacote. Não há registro de autorização para redistribuí-los (pendência P4 do [inventário](license-inventory.md#5-lacunas-e-pendências)). As regras de instalação do CMake não os copiam.
