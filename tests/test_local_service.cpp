@@ -537,7 +537,7 @@ int main(int argc, char** argv) {
             inspect.xy().set_channel_x(0);
             inspect.xy().set_channel_y(1);
             inspect.xy().set_enabled(true);
-            require(inspect.loadLsrecFile(path) && poll([&] { return inspect.xy().phase_valid(); }),
+            require(inspect.replay().loadLsrec(path) && poll([&] { return inspect.xy().phase_valid(); }),
                     "replay did not compute phase for the hardware-clock window");
             require(std::abs(inspect.xy().estimated_phase_deg() - 9.0) < 0.5,
                     "unexpected phase before deskew");
@@ -560,7 +560,7 @@ int main(int argc, char** argv) {
             require(corrupt.open(QIODevice::WriteOnly) && corrupt.write(bytes) == bytes.size(), "writing replay fixture failed");
             corrupt.close();
             hantek::presentation::OscilloscopeController inspect;
-            require(inspect.loadLsrecFile(corrupt.fileName()), "LSREC replay open failed");
+            require(inspect.replay().loadLsrec(corrupt.fileName()), "LSREC replay open failed");
             require(poll([&] { return inspect.replay().position_text() == "Bloco 0"; }), "first replay window missing");
             const auto before = inspect.get_channel_data_copy(1);
             const auto before_rms = inspect.getMeasurement(1, "vrms");
@@ -569,7 +569,7 @@ int main(int argc, char** argv) {
                 inspect.replay().position_text().contains("CRC inválido") && !inspect.get_channel_data_copy(1).empty(); }),
                 "manual replay failed to show and cross a damaged block");
             const auto after = inspect.get_channel_data_copy(1);
-            inspect.showGapNeighbor();
+            inspect.replay().showGapNeighbor();
             require(inspect.replay().position_text().startsWith("Bloco 0") && inspect.replay().position_text().contains("Lacuna") &&
                     inspect.get_channel_data_copy(1) == before && inspect.getMeasurement(1, "vrms") == before_rms,
                     "previous waveform or measurements were lost at the gap");
@@ -583,7 +583,7 @@ int main(int argc, char** argv) {
             require(terminal.open(QIODevice::WriteOnly) && terminal.write(bytes.constData(), block2) == block2 &&
                     terminal.write("LSGAP01\0", 8) == 8, "writing terminal gap fixture failed");
             terminal.close();
-            require(inspect.loadLsrecFile(terminal.fileName()) && inspect.replay().gap_neighbor_action().isEmpty(),
+            require(inspect.replay().loadLsrec(terminal.fileName()) && inspect.replay().gap_neighbor_action().isEmpty(),
                     "loading another file retained a gap from the previous recording");
             require(poll([&] { return inspect.replay().position_text() == "Bloco 0"; }), "terminal fixture not ready");
             inspect.single();
@@ -595,7 +595,7 @@ int main(int argc, char** argv) {
                        inspect.get_channel_data_copy(1) == before;
             }), "terminal gap did not preserve the last good waveform and warning");
             require(inspect.replay().gap_neighbor_action().isEmpty(), "terminal gap offered an unavailable next block");
-            inspect.showGapNeighbor();
+            inspect.replay().showGapNeighbor();
             require(inspect.get_channel_data_copy(1) == before, "terminal gap action changed the last good waveform");
 
             const auto emptyPath = dir.filePath("terminal-empty.lsrec");
@@ -610,13 +610,13 @@ int main(int argc, char** argv) {
             require(manifest.open(QIODevice::WriteOnly) && manifest.write(json) == json.size(),
                     "writing terminal session manifest failed");
             manifest.close();
-            require(inspect.loadReplayManifest(manifest.fileName()), "terminal session open failed");
+            require(inspect.replay().loadManifest(manifest.fileName()), "terminal session open failed");
             require(poll([&] {
                 const auto overview = inspect.replay().overview_bins();
                 return overview.size() == 1 && overview.front().toList().value(2).toBool() &&
                        inspect.replay().position_text().startsWith("Bloco 0");
             }), "replay overview hid the terminal gap before the empty segment");
-            require(inspect.seekReplayOverviewBin(0) && poll([&] {
+            require(inspect.replay().seekOverviewBin(0) && poll([&] {
                 return inspect.replay().position_text().startsWith("Bloco 0") &&
                        inspect.replay().position_text().contains("Lacuna no fim") &&
                        inspect.get_channel_data_copy(1) == before;
@@ -646,7 +646,7 @@ int main(int argc, char** argv) {
             inspect.spectrum().set_channel(1);
             inspect.spectrum().set_size(1024);
             inspect.spectrum().set_enabled(true);
-            require(inspect.loadReplayManifest(manifest.fileName()), "resumed session open failed");
+            require(inspect.replay().loadManifest(manifest.fileName()), "resumed session open failed");
             require(poll([&] {
                 const auto overview = inspect.replay().overview_bins();
                 return overview.size() == 2 && inspect.replay().overview_source() == 2 &&
@@ -813,7 +813,7 @@ int main(int argc, char** argv) {
             replay.spectrum().set_channel(0);
             replay.spectrum().set_size(1024);
             replay.spectrum().set_enabled(true);
-            require(replay.loadLsrecFile(rollFile), "1 kHz LSREC replay did not open");
+            require(replay.replay().loadLsrec(rollFile), "1 kHz LSREC replay did not open");
             require(poll([&] { return replay.spectrum().valid() && replay.get_channel_data_copy(0).size() == 1000 &&
                     replay.analysis_window_points() == 1000 &&
                     std::abs(replay.spectrum().peak_frequency() - 1000.0) <= replay.spectrum().frequency_step(); }),

@@ -170,14 +170,6 @@ public:
     [[nodiscard]] const ReplaySession& replay() const noexcept { return replay_; }
     [[nodiscard]] ReplaySession* replay_object() noexcept { return &replay_; }
     bool can_export_replay() const { return replay_.can_export(mode_ == 1); }
-    Q_INVOKABLE void showGapNeighbor();
-    Q_INVOKABLE bool loadLsrecFile(const QString& path);
-    Q_INVOKABLE bool loadScopeCsvFile(const QString& path);
-    Q_INVOKABLE bool loadScopeDrcFile(const QString& path);
-    Q_INVOKABLE bool loadReplayManifest(const QString& path);
-    Q_INVOKABLE bool seekReplayBlock(int number);
-    Q_INVOKABLE bool seekReplayTime(double seconds);
-    Q_INVOKABLE bool seekReplayOverviewBin(int bin);
     [[nodiscard]] int mode() const noexcept { return mode_; }
     void set_mode(int mode);
 
@@ -370,6 +362,7 @@ private slots:
     void on_timer_tick();
     void sync_local_history_telemetry();
     void show_replay_frame_in_history(const core::SampleBatch& batch);
+    void wire_replay();
 
 private:
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
@@ -393,10 +386,6 @@ private:
     void apply_remote_frame(RemoteFrame&& frame);
     void service_failed(const QString& error, bool history = false);
     bool apply_confirmed_preset(const QString& presetId);
-    void advance_replay();
-    void begin_replay(const QString& path, uint8_t mask);
-    void show_scope_drc_frame(core::SampleBatch batch);
-    using GapNeighbor = ReplayNeighbor;
     ReplaySession replay_{this}; // the recording being replayed (a QObject child)
     void detach_service();
     ServiceLink service_link_;

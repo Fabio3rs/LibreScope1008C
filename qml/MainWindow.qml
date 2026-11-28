@@ -259,11 +259,11 @@ ApplicationWindow {
         onAccepted: {
             if (scopeController) {
                 var file = selectedFile.toString()
-                if (file.toLowerCase().endsWith(".lsrec")) scopeController.loadLsrecFile(file)
-                else if (file.toLowerCase().endsWith(".json")) scopeController.loadReplayManifest(file)
-                else if (file.toLowerCase().endsWith(".csv")) scopeController.loadScopeCsvFile(file)
+                if (file.toLowerCase().endsWith(".lsrec")) scopeController.replay.loadLsrec(file)
+                else if (file.toLowerCase().endsWith(".json")) scopeController.replay.loadManifest(file)
+                else if (file.toLowerCase().endsWith(".csv")) scopeController.replay.loadScopeCsv(file)
                 else if (file.toLowerCase().endsWith(".drc") || file.toLowerCase().endsWith(".dfr"))
-                    scopeController.loadScopeDrcFile(file)
+                    scopeController.replay.loadScopeDrc(file)
                 else scopeController.loadAmrFile(file)
             }
         }

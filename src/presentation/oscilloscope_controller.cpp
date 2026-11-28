@@ -93,17 +93,17 @@ OscilloscopeController::~OscilloscopeController() {
 void OscilloscopeController::start() {
     if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) return;
     if (can_export_replay()) {
-        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) showGapNeighbor();
+        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) replay_.showGapNeighbor();
         if (replay_.eof) {
             if (replay_.index) {
                 replay_.block = 0;
                 replay_.eof = false;
-            } else if (!loadLsrecFile(replay_.path)) return;
+            } else if (!replay_.loadLsrec(replay_.path)) return;
         }
         is_running_ = true;
         timer_->start(100);
         emit runningChanged(true);
-        advance_replay();
+        replay_.advance();
         return;
     }
     if (mode_ == 2) {
@@ -171,8 +171,8 @@ void OscilloscopeController::single() {
     }
     if (can_export_replay()) {
         stop();
-        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) showGapNeighbor();
-        else advance_replay();
+        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) replay_.showGapNeighbor();
+        else replay_.advance();
         return;
     }
     if (sim_device_) {
@@ -820,7 +820,7 @@ double OscilloscopeController::channel_time_span_locked(size_t ch) const {
 }
 
 void OscilloscopeController::on_timer_tick() {
-    if (can_export_replay()) { advance_replay(); return; }
+    if (can_export_replay()) { replay_.advance(); return; }
     if (mode_ == 2) return;
     core::SampleBatch batch;
     {

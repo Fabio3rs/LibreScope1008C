@@ -125,7 +125,7 @@ Rectangle {
             visible: scopeController && scopeController.replay.gapNeighborAction.length > 0
             enabled: scopeController && !scopeController.replay.indexing
             text: scopeController ? scopeController.replay.gapNeighborAction : ""
-            onClicked: scopeController.showGapNeighbor()
+            onClicked: scopeController.replay.showGapNeighbor()
         }
     }
 }

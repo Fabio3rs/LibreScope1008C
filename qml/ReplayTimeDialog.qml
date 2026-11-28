@@ -22,7 +22,7 @@ Dialog {
     function seek() {
         const input = replayTimeInput.text.trim().replace(",", ".")
         const seconds = /^(\d+([.]\d*)?|[.]\d+)$/.test(input) ? Number(input) : NaN
-        if (Number.isFinite(seconds) && scopeController && scopeController.seekReplayTime(seconds))
+        if (Number.isFinite(seconds) && scopeController && scopeController.replay.seekTime(seconds))
             close()
         else
             invalidTime = true

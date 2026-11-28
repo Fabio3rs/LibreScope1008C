@@ -1,6 +1,8 @@
 #include "hantek/presentation/replay_session.hpp"
 
 #include "hantek/recording/streaming_exporter.hpp"
+#include "hantek/service/acquisition.hpp"
+#include "hantek/storage/scope_csv.hpp"
 
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -260,6 +262,256 @@ void ReplaySession::cancelExport() {
     if (!export_cancel || export_cancel->exchange(true)) return;
     export_status = tr("Cancelando exportação");
     emit exportChanged();
+}
+
+// ---------------------------------------------------------------------------
+// Loading, seeking and stepping. Frames reach the screen through Display.
+
+bool ReplaySession::loadScopeCsv(const QString& file) {
+    const QUrl url(file);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : file;
+    auto capture = storage::read_scope_csv(QFileInfo(local).filesystemFilePath());
+    if (!capture) {
+        using storage::ScopeCsvError;
+        switch (capture.error()) {
+        case ScopeCsvError::OpenFailed: position = tr("Não foi possível abrir o CSV."); break;
+        case ScopeCsvError::InvalidHeader:
+            position = tr("Cabeçalho inválido. Selecione um CSV nativo do Scope.exe.");
+            break;
+        case ScopeCsvError::InvalidSample: position = tr("O CSV contém uma amostra inválida."); break;
+        case ScopeCsvError::SampleCountMismatch: position = tr("A contagem de amostras do CSV difere de #SIZE."); break;
+        case ScopeCsvError::ReadFailed: position = tr("Falha durante a leitura do CSV."); break;
+        case ScopeCsvError::TooFewSamples: position = tr("O CSV de compatibilidade requer pelo menos duas amostras."); break;
+        case ScopeCsvError::IncompatibleScale: position = tr("Amostra ou escala fora da faixa do Scope.exe."); break;
+        case ScopeCsvError::IncompatibleClock: position = tr("Base de tempo fora da tabela do Scope.exe."); break;
+        }
+        emit positionChanged();
+        return false;
+    }
+    display_.enter();
+    stop.request_stop();
+    cancel_indexing();
+    reader.reset();
+    index.reset();
+    gap_neighbor.reset();
+    drc.reset();
+    scope_csv_loaded = true;
+    display_.name_source(QFileInfo(local).fileName());
+    display_.show_channels(0x01);
+    core::SampleBatch batch;
+    batch.source = core::SignalSource::RecordingReplay;
+    batch.time_quality = core::TimeQuality::Unknown;
+    batch.channels[0] = std::move(capture->samples);
+    const auto samples = batch.channels[0].size();
+    display_.show_csv(batch);   // a loaded CSV starts a new local history
+    position = tr("CSV Scope.exe · %1 amostras · Tempo desconhecido").arg(samples);
+    emit positionChanged();
+    emit overviewChanged();
+    display_.notify();
+    return true;
+}
+
+bool ReplaySession::loadScopeDrc(const QString& file) {
+    const QUrl url(file);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : file;
+    if (local.isEmpty()) return false;
+    display_.enter();
+    index_drc(local, [this, local](core::SampleBatch first) {
+        display_.reset_rate();
+        display_.name_source(QFileInfo(local).fileName());
+        show_drc_frame(std::move(first));
+    });
+    return true;
+}
+
+void ReplaySession::show_drc_frame(core::SampleBatch batch) {
+    const bool gap = batch.has_gap_before();
+    block = batch.sequence_id;
+    Display::Statistics statistics{};
+    uint8_t mask = 0;
+    for (std::size_t ch = 0; ch < statistics.size(); ++ch) {
+        if (!batch.channels[ch].empty()) mask |= static_cast<uint8_t>(1u << ch);
+        statistics[ch] = batch.calculate_statistics(ch);
+    }
+    display_.show_channels(mask);
+    display_.show(std::move(batch), statistics);
+    display_.refresh(true);
+    position = tr("DRC · Quadro %1 · Tempo desconhecido").arg(block);
+    if (gap) position += tr(" · Lacuna antes deste quadro");
+    if (drc->has_terminal_gap() && block == drc->frame_count())
+        position += tr(" · Lacuna após o último quadro legível");
+    if (drc->damaged_segment_count())
+        position += tr(" · Segmentos com erro de leitura: %1").arg(drc->damaged_segment_count());
+    emit positionChanged();
+    display_.notify();
+}
+
+bool ReplaySession::loadLsrec(const QString& file) {
+    const QString local = QUrl(file).isLocalFile() ? QUrl(file).toLocalFile() : file;
+    auto opened_reader = std::make_shared<recording::CaptureReader>();
+    if (auto opened = opened_reader->open(service::argument_path(local.toUtf8().toStdString())); !opened) {
+        position = tr("Falha ao abrir captura: %1").arg(QString::fromLatin1(recording::to_string(opened.error()).data()));
+        emit positionChanged();
+        return false;
+    }
+    display_.enter();
+    cancel_indexing();
+    index.reset();
+    reader = std::move(opened_reader);
+    begin(local, reader->header().active_channels_mask);
+    return true;
+}
+
+bool ReplaySession::loadManifest(const QString& file) {
+    const QUrl url(file);
+    const auto local = url.isLocalFile() ? url.toLocalFile() : file;
+    if (local.isEmpty()) return false;
+    display_.enter();
+    index_manifest(local, [this, local] {
+        display_.halt();
+        begin(local, index->channel_mask());
+    });
+    return true;
+}
+
+void ReplaySession::begin(const QString& local, uint8_t mask) {
+    scope_csv_loaded = false;
+    drc.reset();
+    stop.request_stop();
+    stop = std::stop_source{};
+    block = 0;
+    cache_bytes = 0;
+    if (!export_busy()) {
+        export_status.clear();
+        emit exportChanged();
+    }
+    path = local;
+    pending = eof = false;
+    gap_neighbor.reset();
+    position = tr("Lendo captura");
+    display_.clear();
+    display_.name_source(QFileInfo(local).fileName());
+    display_.show_channels(mask);
+    display_.refresh(false);
+    emit positionChanged();
+    emit overviewChanged();
+    display_.notify();
+    advance();
+}
+
+void ReplaySession::showGapNeighbor() {
+    if (!gap_neighbor || pending || indexing()) return;
+    if (display_.stepping()) display_.halt();
+    display_.swap(*gap_neighbor);
+    position.swap(gap_neighbor->position);
+    gap_neighbor->showing_before = !gap_neighbor->showing_before;
+    display_.refresh(true);
+    emit positionChanged();
+    display_.notify();
+}
+
+bool ReplaySession::seekBlock(int number) {
+    if (index_cancel || pending || number < 1 || number > block_count()) return false;
+    if (drc) {
+        auto frame = drc->read_display_frame(static_cast<size_t>(number - 1), 1'048'576);
+        if (!frame) {
+            position = tr("Falha ao ler o quadro DRC %1.").arg(number);
+            emit positionChanged();
+            return false;
+        }
+        show_drc_frame(std::move(*frame));
+        return true;
+    }
+    display_.halt();
+    block = static_cast<size_t>(number - 1);
+    eof = false;
+    display_.clear();
+    advance();
+    return true;
+}
+
+bool ReplaySession::seekTime(double seconds) {
+    if (!index || index_cancel || pending) return false;
+    const auto target = index->seek_by_elapsed_seconds(seconds);
+    if (!target || *target >= static_cast<size_t>(block_count())) return false;
+    return seekBlock(static_cast<int>(*target + 1));
+}
+
+bool ReplaySession::seekOverviewBin(int bin) {
+    if (!index || bin < 0 || bin >= overview.size()) return false;
+    const auto target = overview[bin].toList().value(3).toULongLong();
+    if (target >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
+    return seekBlock(static_cast<int>(target + 1));
+}
+
+void ReplaySession::advance() {
+    if (!can_export(display_.replay_mode()) || index_cancel || pending || eof) return;
+    if (gap_neighbor) {
+        gap_neighbor.reset();
+        emit positionChanged();
+    }
+    const auto current_reader = reader;
+    const auto current_index = index;
+    const auto current_block = block;
+    pending = true;
+    auto* watcher = new QFutureWatcher<std::shared_ptr<ReplayFrame>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, current_reader, current_index] {
+        const auto frame = watcher->result();
+        watcher->deleteLater();
+        if (current_reader != reader || current_index != index) return;
+        pending = false;
+        if (frame->cache_bytes) cache_bytes = *frame->cache_bytes;
+        gap_neighbor.reset();
+        if (frame->previous) {
+            gap_neighbor = std::move(frame->previous);
+        } else if (!current_index && frame->batch && !frame->gap.isEmpty()) {
+            if (auto shown = display_.take()) {
+                shown->position = position.section(" | ", 0, 0) + " | " + frame->gap;
+                gap_neighbor = std::move(shown);
+            }
+        }
+        if (frame->batch) {
+            auto& batch = *frame->batch;
+            position = tr("Bloco %1").arg(batch.sequence_id);
+            if (current_index) ++block;
+            if (current_reader && recording::has_extended_capture_header(current_reader->header().version) &&
+                current_reader->header().sample_format ==
+                    static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16) &&
+                !(current_reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES) &&
+                !current_reader->transform_extension())
+                position += tr(" (escala nominal presumida ±20 V)");
+            display_.show(std::move(batch), frame->stats);
+        } else {
+            // Indexed reads leave the cursor on the failed block so Step can retry it.
+            eof = !current_index || frame->error.isEmpty();
+            display_.halt();
+            if (!frame->error.isEmpty() || frame->batch.error() != recording::ReadError::EndOfFile) display_.clear();
+            position = frame->batch.error() == recording::ReadError::EndOfFile ? tr("Fim da captura") :
+                QString::fromLatin1(recording::to_string(frame->batch.error()).data());
+        }
+        if (!frame->gap.isEmpty()) position += " | " + frame->gap;
+        if (frame->terminal_gap) position += " | " + tr("Lacuna no fim da sessão");
+        if (!frame->gap.isEmpty() || frame->terminal_gap) position += " | " + tr("Duração da lacuna desconhecida");
+        if (!frame->error.isEmpty()) position = frame->error;
+        display_.refresh(true);
+        emit positionChanged();
+        display_.notify();
+    });
+    watcher->setFuture(QtConcurrent::run([current_reader, current_index, current_block, token = stop.get_token()] {
+        return std::make_shared<ReplayFrame>(read_replay_frame(current_reader, current_index, current_block, token));
+    }));
+}
+
+void ReplaySession::reset_for_amr() {
+    stop.request_stop();
+    cancel_indexing();
+    reader.reset();
+    index.reset();
+    drc.reset();
+    emit overviewChanged();
+    gap_neighbor.reset();
+    position.clear();
+    emit positionChanged();
 }
 
 } // namespace hantek::presentation

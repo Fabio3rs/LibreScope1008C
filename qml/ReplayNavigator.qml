@@ -17,7 +17,7 @@ RowLayout {
         value: scopeController ? Math.max(1, scopeController.replay.blockNumber) : 1
         editable: true
         onValueModified: {
-            if (!scopeController.seekReplayBlock(value))
+            if (!scopeController.replay.seekBlock(value))
                 value = Qt.binding(() => Math.max(1, scopeController.replay.blockNumber))
         }
         Accessible.name: "Ir ao bloco da sessão"
@@ -86,7 +86,7 @@ RowLayout {
             onTapped: (point) => {
                 const bin = Math.min(sessionOverview.bins.length - 1,
                                      Math.floor(point.position.x / sessionOverview.width * sessionOverview.bins.length))
-                scopeController.seekReplayOverviewBin(bin)
+                scopeController.replay.seekOverviewBin(bin)
             }
         }
     }

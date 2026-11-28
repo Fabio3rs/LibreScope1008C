@@ -282,7 +282,7 @@ int main(int argc, char* argv[]) {
             return std::chrono::duration<double, std::milli>(*delivered - start).count();
         };
         const auto opened = measure_block(1, 30000, [&] {
-            return scope_ctrl.loadReplayManifest(args[replayBench + 1]);
+            return scope_ctrl.replay().loadManifest(args[replayBench + 1]);
         });
         if (!opened) return smoke_failure(__LINE__);
         std::cout << "Replay open to first block (ms): " << *opened << '\n';
@@ -294,7 +294,7 @@ int main(int argc, char* argv[]) {
         for (int i = 0; i < 128; ++i) {
             const int block = 1 + random() % count;
             if (block == scope_ctrl.replay().block_number()) continue;
-            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.seekReplayBlock(block); });
+            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.replay().seekBlock(block); });
             if (!elapsed) return smoke_failure(__LINE__);
             timings.push_back(*elapsed);
         }
@@ -309,17 +309,17 @@ int main(int argc, char* argv[]) {
             const int block = args.value(gapArg + 1).toInt(&valid);
             if (!valid || block < 2 || block > count) return smoke_failure(__LINE__);
             if (scope_ctrl.replay().block_number() == block &&
-                !measure_block(block - 1, 5000, [&] { return scope_ctrl.seekReplayBlock(block - 1); }))
+                !measure_block(block - 1, 5000, [&] { return scope_ctrl.replay().seekBlock(block - 1); }))
                 return smoke_failure(__LINE__);
-            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.seekReplayBlock(block); });
+            const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.replay().seekBlock(block); });
             auto* next = window->findChild<QQuickItem*>("gapNeighborButton");
             if (!elapsed || !next ||
                 !QTest::qWaitFor([&] { return next->isVisible() && next->isEnabled(); }))
                 return smoke_failure(__LINE__);
             const auto started = Clock::now();
-            scope_ctrl.showGapNeighbor();
+            scope_ctrl.replay().showGapNeighbor();
             if (scope_ctrl.replay().block_number() != block - 1) return smoke_failure(__LINE__);
-            scope_ctrl.showGapNeighbor();
+            scope_ctrl.replay().showGapNeighbor();
             if (scope_ctrl.replay().block_number() != block) return smoke_failure(__LINE__);
             std::cout << "Replay gap seek (ms): " << *elapsed << "; neighbor round trip (ms): "
                       << std::chrono::duration<double, std::milli>(Clock::now() - started).count() << '\n';
@@ -1516,7 +1516,7 @@ int main(int argc, char* argv[]) {
                          recording::SampleStorageFormat::RawAdc12_Int16, 1000, 0,
                          recording::CaptureCreation::Exclusive, {}, false, transform) ||
             !writer.write_batch(current) || !writer.close()) return smoke_failure(__LINE__);
-        if (!scope_ctrl.loadLsrecFile(currentFile)) return smoke_failure(__LINE__);
+        if (!scope_ctrl.replay().loadLsrec(currentFile)) return smoke_failure(__LINE__);
         if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             scope_ctrl.getChannelUnit(0) != "A" ||
             scope_ctrl.getMeasurement(0, "vmax") != "1,00 A") {
@@ -1597,7 +1597,7 @@ int main(int argc, char* argv[]) {
     if (!writer.open(QFileInfo(gapFile).filesystemFilePath(), 1000, 1) || !writer.write_batch(block)) return smoke_failure(__LINE__);
     block.sequence_id = 2;
     make_tone(3.0f, 32);
-    if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.loadLsrecFile(gapFile)) return smoke_failure(__LINE__);
+    if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.replay().loadLsrec(gapFile)) return smoke_failure(__LINE__);
     if (!QTest::qWaitFor([&]{ return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
         scope_ctrl.getChannelUnit(0) != "V") return smoke_failure(__LINE__);
     const auto csvPath = gapDir.filePath(QStringLiteral("janela % # \u6ce2.csv"));
@@ -2008,14 +2008,14 @@ int main(int argc, char* argv[]) {
     manifest.close();
     {
         presentation::OscilloscopeController loadingReplay;
-        if (!loadingReplay.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()))
+        if (!loadingReplay.replay().loadManifest(QUrl::fromLocalFile(manifestPath).toString()))
             return smoke_failure(__LINE__);
         loadingReplay.single();
         if (loadingReplay.is_running() ||
             !QTest::qWaitFor([&] { return loadingReplay.replay().position_text() == "Bloco 0"; }))
             return smoke_failure(__LINE__);
     }
-    if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
+    if (!scope_ctrl.replay().loadManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
         !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; })) return smoke_failure(__LINE__);
     const auto* replayRate = window->findChild<QQuickItem*>("channelRateReadout");
     if (!replayRate || replayRate->property("hz").toDouble() != 1000 ||
@@ -2030,7 +2030,7 @@ int main(int argc, char* argv[]) {
     if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay().cache_size() == 0 ||
         !cacheUsage->property("text").toString().contains("KiB")) return smoke_failure(__LINE__);
     if (scope_ctrl.replay().block_count() != 2 || scope_ctrl.replay().block_number() != 2 ||
-        scope_ctrl.seekReplayBlock(3) || !blockSelector ||
+        scope_ctrl.replay().seekBlock(3) || !blockSelector ||
         !QTest::qWaitFor([&] { return blockSelector->isVisible() && blockSelector->height() >= 44 &&
                                       blockSelector->property("value").toInt() == 2; })) return smoke_failure(__LINE__);
     const auto previousBlock = blockSelector->mapToScene(QPointF(22, blockSelector->height() / 2)).toPoint();
@@ -2201,10 +2201,10 @@ int main(int argc, char* argv[]) {
     if (!groupedManifest.open(QIODevice::WriteOnly) ||
         groupedManifest.write(R"({"segments":[{"file_name":"grouped.lsrec"}]})") < 0) return smoke_failure(__LINE__);
     groupedManifest.close();
-    if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(groupedManifestPath).toString()) ||
+    if (!scope_ctrl.replay().loadManifest(QUrl::fromLocalFile(groupedManifestPath).toString()) ||
         !QTest::qWaitFor([&] { return scope_ctrl.replay().block_count() == 257 &&
                                      scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
-        !scope_ctrl.seekReplayOverviewBin(0) ||
+        !scope_ctrl.replay().seekOverviewBin(0) ||
         !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) {
         std::cerr << "Grouped overview did not seek to the discontinuity\n";
@@ -2233,7 +2233,7 @@ int main(int argc, char* argv[]) {
     if (!replayAnalysisMatches(3.0) || scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
-    scope_ctrl.showGapNeighbor();
+    scope_ctrl.replay().showGapNeighbor();
     if (!replayAnalysisMatches(1.0) || !scope_ctrl.replay().position_text().startsWith("Bloco 0") ||
         scope_ctrl.replay().block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
@@ -2260,7 +2260,7 @@ int main(int argc, char* argv[]) {
     const auto displayedContents = displayedExport.readAll();
     if (!displayedContents.contains("SampleIndex,CH1_V,Gap\n0,1.00000,0\n") ||
         !displayedContents.endsWith("\n255,1.00000,0\n")) return smoke_failure(__LINE__);
-    scope_ctrl.showGapNeighbor();
+    scope_ctrl.replay().showGapNeighbor();
     if (!replayAnalysisMatches(3.0) || !scope_ctrl.replay().position_text().startsWith("Bloco 2") ||
         scope_ctrl.replay().block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
@@ -2275,7 +2275,7 @@ int main(int argc, char* argv[]) {
     const auto resumedContents = resumedExport.readAll();
     if (!resumedContents.contains("SampleIndex,CH1_V,Gap\n256,3.00000,1\n257,3.00000,0\n") ||
         !resumedContents.endsWith("\n511,3.00000,0\n")) return smoke_failure(__LINE__);
-    if (!scope_ctrl.seekReplayOverviewBin(255) ||
+    if (!scope_ctrl.replay().seekOverviewBin(255) ||
         !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
             return position.startsWith("Bloco 257") && position.contains("Lacuna no fim"); })) {
         std::cerr << "Terminal gap was not announced on the last block\n";
@@ -2288,7 +2288,7 @@ int main(int argc, char* argv[]) {
     if (!writer.open(QFileInfo(terminalPath).filesystemFilePath(), 1000, 1) ||
         !writer.write_batch(block) ||
         !writer.close(true, recording::ClosureReason::Recovered, true, true) ||
-        !scope_ctrl.loadLsrecFile(terminalPath) ||
+        !scope_ctrl.replay().loadLsrec(terminalPath) ||
         !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }))
         return smoke_failure(__LINE__);
     scope_ctrl.single();
@@ -2361,7 +2361,7 @@ int main(int argc, char* argv[]) {
     if (!brokenReplayManifest.open(QIODevice::WriteOnly) || brokenReplayManifest.write("{") != 1) return smoke_failure(__LINE__);
     brokenReplayManifest.close();
     const auto* playbackButton = window->findChild<QQuickItem*>("runButton");
-    if (!scope_ctrl.loadReplayManifest(brokenReplayManifest.fileName()) ||
+    if (!scope_ctrl.replay().loadManifest(brokenReplayManifest.fileName()) ||
         !scope_ctrl.replay().indexing() || !playbackButton || playbackButton->isEnabled() ||
         blockSelector->isEnabled() ||
         !QTest::qWaitFor([&] {
@@ -2407,7 +2407,7 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         scope_ctrl.start();
         scope_ctrl.single();
-        if (scope_ctrl.is_running() || scope_ctrl.loadScopeCsvFile(nativeCsv.fileName() + ".missing") ||
+        if (scope_ctrl.is_running() || scope_ctrl.replay().loadScopeCsv(nativeCsv.fileName() + ".missing") ||
             scope_ctrl.replay().position_text() != QStringLiteral("Não foi possível abrir o CSV.") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
@@ -2442,7 +2442,7 @@ int main(int argc, char* argv[]) {
             !QTest::qWaitFor([&] { return scope_ctrl.replay().drc_loaded(); }) ||
             scope_ctrl.replay().block_count() != 2 || scope_ctrl.replay().block_number() != 1 ||
             scope_ctrl.sample_timing_available() || scope_ctrl.getChannelUnit(0) != "V" ||
-            !scope_ctrl.seekReplayBlock(2) || scope_ctrl.replay().block_number() != 2 ||
+            !scope_ctrl.replay().seekBlock(2) || scope_ctrl.replay().block_number() != 2 ||
             !scope_ctrl.replay().position_text().contains("Lacuna antes") ||
             !scope_ctrl.replay().position_text().contains("Lacuna após") ||
             !scope_ctrl.replay().position_text().contains("Segmentos com erro de leitura: 1") ||
@@ -2450,7 +2450,7 @@ int main(int argc, char* argv[]) {
                 std::bit_cast<float>(0x3db535b4u), std::bit_cast<float>(0x3df0f303u)}))
             return smoke_failure(__LINE__);
         scope_ctrl.start();
-        if (scope_ctrl.is_running() || scope_ctrl.seekReplayTime(0.0)) return smoke_failure(__LINE__);
+        if (scope_ctrl.is_running() || scope_ctrl.replay().seekTime(0.0)) return smoke_failure(__LINE__);
         QFile dfrAlias(gapDir.filePath(QStringLiteral("captura legada Ω.DFR")));
         if (!dfrAlias.open(QIODevice::WriteOnly)) return smoke_failure(__LINE__);
         dfrAlias.close();
@@ -2508,7 +2508,7 @@ int main(int argc, char* argv[]) {
             !writer.write_batch(unknownClock) || !writer.write_batch(timedBlock) ||
             !writer.close()) return smoke_failure(__LINE__);
         const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
-        if (!scope_ctrl.loadLsrecFile(unknownPath) ||
+        if (!scope_ctrl.replay().loadLsrec(unknownPath) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             scope_ctrl.replay().csv_loaded() || scope_ctrl.replay().drc_loaded() ||
             scope_ctrl.sample_timing_available() || !scope_ctrl.replay().exportCsv(unknownCsv) ||
@@ -2537,11 +2537,11 @@ int main(int argc, char* argv[]) {
             mixedTimingManifest.write(mixedTimingJson) != mixedTimingJson.size()) return smoke_failure(__LINE__);
         mixedTimingManifest.close();
         auto* displayedTime = window->findChild<QQuickItem*>("replayExportDisplayedTimeItem");
-        if (!scope_ctrl.loadReplayManifest(mixedTimingManifest.fileName()) ||
+        if (!scope_ctrl.replay().loadManifest(mixedTimingManifest.fileName()) ||
             !QTest::qWaitFor([&] { return !scope_ctrl.replay().indexing() &&
                                          scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             !displayedTime || displayedTime->isEnabled() ||
-            !scope_ctrl.seekReplayBlock(2) ||
+            !scope_ctrl.replay().seekBlock(2) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 1" &&
                                          scope_ctrl.sample_timing_available(); })) return smoke_failure(__LINE__);
         QFile timedExport(gapDir.filePath(QStringLiteral("timed-block.csv")));
