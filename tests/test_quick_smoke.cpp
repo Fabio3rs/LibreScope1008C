@@ -620,9 +620,17 @@ int main(int argc, char* argv[]) {
     scope_ctrl.setChannelActive(7, true);
     if (!QTest::qWaitFor(syntheticChannelsReady)) return smoke_failure(__LINE__);
     auto* telemetryLabel = window->findChild<QObject*>("historyTelemetryLabel");
-    if (!telemetryLabel || !telemetryLabel->property("visible").toBool() ||
+    auto* bannerRow = window->findChild<QObject*>("diagnosticBannerRow");
+    // The layout hides the label below 760 px of banner width; window managers may shrink
+    // the requested 1240x780 window (the Windows runner opens it at 1028x749).
+    const double bannerWidth = bannerRow ? bannerRow->property("width").toDouble() : 0.0;
+    const bool expectVisible = bannerWidth >= 760.0;
+    if (!telemetryLabel || !bannerRow ||
+        telemetryLabel->property("visible").toBool() != expectVisible ||
         !telemetryLabel->property("text").toString().contains("RAM:")) {
-        std::cerr << "FAIL: historyTelemetryLabel missing or empty text\n";
+        std::cerr << "FAIL: historyTelemetryLabel missing, empty or visibility mismatch (banner width "
+                  << bannerWidth << ", visible "
+                  << (telemetryLabel && telemetryLabel->property("visible").toBool()) << ")\n";
         return smoke_failure(__LINE__);
     }
     QImage grabEight = window->grabWindow();
