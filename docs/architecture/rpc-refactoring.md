@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`) e `12f31a3b` (`ReplaySession`).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`), `12f31a3b` e `3c8cc86d` (`ReplaySession`) e `1bfc9690` (suíte headless em builds cruzados estáticos).
 
 ### Arquitetura resultante
 
@@ -119,8 +119,8 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
     - `GeneratorOutput`: estado e operações da saída do gerador (start, stop, upload, readback) no simulador ou no serviço;
     - `ReferenceChannel`: a curva REF para o QML (estado, captura, arquivos RFC/AMR, medições);
     - `InterfacePreferences` e `RecordingSettings`: preferências de interface e opções de gravação;
-    - `ReplaySession`: o `ReplayState` com posição, indexação, visão geral e progresso da exportação como propriedades;
-  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences`, `.recording` e `.replay`. O controller deixou de repetir o estado deles e passou de 122 para 43 propriedades QML (11 delas são esses objetos), e de 4.805 para 3.618 linhas;
+    - `ReplaySession`: o `ReplayState` com posição, indexação, visão geral e progresso da exportação como propriedades. Abre sessões indexadas e arquivos DRC em segundo plano e exporta a captura para CSV;
+  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences`, `.recording` e `.replay`. O controller deixou de repetir o estado deles e passou de 122 para 43 propriedades QML (11 delas são esses objetos), e de 4.805 para 3.409 linhas;
   - o controller não referencia mais nenhum tipo do contrato RPC:
     - `remote_view` traduz status e frames em `RemoteStatus` e `RemoteFrame`, e as configurações QML ↔ `AcquisitionConfig`;
     - o `ServiceLink` oferece comandos em termos de apresentação e decide o que depende do contrato (não reenviar uma configuração já confirmada, conferir a confirmação exata de um preset);
@@ -163,7 +163,7 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
 | ASan/UBSan, testes de RPC, serviço, gerador, FFT, sessão, argumentos e gravação do daemon | 17/17, sem relatórios |
 | TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento; `TestPatternEditor`; `TestRpcWire`) | 0 avisos |
 | ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
-| Build headless completo para ARM64 e ARM32 (GCC 13.3 cruzado, binários estáticos, libusb 1.0.27 sem udev), suíte sob QEMU | 37/40 em cada arquitetura; veja Limitações |
+| Build headless completo para ARM64 e ARM32 (GCC 13.3 cruzado, binários estáticos, libusb 1.0.27 sem udev), suíte sob QEMU | 39/39 em cada arquitetura |
 | libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
 | Codec do núcleo também com GCC 16.2 e Clang 23 no Windows | Passou |
 
@@ -183,19 +183,18 @@ Regressões encontradas e corrigidas:
   - nenhuma medição em ARM físico (só QEMU);
   - o Hantek físico foi medido via USB/IP no WSL2 (benchmarks e gravação de ponta a ponta); o caminho USB nativo do Windows não foi medido com o RPC novo.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay (carregar, buscar, avançar, exportar) continuam nele, porque trocam o lote exibido, as estatísticas e os canais ativos.
+- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay que aplicam frames à tela (carregar, buscar, avançar, vizinho da lacuna) continuam nele, porque trocam o lote exibido, as estatísticas e os canais ativos. A indexação e a exportação ficam no `ReplaySession`.
 - **Raspberry Pi:** fora do escopo desta rodada.
-- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) compila para ARM64 e ARM32 e roda sob QEMU. Três testes não passam no ctest:
-  - `TestBenchmarkPipeline` e `TestBenchmarkPipelineRaw16` estouram o limite de 30 s sob emulação. Rodados sem o limite, passam: 27–29 s em ARM64 e 52 s em ARM32;
-  - `TestRecoverySyncFailure` injeta a falha com uma biblioteca carregada por `LD_PRELOAD`, o que não funciona com binários estáticos.
-  
-  A apresentação Qt não foi compilada para ARM: não há Qt para ARM neste ambiente.
-- **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` e `TestManualSoakWorkflow` falharam uma vez cada; passaram isolados e em três execuções completas seguidas.
+- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) compila para ARM64 e ARM32 e passa sob QEMU.
+  - Sob o emulador, os benchmarks do pipeline usam o mesmo limite de tempo dos sanitizers (27–52 s, acima dos 30 s normais).
+  - Com link estático, `TestRecoverySyncFailure` não é registrado: ele injeta a falha via `LD_PRELOAD`. Continua rodando nos builds dinâmicos.
+  - A apresentação Qt não foi compilada para ARM: não há Qt para ARM neste ambiente.
+- **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` falhou 2 vezes e `TestManualSoakWorkflow` 1 vez, em cerca de 15 execuções completas. Isolados e em subconjuntos repetidos, passam. A saída da falha não foi capturada, e a causa não foi identificada; o teste tem esperas de 4–8 s por inicialização, status e desligamento.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
 
-- Comandos de replay atrás de uma interface de exibição, para tirar do controller a leitura e a aplicação dos frames.
+- Aplicação dos frames de replay atrás de uma interface de exibição.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
 
