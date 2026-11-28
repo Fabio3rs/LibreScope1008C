@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`) e `df11443b` (`CursorEngine`).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) e `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`).
 
 ### Arquitetura resultante
 
@@ -115,6 +115,10 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
     - `GeneratorController`: a API QML de edição do padrão;
     - `SpectrumEngine`: configuração, cálculo assíncrono e resultado do FFT;
     - `MathEngine`, `XyEngine` e `CursorEngine`: configuração, cálculo e resultado de MATH, X–Y e cursores, que recebem as janelas dos canais por callback (`ChannelWindow`);
+    - `ReferenceStore`: a curva de referência e sua visibilidade, thread-safe;
+  - o controller não referencia mais nenhum tipo do contrato RPC:
+    - `remote_view` traduz status e frames em `RemoteStatus` e `RemoteFrame`, e as configurações QML ↔ `AcquisitionConfig`;
+    - o `ServiceLink` oferece comandos em termos de apresentação e decide o que depende do contrato (não reenviar uma configuração já confirmada, conferir a confirmação exata de um preset);
     - `read_replay_frame()`: leitura de frames de replay na thread de trabalho;
     - `ReplayState`: o estado da gravação aberta;
   - `MainWindow.qml` passou de 1.483 para 899 linhas, com `ServiceConfigDialog`, `ChannelPanel` e `ReplayTimeDialog`.
@@ -160,7 +164,7 @@ Regressões encontradas e corrigidas:
 - **Revisão 0:** colidia com o sentinela "nenhuma conhecida".
 - **Desligamento:** travava se o endpoint já existisse.
 - **Testes do CI no Windows:** `TestQuickSmoke` e `TestUsbReplay`.
-- **Corrida nos relatórios:** a geração de relatórios lia o padrão do gerador sem o mutex.
+- **Corridas nos relatórios:** a geração de relatórios lia o padrão do gerador e a curva de referência sem os respectivos mutexes.
 - **Latência no Linux:** a primeira versão do transporte passava cada resposta para outra thread, com cerca de 0,3 ms a mais por requisição. As respostas agora saem direto da thread leitora.
 
 ### Limitações
@@ -169,13 +173,13 @@ Regressões encontradas e corrigidas:
   - nenhuma medição em ARM físico (só QEMU);
   - o Hantek físico foi medido via USB/IP no WSL2 (benchmarks e gravação de ponta a ponta); o caminho USB nativo do Windows não foi medido com o RPC novo.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** continua sendo a fachada QML (as propriedades e os métodos que o QML usa) e o dono do estado de canais, trigger, medições e referências. As análises (FFT, MATH, X–Y, cursores), o padrão do gerador e o estado do replay ficam em componentes próprios. O controle da saída do gerador e a aplicação dos frames de replay na tela continuam nele, porque dependem do dispositivo anexado e do estado de exibição.
+- **Controller:** continua sendo a fachada QML (as propriedades e os métodos que o QML usa) e o dono do estado de canais, trigger e medições. As análises (FFT, MATH, X–Y, cursores), o padrão do gerador e o estado do replay ficam em componentes próprios. O controle da saída do gerador e a aplicação dos frames de replay na tela continuam nele, porque dependem do dispositivo anexado e do estado de exibição.
 - **Raspberry Pi:** fora do escopo desta rodada.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
 
-- Curvas de referência no mesmo modelo dos engines de análise.
+- API QML por componente (por exemplo, `spectrum.peakFrequency` no lugar de `scopeController.fftPeakFrequency`), para reduzir a fachada.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
 
@@ -190,3 +194,7 @@ Com o aparelho anexado ao WSL2 (`usbipd attach`, busid 1-18):
   - gravou com rotação a cada 2 s, sem lacunas e sem perdas;
   - os 3 segmentos passaram no `--verify-file`.
 - **Benchmarks:** em `ipc-benchmarks.md`.
+- **GUI Qt Quick (offscreen) contra um daemon gravando pela USB:**
+  - exibiu o CH1 a 200 kSa/s, 34,8 ms após selecionar o serviço (45,3 ms até o frame verificado);
+  - a gravação continuou depois que o cliente fechou e foi verificada (3 blocos, sem lacunas e sem perdas).
+- **Observação:** o anexo USB/IP cai quando a VM do WSL2 desliga por ociosidade; é preciso refazer `usbipd attach --wsl --busid 1-18`.
