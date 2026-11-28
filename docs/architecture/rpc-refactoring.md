@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` (benchmarks), `82bd4b77` (QML) e `b5e9b61b` (controller).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte) e `243a00d1` (`ReplayState`).
 
 ### Arquitetura resultante
 
@@ -110,6 +110,12 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
   - `AcquisitionClient` e `ServiceLink` concentram a comunicação;
   - o controller não faz mais polling nem parse;
   - `oscilloscope_controller.cpp` foi dividido por responsabilidade (serviço, replay, análise, gerador, sessão);
+  - componentes com estado próprio saíram do controller:
+    - `generator::PatternEditor`: o padrão do gerador, thread-safe e sem Qt;
+    - `GeneratorController`: a API QML de edição do padrão;
+    - `SpectrumEngine`: configuração, cálculo assíncrono e resultado do FFT;
+    - `read_replay_frame()`: leitura de frames de replay na thread de trabalho;
+    - `ReplayState`: o estado da gravação aberta;
   - `MainWindow.qml` passou de 1.483 para 899 linhas, com `ServiceConfigDialog`, `ChannelPanel` e `ReplayTimeDialog`.
 
 ### Ownership e buffers
@@ -136,12 +142,12 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
 
 | Ambiente | Resultado |
 |---|---|
-| Windows, MinGW 13.1, Qt 6.7 | 60/60 |
-| Linux, GCC 13.3, Qt 6 | 60/60 |
-| Linux, GCC 14.2 (a versão do CI) | 60/60 |
-| Linux headless | 40/40 |
-| ASan/UBSan, testes de RPC e serviço | 8/8, sem relatórios |
-| TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento) | 0 avisos |
+| Windows, MinGW 13.1, Qt 6.7 | 61/61 |
+| Linux, GCC 13.3, Qt 6 | 61/61 |
+| Linux, GCC 14.2 (a versão do CI) | 61/61 |
+| Linux headless | 41/41 |
+| ASan/UBSan, testes de RPC, serviço, gerador, FFT e sessão | 12/12, sem relatórios |
+| TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento; `TestPatternEditor`; `TestRpcWire`) | 0 avisos |
 | ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
 | libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
 | Codec do núcleo também com GCC 16.2 e Clang 23 no Windows | Passou |
@@ -153,6 +159,8 @@ Regressões encontradas e corrigidas:
 - **Revisão 0:** colidia com o sentinela "nenhuma conhecida".
 - **Desligamento:** travava se o endpoint já existisse.
 - **Testes do CI no Windows:** `TestQuickSmoke` e `TestUsbReplay`.
+- **Corrida nos relatórios:** a geração de relatórios lia o padrão do gerador sem o mutex.
+- **Latência no Linux:** a primeira versão do transporte passava cada resposta para outra thread, com cerca de 0,3 ms a mais por requisição. As respostas agora saem direto da thread leitora.
 
 ### Limitações
 
@@ -160,12 +168,11 @@ Regressões encontradas e corrigidas:
   - nenhuma medição em Raspberry Pi ou em ARM físico (só QEMU);
   - os benchmarks usam o simulador, sem USB físico.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** a classe ainda concentra o estado de apresentação. O próximo passo é dar estado próprio ao replay e à análise.
-- **Gerador no QML:** a API do gerador continua no `scopeController`.
+- **Controller:** continua sendo a fachada QML de canais, trigger, medições, MATH, X–Y, cursores e referências. O controle da saída do gerador fica nele de propósito, porque depende do dispositivo ou do serviço anexado. A aplicação dos frames de replay na tela também continua nele.
+- **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
 
-- Componentes com estado próprio para replay e análise.
-- API QML do gerador no `GeneratorController`.
+- MATH, X–Y e cursores no mesmo modelo do `SpectrumEngine`.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
