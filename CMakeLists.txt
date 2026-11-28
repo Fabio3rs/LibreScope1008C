@@ -243,6 +243,8 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         include/hantek/presentation/recording_settings.hpp
         include/hantek/presentation/replay_session.hpp
         include/hantek/presentation/automotive_diagnostics.hpp
+        include/hantek/presentation/session_sections.hpp
+        src/presentation/session_sections.cpp
         src/presentation/automotive_diagnostics.cpp
         src/presentation/replay_session.cpp
         src/presentation/interface_preferences.cpp

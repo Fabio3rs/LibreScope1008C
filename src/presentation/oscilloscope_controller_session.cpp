@@ -1,5 +1,6 @@
 // OscilloscopeController: Session documents, defaults and report/image/data exports.
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "hantek/presentation/session_sections.hpp"
 #include "hantek/dsp/measurements.hpp"
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -73,74 +74,13 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
         doc.channel_measurements[ch] = {"vpp", "vrms", "freq", "vmax", "vmin"};
     }
 
-    // 4. FFT
-    doc.fft.enabled = spectrum_.enabled();
-    doc.fft.channel = spectrum_.channel();
-    doc.fft.window = spectrum_.window();
-    doc.fft.scale = spectrum_.scale();
-    doc.fft.size = spectrum_.size();
+    save_analysis(spectrum_, math_, xy_, cursors_, doc);
 
-    // 5. Math
-    doc.math.enabled = math_.enabled();
-    doc.math.op = math_.op();
-    doc.math.channel_a = math_.channel_a();
-    doc.math.channel_b = math_.channel_b();
-    doc.math.scalar_b = math_.scalar_b();
-    doc.math.use_scalar_b = math_.use_scalar_b();
+    save_reference(reference_, doc);
 
-    // 6. X-Y
-    doc.xy.enabled = xy_.enabled();
-    doc.xy.channel_x = xy_.channel_x();
-    doc.xy.channel_y = xy_.channel_y();
-    doc.xy.deskew_seconds = xy_.deskew_seconds();
+    save_generator(generator_, doc);
 
-    // 7. Cursors
-    doc.cursors.mode = cursors_.mode();
-    doc.cursors.source = cursors_.source();
-    doc.cursors.cursor1_time = cursors_.time1();
-    doc.cursors.cursor2_time = cursors_.time2();
-    doc.cursors.cursor1_voltage = cursors_.voltage1();
-    doc.cursors.cursor2_voltage = cursors_.voltage2();
-
-    // 8. REF
-    {
-        const auto ref = reference_.snapshot();
-        doc.reference.enabled = reference_.enabled();
-        doc.reference.name = ref.name;
-        doc.reference.source_description = ref.source_description;
-        doc.reference.volt_div = ref.display_volt_div;
-        doc.reference.offset_volts = ref.display_offset_volts;
-        doc.reference.unit = core::to_string(ref.unit);
-        doc.reference.nominal_range = static_cast<int>(ref.nominal_range);
-        doc.reference.probe_attenuation = ref.probe_attenuation;
-        doc.reference.acquisition = ref.acquisition;
-        doc.reference.timing = ref.timing;
-        doc.reference.samples = ref.samples;
-        doc.reference.sample_rate_hz = ref.sample_rate_hz;
-    }
-
-    // 9. Generator
-    {
-        const auto pattern = generator_.editor().snapshot();
-        doc.generator.configured = generator_.configured();
-        // REGRA DE SEGURANÇA G32: Salva sempre como running = false
-        doc.generator.running = false;
-        doc.generator.preset_name = pattern.name();
-        doc.generator.step_us = pattern.step_us();
-        doc.generator.point_count = static_cast<int>(pattern.point_count());
-        doc.generator.track_count = static_cast<int>(pattern.track_count());
-        doc.generator.pattern_bytes = pattern.to_byte_positions();
-        doc.generator.initial_levels = pattern.initial_levels();
-    }
-
-    // 10. Preferences
-    doc.preferences.theme = preferences_.theme().toStdString();
-    doc.preferences.grid_style = preferences_.grid_style().toStdString();
-    doc.preferences.grid_intensity = preferences_.grid_intensity();
-    doc.preferences.show_grid = preferences_.show_grid();
-    doc.preferences.show_sidebar = preferences_.show_sidebar();
-    doc.preferences.show_measurements = preferences_.show_measurements();
-    doc.preferences.language = preferences_.language().toStdString();
+    save_preferences(preferences_, doc);
 
     const QUrl url(filePath);
     const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
@@ -261,83 +201,18 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     set_trigger_slope(doc.trigger.slope);
     set_trigger_level(doc.trigger.level_volts);
 
-    // 3. Ferramentas Analíticas
-    spectrum_.set_enabled(doc.fft.enabled);
-    spectrum_.set_channel(doc.fft.channel);
-    spectrum_.set_window(doc.fft.window);
-    spectrum_.set_scale(doc.fft.scale);
-    spectrum_.set_size(doc.fft.size);
+    restore_analysis(doc, spectrum_, math_, xy_, cursors_);
 
-    math_.set_enabled(doc.math.enabled);
-    math_.set_operator(doc.math.op);
-    math_.set_channel_a(doc.math.channel_a);
-    math_.set_channel_b(doc.math.channel_b);
-    math_.set_scalar_b(doc.math.scalar_b);
-    math_.set_use_scalar_b(doc.math.use_scalar_b);
-
-    xy_.set_enabled(doc.xy.enabled);
-    xy_.set_channel_x(doc.xy.channel_x);
-    xy_.set_channel_y(doc.xy.channel_y);
-    xy_.set_deskew_seconds(doc.xy.deskew_seconds);
-
-    cursors_.set_mode(doc.cursors.mode);
-    cursors_.set_source_index(doc.cursors.source);
-    cursors_.set_time1(doc.cursors.cursor1_time);
-    cursors_.set_time2(doc.cursors.cursor2_time);
-    cursors_.set_voltage1(doc.cursors.cursor1_voltage);
-    cursors_.set_voltage2(doc.cursors.cursor2_voltage);
-
-    // 4. Curva de Referência (REF)
-    {
-        dsp::ReferenceTrace ref;
-        bool enabled = false;
-        if (!doc.reference.samples.empty()) {
-            ref.name = doc.reference.name;
-            ref.source_description = doc.reference.source_description;
-            ref.display_volt_div = doc.reference.volt_div;
-            ref.display_offset_volts = doc.reference.offset_volts;
-            for (int i = 0; i <= static_cast<int>(core::PhysicalUnit::VoltsSquared); ++i) {
-                const auto unit = static_cast<core::PhysicalUnit>(i);
-                if (core::to_string(unit) == doc.reference.unit) {
-                    ref.unit = unit;
-                    break;
-                }
-            }
-            ref.nominal_range = static_cast<core::VoltageRange>(doc.reference.nominal_range);
-            ref.probe_attenuation = static_cast<float>(doc.reference.probe_attenuation);
-            ref.acquisition = doc.reference.acquisition;
-            ref.timing = doc.reference.timing;
-            ref.samples = doc.reference.samples;
-            ref.sample_rate_hz = doc.reference.sample_rate_hz;
-            ref.statistics = dsp::SignalProcessor::calculate_all_measurements(
-                ref.samples, ref.sample_rate_hz);
-            ref.visible = true;
-            enabled = doc.reference.enabled;
-        }
-        reference_.set(std::move(ref), enabled);
-    }
+    restore_reference(doc, reference_);
 
     if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
 
-    // 5. Gerador Digital D0..D7
-    generator_.editor().update([&](generator::DigitalPatternModel& pattern) {
-        pattern.set_point_count(static_cast<size_t>(doc.generator.point_count));
-        pattern.set_step_us(doc.generator.step_us);
-        pattern.set_track_count(static_cast<uint16_t>(doc.generator.track_count));
-        pattern.set_name(doc.generator.preset_name);
-        pattern.set_initial_levels(doc.generator.initial_levels);
-        for (size_t p = 0; p < doc.generator.pattern_bytes.size() && p < pattern.point_count(); ++p)
-            pattern.set_point_mask(p, doc.generator.pattern_bytes[p]);
-    });
+    restore_generator_pattern(doc, generator_.editor());
     if (mode_ != 2) generator_.restore(doc.generator.configured);
     emit generatorPatternChanged();
     emit generatorStateChanged();
 
-    // 6. Preferências e Layout
-    preferences_.assign({QString::fromStdString(doc.preferences.theme),
-                         QString::fromStdString(doc.preferences.grid_style), doc.preferences.grid_intensity,
-                         doc.preferences.show_grid, doc.preferences.show_sidebar, doc.preferences.show_measurements,
-                         QString::fromStdString(doc.preferences.language)});
+    restore_preferences(doc, preferences_);
 
     // 7. Sincronização com o Serviço e Hardware
     if (service_ready()) {
