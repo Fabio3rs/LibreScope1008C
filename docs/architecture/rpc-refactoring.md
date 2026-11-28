@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`), `12f31a3b` e `3c8cc86d` (`ReplaySession`) e `1bfc9690` (suíte headless em builds cruzados estáticos).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`), `12f31a3b`, `3c8cc86d` e `4f40bb02` (`ReplaySession`), `1bfc9690` (suíte headless em builds cruzados estáticos) e `f71b9dfa` (`AutomotiveDiagnostics`).
 
 ### Arquitetura resultante
 
@@ -119,8 +119,9 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
     - `GeneratorOutput`: estado e operações da saída do gerador (start, stop, upload, readback) no simulador ou no serviço;
     - `ReferenceChannel`: a curva REF para o QML (estado, captura, arquivos RFC/AMR, medições);
     - `InterfacePreferences` e `RecordingSettings`: preferências de interface e opções de gravação;
-    - `ReplaySession`: o `ReplayState` com posição, indexação, visão geral e progresso da exportação como propriedades. Abre sessões indexadas e arquivos DRC em segundo plano e exporta a captura para CSV;
-  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences`, `.recording` e `.replay`. O controller deixou de repetir o estado deles e passou de 122 para 43 propriedades QML (11 delas são esses objetos), e de 4.805 para 3.409 linhas;
+    - `ReplaySession`: carrega, busca e avança capturas LSREC, sessões indexadas, DRC e CSV do Scope.exe, exporta para CSV e publica posição, indexação, visão geral e progresso. Chega à tela por uma interface `Display` (entrar em replay, nomear a fonte, canais ativos, mostrar/limpar/trocar o frame exibido, atualizar análises), que o controller implementa sobre o seu estado de exibição;
+    - `AutomotiveDiagnostics`: catálogos de presets e procedimentos e as análises de ignição, virabrequim, CKP/CMP e injetor, sobre os traços que o controller fornece;
+  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences`, `.recording`, `.replay` e `.automotive`. O controller deixou de repetir o estado deles e passou de 122 para 44 propriedades QML (12 delas são esses objetos), e de 4.805 para 2.887 linhas;
   - o controller não referencia mais nenhum tipo do contrato RPC:
     - `remote_view` traduz status e frames em `RemoteStatus` e `RemoteFrame`, e as configurações QML ↔ `AcquisitionConfig`;
     - o `ServiceLink` oferece comandos em termos de apresentação e decide o que depende do contrato (não reenviar uma configuração já confirmada, conferir a confirmação exata de um preset);
@@ -183,7 +184,7 @@ Regressões encontradas e corrigidas:
   - nenhuma medição em ARM físico (só QEMU);
   - o Hantek físico foi medido via USB/IP no WSL2 (benchmarks e gravação de ponta a ponta); o caminho USB nativo do Windows não foi medido com o RPC novo.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay que aplicam frames à tela (carregar, buscar, avançar, vizinho da lacuna) continuam nele, porque trocam o lote exibido, as estatísticas e os canais ativos. A indexação e a exportação ficam no `ReplaySession`.
+- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay ficam no `ReplaySession`; o controller só implementa a interface de exibição que eles usam, e mantém o replay AMR, que o simulador reproduz.
 - **Raspberry Pi:** fora do escopo desta rodada.
 - **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) compila para ARM64 e ARM32 e passa sob QEMU.
   - Sob o emulador, os benchmarks do pipeline usam o mesmo limite de tempo dos sanitizers (27–52 s, acima dos 30 s normais).
@@ -194,7 +195,6 @@ Regressões encontradas e corrigidas:
 
 ### Trabalhos futuros opcionais
 
-- Aplicação dos frames de replay atrás de uma interface de exibição.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
 
