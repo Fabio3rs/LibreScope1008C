@@ -31,6 +31,8 @@
 #include "hantek/automotive/catalog.hpp"
 #include "hantek/automotive/ignition_analyzer.hpp"
 
+#include "hantek/presentation/replay_frames.hpp"
+
 namespace hantek::presentation {
 
 bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
@@ -378,20 +380,11 @@ void OscilloscopeController::advance_replay() {
         gap_neighbor_.reset();
         emit replayPositionChanged();
     }
-    struct Frame {
-        std::expected<core::SampleBatch, recording::ReadError> batch;
-        std::array<core::ChannelStatistics, 8> stats{};
-        std::optional<GapNeighbor> previous;
-        QString gap;
-        QString error;
-        bool terminal_gap = false;
-        std::optional<size_t> cache_bytes;
-    };
     const auto reader = replay_reader_;
     const auto index = replay_index_;
     const auto block = replay_block_;
     replay_pending_ = true;
-    auto* watcher = new QFutureWatcher<std::shared_ptr<Frame>>(this);
+    auto* watcher = new QFutureWatcher<std::shared_ptr<ReplayFrame>>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, reader, index] {
         const auto frame = watcher->result();
         watcher->deleteLater();
@@ -444,62 +437,7 @@ void OscilloscopeController::advance_replay() {
         emit measurementsUpdated();
     });
     watcher->setFuture(QtConcurrent::run([reader, index, block, stop = replay_stop_.get_token()] {
-        auto frame = std::make_shared<Frame>();
-        const auto prepare = [](core::SampleBatch& batch, std::array<core::ChannelStatistics, 8>& stats) {
-            batch.source = core::SignalSource::RecordingReplay;
-            for (size_t ch = 0; ch < 8; ++ch) {
-                if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty())
-                    core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
-                stats[ch] = batch.calculate_statistics(ch);
-            }
-        };
-        if (index) {
-            frame->batch = std::unexpected(recording::ReadError::EndOfFile);
-            const auto blocks = index->total_blocks();
-            if (block < blocks) {
-                const auto& entry = index->index_entry(block);
-                if (entry.gap_before) frame->gap = tr("Lacuna antes da sequência %1").arg(entry.seq_id);
-                auto batch = index->read_block(block);
-                if (batch) {
-                    frame->batch = std::move(*batch);
-                    if (entry.gap_before && block > 0 && !stop.stop_requested()) {
-                        if (auto previous = index->read_block(block - 1)) {
-                            const auto position = tr("Bloco %1 | %2").arg(previous->sequence_id).arg(frame->gap);
-                            auto& neighbor = frame->previous.emplace(GapNeighbor{std::move(*previous), {}, position});
-                            prepare(neighbor.batch, neighbor.stats);
-                        }
-                    }
-                } else {
-                    frame->error = tr("Falha ao ler sessão na sequência %1: %2")
-                        .arg(entry.seq_id)
-                        .arg(QString::fromLatin1(core::to_string(batch.error()).data()));
-                }
-                frame->cache_bytes = index->cache_memory_bytes();
-                if (block + 1 == blocks)
-                    frame->terminal_gap = index->has_terminal_gap_at_end();
-            } else if (index->has_terminal_gap_at_end()) {
-                frame->terminal_gap = true;
-            }
-        } else frame->batch = reader->read_next_recovering([&](const recording::CaptureGap& gap) {
-            frame->terminal_gap = !gap.resumed_sequence;
-            QString cause;
-            using recording::ReadError;
-            switch (gap.reason) {
-            case ReadError::ChecksumMismatch: cause = tr("CRC inválido"); break;
-            case ReadError::AcquisitionError: cause = tr("falha de aquisição"); break;
-            case ReadError::PayloadTruncated: cause = tr("bloco incompleto"); break;
-            case ReadError::InvalidBlock: cause = tr("bloco inválido"); break;
-            case ReadError::ExtraData: cause = tr("dados inesperados"); break;
-            case ReadError::SequenceGap: cause = tr("sequência interrompida"); break;
-            default: cause = QString::fromLatin1(recording::to_string(gap.reason).data()); break;
-            }
-            frame->gap = tr("Lacuna (%1), esperada %2, retomada %3 (bytes %4–%5)").arg(cause)
-                .arg(gap.expected_sequence ? QString::number(*gap.expected_sequence) : QStringLiteral("?"))
-                .arg(gap.resumed_sequence ? QString::number(*gap.resumed_sequence) : tr("indisponível"))
-                .arg(gap.begin_offset).arg(gap.end_offset);
-        }, stop);
-        if (frame->batch) prepare(*frame->batch, frame->stats);
-        return frame;
+        return std::make_shared<ReplayFrame>(read_replay_frame(reader, index, block, stop));
     }));
 }
 

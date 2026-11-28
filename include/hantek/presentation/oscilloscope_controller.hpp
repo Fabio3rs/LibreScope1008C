@@ -37,6 +37,7 @@
 #include "hantek/service/acquisition.hpp"
 #include "hantek/presentation/service_link.hpp"
 #include "hantek/presentation/spectrum_engine.hpp"
+#include "hantek/presentation/replay_frames.hpp"
 
 namespace hantek::presentation {
 
@@ -628,12 +629,7 @@ private:
     bool scope_csv_loaded_{false};
     QString replay_export_status_;
     std::shared_ptr<std::atomic<bool>> replay_export_cancel_;
-    struct GapNeighbor {
-        core::SampleBatch batch;
-        std::array<core::ChannelStatistics, 8> stats;
-        QString position;
-        bool showing_before{};
-    };
+    using GapNeighbor = ReplayNeighbor;
     std::optional<GapNeighbor> gap_neighbor_;
     bool replay_pending_{}, replay_eof_{};
     void detach_service();
