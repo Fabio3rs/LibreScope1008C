@@ -452,9 +452,9 @@ int main(int argc, char* argv[]) {
         if (service) {
             scope_ctrl.set_mode(2);
             if (analysis) {
-                scope_ctrl.set_fft_channel(0);
-                scope_ctrl.set_fft_size(fftPoints);
-                scope_ctrl.set_fft_enabled(true);
+                scope_ctrl.spectrum().set_channel(0);
+                scope_ctrl.spectrum().set_size(fftPoints);
+                scope_ctrl.spectrum().set_enabled(true);
                 scope_ctrl.set_math_channel_a(0);
                 scope_ctrl.set_math_channel_b(1);
                 scope_ctrl.set_math_operator(1);
@@ -472,8 +472,8 @@ int main(int argc, char* argv[]) {
                 const bool hasSamples = !scope_ctrl.get_channel_data_copy(ch).empty();
                 if (hasSamples != (ch < channelCount)) return false;
             }
-            return !analysis || (scope_ctrl.fft_valid() && scope_ctrl.math_valid() &&
-                std::llround(scope_ctrl.fft_window_duration() * scope_ctrl.get_sample_rate()) == fftPoints &&
+            return !analysis || (scope_ctrl.spectrum().valid() && scope_ctrl.math_valid() &&
+                std::llround(scope_ctrl.spectrum().window_duration() * scope_ctrl.get_sample_rate()) == fftPoints &&
                 scope_ctrl.get_math_data_copy().size() >= fftPoints);
         })) return smoke_failure(__LINE__);
         QTest::qWait(1000);
@@ -826,8 +826,8 @@ int main(int argc, char* argv[]) {
         !deskew->property("displayText").toString().startsWith("1500"))
         return smoke_failure(__LINE__);
     scope_ctrl.set_xy_deskew_seconds(savedDeskew);
-    const auto savedWindow = scope_ctrl.fft_window();
-    const auto savedScale = scope_ctrl.fft_scale();
+    const auto savedWindow = scope_ctrl.spectrum().window();
+    const auto savedScale = scope_ctrl.spectrum().scale();
     if (!fftWindow || !fftScale)
         return smoke_failure(__LINE__);
     using dsp::FftScaleType;
@@ -844,7 +844,7 @@ int main(int argc, char* argv[]) {
     int choice = 0;
     for (const auto& [expected, label] : windows) {
         if (!QMetaObject::invokeMethod(fftWindow, "activated", Q_ARG(int, choice)) ||
-            scope_ctrl.fft_window() != static_cast<int>(expected) ||
+            scope_ctrl.spectrum().window() != static_cast<int>(expected) ||
             fftWindow->property("currentText").toString() != QLatin1String(label))
             return smoke_failure(__LINE__);
         ++choice;
@@ -852,13 +852,13 @@ int main(int argc, char* argv[]) {
     choice = 0;
     for (const auto& [expected, label] : scales) {
         if (!QMetaObject::invokeMethod(fftScale, "activated", Q_ARG(int, choice)) ||
-            scope_ctrl.fft_scale() != static_cast<int>(expected) ||
+            scope_ctrl.spectrum().scale() != static_cast<int>(expected) ||
             fftScale->property("currentText").toString() != QLatin1String(label))
             return smoke_failure(__LINE__);
         ++choice;
     }
-    scope_ctrl.set_fft_window(savedWindow);
-    scope_ctrl.set_fft_scale(savedScale);
+    scope_ctrl.spectrum().set_window(savedWindow);
+    scope_ctrl.spectrum().set_scale(savedScale);
     if (analysisDialog) {
         QMetaObject::invokeMethod(analysisDialog, "open");
         for (int i = 0; i < 10; ++i) {
@@ -1584,9 +1584,9 @@ int main(int argc, char* argv[]) {
     scope_ctrl.set_math_scalar_b(1);
     scope_ctrl.set_math_use_scalar_b(true);
     scope_ctrl.set_math_enabled(true);
-    scope_ctrl.set_fft_channel(0);
-    scope_ctrl.set_fft_size(256);
-    scope_ctrl.set_fft_enabled(true);
+    scope_ctrl.spectrum().set_channel(0);
+    scope_ctrl.spectrum().set_size(256);
+    scope_ctrl.spectrum().set_enabled(true);
     constexpr double tau = 6.283185307179586;
     auto make_tone = [&](float baseline, int bin) {
         block.channels[0].resize(256);
@@ -1688,7 +1688,7 @@ int main(int argc, char* argv[]) {
             scope_ctrl.cursor_volt2_readout() != QStringLiteral("---")) return smoke_failure(__LINE__);
         const auto frequency = sequence == 0 ? 62.5 : 125.0;
         if (!QTest::qWaitFor([&] {
-            return scope_ctrl.fft_valid() && std::abs(scope_ctrl.fft_peak_frequency() - frequency) < 3.91;
+            return scope_ctrl.spectrum().valid() && std::abs(scope_ctrl.spectrum().peak_frequency() - frequency) < 3.91;
         })) return smoke_failure(__LINE__);
     }
     scope_ctrl.set_cursor_mode(savedCursorMode);
@@ -1699,7 +1699,7 @@ int main(int argc, char* argv[]) {
     auto* spectrum = analysisDialog->findChild<QQuickItem*>("fftSpectrum");
     if (!spectrum || !QTest::qWaitFor([&] {
             return spectrum->isVisible() && spectrum->width() > 100 &&
-                   scope_ctrl.getFftMagnitudes().size() == 129;
+                   scope_ctrl.spectrum().magnitudes().size() == 129;
         })) {
         std::cerr << "FAIL: replay FFT was not exposed to the spectrum plot\n";
         return smoke_failure(__LINE__);
@@ -1714,12 +1714,12 @@ int main(int argc, char* argv[]) {
     std::cout << "Replay FFT Canvas request-to-painted: "
               << std::chrono::duration<double, std::milli>(
                      std::chrono::steady_clock::now() - paintStart).count() << " ms\n";
-    const auto realWindowDuration = scope_ctrl.fft_window_duration();
-    scope_ctrl.set_fft_size(65536);
+    const auto realWindowDuration = scope_ctrl.spectrum().window_duration();
+    scope_ctrl.spectrum().set_size(65536);
     if (!QTest::qWaitFor([&] {
-            return spectrum->isVisible() && scope_ctrl.fft_valid() &&
-                   scope_ctrl.getFftMagnitudes().size() == 32769 &&
-                   scope_ctrl.fft_window_duration() == realWindowDuration;
+            return spectrum->isVisible() && scope_ctrl.spectrum().valid() &&
+                   scope_ctrl.spectrum().magnitudes().size() == 32769 &&
+                   scope_ctrl.spectrum().window_duration() == realWindowDuration;
         })) return smoke_failure(__LINE__);
     spectrumPainted.clear();
     const auto deepPaintStart = std::chrono::steady_clock::now();
@@ -1735,9 +1735,9 @@ int main(int argc, char* argv[]) {
     for (int run = 0; run < fft_latency_runs; ++run) {
         for (const int size : {256, 65536}) {
             const auto requested = std::chrono::steady_clock::now();
-            scope_ctrl.set_fft_size(size);
+            scope_ctrl.spectrum().set_size(size);
             if (!QTest::qWaitFor([&] {
-                return scope_ctrl.fft_valid() && scope_ctrl.getFftMagnitudes().size() == size / 2 + 1;
+                return scope_ctrl.spectrum().valid() && scope_ctrl.spectrum().magnitudes().size() == size / 2 + 1;
             })) return smoke_failure(__LINE__);
             spectrumPainted.clear();
             if (!QMetaObject::invokeMethod(spectrum, "requestPaint") ||
@@ -1748,7 +1748,7 @@ int main(int argc, char* argv[]) {
         }
     }
     QMetaObject::invokeMethod(analysisDialog, "close");
-    scope_ctrl.set_fft_enabled(false);
+    scope_ctrl.spectrum().set_enabled(false);
     scope_ctrl.set_math_enabled(false);
 #endif
 
@@ -2210,11 +2210,11 @@ int main(int argc, char* argv[]) {
         std::cerr << "Grouped overview did not seek to the discontinuity\n";
         return smoke_failure(__LINE__);
     }
-    scope_ctrl.set_fft_channel(0);
-    scope_ctrl.set_fft_size(256);
-    scope_ctrl.set_fft_window(static_cast<int>(FftWindowType::Rectangular));
-    scope_ctrl.set_fft_scale(static_cast<int>(FftScaleType::Linear));
-    scope_ctrl.set_fft_enabled(true);
+    scope_ctrl.spectrum().set_channel(0);
+    scope_ctrl.spectrum().set_size(256);
+    scope_ctrl.spectrum().set_window(static_cast<int>(FftWindowType::Rectangular));
+    scope_ctrl.spectrum().set_scale(static_cast<int>(FftScaleType::Linear));
+    scope_ctrl.spectrum().set_enabled(true);
     scope_ctrl.set_math_channel_a(0);
     scope_ctrl.set_math_operator(static_cast<int>(dsp::MathOperator::Multiply));
     scope_ctrl.set_math_scalar_b(2);
@@ -2223,9 +2223,9 @@ int main(int argc, char* argv[]) {
     const auto replayAnalysisMatches = [&](double dc) {
         const std::vector<float> expectedMath(256, static_cast<float>(2 * dc));
         return QTest::qWaitFor([&] {
-            const auto magnitudes = scope_ctrl.getFftMagnitudes();
-            return scope_ctrl.fft_valid() && magnitudes.size() == 129 &&
-                std::abs(scope_ctrl.fft_window_duration() - 0.256) < 1e-9 &&
+            const auto magnitudes = scope_ctrl.spectrum().magnitudes();
+            return scope_ctrl.spectrum().valid() && magnitudes.size() == 129 &&
+                std::abs(scope_ctrl.spectrum().window_duration() - 0.256) < 1e-9 &&
                 magnitudes.front().toDouble() == dc && magnitudes[1].toDouble() == 0.0 &&
                 scope_ctrl.get_math_data_copy() == expectedMath;
         });
@@ -2265,7 +2265,7 @@ int main(int argc, char* argv[]) {
         scope_ctrl.replay_block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
-    scope_ctrl.set_fft_enabled(false);
+    scope_ctrl.spectrum().set_enabled(false);
     scope_ctrl.set_math_enabled(false);
     QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
     if (!scope_ctrl.exportReplayCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
@@ -2569,13 +2569,13 @@ int main(int argc, char* argv[]) {
         knownClock.time_quality = core::TimeQuality::HardwareClock;
         for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
             knownClock.channels[0][i] = std::sin(static_cast<double>(i) * 0.1);
-        xy.set_fft_enabled(true);
+        xy.spectrum().set_enabled(true);
         xy.set_math_enabled(true);
         xy.set_xy_mode_enabled(true);
         xy.update_channel_measurements(knownClock);
         if (!xy.math_valid() || !xy.xy_valid()) return smoke_failure(__LINE__);
         if (!xy.sample_timing_available() || xy.sample_timing_inferred()) return smoke_failure(__LINE__);
-        if (!QTest::qWaitFor([&] { return xy.fft_valid(); })) return smoke_failure(__LINE__);
+        if (!QTest::qWaitFor([&] { return xy.spectrum().valid(); })) return smoke_failure(__LINE__);
         xy.set_cursor_mode(3);
         xy.set_cursor1_time(0.001);
         xy.set_cursor2_time(0.002);
@@ -2584,7 +2584,7 @@ int main(int argc, char* argv[]) {
         if (xy.cursor_delta_time() == "---") return smoke_failure(__LINE__);
         xy.update_channel_measurements(unknownClock);
         if (xy.sample_timing_available() || xy.sample_timing_inferred()) return smoke_failure(__LINE__);
-        if (xy.fft_valid() || xy.math_valid() || xy.xy_valid()) return smoke_failure(__LINE__);
+        if (xy.spectrum().valid() || xy.math_valid() || xy.xy_valid()) return smoke_failure(__LINE__);
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() == "---") return smoke_failure(__LINE__);
         xy.set_cursor_mode(4);
         if (xy.cursor_delta_time() != "---" || xy.cursor_delta_voltage() != "---") return smoke_failure(__LINE__);
@@ -2596,7 +2596,7 @@ int main(int argc, char* argv[]) {
         xy.set_cursor_mode(0);
         xy.set_math_enabled(false);
         xy.set_xy_mode_enabled(false);
-        xy.set_fft_enabled(false);
+        xy.spectrum().set_enabled(false);
         for (const auto& diagnosis : {xy.runIgnitionAnalysis(), xy.runCrankshaftAnalysis(),
                                      xy.runInjectorAnalysis(), xy.runCkpCmpCorrelation()}) {
             const auto reason = diagnosis.value("quality_assessment", diagnosis.value("diagnostic_summary"));

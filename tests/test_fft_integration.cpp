@@ -270,17 +270,17 @@ void test_oscilloscope_controller_async_fft_integration() {
     controller.stop(); // Interrompe aquisição simulada de fundo para isolar o lote injetado
 
     // Configura e habilita FFT
-    controller.set_fft_channel(0);
-    controller.set_fft_window(1); // Hanning
-    controller.set_fft_scale(1);  // Decibels
-    controller.set_fft_size(1024);
-    controller.set_fft_enabled(true);
+    controller.spectrum().set_channel(0);
+    controller.spectrum().set_window(1); // Hanning
+    controller.spectrum().set_scale(1);  // Decibels
+    controller.spectrum().set_size(1024);
+    controller.spectrum().set_enabled(true);
 
-    TEST_ASSERT(controller.fft_enabled());
-    TEST_ASSERT(controller.fft_channel() == 0);
-    TEST_ASSERT(controller.fft_window() == 1);
-    TEST_ASSERT(controller.fft_scale() == 1);
-    TEST_ASSERT(controller.fft_size() == 1024);
+    TEST_ASSERT(controller.spectrum().enabled());
+    TEST_ASSERT(controller.spectrum().channel() == 0);
+    TEST_ASSERT(controller.spectrum().window() == 1);
+    TEST_ASSERT(controller.spectrum().scale() == 1);
+    TEST_ASSERT(controller.spectrum().size() == 1024);
 
     // Use a coherent tone so the RMS assertion does not include scalloping loss.
     constexpr double frequency = 20.0 * 50'000.0 / 1024.0;
@@ -293,42 +293,42 @@ void test_oscilloscope_controller_async_fft_integration() {
     }
 
     bool fft_notified = false;
-    QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, [&]() {
+    QObject::connect(&controller.spectrum(), &hantek::presentation::SpectrumEngine::resultUpdated, [&]() {
         fft_notified = true;
     });
 
     controller.update_channel_measurements(batch);
     for (int i = 0; i < 64; ++i) {
-        controller.set_fft_scale(i % 2);
+        controller.spectrum().set_scale(i % 2);
     }
-    controller.set_fft_scale(2);
+    controller.spectrum().set_scale(2);
     TEST_ASSERT(controller.findChildren<QFutureWatcherBase*>().size() == 1);
 
     // Processa eventos Qt aguardando a conclusão do cálculo assíncrono em segundo plano
     QTimer timer;
     timer.setSingleShot(true);
     QEventLoop loop;
-    QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, &loop, &QEventLoop::quit);
+    QObject::connect(&controller.spectrum(), &hantek::presentation::SpectrumEngine::resultUpdated, &loop, &QEventLoop::quit);
     QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
     timer.start(1000); // 1 segundo timeout
     loop.exec();
 
     TEST_ASSERT(fft_notified);
-    TEST_ASSERT(controller.fft_valid());
-    TEST_ASSERT_NEAR(controller.fft_peak_frequency(), frequency, 1e-6);
-    TEST_ASSERT_NEAR(controller.fft_peak_magnitude(), -3.0103, 0.01);
-    TEST_ASSERT_NEAR(controller.fft_nyquist_frequency(), 25'000.0, 1.0);
+    TEST_ASSERT(controller.spectrum().valid());
+    TEST_ASSERT_NEAR(controller.spectrum().peak_frequency(), frequency, 1e-6);
+    TEST_ASSERT_NEAR(controller.spectrum().peak_magnitude(), -3.0103, 0.01);
+    TEST_ASSERT_NEAR(controller.spectrum().nyquist_frequency(), 25'000.0, 1.0);
 
-    auto mags = controller.getFftMagnitudes();
-    auto phases = controller.getFftPhases();
-    auto freqs = controller.getFftFrequencies();
+    auto mags = controller.spectrum().magnitudes();
+    auto phases = controller.spectrum().phases();
+    auto freqs = controller.spectrum().frequencies();
 
     TEST_ASSERT(!mags.isEmpty());
     TEST_ASSERT(!phases.isEmpty());
     TEST_ASSERT(!freqs.isEmpty());
     TEST_ASSERT(mags.size() == phases.size());
     TEST_ASSERT(mags.size() == freqs.size());
-    const auto envelope = controller.getFftEnvelope(16);
+    const auto envelope = controller.spectrum().envelope(16);
     TEST_ASSERT(envelope.size() <= 34);
     TEST_ASSERT(envelope.front().toPointF().x() == 0.0);
     TEST_ASSERT(envelope.back().toPointF().x() == 1.0);
@@ -338,18 +338,18 @@ void test_oscilloscope_controller_async_fft_integration() {
         const auto point = value.toPointF();
         TEST_ASSERT(point.x() > previous_x);
         previous_x = point.x();
-        if (std::abs(point.x() * controller.fft_nyquist_frequency() - frequency) < 1e-6 &&
-            std::abs(point.y() - controller.fft_peak_magnitude()) < 1e-6)
+        if (std::abs(point.x() * controller.spectrum().nyquist_frequency() - frequency) < 1e-6 &&
+            std::abs(point.y() - controller.spectrum().peak_magnitude()) < 1e-6)
             peak_found = true;
     }
     TEST_ASSERT(peak_found);
-    TEST_ASSERT(controller.getFftEnvelope(16) == envelope);
-    TEST_ASSERT(controller.getFftEnvelope(32) != envelope);
-    TEST_ASSERT(controller.getFftEnvelope(16) == envelope);
+    TEST_ASSERT(controller.spectrum().envelope(16) == envelope);
+    TEST_ASSERT(controller.spectrum().envelope(32) != envelope);
+    TEST_ASSERT(controller.spectrum().envelope(16) == envelope);
 
     std::vector<double> published;
-    QObject::connect(&controller, &presentation::OscilloscopeController::fftResultUpdated, &loop, [&] {
-        if (controller.fft_valid()) published.push_back(controller.fft_peak_frequency());
+    QObject::connect(&controller.spectrum(), &hantek::presentation::SpectrumEngine::resultUpdated, &loop, [&] {
+        if (controller.spectrum().valid()) published.push_back(controller.spectrum().peak_frequency());
     });
     controller.update_channel_measurements(batch);
     for (size_t i = 0; i < batch.channels[0].size(); ++i) {
@@ -364,37 +364,37 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(published.size() == 2);
     TEST_ASSERT_NEAR(published[0], frequency, 1e-6);
     TEST_ASSERT_NEAR(published[1], 2.0 * frequency, 1e-6);
-    TEST_ASSERT(controller.getFftEnvelope(16) != envelope);
+    TEST_ASSERT(controller.spectrum().envelope(16) != envelope);
 
-    controller.set_fft_scale(0);
-    TEST_ASSERT(!controller.fft_valid());
-    TEST_ASSERT(controller.getFftMagnitudes().isEmpty());
+    controller.spectrum().set_scale(0);
+    TEST_ASSERT(!controller.spectrum().valid());
+    TEST_ASSERT(controller.spectrum().magnitudes().isEmpty());
     timer.start(1000);
     loop.exec();
-    TEST_ASSERT(controller.fft_valid());
-    TEST_ASSERT_NEAR(controller.fft_peak_magnitude(), 1.0, 0.001);
+    TEST_ASSERT(controller.spectrum().valid());
+    TEST_ASSERT_NEAR(controller.spectrum().peak_magnitude(), 1.0, 0.001);
 
-    controller.set_fft_enabled(false);
-    TEST_ASSERT(!controller.fft_valid());
-    TEST_ASSERT(controller.getFftMagnitudes().isEmpty());
-    TEST_ASSERT(controller.getFftEnvelope(16).isEmpty());
+    controller.spectrum().set_enabled(false);
+    TEST_ASSERT(!controller.spectrum().valid());
+    TEST_ASSERT(controller.spectrum().magnitudes().isEmpty());
+    TEST_ASSERT(controller.spectrum().envelope(16).isEmpty());
 }
 
 void test_fft_unavailable_status() {
     hantek::presentation::OscilloscopeController controller;
     controller.stop();
-    controller.set_fft_channel(0);
-    controller.set_fft_enabled(true);
+    controller.spectrum().set_channel(0);
+    controller.spectrum().set_enabled(true);
     hantek::core::SampleBatch batch;
     batch.channels[0] = {0.0f, 1.0f, -1.0f};
     batch.sample_rate_hz = 1000.0;
     controller.update_channel_measurements(batch);
-    TEST_ASSERT(!controller.fft_valid());
-    TEST_ASSERT(controller.fft_status_text().contains("Trecho atual: 3"));
+    TEST_ASSERT(!controller.spectrum().valid());
+    TEST_ASSERT(controller.spectrum().status_text().contains("Trecho atual: 3"));
     batch.sample_rate_hz = 0.0;
     controller.update_channel_measurements(batch);
-    TEST_ASSERT(!controller.fft_valid());
-    TEST_ASSERT(controller.fft_status_text().contains("Taxa de amostragem"));
+    TEST_ASSERT(!controller.spectrum().valid());
+    TEST_ASSERT(controller.spectrum().status_text().contains("Taxa de amostragem"));
 }
 
 void test_fft_padding_nyquist_and_gaps() {

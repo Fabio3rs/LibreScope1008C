@@ -342,9 +342,9 @@ int main(int argc, char** argv) {
             gui.configureServiceMask("sim", 137, 3);
             gui.configureServiceMask("sim", 129, 3);
             gui.configureServiceMask("sim", 130, 3);
-            gui.set_fft_channel(1);
-            gui.set_fft_size(4096);
-            gui.set_fft_enabled(true);
+            gui.spectrum().set_channel(1);
+            gui.spectrum().set_size(4096);
+            gui.spectrum().set_enabled(true);
             gui.set_math_channel_a(1);
             gui.set_math_use_scalar_b(true);
             gui.set_math_scalar_b(1);
@@ -405,8 +405,8 @@ int main(int argc, char** argv) {
                         "preview coordinate did not locate its sample");
                 previous = sample;
             }
-            require(poll([&] { return gui.fft_valid() &&
-                std::abs(gui.fft_peak_frequency() - 100.0) <= gui.fft_frequency_step() &&
+            require(poll([&] { return gui.spectrum().valid() &&
+                std::abs(gui.spectrum().peak_frequency() - 100.0) <= gui.spectrum().frequency_step() &&
                 gui.math_valid() && gui.get_math_data_copy().size() > 512 &&
                 gui.xy_valid() && gui.get_xy_data_copy().size() == 4000; }),
                 "Qt analyzed the display envelope instead of the full service window");
@@ -425,7 +425,7 @@ int main(int argc, char** argv) {
             require(!start(), "duplicate start accepted");
             file = QString::fromStdString(data.status->file);
             gui.set_mode(1);
-            require(!gui.fft_valid() && !gui.math_valid(), "service analysis leaked into another mode");
+            require(!gui.spectrum().valid() && !gui.math_valid(), "service analysis leaked into another mode");
             require(gui.trigger_channel() == 5 && gui.trigger_level() == 1.5,
                     "remote trigger changes leaked into replay");
             gui.set_mode(2);
@@ -643,9 +643,9 @@ int main(int argc, char** argv) {
             require(manifest.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
                     manifest.write(resumedJson) == resumedJson.size(), "writing resumed session manifest failed");
             manifest.close();
-            inspect.set_fft_channel(1);
-            inspect.set_fft_size(1024);
-            inspect.set_fft_enabled(true);
+            inspect.spectrum().set_channel(1);
+            inspect.spectrum().set_size(1024);
+            inspect.spectrum().set_enabled(true);
             require(inspect.loadReplayManifest(manifest.fileName()), "resumed session open failed");
             require(poll([&] {
                 const auto overview = inspect.replay_overview();
@@ -653,21 +653,21 @@ int main(int argc, char** argv) {
                        overview.front().toList().value(0).isValid() &&
                        !overview.back().toList().value(0).isValid() &&
                        !overview.back().toList().value(2).toBool() &&
-                       inspect.get_channel_data_copy(1) == before && inspect.fft_valid();
+                       inspect.get_channel_data_copy(1) == before && inspect.spectrum().valid();
             }), "replay overview selected a channel with no samples at the start of the session");
 
             const auto unreadablePath = dir.filePath("terminal-resumed-moved.lsrec");
             require(QFile::rename(resumedPath, unreadablePath), "removing the indexed replay segment failed");
             inspect.single();
             require(poll([&] { return inspect.replay_position().startsWith("Falha ao ler sessão na sequência 1:") &&
-                                      inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid(); }),
+                                      inspect.get_channel_data_copy(1).empty() && !inspect.spectrum().valid(); }),
                     "failed indexed read displayed the previous waveform or FFT");
             require(QFile::rename(unreadablePath, resumedPath), "restoring the indexed replay segment failed");
             inspect.single();
             require(poll([&] {
                 return inspect.replay_position().startsWith("Bloco 1") &&
                        inspect.get_channel_data_copy(0) == resumedBatch.channels[0] &&
-                       inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid();
+                       inspect.get_channel_data_copy(1).empty() && !inspect.spectrum().valid();
             }), "replay did not resume with the restored segment");
         }
         auto tone = sim(1, 3, Mode::Roll);
@@ -698,31 +698,31 @@ int main(int argc, char** argv) {
             viewer.set_math_use_scalar_b(true);
             viewer.set_math_scalar_b(1);
             viewer.set_math_enabled(true);
-            viewer.set_fft_channel(0);
-            viewer.set_fft_size(4096);
-            viewer.set_fft_size(4097);
-            require(viewer.fft_size() == 4096, "controller accepted an unsupported FFT size");
-            viewer.set_fft_enabled(true);
+            viewer.spectrum().set_channel(0);
+            viewer.spectrum().set_size(4096);
+            viewer.spectrum().set_size(4097);
+            require(viewer.spectrum().size() == 4096, "controller accepted an unsupported FFT size");
+            viewer.spectrum().set_enabled(true);
             require(poll([&] { return viewer.service_ready() && viewer.math_valid() &&
                     viewer.get_math_data_copy().size() == 4000 &&
                     viewer.get_channel_data_copy(0).size() == 512 &&
-                    viewer.fft_valid() && std::abs(viewer.fft_peak_frequency() - 1000.0) <= viewer.fft_frequency_step(); }),
+                    viewer.spectrum().valid() && std::abs(viewer.spectrum().peak_frequency() - 1000.0) <= viewer.spectrum().frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");
             require(viewer.history_budget_bytes() == static_cast<qint64>(status().history.configured_budget_bytes) &&
                     viewer.history_used_bytes() > 0 && viewer.history_used_bytes() <= viewer.history_budget_bytes(),
                     "local analysis overwrote the service history telemetry");
-            const auto initialStep = viewer.fft_frequency_step();
+            const auto initialStep = viewer.spectrum().frequency_step();
             QElapsedTimer deepAnalysisTimer;
             deepAnalysisTimer.start();
-            viewer.set_fft_size(65536);
+            viewer.spectrum().set_size(65536);
             require(poll([&] {
-                const auto rate = 2 * viewer.fft_nyquist_frequency();
-                const auto step = viewer.fft_frequency_step();
+                const auto rate = 2 * viewer.spectrum().nyquist_frequency();
+                const auto step = viewer.spectrum().frequency_step();
                 return viewer.analysis_window_points() == 65000 && viewer.service_ready() &&
-                    viewer.get_channel_data_copy(0).size() == 512 && viewer.fft_valid() &&
+                    viewer.get_channel_data_copy(0).size() == 512 && viewer.spectrum().valid() &&
                     step < initialStep && std::abs(step * 65536 - rate) < 1e-6 &&
-                    std::abs(viewer.fft_window_duration() * rate - 65000) < 1e-6 &&
-                    std::abs(viewer.fft_peak_frequency() - 1000.0) <= step;
+                    std::abs(viewer.spectrum().window_duration() * rate - 65000) < 1e-6 &&
+                    std::abs(viewer.spectrum().peak_frequency() - 1000.0) <= step;
             }),
                     "Qt did not compute FFT from the deep Roll window");
             std::cout << "Deep Roll IPC and FFT ready in " << deepAnalysisTimer.elapsed() << " ms\n";
@@ -732,10 +732,10 @@ int main(int argc, char** argv) {
             for (int i = 0; i < geometryIterations; ++i) {
                 QElapsedTimer geometryTimer;
                 geometryTimer.start();
-                const auto full = viewer.getFftMagnitudes();
+                const auto full = viewer.spectrum().magnitudes();
                 fullGeometryNs += geometryTimer.nsecsElapsed();
                 geometryTimer.restart();
-                const auto envelope = viewer.getFftEnvelope(800);
+                const auto envelope = viewer.spectrum().envelope(800);
                 envelopeGeometryNs += geometryTimer.nsecsElapsed();
                 require(full.size() == 32769 && envelope.size() >= 2 && envelope.size() <= 1602,
                         "deep FFT returned unexpected plot geometry");
@@ -810,13 +810,13 @@ int main(int argc, char** argv) {
         }
         {
             hantek::presentation::OscilloscopeController replay;
-            replay.set_fft_channel(0);
-            replay.set_fft_size(1024);
-            replay.set_fft_enabled(true);
+            replay.spectrum().set_channel(0);
+            replay.spectrum().set_size(1024);
+            replay.spectrum().set_enabled(true);
             require(replay.loadLsrecFile(rollFile), "1 kHz LSREC replay did not open");
-            require(poll([&] { return replay.fft_valid() && replay.get_channel_data_copy(0).size() == 1000 &&
+            require(poll([&] { return replay.spectrum().valid() && replay.get_channel_data_copy(0).size() == 1000 &&
                     replay.analysis_window_points() == 1000 &&
-                    std::abs(replay.fft_peak_frequency() - 1000.0) <= replay.fft_frequency_step(); }),
+                    std::abs(replay.spectrum().peak_frequency() - 1000.0) <= replay.spectrum().frequency_step(); }),
                     "1 kHz LSREC replay FFT did not match the reference within one bin");
         }
         {

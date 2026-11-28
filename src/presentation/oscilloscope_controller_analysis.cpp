@@ -36,76 +36,20 @@ namespace hantek::presentation {
 // The spectrum is computed by SpectrumEngine from the channel window this
 // controller currently displays.
 void OscilloscopeController::setup_spectrum() {
-    spectrum_.set_source([this](int channel, std::size_t points) -> std::optional<SpectrumEngine::Input> {
+    spectrum_.set_source([this](int channel, std::size_t points) -> std::expected<SpectrumEngine::Input, QString> {
         std::lock_guard lock(data_mutex_);
-        if (channel < 0 || channel >= 8 || !latest_batch_.has_voltage_samples(channel) ||
-            !latest_batch_.is_sample_rate_valid())
-            return std::nullopt;
+        if (channel < 0 || channel >= 8 || !latest_batch_.has_voltage_samples(channel))
+            return std::unexpected(tr("Canal selecionado sem amostras para FFT."));
+        if (!latest_batch_.is_sample_rate_valid()) return std::unexpected(tr("Taxa de amostragem indisponível para FFT."));
         const auto& samples = latest_batch_.channels[channel];
-        if (samples.size() < 16) return std::nullopt;
+        if (samples.size() < 16)
+            return std::unexpected(tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.").arg(samples.size()));
         return SpectrumEngine::Input{
             std::vector<float>(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(std::min(samples.size(), points))),
             latest_batch_.sample_rate_hz};
     });
-    connect(&spectrum_, &SpectrumEngine::resultUpdated, this, &OscilloscopeController::fftResultUpdated);
-    connect(&spectrum_, &SpectrumEngine::statusChanged, this, &OscilloscopeController::fftStatusChanged);
-}
-
-void OscilloscopeController::set_fft_enabled(bool enabled) {
-    if (!spectrum_.set_enabled(enabled)) return;
-    update_service_subscription();
-    emit fftEnabledChanged(enabled);
-}
-
-void OscilloscopeController::set_fft_channel(int ch) {
-    if (spectrum_.set_channel(ch)) emit fftChannelChanged(ch);
-}
-
-void OscilloscopeController::set_fft_window(int win) {
-    if (spectrum_.set_window(win)) emit fftWindowChanged(win);
-}
-
-void OscilloscopeController::set_fft_scale(int sc) {
-    if (spectrum_.set_scale(sc)) emit fftScaleChanged(sc);
-}
-
-void OscilloscopeController::set_fft_size(int sz) {
-    if (!spectrum_.set_size(sz)) return;
-    update_service_subscription();
-    emit fftSizeChanged(sz);
-}
-
-double OscilloscopeController::fft_peak_frequency() const { return spectrum_.read([](const auto& r) { return r.peak_frequency; }); }
-double OscilloscopeController::fft_peak_magnitude() const { return spectrum_.read([](const auto& r) { return r.peak_magnitude; }); }
-double OscilloscopeController::fft_frequency_step() const { return spectrum_.read([](const auto& r) { return r.frequency_step; }); }
-double OscilloscopeController::fft_nyquist_frequency() const { return spectrum_.read([](const auto& r) { return r.nyquist_frequency; }); }
-double OscilloscopeController::fft_window_duration() const { return spectrum_.read([](const auto& r) { return r.window_duration; }); }
-bool OscilloscopeController::fft_valid() const { return spectrum_.read([](const auto& r) { return r.valid; }); }
-
-static QVariantList to_variant_list(const std::vector<double>& values) {
-    QVariantList list;
-    list.reserve(static_cast<qsizetype>(values.size()));
-    for (double v : values) list.append(v);
-    return list;
-}
-
-QVariantList OscilloscopeController::getFftMagnitudes() const {
-    return spectrum_.read([](const auto& r) { return to_variant_list(r.magnitudes); });
-}
-
-QVariantList OscilloscopeController::getFftEnvelope(int columns) const { return spectrum_.envelope(columns); }
-
-QVariantList OscilloscopeController::getFftPhases() const {
-    return spectrum_.read([](const auto& r) { return to_variant_list(r.phases); });
-}
-
-QVariantList OscilloscopeController::getFftFrequencies() const {
-    return spectrum_.read([](const auto& r) {
-        QVariantList list;
-        list.reserve(static_cast<qsizetype>(r.magnitudes.size()));
-        for (size_t i = 0; i < r.magnitudes.size(); ++i) list.append(static_cast<double>(i) * r.frequency_step);
-        return list;
-    });
+    // Deep Roll FFTs change what the service sends.
+    connect(&spectrum_, &SpectrumEngine::configChanged, this, [this] { update_service_subscription(); });
 }
 
 void OscilloscopeController::refresh_replay_analysis() {
@@ -123,24 +67,6 @@ void OscilloscopeController::refresh_replay_analysis() {
     trigger_math_calculation();
     trigger_xy_calculation();
     trigger_cursor_calculation();
-}
-
-QString OscilloscopeController::fft_status_text() const {
-    if (!spectrum_.enabled()) return tr("FFT desativada.");
-    const int fft_channel_ = spectrum_.channel();
-    if (fft_valid()) return {};
-    {
-        std::lock_guard lock(data_mutex_);
-        if (fft_channel_ < 0 || fft_channel_ >= 8 || !latest_batch_.has_voltage_samples(fft_channel_))
-            return tr("Canal selecionado sem amostras para FFT.");
-        if (!latest_batch_.is_sample_rate_valid())
-            return tr("Taxa de amostragem indisponível para FFT.");
-        const auto count = latest_batch_.channels[fft_channel_].size();
-        if (count < 16)
-            return tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.").arg(count);
-    }
-    if (spectrum_.pending()) return tr("Calculando FFT…");
-    return tr("Trecho atual sem espectro válido.");
 }
 
 void OscilloscopeController::trigger_fft_calculation(bool new_samples) {

@@ -128,22 +128,12 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(int channelCount READ channel_count CONSTANT)
 
     // Ferramenta de Análise FFT Integrada (G21)
-    Q_PROPERTY(bool fftEnabled READ fft_enabled WRITE set_fft_enabled NOTIFY fftEnabledChanged)
-    Q_PROPERTY(int fftChannel READ fft_channel WRITE set_fft_channel NOTIFY fftChannelChanged)
-    Q_PROPERTY(int fftWindow READ fft_window WRITE set_fft_window NOTIFY fftWindowChanged)
-    Q_PROPERTY(int fftScale READ fft_scale WRITE set_fft_scale NOTIFY fftScaleChanged)
-    Q_PROPERTY(int fftSize READ fft_size WRITE set_fft_size NOTIFY fftSizeChanged)
-    Q_PROPERTY(double fftPeakFrequency READ fft_peak_frequency NOTIFY fftResultUpdated)
-    Q_PROPERTY(double fftPeakMagnitude READ fft_peak_magnitude NOTIFY fftResultUpdated)
-    Q_PROPERTY(double fftFrequencyStep READ fft_frequency_step NOTIFY fftResultUpdated)
-    Q_PROPERTY(double fftWindowDuration READ fft_window_duration NOTIFY fftResultUpdated)
-    Q_PROPERTY(double fftNyquistFrequency READ fft_nyquist_frequency NOTIFY fftResultUpdated)
-    Q_PROPERTY(bool fftValid READ fft_valid NOTIFY fftResultUpdated)
-    Q_PROPERTY(QString fftStatusText READ fft_status_text NOTIFY fftStatusChanged)
     Q_PROPERTY(int sampleCount READ sample_count NOTIFY dataUpdated)
     Q_PROPERTY(double timeSpanSeconds READ time_span_seconds NOTIFY dataUpdated)
 
     // Canal Matemático Integrado (G22)
+    // FFT of a displayed channel; QML reads its settings and result here.
+    Q_PROPERTY(hantek::presentation::SpectrumEngine* spectrum READ spectrum_object CONSTANT)
     Q_PROPERTY(bool mathEnabled READ math_enabled WRITE set_math_enabled NOTIFY mathConfigChanged)
     Q_PROPERTY(int mathOperator READ math_operator WRITE set_math_operator NOTIFY mathConfigChanged)
     Q_PROPERTY(int mathChannelA READ math_channel_a WRITE set_math_channel_a NOTIFY mathConfigChanged)
@@ -330,10 +320,6 @@ public:
     Q_INVOKABLE double getChannelTimeSpan(int ch) const;
 
     // Métodos Q_INVOKABLE para extração de dados FFT (G21)
-    Q_INVOKABLE QVariantList getFftMagnitudes() const;
-    Q_INVOKABLE QVariantList getFftEnvelope(int columns) const;
-    Q_INVOKABLE QVariantList getFftPhases() const;
-    Q_INVOKABLE QVariantList getFftFrequencies() const;
 
     // Métodos Q_INVOKABLE para extração de dados do Canal Matemático (G22)
     Q_INVOKABLE QList<double> getMathSamples() const;
@@ -425,24 +411,10 @@ public:
     [[nodiscard]] QString generator_last_error() const { return generator_last_error_; }
     [[nodiscard]] bool generator_readback_supported() const noexcept { return generator_readback_supported_; }
 
-    [[nodiscard]] bool fft_enabled() const noexcept { return spectrum_.enabled(); }
-    void set_fft_enabled(bool enabled);
-    [[nodiscard]] int fft_channel() const noexcept { return spectrum_.channel(); }
-    void set_fft_channel(int ch);
-    [[nodiscard]] int fft_window() const noexcept { return spectrum_.window(); }
-    void set_fft_window(int win);
-    [[nodiscard]] int fft_scale() const noexcept { return spectrum_.scale(); }
-    void set_fft_scale(int sc);
-    [[nodiscard]] int fft_size() const noexcept { return spectrum_.size(); }
-    void set_fft_size(int sz);
-    [[nodiscard]] double fft_peak_frequency() const;
-    [[nodiscard]] double fft_peak_magnitude() const;
-    [[nodiscard]] double fft_frequency_step() const;
-    [[nodiscard]] double fft_window_duration() const;
-    [[nodiscard]] double fft_nyquist_frequency() const;
-    [[nodiscard]] QString fft_status_text() const;
-    [[nodiscard]] bool fft_valid() const;
     void trigger_fft_calculation(bool new_samples = false);
+    [[nodiscard]] SpectrumEngine& spectrum() noexcept { return spectrum_; }
+    [[nodiscard]] const SpectrumEngine& spectrum() const noexcept { return spectrum_; }
+    [[nodiscard]] SpectrumEngine* spectrum_object() noexcept { return &spectrum_; }
     void refresh_replay_analysis();
     void refresh_automotive_analysis(const core::SampleBatch& batch);
 
@@ -550,13 +522,6 @@ signals:
     void acquisitionStateChanged(const QString& state);
     void recordingChanged(bool recording);
     void historyTelemetryChanged();
-    void fftEnabledChanged(bool enabled);
-    void fftChannelChanged(int ch);
-    void fftWindowChanged(int win);
-    void fftScaleChanged(int scale);
-    void fftSizeChanged(int size);
-    void fftResultUpdated();
-    void fftStatusChanged();
     void mathConfigChanged();
     void mathResultUpdated();
     void xyConfigChanged();

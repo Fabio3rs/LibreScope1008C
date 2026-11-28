@@ -113,10 +113,10 @@ Dialog {
                             id: fftToggle
                             palette.windowText: "#E0E6ED"
                             text: "Ativar Análise Espectral FFT"
-                            checked: scopeController ? scopeController.fftEnabled : false
+                            checked: scopeController ? scopeController.spectrum.enabled : false
                             Layout.minimumHeight: 44
                             onToggled: {
-                                if (scopeController) scopeController.fftEnabled = checked
+                                if (scopeController) scopeController.spectrum.enabled = checked
                             }
                         }
                     }
@@ -130,40 +130,40 @@ Dialog {
                         Label { text: "Canal:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             model: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
-                            currentIndex: scopeController ? scopeController.fftChannel : 0
+                            currentIndex: scopeController ? scopeController.spectrum.channel : 0
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.fftChannel = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.spectrum.channel = idx }
                         }
 
                         Label { text: "Janela:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             objectName: "fftWindowSelector"
                             model: ["Retangular", "Hanning", "Hamming", "Blackman", "Bartlett", "Flat-Top"]
-                            currentIndex: scopeController ? scopeController.fftWindow : 1
+                            currentIndex: scopeController ? scopeController.spectrum.window : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.fftWindow = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.spectrum.window = idx }
                         }
 
                         Label { text: "Escala:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             objectName: "fftScaleSelector"
                             model: ["Pico (V)", "Pico (dB re 1 V)", "RMS (dBV)", "RMS (V)"]
-                            currentIndex: scopeController ? scopeController.fftScale : 1
+                            currentIndex: scopeController ? scopeController.spectrum.scale : 1
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.fftScale = idx }
+                            onActivated: (idx) => { if (scopeController) scopeController.spectrum.scale = idx }
                         }
 
                         Label { text: "Tamanho:"; color: ScopeTheme.textSecondary }
                         TouchComboBox {
                             readonly property var sizes: [256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
                             model: ["256 pts", "512 pts", "1024 pts", "2048 pts", "4096 pts", "8192 pts", "16384 pts", "32768 pts", "65536 pts"]
-                            currentIndex: scopeController ? sizes.indexOf(scopeController.fftSize) : 2
+                            currentIndex: scopeController ? sizes.indexOf(scopeController.spectrum.size) : 2
                             Layout.fillWidth: true
                             Layout.minimumHeight: 44
-                            onActivated: (idx) => { if (scopeController) scopeController.fftSize = sizes[idx] }
+                            onActivated: (idx) => { if (scopeController) scopeController.spectrum.size = sizes[idx] }
                         }
                     }
 
@@ -188,20 +188,20 @@ Dialog {
                             Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                text: scopeController && scopeController.fftValid
-                                      ? ("Pico: " + scopeController.fftPeakFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz @ " +
-                                         scopeController.fftPeakMagnitude.toLocaleString(Qt.locale(), 'f', 3) +
-                                         (scopeController.fftScale === 2 ? " dBV" :
-                                          scopeController.fftScale === 1 ? " dB re 1 V" :
-                                          scopeController.fftScale === 3 ? " V RMS" : " V"))
-                                      : (scopeController ? scopeController.fftStatusText : "")
+                                text: scopeController && scopeController.spectrum.valid
+                                      ? ("Pico: " + scopeController.spectrum.peakFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz @ " +
+                                         scopeController.spectrum.peakMagnitude.toLocaleString(Qt.locale(), 'f', 3) +
+                                         (scopeController.spectrum.scale === 2 ? " dBV" :
+                                          scopeController.spectrum.scale === 1 ? " dB re 1 V" :
+                                          scopeController.spectrum.scale === 3 ? " V RMS" : " V"))
+                                      : (scopeController ? scopeController.spectrum.statusText : "")
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.fftValid
-                                      ? ("Espaçamento entre bins: " + scopeController.fftFrequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
-                                         " Hz | Duração do sinal: " + (scopeController.fftWindowDuration * 1000).toLocaleString(Qt.locale(), 'f', 2) + " ms")
+                                text: scopeController && scopeController.spectrum.valid
+                                      ? ("Espaçamento entre bins: " + scopeController.spectrum.frequencyStep.toLocaleString(Qt.locale(), 'f', 2) +
+                                         " Hz | Duração do sinal: " + (scopeController.spectrum.windowDuration * 1000).toLocaleString(Qt.locale(), 'f', 2) + " ms")
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
@@ -213,30 +213,30 @@ Dialog {
                         objectName: "fftSpectrum"
                         Layout.fillWidth: true
                         Layout.preferredHeight: 144
-                        visible: root.opened && scopeController && scopeController.fftValid
+                        visible: root.opened && scopeController && scopeController.spectrum.valid
                         Accessible.name: "Espectro de frequência"
                         property color traceColor: ScopeTheme.borderHighlight
                         property color gridColor: ScopeTheme.border
                         property color labelColor: ScopeTheme.textSecondary
-                        property string unit: scopeController && scopeController.fftScale === 2 ? "dBV" :
-                                              scopeController && scopeController.fftScale === 1 ? "dB re 1 V" :
-                                              scopeController && scopeController.fftScale === 3 ? "V RMS" : "V"
+                        property string unit: scopeController && scopeController.spectrum.scale === 2 ? "dBV" :
+                                              scopeController && scopeController.spectrum.scale === 1 ? "dB re 1 V" :
+                                              scopeController && scopeController.spectrum.scale === 3 ? "V RMS" : "V"
                         onVisibleChanged: if (visible) requestPaint()
                         onTraceColorChanged: requestPaint()
                         onGridColorChanged: requestPaint()
                         onLabelColorChanged: requestPaint()
                         onUnitChanged: requestPaint()
                         Connections {
-                            target: scopeController
+                            target: scopeController ? scopeController.spectrum : null
                             enabled: spectrum.visible
-                            function onFftResultUpdated() { spectrum.requestPaint() }
+                            function onResultUpdated() { spectrum.requestPaint() }
                         }
                         onPaint: {
                             const ctx = getContext("2d")
                             ctx.clearRect(0, 0, width, height)
                             if (!visible || width < 100) return
                             const left = 52, right = width - 10, top = 12, bottom = height - 22
-                            const bins = scopeController.getFftEnvelope(Math.floor(right - left))
+                            const bins = scopeController.spectrum.envelope(Math.floor(right - left))
                             if (bins.length < 2) return
                             let low = Infinity, high = -Infinity
                             for (const point of bins) {
@@ -258,7 +258,7 @@ Dialog {
                             ctx.fillText(unit, 2, (top + bottom) / 2)
                             ctx.fillText("0 Hz", left, height - 6)
                             ctx.textAlign = "right"
-                            ctx.fillText(scopeController.fftNyquistFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz", right, height - 6)
+                            ctx.fillText(scopeController.spectrum.nyquistFrequency.toLocaleString(Qt.locale(), 'f', 1) + " Hz", right, height - 6)
                             ctx.strokeStyle = traceColor
                             ctx.beginPath()
                             for (let i = 0; i < bins.length; ++i) {

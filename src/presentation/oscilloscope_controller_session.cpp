@@ -74,11 +74,11 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     }
 
     // 4. FFT
-    doc.fft.enabled = fft_enabled();
-    doc.fft.channel = fft_channel();
-    doc.fft.window = fft_window();
-    doc.fft.scale = fft_scale();
-    doc.fft.size = fft_size();
+    doc.fft.enabled = spectrum_.enabled();
+    doc.fft.channel = spectrum_.channel();
+    doc.fft.window = spectrum_.window();
+    doc.fft.scale = spectrum_.scale();
+    doc.fft.size = spectrum_.size();
 
     // 5. Math
     doc.math.enabled = math_enabled();
@@ -262,11 +262,11 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     set_trigger_level(doc.trigger.level_volts);
 
     // 3. Ferramentas Analíticas
-    set_fft_enabled(doc.fft.enabled);
-    set_fft_channel(doc.fft.channel);
-    set_fft_window(doc.fft.window);
-    set_fft_scale(doc.fft.scale);
-    set_fft_size(doc.fft.size);
+    spectrum_.set_enabled(doc.fft.enabled);
+    spectrum_.set_channel(doc.fft.channel);
+    spectrum_.set_window(doc.fft.window);
+    spectrum_.set_scale(doc.fft.scale);
+    spectrum_.set_size(doc.fft.size);
 
     set_math_enabled(doc.math.enabled);
     set_math_operator(doc.math.op);
@@ -411,7 +411,7 @@ void OscilloscopeController::resetToDefaults() {
     set_trigger_slope(default_doc.trigger.slope);
     set_trigger_level(default_doc.trigger.level_volts);
 
-    set_fft_enabled(false);
+    spectrum_.set_enabled(false);
     set_math_enabled(false);
     set_xy_mode_enabled(false);
     set_cursor_mode(0);
@@ -461,7 +461,7 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["timebase"] = timebase_string();
     summary["triggerChannel"] = trigger_channel_ + 1;
     summary["triggerLevel"] = trigger_level_;
-    summary["fftEnabled"] = fft_enabled();
+    summary["fftEnabled"] = spectrum_.enabled();
     summary["mathEnabled"] = math_enabled();
     summary["xyEnabled"] = xy_mode_enabled();
     summary["cursorsEnabled"] = (cursor_mode() != 0);

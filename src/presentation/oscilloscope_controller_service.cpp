@@ -61,7 +61,7 @@ ServiceLink::Done OscilloscopeController::service_outcome(bool generator, bool h
 void OscilloscopeController::update_service_subscription(bool force) {
     if (mode_ != 2 || !service_link_.ready()) return;
     const bool roll = service_mode() == "roll";
-    const int points = roll && fft_enabled() && fft_size() > 4096 ? fft_size() : 0;
+    const int points = roll && spectrum_.enabled() && spectrum_.size() > 4096 ? spectrum_.size() : 0;
     service_link_.subscribe_preview(roll, points, service_outcome(), force);
 }
 

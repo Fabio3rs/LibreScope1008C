@@ -8,40 +8,69 @@
 
 namespace hantek::presentation {
 
-bool SpectrumEngine::changed(bool value) {
-    if (value) request();
-    return value;
+void SpectrumEngine::changed() {
+    emit configChanged();
+    request();
 }
 
-bool SpectrumEngine::set_enabled(bool enabled) {
-    if (enabled_ == enabled) return false;
+void SpectrumEngine::set_enabled(bool enabled) {
+    if (enabled_ == enabled) return;
     enabled_ = enabled;
-    return changed(true);
+    changed();
 }
-bool SpectrumEngine::set_channel(int channel) {
-    if (channel_ == channel || channel < 0 || channel >= 8) return false;
+void SpectrumEngine::set_channel(int channel) {
+    if (channel_ == channel || channel < 0 || channel >= 8) return;
     channel_ = channel;
-    return changed(true);
+    changed();
 }
-bool SpectrumEngine::set_window(int window) {
-    if (window_ == window || window < 0 || window > 5) return false;
+void SpectrumEngine::set_window(int window) {
+    if (window_ == window || window < 0 || window > 5) return;
     window_ = window;
-    return changed(true);
+    changed();
 }
-bool SpectrumEngine::set_scale(int scale) {
-    if (scale_ == scale || scale < 0 || scale > 3) return false;
+void SpectrumEngine::set_scale(int scale) {
+    if (scale_ == scale || scale < 0 || scale > 3) return;
     scale_ = scale;
-    return changed(true);
+    changed();
 }
-bool SpectrumEngine::set_size(int size) {
-    if (size_ == size || !dsp::FftProcessor::valid_configured_size(size)) return false;
+void SpectrumEngine::set_size(int size) {
+    if (size_ == size || !dsp::FftProcessor::valid_configured_size(size)) return;
     size_ = size;
-    return changed(true);
+    changed();
 }
 
 dsp::FftResult SpectrumEngine::result() const {
     std::lock_guard lock(mutex_);
     return result_;
+}
+
+QString SpectrumEngine::status_text() const {
+    if (!enabled_) return tr("FFT desativada.");
+    if (valid()) return {};
+    // The source reports why the current window cannot be transformed.
+    if (source_) {
+        if (auto input = source_(channel_, 16); !input) return input.error();
+    }
+    if (pending_) return tr("Calculando FFT…");
+    return tr("Trecho atual sem espectro válido.");
+}
+
+static QVariantList to_variant_list(const std::vector<double>& values) {
+    QVariantList list;
+    list.reserve(static_cast<qsizetype>(values.size()));
+    for (const double v : values) list.append(v);
+    return list;
+}
+
+QVariantList SpectrumEngine::magnitudes() const { return read([](const auto& r) { return to_variant_list(r.magnitudes); }); }
+QVariantList SpectrumEngine::phases() const { return read([](const auto& r) { return to_variant_list(r.phases); }); }
+QVariantList SpectrumEngine::frequencies() const {
+    return read([](const auto& r) {
+        QVariantList list;
+        list.reserve(static_cast<qsizetype>(r.magnitudes.size()));
+        for (std::size_t i = 0; i < r.magnitudes.size(); ++i) list.append(static_cast<double>(i) * r.frequency_step);
+        return list;
+    });
 }
 
 void SpectrumEngine::clear() {
@@ -74,7 +103,7 @@ void SpectrumEngine::request(bool new_samples) {
     // A running calculation picks this request up when it finishes.
     if (pending_) return;
     const auto points = static_cast<std::size_t>(size_ > 0 ? size_ : 1024);
-    auto input = source_ ? source_(channel_, points) : std::nullopt;
+    auto input = source_ ? source_(channel_, points) : std::unexpected(QString{});
     if (!input || input->samples.size() < 16 || input->sample_rate_hz <= 0.0) {
         ++configuration_;
         {
@@ -108,12 +137,7 @@ void SpectrumEngine::request(bool new_samples) {
     watcher->setFuture(QtConcurrent::run([input = std::move(*input), window, scale, points] {
         return dsp::FftProcessor::compute(input.samples, input.sample_rate_hz, window, scale, points);
     }));
-    bool valid;
-    {
-        std::lock_guard lock(mutex_);
-        valid = result_.valid;
-    }
-    if (!valid) emit statusChanged();
+    if (!valid()) emit statusChanged();
 }
 
 QVariantList SpectrumEngine::envelope(int columns) const {

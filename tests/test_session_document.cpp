@@ -467,9 +467,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     ctrl.set_trigger_level(2.2);
     ctrl.set_trigger_slope(1); // Falling
 
-    ctrl.set_fft_enabled(true);
-    ctrl.set_fft_channel(1);
-    ctrl.set_fft_window(2);
+    ctrl.spectrum().set_enabled(true);
+    ctrl.spectrum().set_channel(1);
+    ctrl.spectrum().set_window(2);
     ctrl.set_math_enabled(true);
     ctrl.set_math_operator(1); // Subtract
     ctrl.set_xy_mode_enabled(true);
@@ -533,7 +533,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.timebase_index() == 3);
     assert(ctrl.trigger_channel() == 0);
     assert(ctrl.trigger_slope() == 0);
-    assert(!ctrl.fft_enabled());
+    assert(!ctrl.spectrum().enabled());
     assert(!ctrl.math_enabled());
     assert(!ctrl.xy_mode_enabled());
     assert(ctrl.cursor_mode() == 0);
@@ -561,9 +561,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.trigger_slope() == 1);
     assert(std::abs(ctrl.trigger_level() - 2.2) < 1e-4);
 
-    assert(ctrl.fft_enabled());
-    assert(ctrl.fft_channel() == 1);
-    assert(ctrl.fft_window() == 2);
+    assert(ctrl.spectrum().enabled());
+    assert(ctrl.spectrum().channel() == 1);
+    assert(ctrl.spectrum().window() == 2);
     assert(ctrl.math_enabled());
     assert(ctrl.math_operator() == 1);
     assert(ctrl.xy_mode_enabled());
@@ -634,7 +634,7 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.getChannelVoltDiv(0) == 5.0);
     assert(fresh.isChannelInverted(0));
     assert(fresh.timebase_index() == 5);
-    assert(fresh.fft_enabled());
+    assert(fresh.spectrum().enabled());
     assert(fresh.grid_style() == "cross");
     assert(fresh.language() == "en-US");
     assert(fresh.generator_configured());
