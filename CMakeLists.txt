@@ -220,6 +220,10 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
             include/hantek/storage/report_generator.hpp
             src/presentation/oscilloscope_controller.cpp
         src/presentation/oscilloscope_controller_service.cpp
+        src/presentation/oscilloscope_controller_replay.cpp
+        src/presentation/oscilloscope_controller_analysis.cpp
+        src/presentation/oscilloscope_controller_generator.cpp
+        src/presentation/oscilloscope_controller_session.cpp
             src/storage/report_generator.cpp
         )
         target_link_libraries(hantek_presentation PUBLIC
