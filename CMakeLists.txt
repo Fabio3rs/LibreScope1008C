@@ -228,6 +228,8 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         include/hantek/presentation/spectrum_engine.hpp
         src/presentation/spectrum_engine.cpp
         include/hantek/presentation/replay_frames.hpp
+        include/hantek/presentation/generator_controller.hpp
+        src/presentation/generator_controller.cpp
         src/presentation/replay_frames.cpp
             src/storage/report_generator.cpp
         )
@@ -273,10 +275,8 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         message(STATUS "Configuring Qt Quick Scene Graph frontend (hantek_quick)")
 
         set(QUICK_FRONTEND_SOURCES
-            include/hantek/presentation/generator_controller.hpp
             qml/waveform_scenegraph_item.hpp
             qml/generator_scenegraph_item.hpp
-            src/presentation/generator_controller.cpp
             qml/waveform_scenegraph_item.cpp
             qml/generator_scenegraph_item.cpp
             qml/qml.qrc

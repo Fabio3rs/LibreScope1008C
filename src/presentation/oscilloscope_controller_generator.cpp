@@ -142,116 +142,14 @@ void OscilloscopeController::set_generator_running(bool running) {
     }
 }
 
-int OscilloscopeController::generator_point_count() const noexcept {
-    return generator_editor_.read([](const auto& p) { return static_cast<int>(p.point_count()); });
-}
-
-int OscilloscopeController::generator_track_count() const noexcept {
-    return generator_editor_.read([](const auto& p) { return static_cast<int>(p.track_count()); });
-}
-
-double OscilloscopeController::generator_step_us() const noexcept {
-    return generator_editor_.read([](const auto& p) { return p.step_us(); });
-}
-
-double OscilloscopeController::generator_frequency_hz() const noexcept {
-    return generator_editor_.read([](const auto& p) { return p.frequency_hz(); });
-}
-
-double OscilloscopeController::generator_rpm() const noexcept {
-    return generator_editor_.read([](const auto& p) { return p.rpm(true); });
-}
-
-QString OscilloscopeController::generator_preset_name() const {
-    return generator_editor_.read([](const auto& p) { return QString::fromStdString(p.name()); });
-}
-
-static std::filesystem::path generator_file_path(const QString& path) {
-    const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
-    return QFileInfo(local).filesystemFilePath();
-}
-
-bool OscilloscopeController::loadGeneratorSqu(const QString& path) {
-    if (auto loaded = generator_editor_.load_squ(generator_file_path(path)); !loaded) {
-        generator_last_error_ = QString::fromStdString(loaded.error());
-        emit generatorStateChanged();
-        return false;
-    }
-    generator_last_error_.clear();
-    emit generatorPatternChanged();
-    emit generatorStateChanged();
-    return true;
-}
-
-bool OscilloscopeController::saveGeneratorSqu(const QString& path) const {
-    return generator_editor_.save_squ(generator_file_path(path));
-}
-
-// Each editing operation notifies QML only when the pattern changed.
-bool OscilloscopeController::edited(bool changed) {
-    if (changed) emit generatorPatternChanged();
-    return changed;
-}
-
-bool OscilloscopeController::applyGeneratorPreset(const QString& presetName) {
-    return edited(generator_editor_.apply_preset(presetName.toStdString()));
-}
-bool OscilloscopeController::setGeneratorPointCount(int points) { return edited(generator_editor_.set_point_count(points)); }
-bool OscilloscopeController::setGeneratorStepUs(double stepUs) { return edited(generator_editor_.set_step_us(stepUs)); }
-bool OscilloscopeController::setGeneratorFrequency(double freqHz) { return edited(generator_editor_.set_frequency_hz(freqHz)); }
-bool OscilloscopeController::setGeneratorRpm(double rpm, bool degrees720) {
-    return edited(generator_editor_.set_rpm(rpm, degrees720));
-}
-bool OscilloscopeController::setGeneratorBit(int point, int track, bool high) {
-    return edited(generator_editor_.set_bit(point, track, high));
-}
-bool OscilloscopeController::setGeneratorRange(int first, int last, int track, bool high) {
-    return edited(generator_editor_.set_range(first, last, track, high));
-}
-bool OscilloscopeController::toggleGeneratorBit(int point, int track) {
-    return edited(generator_editor_.toggle_bit(point, track));
-}
-void OscilloscopeController::invertGeneratorTrack(int track) {
-    generator_editor_.invert_track(track);
-    emit generatorPatternChanged();
-}
-void OscilloscopeController::clearGeneratorPattern() {
-    generator_editor_.clear();
-    emit generatorPatternChanged();
-}
-
-int OscilloscopeController::getGeneratorPointMask(int point) const {
-    if (point < 0) return 0;
-    return generator_editor_.read([&](const auto& p) { return static_cast<int>(p.get_point_mask(static_cast<size_t>(point))); });
-}
-
-QList<int> OscilloscopeController::getGeneratorTrackSamples(int track) const {
-    if (track < 0) return {};
-    const auto raw = generator_editor_.read([&](const auto& p) { return p.get_track_samples(static_cast<size_t>(track)); });
-    QList<int> result;
-    result.reserve(static_cast<qsizetype>(raw.size()));
-    for (uint8_t v : raw) result.append(v ? 1 : 0);
-    return result;
-}
-
 generator::DigitalPatternModel OscilloscopeController::generator_pattern_snapshot() const {
     return generator_editor_.snapshot();
 }
 
-QVariantMap OscilloscopeController::getGeneratorSummary() const {
-    const auto pattern = generator_editor_.snapshot();
-    QVariantMap map;
-    map["name"] = QString::fromStdString(pattern.name());
-    map["running"] = generator_running_;
-    map["points"] = static_cast<qulonglong>(pattern.point_count());
-    map["tracks"] = static_cast<int>(pattern.track_count());
-    map["step_us"] = pattern.step_us();
-    map["period_us"] = pattern.total_period_us();
-    map["frequency_hz"] = pattern.frequency_hz();
-    map["rpm"] = pattern.rpm(true);
-    map["valid"] = pattern.is_valid();
-    map["error"] = QString::fromStdString(pattern.validation_error());
-    return map;
+void OscilloscopeController::report_generator_error(const QString& error) {
+    if (generator_last_error_ == error) return;
+    generator_last_error_ = error;
+    emit generatorStateChanged();
 }
 
 // ============================================================================

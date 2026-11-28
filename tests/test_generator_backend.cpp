@@ -12,6 +12,7 @@
 #include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/protocol/transport.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "hantek/presentation/generator_controller.hpp"
 #include "hantek/service/socket_name.hpp"
 
 #include <QCoreApplication>
@@ -381,16 +382,17 @@ void test_simulated_device_generator() {
 // 6. Teste de integração do OscilloscopeController no modo de simulação
 void test_controller_generator_simulation() {
     hantek::presentation::OscilloscopeController ctrl;
+    hantek::presentation::GeneratorController editor(ctrl);
 
     // Configura padrão
-    require(ctrl.setGeneratorPointCount(50), "setGeneratorPointCount failed");
-    require(ctrl.setGeneratorStepUs(25.0), "setGeneratorStepUs failed");
-    require(ctrl.generator_point_count() == 50, "point count mismatch");
+    require(editor.setPointCount(50), "setGeneratorPointCount failed");
+    require(editor.setStepUs(25.0), "setGeneratorStepUs failed");
+    require(editor.point_count() == 50, "point count mismatch");
 
     // Upload para backend
     require(ctrl.uploadGeneratorPattern(), "uploadGeneratorPattern failed");
     require(ctrl.generator_configured(), "generatorConfigured must be true");
-    require(ctrl.setGeneratorStepUs(75.0) && ctrl.generator_backend_step_us() == 25.0 &&
+    require(editor.setStepUs(75.0) && ctrl.generator_backend_step_us() == 25.0 &&
             ctrl.generator_backend_points() == 50, "local edit changed the configured backend summary");
     require(ctrl.generator_state_origin() == "inferred_confirmed", "generatorStateOrigin must be inferred_confirmed");
 

@@ -667,7 +667,7 @@ int main(int argc, char* argv[]) {
 
     std::cout << "[RUN ] Shared digital generator editor ... " << std::flush;
     auto* genDialog = window->findChild<QObject*>("generatorDialog");
-    if (!genDialog || !scope_ctrl.applyGeneratorPreset("CKP_60_2")) return smoke_failure(__LINE__);
+    if (!genDialog || !gen_ctrl.applyPreset("CKP_60_2")) return smoke_failure(__LINE__);
     {
         QTemporaryDir files;
         if (!files.isValid()) return smoke_failure(__LINE__);
@@ -718,7 +718,7 @@ int main(int argc, char* argv[]) {
         tap(low);
         if (!edited.get_bit(1435, 0) || edited.get_bit(1436, 0) ||
             edited.get_bit(1437, 0) || !edited.get_bit(1438, 0) ||
-            !edited.get_bit(1439, 7) || scope_ctrl.setGeneratorRange(1439, 1440, 0, true)) {
+            !edited.get_bit(1439, 7) || gen_ctrl.setRange(1439, 1440, 0, true)) {
             return smoke_failure(__LINE__);
         }
         QMetaObject::invokeMethod(genDialog, "close");
@@ -750,7 +750,7 @@ int main(int argc, char* argv[]) {
         if (!QMetaObject::invokeMethod(upload, "clicked") || !scope_ctrl.generator_configured())
             return smoke_failure(__LINE__);
         const auto backendSummary = genDialog->property("backendSummary").toString();
-        if (backendSummary.isEmpty() || !scope_ctrl.setGeneratorStepUs(75.0) ||
+        if (backendSummary.isEmpty() || !gen_ctrl.setStepUs(75.0) ||
             genDialog->property("backendSummary").toString() != backendSummary ||
             !QMetaObject::invokeMethod(startGenerator, "clicked") ||
             !confirm->property("visible").toBool() || scope_ctrl.generator_running()) {
@@ -761,14 +761,14 @@ int main(int argc, char* argv[]) {
             !QMetaObject::invokeMethod(stopGenerator, "clicked") || scope_ctrl.generator_running()) {
             return smoke_failure(__LINE__);
         }
-        if (!scope_ctrl.setGeneratorBit(1439, 7, false) ||
+        if (!gen_ctrl.setBit(1439, 7, false) ||
             !QMetaObject::invokeMethod(read, "clicked") || !gen_ctrl.pattern().get_bit(1439, 7)) {
             return smoke_failure(__LINE__);
         }
         panel->setProperty("checked", false);
         QMetaObject::invokeMethod(genDialog, "close");
 
-        if (!scope_ctrl.applyGeneratorPreset("CKP_60_2")) return smoke_failure(__LINE__);
+        if (!gen_ctrl.applyPreset("CKP_60_2")) return smoke_failure(__LINE__);
         gen_ctrl.set_cursor1_percent(0.25);
         gen_ctrl.set_cursor2_percent(0.75);
         QMetaObject::invokeMethod(genDialog, "open");

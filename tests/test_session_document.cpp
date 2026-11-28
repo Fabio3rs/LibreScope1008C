@@ -15,6 +15,7 @@
 #include <QUrl>
 #include "hantek/storage/session_document.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "hantek/presentation/generator_controller.hpp"
 #include "qml/interface_preferences.hpp"
 
 using namespace hantek;
@@ -449,6 +450,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
 
     QCoreApplication app(argc, argv);
     presentation::OscilloscopeController ctrl;
+    presentation::GeneratorController ctrl_editor(ctrl);
     QTemporaryDir preferences_dir;
     assert(preferences_dir.isValid());
     const auto preferences_path = preferences_dir.filePath("preferences.ini");
@@ -486,6 +488,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
     }
     {
         presentation::OscilloscopeController fresh;
+        presentation::GeneratorController fresh_editor(fresh);
         QSettings preferences(preferences_path, QSettings::IniFormat);
         qml::bind_interface_preferences(fresh, preferences);
         assert(fresh.theme() == "light");
@@ -503,12 +506,12 @@ void test_controller_session_integration(int argc, char* argv[]) {
         std::ofstream output(QFileInfo(squ_path).filesystemFilePath(), std::ios::binary);
         assert(storage::SquFormat::write(output, pattern));
     }
-    const auto beforeImportPoints = ctrl.generator_point_count();
-    assert(!ctrl.loadGeneratorSqu(test_dir.filePath("missing.squ")));
-    assert(!ctrl.generator_last_error().isEmpty() && ctrl.generator_point_count() == beforeImportPoints);
-    assert(ctrl.loadGeneratorSqu(squ_path));
+    const auto beforeImportPoints = ctrl_editor.point_count();
+    assert(!ctrl_editor.loadSqu(test_dir.filePath("missing.squ")));
+    assert(!ctrl.generator_last_error().isEmpty() && ctrl_editor.point_count() == beforeImportPoints);
+    assert(ctrl_editor.loadSqu(squ_path));
     assert(ctrl.generator_last_error().isEmpty());
-    ctrl.setGeneratorStepUs(60.0);
+    ctrl_editor.setStepUs(60.0);
     ctrl.set_generator_running(true);
     assert(ctrl.generator_running());
 
@@ -540,7 +543,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(!ctrl.generator_running());
 
     // 4. Restaurar a sessão salva
-    ctrl.applyGeneratorPreset("ckp60_2");
+    ctrl_editor.applyPreset("ckp60_2");
     assert(ctrl.startGenerator() && ctrl.generator_running());
     QVariantMap restore_res = ctrl.restoreSession(session_url);
     assert(restore_res.value("success").toBool());
@@ -573,7 +576,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
 
     // REGRA DE SEGURANÇA G32: O gerador recupera parâmetros mas FICA DESLIGADO!
     assert(ctrl.generator_configured());
-    assert(ctrl.generator_step_us() == 60.0);
+    assert(ctrl_editor.step_us() == 60.0);
     assert(!ctrl.generator_running());
 
     // 5. Testar restauração de arquivo inexistente (deve preservar estado utilizável)
@@ -624,6 +627,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
 
 void verify_restored_session(const QString& session_url, const QString& reference_url) {
     presentation::OscilloscopeController fresh;
+    presentation::GeneratorController fresh_editor(fresh);
     fresh.stop();
     assert(fresh.restoreSession(session_url).value("success").toBool());
     assert(fresh.current_session_file() == QUrl(session_url).toLocalFile());
@@ -634,13 +638,13 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.grid_style() == "cross");
     assert(fresh.language() == "en-US");
     assert(fresh.generator_configured());
-    assert(fresh.generator_step_us() == 60.0);
+    assert(fresh_editor.step_us() == 60.0);
     assert(!fresh.generator_running());
     {
         const QTemporaryDir directory;
         assert(directory.isValid());
         const auto path = directory.filePath("restored.squ");
-        assert(fresh.saveGeneratorSqu(path));
+        assert(fresh_editor.saveSqu(path));
         std::ifstream input(QFileInfo(path).filesystemFilePath(), std::ios::binary);
         const auto pattern = storage::SquFormat::read(input);
         assert(pattern && pattern->initial_levels == session_test_initial_levels);

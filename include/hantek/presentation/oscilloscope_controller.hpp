@@ -197,12 +197,6 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool generatorHardwareReadbackSupported READ generator_readback_supported NOTIFY generatorStateChanged)
     Q_PROPERTY(int generatorBackendPoints READ generator_backend_points NOTIFY generatorStateChanged)
     Q_PROPERTY(double generatorBackendStepUs READ generator_backend_step_us NOTIFY generatorStateChanged)
-    Q_PROPERTY(int generatorPointCount READ generator_point_count NOTIFY generatorPatternChanged)
-    Q_PROPERTY(int generatorTrackCount READ generator_track_count NOTIFY generatorPatternChanged)
-    Q_PROPERTY(double generatorStepUs READ generator_step_us NOTIFY generatorPatternChanged)
-    Q_PROPERTY(double generatorFrequencyHz READ generator_frequency_hz NOTIFY generatorPatternChanged)
-    Q_PROPERTY(double generatorRpm READ generator_rpm NOTIFY generatorPatternChanged)
-    Q_PROPERTY(QString generatorPresetName READ generator_preset_name NOTIFY generatorPatternChanged)
 
     // Persistência de Sessões, Configurações e Preferências (G32)
     Q_PROPERTY(QString theme READ theme WRITE set_theme NOTIFY preferencesChanged)
@@ -371,22 +365,13 @@ public:
     [[nodiscard]] QString active_procedure_id() const { return active_procedure_id_; }
 
     // Métodos Q_INVOKABLE para o Gerador e Editor Digital (G29)
-    Q_INVOKABLE bool loadGeneratorSqu(const QString& path);
-    Q_INVOKABLE bool saveGeneratorSqu(const QString& path) const;
-    Q_INVOKABLE bool applyGeneratorPreset(const QString& presetName);
-    Q_INVOKABLE bool setGeneratorPointCount(int points);
-    Q_INVOKABLE bool setGeneratorStepUs(double stepUs);
-    Q_INVOKABLE bool setGeneratorFrequency(double freqHz);
-    Q_INVOKABLE bool setGeneratorRpm(double rpm, bool degrees720 = true);
-    Q_INVOKABLE bool setGeneratorBit(int point, int track, bool high);
-    Q_INVOKABLE bool setGeneratorRange(int first, int last, int track, bool high);
-    Q_INVOKABLE bool toggleGeneratorBit(int point, int track);
-    Q_INVOKABLE void invertGeneratorTrack(int track);
-    Q_INVOKABLE void clearGeneratorPattern();
-    Q_INVOKABLE int getGeneratorPointMask(int point) const;
-    Q_INVOKABLE QList<int> getGeneratorTrackSamples(int track) const;
     [[nodiscard]] generator::DigitalPatternModel generator_pattern_snapshot() const;
-    Q_INVOKABLE QVariantMap getGeneratorSummary() const;
+    // The pattern being edited; GeneratorController edits it for QML.
+    [[nodiscard]] generator::PatternEditor& generator_editor() noexcept { return generator_editor_; }
+    // Announces an edit of the pattern (generatorPatternChanged).
+    void generator_pattern_edited() { emit generatorPatternChanged(); }
+    // Shows a generator error such as a rejected .squ file; empty clears it.
+    void report_generator_error(const QString& error);
     Q_INVOKABLE bool startGenerator();
     Q_INVOKABLE bool stopGenerator();
     Q_INVOKABLE bool uploadGeneratorPattern();
@@ -433,12 +418,6 @@ public:
     [[nodiscard]] QString generator_state_origin() const { return generator_state_origin_; }
     [[nodiscard]] QString generator_last_error() const { return generator_last_error_; }
     [[nodiscard]] bool generator_readback_supported() const noexcept { return generator_readback_supported_; }
-    [[nodiscard]] int generator_point_count() const noexcept;
-    [[nodiscard]] int generator_track_count() const noexcept;
-    [[nodiscard]] double generator_step_us() const noexcept;
-    [[nodiscard]] double generator_frequency_hz() const noexcept;
-    [[nodiscard]] double generator_rpm() const noexcept;
-    [[nodiscard]] QString generator_preset_name() const;
 
     [[nodiscard]] bool fft_enabled() const noexcept { return spectrum_.enabled(); }
     void set_fft_enabled(bool enabled);
@@ -607,7 +586,6 @@ private:
     void request_service_history(std::uint64_t bytes);
     template <class M> bool request_service_generator(const typename M::request_type& request);
     void apply_generator_readback(const service::api::GeneratorReadback& readback);
-    bool edited(bool changed);
     void apply_service_status(const service::api::ServiceStatus& status);
     void apply_service_preview(service::api::PreviewFrame&& frame);
     void service_failed(const rpc::RpcError& error, bool generator = false, bool history = false);

@@ -85,13 +85,13 @@ Dialog {
     }
 
     function openSqu(path) {
-        const loaded = scopeController.loadGeneratorSqu(path)
+        const loaded = generatorController.loadSqu(path)
         fileError = loaded ? "" : scopeController.generatorLastError
         return loaded
     }
 
     function saveSqu(path) {
-        const saved = scopeController.saveGeneratorSqu(path)
+        const saved = generatorController.saveSqu(path)
         fileError = saved ? "" : "Falha ao salvar o arquivo SQU."
         return saved
     }
@@ -103,7 +103,7 @@ Dialog {
         } catch (error) {
             // An invalid localized number leaves the interval unchanged.
         }
-        const changed = scopeController.setGeneratorStepUs(step)
+        const changed = generatorController.setStepUs(step)
         timingError = changed ? "" : "Informe um intervalo de 1 a 30.000.000 µs por ponto."
         return changed
     }
@@ -172,7 +172,7 @@ Dialog {
                         { label: "Roda fônica 36-1 + CMP", key: "CKP_36_1" },
                         { label: "Motor de passo", key: "StepperHalf" }
                     ]
-                    onActivated: scopeController.applyGeneratorPreset(currentValue)
+                    onActivated: generatorController.applyPreset(currentValue)
                 }
             }
 
@@ -248,9 +248,9 @@ Dialog {
             Label {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                text: "Editor · " + scopeController.generatorPresetName + "  |  " +
-                      scopeController.generatorPointCount + " pontos  |  " +
-                      scopeController.generatorStepUs.toLocaleString(Qt.locale(), "f", 3) + " µs/ponto"
+                text: "Editor · " + generatorController.presetName + "  |  " +
+                      generatorController.pointCount + " pontos  |  " +
+                      generatorController.stepUs.toLocaleString(Qt.locale(), "f", 3) + " µs/ponto"
             }
 
             Label {
@@ -270,7 +270,7 @@ Dialog {
                     objectName: "generatorFirstPoint"
                     implicitHeight: 48
                     from: 1
-                    to: scopeController.generatorPointCount
+                    to: generatorController.pointCount
                     editable: true
                     Accessible.name: "Primeiro ponto"
                 }
@@ -280,7 +280,7 @@ Dialog {
                     objectName: "generatorLastPoint"
                     implicitHeight: 48
                     from: firstPoint.value
-                    to: scopeController.generatorPointCount
+                    to: generatorController.pointCount
                     editable: true
                     Accessible.name: "Último ponto"
                 }
@@ -289,7 +289,7 @@ Dialog {
                     id: editTrack
                     implicitHeight: 48
                     from: 0
-                    to: Math.max(0, scopeController.generatorTrackCount - 1)
+                    to: Math.max(0, generatorController.trackCount - 1)
                     editable: true
                     Accessible.name: "Trilha digital"
                 }
@@ -298,7 +298,7 @@ Dialog {
                     text: "Alto"
                     Accessible.name: "Definir nível alto"
                     implicitHeight: 48
-                    onClicked: scopeController.setGeneratorRange(firstPoint.value - 1,
+                    onClicked: generatorController.setRange(firstPoint.value - 1,
                         lastPoint.value - 1, editTrack.value, true)
                 }
                 Button {
@@ -306,7 +306,7 @@ Dialog {
                     text: "Baixo"
                     Accessible.name: "Definir nível baixo"
                     implicitHeight: 48
-                    onClicked: scopeController.setGeneratorRange(firstPoint.value - 1,
+                    onClicked: generatorController.setRange(firstPoint.value - 1,
                         lastPoint.value - 1, editTrack.value, false)
                 }
             }
@@ -346,7 +346,7 @@ Dialog {
 
                 Rectangle {
                     readonly property real pointWidth: parent.width /
-                        Math.max(1, scopeController.generatorPointCount)
+                        Math.max(1, generatorController.pointCount)
                     x: (firstPoint.value - 1) * pointWidth
                     y: editTrack.value * parent.height / 8
                     width: Math.max(1, (lastPoint.value - firstPoint.value + 1) * pointWidth)

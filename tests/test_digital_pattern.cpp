@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include "hantek/generator/digital_pattern_model.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
+#include "hantek/presentation/generator_controller.hpp"
 
 using namespace hantek;
 using namespace hantek::generator;
@@ -360,38 +361,39 @@ void test_controller_generator_integration() {
     std::cout << "[TEST] test_controller_generator_integration..." << std::endl;
 
     presentation::OscilloscopeController controller;
+    presentation::GeneratorController editor(controller);
 
     // Aplicar preset Onda Quadrada
-    assert(controller.applyGeneratorPreset("SquareWave"));
-    assert(controller.generator_point_count() == 40);
-    assert(controller.generator_preset_name().contains("Quadrada"));
+    assert(editor.applyPreset("SquareWave"));
+    assert(editor.point_count() == 40);
+    assert(editor.preset_name().contains("Quadrada"));
 
     // Aplicar preset CKP 60-2
-    assert(controller.applyGeneratorPreset("CKP_60_2"));
-    assert(controller.generator_point_count() == 720);
-    assert(controller.generator_preset_name().contains("60-2"));
+    assert(editor.applyPreset("CKP_60_2"));
+    assert(editor.point_count() == 720);
+    assert(editor.preset_name().contains("60-2"));
 
     // Aplicar preset Motor de Passo
-    assert(controller.applyGeneratorPreset("StepperFull"));
-    assert(controller.generator_point_count() == 40);
+    assert(editor.applyPreset("StepperFull"));
+    assert(editor.point_count() == 40);
 
     // Ajustar parâmetros reativos
-    assert(controller.setGeneratorPointCount(100));
-    assert(controller.generator_point_count() == 100);
-    assert(controller.setGeneratorStepUs(25.0));
-    assert(std::abs(controller.generator_step_us() - 25.0) < 1e-4);
+    assert(editor.setPointCount(100));
+    assert(editor.point_count() == 100);
+    assert(editor.setStepUs(25.0));
+    assert(std::abs(editor.step_us() - 25.0) < 1e-4);
 
     // Edição de bits e consulta de amostras de trilha
-    assert(controller.setGeneratorBit(10, 0, true));
-    assert(controller.toggleGeneratorBit(10, 1));
-    assert(controller.getGeneratorPointMask(10) != 0);
+    assert(editor.setBit(10, 0, true));
+    assert(editor.toggleBit(10, 1));
+    assert(editor.pointMask(10) != 0);
 
-    auto track0 = controller.getGeneratorTrackSamples(0);
+    auto track0 = editor.trackSamples(0);
     assert(track0.size() == 100);
     assert(track0[10] == 1);
 
     // Sumário
-    auto summary = controller.getGeneratorSummary();
+    auto summary = editor.summary();
     assert(summary.contains("name"));
     assert(summary.contains("points"));
     assert(summary.contains("step_us"));
