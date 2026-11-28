@@ -61,6 +61,17 @@ static bool resize_scene(QQuickWindow* window, QSize size) {
     }) && settle(window);
 }
 
+// For sizes larger than the screen. Windows caps a window at roughly the screen
+// size (1028x749 on the 1024x768 CI runner), so wait for the scene to match
+// whatever size the platform granted.
+static bool resize_scene_up_to(QQuickWindow* window, QSize size) {
+    window->resize(size);
+    (void)QTest::qWaitFor([&] { return window->size() == size; }, 1000);
+    return QTest::qWaitFor([&] {
+        return window->contentItem()->size() == QSizeF(window->size());
+    }) && settle(window);
+}
+
 static int smoke_failure(int line) {
     std::cerr << "FAIL: test_quick_smoke.cpp:" << line << std::endl;
     return 1;
@@ -2001,7 +2012,7 @@ int main(int argc, char* argv[]) {
     })) return smoke_failure(__LINE__);
 
     // Resolução 1280x720 (Desktop HD)
-    if (!resize_scene(window, QSize(1280, 720))) return smoke_failure(__LINE__);
+    if (!resize_scene_up_to(window, QSize(1280, 720))) return smoke_failure(__LINE__);
     for (int i = 0; i < 6; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -2009,7 +2020,7 @@ int main(int argc, char* argv[]) {
     window->grabWindow().save("docs/screenshots/QtQuick-1280x720.png");
 
     // Resolução 1920x1080 (Desktop Full HD)
-    if (!resize_scene(window, QSize(1920, 1080))) return smoke_failure(__LINE__);
+    if (!resize_scene_up_to(window, QSize(1920, 1080))) return smoke_failure(__LINE__);
     for (int i = 0; i < 6; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
