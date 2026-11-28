@@ -84,7 +84,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
 
 OscilloscopeController::~OscilloscopeController() {
     replay_.stop.request_stop();
-    cancel_replay_index();
+    replay_.cancel_indexing();
     if (replay_.export_cancel) replay_.export_cancel->store(true);
     if (mode_ == 2) detach_service();
     else stop();
@@ -214,7 +214,7 @@ void OscilloscopeController::set_mode(int mode) {
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
     replay_.stop.request_stop();
-    cancel_replay_index();
+    replay_.cancel_indexing();
     replay_.reader.reset();
     replay_.index.reset();
     replay_.drc.reset();

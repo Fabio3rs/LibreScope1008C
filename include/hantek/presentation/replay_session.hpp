@@ -1,13 +1,17 @@
 #pragma once
 // The recording being replayed (ReplayState) as QML sees it:
-// scopeController.replay. Position, indexing, overview and export progress
-// are properties here; loading, seeking and exporting stay on the controller
-// because they change what the display shows.
+// scopeController.replay. Holds position, indexing, overview and export
+// progress, opens indexed sessions and DRC files in the background, and
+// exports the capture to CSV. Loading, seeking and stepping stay on the
+// controller, which applies each frame to the display.
 #include "hantek/presentation/replay_state.hpp"
 
 #include <QObject>
 #include <QString>
 #include <QVariantList>
+
+#include <functional>
+#include <memory>
 
 namespace hantek::presentation {
 
@@ -27,7 +31,31 @@ class ReplaySession : public QObject, public ReplayState {
     Q_PROPERTY(QString exportStatus READ export_text NOTIFY exportChanged)
     Q_PROPERTY(QString gapNeighborAction READ gap_neighbor_action NOTIFY positionChanged)
 public:
+    // What the export needs to know about the display.
+    struct ExportContext {
+        bool replay_mode{false};       // the controller is in replay mode
+        bool running{false};           // the replay timer is stepping
+        bool analysis_window{false};   // a displayed block exists to export
+        bool timing_available{false};  // the displayed samples have a valid clock
+    };
+    using DrcReady = std::function<void(core::SampleBatch first_frame)>;
+    using IndexReady = std::function<void()>;
+
     explicit ReplaySession(QObject* parent = nullptr) : QObject(parent) {}
+    void set_export_context(std::function<ExportContext()> context) { export_context_ = std::move(context); }
+
+    // Background opening. Each call cancels the indexing in progress; `ready`
+    // runs on the GUI thread once the result is the current session, after this
+    // state already points at it. Failures are reported through `position`.
+    void index_drc(const QString& local_path, DrcReady ready);
+    void index_manifest(const QString& local_path, IndexReady ready);
+    void cancel_indexing();
+    // Whether the open capture can be exported or stepped (sequential or indexed).
+    [[nodiscard]] bool can_export(bool replay_mode) const { return replay_mode && (reader || index); }
+
+    Q_INVOKABLE bool exportCsv(const QString& filePath, const QString& timeReference = QString(),
+                               bool displayedBlockOnly = false);
+    Q_INVOKABLE void cancelExport();
 
     [[nodiscard]] QString position_text() const { return position; }
     [[nodiscard]] bool indexing() const noexcept { return bool(index_cancel); }
@@ -47,6 +75,9 @@ signals:
     void positionChanged();
     void overviewChanged();
     void exportChanged();
+
+private:
+    std::function<ExportContext()> export_context_;
 };
 
 } // namespace hantek::presentation

@@ -74,7 +74,7 @@ Rectangle {
                                          scopeController.replay.exportBusy)
             text: scopeController && scopeController.replay.exportBusy ? "Cancelar exportação" : "Exportar captura"
             onClicked: {
-                if (scopeController.replay.exportBusy) scopeController.cancelReplayExport()
+                if (scopeController.replay.exportBusy) scopeController.replay.cancelExport()
                 else if (scopeController.replay.drcLoaded) replayExportMenu.selectTimeReference("")
                 else replayExportMenu.popup(replayExportButton, 0, replayExportButton.height)
             }

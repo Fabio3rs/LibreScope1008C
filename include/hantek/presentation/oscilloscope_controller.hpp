@@ -169,7 +169,7 @@ public:
     [[nodiscard]] ReplaySession& replay() noexcept { return replay_; }
     [[nodiscard]] const ReplaySession& replay() const noexcept { return replay_; }
     [[nodiscard]] ReplaySession* replay_object() noexcept { return &replay_; }
-    bool can_export_replay() const { return mode_ == 1 && (replay_.reader || replay_.index); }
+    bool can_export_replay() const { return replay_.can_export(mode_ == 1); }
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     Q_INVOKABLE bool loadScopeCsvFile(const QString& path);
@@ -216,9 +216,6 @@ public:
     Q_INVOKABLE bool loadAmrFile(const QString& filePath);
     Q_INVOKABLE bool applyPreset(const QString& presetId);
     Q_INVOKABLE bool exportCsv(const QString& filePath);
-    Q_INVOKABLE bool exportReplayCsv(const QString& filePath, const QString& timeReference = QString(),
-                                    bool displayedBlockOnly = false);
-    Q_INVOKABLE void cancelReplayExport();
 
     Q_INVOKABLE bool isChannelActive(int ch) const;
     Q_INVOKABLE void setChannelActive(int ch, bool active);
@@ -398,7 +395,6 @@ private:
     bool apply_confirmed_preset(const QString& presetId);
     void advance_replay();
     void begin_replay(const QString& path, uint8_t mask);
-    void cancel_replay_index();
     void show_scope_drc_frame(core::SampleBatch batch);
     using GapNeighbor = ReplayNeighbor;
     ReplaySession replay_{this}; // the recording being replayed (a QObject child)

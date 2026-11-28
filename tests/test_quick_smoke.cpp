@@ -337,7 +337,7 @@ int main(int argc, char* argv[]) {
             });
             const auto start = Clock::now();
             if (exportArg + 1 >= args.size() ||
-                !scope_ctrl.exportReplayCsv(args[exportArg + 1], QStringLiteral("sample"), displayed))
+                !scope_ctrl.replay().exportCsv(args[exportArg + 1], QStringLiteral("sample"), displayed))
                 return smoke_failure(__LINE__);
             const bool cancel = args.contains("--benchmark-replay-cancel");
             if (cancel) {
@@ -345,7 +345,7 @@ int main(int argc, char* argv[]) {
                         const auto status = scope_ctrl.replay().export_text();
                         return status.startsWith("Escrevendo CSV (") && status != "Escrevendo CSV (0%)";
                     }, 30000)) return smoke_failure(__LINE__);
-                scope_ctrl.cancelReplayExport();
+                scope_ctrl.replay().cancelExport();
             }
             if (scope_ctrl.replay().export_busy()) {
                 timeout.start(120000);
@@ -1606,7 +1606,7 @@ int main(int argc, char* argv[]) {
     if (!csv.open(QIODevice::ReadOnly) || !csv.readLine().startsWith("SampleIndex,CH1_")) return smoke_failure(__LINE__);
     csv.close();
     const auto replayCsvPath = gapDir.filePath(QStringLiteral("captura completa \u6ce2.csv"));
-    if (!scope_ctrl.exportReplayCsv(QUrl::fromLocalFile(replayCsvPath).toString()) ||
+    if (!scope_ctrl.replay().exportCsv(QUrl::fromLocalFile(replayCsvPath).toString()) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); })) return smoke_failure(__LINE__);
     QFile replayCsv(replayCsvPath);
     if (!replayCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
@@ -2109,7 +2109,7 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
-    if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
+    if (!scope_ctrl.replay().exportCsv(sessionCsv) ||
         scope_ctrl.replay().export_text() != "Indexando para exportação" ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
         scope_ctrl.replay().export_text() != "Captura exportada com uma lacuna") return smoke_failure(__LINE__);
@@ -2268,7 +2268,7 @@ int main(int argc, char* argv[]) {
     scope_ctrl.spectrum().set_enabled(false);
     scope_ctrl.math().set_enabled(false);
     QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
-    if (!scope_ctrl.exportReplayCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
+    if (!scope_ctrl.replay().exportCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
         scope_ctrl.replay().export_text() != QStringLiteral("Captura exportada com uma lacuna") ||
         !resumedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
@@ -2322,7 +2322,7 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     const auto recoveredCsvPath = gapDir.filePath(QStringLiteral("recovered.csv"));
-    if (!scope_ctrl.exportReplayCsv(recoveredCsvPath) ||
+    if (!scope_ctrl.replay().exportCsv(recoveredCsvPath) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
         scope_ctrl.replay().export_text() != "Captura exportada com 2 lacunas") return smoke_failure(__LINE__);
     QFile recoveredCsv(recoveredCsvPath);
@@ -2349,7 +2349,7 @@ int main(int argc, char* argv[]) {
     }
     const auto recoveredBlockPath = gapDir.filePath(QStringLiteral("bloco final recuperado.csv"));
     QFile recoveredBlockCsv(recoveredBlockPath);
-    if (!scope_ctrl.exportReplayCsv(recoveredBlockPath, QStringLiteral("sample"), true) ||
+    if (!scope_ctrl.replay().exportCsv(recoveredBlockPath, QStringLiteral("sample"), true) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
         scope_ctrl.replay().export_text() != "Captura exportada com 2 lacunas" ||
         !recoveredBlockCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
@@ -2382,7 +2382,7 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         nativeCsv.close();
         const auto backgroundExport = gapDir.filePath(QStringLiteral("background-export.csv"));
-        if (!scope_ctrl.exportReplayCsv(backgroundExport)) return smoke_failure(__LINE__);
+        if (!scope_ctrl.replay().exportCsv(backgroundExport)) return smoke_failure(__LINE__);
         scope_ctrl.setChannelCustomProbe(0, QStringLiteral("Pinça de teste"), 20.0, QStringLiteral("A"), 0.5);
         if (!captureDialog ||
             !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
@@ -2511,7 +2511,7 @@ int main(int argc, char* argv[]) {
         if (!scope_ctrl.loadLsrecFile(unknownPath) ||
             !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             scope_ctrl.replay().csv_loaded() || scope_ctrl.replay().drc_loaded() ||
-            scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
+            scope_ctrl.sample_timing_available() || !scope_ctrl.replay().exportCsv(unknownCsv) ||
             !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
             scope_ctrl.replay().export_text() != "Captura exportada") return smoke_failure(__LINE__);
         QFile unknownExport(unknownCsv);

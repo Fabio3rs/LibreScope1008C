@@ -277,7 +277,7 @@ ApplicationWindow {
         title: displayedBlockOnly ? "Exportar bloco para CSV" : "Exportar captura completa para CSV"
         fileMode: FileDialog.SaveFile
         nameFilters: ["Arquivos CSV (*.csv)"]
-        onAccepted: scopeController.exportReplayCsv(selectedFile.toString(), timeReference, displayedBlockOnly)
+        onAccepted: scopeController.replay.exportCsv(selectedFile.toString(), timeReference, displayedBlockOnly)
     }
 
     FileDialog {

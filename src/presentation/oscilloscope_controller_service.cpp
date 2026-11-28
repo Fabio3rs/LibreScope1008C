@@ -37,6 +37,10 @@ void OscilloscopeController::setup_service() {
                                           : reason);
     });
     service_link_.on_status = [this](const RemoteStatus& status) { apply_remote_status(status); };
+    replay_.set_export_context([this] {
+        return ReplaySession::ExportContext{mode_ == 1, is_running_, analysis_window_points_ != 0,
+                                            sample_timing_available()};
+    });
     // canExportReplay follows the replay position.
     connect(&replay_, &ReplaySession::positionChanged, this, &OscilloscopeController::replayPositionChanged);
     generator_.set_service({&service_link_, [this] { return mode_ == 2; },
