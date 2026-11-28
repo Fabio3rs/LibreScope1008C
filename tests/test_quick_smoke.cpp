@@ -1093,10 +1093,10 @@ int main(int argc, char* argv[]) {
             grabPref.save("docs/screenshots/QtQuick-Preferences.png");
         }
         auto* intensity = prefDialog->findChild<QObject*>("gridIntensitySlider");
-        const auto oldIntensity = scope_ctrl.grid_intensity();
-        scope_ctrl.set_grid_intensity(0.37);
+        const auto oldIntensity = scope_ctrl.preferences().grid_intensity();
+        scope_ctrl.preferences().set_grid_intensity(0.37);
         if (!intensity || std::abs(intensity->property("value").toDouble() - 0.37) > 1e-6) return smoke_failure(__LINE__);
-        scope_ctrl.set_grid_intensity(oldIntensity);
+        scope_ctrl.preferences().set_grid_intensity(oldIntensity);
         auto* budgetCombo = prefDialog->findChild<QObject*>("historyBudgetCombo");
         if (budgetCombo) {
             const auto oldBudget = scope_ctrl.history_budget_bytes();
@@ -1111,7 +1111,7 @@ int main(int argc, char* argv[]) {
 
     // Passo 16: Troca Dinâmica de Temas e Paletas Adaptativas (G35)
     std::cout << "[RUN ] Dynamic Theme Switching & Palette Contrast (Light & High Contrast) ... " << std::flush;
-    scope_ctrl.set_theme("light");
+    scope_ctrl.preferences().set_theme("light");
     for (int i = 0; i < 12; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
@@ -1121,7 +1121,7 @@ int main(int argc, char* argv[]) {
         grabLight.save("docs/screenshots/QtQuick-Theme-Light.png");
     }
 
-    scope_ctrl.set_theme("high_contrast");
+    scope_ctrl.preferences().set_theme("high_contrast");
     for (int i = 0; i < 12; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
@@ -1131,14 +1131,14 @@ int main(int argc, char* argv[]) {
         grabHc.save("docs/screenshots/QtQuick-Theme-HighContrast.png");
     }
 
-    scope_ctrl.set_theme("automotive_dark");
+    scope_ctrl.preferences().set_theme("automotive_dark");
     for (int i = 0; i < 4; ++i) app.processEvents();
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Theme-Light.png e HighContrast.png)\n" << std::flush;
 
     // Passo 17: Estilos e Intensidade da Grade (Crosshairs, Dashed, Dotted, Solid)
     std::cout << "[RUN ] Configurable Reticle Grid Styles & Intensity ... " << std::flush;
-    scope_ctrl.set_grid_style("crosshairs");
-    scope_ctrl.set_grid_intensity(0.85);
+    scope_ctrl.preferences().set_grid_style("crosshairs");
+    scope_ctrl.preferences().set_grid_intensity(0.85);
     for (int i = 0; i < 10; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
@@ -1148,18 +1148,18 @@ int main(int argc, char* argv[]) {
         grabCrosshairs.save("docs/screenshots/QtQuick-Grid-Crosshairs.png");
     }
 
-    scope_ctrl.set_grid_style("dashed");
+    scope_ctrl.preferences().set_grid_style("dashed");
     for (int i = 0; i < 4; ++i) app.processEvents();
-    scope_ctrl.set_grid_style("dotted");
+    scope_ctrl.preferences().set_grid_style("dotted");
     for (int i = 0; i < 4; ++i) app.processEvents();
-    scope_ctrl.set_grid_style("solid");
-    scope_ctrl.set_grid_intensity(0.60);
+    scope_ctrl.preferences().set_grid_style("solid");
+    scope_ctrl.preferences().set_grid_intensity(0.60);
     for (int i = 0; i < 4; ++i) app.processEvents();
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Grid-Crosshairs.png)\n" << std::flush;
 
     // Passo 18: Internacionalização e Separador Decimal (pt-BR vs en-US)
     std::cout << "[RUN ] I18n and Decimal Separator Verification ... " << std::flush;
-    scope_ctrl.set_language("pt-BR");
+    scope_ctrl.preferences().set_language("pt-BR");
     app.processEvents();
     QString ptMeas = scope_ctrl.getMeasurement(0, "vpp");
     if (!ptMeas.contains(",") && ptMeas != "---") {
@@ -1167,7 +1167,7 @@ int main(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
 
-    scope_ctrl.set_language("en-US");
+    scope_ctrl.preferences().set_language("en-US");
     for (int i = 0; i < 10; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
         app.processEvents();
@@ -1182,7 +1182,7 @@ int main(int argc, char* argv[]) {
         grabEnglish.save("docs/screenshots/QtQuick-Language-English.png");
     }
 
-    scope_ctrl.set_language("pt-BR");
+    scope_ctrl.preferences().set_language("pt-BR");
     for (int i = 0; i < 4; ++i) app.processEvents();
     std::cout << "OK (pt-BR: '" << ptMeas.toStdString() << "', en-US: '" << enMeas.toStdString() << "')\n" << std::flush;
 
@@ -2091,14 +2091,14 @@ int main(int argc, char* argv[]) {
         std::cerr << "Replay time dialog did not reject an out-of-range time\n";
         return smoke_failure(__LINE__);
     }
-    scope_ctrl.set_language("en-US");
+    scope_ctrl.preferences().set_language("en-US");
     if (replayTimeDialog->property("title").toString() != "Go to recording time" ||
         !replayTimeDuration->property("text").toString().contains("0.384") ||
         !replayTimeDialog->property("errorText").toString().startsWith("Enter a time")) return smoke_failure(__LINE__);
-    scope_ctrl.set_language("es-ES");
+    scope_ctrl.preferences().set_language("es-ES");
     if (replayTimeDialog->property("title").toString() != "Ir al tiempo de la grabación" ||
         !replayTimeDuration->property("text").toString().contains("0,384")) return smoke_failure(__LINE__);
-    scope_ctrl.set_language("pt-BR");
+    scope_ctrl.preferences().set_language("pt-BR");
     replayTimeInput->setProperty("text", QStringLiteral("0,125"));
     QTest::keyClick(window, Qt::Key_Return);
     if (!QTest::qWaitFor([&] {

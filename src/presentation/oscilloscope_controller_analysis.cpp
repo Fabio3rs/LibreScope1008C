@@ -134,6 +134,8 @@ void OscilloscopeController::setup_cursors() {
     });
     connect(&cursors_, &CursorEngine::readoutsChanged, this, &OscilloscopeController::cursorReadoutsChanged);
     reference_.set_capture([this](int channel) { return capture_reference(channel); });
+    connect(&preferences_, &InterfacePreferences::themeChanged, this, [this] { emit channelConfigChanged(-1); });
+    connect(&preferences_, &InterfacePreferences::languageChanged, this, &OscilloscopeController::measurementsUpdated);
     connect(&reference_, &ReferenceChannel::changed, this, [this] {
         if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
     });

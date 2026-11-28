@@ -15,7 +15,7 @@ Rectangle {
     color: ScopeTheme.surfaceDark
     border.color: ScopeTheme.border
     radius: 3
-    visible: scopeController ? scopeController.showSidebar : true
+    visible: scopeController ? scopeController.preferences.showSidebar : true
 
     RowLayout {
         id: channelPanelHeader

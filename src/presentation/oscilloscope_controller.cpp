@@ -490,14 +490,14 @@ QColor OscilloscopeController::getChannelColor(int ch) const {
     if (ch < 0 || ch >= 8) return QColor(Qt::white);
 
     // Paletas temáticas adaptativas para bancada ensolarada ou alto contraste
-    if (theme_ == "light") {
+    if (preferences_.theme() == "light") {
         static const std::array<QColor, 8> light_palette = {
             QColor("#B45309"), QColor("#0284C7"), QColor("#BE185D"), QColor("#15803D"),
             QColor("#C2410C"), QColor("#1D4ED8"), QColor("#7E22CE"), QColor("#334155")
         };
         return light_palette[ch];
     }
-    if (theme_ == "high_contrast") {
+    if (preferences_.theme() == "high_contrast") {
         static const std::array<QColor, 8> hc_palette = {
             QColor("#FFFF00"), QColor("#00FFFF"), QColor("#FF00FF"), QColor("#00FF00"),
             QColor("#FF8000"), QColor("#0080FF"), QColor("#C000FF"), QColor("#FFFFFF")
@@ -514,8 +514,8 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     const QString unit = getChannelUnit(ch);
     const QString p = param.toLower();
 
-    const QLocale loc = (language_ == "en-US") ? QLocale(QLocale::English, QLocale::UnitedStates)
-                                               : (language_ == "es-ES" ? QLocale(QLocale::Spanish, QLocale::Spain)
+    const QLocale loc = (preferences_.language() == "en-US") ? QLocale(QLocale::English, QLocale::UnitedStates)
+                                               : (preferences_.language() == "es-ES" ? QLocale(QLocale::Spanish, QLocale::Spain)
                                                                        : QLocale(QLocale::Portuguese, QLocale::Brazil));
 
     auto format_time = [&loc](float t_sec) -> QString {

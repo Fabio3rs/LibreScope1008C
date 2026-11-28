@@ -86,10 +86,10 @@ Dialog {
                     Layout.minimumHeight: 44
                     model: ["Português (Brasil)", "English (United States)", "Español"]
                     readonly property var codes: ["pt-BR", "en-US", "es-ES"]
-                    currentIndex: scopeController ? codes.indexOf(scopeController.language) : 0
+                    currentIndex: scopeController ? codes.indexOf(scopeController.preferences.language) : 0
                     onActivated: (idx) => {
                         if (scopeController) {
-                            scopeController.language = codes[idx]
+                            scopeController.preferences.language = codes[idx]
                             I18n.language = codes[idx]
                         }
                     }
@@ -121,10 +121,10 @@ Dialog {
                     Layout.minimumHeight: 44
                     model: ["Escuro Automotivo (Padrão)", "Claro (Bancada Ensolarada)", "Alto Contraste (WCAG AAA)"]
                     readonly property var themeKeys: ["automotive_dark", "light", "high_contrast"]
-                    currentIndex: scopeController ? Math.max(0, themeKeys.indexOf(scopeController.theme)) : 0
+                    currentIndex: scopeController ? Math.max(0, themeKeys.indexOf(scopeController.preferences.theme)) : 0
                     onActivated: (idx) => {
                         if (scopeController) {
-                            scopeController.theme = themeKeys[idx]
+                            scopeController.preferences.theme = themeKeys[idx]
                             ScopeTheme.activeTheme = themeKeys[idx]
                         }
                     }
@@ -152,12 +152,12 @@ Dialog {
                     id: gridStyleCombo
                     model: ["Contínua (Solid)", "Tracejada (Dashed)", "Pontilhada (Dotted)", "Eixos Centrais / Mira (Crosshairs)"]
                     readonly property var styles: ["solid", "dashed", "dotted", "crosshairs"]
-                    currentIndex: scopeController && scopeController.gridStyle === "cross" ? 3
-                        : scopeController ? Math.max(0, styles.indexOf(scopeController.gridStyle)) : 0
+                    currentIndex: scopeController && scopeController.preferences.gridStyle === "cross" ? 3
+                        : scopeController ? Math.max(0, styles.indexOf(scopeController.preferences.gridStyle)) : 0
                     Layout.fillWidth: true
                     Layout.minimumHeight: 44
                     onActivated: (idx) => {
-                        if (scopeController) scopeController.gridStyle = styles[idx]
+                        if (scopeController) scopeController.preferences.gridStyle = styles[idx]
                     }
                 }
 
@@ -172,9 +172,9 @@ Dialog {
                         from: 0.05
                         to: 1.0
                         stepSize: 0.01
-                        value: scopeController ? scopeController.gridIntensity : 0.3
+                        value: scopeController ? scopeController.preferences.gridIntensity : 0.3
                         Accessible.name: "Intensidade da grade"
-                        onMoved: { if (scopeController) scopeController.gridIntensity = value }
+                        onMoved: { if (scopeController) scopeController.preferences.gridIntensity = value }
                     }
                     Label {
                         text: Math.round(gridIntensitySlider.value * 100) + "%"
@@ -190,23 +190,23 @@ Dialog {
 
                 CheckBox {
                     text: "Exibir Grade Reticulada"
-                    checked: scopeController ? scopeController.showGrid : true
+                    checked: scopeController ? scopeController.preferences.showGrid : true
                     Layout.minimumHeight: 44
-                    onToggled: { if (scopeController) scopeController.showGrid = checked }
+                    onToggled: { if (scopeController) scopeController.preferences.showGrid = checked }
                 }
 
                 CheckBox {
                     text: "Exibir Painel de Canais"
-                    checked: scopeController ? scopeController.showSidebar : true
+                    checked: scopeController ? scopeController.preferences.showSidebar : true
                     Layout.minimumHeight: 44
-                    onToggled: { if (scopeController) scopeController.showSidebar = checked }
+                    onToggled: { if (scopeController) scopeController.preferences.showSidebar = checked }
                 }
 
                 CheckBox {
                     text: "Exibir Tabela de Medições"
-                    checked: scopeController ? scopeController.showMeasurements : true
+                    checked: scopeController ? scopeController.preferences.showMeasurements : true
                     Layout.minimumHeight: 44
-                    onToggled: { if (scopeController) scopeController.showMeasurements = checked }
+                    onToggled: { if (scopeController) scopeController.preferences.showMeasurements = checked }
                 }
             }
 

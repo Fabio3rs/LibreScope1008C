@@ -26,13 +26,13 @@ ApplicationWindow {
     Binding {
         target: ScopeTheme
         property: "activeTheme"
-        value: scopeController ? scopeController.theme : "automotive_dark"
+        value: scopeController ? scopeController.preferences.theme : "automotive_dark"
     }
 
     Binding {
         target: I18n
         property: "language"
-        value: scopeController ? scopeController.language : "pt-BR"
+        value: scopeController ? scopeController.preferences.language : "pt-BR"
     }
 
     function toggleKiosk() {
@@ -372,7 +372,7 @@ ApplicationWindow {
                     objectName: "waveformItem"
                     anchors.fill: parent
                     controller: scopeController
-                    showGrid: scopeController ? scopeController.showGrid : true
+                    showGrid: scopeController ? scopeController.preferences.showGrid : true
                 }
 
                 Row {
@@ -705,7 +705,7 @@ ApplicationWindow {
                 id: measurementsBox
                 Layout.fillWidth: true
                 property bool collapsed: false
-                visible: scopeController ? scopeController.showMeasurements : true
+                visible: scopeController ? scopeController.preferences.showMeasurements : true
                 Layout.preferredHeight: collapsed ? 32 : 120
                 color: ScopeTheme.surfaceDark
                 border.color: ScopeTheme.border

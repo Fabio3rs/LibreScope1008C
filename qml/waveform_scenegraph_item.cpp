@@ -88,7 +88,7 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
                     this, &QQuickItem::update);
             connect(&controller_->xy(), &hantek::presentation::XyEngine::dataUpdated,
                     this, &QQuickItem::update);
-            connect(controller_, &presentation::OscilloscopeController::preferencesChanged,
+            connect(&controller_->preferences(), &presentation::InterfacePreferences::changed,
                     this, &QQuickItem::update);
         }
         emit controllerChanged();
@@ -245,8 +245,8 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
     if (show_grid_) {
         if (controller_) {
             auto* gridMat = static_cast<QSGFlatColorMaterial*>(gridNode->material());
-            QString thm = controller_->theme();
-            double intensity = controller_->grid_intensity();
+            QString thm = controller_->preferences().theme();
+            double intensity = controller_->preferences().grid_intensity();
             int alpha = static_cast<int>(std::clamp(intensity, 0.05, 1.0) * 255.0);
             QColor gridColor;
             if (thm == "light") {
@@ -345,7 +345,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
 }
 
 void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float width, float height) {
-    const QString style = controller_ ? controller_->grid_style() : "solid";
+    const QString style = controller_ ? controller_->preferences().grid_style() : "solid";
     const int num_v_lines = 11;
     const int num_h_lines = 9;
     const float dx = width / 10.0f;

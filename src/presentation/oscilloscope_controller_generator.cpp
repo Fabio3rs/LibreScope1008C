@@ -43,60 +43,12 @@ generator::DigitalPatternModel OscilloscopeController::generator_pattern_snapsho
 }
 
 
-// ============================================================================
-// Persistência de Sessões, Configurações e Preferências (G32)
-// ============================================================================
 
-void OscilloscopeController::set_theme(const QString& t) {
-    if (theme_ != t) {
-        theme_ = t;
-        emit preferencesChanged();
-        emit channelConfigChanged(-1);
-    }
-}
 
-void OscilloscopeController::set_grid_style(const QString& s) {
-    if (grid_style_ != s) {
-        grid_style_ = s;
-        emit preferencesChanged();
-    }
-}
 
-void OscilloscopeController::set_grid_intensity(double i) {
-    i = std::clamp(i, 0.05, 1.0);
-    if (std::abs(grid_intensity_ - i) > 1e-4) {
-        grid_intensity_ = i;
-        emit preferencesChanged();
-    }
-}
 
-void OscilloscopeController::set_show_grid(bool show) {
-    if (show_grid_ != show) {
-        show_grid_ = show;
-        emit preferencesChanged();
-    }
-}
 
-void OscilloscopeController::set_show_sidebar(bool show) {
-    if (show_sidebar_ != show) {
-        show_sidebar_ = show;
-        emit preferencesChanged();
-    }
-}
 
-void OscilloscopeController::set_show_measurements(bool show) {
-    if (show_measurements_ != show) {
-        show_measurements_ = show;
-        emit preferencesChanged();
-    }
-}
 
-void OscilloscopeController::set_language(const QString& lang) {
-    if (language_ != lang) {
-        language_ = lang;
-        emit preferencesChanged();
-        emit measurementsUpdated();
-    }
-}
 
 } // namespace hantek::presentation

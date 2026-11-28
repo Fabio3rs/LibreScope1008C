@@ -42,6 +42,7 @@
 #include "hantek/presentation/xy_engine.hpp"
 #include "hantek/presentation/cursor_engine.hpp"
 #include "hantek/presentation/reference_channel.hpp"
+#include "hantek/presentation/interface_preferences.hpp"
 #include "hantek/presentation/generator_output.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
@@ -135,6 +136,8 @@ class OscilloscopeController : public QObject {
     // Canal Matemático Integrado (G22)
     // FFT of a displayed channel; QML reads its settings and result here.
     Q_PROPERTY(hantek::presentation::SpectrumEngine* spectrum READ spectrum_object CONSTANT)
+    // Theme, grid, panels and language.
+    Q_PROPERTY(hantek::presentation::InterfacePreferences* preferences READ preferences_object CONSTANT)
     // Reference trace (REF): state, capture and RFC/AMR files.
     Q_PROPERTY(hantek::presentation::ReferenceChannel* reference READ reference_object CONSTANT)
     // Digital generator output (state and start/stop/upload/readback).
@@ -153,13 +156,6 @@ class OscilloscopeController : public QObject {
     // Gerador de Funções e Editor Digital D0..D7 (G29/G30)
 
     // Persistência de Sessões, Configurações e Preferências (G32)
-    Q_PROPERTY(QString theme READ theme WRITE set_theme NOTIFY preferencesChanged)
-    Q_PROPERTY(QString gridStyle READ grid_style WRITE set_grid_style NOTIFY preferencesChanged)
-    Q_PROPERTY(double gridIntensity READ grid_intensity WRITE set_grid_intensity NOTIFY preferencesChanged)
-    Q_PROPERTY(bool showGrid READ show_grid WRITE set_show_grid NOTIFY preferencesChanged)
-    Q_PROPERTY(bool showSidebar READ show_sidebar WRITE set_show_sidebar NOTIFY preferencesChanged)
-    Q_PROPERTY(bool showMeasurements READ show_measurements WRITE set_show_measurements NOTIFY preferencesChanged)
-    Q_PROPERTY(QString language READ language WRITE set_language NOTIFY preferencesChanged)
     Q_PROPERTY(QString currentSessionFile READ current_session_file NOTIFY sessionFileChanged)
     Q_PROPERTY(QStringList sessionWarnings READ session_warnings NOTIFY sessionWarningsChanged)
 
@@ -325,20 +321,6 @@ public:
     Q_INVOKABLE QVariantMap getExportCapabilities() const;
     Q_INVOKABLE QString lastReportExportError() const { return report_export_error_; }
 
-    [[nodiscard]] QString theme() const { return theme_; }
-    void set_theme(const QString& t);
-    [[nodiscard]] QString grid_style() const { return grid_style_; }
-    void set_grid_style(const QString& s);
-    [[nodiscard]] double grid_intensity() const noexcept { return grid_intensity_; }
-    void set_grid_intensity(double i);
-    [[nodiscard]] bool show_grid() const noexcept { return show_grid_; }
-    void set_show_grid(bool show);
-    [[nodiscard]] bool show_sidebar() const noexcept { return show_sidebar_; }
-    void set_show_sidebar(bool show);
-    [[nodiscard]] bool show_measurements() const noexcept { return show_measurements_; }
-    void set_show_measurements(bool show);
-    [[nodiscard]] QString language() const { return language_; }
-    void set_language(const QString& lang);
     [[nodiscard]] QString current_session_file() const { return current_session_file_; }
     [[nodiscard]] QStringList session_warnings() const { return session_warnings_; }
 
@@ -346,6 +328,9 @@ public:
     [[nodiscard]] SpectrumEngine& spectrum() noexcept { return spectrum_; }
     [[nodiscard]] const SpectrumEngine& spectrum() const noexcept { return spectrum_; }
     [[nodiscard]] SpectrumEngine* spectrum_object() noexcept { return &spectrum_; }
+    [[nodiscard]] InterfacePreferences& preferences() noexcept { return preferences_; }
+    [[nodiscard]] const InterfacePreferences& preferences() const noexcept { return preferences_; }
+    [[nodiscard]] InterfacePreferences* preferences_object() noexcept { return &preferences_; }
     [[nodiscard]] ReferenceChannel& reference() noexcept { return reference_; }
     [[nodiscard]] const ReferenceChannel& reference() const noexcept { return reference_; }
     [[nodiscard]] ReferenceChannel* reference_object() noexcept { return &reference_; }
@@ -404,7 +389,6 @@ signals:
     void cursorReadoutsChanged();
     void generatorStateChanged();
     void generatorPatternChanged();
-    void preferencesChanged();
     void sessionFileChanged(const QString& filePath);
     void sessionWarningsChanged();
 
@@ -495,6 +479,7 @@ private:
     CursorEngine cursors_{this}; // cursor positions, mode, source and readouts (a QObject child)
 
     // Estado de Curva de Referência (G25)
+    InterfacePreferences preferences_{this};
     ReferenceChannel reference_{this}; // REF trace, visibility and files (a QObject child)
     GeneratorOutput generator_{this}; // pattern editor and generator output (a QObject child)
     QString report_export_error_;
@@ -507,13 +492,6 @@ private:
     void sync_synthetic_channels();
 
     // Preferências e Gerenciamento de Sessão (G32)
-    QString theme_{"dark"};
-    QString grid_style_{"full"};
-    double grid_intensity_{0.3};
-    bool show_grid_{true};
-    bool show_sidebar_{true};
-    bool show_measurements_{true};
-    QString language_{"pt-BR"};
     QString current_session_file_{};
     QStringList session_warnings_{};
 

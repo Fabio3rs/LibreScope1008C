@@ -134,13 +134,13 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     }
 
     // 10. Preferences
-    doc.preferences.theme = theme_.toStdString();
-    doc.preferences.grid_style = grid_style_.toStdString();
-    doc.preferences.grid_intensity = grid_intensity_;
-    doc.preferences.show_grid = show_grid_;
-    doc.preferences.show_sidebar = show_sidebar_;
-    doc.preferences.show_measurements = show_measurements_;
-    doc.preferences.language = language_.toStdString();
+    doc.preferences.theme = preferences_.theme().toStdString();
+    doc.preferences.grid_style = preferences_.grid_style().toStdString();
+    doc.preferences.grid_intensity = preferences_.grid_intensity();
+    doc.preferences.show_grid = preferences_.show_grid();
+    doc.preferences.show_sidebar = preferences_.show_sidebar();
+    doc.preferences.show_measurements = preferences_.show_measurements();
+    doc.preferences.language = preferences_.language().toStdString();
 
     const QUrl url(filePath);
     const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
@@ -334,14 +334,10 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     emit generatorStateChanged();
 
     // 6. Preferências e Layout
-    theme_ = QString::fromStdString(doc.preferences.theme);
-    grid_style_ = QString::fromStdString(doc.preferences.grid_style);
-    grid_intensity_ = doc.preferences.grid_intensity;
-    show_grid_ = doc.preferences.show_grid;
-    show_sidebar_ = doc.preferences.show_sidebar;
-    show_measurements_ = doc.preferences.show_measurements;
-    language_ = QString::fromStdString(doc.preferences.language);
-    emit preferencesChanged();
+    preferences_.assign({QString::fromStdString(doc.preferences.theme),
+                         QString::fromStdString(doc.preferences.grid_style), doc.preferences.grid_intensity,
+                         doc.preferences.show_grid, doc.preferences.show_sidebar, doc.preferences.show_measurements,
+                         QString::fromStdString(doc.preferences.language)});
 
     // 7. Sincronização com o Serviço e Hardware
     if (service_ready()) {
@@ -421,14 +417,7 @@ void OscilloscopeController::resetToDefaults() {
     emit generatorPatternChanged();
     emit generatorStateChanged();
 
-    theme_ = "dark";
-    grid_style_ = "full";
-    grid_intensity_ = 0.3;
-    show_grid_ = true;
-    show_sidebar_ = true;
-    show_measurements_ = true;
-    language_ = "pt-BR";
-    emit preferencesChanged();
+    preferences_.reset();
 
     if (service_ready()) {
         configureServiceMask(service_device_.isEmpty() ? "sim" : service_device_,
@@ -444,10 +433,10 @@ void OscilloscopeController::resetToDefaults() {
 QVariantMap OscilloscopeController::getSessionSummary() const {
     QVariantMap summary;
     summary["sessionFile"] = current_session_file_;
-    summary["theme"] = theme_;
-    summary["gridStyle"] = grid_style_;
-    summary["gridIntensity"] = grid_intensity_;
-    summary["language"] = language_;
+    summary["theme"] = preferences_.theme();
+    summary["gridStyle"] = preferences_.grid_style();
+    summary["gridIntensity"] = preferences_.grid_intensity();
+    summary["language"] = preferences_.language();
     summary["timebase"] = timebase_string();
     summary["triggerChannel"] = trigger_channel_ + 1;
     summary["triggerLevel"] = trigger_level_;

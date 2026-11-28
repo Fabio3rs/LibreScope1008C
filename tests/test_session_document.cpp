@@ -475,14 +475,14 @@ void test_controller_session_integration(int argc, char* argv[]) {
     ctrl.xy().set_enabled(true);
     ctrl.cursors().set_mode(3); // Crosshair
 
-    ctrl.set_theme("light");
-    ctrl.set_grid_style("cross");
-    ctrl.set_grid_intensity(0.5);
-    ctrl.set_language("en-US");
+    ctrl.preferences().set_theme("light");
+    ctrl.preferences().set_grid_style("cross");
+    ctrl.preferences().set_grid_intensity(0.5);
+    ctrl.preferences().set_language("en-US");
     {
         QSettings preferences(preferences_path, QSettings::IniFormat);
         qml::bind_interface_preferences(ctrl, preferences);
-        ctrl.set_show_grid(false);
+        ctrl.preferences().set_show_grid(false);
         preferences.sync();
         assert(preferences.status() == QSettings::NoError);
     }
@@ -491,9 +491,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
         presentation::GeneratorController fresh_editor(fresh);
         QSettings preferences(preferences_path, QSettings::IniFormat);
         qml::bind_interface_preferences(fresh, preferences);
-        assert(fresh.theme() == "light");
-        assert(fresh.language() == "en-US");
-        assert(!fresh.show_grid());
+        assert(fresh.preferences().theme() == "light");
+        assert(fresh.preferences().language() == "en-US");
+        assert(!fresh.preferences().show_grid());
     }
 
     // Configurar gerador e iniciar temporariamente
@@ -537,9 +537,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(!ctrl.math().enabled());
     assert(!ctrl.xy().enabled());
     assert(ctrl.cursors().mode() == 0);
-    assert(ctrl.theme() == "dark");
-    assert(ctrl.grid_style() == "full");
-    assert(ctrl.language() == "pt-BR");
+    assert(ctrl.preferences().theme() == "dark");
+    assert(ctrl.preferences().grid_style() == "full");
+    assert(ctrl.preferences().language() == "pt-BR");
     assert(!ctrl.generator_output().running());
 
     // 4. Restaurar a sessão salva
@@ -569,10 +569,10 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.xy().enabled());
     assert(ctrl.cursors().mode() == 3);
 
-    assert(ctrl.theme() == "light");
-    assert(ctrl.grid_style() == "cross");
-    assert(std::abs(ctrl.grid_intensity() - 0.5) < 1e-4);
-    assert(ctrl.language() == "en-US");
+    assert(ctrl.preferences().theme() == "light");
+    assert(ctrl.preferences().grid_style() == "cross");
+    assert(std::abs(ctrl.preferences().grid_intensity() - 0.5) < 1e-4);
+    assert(ctrl.preferences().language() == "en-US");
 
     // REGRA DE SEGURANÇA G32: O gerador recupera parâmetros mas FICA DESLIGADO!
     assert(ctrl.generator_output().configured());
@@ -584,7 +584,7 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(!fail_res.value("success").toBool());
     // O estado do controlador não pode ser destruído por falha de carregamento
     assert(ctrl.getChannelVoltDiv(0) == 5.0);
-    assert(ctrl.theme() == "light");
+    assert(ctrl.preferences().theme() == "light");
 
     // 6. Testar resumo da sessão (getSessionSummary)
     QVariantMap summary = ctrl.getSessionSummary();
@@ -635,8 +635,8 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.isChannelInverted(0));
     assert(fresh.timebase_index() == 5);
     assert(fresh.spectrum().enabled());
-    assert(fresh.grid_style() == "cross");
-    assert(fresh.language() == "en-US");
+    assert(fresh.preferences().grid_style() == "cross");
+    assert(fresh.preferences().language() == "en-US");
     assert(fresh.generator_output().configured());
     assert(fresh_editor.step_us() == 60.0);
     assert(!fresh.generator_output().running());
