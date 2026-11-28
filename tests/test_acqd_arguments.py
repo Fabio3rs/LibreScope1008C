@@ -60,6 +60,7 @@ with tempfile.TemporaryDirectory() as temp:
         query = run(directory, "--describe-rate", "--overwrite", "--output", str(sentinel), *args)
         assert query.returncode == 0, query.stderr
         rate = json.loads(query.stdout)
+        assert {"device", "mode", "rate_index", "channel_mask", "channel_rate_hz"} <= rate.keys(), rate
         assert rate["rate_index"] == index and rate["channel_rate_hz"] == per_channel
         assert {k: v for k, v in rate.items() if "aggregate" in k} == aggregate
         assert rate.get("wire_words_per_row") == row_words

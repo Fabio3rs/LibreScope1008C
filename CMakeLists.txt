@@ -177,10 +177,12 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 
 add_library(librescope_local_server STATIC
+    src/service/acquisition_options.cpp
+    src/service/acquisition_run.cpp
     src/service/acquisition_session.cpp
     src/service/preview_encoder.cpp
     src/service/rpc_server.cpp)
-target_link_libraries(librescope_local_server PRIVATE hantek_core hantek_usb)
+target_link_libraries(librescope_local_server PRIVATE hantek_core hantek_recording hantek_usb)
 target_link_libraries(librescope_acqd PRIVATE librescope_local_server)
 if(WIN32)
     target_sources(librescope_local_server PRIVATE src/service/local_windows.cpp)
@@ -577,11 +579,7 @@ target_compile_options(test_block_pool PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UND
 add_test(NAME TestBlockPool COMMAND test_block_pool WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestBlockPool PROPERTIES TIMEOUT 15)
 
-add_executable(test_acquisition_state_machine
-    tests/test_acquisition_state_machine.cpp
-    tools/librescope_acqd.cpp
-)
-target_compile_definitions(test_acquisition_state_machine PRIVATE LIBRESCOPE_ACQD_NO_MAIN)
+add_executable(test_acquisition_state_machine tests/test_acquisition_state_machine.cpp)
 target_link_libraries(test_acquisition_state_machine PRIVATE hantek_core hantek_recording hantek_usb librescope_local_server)
 add_test(NAME TestAcquisitionStateMachine COMMAND test_acquisition_state_machine WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(TestAcquisitionStateMachine PROPERTIES TIMEOUT 30)

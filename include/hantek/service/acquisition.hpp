@@ -609,6 +609,11 @@ inline Preview::Snapshot Preview::snapshot() const {
     return {revision_, latest_, gaps_};
 }
 
+// Verifies the structure, sequence and CRCs of a capture file; prints a report
+// and returns a process exit code.
+int verify_capture(const std::filesystem::path& capture_path, std::ostream& errors,
+                   std::optional<uint64_t> expected_blocks = std::nullopt, uint64_t expected_gaps = 0);
+
 int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
                     std::ostream& errors, std::stop_token stop = {},
                     std::unique_ptr<protocol::ITransport> usb_transport = {});

@@ -7,9 +7,12 @@
 #include "hantek/recording/recording_queue.hpp"
 
 #include <array>
+#include <charconv>
 #include <cstdint>
+#include <iosfwd>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace hantek::service {
 
@@ -50,5 +53,46 @@ struct AcquisitionOptions {
     uint64_t queue_blocks = recording::RecordingQueue::default_capacity;
     uint64_t flush_ms = static_cast<uint64_t>(recording::RecordingQueue::default_flush_interval.count());
 };
+
+// Strict decimal parsing for CLI values: the whole text must be a number.
+template<typename T>
+inline bool parse_number(std::string_view text, T& number) {
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+        if (text.starts_with('-')) return false;
+    }
+    if (text.empty()) return false;
+    const char* end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, number);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
+template<typename T>
+inline bool parse_nonnegative(std::string_view text, T& number) {
+    return !text.starts_with('-') && parse_number(text, number);
+}
+
+// What a run derives from its options once they are known to be consistent.
+struct AcquisitionPlan {
+    core::AcquisitionMode mode{core::AcquisitionMode::Triggered};
+    bool continuous_usb{false};
+    bool rotating{false};       // segment rotation or disk reserve requested
+    double sample_rate{};       // aggregate (USB continuous modes: words per second)
+    double channel_rate{};      // nominal per-channel rate
+    uint8_t first_channel{};
+    uint8_t trigger_source{};
+    bool trigger_inverted{false};
+};
+
+// Validates the combination of options and derives the plan; completes the
+// channel mask, channel count and rate defaults in `o`. Prints why and returns
+// nullopt when the run cannot start.
+std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostream& errors);
+// The --describe-rate report (JSON) for a planned run.
+std::string rate_description(const AcquisitionOptions& o, const AcquisitionPlan& plan);
+
+// Fills `o` from the headless CLI arguments. Returns an exit code when the run
+// must not start (invalid arguments or --help).
+std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionOptions& o, std::ostream& errors);
 
 } // namespace hantek::service
