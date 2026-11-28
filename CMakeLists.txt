@@ -233,6 +233,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         include/hantek/presentation/xy_engine.hpp
         src/presentation/xy_engine.cpp
         include/hantek/presentation/cursor_engine.hpp
+        include/hantek/presentation/reference_store.hpp
         src/presentation/cursor_engine.cpp
         include/hantek/presentation/replay_frames.hpp
         include/hantek/presentation/replay_state.hpp

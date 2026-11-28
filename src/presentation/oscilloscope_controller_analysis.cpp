@@ -321,10 +321,11 @@ void OscilloscopeController::setup_cursors() {
             });
         }
         if (source == 9) {
-            std::lock_guard lock(ref_mutex_);
-            if (latest_ref_.empty()) return std::nullopt;
-            const auto rate = latest_ref_.sample_rate_hz;
-            return CursorEngine::Input{latest_ref_.unit, latest_ref_.samples, rate, std::isfinite(rate) && rate > 0.0};
+            return reference_.read([](const auto& ref) -> std::optional<CursorEngine::Input> {
+                if (ref.empty()) return std::nullopt;
+                const auto rate = ref.sample_rate_hz;
+                return CursorEngine::Input{ref.unit, ref.samples, rate, std::isfinite(rate) && rate > 0.0};
+            });
         }
         return std::nullopt;
     });
@@ -353,67 +354,48 @@ bool OscilloscopeController::cursor_valid() const { return cursors_.valid(); }
 
 void OscilloscopeController::trigger_cursor_calculation() { cursors_.compute(); }
 
-// Implementações do controle de Curva de Referência (G25)
+// Reference trace (REF), held by ReferenceStore.
+void OscilloscopeController::reference_replaced() {
+    emit referenceChanged();
+    if (cursor_mode() > 0 && cursor_source() == 9) trigger_cursor_calculation();
+}
+
 void OscilloscopeController::set_ref_enabled(bool enabled) {
-    if (ref_enabled_ != enabled) {
-        ref_enabled_ = enabled;
-        emit referenceChanged();
-        if (cursor_mode() > 0 && cursor_source() == 9) {
-            trigger_cursor_calculation();
-        }
-    }
+    if (reference_.set_enabled(enabled)) reference_replaced();
 }
 
 QString OscilloscopeController::ref_name() const {
-    std::lock_guard lock(ref_mutex_);
-    return QString::fromStdString(latest_ref_.name);
+    return reference_.read([](const auto& r) { return QString::fromStdString(r.name); });
 }
-
 QString OscilloscopeController::ref_source_description() const {
-    std::lock_guard lock(ref_mutex_);
-    return QString::fromStdString(latest_ref_.source_description);
+    return reference_.read([](const auto& r) { return QString::fromStdString(r.source_description); });
 }
-
 int OscilloscopeController::ref_sample_count() const {
-    std::lock_guard lock(ref_mutex_);
-    return static_cast<int>(latest_ref_.samples.size());
+    return reference_.read([](const auto& r) { return static_cast<int>(r.samples.size()); });
 }
-
 double OscilloscopeController::ref_volt_div() const {
-    std::lock_guard lock(ref_mutex_);
-    return latest_ref_.display_volt_div;
+    return reference_.read([](const auto& r) { return r.display_volt_div; });
 }
-
 void OscilloscopeController::set_ref_volt_div(double vd) {
     if (vd <= 0.0) return;
-    {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_.display_volt_div = vd;
-    }
+    reference_.update([&](auto& r) { r.display_volt_div = vd; });
     emit referenceChanged();
 }
-
 double OscilloscopeController::ref_offset_volts() const {
-    std::lock_guard lock(ref_mutex_);
-    return latest_ref_.display_offset_volts;
+    return reference_.read([](const auto& r) { return r.display_offset_volts; });
 }
-
 void OscilloscopeController::set_ref_offset_volts(double offset) {
-    {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_.display_offset_volts = offset;
-    }
+    reference_.update([&](auto& r) { r.display_offset_volts = offset; });
     emit referenceChanged();
 }
-
 QString OscilloscopeController::ref_unit() const {
-    std::lock_guard lock(ref_mutex_);
-    return QString::fromStdString(std::string(core::to_string(latest_ref_.unit)));
+    return reference_.read([](const auto& r) { return QString::fromStdString(std::string(core::to_string(r.unit))); });
 }
-
 bool OscilloscopeController::ref_valid() const {
-    std::lock_guard lock(ref_mutex_);
-    return !latest_ref_.empty();
+    return reference_.read([](const auto& r) { return !r.empty(); });
+}
+double OscilloscopeController::ref_sample_rate() const {
+    return reference_.read([](const auto& r) { return r.sample_rate_hz; });
 }
 
 void OscilloscopeController::captureReference(int source_channel) {
@@ -421,7 +403,6 @@ void OscilloscopeController::captureReference(int source_channel) {
         set_ref_file_error("Canal de referência inválido.");
         return;
     }
-
     core::SampleBatch batch_copy;
     bool has_acquisition_metadata;
     {
@@ -430,7 +411,6 @@ void OscilloscopeController::captureReference(int source_channel) {
         batch_copy.channels[source_channel] = latest_batch_.channels[source_channel];
         has_acquisition_metadata = mode_ != 2 || service_analysis_has_transforms_;
     }
-
     auto ref = dsp::ReferenceManager::capture_from_channel(
         source_channel, batch_copy, batch_copy.transforms[source_channel], "REF");
     if (!has_acquisition_metadata) ref.acquisition.reset();
@@ -440,23 +420,9 @@ void OscilloscopeController::captureReference(int source_channel) {
     }
     ref.display_volt_div = channels_[source_channel].volt_div;
     ref.display_offset_volts = channels_[source_channel].offset_volts;
-
-    {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_ = std::move(ref);
-        ref_enabled_ = true;
-    }
-
+    reference_.set(std::move(ref));
     set_ref_file_error({});
-    emit referenceChanged();
-    if (cursor_mode() > 0 && cursor_source() == 9) {
-        trigger_cursor_calculation();
-    }
-}
-
-double OscilloscopeController::ref_sample_rate() const {
-    std::lock_guard lock(ref_mutex_);
-    return latest_ref_.sample_rate_hz;
+    reference_replaced();
 }
 
 void OscilloscopeController::set_ref_file_error(QString error) {
@@ -465,93 +431,57 @@ void OscilloscopeController::set_ref_file_error(QString error) {
     emit referenceFileErrorChanged();
 }
 
-bool OscilloscopeController::loadReferenceRfc(const QString& path, double sample_rate) {
+static std::filesystem::path reference_path(const QString& path) {
     const QUrl url(path);
-    auto res = dsp::ReferenceManager::load_rfc_file(
-        QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(),
-        core::VoltageRange::Range_20V, sample_rate);
+    return QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath();
+}
+
+bool OscilloscopeController::loadReferenceRfc(const QString& path, double sample_rate) {
+    auto res = dsp::ReferenceManager::load_rfc_file(reference_path(path), core::VoltageRange::Range_20V, sample_rate);
     if (!res) {
         set_ref_file_error(QString::fromStdString(res.error()));
         return false;
     }
-
-    {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_ = std::move(*res);
-        ref_enabled_ = true;
-    }
-
+    reference_.set(std::move(*res));
     set_ref_file_error({});
-    emit referenceChanged();
-    if (cursor_mode() > 0 && cursor_source() == 9) {
-        trigger_cursor_calculation();
-    }
+    reference_replaced();
     return true;
 }
 
 bool OscilloscopeController::saveReferenceRfc(const QString& path) {
-    dsp::ReferenceTrace ref_copy;
-    {
-        std::lock_guard lock(ref_mutex_);
-        ref_copy = latest_ref_;
-    }
-
-    const QUrl url(path);
-    auto res = dsp::ReferenceManager::save_rfc_file(ref_copy, QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath());
+    auto res = dsp::ReferenceManager::save_rfc_file(reference_.snapshot(), reference_path(path));
     set_ref_file_error(res ? QString{} : QString::fromStdString(res.error()));
     return res.has_value();
 }
 
 bool OscilloscopeController::loadReferenceAmr(const QString& path, int channel, double sample_rate) {
-    const QUrl url(path);
-    auto res = dsp::ReferenceManager::load_from_amr_file(
-        QFileInfo(url.isLocalFile() ? url.toLocalFile() : path).filesystemFilePath(), channel, sample_rate);
-    if (!res) {
-        return false;
-    }
-
-    {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_ = std::move(*res);
-        ref_enabled_ = true;
-    }
-
-    emit referenceChanged();
-    if (cursor_mode() > 0 && cursor_source() == 9) {
-        trigger_cursor_calculation();
-    }
+    auto res = dsp::ReferenceManager::load_from_amr_file(reference_path(path), channel, sample_rate);
+    if (!res) return false;
+    reference_.set(std::move(*res));
+    reference_replaced();
     return true;
 }
 
 void OscilloscopeController::clearReference() {
-    {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_ = {};
-        ref_enabled_ = false;
-    }
-
-    emit referenceChanged();
-    if (cursor_mode() > 0 && cursor_source() == 9) {
-        trigger_cursor_calculation();
-    }
+    reference_.clear();
+    reference_replaced();
 }
 
 QList<double> OscilloscopeController::getReferenceSamples() const {
-    std::lock_guard lock(ref_mutex_);
-    QList<double> list;
-    list.reserve(static_cast<qsizetype>(latest_ref_.samples.size()));
-    for (float v : latest_ref_.samples) {
-        list.append(static_cast<double>(v));
-    }
-    return list;
+    return reference_.read([](const auto& r) {
+        QList<double> list;
+        list.reserve(static_cast<qsizetype>(r.samples.size()));
+        for (float v : r.samples) list.append(static_cast<double>(v));
+        return list;
+    });
 }
 
 QString OscilloscopeController::getRefMeasurement(const QString& param) const {
-    std::lock_guard lock(ref_mutex_);
-    if (latest_ref_.empty()) return "---";
+    const auto ref = reference_.snapshot();
+    if (ref.empty()) return "---";
 
-    const auto& s = latest_ref_.statistics;
-    const QString unit = QString::fromStdString(std::string(core::to_string(latest_ref_.unit)));
+    const auto& s = ref.statistics;
+    const QString unit = QString::fromStdString(std::string(core::to_string(ref.unit)));
     const QString p = param.trimmed().toLower();
 
     auto format_time = [](float t_sec) -> QString {

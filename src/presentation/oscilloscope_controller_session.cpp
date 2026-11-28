@@ -104,19 +104,19 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
 
     // 8. REF
     {
-        std::lock_guard lock(ref_mutex_);
-        doc.reference.enabled = ref_enabled_;
-        doc.reference.name = latest_ref_.name;
-        doc.reference.source_description = latest_ref_.source_description;
-        doc.reference.volt_div = latest_ref_.display_volt_div;
-        doc.reference.offset_volts = latest_ref_.display_offset_volts;
-        doc.reference.unit = core::to_string(latest_ref_.unit);
-        doc.reference.nominal_range = static_cast<int>(latest_ref_.nominal_range);
-        doc.reference.probe_attenuation = latest_ref_.probe_attenuation;
-        doc.reference.acquisition = latest_ref_.acquisition;
-        doc.reference.timing = latest_ref_.timing;
-        doc.reference.samples = latest_ref_.samples;
-        doc.reference.sample_rate_hz = latest_ref_.sample_rate_hz;
+        const auto ref = reference_.snapshot();
+        doc.reference.enabled = reference_.enabled();
+        doc.reference.name = ref.name;
+        doc.reference.source_description = ref.source_description;
+        doc.reference.volt_div = ref.display_volt_div;
+        doc.reference.offset_volts = ref.display_offset_volts;
+        doc.reference.unit = core::to_string(ref.unit);
+        doc.reference.nominal_range = static_cast<int>(ref.nominal_range);
+        doc.reference.probe_attenuation = ref.probe_attenuation;
+        doc.reference.acquisition = ref.acquisition;
+        doc.reference.timing = ref.timing;
+        doc.reference.samples = ref.samples;
+        doc.reference.sample_rate_hz = ref.sample_rate_hz;
     }
 
     // 9. Generator
@@ -289,33 +289,32 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
     // 4. Curva de Referência (REF)
     {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_ = {};
+        dsp::ReferenceTrace ref;
+        bool enabled = false;
         if (!doc.reference.samples.empty()) {
-            latest_ref_.name = doc.reference.name;
-            latest_ref_.source_description = doc.reference.source_description;
-            latest_ref_.display_volt_div = doc.reference.volt_div;
-            latest_ref_.display_offset_volts = doc.reference.offset_volts;
+            ref.name = doc.reference.name;
+            ref.source_description = doc.reference.source_description;
+            ref.display_volt_div = doc.reference.volt_div;
+            ref.display_offset_volts = doc.reference.offset_volts;
             for (int i = 0; i <= static_cast<int>(core::PhysicalUnit::VoltsSquared); ++i) {
                 const auto unit = static_cast<core::PhysicalUnit>(i);
                 if (core::to_string(unit) == doc.reference.unit) {
-                    latest_ref_.unit = unit;
+                    ref.unit = unit;
                     break;
                 }
             }
-            latest_ref_.nominal_range = static_cast<core::VoltageRange>(doc.reference.nominal_range);
-            latest_ref_.probe_attenuation = static_cast<float>(doc.reference.probe_attenuation);
-            latest_ref_.acquisition = doc.reference.acquisition;
-            latest_ref_.timing = doc.reference.timing;
-            latest_ref_.samples = doc.reference.samples;
-            latest_ref_.sample_rate_hz = doc.reference.sample_rate_hz;
-            latest_ref_.statistics = dsp::SignalProcessor::calculate_all_measurements(
-                latest_ref_.samples, latest_ref_.sample_rate_hz);
-            latest_ref_.visible = true;
-            ref_enabled_ = doc.reference.enabled;
-        } else {
-            ref_enabled_ = false;
+            ref.nominal_range = static_cast<core::VoltageRange>(doc.reference.nominal_range);
+            ref.probe_attenuation = static_cast<float>(doc.reference.probe_attenuation);
+            ref.acquisition = doc.reference.acquisition;
+            ref.timing = doc.reference.timing;
+            ref.samples = doc.reference.samples;
+            ref.sample_rate_hz = doc.reference.sample_rate_hz;
+            ref.statistics = dsp::SignalProcessor::calculate_all_measurements(
+                ref.samples, ref.sample_rate_hz);
+            ref.visible = true;
+            enabled = doc.reference.enabled;
         }
+        reference_.set(std::move(ref), enabled);
     }
     emit referenceChanged();
 
@@ -418,9 +417,7 @@ void OscilloscopeController::resetToDefaults() {
     set_cursor_mode(0);
 
     {
-        std::lock_guard lock(ref_mutex_);
-        latest_ref_ = {};
-        ref_enabled_ = false;
+        reference_.clear();
     }
     emit referenceChanged();
 
@@ -468,7 +465,7 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["mathEnabled"] = math_enabled();
     summary["xyEnabled"] = xy_mode_enabled();
     summary["cursorsEnabled"] = (cursor_mode() != 0);
-    summary["refEnabled"] = ref_enabled_;
+    summary["refEnabled"] = ref_enabled();
     summary["generatorConfigured"] = generator_configured_;
     summary["generatorRunning"] = generator_running_;
 
@@ -595,7 +592,7 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
 
     storage::ReportOptions opt;
     opt.chart_width = width;
@@ -625,7 +622,7 @@ bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVar
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
 
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
@@ -650,7 +647,7 @@ bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVa
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
 
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
@@ -675,7 +672,7 @@ bool OscilloscopeController::exportData(const QString& filePath, const QString& 
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, latest_ref_, ref_enabled_, generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
 
     auto res = storage::ReportGenerator::export_data_table(
         report_output_path(filePath), data, format.toLower().toStdString(), startTime, endTime);

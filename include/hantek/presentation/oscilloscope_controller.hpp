@@ -40,6 +40,7 @@
 #include "hantek/presentation/math_engine.hpp"
 #include "hantek/presentation/xy_engine.hpp"
 #include "hantek/presentation/cursor_engine.hpp"
+#include "hantek/presentation/reference_store.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
 
@@ -502,7 +503,7 @@ public:
     void trigger_cursor_calculation();
 
     // Métodos e controle de Curva de Referência (G25)
-    [[nodiscard]] bool ref_enabled() const noexcept { return ref_enabled_; }
+    [[nodiscard]] bool ref_enabled() const { return reference_.enabled(); }
     void set_ref_enabled(bool enabled);
     [[nodiscard]] QString ref_name() const;
     [[nodiscard]] QString ref_source_description() const;
@@ -658,12 +659,11 @@ private:
     CursorEngine cursors_{this}; // cursor positions, mode, source and readouts (a QObject child)
 
     // Estado de Curva de Referência (G25)
-    bool ref_enabled_{false};
-    mutable std::mutex ref_mutex_;
-    dsp::ReferenceTrace latest_ref_{};
+    ReferenceStore reference_; // REF trace and visibility
     QString ref_file_error_;
     QString report_export_error_;
     void set_ref_file_error(QString error);
+    void reference_replaced();
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
     int generator_backend_points_{0};

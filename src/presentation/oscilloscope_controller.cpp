@@ -758,8 +758,7 @@ std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) cons
 }
 
 std::vector<float> OscilloscopeController::get_ref_data_copy() const {
-    std::lock_guard lock(ref_mutex_);
-    return latest_ref_.samples;
+    return reference_.read([](const auto& r) { return r.samples; });
 }
 
 std::vector<float> OscilloscopeController::get_math_data_copy() const {
