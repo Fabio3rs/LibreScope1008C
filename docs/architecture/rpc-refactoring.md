@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`), `12f31a3b`, `3c8cc86d` e `4f40bb02` (`ReplaySession`), `1bfc9690` (suíte headless em builds cruzados estáticos) e `f71b9dfa` (`AutomotiveDiagnostics`).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`), `12f31a3b`, `3c8cc86d` e `4f40bb02` (`ReplaySession`), `1bfc9690` (suíte headless em builds cruzados estáticos) e `f71b9dfa` (`AutomotiveDiagnostics`) e `499fa88d` (suíte completa sob QEMU em ARM64).
 
 ### Arquitetura resultante
 
@@ -165,6 +165,7 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
 | TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento; `TestPatternEditor`; `TestRpcWire`) | 0 avisos |
 | ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
 | Build headless completo para ARM64 e ARM32 (GCC 13.3 cruzado, binários estáticos, libusb 1.0.27 sem udev), suíte sob QEMU | 39/39 em cada arquitetura |
+| Build completo para ARM64 com a GUI Qt Quick (Qt 6.4.2 multiarch, ferramentas Qt do host), suíte sob QEMU, offscreen | 60/60 |
 | libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
 | Codec do núcleo também com GCC 16.2 e Clang 23 no Windows | Passou |
 
@@ -186,11 +187,12 @@ Regressões encontradas e corrigidas:
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
 - **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay ficam no `ReplaySession`; o controller só implementa a interface de exibição que eles usam, e mantém o replay AMR, que o simulador reproduz.
 - **Raspberry Pi:** fora do escopo desta rodada.
-- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) compila para ARM64 e ARM32 e passa sob QEMU.
-  - Sob o emulador, os benchmarks do pipeline usam o mesmo limite de tempo dos sanitizers (27–52 s, acima dos 30 s normais).
+- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) passa sob QEMU em ARM64 e ARM32; o build completo com a GUI Qt Quick, em ARM64.
+  - Com um emulador configurado (`CMAKE_CROSSCOMPILING_EMULATOR`), o limite de cada teste é multiplicado por 20: a geração do relatório PDF leva cerca de 230 s sob QEMU.
+  - O build com a GUI revelou uma corrida em `TestReferenceTrace`: o teste injetava um lote e capturava a referência enquanto o simulador, iniciado pelo controller, substituía o lote exibido. O teste agora para o controller antes.
   - Com link estático, `TestRecoverySyncFailure` não é registrado: ele injeta a falha via `LD_PRELOAD`. Continua rodando nos builds dinâmicos.
-  - A apresentação Qt não foi compilada para ARM: não há Qt para ARM neste ambiente.
-- **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` falhou 2 vezes e `TestManualSoakWorkflow` 1 vez, em cerca de 15 execuções completas. Isolados e em subconjuntos repetidos, passam. A saída da falha não foi capturada, e a causa não foi identificada; o teste tem esperas de 4–8 s por inicialização, status e desligamento.
+  - A GUI não foi compilada para ARM32.
+- **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` falhou 2 vezes e `TestManualSoakWorkflow` 1 vez, em cerca de 31 execuções completas; nas últimas 16 não falharam. Isolados e em subconjuntos repetidos, passam. A saída da falha não foi capturada, e a causa não foi identificada; o teste tem esperas de 4–8 s por inicialização, status e desligamento.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
