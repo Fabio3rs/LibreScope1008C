@@ -2049,5 +2049,18 @@ Mesmo ambiente da entrada anterior. CH1 na saída de compensação de ponta do o
 | Scan, CH1, ±2,5 V, 10 s (784 blocos, 7.980 amostras) | Modelo de fase de 1 kHz com taxa constante: 11 divergências, todas a menos de 2% de uma borda. Taxa efetiva 799,36 Sa/s se o sinal for exatamente 1 kHz (−0,08% do nominal) |
 | Roll, 8 canais, CH1 ±2,5 V, 20 s, rotação de 5 s (4 segmentos, 887 blocos, 1.774 amostras) | 4 divergências, todas na borda: nenhuma amostra perdida ou duplicada entre blocos e segmentos. Taxa efetiva 88,818 Sa/s (−0,33% do nominal de 89,111) se o sinal for exatamente 1 kHz |
 
-A anomalia de oito canais em Triggered aparece na decodificação de `UsbDevice::publish` → `deinterleave_triggered_samples`, que atribui as 4.000 palavras a 500 linhas completas sem tratamento da última linha. Não foi verificado se o `Scope.exe` recebe ou descarta as mesmas palavras. As taxas efetivas dependem da frequência real da saída de compensação, que não foi aferida.
+A anomalia de oito canais em Triggered aparece na decodificação de `UsbDevice::publish` → `deinterleave_triggered_samples`, que atribui as 4.000 palavras a 500 linhas completas sem tratamento da última linha. As taxas efetivas dependem da frequência real da saída de compensação, que não foi aferida.
+
+#### Origem da última linha anômala: captura do `Scope.exe` (28/11/2026)
+
+Captura USBPcap do software do fabricante (`hantekOndaQuadrada.pcapng`, Windows, driver Hantek, não versionada) com os oito canais abertos e CH1 na saída de compensação. O `Scope.exe` lê cada banco com C6 (4.000 bytes) e 63 pacotes A6, ou seja 4.032 bytes. Os 32 bytes além da contagem vêm zerados. Janelas completas reconstruídas por banco:
+
+| A3 | Janelas com quadrada em CH1 | Período | Linha 499 diverge do período anterior |
+|---|---|---|---|
+| 0x11 (800 kSa/s, 100 kSa/s por canal) | 1.122 | 100 linhas | 0 |
+| 0x12 (400 kSa/s, 50 kSa/s por canal) | 18 | 50 linhas | 5 |
+
+Em 0x12, as cinco divergências acontecem quando há borda de subida nas linhas 498 e 499, e a linha 499 traz o nível anterior à borda. CH8, entrada aberta, trouxe código ADC 0 na linha 499 em duas janelas. As linhas 0 a 498 não divergem. É o mesmo padrão registrado acima em 0x13 com o LibreScope. Portanto, a palavra errada sai do aparelho e não vem da decodificação. Em `HTNTLVDll.dll`, `dsoHTMiniReadNormalData` (0x10004A60) obtém de FUN_100015a0 o número de palavras úteis, indexado pelo código A3 ajustado ao número de canais. Para oito canais de 0x11 a 0x13, esse número é 0xFA0 (4.000), então a DLL repassa a linha 499 ao `Scope.exe`. A rotina só substitui o primeiro zero de cada canal, a partir da segunda amostra, pela amostra anterior.
+
+Correção: `protocol::triggered_stale_final_scans` faz `UsbDevice::publish` descartar a última varredura de janelas Triggered completas (8.000 bytes) com mais de uma lane em taxas mais lentas que 0x11. Nesses casos, a janela de oito canais passa a ter 499 pontos por canal, e a palavra descartada não entra na gravação Raw16. Em 0x11 e com um canal, nada muda. Teste `test_eight_lane_final_scan` em `test_usb_replay`. De 0x14 para baixo, e com 2 a 6 canais, a regra é extrapolada: nenhuma captura cobre esses casos.
 

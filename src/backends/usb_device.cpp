@@ -790,7 +790,10 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
                 if (bytes[i] & 0xf0) return std::unexpected(DeviceError::InvalidAdcData);
         }
         const size_t complete_bytes = bytes.size() - bytes.size() % (2 * width);
-        protocol::deinterleave_triggered_samples(bytes.first(complete_bytes), active, batch.raw_channels, rate);
+        // Below 800 kSa/s, full multi-lane windows end with a stale scan.
+        const size_t decoded_bytes = complete_bytes - 2 * width *
+            protocol::triggered_stale_final_scans(rate, width, bytes.size());
+        protocol::deinterleave_triggered_samples(bytes.first(decoded_bytes), active, batch.raw_channels, rate);
         if (complete_bytes < bytes.size()) batch.physical_scan_width = width;
         // A 4000-word capture with six physical lanes ends four words into the final scan.
         for (size_t i = complete_bytes; i < bytes.size(); i += 2)

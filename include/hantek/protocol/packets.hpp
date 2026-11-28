@@ -27,6 +27,17 @@ namespace hantek::protocol {
     return rate == R::Rate_4kSa || rate == R::Rate_2kSa ? channels : round_physical_channels(channels);
 }
 
+// With eight lanes at A3=0x12 and 0x13, the last scan of a 4000-word window can
+// hold the level from before a final edge, or ADC code 0. The vendor capture at
+// 0x12 shows it on the wire, and the vendor DLL passes those words through. At
+// 0x11 the same scan matched the signal in 1,122 vendor windows. Slower bases
+// are treated the same way without a recording of their own.
+[[nodiscard]] constexpr size_t triggered_stale_final_scans(core::SampleRateCode rate, uint8_t width,
+        size_t window_bytes) noexcept {
+    return width > 1 && window_bytes == 8000 && window_bytes % (2u * width) == 0 &&
+        rate > core::SampleRateCode::Rate_800kSa ? 1 : 0;
+}
+
 [[nodiscard]] constexpr double triggered_aggregate_rate_hz(core::SampleRateCode rate) noexcept {
     // USB Triggered timebases measured against the CH1 calibration output.
     using R = core::SampleRateCode;
