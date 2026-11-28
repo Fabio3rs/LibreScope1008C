@@ -5,6 +5,8 @@
 #include <QFontDatabase>
 #include <iostream>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/presentation/generator_controller.hpp"
 #include "qml/waveform_scenegraph_item.hpp"
@@ -80,8 +82,27 @@ int main(int argc, char* argv[]) {
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl(scope_ctrl);
 
-    QSettings preferences;
-    qml::bind_interface_preferences(scope_ctrl, preferences);
+    // Per-instance resources: --endpoint selects the local service and
+    // --settings keeps interface preferences in an INI file instead of the
+    // user's default store, so independent instances do not share state.
+    const auto args = app.arguments();
+    const auto option = [&](const QString& name) {
+        const auto index = args.indexOf(name);
+        return index >= 0 && index + 1 < args.size() ? std::optional<QString>(args[index + 1]) : std::nullopt;
+    };
+    if (args.contains("--endpoint") && !option("--endpoint")) {
+        std::cerr << "--endpoint requires a service name\n";
+        return 2;
+    }
+    if (args.contains("--settings") && !option("--settings")) {
+        std::cerr << "--settings requires a file path\n";
+        return 2;
+    }
+    if (const auto endpoint = option("--endpoint")) scope_ctrl.set_service_endpoint(*endpoint);
+    const auto settings_file = option("--settings");
+    auto preferences = settings_file ? std::make_unique<QSettings>(*settings_file, QSettings::IniFormat)
+                                     : std::make_unique<QSettings>();
+    qml::bind_interface_preferences(scope_ctrl, *preferences);
 
     QQmlApplicationEngine engine;
 

@@ -426,7 +426,6 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
             "could not create a private socket directory");
 #endif
     const auto name = "ls-gen-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    qputenv("LIBRESCOPE_ENDPOINT", name.toLatin1());
 
     QProcess daemon;
     daemon.setProcessChannelMode(QProcess::MergedChannels);
@@ -463,6 +462,7 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(!configure(0, {255}) && !configure(40, {}), "invalid generator configuration was accepted");
 
         hantek::presentation::OscilloscopeController viewer;
+        viewer.set_service_endpoint(name);
         viewer.set_mode(2);
         require(poll_condition([&] { return viewer.service_ready(); }), "controller is offline");
         require(viewer.generator_output().readback() && viewer.generator_output().request_pending(),

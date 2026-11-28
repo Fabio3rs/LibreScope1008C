@@ -49,7 +49,7 @@ static const QStringList TIMEBASE_LABELS = {
 };
 
 OscilloscopeController::OscilloscopeController(QObject* parent)
-    : QObject(parent)
+    : QObject(parent), service_endpoint_(qEnvironmentVariable("LIBRESCOPE_ENDPOINT", "librescope"))
 {
     for (size_t i = 0; i < 8; ++i) {
         channels_[i].active = (i < 4); // Primeiros 4 canais ativos por padrão

@@ -203,6 +203,11 @@ public:
     [[nodiscard]] double history_duration_sec() const noexcept { return history_duration_sec_; }
     [[nodiscard]] int analysis_window_points() const noexcept { return analysis_window_points_; }
     Q_INVOKABLE void cancelAcquisition();
+    // Name of the local service endpoint used by service mode. Defaults to
+    // LIBRESCOPE_ENDPOINT (read once at construction) or "librescope"; takes
+    // effect on the next connection.
+    void set_service_endpoint(const QString& name) { service_endpoint_ = name; }
+    [[nodiscard]] const QString& service_endpoint() const noexcept { return service_endpoint_; }
 
     // Métodos invocáveis a partir do QML
     Q_INVOKABLE void start();
@@ -386,6 +391,7 @@ private:
     ReplaySession replay_{this}; // the recording being replayed (a QObject child)
     void detach_service();
     ServiceLink service_link_;
+    QString service_endpoint_;
     bool service_gap_pending_{false};
     QString service_status_, service_device_, service_error_;
     QString recording_manifest_;

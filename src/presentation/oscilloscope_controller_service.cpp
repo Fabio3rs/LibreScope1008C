@@ -75,8 +75,7 @@ void OscilloscopeController::attach_service() {
     if (service_link_.connecting()) return;
     service_status_ = tr("Conectando ao serviço");
     emit serviceChanged();
-    const auto name = qEnvironmentVariable("LIBRESCOPE_ENDPOINT", "librescope");
-    const auto endpoint = service::socket_name(name);
+    const auto endpoint = service::socket_name(service_endpoint_);
     if (endpoint.isEmpty()) {
         service_status_ = tr("Private local socket directory or endpoint name unavailable");
         emit serviceChanged();

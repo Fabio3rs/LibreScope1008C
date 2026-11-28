@@ -128,7 +128,6 @@ int main(int argc, char** argv) {
     }
 #endif
     const auto name = "ls-test-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
-    qputenv("LIBRESCOPE_ENDPOINT", name.toLatin1());
     QProcess daemon;
     daemon.setProcessChannelMode(QProcess::MergedChannels);
     const auto output = dir.filePath("sessions");
@@ -238,6 +237,7 @@ int main(int argc, char** argv) {
         hantek::service::api::HistoryPage page;
         {
             hantek::presentation::OscilloscopeController gui;
+            gui.set_service_endpoint(name);
             gui.set_trigger_channel(5);
             gui.set_trigger_level(1.5);
             gui.set_mode(2);
@@ -534,6 +534,7 @@ int main(int argc, char** argv) {
                     "writing deskew gap window failed");
 
             hantek::presentation::OscilloscopeController inspect;
+            inspect.set_service_endpoint(name);
             inspect.xy().set_channel_x(0);
             inspect.xy().set_channel_y(1);
             inspect.xy().set_enabled(true);
@@ -560,6 +561,7 @@ int main(int argc, char** argv) {
             require(corrupt.open(QIODevice::WriteOnly) && corrupt.write(bytes) == bytes.size(), "writing replay fixture failed");
             corrupt.close();
             hantek::presentation::OscilloscopeController inspect;
+            inspect.set_service_endpoint(name);
             require(inspect.replay().loadLsrec(corrupt.fileName()), "LSREC replay open failed");
             require(poll([&] { return inspect.replay().position_text() == "Bloco 0"; }), "first replay window missing");
             const auto before = inspect.get_channel_data_copy(1);
@@ -693,6 +695,7 @@ int main(int argc, char** argv) {
         require(poll([&] { return history().blocks >= 4; }), "simulator Roll did not publish four history blocks");
         {
             hantek::presentation::OscilloscopeController viewer;
+            viewer.set_service_endpoint(name);
             viewer.set_mode(2);
             viewer.math().set_channel_a(0);
             viewer.math().set_use_scalar_b(true);
@@ -810,6 +813,7 @@ int main(int argc, char** argv) {
         }
         {
             hantek::presentation::OscilloscopeController replay;
+            replay.set_service_endpoint(name);
             replay.spectrum().set_channel(0);
             replay.spectrum().set_size(1024);
             replay.spectrum().set_enabled(true);
@@ -821,6 +825,7 @@ int main(int argc, char** argv) {
         }
         {
             hantek::presentation::OscilloscopeController viewer;
+            viewer.set_service_endpoint(name);
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready() && !viewer.get_channel_data_copy(0).empty(); }),
                     "could not attach to the completed Roll generation");
@@ -847,6 +852,7 @@ int main(int argc, char** argv) {
         require(configured(sim(1)), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;
+        singleViewer.set_service_endpoint(name);
         singleViewer.set_mode(2);
         require(poll([&] { return singleViewer.service_ready() && singleViewer.service_channel_mask() == 1; }),
                 "Single viewer did not attach");
@@ -943,6 +949,7 @@ int main(int argc, char** argv) {
         }
         {
             hantek::presentation::OscilloscopeController viewer;
+            viewer.set_service_endpoint(name);
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready(); }), "rotation viewer could not attach");
             require(viewer.recording().setProperty("segmentSeconds", 1), "duration property was unavailable");
@@ -980,6 +987,7 @@ int main(int argc, char** argv) {
                 !QFileInfo::exists(QString::fromStdString(reserved->manifest)), "failed reserve created recording files");
         {
             hantek::presentation::OscilloscopeController viewer;
+            viewer.set_service_endpoint(name);
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready(); }), "reserve viewer could not attach");
             require(viewer.recording().setProperty("diskReserveMiB", 0), "reserve property was unavailable");
@@ -1008,10 +1016,10 @@ int main(int argc, char** argv) {
 
         // A user-space peer acknowledges the subscription, then rejects, mismatches and stalls configurations.
         const auto timeoutName = name + "-timeout";
-        qputenv("LIBRESCOPE_ENDPOINT", timeoutName.toLatin1());
         QLocalServer silent;
         require(silent.listen(hantek::service::socket_name(timeoutName)), "could not start timeout peer");
         hantek::presentation::OscilloscopeController waiting;
+        waiting.set_service_endpoint(timeoutName);
         waiting.set_mode(2);
         const auto fake_status = [](std::uint8_t mask) {
             api::ServiceStatus s;
