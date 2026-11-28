@@ -506,7 +506,9 @@ if (TARGET test_quick_smoke)
             "${software_test_dir}/Hantek1008C/Auto/wfm/${sample}.amr" COPYONLY)
     endforeach()
     add_test(NAME TestQuickSoftwareSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${software_test_dir}")
-    set_tests_properties(TestQuickSoftwareSmoke PROPERTIES TIMEOUT 15
+    # Same executable and steps as TestQuickSmoke, so the same limit: 15 s left
+    # ~2 s of headroom over a quiet 12.8 s run and timed out on a busy runner.
+    set_tests_properties(TestQuickSoftwareSmoke PROPERTIES TIMEOUT 25
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 

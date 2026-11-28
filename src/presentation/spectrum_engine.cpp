@@ -100,11 +100,14 @@ void SpectrumEngine::request(bool new_samples) {
         if (!new_samples) emit statusChanged();
         return;
     }
-    // A running calculation picks this request up when it finishes.
-    if (pending_) return;
     const auto points = static_cast<std::size_t>(size_ > 0 ? size_ : 1024);
     auto input = source_ ? source_(channel_, points) : std::unexpected(QString{});
-    if (!input || input->samples.size() < 16 || input->sample_rate_hz <= 0.0) {
+    const bool transformable = input && input->samples.size() >= 16 && input->sample_rate_hz > 0.0;
+    // A running calculation picks this request up when it finishes. Samples
+    // that cannot be transformed end it now: the result being computed (and
+    // the one shown) belongs to older samples.
+    if (pending_ && transformable) return;
+    if (!transformable) {
         ++configuration_;
         {
             std::lock_guard lock(mutex_);

@@ -1,3 +1,4 @@
+#include <chrono>
 #include <iostream>
 #include <QFutureWatcher>
 #include <vector>
@@ -397,6 +398,39 @@ void test_fft_unavailable_status() {
     TEST_ASSERT(controller.spectrum().status_text().contains("Taxa de amostragem"));
 }
 
+// New samples that cannot be transformed must drop the shown spectrum even
+// while a calculation for older samples is still running, and that older
+// result must not be published afterwards. The calculation stays pending
+// until its completion is delivered by the event loop, so the order of events
+// here is fixed by the test, not by thread timing.
+void test_fft_untransformable_samples_while_pending() {
+    hantek::presentation::SpectrumEngine engine;
+    std::vector<float> sine(1024);
+    for (std::size_t i = 0; i < sine.size(); ++i) sine[i] = static_cast<float>(std::sin(0.1 * static_cast<double>(i)));
+    double rate = 10'000.0;
+    engine.set_source([&](int, std::size_t) -> std::expected<hantek::presentation::SpectrumEngine::Input, QString> {
+        if (rate <= 0.0) return std::unexpected(QStringLiteral("Taxa de amostragem indisponível"));
+        return hantek::presentation::SpectrumEngine::Input{sine, rate};
+    });
+    engine.set_enabled(true);
+    // Delivers completions until no calculation is pending (bounded for a hang).
+    const auto settle = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (engine.pending() && std::chrono::steady_clock::now() < deadline)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    };
+    settle();
+    TEST_ASSERT(engine.valid());
+
+    engine.request(true); // newer samples: a calculation starts and stays pending
+    TEST_ASSERT(engine.pending() && engine.valid());
+    rate = 0.0;           // the next samples have no known sample rate
+    engine.request(true);
+    TEST_ASSERT(!engine.valid());
+    settle();
+    TEST_ASSERT(!engine.pending() && !engine.valid());
+}
+
 void test_fft_padding_nyquist_and_gaps() {
     std::vector<float> samples(256);
     for (size_t i = 0; i < samples.size(); ++i)
@@ -496,6 +530,7 @@ int main(int argc, char** argv) {
     run_test("test_fft_plan_and_window_reconfiguration", test_fft_plan_and_window_reconfiguration);
     run_test("test_fft_insufficient_samples_and_unknown_rate", test_fft_insufficient_samples_and_unknown_rate);
     run_test("test_oscilloscope_controller_async_fft_integration", test_oscilloscope_controller_async_fft_integration);
+    run_test("test_fft_untransformable_samples_while_pending", test_fft_untransformable_samples_while_pending);
 
     std::cout << "\nResultado: " << passed_tests << "/" << total_tests << " testes passaram com sucesso.\n";
     return (passed_tests == total_tests) ? 0 : 1;
