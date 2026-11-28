@@ -55,7 +55,7 @@ em vez de bloquear.
 
 ## Plano
 
-1. **Núcleo RPC** `include/hantek/rpc`: codec, framing e dispatch, sem Qt. *(feito: `12501386`)*
+1. **Núcleo RPC** `include/hantek/rpc`: codec, framing e dispatch, sem Qt.
 2. **Contratos tipados** `include/hantek/service/rpc_contracts.hpp`:
    - um `Method` por operação atual;
    - `ServiceStatus` tipado;
@@ -79,3 +79,93 @@ em vez de bloquear.
 8. **Extrair responsabilidades** do controller seguindo as fronteiras reais (cliente IPC, replay/exportação, gerador) e dividir `MainWindow.qml`.
 
 O protocolo USB e o formato LSREC não mudam.
+
+## Resultado
+
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` (benchmarks), `82bd4b77` (QML) e `b5e9b61b` (controller).
+
+### Arquitetura resultante
+
+```
+QML ──► OscilloscopeController ──► ServiceLink ──► AcquisitionClient ══ RPC binário ══► RpcPeer (leitor + escritor por cliente)
+          │ (aplica status e frames)    (ordem, assinatura)  (correlação, timeouts)                │
+          │                                                                                         ├─► AcquisitionSession ──► run_acquisition(AcquisitionOptions)
+          └─► simulador, replay, análise, gerador, sessões (em processo)                            └─► PreviewEncoder ◄── Preview (snapshot imutável, notificação)
+                                                              StatusBroadcaster ──► eventos status_changed / preview.frame
+```
+
+- **Núcleo RPC** (`include/hantek/rpc`, sem Qt):
+  - `wire.hpp`: codecs little-endian explícitos, enums validados, vetores numéricos em bloco e views sem posse (`ArrayView`, `ChunkedView`, `ByteView`);
+  - `frame.hpp`: cabeçalho de 20 bytes e montagem com leituras parciais;
+  - `rpc.hpp`: `Method`/`Event` com IDs FNV-1a, colisões verificadas em compilação e no bind, e `Dispatcher`;
+  - `schema.hpp`: descrição JSON para ferramentas externas.
+- **Contratos** (`rpc_contracts.hpp`): 19 métodos e 2 eventos sobre structs. Strings e números decimais viraram enums, máscaras e inteiros de 64 bits. As amostras viajam como blocos float32 e uint16.
+- **Servidor**:
+  - `AcquisitionSession`: estado, validação tipada, worker, gerador e histórico, com mutex próprio;
+  - `PreviewEncoder`: codifica a partir do snapshot e dos blocos retidos, sem cópia intermediária;
+  - `rpc_server`: um par de threads por cliente, assinaturas e eventos só quando há mudança;
+  - `local_transport`: `Outbox` limitado com contrapressão. No Windows, um evento OVERLAPPED por direção.
+- **Daemon:** `run_acquisition(AcquisitionOptions)`. O `argv` ficou restrito à CLI.
+- **Cliente:**
+  - `AcquisitionClient` e `ServiceLink` concentram a comunicação;
+  - o controller não faz mais polling nem parse;
+  - `oscilloscope_controller.cpp` foi dividido por responsabilidade (serviço, replay, análise, gerador, sessão);
+  - `MainWindow.qml` passou de 1.483 para 899 linhas, com `ServiceConfigDialog`, `ChannelPanel` e `ReplayTimeDialog`.
+
+### Ownership e buffers
+
+- **Snapshot do preview:** o `Preview` publica `shared_ptr<const SampleBatch>` imutáveis e começa na revisão 1 (0 significa "nenhuma conhecida").
+- **Codificação:** o frame é codificado fora do mutex da sessão. As views apontam para o snapshot e para os blocos do histórico, mantidos vivos durante a codificação.
+- **Reuso de buffers:** os buffers de dizimação são reutilizados por conexão.
+- **Recepção:** o cliente decodifica cada vetor com uma única cópia, do buffer de recepção para o `std::vector` de destino.
+
+**Ainda há cópias:** no envio, a escrita no buffer de saída do socket; na recepção, a cópia acima. Isso não é zero-copy.
+
+### JSON
+
+| Uso | Situação |
+|---|---|
+| RPC entre daemon e clientes, amostras em Base64, `ipc_limits::max_reply_bytes` | **Removido** |
+| `librescope_acqd --rpc-schema` | Novo: descrição para ferramentas externas, gerada das `WireFields` |
+| Manifestos `*.manifest.json`, documentos de sessão, perfis de sonda | Mantido: arquivos persistentes editáveis ou lidos por scripts de auditoria; gravações existentes continuam legíveis |
+| `--inspect-usb`, `--describe-rate`, `result.json`, `librescope_doctor --json` | Mantido: saída de CLI pedida explicitamente |
+| `serviceSettings` e `configureServiceMask(..., settings)` no QML | Mantido como mapa de apresentação QML↔C++. Ele é derivado do status tipado e convertido de volta antes de sair do processo |
+| Relatório HTML com PNG em Base64 | Mantido: arquivo autocontido para uso externo |
+
+### Testes
+
+| Ambiente | Resultado |
+|---|---|
+| Windows, MinGW 13.1, Qt 6.7 | 60/60 |
+| Linux, GCC 13.3, Qt 6 | 60/60 |
+| Linux, GCC 14.2 (a versão do CI) | 60/60 |
+| Linux headless | 40/40 |
+| ASan/UBSan, testes de RPC e serviço | 8/8, sem relatórios |
+| TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento) | 0 avisos |
+| ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
+| libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
+| Codec do núcleo também com GCC 16.2 e Clang 23 no Windows | Passou |
+
+Regressões encontradas e corrigidas:
+
+- **Histórico local:** reiniciava a cada tick.
+- **Cancelamento:** antes do primeiro bloco, ele terminava em `error`.
+- **Revisão 0:** colidia com o sentinela "nenhuma conhecida".
+- **Desligamento:** travava se o endpoint já existisse.
+- **Testes do CI no Windows:** `TestQuickSmoke` e `TestUsbReplay`.
+
+### Limitações
+
+- **Hardware:**
+  - nenhuma medição em Raspberry Pi ou em ARM físico (só QEMU);
+  - os benchmarks usam o simulador, sem USB físico.
+- **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
+- **Controller:** a classe ainda concentra o estado de apresentação. O próximo passo é dar estado próprio ao replay e à análise.
+- **Gerador no QML:** a API do gerador continua no `scopeController`.
+
+### Trabalhos futuros opcionais
+
+- Componentes com estado próprio para replay e análise.
+- API QML do gerador no `GeneratorController`.
+- Transporte por memória compartilhada para o plano de dados.
+- Medição em Raspberry Pi.
