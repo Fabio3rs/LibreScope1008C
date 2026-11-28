@@ -351,6 +351,10 @@ add_executable(test_rpc_wire tests/test_rpc_wire.cpp)
 target_include_directories(test_rpc_wire PRIVATE include)
 add_test(NAME TestRpcWire COMMAND test_rpc_wire)
 
+add_executable(test_rpc_contracts tests/test_rpc_contracts.cpp)
+target_link_libraries(test_rpc_contracts PRIVATE hantek_core)
+add_test(NAME TestRpcContracts COMMAND test_rpc_contracts)
+
 add_executable(test_presets tests/test_automotive_presets.cpp)
 target_link_libraries(test_presets PRIVATE hantek_core)
 add_test(NAME TestAutomotivePresets COMMAND test_presets WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
