@@ -30,6 +30,7 @@
 #include "hantek/dsp/reference_trace.hpp"
 #include "hantek/automotive/automotive_analyzer.hpp"
 #include "hantek/generator/digital_pattern_model.hpp"
+#include "hantek/generator/pattern_editor.hpp"
 #include "hantek/storage/session_document.hpp"
 #include "hantek/storage/scope_drc.hpp"
 #include "hantek/storage/report_generator.hpp"
@@ -603,6 +604,7 @@ private:
     void request_service_history(std::uint64_t bytes);
     template <class M> bool request_service_generator(const typename M::request_type& request);
     void apply_generator_readback(const service::api::GeneratorReadback& readback);
+    bool edited(bool changed);
     void apply_service_status(const service::api::ServiceStatus& status);
     void apply_service_preview(service::api::PreviewFrame&& frame);
     void service_failed(const rpc::RpcError& error, bool generator = false, bool history = false);
@@ -733,8 +735,7 @@ private:
     QString generator_state_origin_{"unknown"};
     QString generator_last_error_{};
     bool generator_readback_supported_{true};
-    mutable std::mutex generator_mutex_;
-    generator::DigitalPatternModel generator_pattern_{};
+    generator::PatternEditor generator_editor_;
 
     QTimer* timer_{nullptr};
     void fail_service_connection(const QString& reason);

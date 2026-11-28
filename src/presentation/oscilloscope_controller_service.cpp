@@ -404,11 +404,7 @@ void OscilloscopeController::apply_generator_readback(const api::GeneratorReadba
         generator_last_error_ = tr("Tabela de retorno do gerador inválida");
         return;
     }
-    {
-        std::lock_guard lock(generator_mutex_);
-        generator_pattern_.set_point_count(points.size());
-        for (std::size_t i = 0; i < points.size(); ++i) generator_pattern_.set_point_mask(i, points[i]);
-    }
+    generator_editor_.assign_points(points);
     emit generatorPatternChanged();
 }
 

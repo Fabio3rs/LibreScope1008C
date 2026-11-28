@@ -108,6 +108,7 @@ add_library(hantek_core STATIC
     src/dsp/cursor_system.cpp
     src/dsp/reference_trace.cpp
     src/generator/digital_pattern_model.cpp
+    src/generator/pattern_editor.cpp
     src/storage/session_document.cpp
     src/storage/scope_set.cpp
     src/storage/scope_drc.cpp
@@ -370,6 +371,10 @@ add_test(NAME TestRpcWire COMMAND test_rpc_wire)
 add_executable(test_rpc_contracts tests/test_rpc_contracts.cpp)
 target_link_libraries(test_rpc_contracts PRIVATE hantek_core)
 add_test(NAME TestRpcContracts COMMAND test_rpc_contracts)
+
+add_executable(test_pattern_editor tests/test_pattern_editor.cpp)
+target_link_libraries(test_pattern_editor PRIVATE hantek_core)
+add_test(NAME TestPatternEditor COMMAND test_pattern_editor)
 
 add_executable(test_presets tests/test_automotive_presets.cpp)
 target_link_libraries(test_presets PRIVATE hantek_core)
