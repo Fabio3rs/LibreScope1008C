@@ -163,6 +163,7 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
 | ASan/UBSan, testes de RPC, serviço, gerador, FFT, sessão, argumentos e gravação do daemon | 17/17, sem relatórios |
 | TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento; `TestPatternEditor`; `TestRpcWire`) | 0 avisos |
 | ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
+| Build headless completo para ARM64 e ARM32 (GCC 13.3 cruzado, binários estáticos, libusb 1.0.27 sem udev), suíte sob QEMU | 37/40 em cada arquitetura; veja Limitações |
 | libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
 | Codec do núcleo também com GCC 16.2 e Clang 23 no Windows | Passou |
 
@@ -184,7 +185,11 @@ Regressões encontradas e corrigidas:
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
 - **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay (carregar, buscar, avançar, exportar) continuam nele, porque trocam o lote exibido, as estatísticas e os canais ativos.
 - **Raspberry Pi:** fora do escopo desta rodada.
-- **ARM:** só o codec e os contratos RPC são compilados e executados sob QEMU; os módulos novos de serviço e apresentação não foram compilados para ARM.
+- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) compila para ARM64 e ARM32 e roda sob QEMU. Três testes não passam no ctest:
+  - `TestBenchmarkPipeline` e `TestBenchmarkPipelineRaw16` estouram o limite de 30 s sob emulação. Rodados sem o limite, passam: 27–29 s em ARM64 e 52 s em ARM32;
+  - `TestRecoverySyncFailure` injeta a falha com uma biblioteca carregada por `LD_PRELOAD`, o que não funciona com binários estáticos.
+  
+  A apresentação Qt não foi compilada para ARM: não há Qt para ARM neste ambiente.
 - **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` e `TestManualSoakWorkflow` falharam uma vez cada; passaram isolados e em três execuções completas seguidas.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
