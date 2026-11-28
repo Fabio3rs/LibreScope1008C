@@ -64,7 +64,7 @@ Dialog {
                 id: categoryList
                 anchors.fill: parent
                 anchors.margins: 6
-                model: scopeController ? scopeController.getPresetCategories() : []
+                model: scopeController ? scopeController.automotive.getPresetCategories() : []
                 currentIndex: 0
                 spacing: 4
                 clip: true
@@ -113,7 +113,7 @@ Dialog {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                model: scopeController ? scopeController.getPresetsForCategory(categoryList.currentIndex) : []
+                model: scopeController ? scopeController.automotive.getPresetsForCategory(categoryList.currentIndex) : []
 
                 delegate: Rectangle {
                     width: presetView.width - 16

@@ -295,23 +295,23 @@ void test_oscilloscope_controller_automotive_integration() {
     controller.update_channel_measurements(batch);
 
     // Executar análise de ignição via Q_INVOKABLE
-    auto ign_map = controller.runIgnitionAnalysis(0, 0);
+    auto ign_map = controller.automotive().runIgnitionAnalysis(0, 0);
     assert(ign_map.contains("valid"));
     assert(ign_map.contains("report"));
     assert(!controller.diagnostic_text().isEmpty());
 
     // Executar análise de sensor de rotação via Q_INVOKABLE
-    auto ckp_map = controller.runCrankshaftAnalysis(0);
+    auto ckp_map = controller.automotive().runCrankshaftAnalysis(0);
     assert(ckp_map.contains("valid"));
     assert(ckp_map.contains("detected_pattern"));
 
     // Executar correlação CKP x CMP via Q_INVOKABLE
-    auto corr_map = controller.runCkpCmpCorrelation(0, 1);
+    auto corr_map = controller.automotive().runCkpCmpCorrelation(0, 1);
     assert(corr_map.contains("valid"));
     assert(corr_map.contains("phase_offset_deg"));
 
     // Executar análise de injetor via Q_INVOKABLE
-    auto inj_map = controller.runInjectorAnalysis(0, -1);
+    auto inj_map = controller.automotive().runInjectorAnalysis(0, -1);
     assert(inj_map.contains("valid"));
     assert(inj_map.contains("injection_time_ms"));
 

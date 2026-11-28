@@ -38,6 +38,7 @@ void OscilloscopeController::setup_service() {
     });
     service_link_.on_status = [this](const RemoteStatus& status) { apply_remote_status(status); };
     wire_replay();
+    wire_automotive();
     // canExportReplay follows the replay position.
     connect(&replay_, &ReplaySession::positionChanged, this, &OscilloscopeController::replayPositionChanged);
     generator_.set_service({&service_link_, [this] { return mode_ == 2; },

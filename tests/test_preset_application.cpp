@@ -187,13 +187,13 @@ void test_preset_categories_api() {
 
     presentation::OscilloscopeController controller;
 
-    auto cats = controller.getPresetCategories();
+    auto cats = controller.automotive().getPresetCategories();
     assert(cats.size() == 6);
 
-    auto all_presets = controller.getPresetsForCategory(0);
+    auto all_presets = controller.automotive().getPresetsForCategory(0);
     assert(all_presets.size() == 15);
 
-    auto ign_presets = controller.getPresetsForCategory(1);
+    auto ign_presets = controller.automotive().getPresetsForCategory(1);
     assert(!ign_presets.empty());
     assert(ign_presets.size() == 4); // 4 presets de ignição
 

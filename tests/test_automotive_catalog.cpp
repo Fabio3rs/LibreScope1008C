@@ -122,16 +122,16 @@ void test_controller_catalog_integration() {
     presentation::OscilloscopeController controller;
 
     // Sumário no controller
-    auto summary = controller.getCatalogSummary();
+    auto summary = controller.automotive().getCatalogSummary();
     assert(summary["total_procedures"].toULongLong() == 47);
     assert(summary["ignition_count"].toULongLong() == 10);
 
     // Listagem filtrada por busca
-    auto can_list = controller.getDiagnosticCatalog("", "CAN");
+    auto can_list = controller.automotive().getDiagnosticCatalog("", "CAN");
     assert(!can_list.empty());
 
     // Detalhes da procedura
-    auto details = controller.getProcedureDetails("PROC_IGN_PRI_VI");
+    auto details = controller.automotive().getProcedureDetails("PROC_IGN_PRI_VI");
     assert(details.contains("name_pt"));
     assert(details.contains("help_guide_text"));
     assert(details["associated_preset_id"].toString() == "IGN_PRI_VOLT_CURR");

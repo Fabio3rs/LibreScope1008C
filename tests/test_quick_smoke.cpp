@@ -2597,8 +2597,8 @@ int main(int argc, char* argv[]) {
         xy.math().set_enabled(false);
         xy.xy().set_enabled(false);
         xy.spectrum().set_enabled(false);
-        for (const auto& diagnosis : {xy.runIgnitionAnalysis(), xy.runCrankshaftAnalysis(),
-                                     xy.runInjectorAnalysis(), xy.runCkpCmpCorrelation()}) {
+        for (const auto& diagnosis : {xy.automotive().runIgnitionAnalysis(), xy.automotive().runCrankshaftAnalysis(),
+                                     xy.automotive().runInjectorAnalysis(), xy.automotive().runCkpCmpCorrelation()}) {
             const auto reason = diagnosis.value("quality_assessment", diagnosis.value("diagnostic_summary"));
             if (diagnosis.value("valid").toBool() || !reason.toString().contains("Taxa de amostragem"))
                 return smoke_failure(__LINE__);

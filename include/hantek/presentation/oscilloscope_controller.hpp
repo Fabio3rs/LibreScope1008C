@@ -44,6 +44,7 @@
 #include "hantek/presentation/reference_channel.hpp"
 #include "hantek/presentation/interface_preferences.hpp"
 #include "hantek/presentation/recording_settings.hpp"
+#include "hantek/presentation/automotive_diagnostics.hpp"
 #include "hantek/presentation/generator_output.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_session.hpp"
@@ -123,6 +124,8 @@ class OscilloscopeController : public QObject {
     // Canal Matemático Integrado (G22)
     // FFT of a displayed channel; QML reads its settings and result here.
     Q_PROPERTY(hantek::presentation::SpectrumEngine* spectrum READ spectrum_object CONSTANT)
+    // Automotive procedure and preset catalogs and waveform analyses.
+    Q_PROPERTY(hantek::presentation::AutomotiveDiagnostics* automotive READ automotive_object CONSTANT)
     // Theme, grid, panels and language.
     Q_PROPERTY(hantek::presentation::InterfacePreferences* preferences READ preferences_object CONSTANT)
     // Reference trace (REF): state, capture and RFC/AMR files.
@@ -235,8 +238,6 @@ public:
 
     Q_INVOKABLE QString getMeasurement(int ch, const QString& param) const;
 
-    Q_INVOKABLE QVariantList getPresetCategories() const;
-    Q_INVOKABLE QVariantList getPresetsForCategory(int categoryIndex) const;
 
     Q_INVOKABLE int getChannelSampleCount(int ch) const;
     Q_INVOKABLE double getChannelTimeSpan(int ch) const;
@@ -252,16 +253,9 @@ public:
     // Métodos Q_INVOKABLE para Curvas de Referência (G25)
 
     // Métodos Q_INVOKABLE para o Catálogo e Guia Automotivo (G27)
-    Q_INVOKABLE QVariantList getDiagnosticCatalog(const QString& categoryFilter = "", const QString& searchQuery = "") const;
-    Q_INVOKABLE QVariantMap getProcedureDetails(const QString& procedureId) const;
     Q_INVOKABLE bool applyProcedure(const QString& procedureId);
-    Q_INVOKABLE QVariantMap getCatalogSummary() const;
 
     // Métodos Q_INVOKABLE para Análises Automotivas Especializadas (G28)
-    Q_INVOKABLE QVariantMap runIgnitionAnalysis(int channel = 0, int polarity = 0);
-    Q_INVOKABLE QVariantMap runCrankshaftAnalysis(int channel = 0);
-    Q_INVOKABLE QVariantMap runCkpCmpCorrelation(int ckp_channel = 0, int cmp_channel = 1);
-    Q_INVOKABLE QVariantMap runInjectorAnalysis(int channel = 0, int current_channel = -1);
     [[nodiscard]] QString active_procedure_id() const { return active_procedure_id_; }
 
     // Métodos Q_INVOKABLE para o Gerador e Editor Digital (G29)
@@ -296,6 +290,8 @@ public:
     [[nodiscard]] SpectrumEngine& spectrum() noexcept { return spectrum_; }
     [[nodiscard]] const SpectrumEngine& spectrum() const noexcept { return spectrum_; }
     [[nodiscard]] SpectrumEngine* spectrum_object() noexcept { return &spectrum_; }
+    [[nodiscard]] AutomotiveDiagnostics& automotive() noexcept { return automotive_; }
+    [[nodiscard]] AutomotiveDiagnostics* automotive_object() noexcept { return &automotive_; }
     [[nodiscard]] InterfacePreferences& preferences() noexcept { return preferences_; }
     [[nodiscard]] const InterfacePreferences& preferences() const noexcept { return preferences_; }
     [[nodiscard]] InterfacePreferences* preferences_object() noexcept { return &preferences_; }
@@ -363,6 +359,7 @@ private slots:
     void sync_local_history_telemetry();
     void show_replay_frame_in_history(const core::SampleBatch& batch);
     void wire_replay();
+    void wire_automotive();
 
 private:
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
@@ -438,6 +435,7 @@ private:
 
     // Estado de Curva de Referência (G25)
     InterfacePreferences preferences_{this};
+    AutomotiveDiagnostics automotive_{this};
     ReferenceChannel reference_{this}; // REF trace, visibility and files (a QObject child)
     GeneratorOutput generator_{this}; // pattern editor and generator output (a QObject child)
     QString report_export_error_;
