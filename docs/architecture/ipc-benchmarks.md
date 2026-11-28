@@ -82,3 +82,28 @@ The first binary transport queued each response for the connection's writer thre
 `service.status` on the second connection during streaming, P50 / P95: Linux JSON 0.65 / 0.95 ms, binary 0.67 / 1.01 ms (subscription); Windows binary with direct replies 0.25 / 0.35 ms. The first command of a binary connection took 1–2.5 ms on Linux and 7–11 ms on Windows; it includes the peer's thread creation and, on Windows, the next pipe instance.
 
 Requests that change nothing cost the same in both protocols on Linux; the binary protocol's gain is in the frames that carry samples (P95 about 5× lower) and in subscribing instead of polling.
+
+## Physical Hantek 1008C (USB/IP into WSL2)
+
+Same tool with `--device usb`, the scope attached to the WSL2 distribution with `usbipd attach` (busid 1-18), no signal on the inputs (auto trigger). The JSON row uses commit `aa1d1ea8` with the same `--device`/`--mode` options added to its benchmark client. Linux, GCC 13.3, Release. Daemon CPU is dominated by the USB acquisition itself.
+
+| Scenario | Protocol | Fresh frames/s | Fresh frame bytes | Round trip P50 / P95 / P99 (ms) | Client decode P95 (ms) | Daemon CPU | Client CPU |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Triggered, 8 ch, 800 kSa/s, 50 ms requests | JSON | 3.9 | ≈124,300 | 0.65 / 4.19 / 4.75 | 1.07 | 19.3 % | 2.2 % |
+| | binary | 3.8 | ≈48,600 | 0.58 / 0.78 / 1.01 | 0.02 | 19.5 % | 1.7 % |
+| Same, recording | JSON | 3.6 | ≈128,000 | 0.63 / 4.31 / 4.76 | 1.01 | 19.0 % | 2.2 % |
+| | binary | 3.6 | ≈48,600 | 0.59 / 0.80 / 1.00 | 0.02 | 19.3 % | 1.7 % |
+| Same, back-to-back polling | JSON | 3.7 | — | 0.37 / 0.59 / 0.77 (2,453 req/s) | 0.03 | 49.1 % | 80.4 % |
+| | binary | 3.7 | — | 0.35 / 0.53 / 0.66 (2,666 req/s) | 0.01 | 42.3 % | 90.1 % |
+| Roll, 8 ch, rate 8, 50 ms requests | JSON | 9.7 | small | 0.68 / 0.89 / 1.02 | 0.09 | 22.7 % | 1.7 % |
+| | binary | 9.7 | small | 0.59 / 0.79 / 0.85 | 0.02 | 20.9 % | 1.7 % |
+
+With a subscription (binary only), the age of each frame from the block's host arrival in the daemon to its decoding in the client:
+
+| Scenario | Age P50 / P95 (ms) | Daemon CPU | Client CPU |
+|---|---:|---:|---:|
+| Triggered, 8 ch, 800 kSa/s | 0.91 / 1.29 | 17.8 % | 1.0 % |
+| Same, recording | 1.07 / 3.38 | 18.3 % | 1.1 % |
+| Roll, 8 ch, rate 8 | 0.77 / 1.00 | 20.6 % | 1.2 % |
+
+The P99 of about 32–39 ms is the subscription's rate limit: at `max_rate_hz = 20` a frame published less than 50 ms after the previous one waits for the next slot. `service.status` on the second connection during streaming: P50 0.58–0.60 ms in both protocols.

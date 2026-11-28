@@ -21,6 +21,8 @@ struct Load {
     bool analysis{true};
     bool record{false};
     int analysis_points{0};
+    std::string device{"sim"};      // "sim" or "usb"
+    std::string mode{"triggered"};  // "triggered", "roll" or "scan"
 };
 
 struct FrameResult {
@@ -54,6 +56,10 @@ public:
         config.rate = static_cast<std::uint8_t>(load.rate);
         config.channel_mask = static_cast<std::uint8_t>((1 << load.channels) - 1);
         config.record = load.record;
+        config.device = load.device == "usb" ? api::Device::Usb : api::Device::Sim;
+        config.mode = load.mode == "roll" ? hantek::core::AcquisitionMode::Roll
+                    : load.mode == "scan" ? hantek::core::AcquisitionMode::Scan
+                                          : hantek::core::AcquisitionMode::Triggered;
         return ok(client_.call_sync<api::Configure>(config));
     }
     bool start(const Load&) { return ok(client_.call_sync<api::Start>({})); }

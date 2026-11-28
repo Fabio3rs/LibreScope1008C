@@ -120,6 +120,8 @@ int main(int argc, char** argv) {
         else if (arg == "--interval-ms") interval_ms = static_cast<int>(next());
         else if (arg == "--no-analysis") load.analysis = false;
         else if (arg == "--record") load.record = true;
+        else if (arg == "--device" && i + 1 < argc) load.device = argv[++i];
+        else if (arg == "--mode" && i + 1 < argc) load.mode = argv[++i];
         else if (arg == "--fft-points") load.analysis_points = static_cast<int>(next());
         else if (arg == "--push") push_hz = (i + 1 < argc && argv[i + 1][0] != '-') ? static_cast<int>(next()) : 20;
         else { std::cerr << "unknown argument " << arg << '\n'; return 2; }
@@ -208,6 +210,7 @@ int main(int argc, char** argv) {
     commands.join();
     (void)stream.stop();
 
+    std::printf("device=%s mode=%s ", load.device.c_str(), load.mode.c_str());
     std::printf("protocol=%s%s channels=%d rate=%d analysis=%d fft_points=%d record=%d interval_ms=%d seconds=%.1f\n",
                 bench::protocol_name, push_hz ? "-push" : "", load.channels, load.rate, load.analysis, load.analysis_points, load.record,
                 interval_ms, elapsed);
