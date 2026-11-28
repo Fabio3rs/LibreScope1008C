@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`) e `d1d9f3b4` (`RecordingSettings`).
 
 ### Arquitetura resultante
 
@@ -116,7 +116,10 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
     - `SpectrumEngine`: configuração, cálculo assíncrono e resultado do FFT;
     - `MathEngine`, `XyEngine` e `CursorEngine`: configuração, cálculo e resultado de MATH, X–Y e cursores, que recebem as janelas dos canais por callback (`ChannelWindow`);
     - `ReferenceStore`: a curva de referência e sua visibilidade, thread-safe;
-  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O controller deixou de repetir o estado deles e passou de 122 para 82 propriedades QML;
+    - `GeneratorOutput`: estado e operações da saída do gerador (start, stop, upload, readback) no simulador ou no serviço;
+    - `ReferenceChannel`: a curva REF para o QML (estado, captura, arquivos RFC/AMR, medições);
+    - `InterfacePreferences` e `RecordingSettings`: preferências de interface e opções de gravação;
+  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences` e `.recording`. O controller deixou de repetir o estado deles e passou de 122 para 55 propriedades QML (10 delas são esses objetos), e de 4.805 para 3.668 linhas;
   - o controller não referencia mais nenhum tipo do contrato RPC:
     - `remote_view` traduz status e frames em `RemoteStatus` e `RemoteFrame`, e as configurações QML ↔ `AcquisitionConfig`;
     - o `ServiceLink` oferece comandos em termos de apresentação e decide o que depende do contrato (não reenviar uma configuração já confirmada, conferir a confirmação exata de um preset);
@@ -174,13 +177,13 @@ Regressões encontradas e corrigidas:
   - nenhuma medição em ARM físico (só QEMU);
   - o Hantek físico foi medido via USB/IP no WSL2 (benchmarks e gravação de ponta a ponta); o caminho USB nativo do Windows não foi medido com o RPC novo.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição e serviço, replay, saída do gerador, referência, preferências e telemetria do histórico), em 82 propriedades. As análises (FFT, MATH, X–Y, cursores), o padrão do gerador e o estado do replay ficam em componentes próprios. O controle da saída do gerador e a aplicação dos frames de replay na tela continuam nele, porque dependem do dispositivo anexado e do estado de exibição.
+- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição e serviço, replay e telemetria do histórico), em 55 propriedades. As análises, o gerador, a referência, as preferências e as opções de gravação ficam em objetos próprios. A aplicação dos frames de replay na tela continua nele, porque depende do estado de exibição dos canais.
 - **Raspberry Pi:** fora do escopo desta rodada.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
 
-- Controle de saída do gerador e curva de referência como objetos QML próprios.
+- Replay (posição, índice, exportação, visão geral) como objeto QML próprio sobre `ReplayState`.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
 
