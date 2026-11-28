@@ -514,8 +514,8 @@ add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
 add_test(NAME TestBenchmarkPipelineRaw16
     COMMAND benchmark_pipeline --channels 8 --raw16 --no-replay-cache --sync-on-close)
 set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 30)
-if (ENABLE_SANITIZERS OR CMAKE_CROSSCOMPILING_EMULATOR)
-    # Sanitizer instrumentation and user-mode emulation (QEMU) both run the pipeline several times slower.
+if (ENABLE_SANITIZERS)
+    # Full Debug ASan/UBSan pipeline requires extended timeout under instrumentation.
     set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 600)
 endif()
 
@@ -860,6 +860,20 @@ else()
             set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "arm64")
         endif()
     endif()
+endif()
+
+# User-mode emulation (QEMU) runs every test several times slower than native;
+# scale each limit instead of tuning tests one by one.
+if (CMAKE_CROSSCOMPILING_EMULATOR)
+    get_property(librescope_tests DIRECTORY PROPERTY TESTS)
+    foreach(test IN LISTS librescope_tests)
+        get_test_property(${test} TIMEOUT limit)
+        if (NOT limit)
+            set(limit 60)
+        endif()
+        math(EXPR limit "${limit} * 20")
+        set_tests_properties(${test} PROPERTIES TIMEOUT ${limit})
+    endforeach()
 endif()
 
 include(CPack)

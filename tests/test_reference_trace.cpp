@@ -218,6 +218,9 @@ void test_oscilloscope_controller_reference_lifecycle() {
     QCoreApplication app(argc, argv);
 
     presentation::OscilloscopeController controller;
+    // The controller starts the simulator, whose thread replaces the displayed
+    // batch; stop it so the injected batch below stays the one captured.
+    controller.stop();
 
     // Inicialmente REF desligada e vazia
     assert(!controller.reference().enabled());
