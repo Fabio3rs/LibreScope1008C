@@ -136,17 +136,17 @@ Nas 12 capturas alternadas de CH1 em `/var/tmp/librescope-range-ab-5j55gc9g`, os
 ---
 
 ### Lacuna L-004: Palavras da volta anterior no fim da janela Triggered
-- **Estado atual:** Em janelas completas com A3=0x12 e 0x13, as últimas palavras do buffer podem trazer uma conversão do instante anterior à linha 0 ou o código 0. A região chega às 10 últimas palavras em 0x12 e às 12 últimas em 0x13 com oito vias. Com quatro vias, fica na última varredura; com uma ou duas, não aparece. O backend descarta as varreduras que cobrem essa região ([protocolo](usb-protocol.md#palavras-da-volta-anterior-no-fim-da-janela-a30x12-e-0x13), [ensaios](../goal/consolidation-evidence.md#palavras-da-volta-anterior-no-fim-da-janela-triggered-28112026)).
+- **Estado atual:** Em janelas completas com A3=0x12 e 0x13, as últimas palavras do buffer podem trazer uma conversão do instante anterior à linha 0 ou o código 0. A região cobre as duas últimas varreduras completas com seis e oito vias e a última com quatro vias. Com uma ou duas vias, não aparece. O backend descarta as varreduras que cobrem essa região ([protocolo](usb-protocol.md#palavras-da-volta-anterior-no-fim-da-janela-a30x12-e-0x13), [ensaios](../goal/consolidation-evidence.md#palavras-da-volta-anterior-no-fim-da-janela-triggered-28112026)).
 - **Hipótese:** O aparelho grava a janela num buffer circular de 4.000 palavras e encerra a captura antes de reescrever as últimas posições. Essas posições ficam com o conteúdo da volta anterior, uma varredura antes da linha 0. Quando nada foi gravado nelas, aparece `0x0000`. Três observações sustentam essa hipótese:
   - O valor da última linha nos canais com ruído da rede coincide com o início da janela, não com o fim.
   - Não é cópia da linha 0, porque o ruído difere.
   - A probabilidade cresce ao longo da ordem de varredura e muda em degraus de duas a quatro palavras, como se a escrita final ocorresse em blocos.
 - **Dúvidas:**
   - Por que só 0x12 e 0x13 são afetadas, e 0x11 e 0x14–0x16 não?
-  - O que acontece em 0x0F, 0x10, 0x18 e 0x19 e com seis vias, que não foram medidos?
+  - O que acontece em 0x0F, 0x10, 0x18 e 0x19, que não foram medidas?
   - Os campos AC influem?
   - O fenômeno tem relação com as amostras da captura anterior descritas em [Temporização e integridade de uma aquisição Triggered](usb-protocol.md#temporização-e-integridade-de-uma-aquisição-triggered)?
 - **Experimentos propostos:**
   1. Ligar uma saída do gerador a um canal, com frequência sem relação com a referência do CH1. A fase muda a cada janela, então dá para datar a amostra de cada palavra final.
   2. Repetir com o tempo pós-disparo do AC alongado em 1 a 2%.
-  3. Medir 0x0F, 0x18 e 0x19 e cinco ou seis canais com o mesmo método de ruído da rede.
+  3. Medir 0x0F, 0x18 e 0x19 com o mesmo método de ruído da rede.

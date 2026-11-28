@@ -2112,9 +2112,9 @@ Interpretação, ainda não confirmada: a captura termina antes de reescrever as
 |---|---|---|
 | 1–2 | 0 | 0 |
 | 4 | 1 (999 pontos por canal) | 0 |
-| 6–8 | 2 (498 pontos por canal com oito) | 0 |
+| 6–8 | 2 (664 pontos por canal com seis, 498 com oito) | 0 |
 
-Os valores para seis vias, 0x0F, 0x18 e 0x19 não foram medidos. As varreduras descartadas não entram na gravação Raw16. O teste `test_stale_final_scans` em `test_usb_replay` cobre 0x11–0x14 e 0x19 com oito vias, 0x13 com quatro e 0x12 com duas. O teste de seis vias espera 664 varreduras e as quatro palavras parciais.
+Os valores para 0x0F, 0x18 e 0x19 não foram medidos. As varreduras descartadas não entram na gravação Raw16. O teste `test_stale_final_scans` em `test_usb_replay` cobre 0x11–0x14 e 0x19 com oito vias, 0x13 com quatro e 0x12 com duas. O teste de seis vias espera 664 varreduras e as quatro palavras parciais.
 
 **Confirmação no aparelho.** Com `librescope_acqd` desta correção, na mesma montagem com ruído da rede, foram feitas 12 sessões de 20 s: 0x12 e 0x13, quatro e oito canais, pré-disparo de 50%, 54% e 57%. Resultados:
 
@@ -2122,5 +2122,18 @@ Os valores para seis vias, 0x0F, 0x18 e 0x19 não foram medidos. As varreduras d
 - **CH1 e CH8:** em 797 janelas, nenhuma última linha divergiu do período anterior.
 - **Código 0:** não apareceu em nenhuma posição.
 - **Canais com ruído:** nas três últimas linhas entregues, cada posição teve no máximo uma palavra com valor do início em 121–184 julgadas. Antes da correção, as mesmas posições finais tinham de 15% a 56%.
+
+**Seis vias (cinco e seis canais).** Na mesma montagem, CH2–CH6 ficaram em ±400 mV, captando o ruído da rede. A janela tem 666 varreduras completas mais 4 palavras de uma varredura parcial. Essas 4 palavras não entram no CSV, então ficaram sem medição. As posições abaixo contam a partir do fim real do buffer: 0–3 são a varredura parcial, e a última varredura completa ocupa 4–9. Primeiro rodou a revisão `b6be2bc7`, sem descarte: pré-disparo de 50–59% com seis canais e de 50, 53 e 56% com cinco, 15 s cada. Depois rodou esta correção.
+
+| A3, canais | Última varredura completa | Penúltima | Antepenúltima |
+|---|---|---|---|
+| 0x11, 6 | 0 em 82–97 por posição | 0 | ≤1 |
+| 0x12, 6 (531 janelas) | 74–182 em 441–462 (16–41%) | CH3–CH6: 35–46 em 482–489; CH2: 0/461 | ≤2 |
+| 0x12, 5 (156 janelas) | 31–64 em 115–136 | CH3–CH5: 22–31 em 144–145; CH2: 0/135 | 0 |
+| 0x13, 6 (499 janelas) | 96–227 em 284–360 (31–63%) | 25–63 em 333–420 | ≤1 |
+| 0x13, 5 (146 janelas) | 51–55 em 81–93 | 22–26 em 101–119 | 0 |
+| 0x14, 6 | ≤1 | ≤1 | ≤3 |
+
+A região afetada com seis vias é a mesma de oito, em varreduras completas. Com esta correção, 0x12 e 0x13 com seis canais (pré-disparo de 50, 54 e 57%, 20 s cada) deram 664 varreduras por janela. Nas três últimas varreduras entregues não houve nenhuma palavra com valor do início em 133–200 julgadas por posição, em 210 e 204 janelas.
 
 Scripts, CSVs e análises em `.work/tail-test/`, não versionados.

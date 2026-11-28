@@ -29,11 +29,11 @@ namespace hantek::protocol {
 
 // Complete scans at the end of a full 4000-word Triggered window that can hold
 // words from the previous pass over the circular buffer, or ADC code 0. Measured
-// on the device at A3=0x12 and 0x13: up to the last 10-12 words with eight lanes
-// (two scans), the last scan with four lanes, nothing with one or two lanes.
-// 0x11, 0x14, 0x15 and 0x16 showed no stale words. Six lanes follow the
-// eight-lane count without a measurement of their own. The vendor DLL passes
-// these words through.
+// on the device at A3=0x12 and 0x13: the last two complete scans with six or
+// eight lanes, the last scan with four lanes, nothing with one or two lanes.
+// 0x11, 0x14, 0x15 and 0x16 showed no stale words. With six lanes the four
+// words of the partial scan also fall in that region; they stay out of the
+// samples as trailing words. The vendor DLL passes these words through.
 [[nodiscard]] constexpr size_t triggered_stale_final_scans(core::SampleRateCode rate, uint8_t width,
         size_t window_bytes) noexcept {
     using R = core::SampleRateCode;
