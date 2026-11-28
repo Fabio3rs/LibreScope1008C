@@ -2,7 +2,7 @@
 
 O manual do Hantek 1008 descreve um gerador programável de ondas quadradas com oito saídas digitais D0–D7, nível LVTTL e faixa nominal de 0 a 250 kHz. O conector digital e a saída de compensação da ponta de prova aparecem separados na seção 1.9, p. 9. As especificações do gerador estão no apêndice, p. 43.
 
-A seção 3.13, pp. 31–33, descreve padrões com 3, 5 ou 8 trilhas, número de pulsos, nível inicial alto ou baixo e largura editável por pulso. O manual apresenta essas funções do aplicativo. A correspondência com argumentos USB, unidades e limites de tabela vem da análise da DLL e dos PCAPs. Neste projeto, o gerador virtual permanece disponível e o backend USB retorna `NotSupported` para configuração e início da geração.
+A seção 3.13, pp. 31–33, descreve padrões com 3, 5 ou 8 trilhas, número de pulsos, nível inicial alto ou baixo e largura editável por pulso. O manual apresenta essas funções do aplicativo. A correspondência com argumentos USB, unidades e limites de tabela vem da análise da DLL e dos PCAPs. Neste projeto, o gerador virtual continua disponível. Desde então, o backend USB passou a implementar configuração (B9/BF/B8), início, parada (B7/BB) e leitura BA (`UsbDevice::configure_generator`, `start_generator`, `stop_generator`). A troca de protocolo e a leitura da tabela foram confirmadas no aparelho; a saída elétrica D0–D7 não foi medida ([matriz](../parity/feature-matrix.md#6-gerador-digital-d0d7)).
 
 Fonte local: `Hantek1008_Manual.pdf`, SHA-256 `66a921dd17dd17a5d06395007d63bbfd494564acf6231553ec929a48f562a577`. A numeração impressa começa duas páginas depois da abertura do PDF.
 

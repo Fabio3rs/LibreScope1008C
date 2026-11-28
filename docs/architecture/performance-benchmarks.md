@@ -11,7 +11,7 @@ O teste compara diretamente o custo computacional por quadro entre:
 2. **Abordagem Moderna (Qt Quick / Scene Graph):** Algoritmo de decimação por envelope Min/Max (peak-detect) gerando arrays de vértices compactos alimentados em nós `QSGGeometryNode` consumidos diretamente pela GPU via Qt RHI.
 
 ### Configuração do Ambiente de Teste:
-- **Processador:** x86_64 Multi-core
+- **Processador:** x86_64 (modelo não registrado)
 - **Compilador:** MinGW GCC 13.1.0 C++23 com otimização `-O3`
 - **Qt Version:** Qt 6.7.0 RHI
 - **Iterações por Cenário:** 50 quadros por teste para cálculo de média, percentil 95 (P95) e contagem exata de vértices gerados.
@@ -39,7 +39,7 @@ O teste compara diretamente o custo computacional por quadro entre:
 ### 3.1. Complexidade de Renderização Assintótica Bounded $O(W)$
 - Em buffers de aquisição massivos (1 milhão de amostras por canal, totalizando 8 milhões de amostras simultâneas nos 8 canais), o `QPainter` tradicional consome mais de 5,16 ms apenas na CPU por quadro, além de alocar buffers de polilinha proporcionais ao número total de amostras.
 - Com a abordagem **Qt Quick Scene Graph**, a contagem de vértices enviados à GPU é estritamente limitada a $2 \times W$ vértices por canal (30.720 vértices para os 8 canais em resolução 1920x1080).
-- O tempo total de preparação e renderização do Scene Graph permanece em **3,58 ms** (P95 de **4,01 ms**), garantindo folga substancial em relação ao orçamento de 16,6 ms (60 FPS) e viabilizando execução fluida em processadores ARM de baixo consumo, como o Raspberry Pi 3B+ e 4.
+- O tempo total de preparação e renderização do Scene Graph permanece em **3,58 ms** (P95 de **4,01 ms**), abaixo do orçamento de 16,6 ms de um quadro a 60 Hz neste PC. O resultado mede apenas a preparação de geometria na CPU, sem tempo de GPU ou apresentação, e não foi repetido em ARM ou no Raspberry Pi.
 
 ### 3.2. Estabilidade de Latência (P95 e P99)
 - A dispersão entre a média e o percentil 95 no Scene Graph é inferior a 0,4 ms, evitando travamentos visuais (*jitter* ou *stuttering*) durante a rolagem contínua de sinais de ignição ou injeção.

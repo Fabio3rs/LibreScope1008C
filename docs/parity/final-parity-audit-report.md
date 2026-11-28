@@ -1,7 +1,7 @@
 # Relatório de Auditoria de Paridade Funcional e Revisão Final (G40)
 ## LibreScope1008C — C++23 & Qt Quick Reconstruction
 
-> **G40 reaberta.** Os vereditos e números abaixo pertencem à rodada de 24/11/2026. O aceite atual segue a [matriz de consolidação](../goal/consolidation-evidence.md) e os 16 roteiros de revalidação. A rodada atual ainda precisa verificar a gravação física de oito horas, a calibração rastreável, o fluxo físico pela GUI, as saídas D0–D7 e o pacote no Raspberry Pi físico.
+> **G40 reaberta.** Os vereditos e números abaixo pertencem à rodada de 24/11/2026. O aceite atual segue a [matriz de consolidação](../goal/consolidation-evidence.md) e os 16 roteiros de revalidação. Desde 27/11/2026, o ensaio de oito horas é um procedimento manual disponível, fora do aceite. Seguem pendentes a calibração com referência independente, o fluxo físico pela GUI, as saídas D0–D7 e o Raspberry Pi físico. Resumo do estado atual no [README](../../README.md#1-estado-atual) e na [matriz de funcionalidades](feature-matrix.md).
 **Data da Auditoria:** 24 de novembro de 2026  
 **Versão Auditada:** LibreScope1008C v1.0.0-rc1  
 **Software de Referência:** Hantek Scope.exe v1.0.14 (Build 2016/2018)  

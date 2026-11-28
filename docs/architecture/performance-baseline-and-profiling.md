@@ -68,7 +68,10 @@ Conforme exigido pelo critério de aceite de G36, as metas formais de SLA foram 
 - **Gravação em Disco (LSREC v2):** Throughput sustentado $\ge 50\,\text{MB/s}$ com 0 perdas de blocos na fila circular (`dropped_blocks == 0`).
 - **Uso de Memória RSS:** $\le 150\,\text{MB}$ durante sessões contínuas de longa duração.
 
-### 5.2. Plataforma Embarcada / SBC (Raspberry Pi 4 / Pi 5, ARM64 Linux)
+### 5.2. Plataforma Embarcada / SBC (Raspberry Pi 3B+ / Pi 4)
+
+Metas planejadas, ainda sem medição no Raspberry Pi. Nenhum ensaio registrado verifica estes números.
+
 - **Taxa de Quadros (Scene Graph):** $\ge 30\,\text{FPS}$ estáveis (orçamento de quadro $\le 33.3\,\text{ms}$; P95 de CPU $\le 20.0\,\text{ms}$).
 - **Latência de DSP (20 medidas em 8 canais):** P95 $\le 15.0\,\text{ms}$ para 100k amostras; P95 $\le 2.0\,\text{ms}$ para 4k amostras.
 - **Ingestão USB:** Taxa de 200 kSa/s ininterrupta com buffer circular lock-free.

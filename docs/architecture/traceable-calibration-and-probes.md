@@ -2,6 +2,9 @@
 
 ## 1. Visão Geral
 
+> **Estado em 28/11/2026.** No backend USB, a conversão de contagens ADC para volts usa ganho e offset **nominais** da faixa (±400 mV, ±2,5 V ou ±20 V em 4.096 códigos). As tabelas de fábrica B5/B6 e F7/F8/FA são lidas por `librescope_acqd --inspect-usb --calibration` apenas como diagnóstico e não entram na conversão. Pontas, transdutores, tara e inversão são aplicados sobre esse valor nominal. Nenhuma medição foi aferida com instrumento independente. Gravações `--storage raw` preservam as contagens e permitem reconverter quando houver calibração. O pipeline abaixo descreve o modelo de dados; "rastreável" refere-se ao registro do perfil usado, não a uma calibração metrológica.
+
+
 No LibreScope1008C, a transformação de amostras analógicas brutas (ADC counts de 12 bits transmitidos em 2 bytes ou 8 bits dependendo do modo) para grandezas físicas reais segue um pipeline rigoroso, determinístico e invertível.
 
 O objetivo do subsistema de calibração e pontas (G13) é assegurar que todas as etapas de aquisição, disparo (trigger), exibição no osciloscópio, medições automáticas, datalogging e exportação mantenham rastreabilidade metrológica completa.

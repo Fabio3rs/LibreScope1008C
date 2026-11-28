@@ -20,7 +20,7 @@ scripts/linux/check-hantek-usb.sh ./build/librescope_acqd /tmp
 
 The script checks libusb access, then records five seconds each in Triggered, Roll and Scan. It prints the path of a new directory containing the raw captures and acquisition logs. For each capture it reports gap locations and requires strict verification of structure, sequence and CRC. Use a reference below 200 Hz to evaluate the waveform across all three configurations. The internal 1 kHz reference can exercise capture and recording, with aliasing in Roll and Scan.
 
-If the libusb inspection reports `Access denied` on a Linux system using udev, check the permissions for USB device `0783:5725` and rerun the script as the account that will run the daemon. [USB permissions](raspberry-pi-compatibility.md#3-configuração-de-permissões-usb-udev)
+If the libusb inspection reports `Access denied` on a Linux system using udev, check the permissions for USB device `0783:5725` and rerun the script as the account that will run the daemon. [USB permissions](raspberry-pi-compatibility.md#3-percurso-headless-no-pi)
 
 A five-second Windows Scan test with eight channels replaced the first positive C9 reply (2896 bytes) with 2992 at the libusb boundary. The daemon isolated one CA packet, recorded 110 valid blocks starting at sequence 1, and finalized successfully with a gap. Independent `--scan-gaps` inspection found one region at offset 64, expected sequence 0 and resumed sequence 1, with no preceding block timestamp. The test verifies reporting of the deliberate discard. The actual scope remained connected, and its original C9 reply was altered only in the test executable. Artifacts are in `.work/scan-start-gap/`.
 

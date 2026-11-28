@@ -1,7 +1,9 @@
 # Guia de Operação Touch-First e Modo Kiosk no Raspberry Pi
 ## LibreScope1008C — Osciloscópio Automotivo Qt Quick Scene Graph
 
-Este guia documenta os procedimentos de configuração, calibração de entrada tátil, modos de execução dedicados e operação sem periféricos físicos (mouse/teclado) na plataforma **Raspberry Pi (3B+, 4 e 5)**.
+Este guia descreve a interface touch-first, o modo kiosk e a configuração de entrada tátil pensados para o **Raspberry Pi 3B+ e 4**.
+
+> **Estado em 28/11/2026.** Nenhum item deste guia foi executado em Raspberry Pi ou em tela tátil física. Os gestos e layouts foram exercitados com entrada sintetizada pelo Qt Test, offscreen e no WSLg ([evidência C14](../goal/consolidation-evidence.md)). As configurações de sistema (udev, systemd, `eglfs`) são exemplos a validar. O estado geral do Pi está em [`raspberry-pi-compatibility.md`](raspberry-pi-compatibility.md).
 
 ---
 
@@ -26,11 +28,9 @@ Para instrumentos automotivos de bancada ou embutidos no painel de ferramentas, 
 ./hantek_quick --kiosk --no-cursor -platform eglfs
 ```
 
-- **Consumo de memória:** < 45 MB RSS.
-- **Taxa de quadros:** 60 FPS estáveis na GPU VideoCore.
-- **Latência de toque:** Direta pelo `libinput`, sem compositores intermediários.
+Consumo de memória, cadência de quadros e latência de toque nesse modo ainda não foram medidos no Pi.
 
-### 2.2. Modo Desktop / Wayland (Raspberry Pi OS Bookworm)
+### 2.2. Modo Desktop / Wayland
 ```bash
 # Execução acelerada em janela ou fullscreen:
 ./hantek_quick --kiosk
@@ -131,22 +131,6 @@ sudo systemctl start librescope-kiosk.service
 
 ---
 
-## 5. Métricas de Desempenho e Benchmarks Aferidos
+## 5. Desempenho
 
-Resultados reais de processamento de nós de renderização obtidos pelo binário `benchmark_renderer` (C++23, decimação adaptativa Min/Max do Scene Graph vs. polyline do QPainter):
-
-| Canais Ativos | Amostras / Canal | QPainter Médio | QPainter P95 | QSG Scene Graph Médio | QSG P95 | Vértices GPU | Ganho CPU |
-|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| 1 | 10.000 | 0,006 ms | 0,008 ms | **0,007 ms** | 0,007 ms | 3.840 | 0,96× |
-| 1 | 100.000 | 0,077 ms | 0,098 ms | **0,069 ms** | 0,091 ms | 3.840 | 1,10× |
-| 1 | 1.000.000 | 0,722 ms | 0,835 ms | **0,454 ms** | 0,467 ms | 3.840 | 1,58× |
-| 4 | 10.000 | 0,026 ms | 0,033 ms | **0,028 ms** | 0,035 ms | 15.360 | 0,91× |
-| 4 | 100.000 | 0,265 ms | 0,273 ms | **0,237 ms** | 0,401 ms | 15.360 | 1,11× |
-| 4 | 1.000.000 | 2,808 ms | 3,356 ms | **1,853 ms** | 2,080 ms | 15.360 | 1,51× |
-| 8 | 10.000 | 0,053 ms | 0,058 ms | **0,058 ms** | 0,065 ms | 30.720 | 0,91× |
-| 8 | 100.000 | 0,542 ms | 0,653 ms | **0,462 ms** | 0,500 ms | 30.720 | 1,17× |
-| 8 | 1.000.000 | 5,436 ms | 6,429 ms | **3,653 ms** | 3,823 ms | 30.720 | **1,48×** |
-
-> [!NOTE]
-> Para 8 canais simultâneos com 1.000.000 de amostras cada (8 milhões de pontos), a preparação geométrica do Scene Graph consome apenas **3,65 ms** por frame, operando com folga dentro do orçamento de 16,6 ms necessário para 60 FPS estáveis na GPU do Raspberry Pi.
-
+Não há medição de desempenho em Raspberry Pi. A versão anterior desta seção reproduzia uma tabela do `benchmark_renderer` obtida em PC x86-64 (MinGW GCC 13.1, Qt 6.7) e concluía que o Pi teria folga para 60 quadros/s. Essa conclusão não tinha medição no Pi e foi removida. Os resultados do PC estão em [`performance-benchmarks.md`](performance-benchmarks.md), com o ambiente registrado. O benchmark mede a preparação de geometria na CPU, sem tempo de GPU nem cadência de apresentação.

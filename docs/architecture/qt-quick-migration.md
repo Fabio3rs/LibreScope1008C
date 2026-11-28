@@ -85,7 +85,7 @@ Para evitar gargalos de transferência e desenho de centenas de milhares de pont
 
 ## 4. Estratégia de Implantação no Raspberry Pi
 
-O Raspberry Pi é uma das plataformas alvo prioritárias do projeto. A arquitetura baseada no Qt RHI e Scene Graph oferece excelente compatibilidade e alto desempenho:
+O Raspberry Pi 3B+ e o Pi 4 são os alvos prioritários do projeto. A tabela indica os backends do Qt RHI previstos para cada GPU; nenhum foi executado em um Pi:
 
 | Plataforma | GPU / SoC | API Gráfica Recomendada | Driver Linux / Mesa |
 |---|---|---|---|
@@ -98,4 +98,4 @@ Em ambientes industriais ou automotivos sem servidor de janelas X11/Wayland pesa
 ```bash
 ./hantek_quick -platform eglfs
 ```
-O consumo de memória RAM do frontend QML/Scene Graph é inferior a 45 MB, e a taxa de quadros atinge 60 FPS contínuos mesmo com os 8 canais analógicos e as 8 trilhas digitais ativas simultaneamente.
+A tabela acima registra o planejamento da migração. Consumo de memória e taxa de quadros não foram medidos em Raspberry Pi; a versão anterior deste parágrafo afirmava menos de 45 MB e 60 FPS sem medição correspondente. Estado atual em [`raspberry-pi-compatibility.md`](raspberry-pi-compatibility.md).

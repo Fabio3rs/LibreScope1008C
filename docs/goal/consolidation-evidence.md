@@ -1,5 +1,9 @@
 # Consolidação pós-review
 
+> **Resumo do estado atual:** [README, seção 1](../../README.md#1-estado-atual) e [matriz de funcionalidades](../parity/feature-matrix.md). Este arquivo é o registro cronológico dos ensaios; cada entrada preserva a revisão, o ambiente e os limites do resultado.
+>
+> **Como ler as referências.** Em 28/11/2026, 326 dos 334 identificadores de commit citados entre crases neste registro não existiam no histórico do repositório; o histórico foi reescrito depois dos ensaios. Eles identificam a revisão de trabalho testada na época, mas não podem ser consultados com `git show`. Os artefatos citados em `/tmp`, `/var/tmp` e `.work` ficaram nas máquinas de ensaio e não estão versionados. As entradas são, portanto, o registro do que foi observado, sem reprodução possível a partir do checkout.
+
 Base local conferida: `c23a3f76d069d36a6673a1b226d8b828040d2269`. G40 está reaberta. A matriz abaixo é o estado inicial da revalidação. As referências da tabela G registram pistas históricas; cada teste precisa ser vinculado ao código e ao ambiente que realmente executou antes de avançar para `testado offline`, `integrado`, `validado fisicamente` ou `aceito`.
 
 O relatório de review citado no plano ainda não foi localizado no checkout. Os achados abaixo são os transcritos no plano e têm reprodução ou inspeção indicadas por linha. A consulta inicial ao run remoto por URL retornou 404. Os números de CTest, metas de FPS, duração de gravação e resultados de bancada da [auditoria anterior](../parity/final-parity-audit-report.md) pertencem à rodada histórica. Os identificadores R do review posterior a `de67187` têm outra numeração.

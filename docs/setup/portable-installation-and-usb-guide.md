@@ -1,21 +1,21 @@
 # Guia de Instalação Portátil, Drivers e Acesso USB (G38)
 
 ## 1. Visão Geral
-A etapa **G38** garante a portabilidade integral do **LibreScope1008C** em diferentes ambientes operacionais (Linux x86_64, Raspberry Pi ARM64/ARMv7, Windows 10/11 x86_64), eliminando qualquer dependência de caminhos absolutos hardcoded e fornecendo diagnósticos multi-camadas transparentes para permissões, drivers e hardware USB.
+Este guia reúne instalação, permissões USB, driver WinUSB e diagnóstico para Linux x86-64, Windows 10/11 e Raspberry Pi. O estado de validação de cada plataforma está na [matriz de funcionalidades](../parity/feature-matrix.md#8-plataformas-desempenho-e-distribuição). Em resumo: a aquisição física foi exercitada no Windows e no WSL2 com USB/IP; Linux nativo e Raspberry Pi ainda não têm ensaio físico registrado.
 
-## 2. Resolução Dinâmica de Recursos e Diretórios
-- **Política de Caminhos Relativos:** Todas as rotinas de carregamento de presets (`wfm/*.amr`), sessões (`.json`), relatórios e dados utilizam caminhos relativos ou variáveis de ambiente de sistema:
-  - Linux: `$XDG_DATA_HOME` ou `~/.local/share/librescope/`
-  - Windows: `%LOCALAPPDATA%\LibreScope\` ou diretório da aplicação (`applicationDirPath()`)
-  - Acesso relativo de desenvolvimento: `./`, `../`, `../../` resolvidos lexicamente.
-- **Isolamento de Sandbox:** O daemon de aquisição e a interface operam com caminhos relativos ao diretório de trabalho corrente ou passados explicitamente via CLI (`--file`, `--export-csv`).
+## 2. Caminhos usados pelos programas
+- **Gravações:** `librescope_acqd --output` e `--serve NOME DIRETORIO` gravam somente no caminho informado. O diretório do serviço precisa existir.
+- **Endpoint do serviço:** no Linux, socket em `$XDG_RUNTIME_DIR/librescope-v1/NOME` (ou um diretório privado por usuário no diretório temporário); no Windows, `\\.\pipe\librescope-v1-NOME`. Detalhes em [`local-service.md`](../architecture/local-service.md#multiple-instances).
+- **Preferências da GUI:** armazenamento padrão do `QSettings`, ou um arquivo INI com `hantek_quick --settings ARQUIVO`.
+- **Formas de onda de referência AMR:** procuradas no caminho informado, em `LIBRESCOPE_RESOURCE_DIR`, e em `Hantek1008C/Auto/wfm` e `replay-tests/` relativos ao diretório de trabalho (`PresetDatabase::resolve_reference_path`). A GUI também tenta `..`, `../..` e o diretório do executável. Esses arquivos vêm do software do fabricante e não fazem parte do repositório ([procedência](../licenses/provenance.md#4-materiais-do-fabricante-não-versionados)).
+- O código atual não usa `$XDG_DATA_HOME` nem `%LOCALAPPDATA%`. A camada "User Environment" do `librescope_doctor` sempre reporta OK e não testa diretórios.
 
 ## 3. Configuração de Acesso USB no Linux e Raspberry Pi
 
 ### 3.1. Identidade de Hardware
 - **Vendor ID (VID):** `0x0783`
-- **Product ID (PID):** `0x5725` (Hantek 1008C padrão) e `0x1008` (variante alternativa)
-- **Endpoints:** `0x81` (Bulk IN - 8000 bytes/bloco), `0x02` (Bulk OUT - comandos de controle)
+- **Product ID (PID):** `0x5725`, observado no aparelho e no INF do fabricante. A regra udev, o INF do projeto e o doctor também aceitam `0x1008`, sem procedência registrada
+- **Endpoints:** `0x81` (Bulk IN) e `0x02` (Bulk OUT), confirmados na enumeração física no WSL2 (C15)
 - **Interface USB:** Interface #0 (Bulk transfer)
 
 ### 3.2. Instalação da Regra udev (`udev/99-hantek1008c.rules`)
@@ -31,9 +31,8 @@ O script executa automaticamente:
 2. Recarregamento das regras com `udevadm control --reload-rules && udevadm trigger`
 3. Inclusão do usuário no grupo `plugdev`, que recebe acesso de leitura e escrita aos nós USB do Hantek com modo `0660`.
 
-### 3.3. Configuração Específica para Raspberry Pi (Pi 4 / Pi 5)
-- **Driver Gráfico:** Ativar driver V3D com aceleração por hardware no `raspi-config` (`Advanced Options` $\to$ `Glamor / Wayland`).
-- **Energia na Porta USB:** Recomenda-se conectar o Hantek 1008C em uma porta USB 3.0 azul (fornece até 900 mA) ou usar hub USB alimentado externamente, evitando quedas de tensão no conversor ADC durante rajadas de aquisição de 8 canais.
+### 3.3. Raspberry Pi
+Use o mesmo script udev. As recomendações de alimentação USB e de driver gráfico da versão anterior deste guia não tinham ensaio no Pi e foram removidas. Se o aparelho reenumerar ou a gravação registrar lacunas, teste com um hub USB alimentado e anote a configuração. Procedimento e estado em [`raspberry-pi-compatibility.md`](../architecture/raspberry-pi-compatibility.md).
 
 ## 4. Configuração de Driver no Windows (WinUSB)
 
@@ -124,18 +123,18 @@ recepção ou resposta inválida retornam 1.
 
 ```bash
 # Execução direta
-./build_qt6_official/librescope_doctor
+./build/librescope_doctor
 
 # Ou via CLI principal
-./build_qt6_official/hantek_cli --doctor
+./build/hantek_cli --doctor
 
 # Saída estruturada para scripts de integração
-./build_qt6_official/librescope_doctor --json
+./build/librescope_doctor --json
 ```
 
 ### 5.1. Camadas Avaliadas pelo Doctor:
-1. **Host & OS:** Detecta sistema operacional, arquitetura de CPU e modelo de placa Raspberry Pi.
-2. **Ambiente de Usuário:** Valida resolução de caminhos sem dependências hardcoded.
+1. **Host & OS:** Detecta sistema operacional, arquitetura do executável e, no Linux, o modelo em `/proc/device-tree/model`.
+2. **Ambiente de Usuário:** Informativo; atualmente sempre reporta OK.
 3. **Subsistema libusb:** Verifica versão e inicialização da biblioteca USB.
 4. **Enumeração de Hardware:** Busca pelo hardware no barramento USB, tratando ausência e múltiplas unidades.
 5. **Permissões e Driver:** Distingue com exatidão:
@@ -145,5 +144,6 @@ recepção ou resposta inválida retornam 1.
 6. **Protocolo e Handshake:** Reivindicação da interface #0 e validação de comunicação bi-direcional.
 
 ## 6. Verificação Automatizada
-- Teste CTest `TestPortableDiagnostics`: Valida a integridade das regras udev, do arquivo INF WinUSB, das constantes de transporte e da resolução portátil de arquivos sem caminhos absolutos.
-- Resultado: **47/47 testes passando (100% de sucesso)**.
+- `TestPortableDiagnostics` confere a regra udev, o INF WinUSB, as constantes de transporte e a resolução de arquivos.
+- `TestDoctorPassive` executa o doctor sem dispositivo; `TestDoctorUsbStages` (Linux) exercita 18 combinações com libusb simulado.
+- `TestLinuxInstalledHeadless` / `TestWindowsInstalledHeadless` instalam o build em um prefixo temporário e gravam com o simulador.

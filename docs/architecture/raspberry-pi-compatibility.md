@@ -1,77 +1,99 @@
-# Guia de Compatibilidade e Implantação para Raspberry Pi
+# Raspberry Pi: guia e estado da validação
 
-Este guia fornece as instruções de compilação cruzada, dependências nativas, permissões de dispositivo USB e opções de execução para a família **Raspberry Pi (3B+, 4 e 5)**.
+O Raspberry Pi 3B+ e o Raspberry Pi 4 são os alvos prioritários do projeto. O uso pretendido é adquirir e gravar com o Hantek 1008C em modo headless e analisar as gravações depois, no próprio Pi ou em outra máquina. A GUI é opcional.
 
----
+**Estado em 28/11/2026:** nenhuma execução em Raspberry Pi físico foi registrada. O que existe são builds cruzados para ARM64 e ARM32 executados sob QEMU em um PC x86-64, e ensaios com o Hantek físico em PCs x86-64. As instruções abaixo combinam o que foi verificado nesses ambientes com o que ainda precisa ser confirmado no Pi.
 
-## 1. Matriz de Compatibilidade de Hardware
+## 1. Evidência disponível
 
-| Modelo | Processador / Arquitetura | GPU VideoCore | Backend Gráfico Recomendado | Plataforma QPA Recomendada |
-|---|---|---|---|---|
-| **Raspberry Pi 3B+** | Quad-core Cortex-A53 (arm64 / armhf) | VideoCore IV | **OpenGL ES 2.0** (`QSG_RHI_BACKEND=opengl`) | `eglfs` (Kiosk) ou `xcb` |
-| **Raspberry Pi 4B** | Quad-core Cortex-A72 (arm64) | VideoCore VI | **Vulkan** (`v3dv`) ou **OpenGL ES 3.1** | `wayland` (Wayfire) ou `eglfs` |
-| **Raspberry Pi 5** | Quad-core Cortex-A76 (arm64) | VideoCore VII | **Vulkan 1.3** (`v3dv`) | `wayland` (Labwc) ou `eglfs` |
+| Afirmação | Tipo de evidência | Condições e limites | Fonte |
+|---|---|---|---|
+| O build headless compila para ARM64 e ARM32 | Compilação cruzada | GCC 13.3, binários estáticos, libusb 1.0.27 sem udev | [`rpc-refactoring.md`](rpc-refactoring.md#testes) |
+| A suíte headless passa em ARM64 e ARM32 | Teste automatizado sob QEMU user mode | 39/39 em cada arquitetura, no WSL2 | `rpc-refactoring.md` |
+| O build com GUI Qt Quick passa em ARM64 e ARM32 | Teste automatizado sob QEMU, Qt offscreen | Qt 6.4.2 multiarch do Ubuntu, 60/60 em cada arquitetura | `rpc-refactoring.md` |
+| O DEB headless ARM64 grava, verifica, recupera e exporta | Execução emulada do pacote extraído | Ubuntu 24.04 como sysroot; binários exigem glibc 2.38 e `GLIBCXX_3.4.32`; dispositivo simulado | [`consolidation-evidence.md`](../goal/consolidation-evidence.md) (C20) |
+| O exportador e o auditor ARM64 leem capturas físicas | Execução emulada sobre arquivos gravados no x86-64 | CSVs e JSONs idênticos aos do x86-64 | `consolidation-evidence.md` (C04/C09/C20) |
+| Aquisição USB com o Hantek | Ensaio físico apenas em x86-64 | Windows com WinUSB e WSL2 com USB/IP | `consolidation-evidence.md` |
+| Desempenho no Pi | Nenhuma | Os tempos sob QEMU incluem a tradução do emulador e não estimam o Pi | Seção 6 |
 
----
+O que falta para afirmar compatibilidade: compilar ou instalar no Raspberry Pi OS, acessar o Hantek pela libusb nativa, gravar com rotação, verificar e exportar no próprio Pi, e medir CPU, memória e perdas de fila. Para a GUI, também medir renderização e toque em tela física.
 
-## 2. Dependências do Sistema (Debian / Raspberry Pi OS Bookworm)
+## 2. Sistema operacional e compilador
 
-Para compilar e executar o `hantek_quick` nativamente no Raspberry Pi OS:
+O código exige C++23. Builds completos foram registrados com GCC 13.1 (MinGW), 13.3 e 14.2 e, nesta revisão, Clang 23.1.2. O GCC 16.2 e o Clang 23 também compilaram o núcleo RPC no Windows. Nenhum GCC anterior ao 13 foi testado.
 
-```bash
-sudo apt update
-sudo apt install -y \
-    build-essential \
-    cmake \
-    ninja-build \
-    libusb-1.0-0-dev \
-    qt6-base-dev \
-    qt6-declarative-dev \
-    qt6-quickcontrols2-dev \
-    libgl1-mesa-dev \
-    libvulkan-dev \
-    mesa-vulkan-drivers
-```
+- **Raspberry Pi OS baseado em Debian 12 (Bookworm):** o GCC padrão é o 12, abaixo do que foi exercitado. Os binários do DEB cruzado registrado exigem glibc 2.38, e o Bookworm fornece a 2.36. Não use esses pacotes nele.
+- **Distribuições com GCC ≥ 13** (por exemplo, Raspberry Pi OS baseado em Debian 13 ou Ubuntu 24.04 para Pi): compatíveis com os compiladores exercitados, mas sem execução registrada no Pi.
+- **Pi 3B+:** aceita sistema de 32 bits (ARM32) ou 64 bits (ARM64). As duas arquiteturas têm build e testes sob QEMU. A RAM de 1 GB não foi perfilada com o projeto.
 
----
+## 3. Percurso headless no Pi
 
-## 3. Configuração de Permissões USB (`udev`)
-
-O osciloscópio Hantek 1008C utiliza os identificadores USB oficiais **VID `0783`** e **PID `5725`**. Para permitir acesso sem privilégios de root (`sudo`):
-
-Execute `sudo bash udev/install_udev.sh` a partir do checkout. Para uma instalação padrão em `/usr/local`, o script empacotado fica em `/usr/local/share/librescope/udev/install_udev.sh`. Ele cria o grupo `plugdev`, instala a regra e inclui o usuário que invocou o `sudo` no grupo. Inicie uma nova sessão para aplicar a associação ao grupo e reconecte o equipamento.
-
----
-
-## 4. Compilação no Raspberry Pi
+Dependências de build (nomes Debian/Ubuntu):
 
 ```bash
-cmake -S . -B build_rpi -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DLIBRESCOPE_BUILD_GUI=ON
-cmake --build build_rpi
+sudo apt install -y build-essential cmake ninja-build pkg-config libusb-1.0-0-dev git python3
 ```
 
-Para uma instalação headless, configure com `-DLIBRESCOPE_BUILD_GUI=OFF`.
+Compile sem Qt, mesmo que ele esteja instalado:
 
----
-
-## 5. Modos de Execução no Raspberry Pi
-
-### 5.1. Modo Kiosk / Display Dedicado (Sem Desktop / Sem X11)
-Para osciloscópios automotivos embarcados ou bancadas de teste autônomas, a aplicação pode ser iniciada diretamente sobre o KMS/DRM:
 ```bash
-./hantek_quick -platform eglfs
+git clone --recurse-submodules https://github.com/Fabio3rs/LibreScope1008C.git
+cd LibreScope1008C
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRESCOPE_BUILD_GUI=OFF
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
-O `eglfs` permite testar a aplicação sem um compositor de desktop quando o Qt e o driver da imagem suportam KMS/DRM. A carga de CPU e a latência de entrada ainda precisam ser medidas no Pi.
 
-### 5.2. Modo Desktop (Wayland no Pi 4 / Pi 5)
+O submódulo `vendor/googletest` é opcional; sem ele, apenas `GoogleTestSuite` deixa de ser registrado. Em uma placa com pouca RAM, `cmake --build build -j 2` reduz o uso de memória da compilação.
+
+Permissão USB:
+
 ```bash
-export QSG_RHI_BACKEND=vulkan
-./hantek_quick
+sudo bash udev/install_udev.sh
 ```
-O item da Scene Graph decima a forma de onda para o número de colunas visíveis. Meça FPS e tempo de quadro no dispositivo, com a resolução, o backend gráfico e o número de canais registrados no ensaio.
 
-## 6. Evidência ARM64 disponível
+O script instala `udev/99-hantek1008c.rules` (VID `0783`, PID `5725`; a regra também aceita `1008`, cuja procedência não foi confirmada), cria o grupo `plugdev` se necessário e inclui nele o usuário que chamou o `sudo`. Inicie uma nova sessão e reconecte o aparelho. Depois confira com `./build/librescope_doctor`. A regra foi verificada no WSL2 com `udevadm test` e com uma conta sem e com `plugdev` (C15), não em um Pi.
 
-O pacote headless Ubuntu 24.04 executou os testes de instalação, gravação, recuperação e replay em QEMU. O benchmark sintético emulado mostra onde medir no hardware. Na maior janela testada, o P95 foi de 432,6 ms para 20 medidas em oito canais × 250 mil amostras, 49,5 ms para FFT Hann de 65.536 pontos e 8,5 ms para decimação de oito canais × 100 mil amostras. Os tempos incluem a tradução do QEMU e servem apenas para caracterizar essa execução. As metas do Raspberry Pi dependem de ensaios no dispositivo com a GUI, o driver gráfico e a captura ativos. [Registro dos ensaios ARM64](../goal/consolidation-evidence.md)
+O fluxo de gravação, verificação e exportação é o mesmo do [README](../../README.md#2-uso-headless). Grave em um cartão SD ou SSD com espaço suficiente e use `--disk-reserve-bytes` para encerrar a gravação antes de esgotar o volume.
+
+## 4. GUI opcional no Pi
+
+Dependências de build da GUI (as mesmas do CI Ubuntu 24.04):
+
+```bash
+sudo apt install -y qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
+    qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \
+    qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-dialogs \
+    qml6-module-qtqml-workerscript libgl1-mesa-dev
+```
+
+```bash
+cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-gui
+./build-gui/hantek_quick
+```
+
+Opções relevantes para o Pi, conferidas em `qml/main.cpp`: `--kiosk` (tela cheia), `--no-cursor`, `--software` (Scene Graph por software), `--endpoint NOME` (serviço local) e `--settings ARQUIVO` (preferências em INI). As plataformas e backends gráficos possíveis são os do Qt: `-platform eglfs` ou `xcb`/`wayland`, e `QSG_RHI_BACKEND=opengl` ou `vulkan`. Nenhuma dessas combinações foi executada em um Pi. A escolha deve ser medida no aparelho:
+
+| Modelo | GPU | Ponto de partida a testar |
+|---|---|---|
+| Pi 3B+ | VideoCore IV (Mesa `vc4`, OpenGL ES 2.0) | `QSG_RHI_BACKEND=opengl`; `--software` se o driver não atender |
+| Pi 4 | VideoCore VI (Mesa `v3d`, OpenGL ES 3.1; Vulkan via `v3dv`) | `QSG_RHI_BACKEND=opengl` ou `vulkan` |
+
+Para gravar no Pi e visualizar na GUI, inicie o daemon com `librescope_acqd --serve librescope DIRETORIO` e selecione **Serviço local** na GUI ([serviço local](local-service.md)). A gravação continua se a GUI for fechada.
+
+## 5. Outros modelos
+
+O Raspberry Pi 5 aparecia na versão anterior deste guia. Ele não é alvo prioritário e não tem nenhuma evidência própria além da arquitetura ARM64 comum.
+
+## 6. Números emulados
+
+Sob QEMU user mode no WSL2 (GCC 13.3 Release, ARM64), o benchmark sintético registrou P95 de 432,6 ms para 20 medidas em oito canais × 250 mil amostras, 49,5 ms para FFT Hann de 65.536 pontos e 8,5 ms para decimação de oito canais × 100 mil amostras. Esses tempos incluem a tradução do QEMU, servem apenas para comparar versões nesse mesmo ambiente e não indicam o desempenho de um Pi. [Registro dos ensaios ARM64](../goal/consolidation-evidence.md#c20--pacote-headless-arm64-emulado)
+
+## 7. Pendências
+
+- Primeiro ensaio no Pi 3B+ e no Pi 4: build nativo ou instalação de pacote, `librescope_doctor`, gravação USB com rotação, verificação e exportação.
+- Medir CPU, memória, pico de fila e perdas em Roll de oito canais por pelo menos uma hora em cada modelo.
+- Gerar pacotes ARM com o sysroot da distribuição alvo, em vez do Ubuntu 24.04.
+- Documentar a execução do daemon como serviço do sistema; não há unidade systemd testada para `librescope_acqd`.
+- Medir a GUI em tela física (backend gráfico, cadência, toque).

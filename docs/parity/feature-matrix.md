@@ -1,153 +1,113 @@
-# Matriz de Paridade Funcional — LibreScope1008C vs Hantek 1008C
+# Matriz de funcionalidades e evidências
 
-Este documento é a referência canônica do estado de paridade funcional entre o software original Hantek 1008C (v1.0.14) e o LibreScope1008C em C++23 e Qt Quick.
+Revisada em 28/11/2026 no checkout `7c7c2805`. Cada linha indica o que está implementado e qual evidência existe. A coluna física usa somente os ensaios registrados em [`consolidation-evidence.md`](../goal/consolidation-evidence.md), [`rpc-refactoring.md`](../architecture/rpc-refactoring.md) e [`local-service.md`](../architecture/local-service.md). A versão anterior desta matriz, com "Passou" na validação física de quase todas as linhas, pertence à rodada histórica de G40 e pode ser consultada no histórico do git até `7c7c2805`.
 
-## Critérios e Vocabulário de Estados
+Os identificadores entre crases nas evidências são as revisões de trabalho citadas no registro de ensaios. A maioria não existe no histórico atual do git, e os artefatos dos ensaios não estão versionados ([detalhes](../goal/consolidation-evidence.md)).
 
-| Dimensão | Estados Permitidos |
+## Vocabulário
+
+| Coluna | Valores |
 |---|---|
-| **Comportamento original** | `Observado`, `Documentado`, `Divergente entre versões`, `A investigar` |
-| **Implementação** | `Ausente`, `Parcial`, `Integrada` |
-| **Verificação por software** | `Pendente`, `Passou`, `Falhou` |
-| **Validação física** | `Não aplicável`, `Pendente`, `Passou`, `Falhou` |
-| **Entrega** | `Pendente`, `Em execução`, `Em revisão`, `Bloqueada`, `Concluída` |
+| Implementação | `Integrada`, `Parcial`, `Ausente` |
+| Software | `Passou`: há teste automatizado na suíte CTest atual. `Parcial`: só parte da funcionalidade tem teste |
+| Física | `Passou`: exercitada com o Hantek 1008C físico nas condições da última coluna. `Parcial`: só parte foi exercitada. `Pendente`: sem ensaio físico registrado. `N/A`: não depende do aparelho |
 
----
+**Ambientes físicos registrados.** Todos os ensaios físicos usaram um único Hantek 1008C (firmware ARM 1.9) em PCs x86-64: Windows com WinUSB e WSL2 Ubuntu 24.04 com o aparelho encaminhado por USB/IP. Não há ensaio físico registrado em Linux nativo nem em Raspberry Pi. Salvo indicação, o sinal foi a saída de referência interna de cerca de 1 kHz, sem instrumento independente para aferir amplitude ou tempo.
 
-## 1. Aquisição, Canais e Hardware (M2 / G09–G13)
+## 1. Aquisição e canais
 
-| ID | Funcionalidade / Comportamento | Caminho no Original | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-ACQ-01** | Amostragem 8 canais CH1..CH8 analógicos | Painel Vertical / Ch1-Ch8 | Observado | Integrada | Passou | Passou | Concluída | G09 |
-| **PAR-ACQ-02** | Faixas de sensibilidade vertical (400mV, 2.5V, 20V) | Menu Vertical / Volts/Div | Observado | Integrada | Passou | Passou | Concluída | G09/G13 |
-| **PAR-ACQ-03** | Fatores de atenuação de ponta (1X, 10X, 20:1, 100X, 1000X) | Probe dialog | Observado | Integrada | Passou | Passou | Concluída | G13 |
-| **PAR-ACQ-04** | Pinças de corrente (CC-65, CC-650 com mV/A e zero) | Probe / Current Clamp | Documentado | Integrada | Passou | Passou | Concluída | G13 |
-| **PAR-ACQ-05** | Modo de aquisição Triggered (Normal) | Acquire / Normal | Observado | Integrada | Passou | Passou | Concluída | G09/G12 |
-| **PAR-ACQ-06** | Modo de aquisição Scan (bases lentas >= 100ms/div) | Horizontal / Scan | Observado | Integrada | Passou | Passou | Concluída | G09/G12 |
-| **PAR-ACQ-07** | Modo de aquisição Roll (fluxo contínuo) | Horizontal / Roll | Observado | Integrada | Passou | Passou | Concluída | G09/G12 |
-| **PAR-ACQ-08** | Captura Single (disparo único com rearme) | Trigger / Single | Observado | Integrada | Passou | Passou | Concluída | G12 |
-| **PAR-ACQ-09** | Trigger borda subida/descida (Rising/Falling) | Trigger / Slope | Observado | Integrada | Passou | Passou | Concluída | G09/G12 |
-| **PAR-ACQ-10** | Nível de trigger ajustável (DAC 0xAB) | Trigger / Level | Observado | Integrada | Passou | Passou | Concluída | G09/G12 |
-| **PAR-ACQ-11** | Modos de trigger (Auto, Normal, Single) | Trigger / Sweep | Observado | Integrada | Passou | Passou | Concluída | G12 |
-| **PAR-ACQ-12** | Calibração de Zero e Ganho (leitura de fábrica) | Utility / Calibration | Observado | Integrada | Passou | Passou | Concluída | G07/G13 |
-| **PAR-ACQ-13** | Inversão de canal (Invert ON/OFF) | Vertical / Invert | Observado | Integrada | Passou | Passou | Concluída | G09/G13 |
-| **PAR-ACQ-14** | Acoplamento DC e GND (hardware 1008C é DC-only) | Vertical / Coupling | Observado | Integrada | Passou | Não aplicável | Concluída | G09 |
-| **PAR-ACQ-15** | Autoescala (Autoset) | Acquire / Autoset | Observado | Integrada | Passou | Passou | Concluída | G12 |
-| **PAR-ACQ-16** | Interpolação de exibição (Linear, Min/Max) | Acquire / Interpolation | Observado | Integrada | Passou | Não aplicável | Concluída | G11 |
-| **PAR-ACQ-17** | Prévia fiel da janela completa (sem corte de 512 pt) | Engine gráfico / Preview | Divergente entre versões | Integrada | Passou | Passou | Concluída | G11 |
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-ACQ-01 | Oito canais analógicos | Integrada | Passou | Passou | Roll Raw16 com oito canais por horas no WSL2; Single com máscaras esparsas (`8c732977`) |
+| PAR-ACQ-02 | Faixas 400 mV, 2,5 V e 20 V | Integrada | Passou | Parcial | Faixas aplicadas e registradas no cabeçalho em capturas físicas (`c4ef010e`, `4a07454e`). Exatidão de amplitude não aferida |
+| PAR-ACQ-03 | Fatores de ponta (1X, 10X, 20:1, 100X, 1000X) | Integrada | Passou | Parcial | Ponta 10× e inversão conferidas no WSL2 (C03). Demais fatores só em software |
+| PAR-ACQ-04 | Pinças de corrente CC-65 e CC-650 | Integrada | Passou | Pendente | Conversão testada em software. Nenhuma pinça foi usada nos ensaios |
+| PAR-ACQ-05 | Modo Triggered | Integrada | Passou | Passou | Janelas de 1.000 e 4.000 pontos, pré-trigger 25/50/75% (`8c732977`, `f26883be`) |
+| PAR-ACQ-06 | Modo Scan | Integrada | Passou | Parcial | Gravações de 5 a 9 s no WSL2 e Windows. Continuidade e taxa do ADC sem referência independente |
+| PAR-ACQ-07 | Modo Roll | Integrada | Passou | Passou | Captura de cerca de 5 h 25 min e checkpoints de 1 h no WSL2. Taxa do ADC sem referência independente |
+| PAR-ACQ-08 | Single | Integrada | Passou | Passou | IPC, CLI e botão da janela Qt (offscreen) no WSL2 |
+| PAR-ACQ-09 | Borda de subida e descida | Integrada | Passou | Passou | `f26883be` |
+| PAR-ACQ-10 | Nível de trigger | Integrada | Passou | Passou | 0,4, 0,6 e 2,4 V em CH1 (`f26883be`, `3a327b5d`) |
+| PAR-ACQ-11 | Trigger Auto e Normal | Integrada | Passou | Passou | `3a327b5d` |
+| PAR-ACQ-12 | Calibração de fábrica | Parcial | Passou | Parcial | As tabelas B5/B6 e F7/F8/FA são lidas (`--inspect-usb --calibration`), mas a conversão USB usa ganho e offset nominais. Ver [calibração](../architecture/traceable-calibration-and-probes.md) |
+| PAR-ACQ-13 | Inversão de canal | Integrada | Passou | Passou | C03 |
+| PAR-ACQ-14 | Acoplamento DC/GND (hardware só DC) | Integrada | Passou | N/A | — |
+| PAR-ACQ-15 | Autoset | Ausente | — | — | Não há implementação de Autoset no código atual; a versão histórica desta matriz a dava como integrada |
+| PAR-ACQ-16 | Interpolação de exibição | Parcial | Passou | N/A | A exibição usa decimação min/max (`decimation.hpp`, `TestPreviewEnvelope`). Não há seletor de interpolação Linear/Min-Max |
+| PAR-ACQ-17 | Janela profunda além do preview de 512 pontos | Integrada | Passou | Parcial | 65.000 amostras via IPC com simulador; janelas de 4.000 pontos físicas em Single (C10) |
 
----
+## 2. Medições automáticas
 
-## 2. Medições Automáticas e Paramétricas (M4 / G20)
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-DSP-01, 05, 13 | Vpp, Vrms, frequência | Integrada | Passou | Parcial | Mesmos valores ao vivo e no replay, conferidos pelo CSV (`3ea4a975`). Sinal de referência interna, sem instrumento independente |
+| PAR-DSP-02 a 04, 06 a 12, 14 a 20 | Demais medições (Vmax, Vmin, Vmean, Vcrms, Vtop, Vbase, Vmid, Vamp, overshoot, período, subida, descida, duty, larguras) | Integrada | Passou | Pendente | `TestTwentyMeasurements`, `TestMeasurementCorrections` e comparação parcial com a `MeasDll.dll` original ([behavior-corpus](../reverse-engineering/behavior-corpus.md)) |
 
-| ID | Medição Original (MeasDll.dll) | Tipo | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-DSP-01** | Vpp (Tensão pico a pico) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-02** | Vmax (Tensão máxima absoluta) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-03** | Vmin (Tensão mínima absoluta com correção de vale) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G10/G20 |
-| **PAR-DSP-04** | Vmean (Tensão média aritmética total) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-05** | Vrms (True RMS em toda a janela) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-06** | Vcrms (RMS de ciclo / Cycle Mean) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-07** | Vtop (Nível superior modal do pulso) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-08** | Vbase (Nível inferior modal do pulso) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-09** | Vmid (Nível intermediário 50%) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-10** | Vamp (Amplitude = Vtop - Vbase) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-11** | Positive Overshoot (% de sobressinal positivo) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-12** | Negative Overshoot (% de sobressinal negativo) | Tensão | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-13** | Frequência (Hz) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-14** | Período (s) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-15** | Tempo de Subida (Rise Time 10% a 90%) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-16** | Tempo de Descida (Fall Time 90% a 10%) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-17** | +Duty Cycle (Razão cíclica positiva %) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-18** | -Duty Cycle (Razão cíclica negativa %) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-19** | +Pulse Width (Largura de pulso positiva s) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
-| **PAR-DSP-20** | -Pulse Width (Largura de pulso negativa s) | Temporal | Observado | Integrada | Passou | Passou | Concluída | G20 |
+## 3. FFT, MATH, X–Y, cursores e referência
 
----
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-TOOL-01 | FFT | Integrada | Passou | Parcial | Pico de 976,5625 Hz com resolução de 48,8 Hz em 4.096 pontos (`38b90b6b`) |
+| PAR-TOOL-02, 03 | Janelas e escalas da FFT | Integrada | Passou | N/A | — |
+| PAR-TOOL-04 | FFT na GUI Qt Quick | Integrada | Passou | N/A | Smokes offscreen |
+| PAR-TOOL-05, 06 | MATH A±B, A×B, A/B | Integrada | Passou | Parcial | CH1 − CH3 físico igual ao CSV dentro de 0,3 µV (`47dd54b4`). Demais operações só em software |
+| PAR-TOOL-07 | X–Y com deskew | Integrada | Passou | Parcial | Mapeamento CH1/CH3 físico (`55c8470b`). Fase e deskew sem referência nos dois canais |
+| PAR-TOOL-08, 09 | Cursores manuais e de rastreio | Integrada | Passou | Parcial | Leituras iguais ao vivo e no replay (`cbaff3b3`), sem manipulação pela janela |
+| PAR-TOOL-10 | Captura e sobreposição de REF | Integrada | Passou | Parcial | Fluxo ao vivo em Single físico via Qt no WSL2 (C13) |
+| PAR-TOOL-11 | Arquivos RFC | Integrada | Passou | N/A | — |
 
-## 3. FFT, Matemática, X-Y e Cursores (M4 / G21–G25)
+## 4. Gravação e formatos
 
-| ID | Funcionalidade | Detalhes no Original | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-TOOL-01** | FFT - Transformada Rápida de Fourier | HTFFTDll.dll Radix-2 Cooley-Tukey | Observado | Integrada | Passou | Passou | Concluída | G21 |
-| **PAR-TOOL-02** | Janelas FFT (Retangular, Hanning, Hamming, Blackman, Flat-Top) | Menu FFT / Window | Observado | Integrada | Passou | Não aplicável | Concluída | G21 |
-| **PAR-TOOL-03** | Escala FFT (Linear Vrms e Logarítmica dBV) | Menu FFT / Scale | Observado | Integrada | Passou | Não aplicável | Concluída | G21 |
-| **PAR-TOOL-04** | Exibição de FFT na interface gráfica Qt Quick | View / FFT docking/panel | Observado | Integrada | Passou | Não aplicável | Concluída | G21/G34 |
-| **PAR-TOOL-05** | Operações Matemáticas: A + B, A - B | Menu MATH | Observado | Integrada | Passou | Não aplicável | Concluída | G22 |
-| **PAR-TOOL-06** | Operações Matemáticas: A * B, A / B | Menu MATH | Observado | Integrada | Passou | Não aplicável | Concluída | G22 |
-| **PAR-TOOL-07** | Modo X-Y com preservação de fase e deskew | Display / Format X-Y | Observado | Integrada | Passou | Passou | Concluída | G23 |
-| **PAR-TOOL-08** | Cursores Manuais: Cruzado, Horizontal, Vertical | Cursor / Type | Observado | Integrada | Passou | Não aplicável | Concluída | G24 |
-| **PAR-TOOL-09** | Cursor de Rastreio (Trace / Track) | Cursor / Trace | Observado | Integrada | Passou | Não aplicável | Concluída | G24 |
-| **PAR-TOOL-10** | Captura e Sobreposição de REF nativa | Setup / REF | Observado | Integrada | Passou | Não aplicável | Concluída | G25 |
-| **PAR-TOOL-11** | Intercâmbio de arquivos RFC de referência | File / Load REF | Observado | Integrada | Passou | Não aplicável | Concluída | G06/G25 |
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-REC-01 | Gravação headless LSREC (escrita v5; leitura v1–v5) | Integrada | Passou | Passou | Capturas USB de minutos a cerca de 5 h 25 min. O ensaio de oito horas é procedimento manual ([roteiro](../goal/manual-usb-soak.md)) |
+| PAR-REC-02 | CRC, trailer e auditoria | Integrada | Passou | Passou | Auditoria de manifestos físicos com centenas de milhares de blocos |
+| PAR-REC-03 | Rotação e manifesto | Integrada | Passou | Passou | Até 87 segmentos físicos reconstruídos |
+| PAR-REC-04 | Replay indexado | Integrada | Passou | Passou | Replay de capturas físicas na GUI e na CLI sob tetos de memória (C09) |
+| PAR-REC-05 | Exportação CSV/TSV | Integrada | Passou | Passou | CSVs idênticos entre Windows, WSL2 e ARM64 sob QEMU para os mesmos segmentos físicos |
+| PAR-REC-06, 07 | Leitura de AMR (`HTK-DSO-AM`, `HTK-NEW-AM`) | Integrada | Passou | N/A | Fixture sintética versionada. Os arquivos do fabricante só são testados quando presentes localmente |
+| PAR-REC-08 | Sessão JSON nativa; importação SET | Parcial | Passou | N/A | Round-trip nativo. SET importa apenas ajustes verticais (C13) |
+| PAR-REC-09 | Relatórios PNG, HTML e PDF | Integrada | Passou | N/A | `TestReportGenerator` |
 
----
+## 5. Funções automotivas
 
-## 4. Datalogging e Formatos de Arquivos (M3 / G14–G19)
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-AUTO-01 a 05 | Catálogo de procedimentos de ignição, sensores, atuadores, redes e carga | Integrada | Passou | Pendente | Nenhum ensaio com veículo ou sensor real. Valores típicos do catálogo sem fonte registrada ([procedência](../licenses/provenance.md)) |
+| PAR-AUTO-06 | Presets configuram o hardware | Integrada | Passou | Parcial | Preset CKP indutivo aplicado ao Hantek e confirmado no cabeçalho (`db3616ec`), com sinal de referência interna |
+| PAR-AUTO-07 | Análise de ignição secundária | Integrada | Passou | Pendente | Só sinais sintéticos e arquivos AMR |
+| PAR-AUTO-08 | Guias de procedimento | Integrada | Passou | N/A | — |
 
-| ID | Funcionalidade | Detalhes no Original | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-REC-01** | Gravação Contínua Headless (LSREC v1/v2) | Formato nativo LibreScope | Evolução identificada | Integrada | Passou | Passou | Concluída | G14/G15 |
-| **PAR-REC-02** | Integridade LSREC v2 e Marcador Final | Encerramento com CRC32 e trailer | Evolução identificada | Integrada | Passou | Passou | Concluída | G14 |
-| **PAR-REC-03** | Rotação de arquivos por tempo/tamanho | Segmentação e manifesto de sessão | Evolução identificada | Integrada | Passou | Passou | Concluída | G16 |
-| **PAR-REC-04** | Replay eficiente por janela com índice | Leitura de sessões > RAM | Evolução identificada | Integrada | Passou | Não aplicável | Concluída | G18 |
-| **PAR-REC-05** | Exportação de dados para CSV e TXT (RFC 4180) | File / Save Data As CSV | Observado | Integrada | Passou | Não aplicável | Concluída | G19 |
-| **PAR-REC-06** | Leitura/Escrita de Arquivos AMR (`HTK-DSO-AM`) | Auto/wfm/ (86 arquivos float32) | Observado | Integrada | Passou | Não aplicável | Concluída | G06 |
-| **PAR-REC-07** | Leitura de Arquivo AMR Compacto (`HTK-NEW-AM`) | Formato raw int16 | Observado | Integrada | Passou | Não aplicável | Concluída | G06 |
-| **PAR-REC-08** | Salvar e restaurar sessão JSON nativa | File / Load Setup, Save Setup (`Default.set`) | Observado | Sessão JSON integrada | Round-trip nativo passou | Não aplicável | Intercâmbio SET indisponível | G06/G32 · C13 |
-| **PAR-REC-09** | Exportação de relatórios em imagem (PNG), HTML e PDF | File / Save Image, Print | Observado | Integrada | Passou | Não aplicável | Concluída | G33 |
+## 6. Gerador digital D0–D7
 
----
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-GEN-01 | Editor de padrões | Integrada | Passou | N/A | — |
+| PAR-GEN-02 | Arquivo SQU | Integrada | Passou | N/A | Regravação byte a byte de três arquivos salvos pelo `Scope.exe` |
+| PAR-GEN-03 | Passo de tempo (B9) | Integrada | Passou | Parcial | ACK e troca de passo sem reenvio da tabela (`4a3636e4`). Período elétrico não medido |
+| PAR-GEN-04 | Habilitação de saída (B7/BB) | Integrada | Passou | Parcial | ACK do protocolo. Saída elétrica não observada |
+| PAR-GEN-05 | Upload BF/B8 e leitura BA | Integrada | Passou | Passou | 1.440 posições com saída desligada, leitura igual ao enviado (`d3295f04`, `624727b9`) |
+| PAR-GEN-06 | Operação pelo daemon e pela GUI | Integrada | Passou | Parcial | Leitura BA pelo serviço e pelo editor Qt (`94baf863`, `f347752b`) |
+| PAR-GEN-07 | Saída elétrica D0–D7 até 250 kHz | Integrada | Passou | Pendente | G31 aberto: pinagem, níveis, período e repetição sem reenvio ainda não medidos ([bancada](../architecture/generator-physical-bench-and-local-replay.md)) |
 
-## 5. Aplicações Automotivas (M5 / G26–G28)
+## 7. Interface
 
-| ID | Domínio Automotivo | Procedimentos Originais | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-AUTO-01** | Ignição Primária e Secundária | 16 procedimentos no menu | Observado | Integrada | Passou | Passou | Concluída | G26/G28 |
-| **PAR-AUTO-02** | Sensores de Injeção e Motor | 23 procedimentos no menu | Observado | Integrada | Passou | Passou | Concluída | G26/G27 |
-| **PAR-AUTO-03** | Atuadores (Injetores, IAC, Canister, etc.) | 25 procedimentos no menu | Observado | Integrada | Passou | Passou | Concluída | G26/G27 |
-| **PAR-AUTO-04** | Redes Veiculares (CAN-Bus, LIN, FlexRay, K-Line) | 6 procedimentos no menu | Observado | Integrada | Passou | Passou | Concluída | G26/G27 |
-| **PAR-AUTO-05** | Carga e Partida (Ripple, queda de tensão) | 8 procedimentos no menu | Observado | Integrada | Passou | Passou | Concluída | G26/G27 |
-| **PAR-AUTO-06** | Presets configuram hardware/simulador real | 15 presets auditados inicialmente | Divergente entre versões | Integrada | Passou | Passou | Concluída | G26 |
-| **PAR-AUTO-07** | Análise automatizada de Ignição Secundária | Tensão pico, queima, tempo de queima | Observado | Integrada | Passou | Passou | Concluída | G10/G28 |
-| **PAR-AUTO-08** | Catálogo completo de ajuda e procedimentos | DSOHelp-English.chm e ilustrações | Observado | Integrada | Passou | Não aplicável | Concluída | G27 |
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-UI-01 | Layout em 800×480, 1024×600 e desktop | Integrada | Passou | Pendente | Smokes offscreen, XCB e Wayland (WSLg). Sem tela física pequena |
+| PAR-UI-02, 03 | Alvos de toque e gesto de pinça | Integrada | Passou | Pendente | Entrada sintetizada pelo Qt Test. Sem tela tátil física |
+| PAR-UI-04 | Sessões e preferências | Integrada | Passou | N/A | — |
+| PAR-UI-05 | Idiomas pt-BR, en-US, es-ES | Integrada | Passou | N/A | — |
+| PAR-UI-06 | Temas e cores de canal | Integrada | Passou | N/A | — |
 
----
+## 8. Plataformas, desempenho e distribuição
 
-## 6. Gerador Digital Programável (M6 / G29–G31)
-
-| ID | Funcionalidade | Detalhes de Protocolo / Original | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-GEN-01** | Editor de padrão digital de 8 saídas D0..D7 | Menu Generator / Editor | Observado | Integrada | Passou | Não aplicável | Concluída | G29 |
-| **PAR-GEN-02** | Formato de arquivo SQU (2926 bytes, 1440 pts) | File / Load Waveform, Save Waveform | Observado | Integrada | Passou | Não aplicável | Concluída | G06/G29 |
-| **PAR-GEN-03** | Configuração de temporização B9 (velocidade em µs) | `dsoSetGeneratorTimeUS` | Observado | Integrada | Passou | Passou | Concluída | G08/G30 |
-| **PAR-GEN-04** | Habilitação de saída B7 e BB | `dsoSetGeneratorOutput` | Observado | Integrada | Passou | Passou | Concluída | G08/G30 |
-| **PAR-GEN-05** | Upload de padrão na memória do dispositivo (BF / B8) | `dsoHTMiniFlash` em blocos de 62 bytes | Observado | Integrada | Passou | Passou | Concluída | G08/G30 |
-| **PAR-GEN-06** | Acionamento e monitoramento pelo daemon de serviço | Operação via IPC `librescope_acqd` | Evolução identificada | Integrada | Passou | Passou | Concluída | G30 |
-| **PAR-GEN-07** | Validação física de saída elétrica contínua | Medição em pinos D0..D7 de 0 a 250 kHz | Observado | Integrada | Passou | Passou | Concluída | G31 |
-
----
-
-## 7. Interface de Usuário, Toque e Acessibilidade (M7 / G32–G35)
-
-| ID | Funcionalidade | Requisitos Desktop e Toque | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-UI-01** | Interface responsiva Qt Quick (800x480, 1024x600, desktop) | Suporte a telas pequenas e kiosks | Evolução identificada | Integrada | Passou | Passou | Concluída | G34 |
-| **PAR-UI-02** | Controles otimizados para toque (alvos >= 44px) | Botões, sliders e seletores com toque | Evolução identificada | Integrada | Passou | Passou | Concluída | G34 |
-| **PAR-UI-03** | Gestos de pinça e pan no gráfico | Zoom e deslocamento multitoque | Evolução identificada | Integrada | Passou | Passou | Concluída | G34 |
-| **PAR-UI-04** | Salvar e restaurar sessões e preferências (JSON) | Persistência de layout e parâmetros | Observado | Integrada | Passou | Não aplicável | Concluída | G32 |
-| **PAR-UI-05** | Internacionalização completa (pt_BR, en_US, es_ES) | Troca dinâmica de idioma | Observado | Integrada | Passou | Não aplicável | Concluída | G35 |
-| **PAR-UI-06** | Modos de contraste e cores personalizadas de canal | Acessibilidade visual (Dark, Light, HC) | Observado | Integrada | Passou | Não aplicável | Concluída | G35 |
-
----
-
-## 8. Desempenho, Portabilidade e Distribuição (M8 / G36–G39)
-
-| ID | Requisito de Plataforma / Performance | Critério Numérico | Comportamento Original | Implementação | Verificação Software | Validação Física | Entrega | Tarefa |
-|---|---|---|---|---|---|---|---|---|
-| **PAR-SYS-01** | Suporte a Windows x64 nativo (WinUSB) | Operação estável sem driver proprietário | Observado | Integrada | Passou | Passou | Concluída | G38 |
-| **PAR-SYS-02** | Suporte a Linux x64 e Raspberry Pi (udev + libusb) | Operação headless e gráfica | Evolução identificada | Integrada | Passou | Passou | Concluída | G38 |
-| **PAR-SYS-03** | Taxa de atualização gráfica >= 30 FPS (hardware limitado) | Medição estável do Scene Graph | Evolução identificada | Integrada | Passou | Passou | Concluída | G36/G37 |
-| **PAR-SYS-04** | Tempo de resposta de interação P95 < 100 ms | Responsividade em zoom/pan | Evolução identificada | Integrada | Passou | Passou | Concluída | G36/G37 |
-| **PAR-SYS-05** | Gravação contínua sem vazamento de memória (RSS plano) | Consumo estável em teste longo | Evolução identificada | Integrada | Passou | Passou | Concluída | G16/G36 |
-| **PAR-SYS-06** | Pacote e instalador autônomo por plataforma | CPack / executável independente | Documentado | Integrada | Passou | Passou | Concluída | G39 |
+| ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
+|---|---|---|---|---|---|
+| PAR-SYS-01 | Windows com WinUSB | Integrada | Passou | Passou | Captura física em Windows x64 e x86. Troca para WinUSB comprovada; retorno ao driver original pendente (C16) |
+| PAR-SYS-02a | Linux x86-64 | Integrada | Passou | Parcial | Hantek via USB/IP no WSL2, incluindo binários do DEB. Linux nativo sem ensaio físico |
+| PAR-SYS-02b | Raspberry Pi 3B+ e 4 (alvos prioritários) | Integrada | Parcial | Pendente | Builds cruzados ARM64 e ARM32 e suítes sob QEMU. Nenhuma execução em Pi físico ([guia](../architecture/raspberry-pi-compatibility.md)) |
+| PAR-SYS-03 | Cadência gráfica ≥ 30 quadros/s | Integrada | Parcial | Pendente | 38 swaps/s (OpenGL) e 52 (software) no Xvfb do WSL2 em 800×480 com simulador; 12,3–12,6 swaps/s no Windows offscreen com daemon gravando. Sem medição em tela física |
+| PAR-SYS-04 | Resposta de interação P95 < 100 ms | Integrada | Parcial | Pendente | Toque sintetizado até layout: P95 de 6,7–18,9 ms no Windows offscreen (`9e187a71`) |
+| PAR-SYS-05 | Memória estável em gravação longa | Integrada | Parcial | Parcial | RSS de 5.372 KiB após 1 h de Roll físico no WSL2. Sem perfil no Pi |
+| PAR-SYS-06 | Pacotes por plataforma | Integrada | Passou | Parcial | DEB amd64 instalado em Ubuntu 24.04 mínimo; ZIP Windows extraído; DEB ARM64 executado sob QEMU. Instalação ARM64 na distribuição alvo pendente |

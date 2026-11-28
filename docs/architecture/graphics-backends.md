@@ -35,20 +35,23 @@ A seleção do backend gráfico pode ser forçada antes da inicialização do ex
 - **Direct3D 11 (Padrão no Windows Desktop):**
   ```powershell
   $env:QSG_RHI_BACKEND = "d3d11"
-  .\build_qt6_official\hantek_quick.exe
+  .\build\hantek_quick.exe
   ```
 - **Vulkan:**
   ```powershell
   $env:QSG_RHI_BACKEND = "vulkan"
-  .\build_qt6_official\hantek_quick.exe
+  .\build\hantek_quick.exe
   ```
 - **OpenGL Desktop:**
   ```powershell
   $env:QSG_RHI_BACKEND = "opengl"
-  .\build_qt6_official\hantek_quick.exe
+  .\build\hantek_quick.exe
   ```
 
 ### 2.2. Linux e Raspberry Pi
+
+As variáveis abaixo são do Qt. As combinações para Raspberry Pi não foram executadas em um Pi ([estado](raspberry-pi-compatibility.md)).
+
 - **Vulkan (Raspberry Pi 4 / Pi 5 com driver Mesa `v3dv`):**
   ```bash
   export QSG_RHI_BACKEND=vulkan
