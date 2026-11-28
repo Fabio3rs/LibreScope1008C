@@ -168,17 +168,17 @@ int main(int argc, char* argv[]) {
             const auto directory = QDir(args.value(report + 1));
             if (report + 1 >= args.size() || !directory.exists())
                 return smoke_failure(__LINE__);
-            scope_ctrl.captureReference(0);
+            scope_ctrl.reference().capture(0);
             const auto session = directory.filePath("live-reference.json");
-            if (!scope_ctrl.ref_valid() || scope_ctrl.ref_unit() != "V" ||
+            if (!scope_ctrl.reference().valid() || scope_ctrl.reference().unit() != "V" ||
                 !scope_ctrl.exportHtmlReport(directory.filePath("live-reference.html")) ||
                 !scope_ctrl.saveSession(session))
                 return smoke_failure(__LINE__);
             presentation::OscilloscopeController restored;
             restored.stop();
             if (!restored.restoreSession(session).value("success").toBool() ||
-                restored.getReferenceSamples() != scope_ctrl.getReferenceSamples() ||
-                restored.ref_sample_rate() != scope_ctrl.ref_sample_rate())
+                restored.reference().samples() != scope_ctrl.reference().samples() ||
+                restored.reference().sample_rate() != scope_ctrl.reference().sample_rate())
                 return smoke_failure(__LINE__);
         }
         return window->close() ? 0 : 1;
@@ -876,8 +876,8 @@ int main(int argc, char* argv[]) {
 
     // Passo 12: Visualização de Curvas Analíticas (MATH, REF e Lissajous X-Y no Scene Graph)
     std::cout << "[RUN ] Analytical Traces (MATH, REF, Lissajous X-Y) Verification ... " << std::flush;
-    scope_ctrl.set_ref_enabled(true);
-    scope_ctrl.captureReference(0);
+    scope_ctrl.reference().set_enabled(true);
+    scope_ctrl.reference().capture(0);
     scope_ctrl.math().set_enabled(true);
     scope_ctrl.math().set_operator(0); // A + B
     scope_ctrl.math().set_channel_a(0);
@@ -905,7 +905,7 @@ int main(int argc, char* argv[]) {
     }
     scope_ctrl.xy().set_enabled(false);
     scope_ctrl.math().set_enabled(false);
-    scope_ctrl.set_ref_enabled(false);
+    scope_ctrl.reference().set_enabled(false);
     for (int i = 0; i < 4; ++i) app.processEvents();
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Lissajous-Latest.png)\n" << std::flush;
 
@@ -1565,9 +1565,9 @@ int main(int argc, char* argv[]) {
         scope_ctrl.setChannelCustomProbe(0, "Live voltage probe", 1.0, "V", 0.0);
         if (scope_ctrl.getMeasurement(0, "vmax") != "1,00 A" ||
             !scope_ctrl.applyChannelCalibrationProfile(0, live_profile)) return smoke_failure(__LINE__);
-        scope_ctrl.captureReference(0);
-        if (!scope_ctrl.ref_valid() || scope_ctrl.ref_unit() != "A") return smoke_failure(__LINE__);
-        scope_ctrl.clearReference();
+        scope_ctrl.reference().capture(0);
+        if (!scope_ctrl.reference().valid() || scope_ctrl.reference().unit() != "A") return smoke_failure(__LINE__);
+        scope_ctrl.reference().clear();
         const auto offset = scope_ctrl.getChannelOffset(0);
         scope_ctrl.setChannelOffset(0, 0.5);
         QFile report(gapDir.filePath("current.html"));
@@ -2400,10 +2400,10 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) || exportButton->isVisible())
             return smoke_failure(__LINE__);
-        scope_ctrl.captureReference(0);
-        if (!scope_ctrl.ref_valid() || scope_ctrl.ref_sample_rate() != 0.0 ||
-            scope_ctrl.ref_unit() != QStringLiteral("V") ||
-            scope_ctrl.get_ref_data_copy() != std::vector<float>({-1, 0, 2}))
+        scope_ctrl.reference().capture(0);
+        if (!scope_ctrl.reference().valid() || scope_ctrl.reference().sample_rate() != 0.0 ||
+            scope_ctrl.reference().unit() != QStringLiteral("V") ||
+            scope_ctrl.reference().samples_copy() != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
         scope_ctrl.start();
         scope_ctrl.single();
@@ -2527,10 +2527,10 @@ int main(int argc, char* argv[]) {
         const auto reportContents = unknownReport.readAll();
         if (!reportContents.contains("Índice de amostra</span>") ||
             !reportContents.contains(">Unknown</span>")) return smoke_failure(__LINE__);
-        if (!scope_ctrl.ref_valid() || scope_ctrl.ref_sample_rate() != 0.0 ||
-            scope_ctrl.get_ref_data_copy() != std::vector<float>({-1, 0, 2}))
+        if (!scope_ctrl.reference().valid() || scope_ctrl.reference().sample_rate() != 0.0 ||
+            scope_ctrl.reference().samples_copy() != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
-        scope_ctrl.clearReference();
+        scope_ctrl.reference().clear();
         QFile mixedTimingManifest(gapDir.filePath(QStringLiteral("mixed-clock.json")));
         const QByteArray mixedTimingJson = R"({"segments":[{"file_name":"unknown-clock.lsrec"}]})";
         if (!mixedTimingManifest.open(QIODevice::WriteOnly) ||
@@ -2588,8 +2588,8 @@ int main(int argc, char* argv[]) {
         if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() == "---") return smoke_failure(__LINE__);
         xy.cursors().set_mode(4);
         if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() != "---") return smoke_failure(__LINE__);
-        xy.captureReference(0);
-        if (!xy.ref_valid() || xy.ref_sample_rate() != 0.0) return smoke_failure(__LINE__);
+        xy.reference().capture(0);
+        if (!xy.reference().valid() || xy.reference().sample_rate() != 0.0) return smoke_failure(__LINE__);
         xy.cursors().set_source_index(9);
         if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() != "---") return smoke_failure(__LINE__);
         xy.cursors().set_source_index(0);

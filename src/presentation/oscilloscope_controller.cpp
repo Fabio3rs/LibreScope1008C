@@ -665,12 +665,12 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
         if (!p->reference_wfm_path.empty()) {
             auto resolved_path = automotive::PresetDatabase::resolve_reference_path(p->reference_wfm_path);
             if (resolved_path.has_value()) {
-                loadReferenceAmr(QString::fromStdString(*resolved_path), 0);
+                reference_.loadAmr(QString::fromStdString(*resolved_path), 0);
             } else {
-                clearReference();
+                reference_.clear();
             }
         } else {
-            clearReference();
+            reference_.clear();
         }
 
         // 7. Atualizar identificadores e diagnóstico
@@ -754,9 +754,6 @@ std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) cons
     return {};
 }
 
-std::vector<float> OscilloscopeController::get_ref_data_copy() const {
-    return reference_.read([](const auto& r) { return r.samples; });
-}
 
 
 
@@ -1056,9 +1053,9 @@ bool OscilloscopeController::applyProcedure(const QString& procedureId) {
     if (!proc->reference_amr_file.empty()) {
         auto resolved = automotive::PresetDatabase::resolve_reference_path(proc->reference_amr_file);
         if (resolved.has_value()) {
-            loadReferenceAmr(QString::fromStdString(*resolved), 0);
+            reference_.loadAmr(QString::fromStdString(*resolved), 0);
         } else {
-            clearReference();
+            reference_.clear();
         }
     }
 

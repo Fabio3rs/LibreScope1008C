@@ -41,7 +41,7 @@
 #include "hantek/presentation/math_engine.hpp"
 #include "hantek/presentation/xy_engine.hpp"
 #include "hantek/presentation/cursor_engine.hpp"
-#include "hantek/presentation/reference_store.hpp"
+#include "hantek/presentation/reference_channel.hpp"
 #include "hantek/presentation/generator_output.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
@@ -135,6 +135,8 @@ class OscilloscopeController : public QObject {
     // Canal Matemático Integrado (G22)
     // FFT of a displayed channel; QML reads its settings and result here.
     Q_PROPERTY(hantek::presentation::SpectrumEngine* spectrum READ spectrum_object CONSTANT)
+    // Reference trace (REF): state, capture and RFC/AMR files.
+    Q_PROPERTY(hantek::presentation::ReferenceChannel* reference READ reference_object CONSTANT)
     // Digital generator output (state and start/stop/upload/readback).
     Q_PROPERTY(hantek::presentation::GeneratorOutput* generator READ generator_object CONSTANT)
     // MATH channel, X-Y plot and measurement cursors.
@@ -147,16 +149,6 @@ class OscilloscopeController : public QObject {
     // Sistema de Cursores Integrado (G24)
 
     // Curvas de Referência Independentes (G25)
-    Q_PROPERTY(bool refEnabled READ ref_enabled WRITE set_ref_enabled NOTIFY referenceChanged)
-    Q_PROPERTY(QString refName READ ref_name NOTIFY referenceChanged)
-    Q_PROPERTY(QString refSourceDescription READ ref_source_description NOTIFY referenceChanged)
-    Q_PROPERTY(int refSampleCount READ ref_sample_count NOTIFY referenceChanged)
-    Q_PROPERTY(double refSampleRate READ ref_sample_rate NOTIFY referenceChanged)
-    Q_PROPERTY(QString refFileError READ ref_file_error NOTIFY referenceFileErrorChanged)
-    Q_PROPERTY(double refVoltDiv READ ref_volt_div WRITE set_ref_volt_div NOTIFY referenceChanged)
-    Q_PROPERTY(double refOffsetVolts READ ref_offset_volts WRITE set_ref_offset_volts NOTIFY referenceChanged)
-    Q_PROPERTY(QString refUnit READ ref_unit NOTIFY referenceChanged)
-    Q_PROPERTY(bool refValid READ ref_valid NOTIFY referenceChanged)
 
     // Gerador de Funções e Editor Digital D0..D7 (G29/G30)
 
@@ -294,13 +286,6 @@ public:
     // Métodos Q_INVOKABLE para posicionamento de Cursores (G24)
 
     // Métodos Q_INVOKABLE para Curvas de Referência (G25)
-    Q_INVOKABLE void captureReference(int source_channel);
-    Q_INVOKABLE bool loadReferenceRfc(const QString& path, double sample_rate = 0.0);
-    Q_INVOKABLE bool saveReferenceRfc(const QString& path);
-    Q_INVOKABLE bool loadReferenceAmr(const QString& path, int channel, double sample_rate = 0.0);
-    Q_INVOKABLE void clearReference();
-    Q_INVOKABLE QList<double> getReferenceSamples() const;
-    Q_INVOKABLE QString getRefMeasurement(const QString& param) const;
 
     // Métodos Q_INVOKABLE para o Catálogo e Guia Automotivo (G27)
     Q_INVOKABLE QVariantList getDiagnosticCatalog(const QString& categoryFilter = "", const QString& searchQuery = "") const;
@@ -361,6 +346,9 @@ public:
     [[nodiscard]] SpectrumEngine& spectrum() noexcept { return spectrum_; }
     [[nodiscard]] const SpectrumEngine& spectrum() const noexcept { return spectrum_; }
     [[nodiscard]] SpectrumEngine* spectrum_object() noexcept { return &spectrum_; }
+    [[nodiscard]] ReferenceChannel& reference() noexcept { return reference_; }
+    [[nodiscard]] const ReferenceChannel& reference() const noexcept { return reference_; }
+    [[nodiscard]] ReferenceChannel* reference_object() noexcept { return &reference_; }
     [[nodiscard]] MathEngine& math() noexcept { return math_; }
     [[nodiscard]] const MathEngine& math() const noexcept { return math_; }
     [[nodiscard]] MathEngine* math_object() noexcept { return &math_; }
@@ -383,24 +371,10 @@ public:
     void trigger_cursor_calculation();
 
     // Métodos e controle de Curva de Referência (G25)
-    [[nodiscard]] bool ref_enabled() const { return reference_.enabled(); }
-    void set_ref_enabled(bool enabled);
-    [[nodiscard]] QString ref_name() const;
-    [[nodiscard]] QString ref_source_description() const;
-    [[nodiscard]] int ref_sample_count() const;
-    [[nodiscard]] double ref_sample_rate() const;
-    [[nodiscard]] QString ref_file_error() const { return ref_file_error_; }
-    [[nodiscard]] double ref_volt_div() const;
-    void set_ref_volt_div(double vd);
-    [[nodiscard]] double ref_offset_volts() const;
-    void set_ref_offset_volts(double offset);
-    [[nodiscard]] QString ref_unit() const;
-    [[nodiscard]] bool ref_valid() const;
 
     // Interface com o Scene Graph Renderer (thread-safe data extraction)
     std::vector<float> get_channel_data_copy(size_t ch) const;
     std::pair<std::vector<float>, std::vector<double>> get_channel_trace_copy(size_t ch) const;
-    std::vector<float> get_ref_data_copy() const;
     [[nodiscard]] double get_sample_rate() const;
     [[nodiscard]] bool sample_timing_available() const;
     [[nodiscard]] bool sample_timing_inferred() const;
@@ -428,8 +402,6 @@ signals:
     void recordingChanged(bool recording);
     void historyTelemetryChanged();
     void cursorReadoutsChanged();
-    void referenceChanged();
-    void referenceFileErrorChanged();
     void generatorStateChanged();
     void generatorPatternChanged();
     void preferencesChanged();
@@ -458,6 +430,7 @@ private:
     void request_service_stop(bool cancel);
     void request_service_history(std::uint64_t bytes);
     ServiceLink::Done service_outcome(bool history = false);
+    std::expected<dsp::ReferenceTrace, QString> capture_reference(int source_channel);
     void apply_remote_status(const RemoteStatus& status);
     void apply_remote_frame(RemoteFrame&& frame);
     void service_failed(const QString& error, bool history = false);
@@ -522,12 +495,9 @@ private:
     CursorEngine cursors_{this}; // cursor positions, mode, source and readouts (a QObject child)
 
     // Estado de Curva de Referência (G25)
-    ReferenceStore reference_; // REF trace and visibility
+    ReferenceChannel reference_{this}; // REF trace, visibility and files (a QObject child)
     GeneratorOutput generator_{this}; // pattern editor and generator output (a QObject child)
-    QString ref_file_error_;
     QString report_export_error_;
-    void set_ref_file_error(QString error);
-    void reference_replaced();
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
 

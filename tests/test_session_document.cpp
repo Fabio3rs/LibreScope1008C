@@ -652,8 +652,8 @@ void verify_restored_session(const QString& session_url, const QString& referenc
 
     assert(fresh.restoreSession(reference_url).value("success").toBool());
     assert(fresh.current_session_file() == QUrl(reference_url).toLocalFile());
-    assert(fresh.ref_sample_rate() == 2000.0);
-    assert(fresh.ref_unit() == "bar");
+    assert(fresh.reference().sample_rate() == 2000.0);
+    assert(fresh.reference().unit() == "bar");
     assert(fresh.cursors().volt1_readout().contains("2.000 bar"));
     fresh.cursors().setPosition(1, 0.0015, 0.0);
     assert(fresh.cursors().volt1_readout() == "---");

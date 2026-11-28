@@ -82,7 +82,7 @@ void WaveformSceneGraphItem::set_controller(presentation::OscilloscopeController
                     this, &QQuickItem::update);
             connect(controller_, &presentation::OscilloscopeController::triggerConfigChanged,
                     this, &QQuickItem::update);
-            connect(controller_, &presentation::OscilloscopeController::referenceChanged,
+            connect(&controller_->reference(), &presentation::ReferenceChannel::changed,
                     this, &QQuickItem::update);
             connect(&controller_->math(), &hantek::presentation::MathEngine::resultUpdated,
                     this, &QQuickItem::update);
@@ -318,10 +318,10 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         }
 
         // Atualiza curva de referência (REF)
-        if (controller_ && controller_->ref_enabled() && controller_->ref_valid()) {
-            auto ref_samples = controller_->get_ref_data_copy();
-            double v_div = controller_->ref_volt_div();
-            double offset = controller_->ref_offset_volts();
+        if (controller_ && controller_->reference().enabled() && controller_->reference().valid()) {
+            auto ref_samples = controller_->reference().samples_copy();
+            double v_div = controller_->reference().volt_div();
+            double offset = controller_->reference().offset_volts();
             build_channel_geometry(refNode, ref_samples, v_div, offset, w, h);
         } else {
             ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5f);

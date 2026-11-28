@@ -220,10 +220,10 @@ void test_oscilloscope_controller_reference_lifecycle() {
     presentation::OscilloscopeController controller;
 
     // Inicialmente REF desligada e vazia
-    assert(!controller.ref_enabled());
-    assert(!controller.ref_valid());
-    assert(controller.ref_sample_count() == 0);
-    assert(controller.getRefMeasurement("vpp") == "---");
+    assert(!controller.reference().enabled());
+    assert(!controller.reference().valid());
+    assert(controller.reference().sample_count() == 0);
+    assert(controller.reference().measurement("vpp") == "---");
 
     // Lote de teste simulado em CH0
     core::SampleBatch batch;
@@ -235,55 +235,55 @@ void test_oscilloscope_controller_reference_lifecycle() {
     controller.update_channel_measurements(batch);
 
     // Capturar CH0 como referência
-    controller.captureReference(0);
-    assert(controller.ref_enabled());
-    assert(controller.ref_valid());
-    assert(controller.ref_sample_count() == 1000);
-    assert(controller.ref_name() == "REF");
-    assert(controller.getRefMeasurement("vmean") == "3.30 V");
-    controller.captureReference(1);
-    if (controller.ref_sample_count() != 1000 || controller.ref_file_error().isEmpty())
+    controller.reference().capture(0);
+    assert(controller.reference().enabled());
+    assert(controller.reference().valid());
+    assert(controller.reference().sample_count() == 1000);
+    assert(controller.reference().name() == "REF");
+    assert(controller.reference().measurement("vmean") == "3.30 V");
+    controller.reference().capture(1);
+    if (controller.reference().sample_count() != 1000 || controller.reference().file_error().isEmpty())
         throw std::runtime_error("An empty capture replaced the existing reference or hid the error");
-    controller.captureReference(0);
-    if (!controller.ref_file_error().isEmpty())
+    controller.reference().capture(0);
+    if (!controller.reference().file_error().isEmpty())
         throw std::runtime_error("A successful capture kept an old error");
 
     // Modificar volt_div e offset da REF de forma independente
-    controller.set_ref_volt_div(2.5);
-    controller.set_ref_offset_volts(-1.0);
-    assert(std::abs(controller.ref_volt_div() - 2.5) < 1e-6);
-    assert(std::abs(controller.ref_offset_volts() - (-1.0)) < 1e-6);
+    controller.reference().set_volt_div(2.5);
+    controller.reference().set_offset_volts(-1.0);
+    assert(std::abs(controller.reference().volt_div() - 2.5) < 1e-6);
+    assert(std::abs(controller.reference().offset_volts() - (-1.0)) < 1e-6);
 
     // Salvar e recarregar via RFC
     const QTemporaryDir temporary;
     const auto rfc_url = QUrl::fromLocalFile(temporary.filePath(QStringLiteral("referência 測試 #%.rfc")));
-    assert(!controller.loadReferenceRfc(temporary.filePath("missing.rfc")));
-    assert(!controller.ref_file_error().isEmpty());
-    assert(controller.ref_valid());
-    if (!temporary.isValid() || !controller.saveReferenceRfc(rfc_url.toString(QUrl::FullyEncoded)))
+    assert(!controller.reference().loadRfc(temporary.filePath("missing.rfc")));
+    assert(!controller.reference().file_error().isEmpty());
+    assert(controller.reference().valid());
+    if (!temporary.isValid() || !controller.reference().saveRfc(rfc_url.toString(QUrl::FullyEncoded)))
         throw std::runtime_error("Could not save RFC through an encoded Unicode URL");
-    assert(controller.ref_file_error().isEmpty());
+    assert(controller.reference().file_error().isEmpty());
 
-    controller.clearReference();
-    assert(!controller.ref_enabled());
-    assert(!controller.ref_valid());
-    assert(controller.ref_sample_count() == 0);
+    controller.reference().clear();
+    assert(!controller.reference().enabled());
+    assert(!controller.reference().valid());
+    assert(controller.reference().sample_count() == 0);
 
-    if (!controller.loadReferenceRfc(rfc_url.toString(QUrl::FullyEncoded)))
+    if (!controller.reference().loadRfc(rfc_url.toString(QUrl::FullyEncoded)))
         throw std::runtime_error("Could not load RFC through an encoded Unicode URL");
-    assert(controller.ref_enabled());
-    assert(controller.ref_valid());
-    assert(controller.ref_sample_count() == 1000);
-    assert(controller.getRefMeasurement("vmean").contains("3.3"));
+    assert(controller.reference().enabled());
+    assert(controller.reference().valid());
+    assert(controller.reference().sample_count() == 1000);
+    assert(controller.reference().measurement("vmean").contains("3.3"));
 
     // Conferir se cursores podem apontar para fonte 9
     controller.cursors().set_mode(4); // Tracking
     controller.cursors().set_source_index(9); // REF
     controller.cursors().setPosition(1, 0.005, 0.0);
-    assert(controller.ref_sample_rate() == 0.0);
+    assert(controller.reference().sample_rate() == 0.0);
     assert(controller.cursors().volt1_readout() == "---");
-    assert(controller.loadReferenceRfc(rfc_url.toString(QUrl::FullyEncoded), 100'000.0));
-    assert(controller.ref_sample_rate() == 100'000.0);
+    assert(controller.reference().loadRfc(rfc_url.toString(QUrl::FullyEncoded), 100'000.0));
+    assert(controller.reference().sample_rate() == 100'000.0);
     assert(controller.cursors().volt1_readout().contains("3.3"));
 
     std::cout << "  -> PASSED" << std::endl;

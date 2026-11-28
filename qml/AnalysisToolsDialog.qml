@@ -492,10 +492,10 @@ Dialog {
                             id: refToggle
                             palette.windowText: "#E0E6ED"
                             text: "Exibir Curva de Referência no Gráfico"
-                            checked: scopeController ? scopeController.refEnabled : false
+                            checked: scopeController ? scopeController.reference.enabled : false
                             Layout.minimumHeight: 44
                             onToggled: {
-                                if (scopeController) scopeController.refEnabled = checked
+                                if (scopeController) scopeController.reference.enabled = checked
                             }
                         }
                     }
@@ -517,8 +517,8 @@ Dialog {
                             primary: true
                             onClicked: {
                                 if (scopeController) {
-                                    scopeController.captureReference(refCaptureCh.currentIndex)
-                                    scopeController.refEnabled = true
+                                    scopeController.reference.capture(refCaptureCh.currentIndex)
+                                    scopeController.reference.enabled = true
                                 }
                             }
                         }
@@ -555,7 +555,7 @@ Dialog {
                     Label {
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        text: scopeController ? scopeController.refFileError : ""
+                        text: scopeController ? scopeController.reference.fileError : ""
                         color: ScopeTheme.stateWarning
                         wrapMode: Text.Wrap
                     }
@@ -579,27 +579,27 @@ Dialog {
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.refValid
-                                      ? ("Nome: " + scopeController.refName + " (" + scopeController.refSourceDescription + ")")
+                                text: scopeController && scopeController.reference.valid
+                                      ? ("Nome: " + scopeController.reference.name + " (" + scopeController.reference.sourceDescription + ")")
                                       : "Nenhuma curva de referência armazenada."
                                 color: "#ECEFF1"
                                 font.pixelSize: 11
                             }
                             Text {
-                                text: scopeController && scopeController.refValid
-                                      ? ("Escala: " + scopeController.refVoltDiv +
-                                         (scopeController.refUnit ? " " + scopeController.refUnit : "") +
-                                         "/div | Offset: " + scopeController.refOffsetVolts +
-                                         (scopeController.refUnit ? " " + scopeController.refUnit : "") +
-                                         " | " + scopeController.refSampleCount + " amostras")
+                                text: scopeController && scopeController.reference.valid
+                                      ? ("Escala: " + scopeController.reference.voltDiv +
+                                         (scopeController.reference.unit ? " " + scopeController.reference.unit : "") +
+                                         "/div | Offset: " + scopeController.reference.offsetVolts +
+                                         (scopeController.reference.unit ? " " + scopeController.reference.unit : "") +
+                                         " | " + scopeController.reference.sampleCount + " amostras")
                                       : ""
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
                             }
                             Text {
-                                visible: scopeController && scopeController.refValid
-                                text: scopeController && scopeController.refSampleRate > 0
-                                      ? scopeController.refSampleRate.toLocaleString(Qt.locale(), 'f', 0) + " Sa/s"
+                                visible: scopeController && scopeController.reference.valid
+                                text: scopeController && scopeController.reference.sampleRate > 0
+                                      ? scopeController.reference.sampleRate.toLocaleString(Qt.locale(), 'f', 0) + " Sa/s"
                                       : "Taxa de amostragem desconhecida"
                                 color: ScopeTheme.textSecondary
                                 font.pixelSize: 10
@@ -617,7 +617,7 @@ Dialog {
         nameFilters: ["Arquivos de Referência (*.rfc)", "Todos os Arquivos (*.*)"]
         onAccepted: {
             if (scopeController) {
-                scopeController.loadReferenceRfc(selectedFile.toString(),
+                scopeController.reference.loadRfc(selectedFile.toString(),
                     rfcSampleRate.acceptableInput ? Number.fromLocaleString(Qt.locale(), rfcSampleRate.text) : 0)
             }
         }
@@ -630,7 +630,7 @@ Dialog {
         nameFilters: ["Arquivos de Referência (*.rfc)"]
         onAccepted: {
             if (scopeController) {
-                scopeController.saveReferenceRfc(selectedFile.toString())
+                scopeController.reference.saveRfc(selectedFile.toString())
             }
         }
     }
