@@ -1,24 +1,44 @@
 #pragma once
 // Connection of the presentation layer to the acquisition service.
 //
-// Owns the RPC client, keeps acquisition requests ordered behind pending
-// configurations and maintains the preview subscription. It knows nothing
-// about channels, traces or QML; OscilloscopeController applies what it
-// receives.
+// Commands are expressed in presentation terms (QML settings objects,
+// recording options, generator patterns) and their outcome arrives as a
+// RemoteStatus view, so callers never handle the RPC contracts. ServiceLink
+// keeps acquisition starts ordered behind pending configurations, skips
+// configurations the service already confirmed and maintains the preview
+// subscription.
 #include "hantek/presentation/acquisition_client.hpp"
+#include "hantek/presentation/remote_view.hpp"
 
 #include <QObject>
 
 #include <deque>
+#include <expected>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace hantek::presentation {
 
 class ServiceLink : public QObject {
     Q_OBJECT
 public:
-    using StatusDone = std::function<void(rpc::Result<service::api::ServiceStatus>)>;
+    // The confirmed status after a command, or the service's reason for refusing it.
+    using Outcome = std::expected<RemoteStatus, QString>;
+    using Done = std::function<void(Outcome)>;
+
+    struct RecordingOptions {
+        std::optional<std::uint64_t> rotate_bytes;
+        std::optional<std::uint64_t> rotate_seconds;
+        std::optional<std::uint64_t> disk_reserve_bytes;
+        bool sync_on_close{false};
+        std::optional<std::uint32_t> flush_ms;
+    };
+    struct GeneratorPattern {
+        RemoteStatus status;
+        bool supported{false};
+        std::vector<std::uint8_t> pattern;
+    };
 
     explicit ServiceLink(QObject* parent = nullptr);
 
@@ -31,38 +51,50 @@ public:
     [[nodiscard]] bool connecting() const { return connecting_; }
     AcquisitionClient& client() { return client_; }
 
-    // Configurations are applied in order. A start requested while one is in
-    // flight waits for it and is dropped if the service rejects it, so an
-    // acquisition never runs with a configuration the user did not confirm.
-    void configure(const service::api::AcquisitionConfig& config, StatusDone done);
-    void start(const service::api::StartRequest& request, StatusDone done);
-    // From a configure completion: discard the starts waiting behind it.
-    void drop_deferred_starts() { deferred_.clear(); }
+    // Pushed by the service while subscribed. A frame that violates the
+    // contract arrives as nullopt; the caller should drop the connection.
+    std::function<void(const RemoteStatus&)> on_status;
+    std::function<void(std::optional<RemoteFrame>)> on_frame;
 
-    template <class M> void call(const typename M::request_type& request,
-                                 std::function<void(rpc::Result<typename M::response_type>)> done) {
-        client_.call<M>(request, std::move(done));
-    }
+    enum class Configure { Sent, Unchanged, Invalid };
+    // Sends a QML settings object as the acquisition configuration. With
+    // `exact`, done's second argument tells whether the service confirmed
+    // what was asked (presets); otherwise an already confirmed configuration
+    // is not resent. Starts requested while it is pending wait for it and are
+    // dropped if it is refused or not confirmed exactly.
+    Configure configure(const QString& device, const QJsonObject& settings, bool exact,
+                        std::function<void(Outcome, bool confirmed)> done);
+    void start(const RecordingOptions& options, bool single, Done done);
+    void stop(bool cancel, Done done);
+    void set_history_budget(std::uint64_t bytes, Done done);
+    // Preview frames for the Qt client; Roll joins blocks for deep FFTs.
+    void subscribe_preview(bool roll, int fft_points, Done done, bool force = false);
 
-    // Subscribes (again) when the requested preview shape changed.
-    void subscribe(const service::api::PreviewRequest& shape, std::uint32_t max_rate_hz, StatusDone done);
-    void reset_subscription() { subscribed_.reset(); }
+    void start_generator(Done done);
+    void stop_generator(Done done);
+    void configure_generator(std::uint32_t period_us, std::vector<std::uint8_t> positions, Done done);
+    void read_generator(std::function<void(std::expected<GeneratorPattern, QString>)> done);
 
 signals:
     void connected();
     void disconnected(const QString& reason);
 
 private:
+    using RawDone = std::function<void(rpc::Result<service::api::ServiceStatus>)>;
     struct DeferredStart {
         service::api::StartRequest request;
-        StatusDone done;
+        RawDone done;
     };
+    RawDone outcome(Done done);
+    void send_start(const service::api::StartRequest& request, RawDone done);
+    void remember(const service::api::ServiceStatus& status) { confirmed_config_ = status.config; }
+
     AcquisitionClient client_;
     int configuring_{0};
-    bool configure_failed_{false};
     bool connecting_{false};
     std::deque<DeferredStart> deferred_;
     std::optional<service::api::SubscribeRequest> subscribed_;
+    std::optional<service::api::AcquisitionConfig> confirmed_config_;
 };
 
 } // namespace hantek::presentation

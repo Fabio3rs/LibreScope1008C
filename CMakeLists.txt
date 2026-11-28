@@ -212,7 +212,9 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         include/hantek/presentation/acquisition_client.hpp
         src/presentation/acquisition_client.cpp
         include/hantek/presentation/service_link.hpp
-        src/presentation/service_link.cpp)
+        src/presentation/service_link.cpp
+        include/hantek/presentation/remote_view.hpp
+        src/presentation/remote_view.cpp)
     target_link_libraries(hantek_acquisition_client PUBLIC hantek_core Qt${QT_VERSION_MAJOR}::Network)
 
     if (TARGET Qt${QT_VERSION_MAJOR}::Concurrent)

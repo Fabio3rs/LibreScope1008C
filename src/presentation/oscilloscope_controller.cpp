@@ -226,7 +226,7 @@ void OscilloscopeController::set_mode(int mode) {
     replay_.position.clear();
     emit replayPositionChanged();
     service_config_ = {};
-    service_confirmed_.reset();
+    service_gap_pending_ = false;
     service_hidden_mask_ = 0;
     emit triggerConfigChanged();
     for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);

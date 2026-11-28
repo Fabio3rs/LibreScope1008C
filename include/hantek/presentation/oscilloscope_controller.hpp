@@ -36,6 +36,7 @@
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/service/acquisition.hpp"
 #include "hantek/presentation/service_link.hpp"
+#include "hantek/presentation/remote_view.hpp"
 #include "hantek/presentation/spectrum_engine.hpp"
 #include "hantek/presentation/math_engine.hpp"
 #include "hantek/presentation/xy_engine.hpp"
@@ -578,8 +579,6 @@ private slots:
 private:
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
     // Service attachment (oscilloscope_controller_service.cpp).
-    static QJsonObject settings_from(const service::api::AcquisitionConfig& config);
-    static std::optional<service::api::AcquisitionConfig> config_from(const QString& device, const QJsonObject& settings);
     void setup_service();
     void setup_spectrum();
     void setup_math();
@@ -593,11 +592,14 @@ private:
     void request_service_acquisition(bool single);
     void request_service_stop(bool cancel);
     void request_service_history(std::uint64_t bytes);
-    template <class M> bool request_service_generator(const typename M::request_type& request);
-    void apply_generator_readback(const service::api::GeneratorReadback& readback);
-    void apply_service_status(const service::api::ServiceStatus& status);
-    void apply_service_preview(service::api::PreviewFrame&& frame);
-    void service_failed(const rpc::RpcError& error, bool generator = false, bool history = false);
+    enum class GeneratorCommand { Start, Stop, Upload, Readback };
+    bool request_service_generator(GeneratorCommand command, std::uint32_t period_us = 0,
+                                   std::vector<std::uint8_t> positions = {});
+    void apply_generator_readback(bool supported, const std::vector<std::uint8_t>& pattern);
+    ServiceLink::Done service_outcome(bool generator = false, bool history = false);
+    void apply_remote_status(const RemoteStatus& status);
+    void apply_remote_frame(RemoteFrame&& frame);
+    void service_failed(const QString& error, bool generator = false, bool history = false);
     bool apply_confirmed_preset(const QString& presetId);
     void advance_replay();
     void begin_replay(const QString& path, uint8_t mask);
@@ -607,7 +609,7 @@ private:
     ReplayState replay_; // the recording being replayed
     void detach_service();
     ServiceLink service_link_;
-    std::optional<service::api::ServiceStatus> service_confirmed_;
+    bool service_gap_pending_{false};
     QString service_status_, service_device_, service_error_;
     QString recording_manifest_;
     int recording_segment_mib_ = 0;

@@ -35,7 +35,7 @@ namespace hantek::presentation {
 
 bool OscilloscopeController::startGenerator() {
     if (mode_ == 2) {
-        return request_service_generator<service::api::StartGenerator>({});
+        return request_service_generator(GeneratorCommand::Start);
     }
     if (sim_device_) {
         if (!generator_configured_) {
@@ -61,7 +61,7 @@ bool OscilloscopeController::startGenerator() {
 
 bool OscilloscopeController::stopGenerator() {
     if (mode_ == 2) {
-        return request_service_generator<service::api::StopGenerator>({});
+        return request_service_generator(GeneratorCommand::Stop);
     }
     if (sim_device_) {
         const auto res = sim_device_->stop_generator();
@@ -80,8 +80,7 @@ bool OscilloscopeController::uploadGeneratorPattern() {
     if (positions.empty()) return false;
 
     if (mode_ == 2) {
-        return request_service_generator<service::api::ConfigureGenerator>(
-            service::api::GeneratorConfig{period_us, std::move(positions)});
+        return request_service_generator(GeneratorCommand::Upload, period_us, std::move(positions));
     }
     if (sim_device_) {
         auto res = sim_device_->configure_generator(period_us, positions);
@@ -106,7 +105,7 @@ bool OscilloscopeController::uploadGeneratorPattern() {
 
 bool OscilloscopeController::readbackGeneratorPattern() {
     if (mode_ == 2) {
-        return request_service_generator<service::api::ReadGenerator>({});
+        return request_service_generator(GeneratorCommand::Readback);
     }
     if (sim_device_) {
         auto res = sim_device_->readback_generator_pattern();
