@@ -238,6 +238,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         include/hantek/presentation/reference_store.hpp
         include/hantek/presentation/reference_channel.hpp
         include/hantek/presentation/interface_preferences.hpp
+        include/hantek/presentation/recording_settings.hpp
         src/presentation/interface_preferences.cpp
         src/presentation/reference_channel.cpp
         include/hantek/presentation/generator_output.hpp

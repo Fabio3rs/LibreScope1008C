@@ -40,11 +40,11 @@ Dialog {
         remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
         selectMode(scopeController.serviceMode)
         preTrigger.value = scopeController.serviceSettings.pre_trigger_percent ?? 50
-        recordingSegment.value = scopeController.recordingSegmentMiB
-        recordingSegmentTime.value = scopeController.recordingSegmentSeconds
-        recordingDiskReserve.value = scopeController.recordingDiskReserveMiB
-        recordingSync.checked = scopeController.recordingSyncOnClose
-        recordingFlush.value = scopeController.recordingFlushMs
+        recordingSegment.value = scopeController.recording.segmentMiB
+        recordingSegmentTime.value = scopeController.recording.segmentSeconds
+        recordingDiskReserve.value = scopeController.recording.diskReserveMiB
+        recordingSync.checked = scopeController.recording.syncOnClose
+        recordingFlush.value = scopeController.recording.flushMs
         selectRates(scopeController.serviceRate)
         const settings = scopeController.serviceSettings
         ranges = settings.channel_ranges || {}
@@ -328,11 +328,11 @@ Dialog {
         }
     }
     onAccepted: {
-        scopeController.recordingSegmentMiB = recordingSegment.value
-        scopeController.recordingSegmentSeconds = recordingSegmentTime.value
-        scopeController.recordingDiskReserveMiB = recordingDiskReserve.value
-        scopeController.recordingSyncOnClose = recordingSync.checked
-        scopeController.recordingFlushMs = recordingFlush.value
+        scopeController.recording.segmentMiB = recordingSegment.value
+        scopeController.recording.segmentSeconds = recordingSegmentTime.value
+        scopeController.recording.diskReserveMiB = recordingDiskReserve.value
+        scopeController.recording.syncOnClose = recordingSync.checked
+        scopeController.recording.flushMs = recordingFlush.value
         let settings = {}
         if (showRanges) settings.channel_ranges = ranges
         if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"

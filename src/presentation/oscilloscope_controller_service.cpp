@@ -202,14 +202,8 @@ void OscilloscopeController::request_service_configuration(const QString& device
 
 void OscilloscopeController::request_service_acquisition(bool single) {
     if (!service_link_.ready()) return;
-    ServiceLink::RecordingOptions options;
-    if (recording_segment_mib_ > 0) options.rotate_bytes = std::uint64_t(recording_segment_mib_) * 1024 * 1024;
-    if (recording_segment_seconds_ > 0) options.rotate_seconds = std::uint64_t(recording_segment_seconds_);
-    if (recording_disk_reserve_mib_ >= 0) options.disk_reserve_bytes = std::uint64_t(recording_disk_reserve_mib_) * 1024 * 1024;
-    options.sync_on_close = recording_sync_on_close_;
-    if (recording_flush_ms_ > 0) options.flush_ms = static_cast<std::uint32_t>(recording_flush_ms_);
     service_error_.clear();
-    service_link_.start(options, single, service_outcome());
+    service_link_.start(recording_.options(), single, service_outcome());
 }
 
 void OscilloscopeController::request_service_stop(bool cancel) {

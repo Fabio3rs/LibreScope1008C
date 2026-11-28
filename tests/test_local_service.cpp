@@ -856,7 +856,7 @@ int main(int argc, char** argv) {
                 require(armed && armed->state == api::State::Armed, "Single did not acknowledge arming");
             } else {
                 const auto beforePreset = singleViewer.current_preset_name();
-                require(singleViewer.setProperty("recordingFlushMs", 175),
+                require(singleViewer.recording().setProperty("flushMs", 175),
                         "could not set the Single flush interval");
                 require(singleViewer.applyPreset("SEN_CRANK_INDUCTIVE"),
                         "could not configure the preset before Single");
@@ -945,7 +945,7 @@ int main(int argc, char** argv) {
             hantek::presentation::OscilloscopeController viewer;
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready(); }), "rotation viewer could not attach");
-            require(viewer.setProperty("recordingSegmentSeconds", 1), "duration property was unavailable");
+            require(viewer.recording().setProperty("segmentSeconds", 1), "duration property was unavailable");
             viewer.start();
             require(poll([&] { return viewer.is_running() &&
                     !viewer.recording_manifest().isEmpty() &&
@@ -982,9 +982,9 @@ int main(int argc, char** argv) {
             hantek::presentation::OscilloscopeController viewer;
             viewer.set_mode(2);
             require(poll([&] { return viewer.service_ready(); }), "reserve viewer could not attach");
-            require(viewer.setProperty("recordingDiskReserveMiB", 0), "reserve property was unavailable");
-            require(viewer.setProperty("recordingSyncOnClose", true), "sync property was unavailable");
-            require(viewer.setProperty("recordingFlushMs", 175), "flush property was unavailable");
+            require(viewer.recording().setProperty("diskReserveMiB", 0), "reserve property was unavailable");
+            require(viewer.recording().setProperty("syncOnClose", true), "sync property was unavailable");
+            require(viewer.recording().setProperty("flushMs", 175), "flush property was unavailable");
             viewer.start();
             require(poll([&] { return viewer.is_running() && !viewer.recording_manifest().isEmpty() &&
                     viewer.recording_manifest() != QString::fromStdString(reserved->manifest) &&

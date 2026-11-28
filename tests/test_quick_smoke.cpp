@@ -201,7 +201,7 @@ int main(int argc, char* argv[]) {
             !flush || !flush->setProperty("value", 175) ||
             !dialog->setProperty("selectedMask", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
             return smoke_failure(__LINE__);
-        if (scope_ctrl.property("recordingFlushMs").toInt() != 175)
+        if (scope_ctrl.recording().property("flushMs").toInt() != 175)
             return smoke_failure(__LINE__);
         if (!QTest::qWaitFor([&] { return scope_ctrl.service_channel_mask() == 1; }, 5000))
             return smoke_failure(__LINE__);

@@ -43,6 +43,7 @@
 #include "hantek/presentation/cursor_engine.hpp"
 #include "hantek/presentation/reference_channel.hpp"
 #include "hantek/presentation/interface_preferences.hpp"
+#include "hantek/presentation/recording_settings.hpp"
 #include "hantek/presentation/generator_output.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
@@ -94,11 +95,8 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(QString serviceMode READ service_mode NOTIFY serviceChanged)
     Q_PROPERTY(QJsonObject serviceSettings READ service_settings NOTIFY serviceChanged)
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
-    Q_PROPERTY(int recordingSegmentMiB MEMBER recording_segment_mib_)
-    Q_PROPERTY(int recordingSegmentSeconds MEMBER recording_segment_seconds_)
-    Q_PROPERTY(int recordingDiskReserveMiB MEMBER recording_disk_reserve_mib_)
-    Q_PROPERTY(bool recordingSyncOnClose MEMBER recording_sync_on_close_)
-    Q_PROPERTY(int recordingFlushMs MEMBER recording_flush_ms_)
+    // Recording options for the next service start.
+    Q_PROPERTY(hantek::presentation::RecordingSettings* recording READ recording_object CONSTANT)
     Q_PROPERTY(QString recordingManifest READ recording_manifest NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool sampleTimingAvailable READ sample_timing_available NOTIFY cursorReadoutsChanged)
@@ -170,6 +168,8 @@ public:
     QString service_mode() const { return service_config_.value("mode").toString("triggered"); }
     QJsonObject service_settings() const { return service_config_; }
     QString recording_manifest() const { return recording_manifest_; }
+    [[nodiscard]] RecordingSettings& recording() noexcept { return recording_; }
+    [[nodiscard]] RecordingSettings* recording_object() noexcept { return &recording_; }
     bool service_ready() const { return service_link_.ready(); }
     Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
     Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {},
@@ -430,11 +430,7 @@ private:
     bool service_gap_pending_{false};
     QString service_status_, service_device_, service_error_;
     QString recording_manifest_;
-    int recording_segment_mib_ = 0;
-    int recording_segment_seconds_ = 0;
-    int recording_disk_reserve_mib_ = -1;
-    bool recording_sync_on_close_ = false;
-    int recording_flush_ms_ = 0;
+    RecordingSettings recording_{this};
     std::optional<std::uint64_t> service_capture_generation_;
     QJsonObject service_config_;
     int service_hidden_mask_{};
