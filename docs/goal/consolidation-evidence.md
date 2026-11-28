@@ -2062,5 +2062,65 @@ Captura USBPcap do software do fabricante (`hantekOndaQuadrada.pcapng`, Windows,
 
 Em 0x12, as cinco divergências acontecem quando há borda de subida nas linhas 498 e 499, e a linha 499 traz o nível anterior à borda. CH8, entrada aberta, trouxe código ADC 0 na linha 499 em duas janelas. As linhas 0 a 498 não divergem. É o mesmo padrão registrado acima em 0x13 com o LibreScope. Portanto, a palavra errada sai do aparelho e não vem da decodificação. Em `HTNTLVDll.dll`, `dsoHTMiniReadNormalData` (0x10004A60) obtém de FUN_100015a0 o número de palavras úteis, indexado pelo código A3 ajustado ao número de canais. Para oito canais de 0x11 a 0x13, esse número é 0xFA0 (4.000), então a DLL repassa a linha 499 ao `Scope.exe`. A rotina só substitui o primeiro zero de cada canal, a partir da segunda amostra, pela amostra anterior.
 
-Correção: `protocol::triggered_stale_final_scans` faz `UsbDevice::publish` descartar a última varredura de janelas Triggered completas (8.000 bytes) com mais de uma lane em taxas mais lentas que 0x11. Nesses casos, a janela de oito canais passa a ter 499 pontos por canal, e a palavra descartada não entra na gravação Raw16. Em 0x11 e com um canal, nada muda. Teste `test_eight_lane_final_scan` em `test_usb_replay`. De 0x14 para baixo, e com 2 a 6 canais, a regra é extrapolada: nenhuma captura cobre esses casos.
+A primeira correção (`54191ade`) descartava a última varredura de janelas completas com mais de uma via em qualquer base abaixo de 0x11. As medições da seção seguinte mostraram que a região afetada é outra: depende da base e do número de vias e, com oito vias, chega à penúltima linha. A regra atual está [abaixo](#palavras-da-volta-anterior-no-fim-da-janela-triggered-28112026).
 
+### Palavras da volta anterior no fim da janela Triggered (28/11/2026)
+
+Hantek físico em USB/IP no WSL2 (`llvmup-wsl2`, Ubuntu 24.04, `usbipd` busid 1-18). Para observar os dados como o aparelho os entrega, os ensaios usaram `librescope_acqd` da revisão `b6be2bc7`, anterior a qualquer descarte. O export veio de `54191ade`. Todas as capturas foram em Triggered Normal, borda de subida no CH1 a 1,0 V e Raw16. Os volts do CSV voltam aos códigos ADC pela conversão nominal. Pelo USB/IP chegaram cerca de 3 janelas por segundo.
+
+Montagem:
+
+- **Primeiras séries:** só CH1 ligado à saída de compensação, que é periódica e sincronizada com o disparo.
+- **Séries com ruído da rede:** CH8 também na compensação, com uma segunda ponta. CH2–CH7 com cabo BNC e ponta solta, na faixa de ±400 mV, captando de 7 a 79 mV de ruído de 60 Hz por janela. Esse ruído não tem relação de fase com o disparo.
+
+**Varredura por base e número de canais.** Cerca de 30 s por combinação, com pré-disparo de 50%. A última linha do CH1 foi comparada com a linha um período antes, e o código 0 foi contado nas três últimas linhas.
+
+| A3 | 2 canais | 4 canais | 8 canais |
+|---|---|---|---|
+| 0x11 | 0/106 | 0/106 | 0/105 |
+| 0x12 | 0/104 | código 0 na última palavra em 5/103 | última linha divergente em 36/104; código 0 no CH8 em 7 (4 na última linha, 3 na penúltima) |
+| 0x13 | 0/96 | última linha divergente em 28/99 | última linha divergente em 29/103 |
+| 0x14–0x17 | 0 em 37–86 | 0 em 38–89 | 0 em 34–89 |
+
+Com o pré-disparo fixo, o fim da janela cai sempre na mesma fase da referência. Por isso a divergência do CH1 só aparece quando há borda nas últimas linhas, e com duas vias ela cai numa fase em que o erro não se vê. Uma segunda série variou o pré-disparo de 50% a 59% (15 s cada) para levar o fim da janela a todas as fases. Resultados:
+
+- **Duas vias:** nenhuma divergência em 878 janelas.
+- **Quatro e oito vias, 0x12 e 0x13:** só a última linha divergiu, nas bordas de subida e de descida.
+- **Disparo:** em cada valor de pré-disparo, a borda cai em uma de duas posições separadas por uma linha. Quase todas as janelas divergentes estavam em uma delas.
+
+**Datação pelos canais com ruído da rede.** Em cada palavra final, comparamos duas extrapolações lineares de 20 linhas: para a frente, a partir das linhas anteriores, e para trás, a partir do início da janela, até a posição que essa palavra ocupou uma volta antes. Só foram julgadas as palavras em que as duas extrapolações diferem mais de 6 vezes o ruído do ajuste. Na tabela, cada célula traz as palavras com valor do início sobre as palavras julgadas. A posição conta a partir do fim, com 0 = última palavra:
+
+| A3, vias | Posições 0–3 | 4–7 | 8–11 | 12 em diante |
+|---|---|---|---|---|
+| 0x11, 8 | 0/~170 cada | 0 | 0 | 0 |
+| 0x12, 8 | CH7: 346/746; CH5–CH6: ~15% | CH2–CH4: ~15% | CH7 da penúltima: 88/831 | ≤3 por posição em ~900 |
+| 0x13, 8 | CH5–CH7: 263–380 em 467–678 (~56%) | CH2–CH4: ~18% | CH5–CH7 da penúltima: 85–125 em 555–808 | ≤2 por posição |
+| 0x12, 4 | CH3–CH4: 95–106 em ~470 (~21%); CH2: 1/433 | ≤2 | ≤1 | ≤3 |
+| 0x13, 4 | CH2–CH4: 113–122 em 333–357 (~34%) | ≤5 | ≤2 | ≤4 |
+| 0x12 e 0x13, 2 | 0 em ~100–135 | 0 | 0 | ≤1 |
+| 0x14–0x16, 8 | ≤2 em 15–63 | ≤2 | ≤2 | ≤3 |
+
+O CH1 e o CH8, que estão na quadrada, só revelam a palavra antiga quando o nível do início difere do nível do fim. Por isso as taxas medidas neles (0x12: 6% e 24%; 0x13: 13% e 53%) subestimam a real. Em 0x17, a reta de 20 linhas não acompanha o ruído da rede (uma linha dura 1 ms), e essa base ficou só com o teste do CH1.
+
+Nos canais com ruído, a última linha das janelas anômalas fica mais perto do valor do início da janela que do fim: 167 de 178 janelas em 0x12 e 469 de 563 em 0x13. Ela não é cópia da linha 0: os seis valores nunca coincidiram em 2.086 janelas. Na captura do `Scope.exe`, o CH1 errado trazia o código do patamar baixo (2015), não um valor de outro canal. Os zeros eram `0x0000` exatos, iguais ao preenchimento após o banco.
+
+Interpretação, ainda não confirmada: a captura termina antes de reescrever as últimas posições de um buffer circular de 4.000 palavras. Essas posições ficam com a volta anterior, uma varredura antes da linha 0, ou com `0x0000` quando nada foi gravado nelas. A [lacuna L-004](../reverse-engineering/uncertainties.md#lacuna-l-004-palavras-da-volta-anterior-no-fim-da-janela-triggered) lista o que falta explicar.
+
+**Regra no backend.** `protocol::triggered_stale_final_scans` descarta varreduras completas de janelas de 8.000 bytes:
+
+| Vias | A3=0x12 e 0x13 | Demais bases |
+|---|---|---|
+| 1–2 | 0 | 0 |
+| 4 | 1 (999 pontos por canal) | 0 |
+| 6–8 | 2 (498 pontos por canal com oito) | 0 |
+
+Os valores para seis vias, 0x0F, 0x18 e 0x19 não foram medidos. As varreduras descartadas não entram na gravação Raw16. O teste `test_stale_final_scans` em `test_usb_replay` cobre 0x11–0x14 e 0x19 com oito vias, 0x13 com quatro e 0x12 com duas. O teste de seis vias espera 664 varreduras e as quatro palavras parciais.
+
+**Confirmação no aparelho.** Com `librescope_acqd` desta correção, na mesma montagem com ruído da rede, foram feitas 12 sessões de 20 s: 0x12 e 0x13, quatro e oito canais, pré-disparo de 50%, 54% e 57%. Resultados:
+
+- **Tamanho das janelas:** todas saíram com 498 pontos por canal com oito canais e 999 com quatro, sem resto.
+- **CH1 e CH8:** em 797 janelas, nenhuma última linha divergiu do período anterior.
+- **Código 0:** não apareceu em nenhuma posição.
+- **Canais com ruído:** nas três últimas linhas entregues, cada posição teve no máximo uma palavra com valor do início em 121–184 julgadas. Antes da correção, as mesmas posições finais tinham de 15% a 56%.
+
+Scripts, CSVs e análises em `.work/tail-test/`, não versionados.

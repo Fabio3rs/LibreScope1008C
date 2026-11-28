@@ -673,13 +673,14 @@ void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Sampl
     dev.close();
     TEST_ASSERT(tr.complete());
     for (uint8_t ch = 0; ch < count; ++ch) {
-        const auto last = 665 * 6 + ch;
+        // 666 complete scans, minus the two stale ones at A3=0x13.
+        const auto last = 663 * 6 + ch;
         if (samples == backends::UsbDevice::Samples::RawOnly) {
-            TEST_ASSERT(received.raw_channels[ch].size() == 666 && received.channels[ch].empty());
-            for (size_t row = 0; row < 666; ++row)
+            TEST_ASSERT(received.raw_channels[ch].size() == 664 && received.channels[ch].empty());
+            for (size_t row = 0; row < 664; ++row)
                 TEST_ASSERT(received.raw_channels[ch][row] == row * 6 + ch);
         } else {
-            TEST_ASSERT(received.channels[ch].size() == 666 && received.raw_channels[ch].empty());
+            TEST_ASSERT(received.channels[ch].size() == 664 && received.raw_channels[ch].empty());
             TEST_ASSERT(std::abs(received.channels[ch].back() - (last - 2048) * 0.01f) < 1e-5f);
         }
     }
@@ -695,13 +696,13 @@ void test_six_lane_partial_final_scan() {
     }
 }
 
-// Vendor capture hantekOndaQuadrada.pcapng: at A3=0x12 with eight lanes the final
-// scan lagged the signal or carried ADC code 0, and at 0x11 it did not.
-void check_eight_lane_final_scan(core::SampleRateCode rate, size_t rows) {
+// On the device, full windows at A3=0x12 and 0x13 end with stale words: two
+// scans with eight lanes, one with four, none with two. Other bases were clean.
+void check_final_scans(core::SampleRateCode rate, uint8_t lanes, size_t rows) {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
-    queue_standard_handshake(tr, 8, rate);
-    const auto position = protocol::triggered_position(rate, 8, 50);
+    queue_standard_handshake(tr, lanes, rate);
+    const auto position = protocol::triggered_position(rate, lanes, 50);
     tr.add_transaction(0, std::vector<uint8_t>(position.begin(), position.end()), {0xAC});
     tr.add_transaction(0, {0xC1, 0, 0}, {0xC1});
     tr.add_transaction(0, {0xAB, 8, 0}, {0xAB});
@@ -722,7 +723,7 @@ void check_eight_lane_final_scan(core::SampleRateCode rate, size_t rows) {
     }
     tr.add_transaction(0, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay), backends::UsbDevice::Samples::RawOnly);
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < lanes; ++ch) {
         core::ChannelConfig cfg{};
         cfg.enabled = true;
         cfg.range = core::VoltageRange::Range_20V;
@@ -739,17 +740,22 @@ void check_eight_lane_final_scan(core::SampleRateCode rate, size_t rows) {
     TEST_ASSERT(dev.stop_acquisition());
     dev.close();
     TEST_ASSERT(tr.complete());
-    for (uint8_t ch = 0; ch < 8; ++ch) {
+    for (uint8_t ch = 0; ch < lanes; ++ch) {
         TEST_ASSERT(received.raw_channels[ch].size() == rows);
-        TEST_ASSERT(received.raw_channels[ch].back() == (rows - 1) * 8 + ch);
+        TEST_ASSERT(received.raw_channels[ch].back() == (rows - 1) * lanes + ch);
     }
     TEST_ASSERT(received.trailing_adc_words.empty() && received.physical_scan_width == 0);
 }
 
-void test_eight_lane_final_scan() {
-    check_eight_lane_final_scan(core::SampleRateCode::Rate_800kSa, 500);
-    check_eight_lane_final_scan(core::SampleRateCode::Rate_400kSa, 499);
-    check_eight_lane_final_scan(core::SampleRateCode::Rate_200kSa, 499);
+void test_stale_final_scans() {
+    using R = core::SampleRateCode;
+    check_final_scans(R::Rate_800kSa, 8, 500);
+    check_final_scans(R::Rate_400kSa, 8, 498);
+    check_final_scans(R::Rate_200kSa, 8, 498);
+    check_final_scans(R::Rate_80kSa, 8, 500);
+    check_final_scans(R::Rate_2kSa, 8, 500);
+    check_final_scans(R::Rate_200kSa, 4, 999);
+    check_final_scans(R::Rate_400kSa, 2, 2000);
 }
 
 void test_trigger_configuration_deltas() {
@@ -1292,7 +1298,7 @@ int main() {
     run_test("Failed drain preserves earlier complete rows", test_preserves_rows_before_failed_drain);
     run_test("Roll query write timeout identifies outbound opcode", test_reports_roll_query_write_timeout);
     run_test("Five and six channel sweeps retain the partial final scan", test_six_lane_partial_final_scan);
-    run_test("Eight-lane windows below 800 kSa/s drop the stale final scan", test_eight_lane_final_scan);
+    run_test("Full windows at 0x12 and 0x13 drop the stale final scans", test_stale_final_scans);
     run_test("Auto trigger falls back once and normal trigger waits", test_auto_trigger_deadline);
     run_test("Send only changed trigger source, slope and level", test_trigger_configuration_deltas);
     run_test("Short bank reply stops capture and allows reopen", test_short_bank_fails_closed_and_reopens);

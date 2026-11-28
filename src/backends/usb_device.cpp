@@ -790,7 +790,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
                 if (bytes[i] & 0xf0) return std::unexpected(DeviceError::InvalidAdcData);
         }
         const size_t complete_bytes = bytes.size() - bytes.size() % (2 * width);
-        // Below 800 kSa/s, full multi-lane windows end with a stale scan.
+        // At 0x12 and 0x13, full windows with four or more lanes end with stale scans.
         const size_t decoded_bytes = complete_bytes - 2 * width *
             protocol::triggered_stale_final_scans(rate, width, bytes.size());
         protocol::deinterleave_triggered_samples(bytes.first(decoded_bytes), active, batch.raw_channels, rate);
