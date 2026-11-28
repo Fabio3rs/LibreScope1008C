@@ -79,22 +79,22 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
 }
 
 OscilloscopeController::~OscilloscopeController() {
-    replay_stop_.request_stop();
+    replay_.stop.request_stop();
     cancel_replay_index();
-    if (replay_export_cancel_) replay_export_cancel_->store(true);
+    if (replay_.export_cancel) replay_.export_cancel->store(true);
     if (mode_ == 2) detach_service();
     else stop();
 }
 
 void OscilloscopeController::start() {
-    if (replay_index_cancel_ || scope_csv_loaded_ || replay_drc_) return;
+    if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) return;
     if (can_export_replay()) {
-        if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
-        if (replay_eof_) {
-            if (replay_index_) {
-                replay_block_ = 0;
-                replay_eof_ = false;
-            } else if (!loadLsrecFile(replay_path_)) return;
+        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) showGapNeighbor();
+        if (replay_.eof) {
+            if (replay_.index) {
+                replay_.block = 0;
+                replay_.eof = false;
+            } else if (!loadLsrecFile(replay_.path)) return;
         }
         is_running_ = true;
         timer_->start(100);
@@ -160,14 +160,14 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
 }
 
 void OscilloscopeController::single() {
-    if (replay_index_cancel_ || scope_csv_loaded_ || replay_drc_) return;
+    if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) return;
     if (mode_ == 2) {
         request_service_acquisition(true);
         return;
     }
     if (can_export_replay()) {
         stop();
-        if (gap_neighbor_ && gap_neighbor_->showing_before) showGapNeighbor();
+        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) showGapNeighbor();
         else advance_replay();
         return;
     }
@@ -205,7 +205,7 @@ void OscilloscopeController::set_mode(int mode) {
         service_source_span_ = {};
     }
     mode_ = mode;
-    scope_csv_loaded_ = false;
+    replay_.scope_csv_loaded = false;
     generator_output_uncertain_ = false;
     generator_backend_points_ = 0;
     generator_backend_step_us_ = 0;
@@ -213,14 +213,14 @@ void OscilloscopeController::set_mode(int mode) {
     emit generatorStateChanged();
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
-    replay_stop_.request_stop();
+    replay_.stop.request_stop();
     cancel_replay_index();
-    replay_reader_.reset();
-    replay_index_.reset();
-    replay_drc_.reset();
+    replay_.reader.reset();
+    replay_.index.reset();
+    replay_.drc.reset();
     emit replayOverviewChanged();
-    gap_neighbor_.reset();
-    replay_position_.clear();
+    replay_.gap_neighbor.reset();
+    replay_.position.clear();
     emit replayPositionChanged();
     service_config_ = {};
     service_confirmed_.reset();

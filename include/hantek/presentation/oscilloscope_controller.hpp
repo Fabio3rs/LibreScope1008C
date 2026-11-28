@@ -38,6 +38,7 @@
 #include "hantek/presentation/service_link.hpp"
 #include "hantek/presentation/spectrum_engine.hpp"
 #include "hantek/presentation/replay_frames.hpp"
+#include "hantek/presentation/replay_state.hpp"
 
 namespace hantek::presentation {
 
@@ -227,19 +228,19 @@ public:
     Q_INVOKABLE QVariantList serviceRateOptions(const QString& device, const QString& mode, int preTrigger = -1) const;
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
-    QString replay_position() const { return replay_position_; }
+    QString replay_position() const { return replay_.position; }
     int replay_block_count() const;
     double replay_duration_seconds() const;
     int replay_block_number() const;
-    qulonglong replay_cache_bytes() const noexcept { return replay_index_ ? replay_cache_bytes_ : 0; }
-    QVariantList replay_overview() const { return replay_index_ ? replay_overview_ : QVariantList{}; }
-    int replay_overview_channel() const { return replay_index_ ? replay_overview_channel_ : 0; }
-    bool can_export_replay() const { return mode_ == 1 && (replay_reader_ || replay_index_); }
-    bool replay_indexing() const noexcept { return bool(replay_index_cancel_); }
-    bool scope_csv_loaded() const noexcept { return scope_csv_loaded_; }
-    bool scope_drc_loaded() const noexcept { return bool(replay_drc_); }
-    bool replay_export_busy() const { return bool(replay_export_cancel_); }
-    QString replay_export_status() const { return replay_export_status_; }
+    qulonglong replay_cache_bytes() const noexcept { return replay_.index ? replay_.cache_bytes : 0; }
+    QVariantList replay_overview() const { return replay_.index ? replay_.overview : QVariantList{}; }
+    int replay_overview_channel() const { return replay_.index ? replay_.overview_channel : 0; }
+    bool can_export_replay() const { return mode_ == 1 && (replay_.reader || replay_.index); }
+    bool replay_indexing() const noexcept { return bool(replay_.index_cancel); }
+    bool scope_csv_loaded() const noexcept { return replay_.scope_csv_loaded; }
+    bool scope_drc_loaded() const noexcept { return bool(replay_.drc); }
+    bool replay_export_busy() const { return bool(replay_.export_cancel); }
+    QString replay_export_status() const { return replay_.export_status; }
     QString gap_neighbor_action() const;
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
@@ -593,23 +594,9 @@ private:
     void advance_replay();
     void begin_replay(const QString& path, uint8_t mask);
     void cancel_replay_index();
-    std::shared_ptr<recording::CaptureReader> replay_reader_;
-    std::shared_ptr<recording::IndexedCaptureReader> replay_index_;
-    std::shared_ptr<storage::IndexedScopeDrcSession> replay_drc_;
     void show_scope_drc_frame(core::SampleBatch batch);
-    std::shared_ptr<std::atomic<bool>> replay_index_cancel_;
-    size_t replay_block_ = 0;
-    qulonglong replay_cache_bytes_ = 0;
-    QVariantList replay_overview_;
-    int replay_overview_channel_ = 0;
-    std::stop_source replay_stop_;
-    QString replay_position_, replay_path_;
-    bool scope_csv_loaded_{false};
-    QString replay_export_status_;
-    std::shared_ptr<std::atomic<bool>> replay_export_cancel_;
     using GapNeighbor = ReplayNeighbor;
-    std::optional<GapNeighbor> gap_neighbor_;
-    bool replay_pending_{}, replay_eof_{};
+    ReplayState replay_; // the recording being replayed
     void detach_service();
     ServiceLink service_link_;
     std::optional<service::api::ServiceStatus> service_confirmed_;

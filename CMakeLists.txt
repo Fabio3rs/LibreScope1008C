@@ -228,6 +228,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
         include/hantek/presentation/spectrum_engine.hpp
         src/presentation/spectrum_engine.cpp
         include/hantek/presentation/replay_frames.hpp
+        include/hantek/presentation/replay_state.hpp
         include/hantek/presentation/generator_controller.hpp
         src/presentation/generator_controller.cpp
         src/presentation/replay_frames.cpp

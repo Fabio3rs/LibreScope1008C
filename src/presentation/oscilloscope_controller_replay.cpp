@@ -43,28 +43,28 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
         using storage::ScopeCsvError;
         switch (capture.error()) {
         case ScopeCsvError::OpenFailed:
-            replay_position_ = tr("Não foi possível abrir o CSV.");
+            replay_.position = tr("Não foi possível abrir o CSV.");
             break;
         case ScopeCsvError::InvalidHeader:
-            replay_position_ = tr("Cabeçalho inválido. Selecione um CSV nativo do Scope.exe.");
+            replay_.position = tr("Cabeçalho inválido. Selecione um CSV nativo do Scope.exe.");
             break;
         case ScopeCsvError::InvalidSample:
-            replay_position_ = tr("O CSV contém uma amostra inválida.");
+            replay_.position = tr("O CSV contém uma amostra inválida.");
             break;
         case ScopeCsvError::SampleCountMismatch:
-            replay_position_ = tr("A contagem de amostras do CSV difere de #SIZE.");
+            replay_.position = tr("A contagem de amostras do CSV difere de #SIZE.");
             break;
         case ScopeCsvError::ReadFailed:
-            replay_position_ = tr("Falha durante a leitura do CSV.");
+            replay_.position = tr("Falha durante a leitura do CSV.");
             break;
         case ScopeCsvError::TooFewSamples:
-            replay_position_ = tr("O CSV de compatibilidade requer pelo menos duas amostras.");
+            replay_.position = tr("O CSV de compatibilidade requer pelo menos duas amostras.");
             break;
         case ScopeCsvError::IncompatibleScale:
-            replay_position_ = tr("Amostra ou escala fora da faixa do Scope.exe.");
+            replay_.position = tr("Amostra ou escala fora da faixa do Scope.exe.");
             break;
         case ScopeCsvError::IncompatibleClock:
-            replay_position_ = tr("Base de tempo fora da tabela do Scope.exe.");
+            replay_.position = tr("Base de tempo fora da tabela do Scope.exe.");
             break;
         }
         emit replayPositionChanged();
@@ -72,13 +72,13 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
     }
     if (mode_ != 1) set_mode(1);
     else stop();
-    replay_stop_.request_stop();
+    replay_.stop.request_stop();
     cancel_replay_index();
-    replay_reader_.reset();
-    replay_index_.reset();
-    gap_neighbor_.reset();
-    replay_drc_.reset();
-    scope_csv_loaded_ = true;
+    replay_.reader.reset();
+    replay_.index.reset();
+    replay_.gap_neighbor.reset();
+    replay_.drc.reset();
+    replay_.scope_csv_loaded = true;
     current_amr_file_ = QFileInfo(local).fileName();
     emit currentAmrFileChanged(current_amr_file_);
     for (int ch = 0; ch < 8; ++ch) {
@@ -92,7 +92,7 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
     local_history_last_.reset(); // each loaded CSV starts a new local history
     update_channel_measurements(batch);
     refresh_automotive_analysis(batch);
-    replay_position_ = tr("CSV Scope.exe · %1 amostras · Tempo desconhecido").arg(batch.channels[0].size());
+    replay_.position = tr("CSV Scope.exe · %1 amostras · Tempo desconhecido").arg(batch.channels[0].size());
     emit replayPositionChanged();
     emit replayOverviewChanged();
     emit dataUpdated();
@@ -108,35 +108,35 @@ bool OscilloscopeController::loadScopeDrcFile(const QString& path) {
     else stop();
     cancel_replay_index();
     const auto cancel = std::make_shared<std::atomic<bool>>(false);
-    replay_index_cancel_ = cancel;
-    replay_position_ = tr("Indexando DRC");
+    replay_.index_cancel = cancel;
+    replay_.position = tr("Indexando DRC");
     emit replayPositionChanged();
     using Index = std::shared_ptr<storage::IndexedScopeDrcSession>;
     auto* watcher = new QFutureWatcher<Index>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, local] {
         auto index = watcher->result();
         watcher->deleteLater();
-        if (cancel != replay_index_cancel_) return;
-        replay_index_cancel_.reset();
+        if (cancel != replay_.index_cancel) return;
+        replay_.index_cancel.reset();
         if (!index) {
-            replay_position_ = tr("Falha ao abrir o segmento DRC.");
+            replay_.position = tr("Falha ao abrir o segmento DRC.");
             emit replayPositionChanged();
             return;
         }
         auto first = index->read_display_frame(0, 1'048'576);
         if (!first) {
-            replay_position_ = tr("Falha ao ler o primeiro quadro DRC.");
+            replay_.position = tr("Falha ao ler o primeiro quadro DRC.");
             emit replayPositionChanged();
             return;
         }
-        replay_stop_.request_stop();
-        replay_reader_.reset();
-        replay_index_.reset();
-        replay_drc_ = std::move(index);
-        replay_path_ = local;
-        replay_pending_ = replay_eof_ = false;
-        gap_neighbor_.reset();
-        scope_csv_loaded_ = false;
+        replay_.stop.request_stop();
+        replay_.reader.reset();
+        replay_.index.reset();
+        replay_.drc = std::move(index);
+        replay_.path = local;
+        replay_.pending = replay_.eof = false;
+        replay_.gap_neighbor.reset();
+        replay_.scope_csv_loaded = false;
         display_sample_rate_hz_ = 0.0;
         current_amr_file_ = QFileInfo(local).fileName();
         emit currentAmrFileChanged(current_amr_file_);
@@ -153,7 +153,7 @@ bool OscilloscopeController::loadScopeDrcFile(const QString& path) {
 
 void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
     const bool gap = batch.has_gap_before();
-    replay_block_ = batch.sequence_id;
+    replay_.block = batch.sequence_id;
     for (std::size_t ch = 0; ch < channels_.size(); ++ch) {
         channels_[ch].active = !batch.channels[ch].empty();
         stats_[ch] = batch.calculate_statistics(ch);
@@ -165,12 +165,12 @@ void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
         latest_batch_ = std::move(batch);
     }
     refresh_replay_analysis();
-    replay_position_ = tr("DRC · Quadro %1 · Tempo desconhecido").arg(replay_block_);
-    if (gap) replay_position_ += tr(" · Lacuna antes deste quadro");
-    if (replay_drc_->has_terminal_gap() && replay_block_ == replay_drc_->frame_count())
-        replay_position_ += tr(" · Lacuna após o último quadro legível");
-    if (replay_drc_->damaged_segment_count())
-        replay_position_ += tr(" · Segmentos com erro de leitura: %1").arg(replay_drc_->damaged_segment_count());
+    replay_.position = tr("DRC · Quadro %1 · Tempo desconhecido").arg(replay_.block);
+    if (gap) replay_.position += tr(" · Lacuna antes deste quadro");
+    if (replay_.drc->has_terminal_gap() && replay_.block == replay_.drc->frame_count())
+        replay_.position += tr(" · Lacuna após o último quadro legível");
+    if (replay_.drc->damaged_segment_count())
+        replay_.position += tr(" · Segmentos com erro de leitura: %1").arg(replay_.drc->damaged_segment_count());
     for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
     emit replayPositionChanged();
     emit dataUpdated();
@@ -181,22 +181,22 @@ bool OscilloscopeController::loadLsrecFile(const QString& path) {
     const QString local = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
     auto reader = std::make_shared<recording::CaptureReader>();
     if (auto opened = reader->open(service::argument_path(local.toUtf8().toStdString())); !opened) {
-        replay_position_ = tr("Falha ao abrir captura: %1").arg(QString::fromLatin1(recording::to_string(opened.error()).data()));
+        replay_.position = tr("Falha ao abrir captura: %1").arg(QString::fromLatin1(recording::to_string(opened.error()).data()));
         emit replayPositionChanged();
         return false;
     }
     if (mode_ != 1) set_mode(1);
     else stop();
     cancel_replay_index();
-    replay_index_.reset();
-    replay_reader_ = std::move(reader);
-    begin_replay(local, replay_reader_->header().active_channels_mask);
+    replay_.index.reset();
+    replay_.reader = std::move(reader);
+    begin_replay(local, replay_.reader->header().active_channels_mask);
     return true;
 }
 
 void OscilloscopeController::cancel_replay_index() {
-    if (replay_index_cancel_) replay_index_cancel_->store(true);
-    replay_index_cancel_.reset();
+    if (replay_.index_cancel) replay_.index_cancel->store(true);
+    replay_.index_cancel.reset();
 }
 
 bool OscilloscopeController::loadReplayManifest(const QString& path) {
@@ -207,8 +207,8 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
     else stop();
     cancel_replay_index();
     const auto cancel = std::make_shared<std::atomic<bool>>(false);
-    replay_index_cancel_ = cancel;
-    replay_position_ = tr("Indexando sessão");
+    replay_.index_cancel = cancel;
+    replay_.position = tr("Indexando sessão");
     emit replayPositionChanged();
     const auto index = std::make_shared<recording::IndexedCaptureReader>(
         recording::IndexedCaptureReader::EnvelopeMode::Overview);
@@ -221,21 +221,21 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, index, cancel, local] {
         auto overview = watcher->result();
         watcher->deleteLater();
-        if (cancel != replay_index_cancel_) return;
-        replay_index_cancel_.reset();
+        if (cancel != replay_.index_cancel) return;
+        replay_.index_cancel.reset();
         if (overview.error != core::DeviceError::None) {
-            replay_position_ = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(overview.error).data()));
+            replay_.position = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(overview.error).data()));
             if (overview.error != core::DeviceError::OperationCancelled) {
-                replay_position_ += " | " + tr("Para reconstruir o manifesto, use librescope_recovery --rebuild-manifest.");
+                replay_.position += " | " + tr("Para reconstruir o manifesto, use librescope_recovery --rebuild-manifest.");
             }
             emit replayPositionChanged();
             return;
         }
         stop();
-        replay_reader_.reset();
-        replay_index_ = index;
-        replay_overview_ = std::move(overview.bins);
-        replay_overview_channel_ = overview.channel;
+        replay_.reader.reset();
+        replay_.index = index;
+        replay_.overview = std::move(overview.bins);
+        replay_.overview_channel = overview.channel;
         begin_replay(local, index->channel_mask());
     });
     watcher->setFuture(QtConcurrent::run([index, cancel, source = QFileInfo(local).filesystemFilePath()] {
@@ -269,20 +269,20 @@ bool OscilloscopeController::loadReplayManifest(const QString& path) {
 }
 
 void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
-    scope_csv_loaded_ = false;
-    replay_drc_.reset();
-    replay_stop_.request_stop();
-    replay_stop_ = std::stop_source{};
-    replay_block_ = 0;
-    replay_cache_bytes_ = 0;
+    replay_.scope_csv_loaded = false;
+    replay_.drc.reset();
+    replay_.stop.request_stop();
+    replay_.stop = std::stop_source{};
+    replay_.block = 0;
+    replay_.cache_bytes = 0;
     if (!replay_export_busy()) {
-        replay_export_status_.clear();
+        replay_.export_status.clear();
         emit replayExportChanged();
     }
-    replay_path_ = local;
-    replay_pending_ = replay_eof_ = false;
-    gap_neighbor_.reset();
-    replay_position_ = tr("Lendo captura");
+    replay_.path = local;
+    replay_.pending = replay_.eof = false;
+    replay_.gap_neighbor.reset();
+    replay_.position = tr("Lendo captura");
     { std::lock_guard lock(data_mutex_); latest_batch_ = {}; local_history_last_.reset(); }
     stats_ = {};
     current_amr_file_ = QFileInfo(local).fileName();
@@ -300,21 +300,21 @@ void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
 }
 
 QString OscilloscopeController::gap_neighbor_action() const {
-    if (!gap_neighbor_) return {};
-    if (!gap_neighbor_->showing_before) return tr("Antes da lacuna");
-    return replay_eof_ ? tr("Fim da captura") : tr("Após a lacuna");
+    if (!replay_.gap_neighbor) return {};
+    if (!replay_.gap_neighbor->showing_before) return tr("Antes da lacuna");
+    return replay_.eof ? tr("Fim da captura") : tr("Após a lacuna");
 }
 
 void OscilloscopeController::showGapNeighbor() {
-    if (!gap_neighbor_ || replay_pending_ || replay_indexing()) return;
+    if (!replay_.gap_neighbor || replay_.pending || replay_indexing()) return;
     if (is_running_) stop();
     {
         std::lock_guard lock(data_mutex_);
-        std::swap(latest_batch_, gap_neighbor_->batch);
+        std::swap(latest_batch_, replay_.gap_neighbor->batch);
     }
-    std::swap(stats_, gap_neighbor_->stats);
-    replay_position_.swap(gap_neighbor_->position);
-    gap_neighbor_->showing_before = !gap_neighbor_->showing_before;
+    std::swap(stats_, replay_.gap_neighbor->stats);
+    replay_.position.swap(replay_.gap_neighbor->position);
+    replay_.gap_neighbor->showing_before = !replay_.gap_neighbor->showing_before;
     refresh_automotive_analysis(latest_batch_);
     refresh_replay_analysis();
     emit replayPositionChanged();
@@ -323,28 +323,28 @@ void OscilloscopeController::showGapNeighbor() {
 }
 
 int OscilloscopeController::replay_block_count() const {
-    if (replay_drc_)
-        return static_cast<int>(std::min(replay_drc_->frame_count(), static_cast<size_t>(std::numeric_limits<int>::max())));
-    if (!replay_index_) return 0;
-    return static_cast<int>(std::min(replay_index_->total_blocks(), static_cast<size_t>(std::numeric_limits<int>::max())));
+    if (replay_.drc)
+        return static_cast<int>(std::min(replay_.drc->frame_count(), static_cast<size_t>(std::numeric_limits<int>::max())));
+    if (!replay_.index) return 0;
+    return static_cast<int>(std::min(replay_.index->total_blocks(), static_cast<size_t>(std::numeric_limits<int>::max())));
 }
 
 double OscilloscopeController::replay_duration_seconds() const {
-    return replay_index_ ? replay_index_->total_duration_seconds() : 0.0;
+    return replay_.index ? replay_.index->total_duration_seconds() : 0.0;
 }
 
 int OscilloscopeController::replay_block_number() const {
-    const auto displayed = replay_block_ > 0 && gap_neighbor_ && gap_neighbor_->showing_before
-        ? replay_block_ - 1 : replay_block_;
+    const auto displayed = replay_.block > 0 && replay_.gap_neighbor && replay_.gap_neighbor->showing_before
+        ? replay_.block - 1 : replay_.block;
     return static_cast<int>(std::min(displayed, static_cast<size_t>(replay_block_count())));
 }
 
 bool OscilloscopeController::seekReplayBlock(int number) {
-    if (replay_index_cancel_ || replay_pending_ || number < 1 || number > replay_block_count()) return false;
-    if (replay_drc_) {
-        auto frame = replay_drc_->read_display_frame(static_cast<size_t>(number - 1), 1'048'576);
+    if (replay_.index_cancel || replay_.pending || number < 1 || number > replay_block_count()) return false;
+    if (replay_.drc) {
+        auto frame = replay_.drc->read_display_frame(static_cast<size_t>(number - 1), 1'048'576);
         if (!frame) {
-            replay_position_ = tr("Falha ao ler o quadro DRC %1.").arg(number);
+            replay_.position = tr("Falha ao ler o quadro DRC %1.").arg(number);
             emit replayPositionChanged();
             return false;
         }
@@ -352,8 +352,8 @@ bool OscilloscopeController::seekReplayBlock(int number) {
         return true;
     }
     stop();
-    replay_block_ = static_cast<size_t>(number - 1);
-    replay_eof_ = false;
+    replay_.block = static_cast<size_t>(number - 1);
+    replay_.eof = false;
     { std::lock_guard lock(data_mutex_); latest_batch_ = {}; local_history_last_.reset(); }
     stats_ = {};
     advance_replay();
@@ -361,82 +361,82 @@ bool OscilloscopeController::seekReplayBlock(int number) {
 }
 
 bool OscilloscopeController::seekReplayTime(double seconds) {
-    if (!replay_index_ || replay_index_cancel_ || replay_pending_) return false;
-    const auto block = replay_index_->seek_by_elapsed_seconds(seconds);
+    if (!replay_.index || replay_.index_cancel || replay_.pending) return false;
+    const auto block = replay_.index->seek_by_elapsed_seconds(seconds);
     if (!block || *block >= static_cast<size_t>(replay_block_count())) return false;
     return seekReplayBlock(static_cast<int>(*block + 1));
 }
 
 bool OscilloscopeController::seekReplayOverviewBin(int bin) {
-    if (!replay_index_ || bin < 0 || bin >= replay_overview_.size()) return false;
-    const auto target = replay_overview_[bin].toList().value(3).toULongLong();
+    if (!replay_.index || bin < 0 || bin >= replay_.overview.size()) return false;
+    const auto target = replay_.overview[bin].toList().value(3).toULongLong();
     if (target >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
     return seekReplayBlock(static_cast<int>(target + 1));
 }
 
 void OscilloscopeController::advance_replay() {
-    if (!can_export_replay() || replay_index_cancel_ || replay_pending_ || replay_eof_) return;
-    if (gap_neighbor_) {
-        gap_neighbor_.reset();
+    if (!can_export_replay() || replay_.index_cancel || replay_.pending || replay_.eof) return;
+    if (replay_.gap_neighbor) {
+        replay_.gap_neighbor.reset();
         emit replayPositionChanged();
     }
-    const auto reader = replay_reader_;
-    const auto index = replay_index_;
-    const auto block = replay_block_;
-    replay_pending_ = true;
+    const auto reader = replay_.reader;
+    const auto index = replay_.index;
+    const auto block = replay_.block;
+    replay_.pending = true;
     auto* watcher = new QFutureWatcher<std::shared_ptr<ReplayFrame>>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, reader, index] {
         const auto frame = watcher->result();
         watcher->deleteLater();
-        if (reader != replay_reader_ || index != replay_index_) return;
-        replay_pending_ = false;
-        if (frame->cache_bytes) replay_cache_bytes_ = *frame->cache_bytes;
-        gap_neighbor_.reset();
+        if (reader != replay_.reader || index != replay_.index) return;
+        replay_.pending = false;
+        if (frame->cache_bytes) replay_.cache_bytes = *frame->cache_bytes;
+        replay_.gap_neighbor.reset();
         if (frame->previous) {
-            gap_neighbor_ = std::move(frame->previous);
+            replay_.gap_neighbor = std::move(frame->previous);
         } else if (!index && frame->batch && !frame->gap.isEmpty()) {
             std::lock_guard lock(data_mutex_);
             if (latest_batch_.max_voltage_sample_count()) {
-                gap_neighbor_.emplace(GapNeighbor{std::move(latest_batch_), stats_,
-                    replay_position_.section(" | ", 0, 0) + " | " + frame->gap});
+                replay_.gap_neighbor.emplace(GapNeighbor{std::move(latest_batch_), stats_,
+                    replay_.position.section(" | ", 0, 0) + " | " + frame->gap});
             }
         }
         if (frame->batch) {
             auto& batch = *frame->batch;
-            replay_position_ = tr("Bloco %1").arg(batch.sequence_id);
-            if (index) ++replay_block_;
+            replay_.position = tr("Bloco %1").arg(batch.sequence_id);
+            if (index) ++replay_.block;
             if (reader && recording::has_extended_capture_header(reader->header().version) &&
                 reader->header().sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16) &&
                 !(reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES) &&
                 !reader->transform_extension())
-                replay_position_ += tr(" (escala nominal presumida ±20 V)");
+                replay_.position += tr(" (escala nominal presumida ±20 V)");
             stats_ = frame->stats;
             show_replay_frame_in_history(batch);
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
         } else {
             // Indexed reads leave the cursor on the failed block so Step can retry it.
-            replay_eof_ = !index || frame->error.isEmpty();
+            replay_.eof = !index || frame->error.isEmpty();
             stop();
             if (!frame->error.isEmpty() || frame->batch.error() != recording::ReadError::EndOfFile) {
                 std::lock_guard lock(data_mutex_);
                 latest_batch_ = {}; local_history_last_.reset();
                 stats_ = {};
             }
-            replay_position_ = frame->batch.error() == recording::ReadError::EndOfFile ? tr("Fim da captura") :
+            replay_.position = frame->batch.error() == recording::ReadError::EndOfFile ? tr("Fim da captura") :
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
-        if (!frame->gap.isEmpty()) replay_position_ += " | " + frame->gap;
-        if (frame->terminal_gap) replay_position_ += " | " + tr("Lacuna no fim da sessão");
+        if (!frame->gap.isEmpty()) replay_.position += " | " + frame->gap;
+        if (frame->terminal_gap) replay_.position += " | " + tr("Lacuna no fim da sessão");
         if (!frame->gap.isEmpty() || frame->terminal_gap)
-            replay_position_ += " | " + tr("Duração da lacuna desconhecida");
-        if (!frame->error.isEmpty()) replay_position_ = frame->error;
+            replay_.position += " | " + tr("Duração da lacuna desconhecida");
+        if (!frame->error.isEmpty()) replay_.position = frame->error;
         refresh_automotive_analysis(latest_batch_);
         refresh_replay_analysis();
         emit replayPositionChanged();
         emit dataUpdated();
         emit measurementsUpdated();
     });
-    watcher->setFuture(QtConcurrent::run([reader, index, block, stop = replay_stop_.get_token()] {
+    watcher->setFuture(QtConcurrent::run([reader, index, block, stop = replay_.stop.get_token()] {
         return std::make_shared<ReplayFrame>(read_replay_frame(reader, index, block, stop));
     }));
 }
@@ -463,14 +463,14 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
 
     if (mode_ == 2) detach_service();
     else stop();
-    replay_stop_.request_stop();
+    replay_.stop.request_stop();
     cancel_replay_index();
-    replay_reader_.reset();
-    replay_index_.reset();
-    replay_drc_.reset();
+    replay_.reader.reset();
+    replay_.index.reset();
+    replay_.drc.reset();
     emit replayOverviewChanged();
-    gap_neighbor_.reset();
-    replay_position_.clear();
+    replay_.gap_neighbor.reset();
+    replay_.position.clear();
     emit replayPositionChanged();
     auto load_res = sim_device_->load_amr_file(path);
     if (!load_res.has_value()) {
@@ -479,8 +479,8 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
 
     sim_device_->use_synthetic_mode(false);
     sim_device_->set_loop_playback(true);
-    scope_csv_loaded_ = false;
-    replay_position_ = tr("Replay AMR em loop | Tempo inferido");
+    replay_.scope_csv_loaded = false;
+    replay_.position = tr("Replay AMR em loop | Tempo inferido");
     emit replayPositionChanged();
 
     mode_ = 1;
@@ -500,7 +500,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
 
 bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QString& timeReference,
                                              bool displayedBlockOnly) {
-    const bool is_drc = bool(replay_drc_);
+    const bool is_drc = bool(replay_.drc);
     if ((!can_export_replay() && !is_drc) || replay_indexing() ||
         replay_export_busy() || filePath.isEmpty()) return false;
     if (is_drc && (displayedBlockOnly || !timeReference.isEmpty())) return false;
@@ -508,14 +508,14 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
     if (timeReference == "sample") reference = recording::TimeReference::SampleIndex;
     else if (timeReference == "absolute") reference = recording::TimeReference::AbsoluteTimestamp;
     else if (!timeReference.isEmpty()) return false;
-    const bool is_manifest = bool(replay_index_);
+    const bool is_manifest = bool(replay_.index);
     recording::ExportOptions options;
     options.time_reference = reference;
     if (displayedBlockOnly) {
         const auto number = replay_block_number();
-        if (!is_manifest || replay_indexing() || replay_pending_ || is_running_ ||
+        if (!is_manifest || replay_indexing() || replay_.pending || is_running_ ||
             analysis_window_points_ == 0 || number < 1) return false;
-        const auto entry = replay_index_->index_entry(static_cast<size_t>(number - 1));
+        const auto entry = replay_.index->index_entry(static_cast<size_t>(number - 1));
         options.start_sample = entry.global_sample_offset;
         options.sample_count = entry.points_per_channel;
         if (options.time_reference == recording::TimeReference::RelativeSeconds && !sample_timing_available())
@@ -524,42 +524,42 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
         // Bounded streaming batch measured on both NTFS and ext4.
         options.chunk_samples = 16'384;
     }
-    const auto source = QFileInfo(replay_path_).filesystemFilePath();
+    const auto source = QFileInfo(replay_.path).filesystemFilePath();
     const QUrl url(filePath);
     const auto output = QFileInfo(url.isLocalFile() ? url.toLocalFile() : filePath).filesystemFilePath();
-    const auto block_index = displayedBlockOnly ? replay_index_ : nullptr;
-    replay_export_cancel_ = std::make_shared<std::atomic<bool>>(false);
-    replay_export_status_ = block_index ? tr("Escrevendo CSV (0%)") : tr("Indexando para exportação");
+    const auto block_index = displayedBlockOnly ? replay_.index : nullptr;
+    replay_.export_cancel = std::make_shared<std::atomic<bool>>(false);
+    replay_.export_status = block_index ? tr("Escrevendo CSV (0%)") : tr("Indexando para exportação");
     emit replayExportChanged();
     using ReplayExportResult = std::expected<recording::ExportSummary, core::DeviceError>;
     auto* watcher = new QFutureWatcher<ReplayExportResult>(this);
     connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this](int progress) {
-        if (progress <= 0 || !replay_export_cancel_ || replay_export_cancel_->load()) return;
-        replay_export_status_ = tr("Escrevendo CSV (%1%)").arg(progress - 1);
+        if (progress <= 0 || !replay_.export_cancel || replay_.export_cancel->load()) return;
+        replay_.export_status = tr("Escrevendo CSV (%1%)").arg(progress - 1);
         emit replayExportChanged();
     });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
         const auto result = watcher->result();
         watcher->deleteLater();
-        replay_export_cancel_.reset();
+        replay_.export_cancel.reset();
         if (!result && result.error() == core::DeviceError::OperationCancelled) {
-            replay_export_status_ = tr("Exportação cancelada");
+            replay_.export_status = tr("Exportação cancelada");
         } else if (!result) {
-            replay_export_status_ = tr("Exportação interrompida: %1")
+            replay_.export_status = tr("Exportação interrompida: %1")
                 .arg(QString::fromLatin1(core::to_string(result.error()).data()));
         } else if (result->gaps_recorded == 1) {
-            replay_export_status_ = tr("Captura exportada com uma lacuna");
+            replay_.export_status = tr("Captura exportada com uma lacuna");
         } else if (result->gaps_recorded > 1) {
-            replay_export_status_ = tr("Captura exportada com %1 lacunas").arg(result->gaps_recorded);
+            replay_.export_status = tr("Captura exportada com %1 lacunas").arg(result->gaps_recorded);
         } else {
-            replay_export_status_ = tr("Captura exportada");
+            replay_.export_status = tr("Captura exportada");
         }
         if (result && result->host_time_regressions) {
-            replay_export_status_ += tr(" | Retrocessos no tempo do host (%1)").arg(result->host_time_regressions);
+            replay_.export_status += tr(" | Retrocessos no tempo do host (%1)").arg(result->host_time_regressions);
         }
         emit replayExportChanged();
     });
-    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, is_drc, block_index, cancel = replay_export_cancel_]
+    watcher->setFuture(QtConcurrent::run([source, output, options, is_manifest, is_drc, block_index, cancel = replay_.export_cancel]
                                        (QPromise<ReplayExportResult>& promise) mutable {
         promise.setProgressRange(0, 100);
         if (is_drc) {
@@ -608,8 +608,8 @@ bool OscilloscopeController::exportReplayCsv(const QString& filePath, const QStr
 }
 
 void OscilloscopeController::cancelReplayExport() {
-    if (!replay_export_cancel_ || replay_export_cancel_->exchange(true)) return;
-    replay_export_status_ = tr("Cancelando exportação");
+    if (!replay_.export_cancel || replay_.export_cancel->exchange(true)) return;
+    replay_.export_status = tr("Cancelando exportação");
     emit replayExportChanged();
 }
 

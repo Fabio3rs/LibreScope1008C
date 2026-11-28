@@ -429,9 +429,9 @@ void OscilloscopeController::apply_service_status(const api::ServiceStatus& stat
                                         gaps.usb_cause->inbound ? "IN" : "OUT");
     if (!gap.isEmpty() && !gaps.pending_sequence && gaps.host_recovery_ns)
         gap += tr(" · retomada USB em %L1 ms (host)").arg(*gaps.host_recovery_ns / 1'000'000.0, 0, 'f', 1);
-    if (gap != replay_position_) {
+    if (gap != replay_.position) {
         if (gaps.pending_sequence) clear_service_samples();
-        replay_position_ = gap;
+        replay_.position = gap;
         emit replayPositionChanged();
     }
     const auto reported = std::tuple{static_cast<qint64>(status.history.retained_bytes),
