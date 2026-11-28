@@ -335,6 +335,7 @@ public:
     [[nodiscard]] int sample_count() const;
     [[nodiscard]] double time_span_seconds() const;
     void analyze_ignition(const std::vector<float>& ch1_samples, double sample_rate);
+    // Displays `batch`: stores it as the latest batch and recomputes the analyses.
     void update_channel_measurements(const core::SampleBatch& batch);
 
 signals:
@@ -367,6 +368,9 @@ private slots:
     void wire_automotive();
 
 private:
+    // Recomputes the analyses of a batch already in latest_batch_ (the timer's copy);
+    // never writes it back, so a newer batch stored by the simulator meanwhile survives.
+    void analyze_batch(const core::SampleBatch& batch);
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
     // Service attachment (oscilloscope_controller_service.cpp).
     void setup_service();

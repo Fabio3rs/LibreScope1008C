@@ -21,6 +21,7 @@
 
 #include "json11.hpp"
 #include <cassert>
+#include <charconv>
 #include <cstdint>
 #include <cmath>
 #include <cstdlib>
@@ -57,9 +58,11 @@ static void dump(NullStruct, string &out) {
 
 static void dump(double value, string &out) {
     if (std::isfinite(value)) {
+        // LibreScope: to_chars instead of snprintf, which follows LC_NUMERIC and wrote
+        // "1,5" once Qt applied a decimal-comma locale. Same text as "%.17g" in "C".
         char buf[32];
-        snprintf(buf, sizeof buf, "%.17g", value);
-        out += buf;
+        const auto result = std::to_chars(buf, buf + sizeof buf, value, std::chars_format::general, 17);
+        out.append(buf, result.ptr);
     } else {
         out += "null";
     }
@@ -626,7 +629,13 @@ struct JsonParser final {
                 i++;
         }
 
-        return std::strtod(str.c_str() + start_pos, nullptr);
+        // LibreScope: from_chars instead of strtod, which follows LC_NUMERIC and stopped
+        // at the '.' under a decimal-comma locale. The grammar was validated above.
+        double value = 0;
+        const auto result = std::from_chars(str.data() + start_pos, str.data() + i, value);
+        if (result.ec != std::errc{} || result.ptr != str.data() + i)
+            return fail("number out of range");
+        return value;
     }
 
     /* expect(str, res)

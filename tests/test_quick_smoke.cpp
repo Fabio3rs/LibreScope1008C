@@ -40,6 +40,27 @@
 using namespace hantek;
 
 // Every failure path reports its source line so CI logs identify the check.
+// Qt Quick Layouts and popups settle their geometry in the polish step, which runs
+// only when the window renders its next frame. Under X11 (xvfb) with Qt 6.11 that
+// frame can come well after the property that triggered it changed, so an item
+// can still report its previous position. Rendering one frame flushes the polish.
+static bool settle(QQuickWindow* window) {
+    QSignalSpy swapped(window, &QQuickWindow::frameSwapped);
+    window->update();
+    return swapped.wait(2000);
+}
+
+// window->size() changes as soon as resize() is called, but the scene (and every
+// popup placed in it) is laid out again only when the platform confirms the new
+// geometry, which Qt 6.11 under X11 delivers later. Taps and layout checks that
+// follow a resize must wait for the scene, not for the window.
+static bool resize_scene(QQuickWindow* window, QSize size) {
+    window->resize(size);
+    return QTest::qWaitFor([&] {
+        return window->size() == size && window->contentItem()->size() == QSizeF(size);
+    }) && settle(window);
+}
+
 static int smoke_failure(int line) {
     std::cerr << "FAIL: test_quick_smoke.cpp:" << line << std::endl;
     return 1;
@@ -687,20 +708,27 @@ int main(int argc, char* argv[]) {
             result.toBool() || genDialog->property("fileError").toString().isEmpty() ||
             !gen_ctrl.pattern().get_bit(1439, 7)) return smoke_failure(__LINE__);
         const auto originalSize = window->size();
-        window->resize(800, 480);
+        if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
         QMetaObject::invokeMethod(genDialog, "open");
         auto* first = genDialog->findChild<QObject*>("generatorFirstPoint");
         auto* last = genDialog->findChild<QObject*>("generatorLastPoint");
         auto* high = genDialog->findChild<QQuickItem*>("generatorSetHigh");
         auto* low = genDialog->findChild<QQuickItem*>("generatorSetLow");
         if (!first || !last || !high || !low) return smoke_failure(__LINE__);
+        // The dialog may still be placing itself after opening.
+        const auto on_screen = [&](QQuickItem* button) {
+            const auto box = button->mapRectToScene(QRectF(0, 0, button->width(), button->height()));
+            return button->isVisible() && button->width() > 0 &&
+                   QRectF(QPointF(0, 0), QSizeF(window->size())).contains(box);
+        };
         if (!QTest::qWaitFor([&] {
-                return window->size() == QSize(800, 480) && high->isVisible() && high->width() > 0;
+                return on_screen(high) && on_screen(low);
             })) {
             return smoke_failure(__LINE__);
         }
         auto* touch = QTest::createTouchDevice();
         const auto tap = [&](QQuickItem* button) {
+            settle(window);
             const auto center = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
             QTest::touchEvent(window, touch).press(0, center, window);
             QTest::qWait(35);
@@ -722,7 +750,7 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         }
         QMetaObject::invokeMethod(genDialog, "close");
-        window->resize(originalSize);
+        if (!resize_scene(window, originalSize)) return smoke_failure(__LINE__);
         if (!QMetaObject::invokeMethod(genDialog, "applyStep", Q_RETURN_ARG(QVariant, result),
                                       Q_ARG(QVariant, QString("50"))) ||
             !result.toBool() || gen_ctrl.pattern().step_us() != 50.0) return smoke_failure(__LINE__);
@@ -1186,7 +1214,7 @@ int main(int argc, char* argv[]) {
     for (int i = 0; i < 4; ++i) app.processEvents();
     std::cout << "OK (pt-BR: '" << ptMeas.toStdString() << "', en-US: '" << enMeas.toStdString() << "')\n" << std::flush;
 
-    window->resize(800, 480);
+    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
     for (int i = 0; i < 30; ++i) {
         app.processEvents();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -1899,7 +1927,7 @@ int main(int argc, char* argv[]) {
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Cursors.png)\n" << std::flush;
 
     // Resolução 1024x600 (Raspberry Pi Alvo Prioritário)
-    window->resize(1024, 600);
+    if (!resize_scene(window, QSize(1024, 600))) return smoke_failure(__LINE__);
     for (int i = 0; i < 8; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -1913,6 +1941,7 @@ int main(int argc, char* argv[]) {
     auto* panelToggle = window->findChild<QQuickItem*>("channelPanelToggle");
     const auto expandedWidth = wave->width();
     const auto tapChannelControl = [&](QQuickItem* control) {
+        if (!settle(window)) return false;
         if (!control || !control->isVisible() || control->width() < 44 || control->height() < 44)
             return false;
         const auto rect = control->mapRectToScene(control->boundingRect());
@@ -1957,10 +1986,9 @@ int main(int argc, char* argv[]) {
         !tapChannelControl(findChannelControl("decreaseChannelOffset0")) ||
         !QTest::qWaitFor([&] { return scope_ctrl.getChannelOffset(0) == priorOffset; })) return smoke_failure(__LINE__);
 
-    window->resize(800, 480);
+    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
     if (!QTest::qWaitFor([&] {
-        return window->size() == QSize(800, 480) &&
-               std::abs(wave->width() - (expandedWidth - 224)) < 1.0;
+        return std::abs(wave->width() - (expandedWidth - 224)) < 1.0;
     })) return smoke_failure(__LINE__);
     const auto compactExpandedWidth = wave->width();
     if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
@@ -1973,7 +2001,7 @@ int main(int argc, char* argv[]) {
     })) return smoke_failure(__LINE__);
 
     // Resolução 1280x720 (Desktop HD)
-    window->resize(1280, 720);
+    if (!resize_scene(window, QSize(1280, 720))) return smoke_failure(__LINE__);
     for (int i = 0; i < 6; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -1981,7 +2009,7 @@ int main(int argc, char* argv[]) {
     window->grabWindow().save("docs/screenshots/QtQuick-1280x720.png");
 
     // Resolução 1920x1080 (Desktop Full HD)
-    window->resize(1920, 1080);
+    if (!resize_scene(window, QSize(1920, 1080))) return smoke_failure(__LINE__);
     for (int i = 0; i < 6; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -2133,9 +2161,7 @@ int main(int argc, char* argv[]) {
     if (!sawHeader || sessionRows != 512) return smoke_failure(__LINE__);
     const auto absoluteCsv = gapDir.filePath(QStringLiteral("sessao-host.csv"));
     const auto replayWindowSize = window->size();
-    window->resize(800, 480);
-    if (!QTest::qWaitFor([&] { return window->size() == QSize(800, 480); }))
-        return smoke_failure(__LINE__);
+    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
     auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
     auto* hostTimeItem = window->findChild<QQuickItem*>("replayExportHostTimeItem");
     auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
@@ -2175,7 +2201,7 @@ int main(int argc, char* argv[]) {
     if (!absoluteContents.contains("HostTime_s,CH1_V,Gap\n") ||
         !absoluteContents.contains("# HostTimeRegressionAtSampleIndex: 256\n1.100000000,3.00000,1\n"))
         return smoke_failure(__LINE__);
-    window->resize(replayWindowSize);
+    if (!resize_scene(window, replayWindowSize)) return smoke_failure(__LINE__);
 
     // With 257 blocks the first overview bin contains two blocks.
     block.sequence_id = 0;
@@ -2240,9 +2266,9 @@ int main(int argc, char* argv[]) {
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
     const auto displayedCsv = gapDir.filePath(QStringLiteral("bloco exibido.csv"));
     if (!groupedManifest.rename(groupedManifestPath + ".moved")) return smoke_failure(__LINE__);
-    window->resize(800, 480);
+    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
     auto* displayedItem = window->findChild<QQuickItem*>("replayExportDisplayedBlockItem");
-    if (!QTest::qWaitFor([&] { return window->size() == QSize(800, 480) && exportFitsBanner(); }) ||
+    if (!QTest::qWaitFor([&] { return exportFitsBanner(); }) ||
         !tapChannelControl(exportButton) ||
         !QTest::qWaitFor([&] { return displayedItem && displayedItem->isVisible(); }) ||
         !tapChannelControl(displayedItem) ||
@@ -2254,7 +2280,7 @@ int main(int argc, char* argv[]) {
         !QMetaObject::invokeMethod(exportDialog, "accepted") ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }))
         return smoke_failure(__LINE__);
-    window->resize(replayWindowSize);
+    if (!resize_scene(window, replayWindowSize)) return smoke_failure(__LINE__);
     QFile displayedExport(displayedCsv);
     if (!displayedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     const auto displayedContents = displayedExport.readAll();

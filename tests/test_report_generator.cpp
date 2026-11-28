@@ -2,7 +2,10 @@
 #undef NDEBUG
 #endif
 #include <cassert>
+#include <charconv>
 #include <iostream>
+#include <limits>
+#include <string>
 #include <cmath>
 #include <vector>
 #include <filesystem>
@@ -19,6 +22,17 @@
 using namespace hantek;
 
 namespace {
+
+// The CSV is written in the "C" format; std::stod would follow the locale Qt applied.
+double first_column(const std::string& line) {
+    double value = std::numeric_limits<double>::quiet_NaN();
+    const auto comma = line.find(',');
+    assert(comma != std::string::npos);
+    const auto end = line.data() + comma;
+    const auto result = std::from_chars(line.data(), end, value);
+    assert(result.ec == std::errc{} && result.ptr == end);
+    return value;
+}
 
 storage::WaveformExportData make_sample_data(size_t n_points = 2000, double sample_rate = 100'000.0) {
     storage::WaveformExportData d;
@@ -458,14 +472,14 @@ void test_data_table_exports() {
     std::ifstream crop_in(crop_path);
     std::getline(crop_in, line); // cabeçalho
     std::getline(crop_in, line); // primeira linha
-    double t_first = std::stod(line.substr(0, line.find(',')));
+    double t_first = first_column(line);
     assert(std::abs(t_first - 0.00201) < 1e-9);
 
     std::string last_line;
     while (std::getline(crop_in, line)) {
         if (!line.empty()) last_line = line;
     }
-    double t_last = std::stod(last_line.substr(0, last_line.find(',')));
+    double t_last = first_column(last_line);
     assert(std::abs(t_last - 0.005) < 1e-9);
     crop_in.close();
     assert(!storage::ReportGenerator::export_data_table(crop_path, data, "csv", 0.002001, 0.002003));

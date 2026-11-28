@@ -791,7 +791,9 @@ void OscilloscopeController::on_timer_tick() {
 
     if (batch.empty()) return;
 
-    update_channel_measurements(batch);
+    // Not update_channel_measurements: storing this copy back could overwrite a newer
+    // batch the simulator thread published after the copy was taken.
+    analyze_batch(batch);
 
     refresh_automotive_analysis(batch);
 
@@ -838,6 +840,10 @@ void OscilloscopeController::update_channel_measurements(const core::SampleBatch
         std::lock_guard lock(data_mutex_);
         latest_batch_ = batch;
     }
+    analyze_batch(batch);
+}
+
+void OscilloscopeController::analyze_batch(const core::SampleBatch& batch) {
     const auto previous = std::tuple{history_budget_bytes_, history_used_bytes_, history_blocks_count_,
                                      history_duration_sec_, analysis_window_points_};
     if (mode_ != 2) {

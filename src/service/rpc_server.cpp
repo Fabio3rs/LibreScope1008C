@@ -54,29 +54,45 @@ public:
         const auto interval = std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double>(1.0 / subscription_->max_rate_hz));
         next_frame_ = now + interval;
+        const auto generation = generation_;
         lock.unlock();
         // Encoded only now that the client can take it, from the newest snapshot.
+        const auto mark = out.size();
         const auto source = session_.preview_source();
         stream_encoder_.append(out, rpc::MessageKind::Event, a::PreviewEvent::id, 0, source, shape,
                                session_.preview(), std::nullopt);
         lock.lock();
+        // A Subscribe or Unsubscribe answered meanwhile replaced the shape: drop the
+        // stale frame and keep the new subscription's state, so its first frame is sent.
+        if (generation != generation_) {
+            out.resize(mark);
+            return subscription_ ? std::optional{Clock::now()} : std::nullopt;
+        }
         sent_revision_ = source.snapshot.revision;
         return std::nullopt;
     }
 
     // Broadcaster thread: the newest status; repeated statuses are not resent.
+    // The broadcaster may still hold this peer after the connection closed and
+    // its Outbox was destroyed, so the Outbox is touched only under mutex_ while
+    // the connection is open; on_close() runs before the Outbox is destroyed.
     void observe(const a::ServiceStatus& status, bool preview_changed) {
+        std::lock_guard lock(mutex_);
+        if (closed_ || !subscription_) return;
         bool wake = preview_changed;
-        {
-            std::lock_guard lock(mutex_);
-            if (!subscription_) return;
-            if (status != last_status_) {
-                last_status_ = status;
-                pending_status_ = status;
-                wake = true;
-            }
+        if (status != last_status_) {
+            last_status_ = status;
+            pending_status_ = status;
+            wake = true;
         }
         if (wake) outbox_.wake();
+    }
+
+    void on_close() override {
+        std::lock_guard lock(mutex_);
+        closed_ = true;
+        subscription_.reset();
+        pending_status_.reset();
     }
 
 private:
@@ -116,6 +132,7 @@ private:
             auto status = session_.status();
             std::lock_guard lock(mutex_);
             subscription_ = r;
+            ++generation_;
             sent_revision_ = r.shape.if_revision ? std::optional{r.shape.if_revision} : std::nullopt;
             last_status_ = status;
             next_frame_ = {};
@@ -124,6 +141,7 @@ private:
         on<a::Unsubscribe>([this](const rpc::Empty&) -> rpc::Result<rpc::Empty> {
             std::lock_guard lock(mutex_);
             subscription_.reset();
+            ++generation_;
             pending_status_.reset();
             return rpc::Empty{};
         });
@@ -168,6 +186,8 @@ private:
     std::optional<a::SubscribeRequest> subscription_;
     std::optional<a::ServiceStatus> last_status_, pending_status_;
     std::optional<std::uint64_t> sent_revision_;
+    std::uint64_t generation_{0}; // bumped by Subscribe/Unsubscribe
+    bool closed_{false};
     Clock::time_point next_frame_{};
 };
 
