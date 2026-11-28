@@ -7,6 +7,7 @@
 #include "hantek/rpc/rpc.hpp"
 #include "hantek/service/rpc_contracts.hpp"
 
+#include <QAbstractEventDispatcher>
 #include <QElapsedTimer>
 #include <QLocalSocket>
 #include <QObject>
@@ -106,7 +107,8 @@ private:
         encode(out_, id);
         pending_.emplace(id, Pending{method, std::chrono::steady_clock::now() + timeout_, std::move(done)});
         socket_.write(reinterpret_cast<const char*>(out_.data()), static_cast<qint64>(out_.size()));
-        if (!timer_.isActive()) timer_.start();
+        // Without an event loop (a plain thread) call_sync enforces the timeout.
+        if (!timer_.isActive() && QAbstractEventDispatcher::instance()) timer_.start();
     }
     void read_frames();
     void check_timeouts();

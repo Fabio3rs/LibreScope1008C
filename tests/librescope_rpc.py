@@ -162,15 +162,23 @@ class Client:
     def __exit__(self, *exc):
         self.close()
 
-    def send(self, method, fields=None):
+    def frame(self, method, fields=None):
+        """Encodes one request; returns (request_id, bytes)."""
         contract = self.contracts[method]
         payload = bytearray()
         encode(contract["request"], fields or {}, payload)
         request_id = self.next_id
         self.next_id += 1
-        self.stream.write(HEADER.pack(MAGIC, VERSION, REQUEST, 0, contract["id"], request_id, len(payload)) + payload)
+        return request_id, HEADER.pack(MAGIC, VERSION, REQUEST, 0, contract["id"], request_id, len(payload)) + payload
+
+    def write(self, data):
+        self.stream.write(data)
         if hasattr(self.stream, "flush"):
             self.stream.flush()
+
+    def send(self, method, fields=None):
+        request_id, data = self.frame(method, fields)
+        self.write(data)
         return request_id
 
     def _read_exact(self, n):

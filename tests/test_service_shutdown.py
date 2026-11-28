@@ -172,9 +172,9 @@ def check_daemon(executable, directory, fail, observer=None):
                     stalled = observers.enter_context(connect_peer(schema, directory, name))
                     first_frame = stalled.call("preview.latest")
                     assert len(first_frame["channels"][0]["display"]) == 512
-                    # Leave more waveform replies pending than the stream can buffer.
-                    for _ in range(96):
-                        stalled.send("preview.latest", {"analysis": True})
+                    # Leave more waveform replies pending than the stream can buffer
+                    # (one write, so the requests themselves fit in the socket buffer).
+                    stalled.write(b"".join(stalled.frame("preview.latest", {"analysis": True})[1] for _ in range(96)))
                     assert ok(peer, "acquisition.stop")
                     finished = wait_status(lambda s: s["state"] == "finished")
                     diagnostics = ok(peer, "recording.report")
