@@ -82,7 +82,7 @@ O protocolo USB e o formato LSREC não mudam.
 
 ## Resultado
 
-Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`) e `d1d9f3b4` (`RecordingSettings`).
+Commits: `12501386` (núcleo RPC), `63af3b4e` (contratos), `81f6ba1f` (migração), `ddd73d72` (opções tipadas), `68ebd5d1` e `0cb2430e` (benchmarks), `82bd4b77` (QML), `b5e9b61b` (divisão do controller), `9c8ade4f` (`PatternEditor`), `d07d6ca3` (`SpectrumEngine`), `efa4e5bd` (`replay_frames`), `bf1c31f2` (API do gerador no `GeneratorController`), `e875af82` (respostas diretas no transporte), `243a00d1` (`ReplayState`), `306f5c3a` (benchmark com o Hantek), `e677a612` (`MathEngine`), `9d1e157d` (`XyEngine`), `df11443b` (`CursorEngine`), `56a33ebc` (`ReferenceStore`) `aa923ad5` (contratos fora do controller: `remote_view` e API de comandos do `ServiceLink`), `7fbaa024` e `dbd8e005` (engines expostos ao QML), `d9f3a575` (`GeneratorOutput`), `28b87cdb` (`ReferenceChannel`), `b7e50235` (`InterfacePreferences`), `d1d9f3b4` (`RecordingSettings`), `e29ddd29` (divisão do daemon), `054e5669` (divisão do `MainWindow.qml`) e `12f31a3b` (`ReplaySession`).
 
 ### Arquitetura resultante
 
@@ -119,13 +119,18 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
     - `GeneratorOutput`: estado e operações da saída do gerador (start, stop, upload, readback) no simulador ou no serviço;
     - `ReferenceChannel`: a curva REF para o QML (estado, captura, arquivos RFC/AMR, medições);
     - `InterfacePreferences` e `RecordingSettings`: preferências de interface e opções de gravação;
-  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences` e `.recording`. O controller deixou de repetir o estado deles e passou de 122 para 55 propriedades QML (10 delas são esses objetos), e de 4.805 para 3.668 linhas;
+    - `ReplaySession`: o `ReplayState` com posição, indexação, visão geral e progresso da exportação como propriedades;
+  - o QML usa os engines diretamente (`scopeController.spectrum`, `.math`, `.xy`, `.cursors`), cada um com propriedades próprias. O mesmo vale para `.generator`, `.reference`, `.preferences`, `.recording` e `.replay`. O controller deixou de repetir o estado deles e passou de 122 para 43 propriedades QML (11 delas são esses objetos), e de 4.805 para 3.618 linhas;
   - o controller não referencia mais nenhum tipo do contrato RPC:
     - `remote_view` traduz status e frames em `RemoteStatus` e `RemoteFrame`, e as configurações QML ↔ `AcquisitionConfig`;
     - o `ServiceLink` oferece comandos em termos de apresentação e decide o que depende do contrato (não reenviar uma configuração já confirmada, conferir a confirmação exata de um preset);
     - `read_replay_frame()`: leitura de frames de replay na thread de trabalho;
     - `ReplayState`: o estado da gravação aberta;
-  - `MainWindow.qml` passou de 1.483 para 899 linhas, com `ServiceConfigDialog`, `ChannelPanel` e `ReplayTimeDialog`.
+  - `MainWindow.qml` passou de 1.483 para 294 linhas. Primeiro saíram `ServiceConfigDialog`, `ChannelPanel` e `ReplayTimeDialog`; depois `MainToolBar`, `WaveformView`, `CaptureStatusBar`, `ReplayNavigator` e `MeasurementsPanel`. Esses componentes recebem o estado da janela como propriedades e avisam por sinais o que o usuário pediu; a janela mantém os atalhos e abre os diálogos.
+- **Daemon:** `tools/librescope_acqd.cpp` passou de 1.467 para 411 linhas (comandos offline e `main`):
+  - `src/service/acquisition_options.cpp`: parser, ajuda e `plan_acquisition`, que valida a combinação de opções e deriva modo, taxas e fonte do trigger (`AcquisitionPlan`);
+  - `src/service/acquisition_run.cpp`: `run_acquisition`, de 710 para 428 linhas, com `open_device`, `UsbRecovery` (rearme USB), `closure_reason` e os relatórios como funções;
+  - a biblioteca `librescope_local_server` passou a conter o `run_acquisition` que ela chama. Antes ele só existia no executável, e o teste da máquina de estados compilava o fonte da ferramenta para obtê-lo.
 
 ### Ownership e buffers
 
@@ -155,7 +160,7 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
 | Linux, GCC 13.3, Qt 6 | 61/61 |
 | Linux, GCC 14.2 (a versão do CI) | 61/61 |
 | Linux headless | 41/41 |
-| ASan/UBSan, testes de RPC, serviço, gerador, FFT e sessão | 12/12, sem relatórios |
+| ASan/UBSan, testes de RPC, serviço, gerador, FFT, sessão, argumentos e gravação do daemon | 17/17, sem relatórios |
 | TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento; `TestPatternEditor`; `TestRpcWire`) | 0 avisos |
 | ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
 | libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
@@ -177,13 +182,15 @@ Regressões encontradas e corrigidas:
   - nenhuma medição em ARM físico (só QEMU);
   - o Hantek físico foi medido via USB/IP no WSL2 (benchmarks e gravação de ponta a ponta); o caminho USB nativo do Windows não foi medido com o RPC novo.
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
-- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição e serviço, replay e telemetria do histórico), em 55 propriedades. As análises, o gerador, a referência, as preferências e as opções de gravação ficam em objetos próprios. A aplicação dos frames de replay na tela continua nele, porque depende do estado de exibição dos canais.
+- **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay (carregar, buscar, avançar, exportar) continuam nele, porque trocam o lote exibido, as estatísticas e os canais ativos.
 - **Raspberry Pi:** fora do escopo desta rodada.
+- **ARM:** só o codec e os contratos RPC são compilados e executados sob QEMU; os módulos novos de serviço e apresentação não foram compilados para ARM.
+- **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` e `TestManualSoakWorkflow` falharam uma vez cada; passaram isolados e em três execuções completas seguidas.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
 ### Trabalhos futuros opcionais
 
-- Replay (posição, índice, exportação, visão geral) como objeto QML próprio sobre `ReplayState`.
+- Comandos de replay atrás de uma interface de exibição, para tirar do controller a leitura e a aplicação dos frames.
 - Transporte por memória compartilhada para o plano de dados.
 - Medição em Raspberry Pi.
 
@@ -196,7 +203,8 @@ Com o aparelho anexado ao WSL2 (`usbipd attach`, busid 1-18):
   - configurou USB com CH1 em 400 mV;
   - assinou o preview e recebeu 21 frames e 22 eventos de status;
   - gravou com rotação a cada 2 s, sem lacunas e sem perdas;
-  - os 3 segmentos passaram no `--verify-file`.
+  - os 3 segmentos passaram no `--verify-file`;
+  - refeito após a divisão do daemon: 20 frames, 3 segmentos verificados, e gravações diretas em roll e triggered (com borda, nível e pré-trigger) verificadas por CRC.
 - **Benchmarks:** em `ipc-benchmarks.md`.
 - **GUI Qt Quick (offscreen) contra um daemon gravando pela USB:**
   - exibiu o CH1 a 200 kSa/s, 34,8 ms após selecionar o serviço (45,3 ms até o frame verificado);
