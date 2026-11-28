@@ -64,6 +64,7 @@ Este documento registra as implementações abertas e projetos de pesquisa utili
 
 ---
 
-## 2. Diretrizes de Licenciamento e Separação de Código
-- O código desenvolvido nesta reconstrução C++23 é uma implementação nova e limpa (*clean room*), guiada pelas evidências da engenharia reversa e especificações de protocolo.
-- Os repositórios em `.work/references/` são utilizados estritamente para consulta e validação cruzada, mantidos isolados e fora do versionamento do repositório principal.
+## 2. Uso das referências e licenciamento
+- O código do LibreScope1008C foi escrito para este projeto, guiado pelas capturas USB, pela análise do software original e pelos ensaios com o equipamento. As implementações acima foram consultadas para validação cruzada. O projeto não documenta um processo formal de *clean room* com equipes separadas.
+- Nenhum arquivo dessas referências está versionado neste repositório. Elas foram mantidas em `.work/references/`, fora do versionamento.
+- Em 28/11/2026, a API do GitHub identificou GPL-3.0 nos três repositórios de vk4tmz e Apache-2.0 em mfg92/hantek1008py, no branch padrão. A distinção entre `-only` e `-or-later` acima vem da consulta original aos arquivos e não foi reconferida. O inventário de componentes efetivamente incluídos está em [`license-inventory.md`](../licenses/license-inventory.md) e a procedência dos materiais em [`provenance.md`](../licenses/provenance.md).
