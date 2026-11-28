@@ -66,7 +66,7 @@ Versões efetivamente usadas segundo os registros:
 |---|---|---|
 | CI Windows e builds Windows registrados | Qt 6.7.0 MinGW 64 bits | `ci.yml`, [`consolidation-evidence.md`](../goal/consolidation-evidence.md) |
 | Ubuntu 24.04 (CI, WSL2, DEB) | Qt 6.4.2 dos pacotes Ubuntu | `consolidation-evidence.md` |
-| Build local desta revisão | Qt 6.11.1 | Seção "Verificações" do [README](../../README.md#verificações-desta-revisão) |
+| Build local desta revisão | Qt 6.11.1 | Seção "Verificações" do [README](../../README.md#8-verificações-desta-revisão) |
 
 Os módulos acima são oferecidos pela Qt Company sob LGPL-3.0-only, GPL-2.0-only, GPL-3.0-only ou licença comercial ([Qt licensing](https://doc.qt.io/qt-6/licensing.html)). O projeto usa a opção LGPL-3.0 com ligação dinâmica. O diretório `vendor/qt/` contém os textos LGPL-3.0, GPL-3.0 (o LGPL-3.0 é um conjunto de permissões adicionais sobre o GPL-3.0) e a Qt GPL Exception 1.0. No Windows, o CPack instala esses textos em `share/librescope/licenses/qt`.
 
