@@ -37,6 +37,7 @@
 #include "hantek/service/acquisition.hpp"
 #include "hantek/presentation/service_link.hpp"
 #include "hantek/presentation/spectrum_engine.hpp"
+#include "hantek/presentation/math_engine.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
 
@@ -442,17 +443,17 @@ public:
     void refresh_automotive_analysis(const core::SampleBatch& batch);
 
     // Métodos e controle do Canal Matemático (G22)
-    [[nodiscard]] bool math_enabled() const noexcept { return math_enabled_; }
+    [[nodiscard]] bool math_enabled() const noexcept { return math_.enabled(); }
     void set_math_enabled(bool enabled);
-    [[nodiscard]] int math_operator() const noexcept { return math_operator_; }
+    [[nodiscard]] int math_operator() const noexcept { return math_.op(); }
     void set_math_operator(int op);
-    [[nodiscard]] int math_channel_a() const noexcept { return math_channel_a_; }
+    [[nodiscard]] int math_channel_a() const noexcept { return math_.channel_a(); }
     void set_math_channel_a(int ch);
-    [[nodiscard]] int math_channel_b() const noexcept { return math_channel_b_; }
+    [[nodiscard]] int math_channel_b() const noexcept { return math_.channel_b(); }
     void set_math_channel_b(int ch);
-    [[nodiscard]] double math_scalar_b() const noexcept { return math_scalar_b_; }
+    [[nodiscard]] double math_scalar_b() const noexcept { return math_.scalar_b(); }
     void set_math_scalar_b(double val);
-    [[nodiscard]] bool math_use_scalar_b() const noexcept { return math_use_scalar_b_; }
+    [[nodiscard]] bool math_use_scalar_b() const noexcept { return math_.use_scalar_b(); }
     void set_math_use_scalar_b(bool use);
     [[nodiscard]] QString math_unit() const;
     [[nodiscard]] QString math_status() const;
@@ -578,6 +579,7 @@ private:
     static std::optional<service::api::AcquisitionConfig> config_from(const QString& device, const QJsonObject& settings);
     void setup_service();
     void setup_spectrum();
+    void setup_math();
     void attach_service();
     void update_service_subscription(bool force = false);
     void request_service_configuration(const QString& device, const QJsonObject& settings,
@@ -642,14 +644,7 @@ private:
     SpectrumEngine spectrum_{this}; // settings, calculation and latest result (a QObject child)
 
     // Estado do canal matemático (G22)
-    bool math_enabled_{false};
-    int math_operator_{0}; // 0 = Add (A + B)
-    int math_channel_a_{0};
-    int math_channel_b_{1};
-    double math_scalar_b_{0.0};
-    bool math_use_scalar_b_{false};
-    mutable std::mutex math_mutex_;
-    dsp::MathResult latest_math_{};
+    MathEngine math_{this}; // MATH settings and latest result (a QObject child)
 
     // Estado do Modo X-Y (G23)
     bool xy_mode_enabled_{false};

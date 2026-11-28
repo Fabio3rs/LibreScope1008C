@@ -147,87 +147,55 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
     spectrum_.request(new_samples);
 }
 
-void OscilloscopeController::set_math_enabled(bool enabled) {
-    if (math_enabled_ != enabled) {
-        math_enabled_ = enabled;
-        emit mathConfigChanged();
-        trigger_math_calculation();
-    }
+// MATH is computed by MathEngine from the displayed channel windows.
+void OscilloscopeController::setup_math() {
+    math_.set_source([this](int channel) -> std::optional<MathEngine::Operand> {
+        std::lock_guard lock(data_mutex_);
+        if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= 8 ||
+            !latest_batch_.has_voltage_samples(channel))
+            return std::nullopt;
+        return MathEngine::Operand{latest_batch_.channels[channel], latest_batch_.sample_rate_hz,
+                                   latest_batch_.transforms[channel].unit};
+    });
+    connect(&math_, &MathEngine::configChanged, this, &OscilloscopeController::mathConfigChanged);
+    connect(&math_, &MathEngine::resultUpdated, this, &OscilloscopeController::mathResultUpdated);
 }
 
-void OscilloscopeController::set_math_operator(int op) {
-    if (math_operator_ != op && op >= 0 && op <= 4) {
-        math_operator_ = op;
-        emit mathConfigChanged();
-        trigger_math_calculation();
-    }
-}
-
-void OscilloscopeController::set_math_channel_a(int ch) {
-    if (math_channel_a_ != ch && ch >= 0 && ch < 8) {
-        math_channel_a_ = ch;
-        emit mathConfigChanged();
-        trigger_math_calculation();
-    }
-}
-
-void OscilloscopeController::set_math_channel_b(int ch) {
-    if (math_channel_b_ != ch && ch >= 0 && ch < 8) {
-        math_channel_b_ = ch;
-        emit mathConfigChanged();
-        trigger_math_calculation();
-    }
-}
-
-void OscilloscopeController::set_math_scalar_b(double val) {
-    if (math_scalar_b_ != val) {
-        math_scalar_b_ = val;
-        emit mathConfigChanged();
-        trigger_math_calculation();
-    }
-}
-
-void OscilloscopeController::set_math_use_scalar_b(bool use) {
-    if (math_use_scalar_b_ != use) {
-        math_use_scalar_b_ = use;
-        emit mathConfigChanged();
-        trigger_math_calculation();
-    }
-}
+void OscilloscopeController::set_math_enabled(bool enabled) { math_.set_enabled(enabled); }
+void OscilloscopeController::set_math_operator(int op) { math_.set_operator(op); }
+void OscilloscopeController::set_math_channel_a(int ch) { math_.set_channel_a(ch); }
+void OscilloscopeController::set_math_channel_b(int ch) { math_.set_channel_b(ch); }
+void OscilloscopeController::set_math_scalar_b(double val) { math_.set_scalar_b(val); }
+void OscilloscopeController::set_math_use_scalar_b(bool use) { math_.set_use_scalar_b(use); }
 
 QString OscilloscopeController::math_unit() const {
-    std::lock_guard lock(math_mutex_);
-    return QString::fromUtf8(core::to_string(latest_math_.unit).data());
+    return math_.read([](const auto& r) { return QString::fromUtf8(core::to_string(r.unit).data()); });
 }
 
 QString OscilloscopeController::math_status() const {
-    std::lock_guard lock(math_mutex_);
-    if (!latest_math_.error_message.empty()) {
-        return QString::fromStdString(latest_math_.error_message);
-    }
-    return QString::fromUtf8(dsp::to_string(latest_math_.status).data());
+    return math_.read([](const auto& r) {
+        if (!r.error_message.empty()) return QString::fromStdString(r.error_message);
+        return QString::fromUtf8(dsp::to_string(r.status).data());
+    });
 }
 
-bool OscilloscopeController::math_valid() const {
-    std::lock_guard lock(math_mutex_);
-    return latest_math_.valid;
-}
+bool OscilloscopeController::math_valid() const { return math_.read([](const auto& r) { return r.valid; }); }
 
 QList<double> OscilloscopeController::getMathSamples() const {
-    std::lock_guard lock(math_mutex_);
+    const auto math_result = math_.read([](const auto& r) { return r; });
     QList<double> list;
-    list.reserve(static_cast<qsizetype>(latest_math_.samples.size()));
-    for (float v : latest_math_.samples) {
+    list.reserve(static_cast<qsizetype>(math_result.samples.size()));
+    for (float v : math_result.samples) {
         list.append(static_cast<double>(v));
     }
     return list;
 }
 
 QString OscilloscopeController::getMathMeasurement(const QString& param) const {
-    std::lock_guard lock(math_mutex_);
-    if (!latest_math_.valid) return "---";
-    const auto& s = latest_math_.statistics;
-    const QString unit = QString::fromUtf8(core::to_string(latest_math_.unit).data());
+    const auto math_result = math_.read([](const auto& r) { return r; });
+    if (!math_result.valid) return "---";
+    const auto& s = math_result.statistics;
+    const QString unit = QString::fromUtf8(core::to_string(math_result.unit).data());
     const QString p = param.toLower();
 
     auto format_time = [](float t_sec) -> QString {
@@ -293,54 +261,7 @@ QString OscilloscopeController::getMathMeasurement(const QString& param) const {
     return "---";
 }
 
-void OscilloscopeController::trigger_math_calculation() {
-    if (!math_enabled_) return;
-
-    std::vector<float> samples_a, samples_b;
-    double rate_a = 0.0, rate_b = 0.0;
-    core::PhysicalUnit unit_a = core::PhysicalUnit::Volts;
-    core::PhysicalUnit unit_b = core::PhysicalUnit::Volts;
-
-    {
-        std::lock_guard lock(data_mutex_);
-        if (latest_batch_.is_sample_rate_valid() && math_channel_a_ >= 0 && math_channel_a_ < 8 &&
-            latest_batch_.has_voltage_samples(math_channel_a_)) {
-            samples_a = latest_batch_.channels[math_channel_a_];
-            rate_a = latest_batch_.sample_rate_hz;
-            if (static_cast<size_t>(math_channel_a_) < latest_batch_.transforms.size()) {
-                unit_a = latest_batch_.transforms[math_channel_a_].unit;
-            } else if (math_channel_a_ >= 0 && math_channel_a_ < 8) {
-                unit_a = channels_[math_channel_a_].profile.probe.unit;
-            }
-        }
-        if (latest_batch_.is_sample_rate_valid() && !math_use_scalar_b_ && math_channel_b_ >= 0 &&
-            math_channel_b_ < 8 && latest_batch_.has_voltage_samples(math_channel_b_)) {
-            samples_b = latest_batch_.channels[math_channel_b_];
-            rate_b = latest_batch_.sample_rate_hz;
-            if (static_cast<size_t>(math_channel_b_) < latest_batch_.transforms.size()) {
-                unit_b = latest_batch_.transforms[math_channel_b_].unit;
-            } else if (math_channel_b_ >= 0 && math_channel_b_ < 8) {
-                unit_b = channels_[math_channel_b_].profile.probe.unit;
-            }
-        }
-    }
-
-    const auto op = static_cast<dsp::MathOperator>(std::clamp(math_operator_, 0, 4));
-    dsp::MathResult res;
-    if (math_use_scalar_b_) {
-        res = dsp::MathProcessor::compute_scalar(
-            op, samples_a, rate_a, unit_a, static_cast<float>(math_scalar_b_));
-    } else {
-        res = dsp::MathProcessor::compute(
-            op, samples_a, rate_a, unit_a, samples_b, rate_b, unit_b);
-    }
-
-    {
-        std::lock_guard lock(math_mutex_);
-        latest_math_ = std::move(res);
-    }
-    emit mathResultUpdated();
-}
+void OscilloscopeController::trigger_math_calculation() { math_.compute(); }
 
 void OscilloscopeController::set_xy_mode_enabled(bool enabled) {
     if (xy_mode_enabled_ != enabled) {
@@ -620,9 +541,9 @@ void OscilloscopeController::trigger_cursor_calculation() {
                                time_available ? latest_batch_.sample_rate_hz : 0.0, time_available);
             }
         } else if (cursor_source_ == 8) {
-            std::lock_guard lock(math_mutex_);
-            if (latest_math_.valid) {
-                return readout(latest_math_.unit, latest_math_.samples, latest_math_.sample_rate_hz);
+            const auto math_result = math_.read([](const auto& r) { return r; });
+            if (math_result.valid) {
+                return readout(math_result.unit, math_result.samples, math_result.sample_rate_hz);
             }
         } else if (cursor_source_ == 9) {
             std::lock_guard lock(ref_mutex_);

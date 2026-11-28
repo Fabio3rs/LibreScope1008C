@@ -81,12 +81,12 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.fft.size = fft_size();
 
     // 5. Math
-    doc.math.enabled = math_enabled_;
-    doc.math.op = math_operator_;
-    doc.math.channel_a = math_channel_a_;
-    doc.math.channel_b = math_channel_b_;
-    doc.math.scalar_b = math_scalar_b_;
-    doc.math.use_scalar_b = math_use_scalar_b_;
+    doc.math.enabled = math_enabled();
+    doc.math.op = math_operator();
+    doc.math.channel_a = math_channel_a();
+    doc.math.channel_b = math_channel_b();
+    doc.math.scalar_b = math_scalar_b();
+    doc.math.use_scalar_b = math_use_scalar_b();
 
     // 6. X-Y
     doc.xy.enabled = xy_mode_enabled_;
@@ -465,7 +465,7 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["triggerChannel"] = trigger_channel_ + 1;
     summary["triggerLevel"] = trigger_level_;
     summary["fftEnabled"] = fft_enabled();
-    summary["mathEnabled"] = math_enabled_;
+    summary["mathEnabled"] = math_enabled();
     summary["xyEnabled"] = xy_mode_enabled_;
     summary["cursorsEnabled"] = (cursor_mode_ != 0);
     summary["refEnabled"] = ref_enabled_;
