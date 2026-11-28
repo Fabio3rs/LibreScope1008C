@@ -119,9 +119,9 @@ powershell -ExecutionPolicy Bypass -File installer\windows\install_driver_win.ps
 
 O projeto conta com suíte integral de testes automatizados via CTest cobrindo 100% dos fluxos funcionais:
 ```bash
-ctest --test-dir build --output-on-failure
+ctest --test-dir build --parallel 4 --output-on-failure
 ```
-*47 de 47 testes aprovados (100% de sucesso).*
+Cada teste usa diretório temporário e endpoint IPC próprios, então a suíte roda em paralelo e em ordem aleatória (`--schedule-random`). `LIBRESCOPE_TEST_KEEP_ARTIFACTS=1` preserva os diretórios dos testes (o caminho é impresso) para investigar falhas. Os benchmarks só validam correção; para medir tempos sem contenção use `ctest -L benchmark --parallel 1`.
 
 ---
 

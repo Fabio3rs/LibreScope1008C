@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [ master, main ]
 
+# Tests own their temp directories and IPC endpoints, so CTest runs them in
+# parallel. GitHub-hosted runners have 4 vCPUs; override with the repository
+# variable CTEST_PARALLEL_LEVEL (1 restores sequential runs).
+env:
+  CTEST_PARALLEL_LEVEL: ${{ vars.CTEST_PARALLEL_LEVEL || '4' }}
+
 jobs:
   headless-linux:
     runs-on: ubuntu-24.04
