@@ -13,7 +13,7 @@ O Raspberry Pi 3B+ e o Raspberry Pi 4 são os alvos prioritários do projeto. O 
 | O build com GUI Qt Quick passa em ARM64 e ARM32 | Teste automatizado sob QEMU, Qt offscreen | Qt 6.4.2 multiarch do Ubuntu, 60/60 em cada arquitetura | `rpc-refactoring.md` |
 | O DEB headless ARM64 grava, verifica, recupera e exporta | Execução emulada do pacote extraído | Ubuntu 24.04 como sysroot; binários exigem glibc 2.38 e `GLIBCXX_3.4.32`; dispositivo simulado | [`consolidation-evidence.md`](../goal/consolidation-evidence.md) (C20) |
 | O exportador e o auditor ARM64 leem capturas físicas | Execução emulada sobre arquivos gravados no x86-64 | CSVs e JSONs idênticos aos do x86-64 | `consolidation-evidence.md` (C04/C09/C20) |
-| Aquisição USB com o Hantek | Ensaio físico apenas em x86-64 | Windows com WinUSB e WSL2 com USB/IP | `consolidation-evidence.md` |
+| Aquisição USB com o Hantek | Ensaio físico apenas em x86-64 | Windows com WinUSB, WSL2 com USB/IP e um ensaio curto em Linux nativo (28/11/2026) | `consolidation-evidence.md` |
 | Desempenho no Pi | Nenhuma | Os tempos sob QEMU incluem a tradução do emulador e não estimam o Pi | Seção 6 |
 
 O que falta para afirmar compatibilidade: compilar ou instalar no Raspberry Pi OS, acessar o Hantek pela libusb nativa, gravar com rotação, verificar e exportar no próprio Pi, e medir CPU, memória e perdas de fila. Para a GUI, também medir renderização e toque em tela física.
@@ -52,7 +52,7 @@ Permissão USB:
 sudo bash udev/install_udev.sh
 ```
 
-O script instala `udev/99-hantek1008c.rules` (VID `0783`, PID `5725`; a regra também aceita `1008`, cuja procedência não foi confirmada), cria o grupo `plugdev` se necessário e inclui nele o usuário que chamou o `sudo`. Inicie uma nova sessão e reconecte o aparelho. Depois confira com `./build/librescope_doctor`. A regra foi verificada no WSL2 com `udevadm test` e com uma conta sem e com `plugdev` (C15), não em um Pi.
+O script instala `udev/99-hantek1008c.rules` (VID `0783`, PID `5725`; a regra também aceita `1008`, cuja procedência não foi confirmada), cria o grupo `plugdev` se necessário e inclui nele o usuário que chamou o `sudo`. Inicie uma nova sessão e reconecte o aparelho. Depois confira com `./build/librescope_doctor`. A regra foi verificada no WSL2 com `udevadm test` e com uma conta sem e com `plugdev` (C15), e em Linux x86-64 nativo em 28/11/2026. Ainda não foi verificada em um Pi.
 
 O fluxo de gravação, verificação e exportação é o mesmo do [README](../../README.md#2-uso-headless). Grave em um cartão SD ou SSD com espaço suficiente e use `--disk-reserve-bytes` para encerrar a gravação antes de esgotar o volume.
 

@@ -24,7 +24,7 @@ Resumo em 28/11/2026 (revisão `7c7c2805`). O detalhamento por funcionalidade es
 |---|---|---|---|
 | Windows x64 / x86 (MinGW, Qt 6.7) | Sim | Suíte completa, offscreen | Aquisição, gravação e retomada após falha USB injetada, com WinUSB |
 | Linux x86-64 via WSL2 (Ubuntu 24.04, Qt 6.4.2) | Sim | Suíte completa, inclusive ASan/UBSan | Aquisição e gravação com o aparelho encaminhado por USB/IP, incluindo uma captura Roll de cerca de 5 h 25 min |
-| Linux x86-64 nativo | Sim (CI e esta revisão) | Suíte completa | Só enumeração passiva com `librescope_doctor` nesta revisão (seção 8). Sem aquisição registrada |
+| Linux x86-64 nativo | Sim (CI e esta revisão) | Suíte completa | Ensaio curto nesta revisão: Triggered, Roll e Scan de 5 s em CH1 com `scripts/linux/check-hantek-usb.sh` (seção 8). Sem gravação longa |
 | Raspberry Pi 3B+ / 4 (ARM32 e ARM64) | Cruzada, GCC 13.3 | Suítes headless e com GUI sob QEMU | **Nenhum ensaio** |
 
 Limitações principais:
@@ -189,7 +189,7 @@ Opções de `hantek_quick`: `--kiosk`, `--no-cursor`, `--software` (Scene Graph 
 
 ## 5. Formatos
 
-- **LSREC:** formato de gravação do projeto. O gravador atual escreve a versão 5; os leitores aceitam as versões 1 a 5. Cada bloco tem CRC32, o arquivo termina com trailer verificável e a rotação gera um manifesto JSON ([formato](docs/architecture/recording-format.md), [integridade](docs/architecture/lsrec-v2-integrity.md), [rotação e manifesto](docs/architecture/capture-rotation-and-manifest.md)).
+- **LSREC:** formato de gravação do projeto. Os segmentos de sessões com rotação são gravados em v5; um arquivo único sem rotação sai em v4 (com a transformação por canal) ou v3. Os leitores aceitam as versões 1 a 5. Cada bloco tem CRC32, o arquivo termina com trailer verificável e a rotação gera um manifesto JSON ([formato](docs/architecture/recording-format.md), [integridade](docs/architecture/lsrec-v2-integrity.md), [rotação e manifesto](docs/architecture/capture-rotation-and-manifest.md)).
 - **Do software original:** leitura de AMR, SQU, RFC, DRC/DFR e CSV do Scope.exe; importação parcial de SET (ajustes verticais) ([formatos legados](docs/reverse-engineering/legacy-formats.md)).
 - **JSON:** usado nos manifestos, documentos de sessão, perfis de sonda e saídas de CLI. O RPC entre daemon e GUI é binário.
 
@@ -221,6 +221,7 @@ Executadas em 28/11/2026, em Linux Mint 22.1 (base Ubuntu 24.04) x86-64 nativo, 
 - Build com GUI e Qt 6.11.1 Release: 69/69 testes passaram com `QT_QPA_PLATFORM=offscreen`.
 - Com Qt 5.15.13 do sistema, o CMake configurou a GUI e a compilação falhou (`QPromise`, `QFileInfo::filesystemFilePath`).
 - Os comandos das seções 2.3, 2.5 e 2.6 foram executados com o simulador, incluindo gravação contínua encerrada por `SIGINT`, auditoria do manifesto, recuperação de um segmento truncado e exportação.
-- O comando USB da seção 2.4 passou pelo parser e parou em `Access denied`: havia um Hantek 1008C conectado sem a regra udev instalada. `librescope_doctor` enumerou o aparelho (`0783:5725`, interface 0, bulk `0x81`/`0x02`, libusb 1.0.27). Nenhuma aquisição física foi feita nesta revisão.
+- Antes da regra udev, o comando USB da seção 2.4 passou pelo parser e parou em `Access denied`. Depois de `udev/install_udev.sh`, com o usuário no grupo `plugdev`, `librescope_doctor --protocol` abriu o aparelho sem `sudo` e leu o firmware ARM 1.9 (libusb 1.0.27, kernel 6.14).
+- `scripts/linux/check-hantek-usb.sh` com o Hantek físico em USB nativo: Triggered Normal a 800 kSa/s (165 blocos, 660.000 amostras), Roll a 401 Sa/s nominais (474 blocos, 1.990 amostras) e Scan a 800 Sa/s (301 blocos, 3.984 amostras), CH1 em ±20 V e Raw16. Todos passaram em `--verify-file`, sem lacunas, overruns ou perdas de fila. O sinal em CH1 era uma quadrada de 1.000 Hz (período de 800 amostras em Triggered), compatível com a referência interna, com níveis nominais de cerca de 1,68 e −0,28 V. Roll e Scan amostram esse sinal abaixo da taxa de Nyquist. Ensaio de 5 s por modo, sem gravação longa, sem rotação e sem instrumento independente.
 
 Afirmações sobre Windows, WSL2, ARM e o aparelho vêm dos registros citados, não de execução nesta revisão.

@@ -12,7 +12,7 @@ Os identificadores entre crases nas evidências são as revisões de trabalho ci
 | Software | `Passou`: há teste automatizado na suíte CTest atual. `Parcial`: só parte da funcionalidade tem teste |
 | Física | `Passou`: exercitada com o Hantek 1008C físico nas condições da última coluna. `Parcial`: só parte foi exercitada. `Pendente`: sem ensaio físico registrado. `N/A`: não depende do aparelho |
 
-**Ambientes físicos registrados.** Todos os ensaios físicos usaram um único Hantek 1008C (firmware ARM 1.9) em PCs x86-64: Windows com WinUSB e WSL2 Ubuntu 24.04 com o aparelho encaminhado por USB/IP. Não há ensaio físico registrado em Linux nativo nem em Raspberry Pi. Salvo indicação, o sinal foi a saída de referência interna de cerca de 1 kHz, sem instrumento independente para aferir amplitude ou tempo.
+**Ambientes físicos registrados.** Todos os ensaios físicos usaram um único Hantek 1008C (firmware ARM 1.9) em PCs x86-64: Windows com WinUSB e WSL2 Ubuntu 24.04 com o aparelho encaminhado por USB/IP. Em 28/11/2026 houve um ensaio curto em Linux x86-64 nativo (seção 8). Não há ensaio físico em Raspberry Pi. Salvo indicação, o sinal foi a saída de referência interna de cerca de 1 kHz, sem instrumento independente para aferir amplitude ou tempo.
 
 ## 1. Aquisição e canais
 
@@ -60,7 +60,7 @@ Os identificadores entre crases nas evidências são as revisões de trabalho ci
 
 | ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
 |---|---|---|---|---|---|
-| PAR-REC-01 | Gravação headless LSREC (escrita v5; leitura v1–v5) | Integrada | Passou | Passou | Capturas USB de minutos a cerca de 5 h 25 min. O ensaio de oito horas é procedimento manual ([roteiro](../goal/manual-usb-soak.md)) |
+| PAR-REC-01 | Gravação headless LSREC (escrita v5 com rotação, v3/v4 em arquivo único; leitura v1–v5) | Integrada | Passou | Passou | Capturas USB de minutos a cerca de 5 h 25 min. O ensaio de oito horas é procedimento manual ([roteiro](../goal/manual-usb-soak.md)) |
 | PAR-REC-02 | CRC, trailer e auditoria | Integrada | Passou | Passou | Auditoria de manifestos físicos com centenas de milhares de blocos |
 | PAR-REC-03 | Rotação e manifesto | Integrada | Passou | Passou | Até 87 segmentos físicos reconstruídos |
 | PAR-REC-04 | Replay indexado | Integrada | Passou | Passou | Replay de capturas físicas na GUI e na CLI sob tetos de memória (C09) |
@@ -105,7 +105,7 @@ Os identificadores entre crases nas evidências são as revisões de trabalho ci
 | ID | Funcionalidade | Impl. | Software | Física | Evidência e limites |
 |---|---|---|---|---|---|
 | PAR-SYS-01 | Windows com WinUSB | Integrada | Passou | Passou | Captura física em Windows x64 e x86. Troca para WinUSB comprovada; retorno ao driver original pendente (C16) |
-| PAR-SYS-02a | Linux x86-64 | Integrada | Passou | Parcial | Hantek via USB/IP no WSL2, incluindo binários do DEB. Linux nativo sem ensaio físico |
+| PAR-SYS-02a | Linux x86-64 | Integrada | Passou | Parcial | Hantek via USB/IP no WSL2, incluindo binários do DEB. Linux nativo: `check-hantek-usb.sh` com Triggered, Roll e Scan de 5 s em CH1 e acesso por udev sem `sudo` ([README](../../README.md#8-verificações-desta-revisão)). Sem gravação longa nem rotação em Linux nativo |
 | PAR-SYS-02b | Raspberry Pi 3B+ e 4 (alvos prioritários) | Integrada | Parcial | Pendente | Builds cruzados ARM64 e ARM32 e suítes sob QEMU. Nenhuma execução em Pi físico ([guia](../architecture/raspberry-pi-compatibility.md)) |
 | PAR-SYS-03 | Cadência gráfica ≥ 30 quadros/s | Integrada | Parcial | Pendente | 38 swaps/s (OpenGL) e 52 (software) no Xvfb do WSL2 em 800×480 com simulador; 12,3–12,6 swaps/s no Windows offscreen com daemon gravando. Sem medição em tela física |
 | PAR-SYS-04 | Resposta de interação P95 < 100 ms | Integrada | Parcial | Pendente | Toque sintetizado até layout: P95 de 6,7–18,9 ms no Windows offscreen (`9e187a71`) |
