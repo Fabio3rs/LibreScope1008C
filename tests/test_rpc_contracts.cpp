@@ -78,7 +78,8 @@ void test_preview_view_matches_owning_frame() {
     owning.channels[1].measurement = ChannelMeasurement{4000, core::PhysicalUnit::Volts, -1, 1, 0, 0.7, 2, 100};
     view.channels[1].display = {display};
     view.channels[1].positions = {positions};
-    view.channels[1].analysis = {analysis};
+    // Two chunks encode like the joined vector.
+    view.channels[1].analysis.chunks = {std::span(analysis).first(1000), std::span(analysis).subspan(1000)};
     view.channels[1].source_points = 4000;
     view.channels[1].measurement = owning.channels[1].measurement;
     const auto bytes = rpc::encode(view);

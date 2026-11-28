@@ -34,6 +34,7 @@
 #include "hantek/storage/scope_drc.hpp"
 #include "hantek/storage/report_generator.hpp"
 #include "hantek/service/acquisition.hpp"
+#include "hantek/presentation/service_link.hpp"
 
 namespace hantek::presentation {
 
@@ -222,7 +223,7 @@ public:
     QString service_mode() const { return service_config_.value("mode").toString("triggered"); }
     QJsonObject service_settings() const { return service_config_; }
     QString recording_manifest() const { return recording_manifest_; }
-    bool service_ready() const { return service_.state() == QLocalSocket::ConnectedState; }
+    bool service_ready() const { return service_link_.ready(); }
     Q_INVOKABLE void configureService(const QString& device, int channels, int rate);
     Q_INVOKABLE void configureServiceMask(const QString& device, int mask, int rate, const QString& mode = {},
                                          const QJsonObject& settings = {});
@@ -589,6 +590,22 @@ private slots:
 
 private:
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
+    // Service attachment (oscilloscope_controller_service.cpp).
+    static QJsonObject settings_from(const service::api::AcquisitionConfig& config);
+    static std::optional<service::api::AcquisitionConfig> config_from(const QString& device, const QJsonObject& settings);
+    void setup_service();
+    void attach_service();
+    void update_service_subscription(bool force = false);
+    void request_service_configuration(const QString& device, const QJsonObject& settings,
+                                       const QString& preset = {}, const QString& procedure = {});
+    void request_service_acquisition(bool single);
+    void request_service_stop(bool cancel);
+    void request_service_history(std::uint64_t bytes);
+    template <class M> bool request_service_generator(const typename M::request_type& request);
+    void apply_generator_readback(const service::api::GeneratorReadback& readback);
+    void apply_service_status(const service::api::ServiceStatus& status);
+    void apply_service_preview(service::api::PreviewFrame&& frame);
+    void service_failed(const rpc::RpcError& error, bool generator = false, bool history = false);
     bool apply_confirmed_preset(const QString& presetId);
     void advance_replay();
     void begin_replay(const QString& path, uint8_t mask);
@@ -615,14 +632,9 @@ private:
     };
     std::optional<GapNeighbor> gap_neighbor_;
     bool replay_pending_{}, replay_eof_{};
-    void service_request(const QJsonObject& request);
-    void request_service_acquisition(const QString& op);
-    bool request_service_generator(const QJsonObject& request);
-    void service_reply();
     void detach_service();
-    QLocalSocket service_;
-    QList<QJsonObject> deferred_;
-    QJsonObject pending_;
+    ServiceLink service_link_;
+    std::optional<service::api::ServiceStatus> service_confirmed_;
     QString service_status_, service_device_, service_error_;
     QString recording_manifest_;
     int recording_segment_mib_ = 0;
@@ -630,9 +642,7 @@ private:
     int recording_disk_reserve_mib_ = -1;
     bool recording_sync_on_close_ = false;
     int recording_flush_ms_ = 0;
-    QString preview_revision_;
-    int requested_analysis_points_{};
-    QString service_capture_generation_;
+    std::optional<std::uint64_t> service_capture_generation_;
     QJsonObject service_config_;
     int service_hidden_mask_{};
 
@@ -727,7 +737,6 @@ private:
     generator::DigitalPatternModel generator_pattern_{};
 
     QTimer* timer_{nullptr};
-    QTimer* service_reply_timer_{nullptr};
     void fail_service_connection(const QString& reason);
     void clear_service_samples();
     void sync_synthetic_channels();

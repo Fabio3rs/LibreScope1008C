@@ -236,13 +236,13 @@ struct ChannelMeasurement {
     double min{}, max{}, mean{}, rms{}, vpp{}, frequency{};
 };
 
-// One channel of a preview frame. Floats/Indexes are owning vectors when
-// decoded and ArrayViews over the immutable snapshot when the service encodes.
-template <class Floats, class Indexes> struct BasicChannelPreview {
+// One channel of a preview frame. The sample fields are owning vectors when
+// decoded and views over the immutable snapshot when the service encodes.
+template <class Floats, class Indexes, class Window = Floats> struct BasicChannelPreview {
     Floats display;                  // min/max envelope, at most display_points values
     Indexes positions;               // source sample index of each display value (when requested)
     std::uint32_t source_points{};   // samples in the preview window
-    Floats analysis;                 // complete analysis window (when requested)
+    Window analysis;                 // complete analysis window (when requested)
     ChannelTransform transform;
     std::optional<ChannelMeasurement> measurement;
 };
@@ -260,7 +260,7 @@ struct AnalysisWindow {
     double time{};
 };
 
-template <class Floats, class Indexes> struct BasicPreviewFrame {
+template <class Floats, class Indexes, class Window = Floats> struct BasicPreviewFrame {
     std::optional<ServiceStatus> status;  // in request replies; stream frames rely on status events
     std::uint64_t revision{};
     bool has_data{false};                 // false: unchanged revision, empty preview or pending gap
@@ -272,13 +272,15 @@ template <class Floats, class Indexes> struct BasicPreviewFrame {
     std::optional<std::uint64_t> host_arrival_age_ns;
     std::optional<double> display_sample_rate_hz;
     std::optional<AnalysisWindow> analysis;
-    std::array<BasicChannelPreview<Floats, Indexes>, 8> channels;
+    std::array<BasicChannelPreview<Floats, Indexes, Window>, 8> channels;
 };
 
 using ChannelPreview = BasicChannelPreview<std::vector<float>, std::vector<std::uint32_t>>;
 using PreviewFrame = BasicPreviewFrame<std::vector<float>, std::vector<std::uint32_t>>;
-using ChannelPreviewView = BasicChannelPreview<rpc::ArrayView<float>, rpc::ArrayView<std::uint32_t>>;
-using PreviewFrameView = BasicPreviewFrame<rpc::ArrayView<float>, rpc::ArrayView<std::uint32_t>>;
+using ChannelPreviewView =
+    BasicChannelPreview<rpc::ArrayView<float>, rpc::ArrayView<std::uint32_t>, rpc::ChunkedView<float>>;
+using PreviewFrameView =
+    BasicPreviewFrame<rpc::ArrayView<float>, rpc::ArrayView<std::uint32_t>, rpc::ChunkedView<float>>;
 
 struct PreviewRequest {
     bool traces{true};              // display envelopes
@@ -431,30 +433,39 @@ namespace hantek::rpc {
 namespace api_detail = hantek::service::api;
 
 template <> struct WireEnum<api_detail::Device> {
+    static constexpr std::array names{"sim", "usb"};
     static constexpr bool valid(api_detail::Device v) { return v <= api_detail::Device::Usb; }
 };
 template <> struct WireEnum<api_detail::Storage> {
+    static constexpr std::array names{"volts", "raw"};
     static constexpr bool valid(api_detail::Storage v) { return v <= api_detail::Storage::Raw; }
 };
 template <> struct WireEnum<api_detail::TriggerMode> {
+    static constexpr std::array names{"auto", "normal", "single"};
     static constexpr bool valid(api_detail::TriggerMode v) { return v <= api_detail::TriggerMode::Single; }
 };
 template <> struct WireEnum<api_detail::TriggerEdge> {
+    static constexpr std::array names{"rising", "falling"};
     static constexpr bool valid(api_detail::TriggerEdge v) { return v <= api_detail::TriggerEdge::Falling; }
 };
 template <> struct WireEnum<api_detail::QueuePolicy> {
+    static constexpr std::array names{"default", "stop", "drop", "block"};
     static constexpr bool valid(api_detail::QueuePolicy v) { return v <= api_detail::QueuePolicy::Block; }
 };
 template <> struct WireEnum<api_detail::State> {
+    static constexpr std::array names{"idle", "starting", "armed", "acquiring", "recording", "stopping", "finished", "error"};
     static constexpr bool valid(api_detail::State v) { return v <= api_detail::State::Error; }
 };
 template <> struct WireEnum<api_detail::GeneratorOrigin> {
+    static constexpr std::array names{"unknown", "device_reported", "inferred_confirmed"};
     static constexpr bool valid(api_detail::GeneratorOrigin v) { return v <= api_detail::GeneratorOrigin::InferredConfirmed; }
 };
 template <> struct WireEnum<api_detail::SpanAvailability> {
+    static constexpr std::array names{"available", "not_retained", "channel_absent"};
     static constexpr bool valid(api_detail::SpanAvailability v) { return v <= api_detail::SpanAvailability::ChannelAbsent; }
 };
 template <> struct WireEnum<api_detail::SpanBoundary> {
+    static constexpr std::array names{"range_start", "unavailable_before", "acquisition_gap", "session_change", "configuration_change", "triggered_window", "contiguous", "continuity_unverified"};
     static constexpr bool valid(api_detail::SpanBoundary v) { return v <= api_detail::SpanBoundary::ContinuityUnverified; }
 };
 
@@ -514,16 +525,18 @@ LIBRESCOPE_WIRE(HelloReply, F(version), F(server), F(methods), F(events));
 #undef LIBRESCOPE_WIRE
 
 // Template structs share one description for owning and borrowed storage.
-template <class Floats, class Indexes> struct WireFields<api_detail::BasicChannelPreview<Floats, Indexes>> {
-    using S = api_detail::BasicChannelPreview<Floats, Indexes>;
+template <class Floats, class Indexes, class Window>
+struct WireFields<api_detail::BasicChannelPreview<Floats, Indexes, Window>> {
+    using S = api_detail::BasicChannelPreview<Floats, Indexes, Window>;
     static constexpr auto fields() {
         return std::tuple{field("display", &S::display), field("positions", &S::positions),
                           field("source_points", &S::source_points), field("analysis", &S::analysis),
                           field("transform", &S::transform), field("measurement", &S::measurement)};
     }
 };
-template <class Floats, class Indexes> struct WireFields<api_detail::BasicPreviewFrame<Floats, Indexes>> {
-    using S = api_detail::BasicPreviewFrame<Floats, Indexes>;
+template <class Floats, class Indexes, class Window>
+struct WireFields<api_detail::BasicPreviewFrame<Floats, Indexes, Window>> {
+    using S = api_detail::BasicPreviewFrame<Floats, Indexes, Window>;
     static constexpr auto fields() {
         return std::tuple{field("status", &S::status), field("revision", &S::revision),
                           field("has_data", &S::has_data), field("sequence", &S::sequence), field("time", &S::time),

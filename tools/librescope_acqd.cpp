@@ -403,6 +403,7 @@ void print_help(const char* prog) {
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
               << "  --usb-timing              Mede A2 e, em Roll/Scan, consultas e drenagens USB\n"
               << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 64)\n"
+              << "  --queue-policy <stop|drop|block> Em fila cheia: para (padrao), descarta com lacuna ou aguarda vaga\n"
               << "  --flush-ms N              Intervalo de flush do buffer C (1..60000, padrao 250)\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
               << "  --sim-ch1-hz HZ           Frequencia da senoide CH1 no simulador\n"
@@ -417,6 +418,7 @@ void print_help(const char* prog) {
               << "  --scan-gaps <arquivo>      Localiza lacunas e retoma a leitura no proximo bloco valido (JSONL)\n"
               << "  --verify                  Verifica estrutura, sequencia e CRC apos a gravacao\n"
               << "  --serve NAME DIR          Serve local control requests and record to existing DIR\n"
+              << "  --rpc-schema              Print the binary RPC contracts as JSON for external tools\n"
               << "  --help                    Exibe esta ajuda\n";
 }
 
@@ -1308,9 +1310,17 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
     return 0;
 }
 
-namespace hantek::service { int serve(int argc, char** argv, const std::atomic_bool& keep_serving); }
+namespace hantek::service {
+int serve(int argc, char** argv, const std::atomic_bool& keep_serving);
+std::string rpc_schema();
+}
 
 [[maybe_unused]] static int run_command(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--rpc-schema") {
+        // Machine-readable description of the binary RPC for external tools.
+        std::cout << hantek::service::rpc_schema() << '\n';
+        return 0;
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--inspect-usb") {
         const bool tables = argc == 3 && std::string_view(argv[2]) == "--calibration";
         if (argc != 2 && !tables) {

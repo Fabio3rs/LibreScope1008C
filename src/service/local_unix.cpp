@@ -46,7 +46,7 @@ struct Stream : Descriptor {
         do { n = recv(fd, data, size, 0); } while (n < 0 && errno == EINTR);
         return static_cast<int>(n);
     }
-    bool write(const std::string& data) {
+    bool write(std::span<const std::uint8_t> data) {
         size_t offset = 0;
         while (offset < data.size()) {
             const auto n = send(fd, data.data() + offset, data.size() - offset, MSG_NOSIGNAL);
@@ -59,7 +59,7 @@ struct Stream : Descriptor {
 };
 }
 
-void listen_local(const std::string& name, const std::atomic_bool& running, const RequestHandler& handle) {
+void listen_local(const std::string& name, const std::atomic_bool& running, const PeerFactory& factory) {
     namespace fs = std::filesystem;
     const char* xdg = std::getenv("XDG_RUNTIME_DIR");
     fs::path runtime;
@@ -97,7 +97,7 @@ void listen_local(const std::string& name, const std::atomic_bool& running, cons
     while (wait_fd(server.fd, POLLIN, [&]{return running.load();})) {
         const int client = accept(server.fd, nullptr, nullptr);
         if (client < 0 && (errno == EINTR || errno == EAGAIN)) continue;
-        peers.accept(Stream(client), handle);
+        peers.accept(Stream(client), factory);
     }
 }
 }

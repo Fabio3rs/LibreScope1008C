@@ -1,3 +1,4 @@
+#include "hantek/presentation/acquisition_client.hpp"
 #include "hantek/presentation/oscilloscope_controller.hpp"
 #include "hantek/service/socket_name.hpp"
 #include "hantek/recording/capture_reader.hpp"
@@ -24,6 +25,9 @@
 #include <numbers>
 #include <stdexcept>
 
+namespace api = hantek::service::api;
+namespace rpc = hantek::rpc;
+
 void require(bool value, const char* detail) {
     if (!value) throw std::runtime_error(detail);
 }
@@ -38,6 +42,74 @@ bool poll(Fn check, int ms = 6000) {
         QThread::msleep(20);
     }
     return false;
+}
+
+// A user-space stand-in for the service: decodes the viewer's requests and
+// answers with hand-built typed frames.
+struct FakeService {
+    QLocalSocket* peer{};
+    rpc::FrameAssembler assembler;
+    struct Request {
+        std::uint32_t id;
+        std::uint32_t request_id;
+        rpc::Bytes payload;
+    };
+    std::vector<Request> received;
+
+    bool pump() {
+        if (peer->bytesAvailable()) {
+            const auto bytes = peer->readAll();
+            assembler.feed(bytes.constData(), static_cast<std::size_t>(bytes.size()));
+            while (auto frame = assembler.next())
+                received.push_back({frame->header.id, frame->header.request_id,
+                                    rpc::Bytes(frame->payload.begin(), frame->payload.end())});
+        }
+        return !received.empty();
+    }
+    std::optional<Request> next(int ms = 6000) {
+        if (!poll([&] { return pump(); }, ms)) return std::nullopt;
+        auto request = received.front();
+        received.erase(received.begin());
+        return request;
+    }
+    bool idle(int ms = 300) {
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < ms) {
+            QCoreApplication::processEvents();
+            if (pump()) return false;
+            QThread::msleep(10);
+        }
+        return true;
+    }
+    template <class T> void send(rpc::MessageKind kind, std::uint32_t id, std::uint32_t request_id, const T& body,
+                                 std::uint16_t flags = 0) {
+        rpc::Bytes out;
+        rpc::append_message(out, kind, id, request_id, body, flags);
+        peer->write(reinterpret_cast<const char*>(out.data()), static_cast<qint64>(out.size()));
+        peer->flush();
+    }
+    template <class T> void reply(const Request& request, const T& body) {
+        send(rpc::MessageKind::Response, request.id, request.request_id, body);
+    }
+    void reject(const Request& request, std::string message) {
+        send(rpc::MessageKind::Response, request.id, request.request_id,
+             rpc::RpcError{rpc::ErrorCode::Rejected, std::move(message)}, rpc::FrameFlags::Error);
+    }
+    void status(const api::ServiceStatus& status) {
+        send(rpc::MessageKind::Event, api::StatusChanged::id, 0, status);
+    }
+    void preview(const api::PreviewFrame& frame) {
+        send(rpc::MessageKind::Event, api::PreviewEvent::id, 0, frame);
+    }
+};
+
+api::PreviewFrame trace_frame(std::uint64_t revision, std::vector<float> ch1) {
+    api::PreviewFrame frame;
+    frame.revision = revision;
+    frame.has_data = true;
+    frame.channels[0].display = std::move(ch1);
+    return frame;
 }
 
 int main(int argc, char** argv) {
@@ -62,67 +134,100 @@ int main(int argc, char** argv) {
     const auto output = dir.filePath("sessions");
     if (!QDir().mkpath(output)) return 2;
     daemon.start(QString::fromLocal8Bit(argv[1]), {"--serve", name, output});
-    QLocalSocket client;
+    hantek::presentation::AcquisitionClient client;
     try {
         require(daemon.waitForStarted(5000), "daemon startup failed");
         require(poll([&] {
-            if (client.state() == QLocalSocket::UnconnectedState)
-                client.connectToServer(hantek::service::socket_name(name));
-            return client.state() == QLocalSocket::ConnectedState || client.waitForConnected(100);
+            if (!client.is_connected()) client.connect_to(hantek::service::socket_name(name));
+            return client.is_connected() || client.wait_connected(100);
         }), "daemon unavailable");
-        auto request = [&](QJsonObject obj) {
-            client.write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n');
-            client.flush();
-            require(poll([&] { return client.canReadLine(); }), "missing service response");
-            auto reply = QJsonDocument::fromJson(client.readLine()).object();
-            require(reply.value("v").toInt() == 1, "missing protocol version");
-            return reply;
+        const auto status = [&] {
+            auto reply = client.call_sync<api::GetStatus>({});
+            require(reply.has_value(), "status failed");
+            return *reply;
         };
-        auto op = [&](QString name) { return request({{"v", 1}, {"op", name}}); };
-        require(!request({{"v", 99}, {"op", "start"}})["ok"].toBool(), "unsupported version accepted");
-        require(!op("configure")["ok"].toBool(), "invalid config accepted");
-        const auto idle = op("status");
-        require(idle["state"] == "idle", "expected idle");
-        require(!idle.contains("gap_usb_error") && !idle.contains("gap_usb_opcode") &&
-                !idle.contains("gap_usb_direction"), "idle service reported a USB interruption");
-        QJsonObject sparse{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "triggered"},
-                           {"rate", 3}, {"channel_mask", 138}, {"storage", "volts"}};
-        sparse["history_bytes"] = 256 * 1024;
-        const auto selected = request(sparse);
-        require(selected["ok"].toBool() && selected["channels"].toInt() == 3 &&
-                selected["channel_mask"].toInt() == 138, "sparse channel mask lost");
-        auto bad_profile = sparse;
-        bad_profile["channel_mask"] = 1;
-        bad_profile["channel_probes"] = QJsonObject{{"1", "unknown"}};
-        require(!request(bad_profile)["ok"].toBool() && op("status")["channel_mask"].toInt() == 138,
-                "unknown probe changed the confirmed configuration");
-        sparse["channels"] = 3;
-        require(!request(sparse)["ok"].toBool(), "ambiguous channel selection accepted");
-        auto configure = [&](QString device, QString mode, int rate) {
-            return request({{"v", 1}, {"op","configure"}, {"device", device}, {"mode", mode},
-                            {"rate", rate}, {"channels", 1}, {"storage","volts"}})["ok"].toBool();
+        const auto configure = [&](const api::AcquisitionConfig& c) { return client.call_sync<api::Configure>(c); };
+        const auto start = [&](const api::StartRequest& r = {}) { return client.call_sync<api::Start>(r); };
+        const auto stop = [&] { return client.call_sync<api::Stop>({}); };
+        const auto history = [&] {
+            auto reply = client.call_sync<api::GetHistory>({});
+            require(reply.has_value(), "history failed");
+            return *reply;
         };
-        require(configure("usb", "scan", 10) && configure("usb", "roll", 8), "valid continuous mode rejected");
-        require(!configure("sim", "scan", 10) && !configure("usb", "scan", 8) &&
-                !configure("usb", "triggered", 10) && !configure("usb","roll", 3), "invalid mode/rate accepted");
-        require(configure("sim", "triggered", 3), "failed to restore simulation");
-        QJsonObject levelRequest{{"v",1},{"op","configure"},{"device","usb"},{"mode","triggered"},
-            {"rate",1},{"channel_mask",10},{"storage","raw"},{"channel_ranges",QJsonObject{{"2","400mV"}}},
-            {"trigger_level_volts",1.0}};
-        require(!request(levelRequest)["ok"].toBool(), "level outside implicit CH2 trigger range accepted");
-        levelRequest["trigger_channel"] = 4;
-        require(request(levelRequest)["trigger_level_volts"].toDouble() == 1.0, "valid CH4 level rejected");
-        levelRequest["trigger_level_volts"] = "0";
-        require(!request(levelRequest)["ok"].toBool() && op("status")["trigger_level_volts"].toDouble() == 1.0,
+        const auto recording = [&] {
+            auto reply = client.call_sync<api::GetRecording>({});
+            require(reply.has_value(), "recording report failed");
+            return *reply;
+        };
+        const auto preview = [&](const api::PreviewRequest& r) {
+            auto reply = client.call_sync<api::GetPreview>(r);
+            require(reply.has_value(), "preview failed");
+            return std::move(*reply);
+        };
+        const auto sim = [](std::uint8_t mask, std::uint8_t rate = 3,
+                            hantek::core::AcquisitionMode mode = hantek::core::AcquisitionMode::Triggered) {
+            api::AcquisitionConfig c;
+            c.device = api::Device::Sim;
+            c.mode = mode;
+            c.rate = rate;
+            c.channel_mask = mask;
+            return c;
+        };
+        const auto usb = [](hantek::core::AcquisitionMode mode, std::uint8_t rate, std::uint8_t mask,
+                            api::Storage storage = api::Storage::Volts) {
+            api::AcquisitionConfig c;
+            c.device = api::Device::Usb;
+            c.mode = mode;
+            c.rate = rate;
+            c.channel_mask = mask;
+            c.storage = storage;
+            return c;
+        };
+        using Mode = hantek::core::AcquisitionMode;
+
+        api::HelloRequest future;
+        future.min_version = future.max_version = 99;
+        const auto hello = client.call_sync<api::Hello>(future);
+        require(!hello && hello.error().code == rpc::ErrorCode::UnsupportedVersion, "unsupported version accepted");
+        const auto supported = client.call_sync<api::Hello>(api::HelloRequest{});
+        require(supported && supported->methods.size() == 19 && supported->events.size() == 2,
+                "handshake did not list the service contracts");
+        require(!configure(sim(0)), "empty channel mask accepted");
+        const auto idle = status();
+        require(idle.state == api::State::Idle, "expected idle");
+        require(!idle.gaps.usb_cause, "idle service reported a USB interruption");
+        auto sparse = sim(138);
+        sparse.history_bytes = 256 * 1024;
+        const auto selected = configure(sparse);
+        require(selected && std::popcount(selected->config.channel_mask) == 3 &&
+                selected->config.channel_mask == 138, "sparse channel mask lost");
+        auto bad_profile = sim(1);
+        bad_profile.probes[3] = hantek::calibration::ProbeType::Voltage10X;
+        require(!configure(bad_profile) && status().config.channel_mask == 138,
+                "probe on an inactive input changed the confirmed configuration");
+        const auto configured = [&](api::AcquisitionConfig c) { return configure(c).has_value(); };
+        require(configured(usb(Mode::Scan, 10, 1)) && configured(usb(Mode::Roll, 8, 1)), "valid continuous mode rejected");
+        require(!configured(sim(1, 10, Mode::Scan)) && !configured(usb(Mode::Scan, 8, 1)) &&
+                !configured(usb(Mode::Triggered, 10, 1)) && !configured(usb(Mode::Roll, 3, 1)),
+                "invalid mode/rate accepted");
+        require(configured(sim(1)), "failed to restore simulation");
+        auto level_request = usb(Mode::Triggered, 1, 10, api::Storage::Raw);
+        level_request.ranges[1] = hantek::core::VoltageRange::Range_400mV;
+        level_request.trigger = api::TriggerSettings{};
+        level_request.trigger->level_volts = 1.0;
+        require(!configure(level_request), "level outside implicit CH2 trigger range accepted");
+        level_request.trigger->channel = 4;
+        const auto level_ok = configure(level_request);
+        require(level_ok && level_ok->config.trigger->level_volts == 1.0, "valid CH4 level rejected");
+        level_request.trigger->level_volts = std::numeric_limits<double>::quiet_NaN();
+        require(!configure(level_request) && status().config.trigger->level_volts == 1.0,
                 "invalid level changed configured state");
-        levelRequest["trigger_level_volts"] = 0;
-        levelRequest["mode"] = "roll";
-        levelRequest["rate"] = 8;
-        levelRequest.remove("trigger_channel");
-        require(!request(levelRequest)["ok"].toBool(), "Roll accepted trigger level");
-        require(configure("usb","triggered",1) && op("status")["trigger_level_volts"].toDouble(-1) == 0,
+        auto roll_level = usb(Mode::Roll, 8, 10, api::Storage::Raw);
+        roll_level.trigger = api::TriggerSettings{};
+        require(!configure(roll_level), "Roll accepted trigger settings");
+        require(configured(usb(Mode::Triggered, 1, 1)) && status().config.trigger->level_volts == 0,
                 "omitted level did not reset to zero");
-        require(configure("sim","triggered",3), "failed to restore simulation after trigger tests");
+        require(configured(sim(1)), "failed to restore simulation after trigger tests");
         const auto refreshTimer = [](const hantek::presentation::OscilloscopeController& viewer) -> const QTimer* {
             for (const auto* timer : viewer.findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
                 if (!timer->isSingleShot()) return timer;
@@ -130,6 +235,7 @@ int main(int argc, char** argv) {
             return nullptr;
         };
         QString file;
+        hantek::service::api::HistoryPage page;
         {
             hantek::presentation::OscilloscopeController gui;
             gui.set_trigger_channel(5);
@@ -137,34 +243,36 @@ int main(int argc, char** argv) {
             gui.set_mode(2);
             require(poll([&] { return gui.service_status() == "idle"; }), "GUI failed to attach");
             const auto* refresh = refreshTimer(gui);
-            require(refresh && refresh->isActive() && refresh->interval() == 150,
-                    "idle GUI did not use the slow service cadence");
+            require(refresh && !refresh->isActive(), "attached GUI polls the service instead of subscribing");
             constexpr qint64 budget = 64 * 1024 * 1024;
             gui.set_history_budget_bytes(budget);
             require(poll([&] { return gui.history_budget_bytes() == budget; }), "GUI did not confirm remote history budget");
-            const auto history = op("history");
-            require(history["budget_bytes"].toString().toLongLong() == budget &&
-                    !request({{"v", 1}, {"op", "configure_history"}, {"history_bytes", 1.5}})["ok"].toBool(),
-                    "service did not apply or validate the history budget");
-            const auto duplicate = request({{"v", 1}, {"op", "configure_history"}, {"history_bytes", static_cast<double>(budget)}});
-            require(duplicate["capture_generation"] == history["generation"], "unchanged budget reset the history");
+            const auto budgeted = history();
+            require(budgeted.configured_budget_bytes == budget, "service did not apply the history budget");
+            require(!client.call_sync<api::ConfigureHistory>(api::HistoryBudget{513u * 1024 * 1024}),
+                    "service accepted a history budget above 512 MiB");
+            const auto duplicate = client.call_sync<api::ConfigureHistory>(api::HistoryBudget{budget});
+            require(duplicate && duplicate->history.generation == budgeted.generation, "unchanged budget reset the history");
             gui.set_history_budget_bytes(256 * 1024);
             require(poll([&] { return gui.history_budget_bytes() == 256 * 1024; }), "GUI did not restore history budget");
-            int idlePolls = 0;
+            // An idle service has nothing new to say: no repeated status events.
+            poll([] { return false; }, 400); // let the budget change settle
+            int idleUpdates = 0;
             int historyUpdates = 0;
             const auto pollConnection = QObject::connect(&gui, &hantek::presentation::OscilloscopeController::serviceChanged,
-                                                         &gui, [&] { ++idlePolls; });
+                                                         &gui, [&] { ++idleUpdates; });
             const auto historyConnection = QObject::connect(&gui, &hantek::presentation::OscilloscopeController::historyTelemetryChanged,
                                                             &gui, [&] { ++historyUpdates; });
-            require(poll([&] { return idlePolls >= 2; }) && historyUpdates == 0,
-                    "unchanged idle polls refreshed history telemetry");
+            idleUpdates = historyUpdates = 0;
+            poll([] { return false; }, 600);
+            require(idleUpdates == 0 && historyUpdates == 0, "an unchanged idle service resent its status");
             QObject::disconnect(pollConnection);
             QObject::disconnect(historyConnection);
-            require(request({{"v", 1}, {"op", "configure"}, {"device", "usb"}, {"mode", "triggered"},
-                             {"storage", "raw"}, {"channel_mask", 138}, {"rate", 1},
-                             {"channel_ranges", QJsonObject{{"2","400mV"},{"8","2.5V"}}},
-                             {"trigger", "normal"}, {"trigger_edge", "falling"}, {"trigger_channel", 8}, {"trigger_level_volts",-0.25}, {"pre_trigger_percent", 37}})["ok"].toBool(),
-                    "failed to seed USB configuration");
+            auto seeded = usb(Mode::Triggered, 1, 138, api::Storage::Raw);
+            seeded.ranges[1] = hantek::core::VoltageRange::Range_400mV;
+            seeded.ranges[7] = hantek::core::VoltageRange::Range_2V5;
+            seeded.trigger = api::TriggerSettings{api::TriggerMode::Normal, api::TriggerEdge::Falling, 8, -0.25, 37};
+            require(configured(seeded), "failed to seed USB configuration");
             require(poll([&] { return gui.service_channel_mask() == 138 && gui.isChannelActive(7)
                                      && !gui.isChannelActive(0) && gui.trigger_level() == -0.25 &&
                                      gui.trigger_channel() == 7 && gui.trigger_slope() == 1; }), "GUI did not follow remote trigger or mask");
@@ -181,11 +289,12 @@ int main(int argc, char** argv) {
             require(scan.size() == 1 && scan.front().toMap()["id"].toInt() == 10 &&
                     scan.front().toMap()["hz"].toDouble() == 800, "wrong Scan rate");
             gui.configureServiceMask("usb", 137, 2);
-            require(poll([&] { auto s = op("status"); return s["channel_mask"].toInt() == 137 &&
-                s["rate"].toInt() == 2 && s["storage"] == "raw" && s["trigger"] == "normal" &&
-                s["channel_ranges"].toObject() == QJsonObject{{"8","2.5V"}} &&
-                s["pre_trigger_percent"].toInt() == 37 && s["trigger_edge"] == "falling" &&
-                s["trigger_channel"].toInt() == 8 && s["trigger_level_volts"].toDouble() == -0.25; }), "GUI lost trigger or storage selection");
+            require(poll([&] { const auto s = status().config; return s.channel_mask == 137 && s.rate == 2 &&
+                s.storage == api::Storage::Raw && s.trigger && s.trigger->mode == api::TriggerMode::Normal &&
+                s.ranges[7] == hantek::core::VoltageRange::Range_2V5 &&
+                s.ranges[1] == hantek::core::VoltageRange::Range_20V && s.trigger->pre_trigger_percent == 37 &&
+                s.trigger->edge == api::TriggerEdge::Falling && s.trigger->channel == 8 &&
+                s.trigger->level_volts == -0.25; }), "GUI lost trigger or storage selection");
             gui.configureServiceMask("usb", 137, 2, "triggered",
                                      {{"trigger", "auto"}, {"trigger_edge", "rising"}, {"trigger_channel", 4},
                                       {"channel_ranges", QJsonObject{{"1","400mV"},{"8","20V"}}}});
@@ -198,35 +307,36 @@ int main(int argc, char** argv) {
                     gui.service_settings()["pre_trigger_percent"].toInt(-1) == 0; }),
                     "GUI failed to restore first active trigger source");
             gui.configureServiceMask("usb", 137, 10, "scan");
-            require(poll([&] { auto s = op("status"); return gui.trigger_channel() == -1 && s["mode"] == "scan" && s["rate"].toInt() == 10 &&
-                    !s.contains("trigger") && s["storage"] == "raw"; }), "GUI could not configure Scan");
+            require(poll([&] { const auto s = status().config; return gui.trigger_channel() == -1 &&
+                    s.mode == Mode::Scan && s.rate == 10 && !s.trigger && s.storage == api::Storage::Raw; }),
+                    "GUI could not configure Scan");
             gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "volts"}});
             require(poll([&] { return gui.service_settings()["storage"] == "volts"; }), "GUI volts edit failed");
             gui.configureServiceMask("usb", 137, 10, "scan", {{"storage", "raw"}});
             require(poll([&] { return gui.service_settings()["storage"] == "raw"; }), "GUI raw edit failed");
             gui.configureService("sim", 2, 3);
-            require(poll([&] { return op("status")["channels"].toInt() == 2; }), "GUI configure failed");
+            require(poll([&] { return status().config.channel_mask == 3; }), "GUI configure failed");
             require(poll([&] { return gui.service_channel_mask() == 3 && gui.service_settings()["storage"] == "volts"; }),
                     "GUI did not restore simulated storage and mask");
             const auto beforePreset = gui.current_preset_name();
             require(gui.applyPreset("SEN_CRANK_INDUCTIVE"), "could not request simulated preset");
             require(gui.current_preset_name() == beforePreset, "preset committed before daemon acknowledgement");
             require(poll([&] { return gui.current_preset_name() != beforePreset &&
-                gui.service_channel_mask() == 1 && op("status")["channel_mask"].toInt() == 1 &&
-                op("status")["rate"].toInt() == 3; }), "daemon did not confirm the simulated preset");
+                gui.service_channel_mask() == 1 && status().config.channel_mask == 1 &&
+                status().config.rate == 3; }), "daemon did not confirm the simulated preset");
             const auto confirmedPreset = gui.current_preset_name();
             gui.configureServiceMask("sim", 130, 3);
             require(poll([&] { return gui.isChannelActive(7) && !gui.isChannelActive(0); }),
                     "CH2/CH8 configuration failed");
             gui.setChannelActive(7, false);
-            require(!gui.isChannelActive(7) && op("status")["channel_mask"].toInt() == 130,
+            require(!gui.isChannelActive(7) && status().config.channel_mask == 130,
                     "hiding a trace changed the recording");
             gui.setChannelActive(7, true);
             gui.configureServiceMask("sim", 130, 10, "scan");
             gui.start();
             require(poll([&] { return gui.service_status().contains("unsupported"); }),
                     "rejected configuration did not reach the viewer");
-            require(op("status")["state"] == "idle", "start ran after a rejected configuration");
+            require(status().state == api::State::Idle, "start ran after a rejected configuration");
             // No event processing between edits: the last selection restores
             // the previously confirmed mask and start must use it.
             gui.configureServiceMask("sim", 137, 3);
@@ -245,8 +355,7 @@ int main(int argc, char** argv) {
             gui.start();
             require(poll([&] { return gui.is_running() && gui.get_channel_data_copy(7).size() == 512; }),
                     "GUI did not receive bounded samples");
-            require(refresh->isActive() && refresh->interval() == 50,
-                    "active capture did not use the fast service cadence");
+            require(!refresh->isActive(), "active capture polled the service instead of receiving frames");
             require(gui.applyPreset("IGN_PRI_VOLT_CURR"), "could not request preset while acquisition is active");
             require(poll([&] { return gui.service_status().contains("acquisition in progress"); }),
                     "daemon rejection did not reach the viewer");
@@ -255,15 +364,14 @@ int main(int argc, char** argv) {
             require(gui.applyProcedure("PROC_IGN_PRI_SEC"), "could not select primary/secondary procedure");
             require(poll([&] { return gui.diagnostic_text().startsWith(QString::fromUtf8("CH2 Ignição:")); }),
                     "automatic ignition diagnosis did not consume the service's CH2 window");
-            auto data = op("latest");
-            require(data["channel_mask"].toInt() == 130, "recording used an intermediate selection");
-            require(data["latest"].toArray()[1].toArray().size() == 512, "missing CH2");
-            require(data["latest"].toArray()[2].toArray().isEmpty(), "inactive CH3 has data");
-            require(data["sample_rate_hz"].toDouble() == 200000, "wrong channel clock");
-            require(!data.contains("measurements"), "plain preview computed unsolicited measurements");
-            require(!data.contains("analysis_f32le"), "plain preview sent unsolicited analysis samples");
-            require(!data.contains("analysis_transforms"), "plain preview sent unsolicited analysis metadata");
-            require(!data.contains("preview_sample_indices"), "plain preview sent unsolicited coordinates");
+            const auto data = preview({});
+            require(data.status && data.status->config.channel_mask == 130, "recording used an intermediate selection");
+            require(data.channels[1].display.size() == 512, "missing CH2");
+            require(data.channels[2].display.empty(), "inactive CH3 has data");
+            require(data.sample_rate_hz == 200000, "wrong channel clock");
+            require(!data.channels[1].measurement, "plain preview computed unsolicited measurements");
+            require(data.channels[1].analysis.empty() && !data.analysis, "plain preview sent unsolicited analysis samples");
+            require(data.channels[1].positions.empty(), "plain preview sent unsolicited coordinates");
             require(poll([&] {
                 const auto [samples, positions] = gui.get_channel_trace_copy(1);
                 if (samples.size() != 512 || positions.size() != samples.size()) return false;
@@ -271,29 +379,30 @@ int main(int argc, char** argv) {
                     if (std::abs(positions[i] - double(i) / (positions.size() - 1)) > 1e-6) return true;
                 return false;
             }), "Qt trace did not retain nonuniform coordinates");
-            const auto positioned = request({{"v", 1}, {"op", "latest"}, {"include_preview_positions", true},
-                                              {"include_analysis_samples", true}});
-            const auto indexes = positioned["preview_sample_indices"].toArray()[1].toArray();
-            const auto trace = positioned["latest"].toArray()[1].toArray();
-            const auto full = QByteArray::fromBase64(positioned["analysis_f32le"].toArray()[1].toString().toLatin1());
-            const auto transforms = positioned["analysis_transforms"].toArray();
-            require(transforms.size() == 8 && transforms[1].toObject()["v_per_lsb"].toDouble() > 0,
+            api::PreviewRequest positioned_request;
+            positioned_request.positions = true;
+            positioned_request.analysis = true;
+            const auto positioned = preview(positioned_request);
+            const auto& indexes = positioned.channels[1].positions;
+            const auto& trace = positioned.channels[1].display;
+            const auto& full = positioned.channels[1].analysis;
+            require(positioned.analysis && positioned.channels[1].transform.v_per_lsb > 0,
                     "analysis response omitted the channel transformation");
-            const auto points = positioned["preview_source_points"].toArray()[1].toInt();
+            const auto points = positioned.channels[1].source_points;
             require(indexes.size() == 512 && indexes.size() == trace.size() &&
-                    points > 512 && full.size() == points * 4, "invalid positioned preview shape");
+                    points > 512 && full.size() == points, "invalid positioned preview shape");
             require(poll([&] {
-                const auto expected = double(points - 1) / positioned["sample_rate_hz"].toDouble();
+                const auto expected = double(points - 1) / positioned.sample_rate_hz;
                 return std::abs(gui.getChannelTimeSpan(1) - expected) < 1e-12 &&
                        std::abs(gui.time_span_seconds() - expected) < 1e-12 &&
                        gui.getChannelTimeSpan(2) == 0.0;
             }), "Qt preview time span did not match the source window");
-            int previous = -1;
-            for (qsizetype i = 0; i < indexes.size(); ++i) {
-                const int sample = indexes[i].toInt(-1);
-                require(sample >= 0 && sample >= previous && sample < points, "preview coordinates not ordered");
-                const auto bits = qFromLittleEndian<quint32>(full.constData() + sample * 4);
-                require(trace[i].toDouble() == std::bit_cast<float>(bits), "preview coordinate did not locate its sample");
+            std::uint32_t previous = 0;
+            for (size_t i = 0; i < indexes.size(); ++i) {
+                const auto sample = indexes[i];
+                require(sample >= previous && sample < points, "preview coordinates not ordered");
+                require(std::bit_cast<std::uint32_t>(trace[i]) == std::bit_cast<std::uint32_t>(full[sample]),
+                        "preview coordinate did not locate its sample");
                 previous = sample;
             }
             require(poll([&] { return gui.fft_valid() &&
@@ -306,12 +415,15 @@ int main(int argc, char** argv) {
             require(gui.getMeasurement(0, "freq") == "---", "inactive CH1 has a measurement");
             gui.setChannelCustomProbe(1, "Local current probe", 1.0, "A", 0.0);
             require(gui.getMeasurement(1, "vpp").endsWith(" V"), "local probe relabeled daemon samples");
-            auto stats = op("measurements");
-            require(stats["measurements"].toArray()[7].toObject()["vpp"].toDouble() > 0, "missing measurements");
-            require(stats["measurements"].toArray()[1].toObject()["unit"].toInt(-1) ==
-                    static_cast<int>(hantek::core::PhysicalUnit::Volts), "daemon omitted the measurement unit");
-            require(!op("start")["ok"].toBool(), "duplicate start accepted");
-            file = data["file"].toString();
+            api::PreviewRequest measure;
+            measure.traces = false;
+            measure.measurements = true;
+            const auto stats = preview(measure);
+            require(stats.channels[7].measurement && stats.channels[7].measurement->vpp > 0, "missing measurements");
+            require(stats.channels[1].measurement->unit == hantek::core::PhysicalUnit::Volts,
+                    "daemon omitted the measurement unit");
+            require(!start(), "duplicate start accepted");
+            file = QString::fromStdString(data.status->file);
             gui.set_mode(1);
             require(!gui.fft_valid() && !gui.math_valid(), "service analysis leaked into another mode");
             require(gui.trigger_channel() == 5 && gui.trigger_level() == 1.5,
@@ -320,95 +432,85 @@ int main(int argc, char** argv) {
             require(poll([&] { return gui.service_ready() && gui.is_running(); }),
                     "could not reattach to the recording");
         }
-        auto written = op("recording")["blocks"].toString().toULongLong();
-        require(poll([&] { const auto r = op("recording"); return r["state"] == "recording" &&
-            r["peak_queue_blocks"].toInt() >= 1 && r["dropped_blocks"] == "0" &&
-            r["max_write_ns"].toString().toULongLong() > 0 &&
-            r["max_flush_ns"].toString().toULongLong() > 0 &&
-            r["max_queue_wait_ns"].toString().toULongLong() > 0; }),
+        const auto written = recording().status.blocks;
+        require(poll([&] { const auto r = recording(); return r.status.state == api::State::Recording &&
+            r.peak_queue_blocks >= 1 && r.rejected_blocks + r.abandoned_blocks == 0 &&
+            r.max_write_ns > 0 && r.max_flush_ns > 0 && r.max_queue_wait_ns > 0; }),
             "recording diagnostics were unavailable during acquisition");
-        require(poll([&] { auto r = op("status"); return r["state"] == "recording" &&
-            r["blocks"].toString().toULongLong() > written && r["blocks"].toString().toULongLong() >= 4; }), "GUI destruction interrupted recording");
+        require(poll([&] { const auto r = status(); return r.state == api::State::Recording &&
+            r.blocks > written && r.blocks >= 4; }), "GUI destruction interrupted recording");
         // Emulate a slow viewer with one expensive preview request per refresh.
-        const auto slowStart = op("recording")["blocks"].toString().toULongLong();
+        const auto slowStart = recording().status.blocks;
         constexpr int refreshes = 4;
         for (int refresh = 0; refresh < refreshes; ++refresh) {
             QThread::msleep(180);
-            const auto reply = request({{"v", 1}, {"op", "latest"}, {"include_analysis_samples", true},
-                                        {"include_measurements", true}, {"include_preview_positions", true}});
-            require(reply["ok"].toBool() && !reply["analysis_f32le"].toArray()[1].toString().isEmpty(),
-                    "slow preview did not get analysis data");
+            api::PreviewRequest heavy;
+            heavy.positions = heavy.analysis = heavy.measurements = true;
+            const auto reply = preview(heavy);
+            require(!reply.channels[1].analysis.empty(), "slow preview did not get analysis data");
         }
-        const auto slowEnd = op("recording");
-        require(slowEnd["blocks"].toString().toULongLong() > slowStart + refreshes &&
-                slowEnd["dropped_blocks"] == "0" && slowEnd["sequence_gaps"] == "0",
-                "recording did not keep up independently of the slow preview");
-        require(poll([&] { return op("history")["evicted"].toString().toULongLong() > 0; }),
-                "full-rate history did not roll over its budget");
-        const auto history = op("history");
-        require(history["budget_bytes"] == "262144" && history["peak_bytes"].toString().toULongLong() <= 262144 &&
-                history["blocks"].toString().toULongLong() >= 2, "history was not bounded or lost its block boundaries");
-        QJsonObject oldBlock{{"v", 1}, {"op", "history_block"}, {"generation", history["generation"]},
-                             {"sequence", history["last_sequence"]}, {"channel", 2}};
-        const auto page = request(oldBlock);
-        require(page["ok"].toBool() && page["total_points"] == "4000" &&
-                QByteArray::fromBase64(page["analysis_f32le"].toString().toLatin1()).size() == 16000,
+        const auto slowEnd = recording();
+        require(slowEnd.status.blocks > slowStart + refreshes && slowEnd.rejected_blocks + slowEnd.abandoned_blocks == 0 &&
+                slowEnd.sequence_gaps == 0, "recording did not keep up independently of the slow preview");
+        require(poll([&] { return history().evicted > 0; }), "full-rate history did not roll over its budget");
+        const auto bounded = history();
+        require(bounded.budget_bytes == 262144 && bounded.peak_bytes <= 262144 && bounded.blocks >= 2,
+                "history was not bounded or lost its block boundaries");
+        api::HistoryBlockRequest oldBlock{bounded.generation, *bounded.last_sequence, 2, 0};
+        const auto oldPage = client.call_sync<api::GetHistoryBlock>(oldBlock);
+        require(oldPage && oldPage->total_points == 4000 && oldPage->analysis.size() == 4000,
                 "full-rate historical window unavailable");
-        oldBlock["generation"] = "0";
-        require(!request(oldBlock)["ok"].toBool(), "stale history generation matched a new session");
-        require(op("stop")["ok"].toBool(), "stop failed");
-        const auto repeatedStop = op("stop");
-        require(repeatedStop["ok"].toBool() && (repeatedStop["state"] == "stopping" ||
-                repeatedStop["state"] == "finished"), "duplicate stop changed session outcome");
-        require(poll([&] { return op("status")["state"] == "finished"; }), "service did not finalize file");
-        const auto retained = op("history");
-        const auto first = retained["first_sequence"].toString().toULongLong();
+        page = *oldPage;
+        oldBlock.generation = 0;
+        require(!client.call_sync<api::GetHistoryBlock>(oldBlock), "stale history generation matched a new session");
+        require(stop().has_value(), "stop failed");
+        const auto repeatedStop = stop();
+        require(repeatedStop && (repeatedStop->state == api::State::Stopping ||
+                repeatedStop->state == api::State::Finished), "duplicate stop changed session outcome");
+        require(poll([&] { return status().state == api::State::Finished; }), "service did not finalize file");
+        const auto retained = history();
+        const auto first = *retained.first_sequence;
         require(first > 0, "test did not expire an old history block");
-        QJsonObject region{{"v", 1}, {"op", "history_range"}, {"generation", retained["generation"]},
-                           {"sequence", QString::number(first - 1)}, {"channel", 2}, {"blocks", 3}};
-        const auto regionReply = request(region);
-        const auto spans = regionReply["spans"].toArray();
-        require(regionReply["ok"].toBool() && spans.size() == 3 &&
-                spans[0].toObject()["unavailable"] == "not_retained", "history masked an expired block");
+        api::HistoryRangeRequest region{retained.generation, first - 1, 2, 3, std::nullopt};
+        const auto regionReply = client.call_sync<api::GetHistoryRange>(region);
+        require(regionReply && regionReply->spans.size() == 3 &&
+                regionReply->spans[0].availability == api::SpanAvailability::NotRetained,
+                "history masked an expired block");
         for (int index = 1; index <= 2; ++index) {
-            const auto segment = spans[index].toObject();
-            require(segment["sequence"].toString().toULongLong() == first + index - 1 &&
-                    segment["total_points"] == "4000" &&
-                    segment["boundary_before"] == (index == 1 ? "unavailable_before" : "triggered_window") &&
-                    segment["configuration_segment"].isDouble() &&
-                    segment["configuration_segment_id"].isString() && segment["source"].isDouble() &&
-                    QByteArray::fromBase64(segment["analysis_f32le"].toString().toLatin1()).size() == 16000,
+            const auto& segment = regionReply->spans[index];
+            require(segment.sequence == first + index - 1 && segment.page && segment.page->total_points == 4000 &&
+                    segment.boundary_before == (index == 1 ? api::SpanBoundary::UnavailableBefore
+                                                           : api::SpanBoundary::TriggeredWindow) &&
+                    segment.page->analysis.size() == 4000,
                     "history did not return an independently timed complete block");
         }
-        const auto firstSpan = spans[1].toObject();
-        const auto tailPage = request({{"v", 1}, {"op", "history_block"}, {"generation", retained["generation"]},
-                                      {"sequence", firstSpan["sequence"]}, {"channel", 2}, {"offset", 17}});
-        require(tailPage["ok"].toBool() && tailPage["offset"] == 17 &&
-                tailPage["time"].isDouble() && tailPage["time"] == firstSpan["time"] &&
-                tailPage["channel_skew_ns"].isDouble() && tailPage["channel_skew_ns"].toDouble() == 0 &&
-                tailPage["channel_skew_ns"] == firstSpan["channel_skew_ns"] &&
-                !tailPage.contains("utc_anchor_ns") && !firstSpan.contains("utc_anchor_ns") &&
-                QByteArray::fromBase64(tailPage["analysis_f32le"].toString().toLatin1()) ==
-                    QByteArray::fromBase64(firstSpan["analysis_f32le"].toString().toLatin1()).mid(17 * sizeof(float)),
+        const auto& firstSpan = *regionReply->spans[1].page;
+        const auto tailPage = client.call_sync<api::GetHistoryBlock>(
+            api::HistoryBlockRequest{retained.generation, firstSpan.sequence, 2, 17});
+        require(tailPage && tailPage->offset == 17 && tailPage->time == firstSpan.time &&
+                tailPage->channel_skew_ns == 0 && tailPage->channel_skew_ns == firstSpan.channel_skew_ns &&
+                !tailPage->utc_anchor_ns && !firstSpan.utc_anchor_ns &&
+                tailPage->analysis == std::vector<float>(firstSpan.analysis.begin() + 17, firstSpan.analysis.end()),
                 "history page did not preserve its block timing and sample offset");
-        region["channel"] = 3;
-        require(request(region)["spans"].toArray()[1].toObject()["unavailable"] == "channel_absent",
+        region.channel = 3;
+        const auto absent = client.call_sync<api::GetHistoryRange>(region);
+        require(absent && absent->spans[1].availability == api::SpanAvailability::ChannelAbsent,
                 "inactive history channel implied captured samples");
-        region["sequence"] = "18446744073709551615";
-        require(!request(region)["ok"].toBool(), "overflowing history interval was accepted");
+        region.sequence = std::numeric_limits<std::uint64_t>::max();
+        require(!client.call_sync<api::GetHistoryRange>(region), "overflowing history interval was accepted");
         hantek::recording::CaptureReader reader;
         require(reader.open(QFileInfo(file).filesystemFilePath()).has_value(), "failed to open recording");
         require(reader.header().active_channels_mask == 130, "file header lost the final channel selection");
         require(reader.verify_remaining().has_value() && reader.valid_blocks_read() > written &&
                 reader.has_completion_trailer(), "recording failed verification or lacks completion trailer");
-        const auto final_recording = op("recording");
-        require(final_recording["blocks"].toString().toULongLong() == reader.valid_blocks_read() &&
-                final_recording["writer_accepted_blocks"] == final_recording["blocks"] &&
-                final_recording["unconfirmed_blocks"] == "0" &&
-                final_recording["rejected_blocks"] == "0" && final_recording["abandoned_blocks"] == "0" &&
-                final_recording["sequence_gaps"] == "0" && final_recording["flagged_overruns"] == "0" &&
-                final_recording["unpublished_usb_bytes"] == "0" &&
-                final_recording["cancelled_window_bytes"] == "0", "wrong final recording diagnostics");
+        const auto final_recording = recording();
+        require(final_recording.status.blocks == reader.valid_blocks_read() &&
+                final_recording.writer_accepted_blocks == final_recording.status.blocks &&
+                final_recording.unconfirmed_blocks == 0u &&
+                final_recording.rejected_blocks == 0 && final_recording.abandoned_blocks == 0 &&
+                final_recording.sequence_gaps == 0 && final_recording.flagged_overruns == 0 &&
+                final_recording.unpublished_usb_bytes == 0 &&
+                final_recording.cancelled_window_bytes == 0u, "wrong final recording diagnostics");
         reader.close();
         {
             constexpr double rate = 10'000.0;
@@ -568,36 +670,27 @@ int main(int argc, char** argv) {
                        inspect.get_channel_data_copy(1).empty() && !inspect.fft_valid();
             }), "replay did not resume with the restored segment");
         }
-        QJsonObject tone{{"v", 1}, {"op", "configure"}, {"device", "sim"}, {"mode", "roll"},
-                         {"rate", 3}, {"channels", 1}, {"storage", "volts"}, {"sim_ch1_hz", 1000}};
+        auto tone = sim(1, 3, Mode::Roll);
+        tone.sim_ch1_hz = 1000.0f;
         auto triggeredSingle = tone;
-        triggeredSingle["mode"] = "triggered";
-        triggeredSingle["single"] = true;
-        require(request(triggeredSingle)["single"].toBool(), "could not configure simulated Single");
+        triggeredSingle.mode = Mode::Triggered;
+        triggeredSingle.single = true;
+        const auto armedConfig = configure(triggeredSingle);
+        require(armedConfig && armedConfig->single, "could not configure simulated Single");
         auto invalidSingle = tone;
-        invalidSingle["single"] = true;
-        require(!request(invalidSingle)["ok"].toBool() && op("status")["single"].toBool(),
+        invalidSingle.single = true;
+        require(!configure(invalidSingle) && status().single,
                 "rejected Roll Single request changed the confirmed state");
-        const auto configuredRoll = request(tone);
-        require(configuredRoll["ok"].toBool() && !configuredRoll["single"].toBool(),
-                "Roll configuration retained the previous Single setting");
-        require(request({{"v", 1}, {"op", "configure_history"}, {"history_bytes", 1024 * 1024}})["ok"].toBool(),
+        const auto configuredRoll = configure(tone);
+        require(configuredRoll && !configuredRoll->single, "Roll configuration retained the previous Single setting");
+        require(client.call_sync<api::ConfigureHistory>(api::HistoryBudget{1024 * 1024}).has_value(),
                 "could not reserve history for a deep analysis window");
-        require(!op("arm_single")["ok"].toBool() && op("status")["mode"] == "roll",
+        api::StartRequest arm;
+        arm.single = true;
+        require(!start(arm) && status().config.mode == Mode::Roll,
                 "Single silently changed the continuous configuration");
-        const auto beforeInvalidStart = op("status");
-        require(!request({{"v", 1}, {"op", "start"}, {"record", "false"}})["ok"].toBool() &&
-                !request({{"v", 1}, {"op", "start"}, {"single", 1}})["ok"].toBool(),
-                "start accepted a non-boolean recording or Single flag");
-        const auto afterInvalidStart = op("status");
-        require(afterInvalidStart["state"] == beforeInvalidStart["state"] &&
-                afterInvalidStart["recording"] == beforeInvalidStart["recording"] &&
-                afterInvalidStart["single"] == beforeInvalidStart["single"] &&
-                afterInvalidStart["file"] == beforeInvalidStart["file"],
-                "invalid start changed recording state");
-        require(op("start")["ok"].toBool(), "could not start simulator Roll");
-        require(poll([&] { return op("history")["blocks"].toString().toULongLong() >= 4; }),
-                "simulator Roll did not publish four history blocks");
+        require(start().has_value(), "could not start simulator Roll");
+        require(poll([&] { return history().blocks >= 4; }), "simulator Roll did not publish four history blocks");
         {
             hantek::presentation::OscilloscopeController viewer;
             viewer.set_mode(2);
@@ -615,7 +708,7 @@ int main(int argc, char** argv) {
                     viewer.get_channel_data_copy(0).size() == 512 &&
                     viewer.fft_valid() && std::abs(viewer.fft_peak_frequency() - 1000.0) <= viewer.fft_frequency_step(); }),
                     "Qt did not analyze the contiguous Roll window");
-            require(viewer.history_budget_bytes() == op("status")["history_budget_bytes"].toString().toLongLong() &&
+            require(viewer.history_budget_bytes() == static_cast<qint64>(status().history.configured_budget_bytes) &&
                     viewer.history_used_bytes() > 0 && viewer.history_used_bytes() <= viewer.history_budget_bytes(),
                     "local analysis overwrote the service history telemetry");
             const auto initialStep = viewer.fft_frequency_step();
@@ -631,7 +724,7 @@ int main(int argc, char** argv) {
                     std::abs(viewer.fft_window_duration() * rate - 65000) < 1e-6 &&
                     std::abs(viewer.fft_peak_frequency() - 1000.0) <= step;
             }),
-                    "Qt did not compute FFT from the deep Roll window above the old IPC frame limit");
+                    "Qt did not compute FFT from the deep Roll window");
             std::cout << "Deep Roll IPC and FFT ready in " << deepAnalysisTimer.elapsed() << " ms\n";
             constexpr int geometryIterations = 32;
             qint64 fullGeometryNs = 0;
@@ -650,73 +743,52 @@ int main(int argc, char** argv) {
             std::cout << "Deep FFT plot preparation mean ns: full=" << fullGeometryNs / geometryIterations
                       << " envelope=" << envelopeGeometryNs / geometryIterations << '\n';
         }
-        require(op("stop")["ok"].toBool() &&
-                poll([&] { return op("status")["state"] == "finished"; }), "simulator Roll did not stop");
-        const auto rollHistory = op("history");
-        const auto rollSpans = request({{"v", 1}, {"op", "history_range"}, {"generation", rollHistory["generation"]},
-                                        {"sequence", rollHistory["first_sequence"]}, {"channel", 1}, {"blocks", 2}})
-                                   ["spans"].toArray();
-        require(rollSpans.size() == 2 && rollSpans[0].toObject()["boundary_before"] == "range_start" &&
-                rollSpans[1].toObject()["boundary_before"] == "contiguous" &&
-                rollSpans[1].toObject()["source"].toInt() == static_cast<int>(hantek::core::SignalSource::Simulated),
+        require(stop() && poll([&] { return status().state == api::State::Finished; }), "simulator Roll did not stop");
+        const auto rollHistory = history();
+        const auto rollRange = client.call_sync<api::GetHistoryRange>(
+            api::HistoryRangeRequest{rollHistory.generation, *rollHistory.first_sequence, 1, 2, std::nullopt});
+        require(rollRange && rollRange->spans.size() == 2 &&
+                rollRange->spans[0].boundary_before == api::SpanBoundary::RangeStart &&
+                rollRange->spans[1].boundary_before == api::SpanBoundary::Contiguous &&
+                rollRange->spans[1].page->source == hantek::core::SignalSource::Simulated,
                 "simulator Roll history lacked sample-clock continuity");
-        const auto rollAnalysis = request({{"v", 1}, {"op", "latest"}, {"include_analysis_samples", true},
-                                           {"analysis_blocks", 4}});
-        const auto rollSamples = QByteArray::fromBase64(rollAnalysis["analysis_f32le"].toArray()[0].toString().toLatin1());
-        if (!(rollAnalysis["analysis_blocks"].toInt() == 4 && rollSamples.size() == 16000 &&
-              rollAnalysis["analysis_time"].toDouble() < rollAnalysis["time"].toDouble() &&
-              rollAnalysis["latest"].toArray()[0].toArray().size() == 512))
-            std::cerr << "roll analysis: blocks=" << rollAnalysis["analysis_blocks"].toInt()
-                      << " bytes=" << rollSamples.size() << " analysis_time=" << rollAnalysis["analysis_time"].toDouble()
-                      << " time=" << rollAnalysis["time"].toDouble()
-                      << " preview=" << rollAnalysis["latest"].toArray()[0].toArray().size()
-                      << " seq=" << rollAnalysis["sequence"].toString().toStdString()
-                      << " first=" << rollHistory["first_sequence"].toString().toStdString()
-                      << " last=" << rollHistory["last_sequence"].toString().toStdString()
-                      << " history=" << QJsonDocument(request({{"v", 1}, {"op", "history_range"},
-                             {"generation", rollHistory["generation"]},
-                             {"sequence", QString::number(rollAnalysis["sequence"].toString().toULongLong() - 3)},
-                             {"channel", 1}, {"blocks", 4}})).toJson(QJsonDocument::Compact).left(1500).toStdString()
-                      << '\n';
-        require(rollAnalysis["analysis_blocks"].toInt() == 4 && rollSamples.size() == 16000 &&
-                rollAnalysis["analysis_time"].toDouble() < rollAnalysis["time"].toDouble() &&
-                rollAnalysis["latest"].toArray()[0].toArray().size() == 512,
+        api::PreviewRequest rollShape;
+        rollShape.analysis = true;
+        rollShape.analysis_blocks = 4;
+        const auto rollAnalysis = preview(rollShape);
+        const auto& rollSamples = rollAnalysis.channels[0].analysis;
+        require(rollAnalysis.analysis && rollAnalysis.analysis->blocks == 4 && rollSamples.size() == 4000 &&
+                rollAnalysis.analysis->time < rollAnalysis.time && rollAnalysis.channels[0].display.size() == 512,
                 "daemon did not separate multi-block analysis from the latest preview");
-        const auto lastAnalysisSequence = rollAnalysis["sequence"].toString().toULongLong();
+        const auto lastAnalysisSequence = rollAnalysis.sequence;
         require(lastAnalysisSequence >= 3, "multi-block analysis ended before the fourth block");
-        require(rollAnalysis["analysis_generation"] == rollHistory["generation"] &&
-                rollAnalysis["analysis_first_sequence"] == QString::number(lastAnalysisSequence - 3) &&
-                rollAnalysis["analysis_configuration_segment"].isString() &&
-                rollAnalysis["analysis_configuration_segment"] == rollSpans[1].toObject()["configuration_segment_id"] &&
-                rollAnalysis["analysis_gap_before"].isBool(),
+        require(rollAnalysis.analysis->generation == rollHistory.generation &&
+                rollAnalysis.analysis->first_sequence == lastAnalysisSequence - 3 &&
+                rollAnalysis.analysis->configuration_segment == rollRange->spans[1].page->configuration_segment,
                 "daemon did not identify the analysis interval independently of the preview");
-        const auto analysisHistory = request({{"v", 1}, {"op", "history_range"},
-            {"generation", rollHistory["generation"]}, {"sequence", QString::number(lastAnalysisSequence - 3)},
-            {"channel", 1}, {"blocks", 4}})["spans"].toArray();
-        QByteArray expectedAnalysis;
-        const auto analysisSession = rollAnalysis["analysis_session_id"].toString();
-        require(!analysisSession.isEmpty() && !page["session_id"].toString().isEmpty() &&
-                analysisSession != page["session_id"].toString(),
+        const auto analysisHistory = client.call_sync<api::GetHistoryRange>(
+            api::HistoryRangeRequest{rollHistory.generation, lastAnalysisSequence - 3, 1, 4, std::nullopt});
+        require(analysisHistory.has_value(), "analysis history unavailable");
+        std::vector<float> expectedAnalysis;
+        const auto& analysisSession = rollAnalysis.analysis->session_id;
+        require(!analysisSession.empty() && !page.session_id.empty() && analysisSession != page.session_id,
                 "restarted acquisition reused the previous session identity");
-        for (const auto span : analysisHistory) {
-            const auto block = span.toObject();
-            require(block["session_id"].toString() == analysisSession,
-                    "analysis spans crossed a session boundary");
-            expectedAnalysis += QByteArray::fromBase64(block["analysis_f32le"].toString().toLatin1());
+        for (const auto& span : analysisHistory->spans) {
+            require(span.page && span.page->session_id == analysisSession, "analysis spans crossed a session boundary");
+            expectedAnalysis.insert(expectedAnalysis.end(), span.page->analysis.begin(), span.page->analysis.end());
         }
-        require(analysisHistory.size() == 4 && rollSamples == expectedAnalysis,
+        require(analysisHistory->spans.size() == 4 && rollSamples == expectedAnalysis,
                 "multi-block analysis samples did not match the history in order");
-        const auto firstAnalysis = analysisHistory[0].toObject();
-        require(firstAnalysis["time_quality"].isDouble() &&
-                rollAnalysis["analysis_time_quality"] == firstAnalysis["time_quality"] &&
-                rollAnalysis["analysis_host_time_ns"] == firstAnalysis["host_time_ns"],
+        const auto& firstAnalysis = *analysisHistory->spans[0].page;
+        require(rollAnalysis.analysis->time_quality == firstAnalysis.time_quality &&
+                rollAnalysis.analysis->host_time_ns == firstAnalysis.host_time_ns,
                 "analysis clock metadata did not match the first block");
-        const auto rollFile = op("status")["file"].toString();
+        const auto rollFile = QString::fromStdString(status().file);
         {
             hantek::recording::CaptureReader recorded;
             require(recorded.open(QFileInfo(rollFile).filesystemFilePath()).has_value(),
                     "could not open the recording used for the analysis comparison");
-            qsizetype comparedBytes = 0;
+            std::size_t compared = 0;
             for (;;) {
                 auto batch = recorded.read_next_block();
                 if (!batch) {
@@ -728,14 +800,13 @@ int main(int argc, char** argv) {
                     continue;
                 require(batch->channels[0].size() == 1000, "recorded analysis block has an unexpected size");
                 for (const float sample : batch->channels[0]) {
-                    require(comparedBytes + 4 <= rollSamples.size() &&
-                            qFromLittleEndian<quint32>(rollSamples.constData() + comparedBytes) ==
-                                std::bit_cast<quint32>(sample),
+                    require(compared < rollSamples.size() &&
+                            std::bit_cast<std::uint32_t>(rollSamples[compared]) == std::bit_cast<std::uint32_t>(sample),
                             "daemon analysis samples differ from the persisted recording");
-                    comparedBytes += 4;
+                    ++compared;
                 }
             }
-            require(comparedBytes == rollSamples.size(), "recording lacks part of the daemon analysis interval");
+            require(compared == rollSamples.size(), "recording lacks part of the daemon analysis interval");
         }
         {
             hantek::presentation::OscilloscopeController replay;
@@ -762,31 +833,27 @@ int main(int argc, char** argv) {
             viewer.start();
             require(poll([&] { return viewer.is_running(); }) && clearedAtStart,
                     "a new acquisition exposed the previous generation's samples");
-            const auto restarted = op("status");
-            require(restarted["capture_generation"].isString() &&
-                    restarted["capture_generation"] != rollHistory["generation"],
+            require(status().history.generation != rollHistory.generation,
                     "restarted capture reused the previous generation");
-            const auto* refresh = refreshTimer(viewer);
-            require(refresh && poll([&] { return viewer.service_status() == "recording" &&
-                                                 refresh->isActive() && refresh->interval() == 50; }),
-                    "restarted Roll capture did not use the fast cadence");
+            require(poll([&] { return viewer.service_status() == "recording" &&
+                                      !viewer.get_channel_data_copy(0).empty(); }),
+                    "restarted Roll capture did not stream frames");
             viewer.stop();
-            require(poll([&] { return op("status")["state"] == "finished"; }),
+            require(poll([&] { return status().state == api::State::Finished; }),
                     "could not stop the restarted Roll capture");
-            require(poll([&] { return viewer.service_status() == "finished" &&
-                                     refresh->isActive() && refresh->interval() == 150; }),
-                    "finished Roll capture did not restore the slow cadence");
+            require(poll([&] { return viewer.service_status() == "finished"; }),
+                    "viewer did not observe the finished Roll capture");
         }
-        require(configure("sim", "triggered", 3), "could not restore Triggered mode");
+        require(configured(sim(1)), "could not restore Triggered mode");
         QString previousSingleFile;
         hantek::presentation::OscilloscopeController singleViewer;
         singleViewer.set_mode(2);
         require(poll([&] { return singleViewer.service_ready() && singleViewer.service_channel_mask() == 1; }),
                 "Single viewer did not attach");
-        for (int arm = 0; arm < 2; ++arm) {
-            if (arm == 0) {
-                const auto armed = op("arm_single");
-                require(armed["ok"].toBool() && armed["state"] == "armed", "Single did not acknowledge arming");
+        for (int round = 0; round < 2; ++round) {
+            if (round == 0) {
+                const auto armed = start(arm);
+                require(armed && armed->state == api::State::Armed, "Single did not acknowledge arming");
             } else {
                 const auto beforePreset = singleViewer.current_preset_name();
                 require(singleViewer.setProperty("recordingFlushMs", 175),
@@ -800,13 +867,14 @@ int main(int argc, char** argv) {
                         "Single preset was not acknowledged");
             }
             require(poll([&] {
-                const auto current = op("status");
-                return current["state"] == "finished" && current["file"].toString() != previousSingleFile;
+                const auto current = status();
+                return current.state == api::State::Finished &&
+                       QString::fromStdString(current.file) != previousSingleFile;
             }), "Single did not finish a new recording");
-            const auto settled = op("status");
-            const auto singleFile = settled["file"].toString();
-            require(!singleFile.isEmpty() && settled["blocks"] == "1", "Single produced more or fewer than one block");
-            require(op("recording")["flush_ms"].toInt() == (arm == 0 ? 250 : 175),
+            const auto settled = status();
+            const auto singleFile = QString::fromStdString(settled.file);
+            require(!singleFile.isEmpty() && settled.blocks == 1, "Single produced more or fewer than one block");
+            require(recording().flush_ms == (round == 0 ? 250u : 175u),
                     "Single recording did not use the expected flush interval");
             hantek::recording::CaptureReader singleReader;
             require(singleReader.open(QFileInfo(singleFile).filesystemFilePath()).has_value() &&
@@ -815,43 +883,56 @@ int main(int argc, char** argv) {
                     "Single finished before a complete block was available");
             previousSingleFile = singleFile;
         }
-        require(op("start")["ok"].toBool(), "could not start continuous simulation after Single");
-        require(op("cancel")["ok"].toBool(), "continuous cancellation failed");
-        require(poll([&] { return op("status")["state"] == "idle"; }), "cancellation did not settle idle");
-        require(op("error")["error"].toString().isEmpty(), "unexpected error");
-        for (const double bad : {0.0, 2.5, 60'001.0})
-            require(!request({{"v", 1}, {"op", "start"}, {"flush_ms", bad}})["ok"].toBool(),
-                    "invalid flush interval was accepted");
-        require(!request({{"v", 1}, {"op", "start"}, {"flush_ms", 200}, {"record", false}})["ok"].toBool(),
-                "preview-only start accepted a recording flush interval");
-        const auto repeat = request({{"v", 1}, {"op", "start"}, {"flush_ms", 200}});
-        require(repeat["ok"].toBool() && repeat["file"].toString() != file, "repeat recording failed or reused path");
-        require(poll([&] { return op("status")["blocks"].toString().toULongLong() > 0; }), "repeat start failed");
-        require(poll([&] { return op("recording")["flush_ms"].toInt() == 200; }),
-                "daemon ignored the requested flush interval");
-        op("stop");
-        require(poll([&] { return op("status")["state"] == "finished"; }), "repeat stop failed");
-        const auto rotate = [&](double bytes, bool record = true) {
-            return request({{"v", 1}, {"op", "start"}, {"rotate_bytes", bytes}, {"record", record}});
+        require(start().has_value(), "could not start continuous simulation after Single");
+        require(client.call_sync<api::Cancel>({}).has_value(), "continuous cancellation failed");
+        if (!poll([&] { return status().state == api::State::Idle; })) {
+            const auto s = status();
+            std::cerr << "state=" << api::to_string(s.state) << " error=" << s.error << " blocks=" << s.blocks << std::endl;
+            require(false, "cancellation did not settle idle");
+        }
+        require(status().error.empty(), "unexpected error");
+        const auto with_flush = [](std::uint32_t ms, std::optional<bool> record = std::nullopt) {
+            api::StartRequest r;
+            r.recording.flush_ms = ms;
+            r.record = record;
+            return r;
         };
-        require(!rotate(0)["ok"].toBool() && !rotate(1.5)["ok"].toBool() &&
-                !rotate(1, false)["ok"].toBool(), "invalid rotation request was accepted");
+        for (const std::uint32_t bad : {0u, 60'001u})
+            require(!start(with_flush(bad)), "invalid flush interval was accepted");
+        require(!start(with_flush(200, false)), "preview-only start accepted a recording flush interval");
+        api::StartRequest dropping = with_flush(200);
+        dropping.recording.queue_policy = api::QueuePolicy::Drop;
+        api::StartRequest preview_drop = dropping;
+        preview_drop.record = false;
+        require(!start(preview_drop), "preview-only start accepted a recording queue policy");
+        const auto repeat = start(dropping);
+        require(repeat && QString::fromStdString(repeat->file) != file, "repeat recording failed or reused path");
+        require(poll([&] { return status().blocks > 0; }), "repeat start failed");
+        require(poll([&] { const auto r = recording(); return r.flush_ms == 200 && r.overflow_policy == "drop"; }),
+                "daemon ignored the requested flush interval or queue policy");
+        (void)stop();
+        require(poll([&] { return status().state == api::State::Finished; }), "repeat stop failed");
+        const auto rotate = [&](std::uint64_t bytes, bool record = true) {
+            api::StartRequest r;
+            r.recording.rotate_bytes = bytes;
+            r.record = record;
+            return start(r);
+        };
+        require(!rotate(0) && !rotate(1, false), "invalid rotation request was accepted");
         const auto started = rotate(1);
-        require(started["ok"].toBool(), "rotated recording did not start");
-        require(poll([&] { return op("status")["blocks"].toString().toULongLong() >= 3; }),
-                "rotated recording did not write three blocks");
-        require(op("stop")["ok"].toBool(), "rotated recording did not stop");
-        require(poll([&] { return op("status")["state"] == "finished"; }), "rotated recording did not finish");
-        require(op("recording")["max_rotation_ns"].toString().toULongLong() > 0,
-                "recording diagnostics did not report the completed rotation");
-        QFile manifestFile(started["manifest"].toString());
+        require(started.has_value(), "rotated recording did not start");
+        require(poll([&] { return status().blocks >= 3; }), "rotated recording did not write three blocks");
+        require(stop().has_value(), "rotated recording did not stop");
+        require(poll([&] { return status().state == api::State::Finished; }), "rotated recording did not finish");
+        require(recording().max_rotation_ns > 0, "recording diagnostics did not report the completed rotation");
+        QFile manifestFile(QString::fromStdString(started->manifest));
         require(manifestFile.open(QIODevice::ReadOnly), "rotated manifest did not open");
         const auto manifest = QJsonDocument::fromJson(manifestFile.readAll()).object();
         manifestFile.close();
         const auto segments = manifest["segments"].toArray();
         require(manifest["final"].toBool() && segments.size() >= 3, "rotated manifest was incomplete");
         require(segments.first().toObject()["file_name"].toString() ==
-                QFileInfo(started["file"].toString()).fileName(), "wrong first segment in status");
+                QFileInfo(QString::fromStdString(started->file)).fileName(), "wrong first segment in status");
         for (const auto segment : segments) {
             const auto path = QFileInfo(manifestFile).dir().filePath(segment.toObject()["file_name"].toString());
             hantek::recording::CaptureReader segmentReader;
@@ -868,12 +949,12 @@ int main(int argc, char** argv) {
             viewer.start();
             require(poll([&] { return viewer.is_running() &&
                     !viewer.recording_manifest().isEmpty() &&
-                    viewer.recording_manifest() != started["manifest"].toString(); }),
+                    viewer.recording_manifest() != QString::fromStdString(started->manifest); }),
                     "viewer did not start a new rotated session");
             require(poll([&] { return QFileInfo::exists(viewer.recording_manifest()); }),
                     "viewer recording did not reach a rotation checkpoint");
             viewer.stop();
-            require(poll([&] { return op("status")["state"] == "finished"; }),
+            require(poll([&] { return status().state == api::State::Finished; }),
                     "viewer did not finish the rotated recording");
             QFile viewerManifest(viewer.recording_manifest());
             require(viewerManifest.open(QIODevice::ReadOnly), "viewer manifest was not published");
@@ -883,22 +964,20 @@ int main(int argc, char** argv) {
                     "viewer manifest did not contain multiple completed segments");
             for (const auto segment : viewerSegments) {
                 const auto path = QFileInfo(viewerManifest).dir().filePath(segment.toObject()["file_name"].toString());
-                hantek::recording::CaptureReader reader;
-                require(reader.open(QFileInfo(path).filesystemFilePath()).has_value() &&
-                        reader.audit_integrity().status == hantek::recording::CaptureIntegrityStatus::Complete,
+                hantek::recording::CaptureReader segmentReader;
+                require(segmentReader.open(QFileInfo(path).filesystemFilePath()).has_value() &&
+                        segmentReader.audit_integrity().status == hantek::recording::CaptureIntegrityStatus::Complete,
                         "viewer segment did not pass integrity audit");
             }
         }
-        const auto reserve = [&](double bytes) {
-            return request({{"v", 1}, {"op", "start"}, {"disk_reserve_bytes", bytes}});
-        };
-        require(!reserve(-1)["ok"].toBool(), "negative free-space reserve was accepted");
-        const auto reserved = reserve(9007199254740991.0);
-        require(reserved["ok"].toBool(), "valid free-space reserve was rejected synchronously");
-        require(poll([&] { return op("error")["error"].toString().contains("Espaco livre abaixo da reserva"); }),
+        api::StartRequest reserve;
+        reserve.recording.disk_reserve_bytes = 9007199254740991ull;
+        const auto reserved = start(reserve);
+        require(reserved.has_value(), "valid free-space reserve was rejected synchronously");
+        require(poll([&] { return status().error.find("Espaco livre abaixo da reserva") != std::string::npos; }),
                 "free-space diagnostic did not reach the service client");
-        require(!QFileInfo::exists(reserved["file"].toString()) &&
-                !QFileInfo::exists(reserved["manifest"].toString()), "failed reserve created recording files");
+        require(!QFileInfo::exists(QString::fromStdString(reserved->file)) &&
+                !QFileInfo::exists(QString::fromStdString(reserved->manifest)), "failed reserve created recording files");
         {
             hantek::presentation::OscilloscopeController viewer;
             viewer.set_mode(2);
@@ -908,139 +987,122 @@ int main(int argc, char** argv) {
             require(viewer.setProperty("recordingFlushMs", 175), "flush property was unavailable");
             viewer.start();
             require(poll([&] { return viewer.is_running() && !viewer.recording_manifest().isEmpty() &&
-                    viewer.recording_manifest() != reserved["manifest"].toString() &&
-                    op("status")["blocks"].toString().toULongLong() > 0; }),
+                    viewer.recording_manifest() != QString::fromStdString(reserved->manifest) &&
+                    status().blocks > 0; }),
                     "viewer did not apply the disk reserve override");
             viewer.stop();
-            require(poll([&] { return op("status")["state"] == "finished"; }),
+            require(poll([&] { return status().state == api::State::Finished; }),
                     "viewer did not finish the recording with a reserve override");
-            require(op("status")["sync_on_close"].toBool(), "viewer sync policy was not applied");
-            require(op("recording")["flush_ms"].toInt() == 175, "viewer flush interval was not applied");
+            require(status().sync_on_close, "viewer sync policy was not applied");
+            require(recording().flush_ms == 175, "viewer flush interval was not applied");
             require(QFileInfo::exists(viewer.recording_manifest()), "reserve manifest was not published");
         }
         require(QDir().rename(output, dir.filePath("completed")), "test could not move recording directory");
-        require(op("start")["ok"].toBool(), "start request failed unexpectedly");
-        require(poll([&] { auto r = op("error"); return r["state"] == "error" &&
-                !r["error"].toString().isEmpty(); }), "file-open failure did not reach client");
-        const auto failed_recording = op("recording");
-        require(failed_recording["blocks"] == "0" && failed_recording["peak_queue_blocks"].toInt(-1) == 0 &&
-                failed_recording["max_rotation_ns"] == "0",
+        require(start().has_value(), "start request failed unexpectedly");
+        require(poll([&] { const auto r = status(); return r.state == api::State::Error && !r.error.empty(); }),
+                "file-open failure did not reach client");
+        const auto failed_recording = recording();
+        require(failed_recording.status.blocks == 0 && failed_recording.peak_queue_blocks == 0 &&
+                failed_recording.max_rotation_ns == 0,
                 "failed start retained previous recording diagnostics");
 
-        // A user-space peer acknowledges the initial snapshot, then stalls a configure.
+        // A user-space peer acknowledges the subscription, then rejects, mismatches and stalls configurations.
         const auto timeoutName = name + "-timeout";
         qputenv("LIBRESCOPE_ENDPOINT", timeoutName.toLatin1());
         QLocalServer silent;
         require(silent.listen(hantek::service::socket_name(timeoutName)), "could not start timeout peer");
         hantek::presentation::OscilloscopeController waiting;
         waiting.set_mode(2);
-        auto connectPeer = [&](int mask) {
-            require(poll([&] { return silent.hasPendingConnections(); }), "viewer did not connect");
-            auto* peer = silent.nextPendingConnection();
-            require(poll([&] { return peer->canReadLine(); }), "viewer did not request status");
-            const auto snapshot = QJsonDocument::fromJson(peer->readLine()).object();
-            require(snapshot["op"] == "latest",
-                    "viewer sent a command before refreshing remote settings");
-            require(snapshot["include_analysis_samples"].toBool() && !snapshot["include_measurements"].toBool(),
-                    "viewer requested duplicate measurements alongside analysis samples");
-            QJsonObject status{{"v", 1}, {"ok", true}, {"state", "idle"}, {"device", "sim"},
-                               {"mode", "triggered"}, {"storage", "volts"}, {"rate", 3}, {"channel_mask", mask}};
-            if (mask == 1) {
-                QJsonArray traces{QJsonArray{1.0, 2.0}};
-                for (int ch = 1; ch < 8; ++ch) traces.append(QJsonArray{});
-                status["latest"] = traces;
-                status["preview_revision"] = "1";
-            }
-            peer->write(QJsonDocument(status).toJson(QJsonDocument::Compact) + '\n');
-            peer->flush();
-            require(poll([&] { return waiting.service_channel_mask() == mask; }), "viewer did not refresh remote settings");
-            return peer;
+        const auto fake_status = [](std::uint8_t mask) {
+            api::ServiceStatus s;
+            s.config.channel_mask = mask;
+            return s;
         };
-        auto* stalled = connectPeer(3);
+        auto connectPeer = [&](std::uint8_t mask) {
+            require(poll([&] { return silent.hasPendingConnections(); }), "viewer did not connect");
+            auto service = std::make_unique<FakeService>();
+            service->peer = silent.nextPendingConnection();
+            const auto subscribe = service->next();
+            require(subscribe && subscribe->id == api::Subscribe::id,
+                    "viewer sent a command before subscribing to the service state");
+            const auto shape = rpc::decode<api::SubscribeRequest>(subscribe->payload).shape;
+            require(shape.analysis && !shape.measurements,
+                    "viewer requested duplicate measurements alongside analysis samples");
+            service->reply(*subscribe, fake_status(mask));
+            if (mask == 1) service->preview(trace_frame(1, {1.0f, 2.0f}));
+            require(poll([&] { return waiting.service_channel_mask() == mask; }), "viewer did not refresh remote settings");
+            return service;
+        };
+        auto stalled = connectPeer(3);
         const auto prior = waiting.current_preset_name();
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for rejection test");
-        require(poll([&] { return stalled->canReadLine(); }), "missing preset request before rejection");
-        require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure",
-                "unexpected request before rejection");
+        auto request = stalled->next();
+        require(request && request->id == api::Configure::id, "unexpected request before rejection");
         waiting.single();
-        stalled->write("{\"v\":1,\"ok\":false,\"error\":\"preset rejected\"}\n");
-        stalled->flush();
-        require(poll([&] { return waiting.service_status() == "preset rejected" || stalled->canReadLine(); }) &&
-                waiting.service_status() == "preset rejected" && !stalled->canReadLine() &&
+        stalled->reject(*request, "preset rejected");
+        require(poll([&] { return waiting.service_status() == "preset rejected"; }) && stalled->idle() &&
                 waiting.current_preset_name() == prior,
                 "rejected configuration armed Single or changed the confirmed preset");
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for mismatched ACK");
-        require(poll([&] { return stalled->canReadLine(); }), "missing preset request before mismatched ACK");
-        auto mismatched = QJsonDocument::fromJson(stalled->readLine()).object();
-        require(mismatched["op"] == "configure", "unexpected request before mismatched ACK");
+        request = stalled->next();
+        require(request && request->id == api::Configure::id, "unexpected request before mismatched ACK");
         waiting.start();
         waiting.set_history_budget_bytes(1024 * 1024);
         waiting.single();
-        mismatched["v"] = 1;
-        mismatched["ok"] = true;
-        mismatched["state"] = "idle";
-        mismatched["channel_mask"] = 3;
-        stalled->write(QJsonDocument(mismatched).toJson(QJsonDocument::Compact) + '\n');
-        stalled->flush();
-        require(poll([&] { return stalled->canReadLine(); }), "deferred history request was lost");
-        require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure_history",
-                "mismatched configuration sent Start instead of the independent history request");
-        stalled->write("{\"v\":1,\"ok\":true,\"state\":\"idle\",\"history_bytes\":\"0\","
-                       "\"history_budget_bytes\":\"1048576\"}\n");
-        stalled->flush();
+        // History is independent of the pending configuration; starts wait for it.
+        const auto history_request = stalled->next();
+        require(history_request && history_request->id == api::ConfigureHistory::id,
+                "the independent history request was held behind the configuration");
+        require(stalled->idle(), "a start was sent before the configuration was confirmed");
+        stalled->reply(*request, fake_status(3));
+        auto history_status = fake_status(3);
+        history_status.history.configured_budget_bytes = history_status.history.budget_bytes = 1024 * 1024;
+        stalled->reply(*history_request, history_status);
         require(poll([&] { return waiting.history_budget_bytes() == 1024 * 1024; }) &&
-                !stalled->canReadLine() && waiting.current_preset_name() == prior,
+                stalled->idle() && waiting.current_preset_name() == prior,
                 "mismatched configuration armed Single or changed the confirmed preset");
         require(waiting.applyPreset("SEN_CRANK_INDUCTIVE"), "could not queue preset for timeout test");
-        require(poll([&] { return stalled->canReadLine(); }), "missing preset request");
-        require(QJsonDocument::fromJson(stalled->readLine()).object()["op"] == "configure", "wrong pending operation");
+        request = stalled->next();
+        require(request && request->id == api::Configure::id, "wrong pending operation");
         waiting.start();
         require(poll([&] { return !waiting.service_ready() && waiting.service_status().contains("Tempo limite"); },
                      7000), "configuration did not time out");
         require(waiting.current_preset_name() == prior && waiting.service_settings().isEmpty(),
                 "timed-out configuration was reported as confirmed");
-        require(!stalled->canReadLine(), "a queued start was sent after timeout");
+        require(stalled->idle(), "a queued start was sent after timeout");
         waiting.start(); // Reconnect for status; never replay the abandoned commands.
-        auto* recoveryPeer = connectPeer(1);
+        auto recovery = connectPeer(1);
         require(waiting.current_preset_name() == prior, "reconnect unexpectedly confirmed the abandoned preset");
-        require(waiting.get_channel_data_copy(0) == std::vector<float>{1.0f, 2.0f},
+        require(poll([&] { return waiting.get_channel_data_copy(0) == std::vector<float>{1.0f, 2.0f}; }),
                 "recovery peer did not publish its initial waveform");
         waiting.start();
-        require(poll([&] { return recoveryPeer->canReadLine(); }), "missing start request");
-        require(QJsonDocument::fromJson(recoveryPeer->readLine()).object()["op"] == "start",
-                "unexpected request before USB recovery");
-        const QJsonObject recovery{{"v", 1}, {"ok", true}, {"state", "acquiring"}, {"device", "usb"},
-                                   {"channel_mask", 1}, {"recovering_usb", true}, {"gap_pending_sequence", "2"},
-                                   {"gap_usb_opcode", 0xc7}, {"gap_usb_direction", "IN"},
-                                   {"latest", QJsonArray{QJsonArray{1.0, 2.0}, QJsonArray{}, QJsonArray{},
-                                       QJsonArray{}, QJsonArray{}, QJsonArray{}, QJsonArray{}, QJsonArray{}}},
-                                   {"preview_revision", "2"}};
-        recoveryPeer->write(QJsonDocument(recovery).toJson(QJsonDocument::Compact) + '\n');
-        recoveryPeer->flush();
+        request = recovery->next();
+        require(request && request->id == api::Start::id, "unexpected request before USB recovery");
+        auto recovering = fake_status(1);
+        recovering.state = api::State::Acquiring;
+        recovering.config.device = api::Device::Usb;
+        recovering.gaps.recovering_usb = true;
+        recovering.gaps.pending_sequence = 2;
+        recovering.gaps.usb_cause = api::UsbGapCause{hantek::core::DeviceError::Timeout, 0xc7, true};
+        recovery->reply(*request, recovering);
+        recovery->preview(trace_frame(2, {1.0f, 2.0f}));
         require(poll([&] { return waiting.replay_position().contains("Aguardando dados do USB") &&
                                   waiting.replay_position().contains("0xC7 IN") &&
                                   waiting.get_channel_data_copy(0).empty(); }),
                 "USB recovery status kept a stale waveform");
-        require(poll([&] { return recoveryPeer->canReadLine(); }), "viewer stopped polling during USB recovery");
-        const auto retry = QJsonDocument::fromJson(recoveryPeer->readLine()).object();
-        require(retry["op"] == "latest" && !retry.contains("if_preview_revision"),
-                "viewer asked the service to omit the post-recovery snapshot");
-        auto resumed = recovery;
-        resumed.remove("recovering_usb");
-        resumed.remove("gap_pending_sequence");
-        resumed["gap_expected_sequence"] = "2";
-        resumed["gap_resumed_sequence"] = "3";
-        resumed["gap_host_recovery_ns"] = "125000000";
-        resumed["sequence"] = "3";
-        resumed["preview_revision"] = "3";
-        QJsonArray resumedTraces{QJsonArray{3.0, 4.0}};
-        for (int ch = 1; ch < 8; ++ch) resumedTraces.append(QJsonArray{});
-        resumed["latest"] = resumedTraces;
-        QJsonArray resumedMeasurements{QJsonObject{{"rms", 3.5}, {"vpp", QJsonValue::Null}, {"min", 0.0}}};
-        for (int ch = 1; ch < 8; ++ch) resumedMeasurements.append(QJsonValue::Null);
-        resumed["measurements"] = resumedMeasurements;
-        recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
-        recoveryPeer->flush();
+        auto resumed = recovering;
+        resumed.gaps = {};
+        resumed.gaps.expected_sequence = 2;
+        resumed.gaps.resumed_sequence = 3;
+        resumed.gaps.host_recovery_ns = 125'000'000;
+        resumed.gaps.usb_cause = recovering.gaps.usb_cause;
+        recovery->status(resumed);
+        const auto nan = std::numeric_limits<double>::quiet_NaN();
+        auto resumedFrame = trace_frame(3, {3.0f, 4.0f});
+        resumedFrame.sequence = 3;
+        resumedFrame.channels[0].measurement = api::ChannelMeasurement{2, hantek::core::PhysicalUnit::Volts,
+                                                                       0.0, nan, nan, 3.5, nan, nan};
+        recovery->preview(resumedFrame);
         const auto expectedRecoveryTime = QLocale().toString(125.0, 'f', 1) + " ms (host)";
         require(poll([&] { return waiting.replay_position().contains("retomada em 3") &&
                                   waiting.replay_position().contains("0xC7 IN") &&
@@ -1050,21 +1112,14 @@ int main(int argc, char** argv) {
         require(waiting.getMeasurement(0, "vpp") == "---" && waiting.getMeasurement(0, "vtop") == "---" &&
                 waiting.getMeasurement(0, "vmin") == "0,00 V" && waiting.getMeasurement(0, "vrms") == "3,50 V",
                 "viewer confused unavailable IPC measurements with zero");
-
-        require(poll([&] { return recoveryPeer->canReadLine(); }), "viewer did not request another preview");
-        require(QJsonDocument::fromJson(recoveryPeer->readLine()).object()["op"] == "latest",
-                "unexpected request before the wide Vpp preview");
         constexpr double wideVpp = 2.0 * std::numeric_limits<float>::max();
-        auto wideMeasurement = resumedMeasurements[0].toObject();
-        wideMeasurement["vpp"] = wideVpp;
-        resumedMeasurements[0] = wideMeasurement;
-        resumed["measurements"] = resumedMeasurements;
-        resumed["preview_revision"] = "4";
-        recoveryPeer->write(QJsonDocument(resumed).toJson(QJsonDocument::Compact) + '\n');
-        recoveryPeer->flush();
+        resumedFrame.revision = 4;
+        resumedFrame.channels[0].measurement->vpp = wideVpp;
+        recovery->preview(resumedFrame);
         const auto expectedVpp = QLocale(QLocale::Portuguese, QLocale::Brazil).toString(wideVpp, 'f', 2) + " V";
         require(poll([&] { return waiting.getMeasurement(0, "vpp") == expectedVpp; }),
                 "viewer narrowed a finite IPC Vpp to float");
+        require(recovery->idle(), "viewer polled the service while frames were pushed");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();
         daemon.kill(); daemon.waitForFinished(); return 1;

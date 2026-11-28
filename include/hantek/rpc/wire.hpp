@@ -147,6 +147,11 @@ public:
 
     template <WireArithmetic T> void array(std::span<const T> values) {
         count(values.size());
+        elements(values);
+    }
+
+    // Appends numeric elements without a count (see ChunkedView).
+    template <WireArithmetic T> void elements(std::span<const T> values) {
         if constexpr (std::endian::native == std::endian::little) {
             reserve_more(values.size_bytes());
             const auto bytes = std::as_bytes(values);
@@ -253,6 +258,19 @@ template <WireArithmetic T> struct ArrayView {
 };
 template <WireArithmetic T> struct WireCodec<ArrayView<T>> {
     static void write(Writer& w, ArrayView<T> value) { w.array(value.values); }
+};
+
+// Several contiguous blocks encoded as one array, without joining them first.
+template <WireArithmetic T> struct ChunkedView {
+    std::vector<std::span<const T>> chunks;
+};
+template <WireArithmetic T> struct WireCodec<ChunkedView<T>> {
+    static void write(Writer& w, const ChunkedView<T>& value) {
+        std::size_t total = 0;
+        for (const auto chunk : value.chunks) total += chunk.size();
+        w.count(total);
+        for (const auto chunk : value.chunks) w.elements(chunk);
+    }
 };
 
 template <class T> struct WireCodec<std::optional<T>> {

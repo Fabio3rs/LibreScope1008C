@@ -175,7 +175,10 @@ if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     target_link_libraries(vendor_fft_probe PRIVATE hantek_core)
 endif()
 
-add_library(librescope_local_server STATIC src/service/local_server.cpp vendor/json11/json11.cpp)
+add_library(librescope_local_server STATIC
+    src/service/acquisition_session.cpp
+    src/service/preview_encoder.cpp
+    src/service/rpc_server.cpp)
 target_link_libraries(librescope_local_server PRIVATE hantek_core hantek_usb)
 target_link_libraries(librescope_acqd PRIVATE librescope_local_server)
 if(WIN32)
@@ -203,15 +206,24 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
     find_package(Qt${QT_VERSION_MAJOR} COMPONENTS Quick Qml QuickControls2 Concurrent QUIET)
     message(STATUS "Found Qt ${QT_VERSION_MAJOR} (${QT_VERSION})")
 
+    # Qt client of the acquisition service RPC (no GUI dependency).
+    add_library(hantek_acquisition_client STATIC
+        include/hantek/presentation/acquisition_client.hpp
+        src/presentation/acquisition_client.cpp
+        include/hantek/presentation/service_link.hpp
+        src/presentation/service_link.cpp)
+    target_link_libraries(hantek_acquisition_client PUBLIC hantek_core Qt${QT_VERSION_MAJOR}::Network)
+
     if (TARGET Qt${QT_VERSION_MAJOR}::Concurrent)
         add_library(hantek_presentation STATIC
             include/hantek/presentation/oscilloscope_controller.hpp
             include/hantek/storage/report_generator.hpp
             src/presentation/oscilloscope_controller.cpp
+        src/presentation/oscilloscope_controller_service.cpp
             src/storage/report_generator.cpp
         )
         target_link_libraries(hantek_presentation PUBLIC
-            hantek_core hantek_recording hantek_usb
+            hantek_core hantek_recording hantek_usb hantek_acquisition_client
             Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Network Qt${QT_VERSION_MAJOR}::Concurrent
         )
     endif()
@@ -219,7 +231,7 @@ if (LIBRESCOPE_BUILD_GUI AND QT_FOUND)
     # IPC benchmark: same request/decoding load as the Qt client, against librescope_acqd --serve.
     add_executable(librescope_ipc_bench tools/librescope_ipc_bench.cpp)
     target_include_directories(librescope_ipc_bench PRIVATE tools)
-    target_link_libraries(librescope_ipc_bench PRIVATE hantek_core Qt${QT_VERSION_MAJOR}::Network)
+    target_link_libraries(librescope_ipc_bench PRIVATE hantek_acquisition_client)
     if(WIN32)
         target_link_libraries(librescope_ipc_bench PRIVATE psapi)
     endif()

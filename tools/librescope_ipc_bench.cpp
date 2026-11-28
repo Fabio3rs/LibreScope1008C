@@ -7,7 +7,11 @@
 // while frames stream.
 //
 // Usage: librescope_ipc_bench ACQD [--channels N] [--rate CODE] [--seconds S]
-//        [--interval-ms MS] [--no-analysis] [--record] [--fft-points N]
+//        [--interval-ms MS] [--no-analysis] [--record] [--fft-points N] [--push [HZ]]
+//
+// --push subscribes to preview frames (at most HZ per second, default 20)
+// instead of requesting them; the first latency line then reports the age of
+// each frame from its host arrival in the daemon to its decoding in the client.
 #include "hantek/service/ipc_limits.hpp"
 #include "hantek/service/socket_name.hpp"
 #include "bench_ipc_client.hpp"
@@ -106,6 +110,7 @@ int main(int argc, char** argv) {
     bench::Load load;
     double seconds = 10;
     int interval_ms = 50;
+    int push_hz = 0;
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto next = [&] { return i + 1 < argc ? std::atof(argv[++i]) : 0.0; };
@@ -116,6 +121,7 @@ int main(int argc, char** argv) {
         else if (arg == "--no-analysis") load.analysis = false;
         else if (arg == "--record") load.record = true;
         else if (arg == "--fft-points") load.analysis_points = static_cast<int>(next());
+        else if (arg == "--push") push_hz = (i + 1 < argc && argv[i + 1][0] != '-') ? static_cast<int>(next()) : 20;
         else { std::cerr << "unknown argument " << arg << '\n'; return 2; }
     }
     if (load.channels < 1 || load.channels > 8) return 2;
@@ -170,7 +176,18 @@ int main(int argc, char** argv) {
     QElapsedTimer clock;
     clock.start();
     auto deadline = std::chrono::steady_clock::now();
-    while (clock.elapsed() < seconds * 1000.0) {
+    if (push_hz > 0) {
+        stream.subscribe(load, push_hz, [&](const bench::FrameResult& result, double age_ms) {
+            frame_ms.push_back(age_ms);
+            decode_ms.push_back(result.decode_ms);
+            ++frames;
+            bytes += result.bytes;
+            if (result.fresh) { ++new_frames; samples += result.samples; }
+        });
+        while (clock.elapsed() < seconds * 1000.0 && stream.connected()) stream.pump(50);
+        interval_ms = 0;
+    }
+    while (push_hz == 0 && clock.elapsed() < seconds * 1000.0) {
         bench::FrameResult result;
         const auto begin = std::chrono::steady_clock::now();
         if (!stream.frame(load, result)) { std::cerr << "frame failed: " << stream.last_error() << '\n'; break; }
@@ -191,10 +208,10 @@ int main(int argc, char** argv) {
     commands.join();
     (void)stream.stop();
 
-    std::printf("protocol=%s channels=%d rate=%d analysis=%d fft_points=%d record=%d interval_ms=%d seconds=%.1f\n",
-                bench::protocol_name, load.channels, load.rate, load.analysis, load.analysis_points, load.record,
+    std::printf("protocol=%s%s channels=%d rate=%d analysis=%d fft_points=%d record=%d interval_ms=%d seconds=%.1f\n",
+                bench::protocol_name, push_hz ? "-push" : "", load.channels, load.rate, load.analysis, load.analysis_points, load.record,
                 interval_ms, elapsed);
-    print_latency("frame round trip", frame_ms);
+    print_latency(push_hz ? "frame age (arrival->client)" : "frame round trip", frame_ms);
     print_latency("client decode", decode_ms);
     print_latency("status during stream", control_ms);
     std::printf("frames=%zu fresh=%zu fresh_per_s=%.1f bytes_per_frame=%.0f MiB_per_s=%.3f samples_per_fresh=%.0f\n",

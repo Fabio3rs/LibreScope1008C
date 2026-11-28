@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <condition_variable>
 #include <mutex>
 #include <ostream>
 
@@ -423,6 +424,8 @@ public:
         }
         latest_ = std::move(snapshot);
         ++revision_;
+        lock.unlock();
+        notify_change();
     }
 
     std::pair<std::string, std::optional<core::SampleBatch>> read(size_t limit, std::string_view known) const {
@@ -441,6 +444,21 @@ public:
         auto revision = std::to_string(revision_);
         if (revision == known) return {std::move(revision), {}};
         return {std::move(revision), latest_};
+    }
+
+    // Waits until the preview or its gap state changes after `seen`, or the
+    // timeout expires. Returns the current change count; consumers use it in
+    // place of polling the revision.
+    uint64_t wait_for_change(uint64_t seen, std::chrono::milliseconds timeout) const {
+        std::unique_lock lock(change_mutex_);
+        change_cv_.wait_for(lock, timeout, [&] { return changes_ != seen; });
+        return changes_;
+    }
+    // Wakes observers for a change outside the preview itself (worker exit).
+    void notify_observers() { notify_change(); }
+    [[nodiscard]] uint64_t changes() const {
+        std::lock_guard lock(change_mutex_);
+        return changes_;
     }
 
     enum class State {
@@ -488,6 +506,7 @@ public:
         is_single.store(false);
         single_acquisitions_completed.store(0);
         ++revision_;
+        notify_change();
     }
 
     [[nodiscard]] uint64_t preview_drops() const noexcept {
@@ -509,6 +528,14 @@ public:
         std::optional<UsbGapCause> last_usb_cause;
     };
 
+    // The immutable preview batch, its revision and the gap state read together.
+    struct Snapshot {
+        uint64_t revision{};
+        std::shared_ptr<const core::SampleBatch> batch;
+        GapStatus gaps;
+    };
+    [[nodiscard]] Snapshot snapshot() const;
+
     // Called after joining the producer, before starting a new USB session.
     void begin_usb_recovery(uint64_t expected, std::optional<UsbGapCause> cause = std::nullopt) {
         std::lock_guard lock(mutex_);
@@ -522,6 +549,7 @@ public:
         latest_ = std::make_shared<core::SampleBatch>();
         next_.store({}, std::memory_order_relaxed);
         ++revision_;
+        notify_change();
     }
 
     void mark_gap(uint64_t expected, uint64_t resumed) {
@@ -537,6 +565,7 @@ public:
         recovery_started_.reset();
         gaps_.pending.reset();
         gaps_.pending_usb_cause.reset();
+        notify_change();
     }
     GapStatus gap_status() const {
         std::lock_guard lock(mutex_);
@@ -554,15 +583,31 @@ public:
     }
 
 private:
+    void notify_change() {
+        {
+            std::lock_guard lock(change_mutex_);
+            ++changes_;
+        }
+        change_cv_.notify_all();
+    }
+
     mutable std::mutex mutex_;
+    mutable std::mutex change_mutex_;
+    mutable std::condition_variable change_cv_;
+    uint64_t changes_{};
     RecordingDiagnostics diagnostics_;
     GapStatus gaps_;
     std::optional<std::chrono::steady_clock::time_point> recovery_started_;
     std::shared_ptr<const core::SampleBatch> latest_ = std::make_shared<core::SampleBatch>();
-    uint64_t revision_{};
+    uint64_t revision_{1}; // 0 is never a valid revision: RPC clients use it for "none known"
     std::atomic<std::chrono::steady_clock::time_point> next_{};
     std::atomic_uint64_t preview_drops_{0};
 };
+
+inline Preview::Snapshot Preview::snapshot() const {
+    std::lock_guard lock(mutex_);
+    return {revision_, latest_, gaps_};
+}
 
 int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
                     std::ostream& errors, std::stop_token stop = {},

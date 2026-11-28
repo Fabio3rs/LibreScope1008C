@@ -81,25 +81,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     timer_ = new QTimer(this);
     connect(timer_, &QTimer::timeout, this, &OscilloscopeController::on_timer_tick);
 
-    service_.setReadBufferSize(service::max_reply_bytes);
-    connect(&service_, &QLocalSocket::connected, this, [this] {
-        preview_revision_.clear();
-        service_request({{"op", "latest"}});
-        timer_->start(150);
-    });
-    connect(&service_, &QLocalSocket::readyRead, this, &OscilloscopeController::service_reply);
-    service_reply_timer_ = new QTimer(this);
-    service_reply_timer_->setSingleShot(true);
-    service_reply_timer_->setInterval(5000);
-    connect(service_reply_timer_, &QTimer::timeout, this, [this] {
-        fail_service_connection(tr("Tempo limite de resposta do serviço. Estado remoto desconhecido."));
-    });
-    connect(&service_, &QLocalSocket::errorOccurred, this, [this] {
-        if (mode_ == 2) fail_service_connection(service_.errorString());
-    });
-    connect(&service_, &QLocalSocket::disconnected, this, [this] {
-        if (mode_ == 2) fail_service_connection(tr("Serviço desconectado. Estado remoto desconhecido."));
-    });
+    setup_service();
     start();
 }
 
@@ -128,22 +110,8 @@ void OscilloscopeController::start() {
         return;
     }
     if (mode_ == 2) {
-        if (!service_ready()) {
-            if (service_.state() == QLocalSocket::UnconnectedState) {
-                service_status_ = tr("Conectando ao serviço");
-                emit serviceChanged();
-                const auto name = qEnvironmentVariable("LIBRESCOPE_ENDPOINT", "librescope");
-                const auto endpoint = service::socket_name(name);
-                if (endpoint.isEmpty()) {
-                    service_status_ = tr("Private local socket directory or endpoint name unavailable");
-                    emit serviceChanged();
-                    return;
-                }
-                service_.connectToServer(endpoint);
-            }
-        } else {
-            request_service_acquisition("start");
-        }
+        if (!service_ready()) attach_service();
+        else request_service_acquisition(false);
         return;
     }
     if (!sim_device_) return;
@@ -157,68 +125,13 @@ void OscilloscopeController::start() {
 }
 
 void OscilloscopeController::stop() {
-    if (mode_ == 2) { service_request({{"op", "stop"}}); return; }
+    if (mode_ == 2) { request_service_stop(false); return; }
     if (sim_device_ && sim_device_->is_acquiring()) {
         (void)sim_device_->stop_acquisition();
     }
     is_running_ = false;
     timer_->stop();
     emit runningChanged(false);
-}
-
-void OscilloscopeController::fail_service_connection(const QString& reason) {
-    detach_service();
-    service_status_ = service_error_ = reason;
-    service_config_ = {};
-    clear_service_samples();
-    generator_state_origin_ = "unknown";
-    emit serviceChanged();
-    emit generatorStateChanged();
-}
-
-void OscilloscopeController::clear_service_samples() {
-    preview_revision_.clear();
-    display_sample_rate_hz_ = 0.0;
-    {
-        std::lock_guard lock(data_mutex_);
-        latest_batch_ = {}; local_history_last_.reset();
-        service_display_ = {};
-        service_analysis_has_transforms_ = false;
-        service_display_positions_ = {};
-        service_source_span_ = {};
-    }
-    stats_ = {};
-    refresh_replay_analysis();
-    if (!diagnostic_text_.isEmpty()) {
-        diagnostic_text_.clear();
-        emit diagnosticTextChanged(diagnostic_text_);
-    }
-    emit dataUpdated();
-    emit measurementsUpdated();
-}
-
-void OscilloscopeController::detach_service() {
-    timer_->stop();
-    service_reply_timer_->stop();
-    pending_ = {}; deferred_.clear(); service_error_.clear();
-    service_capture_generation_.clear();
-    {
-        const QSignalBlocker blocker(&service_);
-        service_.abort();
-    }
-    is_running_ = false;
-    if (generator_request_pending_) {
-        generator_request_pending_ = false;
-        generator_state_origin_ = "unknown";
-        generator_last_error_ = tr("Operação do gerador interrompida. Estado remoto desconhecido.");
-        emit generatorStateChanged();
-    }
-    emit runningChanged(false);
-}
-
-void OscilloscopeController::configureService(const QString& device, int channels, int rate) {
-    service_request({{"op", "configure"}, {"device", device}, {"channels", channels},
-                     {"rate", rate}, {"storage", "volts"}, {"mode", "triggered"}});
 }
 
 double OscilloscopeController::usbChannelRate(const QString& mode, int rate, int mask) const {
@@ -253,469 +166,10 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
     return options;
 }
 
-void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate, const QString& mode,
-                                                 const QJsonObject& settings) {
-    if (mask < 1 || mask > 255 || service_config_.isEmpty()) return;
-    const auto selected_mode = mode.isEmpty() ? (device == service_device_ ? service_mode() : QString("triggered")) : mode;
-    QJsonObject config = device == service_device_ ? service_config_ :
-        QJsonObject{{"mode", "triggered"}, {"storage", "volts"}};
-    config["op"] = "configure";
-    config["device"] = device;
-    config["mode"] = selected_mode;
-    if (device == "usb" && (config.contains("channel_ranges") || settings.contains("channel_ranges"))) {
-        auto ranges = settings.value("channel_ranges").toObject(config.value("channel_ranges").toObject());
-        for (int ch = 1; ch <= 8; ++ch) {
-            const auto key = QString::number(ch);
-            if (!(mask & (1 << (ch - 1))) || ranges.value(key) == "20V") ranges.remove(key);
-        }
-        config["channel_ranges"] = ranges;
-    }
-    if (device != "usb") config.remove("channel_ranges");
-    if (device == "usb" && settings.contains("storage")) config["storage"] = settings.value("storage");
-    if (device == "usb" && selected_mode == "triggered") {
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "trigger_level_volts", "pre_trigger_percent"})
-            if (settings.contains(field)) config[field] = settings.value(field);
-    }
-    const int source = config.value("trigger_channel").toInt();
-    if (selected_mode != "triggered" || source < 1 || source > 8 || !(mask & (1 << (source - 1))))
-        config.remove("trigger_channel");
-    if (selected_mode != "triggered") {
-        config.remove("trigger");
-        config.remove("trigger_edge");
-        config.remove("trigger_level_volts");
-        config.remove("pre_trigger_percent");
-    }
-    config["channel_mask"] = mask;
-    config["rate"] = rate;
-    service_request(config);
-}
-
-void OscilloscopeController::request_service_acquisition(const QString& op) {
-    QJsonObject request{{"op", op}};
-    if (recording_segment_mib_ > 0)
-        request["rotate_bytes"] = qint64(recording_segment_mib_) * 1024 * 1024;
-    if (recording_segment_seconds_ > 0)
-        request["rotate_seconds"] = recording_segment_seconds_;
-    if (recording_disk_reserve_mib_ >= 0)
-        request["disk_reserve_bytes"] = qint64(recording_disk_reserve_mib_) * 1024 * 1024;
-    if (recording_sync_on_close_) request["sync_on_close"] = true;
-    if (recording_flush_ms_ > 0) request["flush_ms"] = recording_flush_ms_;
-    service_request(request);
-}
-
-void OscilloscopeController::service_request(const QJsonObject& request) {
-    if (!service_ready()) return;
-    const auto op = request.value("op").toString();
-    if (!pending_.isEmpty()) {
-        if (op == "latest") return;
-        if (!deferred_.isEmpty() && op == "configure" && deferred_.last().value("op") == op)
-            deferred_.removeLast();
-        const auto& last = deferred_.isEmpty() ? pending_ : deferred_.last();
-        if (last != request) deferred_.append(request);
-        return;
-    }
-    if (op == "configure" && !request.contains("_preset") && request.value("device") == service_device_) {
-        auto settings = request;
-        settings.remove("op");
-        settings.remove("device");
-        auto confirmed = service_config_;
-        if (service_device_ != "usb") confirmed.remove("channel_ranges");
-        if (settings == confirmed) return;
-    }
-    if (op != "latest") service_error_.clear();
-    auto message = request;
-    message.remove("_preset");
-    message.remove("_procedure");
-    if (op == "latest") {
-        message["include_analysis_samples"] = true;
-        const bool roll = service_mode() == "roll";
-        const int points = roll && fft_enabled_ && fft_size_ > 4096 ? fft_size_ : 0;
-        if (roll) message["analysis_blocks"] = points ? service::max_analysis_blocks : 4;
-        if (points) message["analysis_points"] = points;
-        if (requested_analysis_points_ != points) {
-            requested_analysis_points_ = points;
-            preview_revision_.clear();
-        }
-        message["include_preview_positions"] = true;
-        if (!preview_revision_.isEmpty()) message["if_preview_revision"] = preview_revision_;
-    }
-    message["v"] = 1;
-    pending_ = request;
-    service_reply_timer_->start();
-    service_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
-}
-
-bool OscilloscopeController::request_service_generator(const QJsonObject& request) {
-    if (generator_request_pending_) return false;
-    if (!service_ready()) {
-        generator_last_error_ = tr("Serviço desconectado");
-        emit generatorStateChanged();
-        return false;
-    }
-    generator_request_pending_ = true;
-    generator_last_error_.clear();
-    service_request(request);
-    emit generatorStateChanged();
-    return true;
-}
-
-void OscilloscopeController::service_reply() {
-    if (!service_.canReadLine()) {
-        if (service_.bytesAvailable() >= static_cast<qint64>(service::max_reply_bytes))
-            fail_service_connection(tr("Resposta inválida do serviço"));
-        return;
-    }
-    service_reply_timer_->stop();
-    const auto reply = QJsonDocument::fromJson(service_.readLine()).object();
-    const bool generator_reply = pending_.value("op").toString().startsWith("generator_");
-    const auto discard_deferred_acquisition = [this] {
-        for (qsizetype i = 0; i < deferred_.size();) {
-            const auto op = deferred_.at(i).value("op").toString();
-            if (op == "configure") break;
-            if (op == "start" || op == "arm_single") deferred_.removeAt(i);
-            else ++i;
-        }
-    };
-    if (reply.value("v").toInt() != 1 || !reply.value("ok").toBool()) {
-        if (pending_.value("op") == "configure") discard_deferred_acquisition();
-        service_error_ = reply.value("error").toString(tr("Resposta inválida do serviço"));
-        service_status_ = service_error_;
-        if (pending_.value("op") == "configure_history") emit historyTelemetryChanged();
-        if (generator_reply) {
-            generator_last_error_ = service_error_;
-            generator_state_origin_ = "unknown";
-        }
-    } else {
-        const auto generation = reply.value("capture_generation").toString();
-        if (!generation.isEmpty() && generation != service_capture_generation_) {
-            service_capture_generation_ = generation;
-            clear_service_samples();
-        }
-        const QString state = reply.value("state").toString();
-        if (!state.isEmpty()) {
-            const bool producing = state == "recording" || state == "acquiring";
-            const int interval = producing ? 50 : 150;
-            if (timer_->interval() != interval) timer_->setInterval(interval);
-        }
-        const auto detail = reply.value("error").toString();
-        service_status_ = !detail.isEmpty() ? detail : (service_error_.isEmpty() ? state : service_error_);
-        QString gap;
-        if (reply.value("recovering_usb").toBool()) gap = tr("Leitura interrompida. Aguardando dados do USB…");
-        else if (reply.contains("gap_pending_sequence"))
-            gap = tr("Leitura interrompida na sequência %1, sem retomada.").arg(reply.value("gap_pending_sequence").toString());
-        else if (reply.contains("gap_expected_sequence"))
-            gap = tr("Lacuna: esperada sequência %1, retomada em %2").arg(reply.value("gap_expected_sequence").toString(),
-                reply.value("gap_resumed_sequence").toString());
-        const auto opcode = reply.value("gap_usb_opcode").toInt(-1);
-        const auto direction = reply.value("gap_usb_direction").toString();
-        if (!gap.isEmpty() && opcode >= 0 && opcode <= 255 && (direction == "IN" || direction == "OUT"))
-            gap += tr(" · USB 0x%1 %2").arg(QString::number(opcode, 16).toUpper(), direction);
-        if (!gap.isEmpty() && !reply.contains("gap_pending_sequence")) {
-            bool valid_recovery_time = false;
-            const auto recovery_ns = reply.value("gap_host_recovery_ns").toString().toULongLong(&valid_recovery_time);
-            if (valid_recovery_time)
-                gap += tr(" · retomada USB em %L1 ms (host)").arg(recovery_ns / 1'000'000.0, 0, 'f', 1);
-        }
-        if (gap != replay_position_) {
-            if (reply.contains("gap_pending_sequence")) clear_service_samples();
-            replay_position_ = gap;
-            emit replayPositionChanged();
-        }
-        if (reply.contains("history_bytes")) {
-            const auto reported = std::tuple{
-                reply.value("history_retained_bytes").toString(reply.value("history_bytes").toString()).toLongLong(),
-                reply.value("history_budget_bytes").toString().toLongLong(),
-                reply.value("history_blocks").toString().toInt(),
-                reply.value("history_duration_sec").toDouble()};
-            auto current = std::tie(history_used_bytes_, history_budget_bytes_, history_blocks_count_, history_duration_sec_);
-            if (current != reported || pending_.value("op") == "configure_history") {
-                current = reported;
-                emit historyTelemetryChanged();
-            }
-        }
-        service_device_ = reply.value("device").toString();
-        recording_manifest_ = reply.value("manifest").toString();
-        const int old_mask = service_channel_mask();
-        const auto old_trigger = std::tuple{trigger_channel(), trigger_level(), trigger_slope()};
-        int mask = reply.value("channel_mask").toInt();
-        const int count = reply.value("channels").toInt();
-        if (!mask && count >= 1 && count <= 8) mask = (1 << count) - 1;
-        service_config_ = {{"channel_mask", mask}, {"rate", reply.value("rate")},
-                           {"mode", reply.value("mode")}, {"storage", reply.value("storage")}};
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "trigger_level_volts", "pre_trigger_percent", "channel_ranges"})
-            if (reply.contains(field)) service_config_[field] = reply.value(field);
-        if (old_trigger != std::tuple{trigger_channel(), trigger_level(), trigger_slope()})
-            emit triggerConfigChanged();
-        service_hidden_mask_ &= mask;
-        for (int ch = 0; ch < 8; ++ch)
-            if ((old_mask ^ mask) & (1 << ch)) emit channelConfigChanged(ch);
-        const bool active = state == "starting" || state == "recording" || state == "stopping" || state == "acquiring" || state == "armed";
-        if (active != is_running_) { is_running_ = active; emit runningChanged(active); }
-        const auto acq = reply.value("acquisition_state").toString();
-        if (!acq.isEmpty() && acq != acquisition_state_) {
-            acquisition_state_ = acq;
-            emit acquisitionStateChanged(acquisition_state_);
-        }
-        const bool rec = reply.value("recording").toBool();
-        if (rec != is_recording_) {
-            is_recording_ = rec;
-            emit recordingChanged(is_recording_);
-        }
-        if (reply.contains("generator_running")) {
-            const bool gen_run = reply.value("generator_running").toBool();
-            const bool gen_cfg = reply.value("generator_configured").toBool();
-            const QString gen_orig = reply.value("generator_state_origin").toString();
-            const QString gen_err = reply.value("generator_error").toString();
-            bool changed = false;
-            if (generator_running_ != gen_run) {
-                generator_running_ = gen_run;
-                changed = true;
-            }
-            if (generator_configured_ != gen_cfg) {
-                generator_configured_ = gen_cfg;
-                changed = true;
-            }
-            if (generator_state_origin_ != gen_orig) {
-                generator_state_origin_ = gen_orig;
-                changed = true;
-            }
-            if (generator_last_error_ != gen_err) {
-                generator_last_error_ = gen_err;
-                changed = true;
-            }
-            const bool uncertain = reply.value("generator_output_uncertain").toBool();
-            if (generator_output_uncertain_ != uncertain) {
-                generator_output_uncertain_ = uncertain;
-                changed = true;
-            }
-            const int backend_points = reply.value("generator_points").toInt();
-            const double backend_step_us = gen_cfg ? reply.value("generator_period_us").toDouble() : 0;
-            if (generator_backend_points_ != backend_points || generator_backend_step_us_ != backend_step_us) {
-                generator_backend_points_ = backend_points;
-                generator_backend_step_us_ = backend_step_us;
-                changed = true;
-            }
-            if (changed) emit generatorStateChanged();
-        }
-        if (reply.contains("readback_pattern")) {
-            const auto points = reply.value("readback_pattern").toArray();
-            const bool valid = !points.isEmpty() &&
-                points.size() <= static_cast<qsizetype>(generator::DigitalPatternModel::kMaxPoints) &&
-                points.size() == reply.value("readback_points").toInt(-1) &&
-                std::all_of(points.cbegin(), points.cend(), [](const QJsonValue& value) {
-                    const int byte = value.toInt(-1);
-                    return byte >= 0 && byte <= 255;
-                });
-            if (valid) {
-                {
-                    std::lock_guard lock(generator_mutex_);
-                    generator_pattern_.set_point_count(static_cast<size_t>(points.size()));
-                    for (qsizetype i = 0; i < points.size(); ++i)
-                        generator_pattern_.set_point_mask(static_cast<size_t>(i),
-                            static_cast<uint8_t>(points.at(i).toInt()));
-                }
-                emit generatorPatternChanged();
-            } else {
-                generator_state_origin_ = "unknown";
-                generator_last_error_ = tr("Tabela de retorno do gerador inválida");
-                emit generatorStateChanged();
-            }
-        }
-        if (reply.contains("readback_supported")) {
-            generator_readback_supported_ = reply.value("readback_supported").toBool();
-            emit generatorStateChanged();
-        }
-        if (const auto preset = pending_.value("_preset").toString(); !preset.isEmpty()) {
-            if (reply.value("device") == pending_.value("device") && reply.value("mode") == pending_.value("mode") &&
-                reply.value("rate") == pending_.value("rate") && reply.value("channel_mask") == pending_.value("channel_mask") &&
-                reply.value("storage") == pending_.value("storage") &&
-                reply.value("channel_probes").toObject() == pending_.value("channel_probes").toObject() &&
-                reply.value("channel_inverts").toObject() == pending_.value("channel_inverts").toObject() &&
-                std::ranges::all_of(std::array{"channel_ranges", "trigger", "trigger_edge", "trigger_channel",
-                                     "trigger_level_volts", "pre_trigger_percent"}, [&](const char* field) {
-                    return !pending_.contains(field) || reply.value(field) == pending_.value(field);
-                }) && apply_confirmed_preset(preset)) {
-                active_procedure_id_ = pending_.value("_procedure").toString();
-            } else {
-                service_status_ = service_error_ = tr("O serviço não confirmou a configuração do preset");
-                discard_deferred_acquisition();
-            }
-        }
-        const auto data = reply.value("latest").toArray();
-        if (data.size() == 8 && !reply.contains("gap_pending_sequence")) {
-            preview_revision_ = reply.value("preview_revision").toString();
-            core::SampleBatch batch;
-            std::array<std::vector<float>, 8> display;
-            std::array<std::vector<double>, 8> positions;
-            std::array<double, 8> source_spans{};
-            const bool positioned = reply.contains("preview_sample_indices") || reply.contains("preview_source_points");
-            const auto indexes = reply.value("preview_sample_indices").toArray();
-            const auto source_points = reply.value("preview_source_points").toArray();
-            if (positioned && (indexes.size() != 8 || source_points.size() != 8)) {
-                fail_service_connection(tr("Resposta inválida do serviço"));
-                return;
-            }
-            batch.sequence_id = reply.value("sequence").toString().toULongLong();
-            batch.timestamp_seconds = reply.value("time").toDouble();
-            batch.sample_rate_hz = reply.value("sample_rate_hz").toDouble();
-            const auto source = reply.value("signal_source").toInt(-1);
-            if (source >= 0 && source <= static_cast<int>(core::SignalSource::MathChannel))
-                batch.source = static_cast<core::SignalSource>(source);
-            else if (service_device_ == "sim") batch.source = core::SignalSource::Simulated;
-            else if (service_device_ == "replay") batch.source = core::SignalSource::RecordingReplay;
-            display_sample_rate_hz_ = reply.contains("display_sample_rate_hz") ?
-                                      reply.value("display_sample_rate_hz").toDouble() : 0.0;
-            for (int ch = 0; ch < 8; ++ch) {
-                const auto values = data[ch].toArray();
-                if (values.size() > 512) { fail_service_connection(tr("Resposta inválida do serviço")); return; }
-                for (const auto value : values)
-                    display[ch].push_back(static_cast<float>(
-                        value.toDouble(std::numeric_limits<double>::quiet_NaN())));
-                if (!positioned) continue;
-                const auto offsets = indexes[ch].toArray();
-                const auto points = source_points[ch].toInt(-1);
-                if (!indexes[ch].isArray() || offsets.size() != values.size() || points < offsets.size() ||
-                    points > static_cast<int>(service::Preview::measurement_points)) {
-                    fail_service_connection(tr("Resposta inválida do serviço"));
-                    return;
-                }
-                if (points > 0 && batch.sample_rate_hz > 0.0)
-                    source_spans[ch] = double(std::max(1, points - 1)) / batch.sample_rate_hz;
-                positions[ch].reserve(offsets.size());
-                int previous = -1;
-                for (const auto offset : offsets) {
-                    const int sample = offset.toInt(-1);
-                    if (sample < 0 || sample < previous || sample >= points) {
-                        fail_service_connection(tr("Resposta inválida do serviço"));
-                        return;
-                    }
-                    positions[ch].push_back(points > 1 ? double(sample) / (points - 1) : 0.0);
-                    previous = sample;
-                }
-            }
-            const auto analysis = reply.value("analysis_f32le").toArray();
-            const auto units = reply.value("analysis_units").toArray();
-            const auto transforms = reply.value("analysis_transforms").toArray();
-            const bool has_analysis = reply.contains("analysis_f32le");
-            if (has_analysis && (analysis.size() != 8 || units.size() != 8)) {
-                fail_service_connection(tr("Resposta inválida do serviço"));
-                return;
-            }
-            if (has_analysis) {
-                const auto timeQuality = reply.value("analysis_time_quality").toInt(
-                    static_cast<int>(core::TimeQuality::InterpolatedOrInferred));
-                batch.time_quality = timeQuality >= 0 && timeQuality <= static_cast<int>(core::TimeQuality::Unknown)
-                    ? static_cast<core::TimeQuality>(timeQuality) : core::TimeQuality::Unknown;
-                bool hostTimeValid = false;
-                const auto hostTime = reply.value("analysis_host_time_ns").toString().toULongLong(&hostTimeValid);
-                if (hostTimeValid) batch.host_timestamp_ns = hostTime;
-                if (reply.value("analysis_time").isDouble())
-                    batch.timestamp_seconds = reply.value("analysis_time").toDouble();
-                bool firstSequenceValid = false;
-                const auto firstSequence = reply.value("analysis_first_sequence").toString().toULongLong(&firstSequenceValid);
-                if (firstSequenceValid && firstSequence <= batch.sequence_id)
-                    batch.sequence_id = firstSequence;
-                batch.session_id = reply.value("analysis_session_id").toString().toStdString();
-                batch.configuration_segment_id = reply.value("analysis_configuration_segment").toString().toUInt();
-                batch.has_discontinuity = reply.value("analysis_gap_before").toBool();
-                if (batch.has_discontinuity)
-                    batch.gap_duration_ns = reply.value("analysis_gap_duration_ns").toString().toULongLong();
-                for (int ch = 0; ch < 8; ++ch) {
-                    const int unit = units[ch].toInt(-1);
-                    if (!analysis[ch].isString() || unit < 0 ||
-                        unit > static_cast<int>(core::PhysicalUnit::VoltsSquared)) {
-                        fail_service_connection(tr("Resposta inválida do serviço"));
-                        return;
-                    }
-                    const auto encoded = analysis[ch].toString().toLatin1();
-                    const auto bytes = QByteArray::fromBase64Encoding(encoded, QByteArray::AbortOnBase64DecodingErrors);
-                    if (!bytes || bytes.decoded.size() % 4 || bytes.decoded.size() > static_cast<qsizetype>(service::Preview::measurement_points * 4)) {
-                        fail_service_connection(tr("Resposta inválida do serviço"));
-                        return;
-                    }
-                    auto& channel = batch.channels[ch];
-                    static_assert(sizeof(float) == sizeof(uint32_t));
-                    channel.resize(bytes.decoded.size() / sizeof(float));
-                    if (!channel.empty()) {
-                        std::memcpy(channel.data(), bytes.decoded.constData(), bytes.decoded.size());
-                    }
-                    if constexpr (std::endian::native != std::endian::little) {
-                        for (auto& sample : channel) {
-                            sample = std::bit_cast<float>(std::byteswap(std::bit_cast<uint32_t>(sample)));
-                        }
-                    }
-                    auto& transform = batch.transforms[ch];
-                    transform.unit = static_cast<core::PhysicalUnit>(unit);
-                    if (transforms.size() != 8) continue;
-                    const auto metadata = transforms.at(ch).toObject();
-                    transform.probe_attenuation = metadata.value("probe_attenuation").toDouble(transform.probe_attenuation);
-                    transform.cal_gain = metadata.value("cal_gain").toDouble(transform.cal_gain);
-                    transform.cal_zero = metadata.value("cal_zero").toDouble(transform.cal_zero);
-                    transform.v_per_lsb = metadata.value("v_per_lsb").toDouble(transform.v_per_lsb);
-                    transform.cal_offset = metadata.value("cal_offset").toDouble(transform.cal_offset);
-                    transform.inverted = metadata.value("inverted").toBool(transform.inverted);
-                    batch.channel_skew_ns[ch] = metadata.value("channel_skew_ns").toDouble();
-                }
-            }
-            {
-                std::lock_guard lock(data_mutex_);
-                service_display_ = std::move(display);
-                service_analysis_has_transforms_ = has_analysis && transforms.size() == 8;
-                service_display_positions_ = std::move(positions);
-                service_source_span_ = source_spans;
-            }
-            const auto measurements = reply.value("measurements").toArray();
-            if (has_analysis) {
-                update_channel_measurements(batch);
-                refresh_automotive_analysis(batch);
-            } else if (measurements.size() == 8) {
-                for (int ch = 0; ch < 8; ++ch) {
-                    const auto m = measurements[ch].toObject();
-                    const auto unavailable = std::numeric_limits<float>::quiet_NaN();
-                    auto value = [&](const char* field) { return static_cast<float>(m.value(field).toDouble(unavailable)); };
-                    const bool valid = !m.isEmpty();
-                    const int unit = m.value("unit").toInt(-1);
-                    if (unit >= 0 && unit <= static_cast<int>(core::PhysicalUnit::VoltsSquared))
-                        batch.transforms[ch].unit = static_cast<core::PhysicalUnit>(unit);
-                    const float freq = value("frequency");
-                    const bool freq_valid = valid && std::isfinite(freq) && freq > 0.0f;
-                    core::ChannelStatistics s{};
-                    s.min_volts = value("min");
-                    s.max_volts = value("max");
-                    s.vpp_volts = m.value("vpp").toDouble(unavailable);
-                    s.mean_volts = value("mean");
-                    s.rms_volts = value("rms");
-                    s.vamp_volts = s.top_volts = s.base_volts = s.mid_volts = unavailable;
-                    s.estimated_freq_hz = freq;
-                    s.valid = valid;
-                    s.freq_valid = freq_valid;
-                    stats_[ch] = s;
-                }
-            } else {
-                stats_ = {};
-            }
-            if (!has_analysis) {
-                { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
-                refresh_replay_analysis();
-            }
-            emit dataUpdated();
-            emit measurementsUpdated();
-        }
-    }
-    emit serviceChanged();
-    pending_ = {};
-    if (generator_reply) {
-        generator_request_pending_ = false;
-        emit generatorStateChanged();
-    }
-    while (pending_.isEmpty() && !deferred_.isEmpty())
-        service_request(deferred_.takeFirst());
-}
-
 void OscilloscopeController::single() {
     if (replay_index_cancel_ || scope_csv_loaded_ || replay_drc_) return;
     if (mode_ == 2) {
-        request_service_acquisition("arm_single");
+        request_service_acquisition(true);
         return;
     }
     if (can_export_replay()) {
@@ -737,7 +191,7 @@ void OscilloscopeController::single() {
 
 void OscilloscopeController::cancelAcquisition() {
     if (mode_ == 2) {
-        service_request({{"op", "cancel"}});
+        request_service_stop(true);
     } else {
         stop();
     }
@@ -776,6 +230,7 @@ void OscilloscopeController::set_mode(int mode) {
     replay_position_.clear();
     emit replayPositionChanged();
     service_config_ = {};
+    service_confirmed_.reset();
     service_hidden_mask_ = 0;
     emit triggerConfigChanged();
     for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
@@ -1663,48 +1118,6 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
     return true;
 }
 
-bool OscilloscopeController::request_service_preset(const QString& presetId, const QString& procedureId) {
-    const auto preset = automotive::PresetDatabase::find_by_id(presetId.toStdString());
-    if (!preset || !service_ready() || service_config_.isEmpty()) return false;
-
-    const auto rate = std::ranges::find(core::selectable_sample_rates, preset->sample_rate);
-    if (rate == core::selectable_sample_rates.end()) return false;
-    const auto mode = preset->acquisition_mode == core::AcquisitionMode::Roll ? "roll" :
-                      preset->acquisition_mode == core::AcquisitionMode::Scan ? "scan" : "triggered";
-    int mask = 0;
-    QJsonObject ranges, probes, inverts;
-    for (size_t ch = 0; ch < preset->channel_configs.size() && ch < 8; ++ch) {
-        const auto& cfg = preset->channel_configs[ch];
-        if (!cfg.enabled) continue;
-        mask |= 1 << ch;
-        const auto key = QString::number(ch + 1);
-        if (cfg.range == core::VoltageRange::Range_400mV) ranges[key] = "400mV";
-        if (cfg.range == core::VoltageRange::Range_2V5) ranges[key] = "2.5V";
-        if (cfg.probe_type != calibration::ProbeType::Voltage1X)
-            probes[key] = QString::fromLatin1(calibration::to_string(cfg.probe_type).data());
-        if (cfg.inverted) inverts[key] = true;
-    }
-    if (!mask) return false;
-
-    QJsonObject request{{"op", "configure"}, {"device", service_device_}, {"mode", mode},
-        {"storage", service_config_.value("storage")}, {"rate", static_cast<int>(rate - core::selectable_sample_rates.begin())},
-        {"channel_mask", mask}, {"channel_probes", probes}, {"channel_inverts", inverts},
-        {"_preset", presetId}, {"_procedure", procedureId}};
-    if (service_device_ == "usb") {
-        request["channel_ranges"] = ranges;
-        if (preset->acquisition_mode == core::AcquisitionMode::Triggered) {
-            const auto& trigger = preset->trigger;
-            request["trigger"] = trigger.auto_trigger ? "auto" : "normal";
-            request["trigger_edge"] = trigger.slope == core::TriggerSlope::Rising ? "rising" : "falling";
-            request["trigger_channel"] = trigger.channel + 1;
-            request["trigger_level_volts"] = trigger.level_volts;
-            request["pre_trigger_percent"] = trigger.pre_trigger_percent;
-        }
-    }
-    service_request(request);
-    return true; // queued; confirmed state is committed by service_reply()
-}
-
 bool OscilloscopeController::applyPreset(const QString& presetId) {
     return mode_ == 2 ? request_service_preset(presetId) : apply_confirmed_preset(presetId);
 }
@@ -2107,7 +1520,7 @@ double OscilloscopeController::channel_time_span_locked(size_t ch) const {
 
 void OscilloscopeController::on_timer_tick() {
     if (can_export_replay()) { advance_replay(); return; }
-    if (mode_ == 2) { service_request({{"op", "latest"}}); return; }
+    if (mode_ == 2) return;
     core::SampleBatch batch;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
@@ -2127,7 +1540,7 @@ void OscilloscopeController::on_timer_tick() {
 void OscilloscopeController::set_history_budget_bytes(qint64 bytes) {
     if (bytes < 0 || bytes > 512LL * 1024 * 1024) return;
     if (mode_ == 2) {
-        service_request({{"op", "configure_history"}, {"history_bytes", static_cast<double>(bytes)}});
+        request_service_history(static_cast<std::uint64_t>(bytes));
         return;
     }
     if (history_budget_bytes_ == bytes) return;
@@ -2248,6 +1661,7 @@ void OscilloscopeController::analyze_ignition(const std::vector<float>& ch1_samp
 void OscilloscopeController::set_fft_enabled(bool enabled) {
     if (fft_enabled_ != enabled) {
         fft_enabled_ = enabled;
+        update_service_subscription();
         emit fftEnabledChanged(enabled);
         trigger_fft_calculation();
     }
@@ -2280,6 +1694,7 @@ void OscilloscopeController::set_fft_scale(int sc) {
 void OscilloscopeController::set_fft_size(int sz) {
     if (fft_size_ != sz && dsp::FftProcessor::valid_configured_size(sz)) {
         fft_size_ = sz;
+        update_service_subscription();
         emit fftSizeChanged(sz);
         trigger_fft_calculation();
     }
@@ -3555,7 +2970,7 @@ QVariantMap OscilloscopeController::runInjectorAnalysis(int channel, int current
 
 bool OscilloscopeController::startGenerator() {
     if (mode_ == 2) {
-        return request_service_generator({{"op", "generator_start"}});
+        return request_service_generator<service::api::StartGenerator>({});
     }
     if (sim_device_) {
         if (!generator_configured_) {
@@ -3581,7 +2996,7 @@ bool OscilloscopeController::startGenerator() {
 
 bool OscilloscopeController::stopGenerator() {
     if (mode_ == 2) {
-        return request_service_generator({{"op", "generator_stop"}});
+        return request_service_generator<service::api::StopGenerator>({});
     }
     if (sim_device_) {
         const auto res = sim_device_->stop_generator();
@@ -3606,10 +3021,8 @@ bool OscilloscopeController::uploadGeneratorPattern() {
     if (positions.empty()) return false;
 
     if (mode_ == 2) {
-        QJsonArray arr;
-        for (uint8_t b : positions) arr.append(b);
-        return request_service_generator({{"op", "generator_configure"},
-            {"period_us", static_cast<int>(period_us)}, {"pattern", arr}});
+        return request_service_generator<service::api::ConfigureGenerator>(
+            service::api::GeneratorConfig{period_us, std::move(positions)});
     }
     if (sim_device_) {
         auto res = sim_device_->configure_generator(period_us, positions);
@@ -3634,7 +3047,7 @@ bool OscilloscopeController::uploadGeneratorPattern() {
 
 bool OscilloscopeController::readbackGeneratorPattern() {
     if (mode_ == 2) {
-        return request_service_generator({{"op", "generator_readback"}});
+        return request_service_generator<service::api::ReadGenerator>({});
     }
     if (sim_device_) {
         auto res = sim_device_->readback_generator_pattern();

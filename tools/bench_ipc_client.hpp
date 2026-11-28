@@ -1,21 +1,19 @@
 #pragma once
-// JSON line protocol client used by librescope_ipc_bench. It mirrors the
-// request and decoding work OscilloscopeController performs per frame.
-#include <QByteArray>
-#include <QElapsedTimer>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QLocalSocket>
+// Binary RPC client used by librescope_ipc_bench. It mirrors the request and
+// decoding work the Qt client performs per frame. The JSON line client that
+// produced the baseline in docs/architecture/ipc-benchmarks.md is in git
+// history (commit aa1d1ea8).
+#include "hantek/presentation/acquisition_client.hpp"
 
-#include <array>
-#include <cstring>
+#include <QElapsedTimer>
+
 #include <string>
-#include <vector>
 
 namespace bench {
 
-inline constexpr const char* protocol_name = "json-v1";
+namespace api = hantek::service::api;
+
+inline constexpr const char* protocol_name = "binary-v1";
 
 struct Load {
     int channels{8};
@@ -32,90 +30,94 @@ struct FrameResult {
     double decode_ms{};
 };
 
+inline api::PreviewRequest shape(const Load& load) {
+    api::PreviewRequest request;
+    request.positions = true;
+    request.analysis = load.analysis;
+    request.analysis_points = static_cast<std::uint32_t>(load.analysis_points);
+    return request;
+}
+
 class Client {
 public:
     bool connect(const QString& endpoint) {
-        socket_.connectToServer(endpoint);
-        return socket_.waitForConnected(200);
+        client_.connect_to(endpoint);
+        return client_.wait_connected(200);
     }
-    bool connected() const { return socket_.state() == QLocalSocket::ConnectedState; }
-    void close() { socket_.abort(); }
+    bool connected() const { return client_.is_connected(); }
+    void close() { client_.abort(); }
     const std::string& last_error() const { return error_; }
+    hantek::presentation::AcquisitionClient& rpc() { return client_; }
 
     bool configure(const Load& load) {
-        return ok(request({{"op", "configure"}, {"device", "sim"}, {"storage", "volts"}, {"mode", "triggered"},
-                           {"rate", load.rate}, {"channel_mask", (1 << load.channels) - 1},
-                           {"record", load.record}}));
+        api::AcquisitionConfig config;
+        config.rate = static_cast<std::uint8_t>(load.rate);
+        config.channel_mask = static_cast<std::uint8_t>((1 << load.channels) - 1);
+        config.record = load.record;
+        return ok(client_.call_sync<api::Configure>(config));
     }
-    bool start(const Load&) { return ok(request({{"op", "start"}})); }
-    bool stop() { return ok(request({{"op", "stop"}})); }
-    bool status() { return ok(request({{"op", "status"}})); }
+    bool start(const Load&) { return ok(client_.call_sync<api::Start>({})); }
+    bool stop() { return ok(client_.call_sync<api::Stop>({})); }
+    bool status() { return ok(client_.call_sync<api::GetStatus>({})); }
 
+    // One request/response preview, as the JSON client polled.
     bool frame(const Load& load, FrameResult& result) {
-        QJsonObject message{{"op", "latest"}, {"include_preview_positions", true}};
-        if (load.analysis) message["include_analysis_samples"] = true;
-        if (load.analysis_points) message["analysis_points"] = load.analysis_points;
-        if (!revision_.isEmpty()) message["if_preview_revision"] = revision_;
-        QByteArray line;
-        if (!exchange(message, line)) return false;
-        result.bytes = static_cast<size_t>(line.size());
-        QElapsedTimer decode;
-        decode.start();
-        const auto reply = QJsonDocument::fromJson(line).object();
-        if (!reply.value("ok").toBool()) { error_ = reply.value("error").toString().toStdString(); return false; }
-        revision_ = reply.value("preview_revision").toString();
-        const auto traces = reply.value("latest").toArray();
-        if (traces.size() == 8) {
-            result.fresh = true;
-            const auto positions = reply.value("preview_sample_indices").toArray();
-            for (int ch = 0; ch < 8; ++ch) {
-                for (const auto value : traces[ch].toArray()) display_[ch].push_back(static_cast<float>(value.toDouble()));
-                for (const auto value : positions[ch].toArray()) offsets_[ch].push_back(value.toDouble());
-                display_[ch].clear();
-                offsets_[ch].clear();
+        auto request = shape(load);
+        request.if_revision = revision_;
+        bool done = false;
+        bool failed = false;
+        const auto before = client_.bytes_received();
+        client_.call<api::GetPreview>(request, [&](auto reply) {
+            done = true;
+            if (!reply) { error_ = reply.error().message; failed = true; return; }
+            revision_ = reply->revision;
+            if (reply->has_data) {
+                result.fresh = true;
+                for (const auto& channel : reply->channels) result.samples += channel.analysis.size();
             }
-            const auto windows = reply.value("analysis_f32le").toArray();
-            for (const auto window : windows) {
-                const auto decoded = QByteArray::fromBase64Encoding(window.toString().toLatin1(),
-                                                                    QByteArray::AbortOnBase64DecodingErrors);
-                if (!decoded) { error_ = "invalid base64"; return false; }
-                analysis_.resize(decoded.decoded.size() / sizeof(float));
-                if (!analysis_.empty()) std::memcpy(analysis_.data(), decoded.decoded.constData(), decoded.decoded.size());
-                result.samples += analysis_.size();
-            }
-        }
-        result.decode_ms = decode.nsecsElapsed() / 1e6;
-        return true;
+            result.decode_ms = std::chrono::duration<double, std::milli>(client_.last_decode()).count();
+        });
+        QElapsedTimer clock;
+        clock.start();
+        while (!done && client_.is_connected() && clock.elapsed() < 5000) client_.wait_for_frames(5);
+        result.bytes = client_.bytes_received() - before;
+        return done && !failed;
     }
+
+    // Subscribes to preview frames; done(result, age_ms) runs per frame.
+    template <class Done> bool subscribe(const Load& load, int max_hz, Done done) {
+        client_.on_preview = [this, done](api::PreviewFrame&& frame) {
+            FrameResult result;
+            result.fresh = frame.has_data;
+            result.bytes = client_.bytes_received() - received_;
+            received_ = client_.bytes_received();
+            for (const auto& channel : frame.channels) result.samples += channel.analysis.size();
+            result.decode_ms = std::chrono::duration<double, std::milli>(client_.last_decode()).count();
+            double age_ms = 0;
+            if (frame.host_arrival_ns) {
+                const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                age_ms = (static_cast<double>(now) - static_cast<double>(*frame.host_arrival_ns)) / 1e6;
+            }
+            done(result, age_ms);
+        };
+        received_ = client_.bytes_received();
+        api::SubscribeRequest request{shape(load), static_cast<std::uint32_t>(max_hz)};
+        return ok(client_.call_sync<api::Subscribe>(request));
+    }
+    void pump(int timeout_ms) { client_.wait_for_frames(timeout_ms); }
 
 private:
-    bool exchange(const QJsonObject& request, QByteArray& line) {
-        auto message = request;
-        message["v"] = 1;
-        socket_.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
-        if (!socket_.waitForBytesWritten(5000)) { error_ = "write timeout"; return false; }
-        while (!socket_.canReadLine())
-            if (!socket_.waitForReadyRead(5000)) { error_ = "read timeout"; return false; }
-        line = socket_.readLine();
-        return true;
-    }
-    QJsonObject request(const QJsonObject& message) {
-        QByteArray line;
-        if (!exchange(message, line)) return {};
-        return QJsonDocument::fromJson(line).object();
-    }
-    bool ok(const QJsonObject& reply) {
-        if (reply.value("ok").toBool()) return true;
-        error_ = reply.value("error").toString("no reply").toStdString();
+    std::uint64_t received_{0};
+    bool ok(const auto& reply) {
+        if (reply) return true;
+        error_ = reply.error().message;
         return false;
     }
 
-    QLocalSocket socket_;
-    QString revision_;
+    hantek::presentation::AcquisitionClient client_;
+    std::uint64_t revision_{0};
     std::string error_;
-    std::array<std::vector<float>, 8> display_;
-    std::array<std::vector<double>, 8> offsets_;
-    std::vector<float> analysis_;
 };
 
 } // namespace bench

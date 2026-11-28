@@ -21,7 +21,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLocalSocket>
+#include "hantek/presentation/acquisition_client.hpp"
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QThread>
@@ -432,38 +432,33 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
     QDir().mkpath(output);
 
     daemon.start(daemon_path, {"--serve", name, output});
-    QLocalSocket client;
+    hantek::presentation::AcquisitionClient client;
+    namespace api = hantek::service::api;
+    using hantek::rpc::Empty;
 
     try {
         require(daemon.waitForStarted(5000), "daemon startup failed");
         require(poll_condition([&] {
-            if (client.state() == QLocalSocket::UnconnectedState)
-                client.connectToServer(hantek::service::socket_name(name));
-            return client.state() == QLocalSocket::ConnectedState || client.waitForConnected(100);
+            if (!client.is_connected()) client.connect_to(hantek::service::socket_name(name));
+            return client.is_connected() || client.wait_connected(100);
         }), "daemon unavailable");
 
-        auto request = [&](QJsonObject obj) -> QJsonObject {
-            obj["v"] = 1;
-            client.write(QJsonDocument(obj).toJson(QJsonDocument::Compact) + '\n');
-            client.flush();
-            require(poll_condition([&] { return client.canReadLine(); }), "missing service response");
-            return QJsonDocument::fromJson(client.readLine()).object();
+        const auto status = [&] {
+            auto reply = client.call_sync<api::GetStatus>({});
+            require(reply.has_value(), "status failed");
+            return *reply;
+        };
+        const auto configure = [&](std::uint32_t period, std::vector<std::uint8_t> pattern) {
+            return client.call_sync<api::ConfigureGenerator>(api::GeneratorConfig{period, std::move(pattern)});
         };
 
         // 1. Status inicial
-        auto st0 = request({{"op", "status"}});
-        require(st0.value("ok").toBool(), "Initial status failed");
-        require(!st0.value("generator_running").toBool(), "Generator initially not running");
-        require(!st0.value("generator_configured").toBool(), "Generator initially not configured");
-        require(st0.value("generator_state_origin").toString() == "unknown", "Origin initially unknown");
-        for (double period : {0.5, 40.5, 4294967296.0, 1e100}) {
-            require(!request({{"op", "generator_configure"}, {"period_us", period},
-                              {"pattern", QJsonArray{255}}}).value("ok").toBool(),
-                    "invalid generator period was accepted");
-        }
-        require(!request({{"op", "generator_configure"}, {"period_us", 40},
-                          {"pattern", QJsonArray{1.5}}}).value("ok").toBool(),
-                "fractional generator position was accepted");
+        const auto st0 = status();
+        require(!st0.generator.running, "Generator initially not running");
+        require(!st0.generator.configured, "Generator initially not configured");
+        require(st0.generator.origin == api::GeneratorOrigin::Unknown, "Origin initially unknown");
+        // Fractional or out-of-range periods cannot be encoded; zero and empty remain invalid.
+        require(!configure(0, {255}) && !configure(40, {}), "invalid generator configuration was accepted");
 
         hantek::presentation::OscilloscopeController viewer;
         viewer.set_mode(2);
@@ -475,35 +470,33 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         }) && viewer.generator_state_origin() == "unknown",
                 "controller did not publish the readback rejection");
 
-        const auto long_interval = request({{"op", "generator_configure"}, {"period_us", 3'000'000'000.0},
-                                            {"pattern", QJsonArray{255}}});
-        require(long_interval.value("ok").toBool() &&
-                    long_interval.value("generator_period_us").toDouble() == 3'000'000'000.0,
+        const auto long_interval = configure(3'000'000'000u, {255});
+        require(long_interval && long_interval->generator.period_us == 3'000'000'000u,
                 "daemon did not preserve an unsigned generator interval");
 
         // 2. Configura gerador via IPC
-        QJsonArray pat_arr;
-        for (int i = 0; i < 40; ++i) pat_arr.append((i % 2 == 0) ? 0xFF : 0x00);
-        auto cfg_reply = request({{"op", "generator_configure"}, {"period_us", 40}, {"pattern", pat_arr}});
-        require(cfg_reply.value("ok").toBool(), "generator_configure failed");
-        require(cfg_reply.value("generator_configured").toBool(), "generator_configured must be true");
-        require(cfg_reply.value("generator_points").toInt() == 40, "generator_points mismatch");
-        require(cfg_reply.value("generator_period_us").toInt() == 40, "generator_period_us mismatch");
-        require(cfg_reply.value("generator_state_origin").toString() == "inferred_confirmed", "State origin mismatch");
+        std::vector<std::uint8_t> pattern;
+        for (int i = 0; i < 40; ++i) pattern.push_back((i % 2 == 0) ? 0xFF : 0x00);
+        const auto cfg_reply = configure(40, pattern);
+        require(cfg_reply.has_value(), "generator configure failed");
+        require(cfg_reply->generator.configured, "generator must be configured");
+        require(cfg_reply->generator.points == 40, "generator points mismatch");
+        require(cfg_reply->generator.period_us == 40, "generator period mismatch");
+        require(cfg_reply->generator.origin == api::GeneratorOrigin::InferredConfirmed, "State origin mismatch");
 
         // 3. Inicia gerador via IPC
-        auto start_reply = request({{"op", "generator_start"}});
-        require(start_reply.value("ok").toBool(), "generator_start failed");
-        require(start_reply.value("generator_running").toBool(), "generator_running must be true");
-        require(start_reply.value("generator_state_origin").toString() == "inferred_confirmed", "State origin mismatch");
+        const auto start_reply = client.call_sync<api::StartGenerator>({});
+        require(start_reply && start_reply->generator.running, "generator start failed");
+        require(start_reply->generator.origin == api::GeneratorOrigin::InferredConfirmed, "State origin mismatch");
 
-        require(!request({{"op", "start"}, {"record", false}}).value("ok").toBool(),
+        api::StartRequest preview_only;
+        preview_only.record = false;
+        require(!client.call_sync<api::Start>(preview_only),
                 "acquisition discarded a device with an active generator");
 
         // 4. Consulta status e verifica persistência do estado
-        auto st1 = request({{"op", "status"}});
-        require(st1.value("generator_running").toBool(), "status must report generator running");
-        require(st1.value("generator_configured").toBool(), "status must report generator configured");
+        const auto st1 = status();
+        require(st1.generator.running && st1.generator.configured, "status must report the configured generator");
 
         require(poll_condition([&] { return viewer.service_ready() && viewer.generator_running(); }),
                 "controller did not observe the active generator");
@@ -517,17 +510,14 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(viewer.current_session_file() == savedSession && viewer.generator_running() &&
                 !viewer.session_warnings().isEmpty(),
                 "reset changed the session or hid the active generator");
-        require(request({{"op", "status"}}).value("generator_running").toBool(),
-                "blocked restoration changed the daemon output");
+        require(status().generator.running, "blocked restoration changed the daemon output");
 
         // 5. Readback via IPC
-        auto rb_reply = request({{"op", "generator_readback"}});
-        require(rb_reply.value("ok").toBool(), "generator_readback failed");
-        require(rb_reply.value("readback_points").toInt() == 40, "readback_points mismatch");
-        require(rb_reply.value("generator_state_origin").toString() == "device_reported", "Origin must be device_reported");
-        auto rb_arr = rb_reply.value("readback_pattern").toArray();
-        require(rb_arr.size() == 40, "Readback array size mismatch");
-        require(rb_arr[0].toInt() == 0xFF && rb_arr[1].toInt() == 0x00, "Readback byte contents mismatch");
+        const auto rb_reply = client.call_sync<api::ReadGenerator>({});
+        require(rb_reply && rb_reply->supported, "generator readback failed");
+        require(rb_reply->pattern.size() == 40, "readback size mismatch");
+        require(rb_reply->status.generator.origin == api::GeneratorOrigin::DeviceReported, "Origin must be device_reported");
+        require(rb_reply->pattern[0] == 0xFF && rb_reply->pattern[1] == 0x00, "Readback byte contents mismatch");
 
         // A preview observer reads the model synchronously on notification.
         bool observer_received_pattern = false;
@@ -547,16 +537,16 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
                 "readback did not update the preview observer");
 
         // 6. Para gerador via IPC
-        auto stop_reply = request({{"op", "generator_stop"}});
-        require(stop_reply.value("ok").toBool(), "generator_stop failed");
-        require(!stop_reply.value("generator_running").toBool(), "generator_running must be false");
+        const auto stop_reply = client.call_sync<api::StopGenerator>({});
+        require(stop_reply && !stop_reply->generator.running, "generator stop failed");
         require(poll_condition([&] { return !viewer.generator_running(); }) &&
                 viewer.restoreSession(savedSession).value("success").toBool(),
                 "controller could not restore after generator stop");
 
         require(!viewer.generator_request_pending(),
                 "session restore queued a generator operation");
-        require(request({{"op", "generator_readback"}}).value("readback_pattern").toArray() == pat_arr,
+        const auto after_restore = client.call_sync<api::ReadGenerator>({});
+        require(after_restore && after_restore->pattern == pattern,
                 "session restore replaced the remote generator pattern");
 
         viewer.resetToDefaults();
@@ -564,27 +554,24 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
                 "local reset changed the known remote generator state");
 
         // 7. Reconnect invalida inferências para "unknown"
-        auto rec_reply = request({{"op", "reconnect"}});
-        require(rec_reply.value("ok").toBool(), "reconnect failed");
-        require(rec_reply.value("generator_state_origin").toString() == "unknown", "Reconnect must invalidate state origin to unknown");
-        require(!rec_reply.value("generator_configured").toBool() &&
-                rec_reply.value("generator_points").toInt() == 0 &&
-                rec_reply.value("generator_period_us").toInt() == 0,
+        const auto rec_reply = client.call_sync<api::Reconnect>({});
+        require(rec_reply.has_value(), "reconnect failed");
+        require(rec_reply->generator.origin == api::GeneratorOrigin::Unknown,
+                "Reconnect must invalidate state origin to unknown");
+        require(!rec_reply->generator.configured && rec_reply->generator.points == 0 &&
+                rec_reply->generator.period_us == 0,
                 "reconnect retained configuration from the old device handle");
-        require(!request({{"op", "generator_start"}}).value("ok").toBool(),
+        require(!client.call_sync<api::StartGenerator>({}),
                 "reconnect allowed activation without fresh configuration");
-        const auto restarted = request({{"op", "generator_configure"}, {"period_us", 40}, {"pattern", pat_arr}});
-        require(restarted.value("ok").toBool(), "fresh generator configuration failed");
-        require(request({{"op", "start"}, {"record", false}}).value("ok").toBool(),
+        require(configure(40, pattern).has_value(), "fresh generator configuration failed");
+        require(client.call_sync<api::Start>(preview_only).has_value(),
                 "could not start the simulated acquisition");
-        require(!request({{"op", "generator_readback"}}).value("ok").toBool(),
+        require(!client.call_sync<api::ReadGenerator>({}),
                 "readback acquired a second device during acquisition");
-        require(!request({{"op", "generator_configure"}, {"period_us", 40}, {"pattern", pat_arr}})
-                    .value("ok").toBool(), "upload acquired a second device during acquisition");
-        require(request({{"op", "stop"}}).value("ok").toBool(), "could not stop the simulated acquisition");
+        require(!configure(40, pattern), "upload acquired a second device during acquisition");
+        require(client.call_sync<api::Stop>({}).has_value(), "could not stop the simulated acquisition");
 
-
-        client.disconnectFromServer();
+        client.abort();
         daemon.kill();
         require(daemon.waitForFinished(3000), "test daemon did not exit");
         require(poll_condition([&] { return !viewer.service_ready(); }),

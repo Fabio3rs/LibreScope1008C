@@ -39,12 +39,14 @@ struct Security {
     }
 };
 
+// Reads and writes run on different threads, so each direction owns its
+// OVERLAPPED event; the interrupt event cancels both.
 class Pipe {
-    Handle pipe_, event_, interrupted_;
+    Handle pipe_, read_event_, write_event_, interrupted_;
     template<class Started, class Keep>
-    int transfer(Started start, Keep keep, bool connecting = false) {
+    int transfer(HANDLE event, Started start, Keep keep, bool connecting = false) {
         OVERLAPPED operation{};
-        operation.hEvent = event_.get();
+        operation.hEvent = event;
         ResetEvent(operation.hEvent);
         DWORD bytes{};
         if (start(operation, bytes)) return static_cast<int>(bytes);
@@ -69,12 +71,13 @@ public:
                               (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
                               PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
                               PIPE_UNLIMITED_INSTANCES, 131072, 4096, 0, &security.attributes))),
-          event_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))),
+          read_event_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))),
+          write_event_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))),
           interrupted_(owned(CreateEventW(nullptr, TRUE, FALSE, nullptr))) {}
     void interrupt() { SetEvent(interrupted_.get()); }
     bool connect(const std::atomic_bool& running) {
         while (running) {
-            auto result = transfer([&](auto& op, DWORD&) { return ConnectNamedPipe(pipe_.get(), &op); },
+            auto result = transfer(read_event_.get(), [&](auto& op, DWORD&) { return ConnectNamedPipe(pipe_.get(), &op); },
                                    [&]{ return running.load(); }, true);
             if (result != -2) return result >= 0;
             DisconnectNamedPipe(pipe_.get());
@@ -82,17 +85,25 @@ public:
         return false;
     }
     int read(char* data, size_t size) {
-        return transfer([&](auto& op, DWORD& n){return ReadFile(pipe_.get(), data, DWORD(size), &n, &op);},
+        return transfer(read_event_.get(), [&](auto& op, DWORD& n){return ReadFile(pipe_.get(), data, DWORD(size), &n, &op);},
                         []{return true;});
     }
-    bool write(const std::string& data) {
-        return transfer([&](auto& op, DWORD& n){return WriteFile(pipe_.get(), data.data(), DWORD(data.size()), &n, &op);},
-                        []{return true;}) == static_cast<int>(data.size());
+    bool write(std::span<const std::uint8_t> data) {
+        // WriteFile on a byte pipe may complete partially; finish the buffer.
+        while (!data.empty()) {
+            const auto chunk = static_cast<DWORD>(std::min<std::size_t>(data.size(), 1u << 20));
+            const int n = transfer(write_event_.get(),
+                [&](auto& op, DWORD& written){return WriteFile(pipe_.get(), data.data(), chunk, &written, &op);},
+                []{return true;});
+            if (n <= 0) return false;
+            data = data.subspan(static_cast<std::size_t>(n));
+        }
+        return true;
     }
 };
 }
 
-void listen_local(const std::string& name, const std::atomic_bool& running, const RequestHandler& handle) {
+void listen_local(const std::string& name, const std::atomic_bool& running, const PeerFactory& factory) {
     const auto path = "\\\\.\\pipe\\librescope-v1-" + name;
     Security security;
     Pipe listener(path, security, true);
@@ -104,7 +115,7 @@ void listen_local(const std::string& name, const std::atomic_bool& running, cons
             throw std::runtime_error("Cannot accept local pipe");
         }
         Pipe next(path, security, false);
-        peers.accept(std::move(listener), handle);
+        peers.accept(std::move(listener), factory);
         listener = std::move(next);
     }
 }
