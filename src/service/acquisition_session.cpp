@@ -4,6 +4,7 @@
 #include "hantek/backends/usb_device.hpp"
 #include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/protocol/packets.hpp"
+#include "hantek/service/acquisition_options.hpp"
 #include "hantek/recording/recording_queue.hpp"
 
 #include <bit>
@@ -18,26 +19,6 @@ namespace {
 
 using api::State;
 using rpc::reject;
-
-std::string shortest(float value) {
-    std::array<char, 32> text{};
-    const auto end = std::to_chars(text.data(), text.data() + text.size(), value).ptr;
-    return {text.data(), end};
-}
-
-constexpr std::string_view range_name(core::VoltageRange range) {
-    return range == core::VoltageRange::Range_400mV ? "400mV" : range == core::VoltageRange::Range_2V5 ? "2.5V" : "20V";
-}
-
-constexpr std::string_view queue_policy_name(api::QueuePolicy policy) {
-    switch (policy) {
-        case api::QueuePolicy::Stop: return "stop";
-        case api::QueuePolicy::Drop: return "drop";
-        case api::QueuePolicy::Block: return "block";
-        case api::QueuePolicy::Default: break;
-    }
-    return {};
-}
 
 std::string device_error(std::string_view prefix, core::DeviceError error) {
     return std::string(prefix) + std::string(core::to_string(error));
@@ -275,44 +256,51 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(const api::Reco
         file_.clear();
     }
 
-    // run_acquisition is the same entry point as the headless CLI, so the
-    // service passes the confirmed configuration as its arguments.
-    const auto mode = std::string(api::mode_name(config_.mode));
-    std::vector<std::string> args = {"librescope_acqd", "--device", std::string(api::to_string(config_.device)),
-        "--storage", std::string(api::to_string(config_.storage)), "--mode", mode,
-        "--rate", std::to_string(config_.rate), "--channel-mask", std::to_string(config_.channel_mask),
-        "--duration", "0"};
-    if (config_.sim_ch1_hz) args.insert(args.end(), {"--sim-ch1-hz", shortest(*config_.sim_ch1_hz)});
+    // The same run as the headless CLI, with options built from the confirmed
+    // configuration instead of command-line strings.
+    AcquisitionOptions run;
+    run.device_type = std::string(api::to_string(config_.device));
+    run.storage = config_.storage == api::Storage::Raw ? recording::SampleStorageFormat::RawAdc12_Int16
+                                                       : recording::SampleStorageFormat::Float32_Volts;
+    run.acq_mode_str = std::string(api::mode_name(config_.mode));
+    run.rate_code = core::selectable_sample_rates[config_.rate];
+    run.rate_specified = true;
+    run.channel_mask = config_.channel_mask;
+    run.duration_sec = 0;
+    run.sim_ch1_hz = config_.sim_ch1_hz;
+    run.record = record_enabled_;
     if (record_enabled_) {
-        args.insert(args.end(), {"--verify", "--output", output});
-        if (o.rotate_bytes) args.insert(args.end(), {"--rotate-bytes", std::to_string(*o.rotate_bytes)});
-        if (o.rotate_seconds) args.insert(args.end(), {"--rotate-seconds", std::to_string(*o.rotate_seconds)});
-        if (o.disk_reserve_bytes) args.insert(args.end(), {"--disk-reserve-bytes", std::to_string(*o.disk_reserve_bytes)});
-        if (o.sync_on_close) args.push_back("--sync-on-close");
-        if (o.queue_blocks) args.insert(args.end(), {"--queue-blocks", std::to_string(*o.queue_blocks)});
-        if (const auto policy = queue_policy_name(o.queue_policy); !policy.empty())
-            args.insert(args.end(), {"--queue-policy", std::string(policy)});
-        if (o.flush_ms) args.insert(args.end(), {"--flush-ms", std::to_string(*o.flush_ms)});
-    } else {
-        args.push_back("--no-record");
+        run.verify_after_run = true;
+        run.output_path = output;
+        run.rotate_bytes = o.rotate_bytes.value_or(0);
+        run.rotate_seconds = o.rotate_seconds.value_or(0);
+        run.disk_reserve_bytes = o.disk_reserve_bytes;
+        run.sync_on_close = o.sync_on_close;
+        if (o.queue_blocks) run.queue_blocks = *o.queue_blocks;
+        if (o.flush_ms) run.flush_ms = *o.flush_ms;
+        if (o.queue_policy == api::QueuePolicy::Drop) run.queue_policy = recording::QueueOverflowPolicy::DropAndRecordGap;
+        if (o.queue_policy == api::QueuePolicy::Block) run.queue_policy = recording::QueueOverflowPolicy::BlockProducer;
     }
-    if (single_mode_) args.push_back("--single");
+    run.single_mode = single_mode_;
     if (const auto& t = config_.trigger) {
-        const auto trigger_mode = single_mode_ || t->mode != api::TriggerMode::Auto ? "normal" : "auto";
-        args.insert(args.end(), {"--trigger", trigger_mode,
-                                 "--trigger-edge", t->edge == api::TriggerEdge::Falling ? "falling" : "rising",
-                                 "--pre-trigger", std::to_string(t->pre_trigger_percent),
-                                 "--trigger-level", shortest(static_cast<float>(t->level_volts))});
-        if (t->channel) args.insert(args.end(), {"--trigger-channel", std::to_string(t->channel)});
+        run.trigger = single_mode_ || t->mode != api::TriggerMode::Auto ? "normal" : "auto";
+        run.trigger_edge = t->edge == api::TriggerEdge::Falling ? core::TriggerSlope::Falling : core::TriggerSlope::Rising;
+        run.pre_trigger = t->pre_trigger_percent;
+        run.trigger_level = static_cast<float>(t->level_volts);
+        if (t->channel) run.trigger_channel = t->channel;
     }
     for (std::size_t ch = 0; ch < 8; ++ch) {
-        const auto key = std::to_string(ch + 1);
-        if (config_.ranges[ch] != core::VoltageRange::Range_20V)
-            args.insert(args.end(), {"--range", key + "=" + std::string(range_name(config_.ranges[ch]))});
-        if (config_.probes[ch] != calibration::ProbeType::Voltage1X)
-            args.insert(args.end(), {"--probe", key + "=" + std::string(calibration::to_string(config_.probes[ch]))});
-        if ((config_.invert_mask >> ch) & 1u) args.insert(args.end(), {"--invert", key});
+        if (config_.ranges[ch] != core::VoltageRange::Range_20V) {
+            run.channel_settings[ch].range = config_.ranges[ch];
+            run.ranges_specified |= static_cast<uint8_t>(1u << ch);
+        }
+        if (config_.probes[ch] != calibration::ProbeType::Voltage1X) {
+            const auto spec = calibration::get_standard_probe(config_.probes[ch]);
+            run.channel_settings[ch].probe_attenuation = static_cast<float>(spec.scale_factor);
+            run.probe_units[ch] = spec.unit;
+        }
     }
+    run.inverted_channels_mask = config_.invert_mask;
 
     preview_.reset();
     history_triggered_ = config_.mode == core::AcquisitionMode::Triggered;
@@ -325,13 +313,11 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(const api::Reco
     last_error_.clear();
     state_ = single_mode_ ? State::Armed : (record_enabled_ ? State::Starting : State::Acquiring);
 
-    worker_ = std::jthread([this, strings = std::move(args)](std::stop_token stop) mutable {
+    worker_ = std::jthread([this, run = std::move(run)](std::stop_token stop) mutable {
         std::atomic_bool running{true};
-        std::vector<char*> argv;
-        for (auto& a : strings) argv.push_back(a.data());
         std::ostringstream errors;
         try {
-            if (run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview_, errors, stop)) {
+            if (run_acquisition(std::move(run), running, &preview_, errors, stop)) {
                 worker_error_ = errors.str();
                 worker_error_.erase(worker_error_.find_last_not_of(" \r\n\t") + 1);
                 if (worker_error_.empty()) worker_error_ = "acquisition error";

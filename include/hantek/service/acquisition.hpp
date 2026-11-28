@@ -613,4 +613,11 @@ int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* p
                     std::ostream& errors, std::stop_token stop = {},
                     std::unique_ptr<protocol::ITransport> usb_transport = {});
 
+struct AcquisitionOptions;
+// Runs one acquisition with typed options (acquisition_options.hpp). The argv
+// overload above parses the headless CLI arguments into them.
+int run_acquisition(AcquisitionOptions options, std::atomic_bool& running, Preview* preview,
+                    std::ostream& errors, std::stop_token stop = {},
+                    std::unique_ptr<protocol::ITransport> usb_transport = {});
+
 } // namespace hantek::service

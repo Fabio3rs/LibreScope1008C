@@ -19,6 +19,7 @@
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
+#include "hantek/service/acquisition_options.hpp"
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
@@ -424,47 +425,48 @@ void print_help(const char* prog) {
 
 } // namespace
 
-int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
-                                    std::ostream& errors, std::stop_token stop,
-                                    std::unique_ptr<protocol::ITransport> usb_transport) {
-    std::string device_type = "sim";
-    std::string output_path = "capture.lsrec";
-    double duration_sec = 5.0;
-    uint64_t max_samples = 0;
+namespace {
+// Fills `o` from the CLI arguments. Returns an exit code when the run must not
+// start (invalid arguments or --help).
+std::optional<int> parse_acquisition_options(int argc, char** argv, hantek::service::AcquisitionOptions& o,
+                                             std::ostream& errors) {
     using hantek::core::SampleRateCode;
-    bool rate_specified = false;
-    auto rate_code = SampleRateCode::Rate_200kSa;
-    int channel_count = 4;
-    bool count_specified = false;
-    uint8_t channel_mask = 0;
-    std::array<hantek::core::ChannelConfig, 8> channel_settings{};
-    std::array<hantek::core::PhysicalUnit, 8> probe_units{};
-    uint8_t ranges_specified = 0;
-    uint8_t inverted_channels_mask = 0;
-    std::string acq_mode_str = "triggered";
-    std::string trigger;
-    std::optional<hantek::core::TriggerSlope> trigger_edge;
-    std::optional<unsigned> trigger_channel;
-    std::optional<float> trigger_level;
-    std::optional<unsigned> pre_trigger;
-    auto storage = hantek::recording::SampleStorageFormat::Float32_Volts;
-    bool verify_after_run = false;
-    auto creation = hantek::recording::CaptureCreation::Exclusive;
-
+    auto& device_type = o.device_type;
+    auto& output_path = o.output_path;
+    auto& duration_sec = o.duration_sec;
+    auto& max_samples = o.max_samples;
+    auto& rate_specified = o.rate_specified;
+    auto& rate_code = o.rate_code;
+    auto& channel_count = o.channel_count;
+    auto& count_specified = o.count_specified;
+    auto& channel_mask = o.channel_mask;
+    auto& channel_settings = o.channel_settings;
+    auto& probe_units = o.probe_units;
+    auto& ranges_specified = o.ranges_specified;
+    auto& inverted_channels_mask = o.inverted_channels_mask;
+    auto& acq_mode_str = o.acq_mode_str;
+    auto& trigger = o.trigger;
+    auto& trigger_edge = o.trigger_edge;
+    auto& trigger_channel = o.trigger_channel;
+    auto& trigger_level = o.trigger_level;
+    auto& pre_trigger = o.pre_trigger;
+    auto& storage = o.storage;
+    auto& verify_after_run = o.verify_after_run;
+    auto& creation = o.creation;
+    auto& describe_rate = o.describe_rate;
+    auto& usb_timing = o.usb_timing;
+    auto& single_mode = o.single_mode;
+    auto& record = o.record;
+    auto& write_trailer = o.write_trailer;
+    auto& sync_on_close = o.sync_on_close;
+    auto& rotate_bytes = o.rotate_bytes;
+    auto& rotate_seconds = o.rotate_seconds;
+    auto& disk_reserve_bytes = o.disk_reserve_bytes;
+    auto& sim_ch1_hz = o.sim_ch1_hz;
+    auto& queue_policy = o.queue_policy;
+    auto& queue_blocks = o.queue_blocks;
+    auto& flush_ms = o.flush_ms;
     bool help = false;
-    bool describe_rate = false;
-    bool usb_timing = false;
-    bool single_mode = false;
-    bool record = true;
-    bool write_trailer = true;
-    bool sync_on_close = false;
-    uint64_t rotate_bytes = 0;
-    uint64_t rotate_seconds = 0;
-    std::optional<uint64_t> disk_reserve_bytes;
-    std::optional<float> sim_ch1_hz;
-    auto queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
-    uint64_t queue_blocks = hantek::recording::RecordingQueue::default_capacity;
-    uint64_t flush_ms = hantek::recording::RecordingQueue::default_flush_interval.count();
     constexpr std::array<std::string_view, 24> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
@@ -636,6 +638,57 @@ int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& ru
         print_help(argv[0]);
         return 0;
     }
+    return std::nullopt;
+}
+} // namespace
+
+int hantek::service::run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* preview,
+                                    std::ostream& errors, std::stop_token stop,
+                                    std::unique_ptr<protocol::ITransport> usb_transport) {
+    AcquisitionOptions options;
+    if (const auto exit_code = parse_acquisition_options(argc, argv, options, errors)) return *exit_code;
+    return run_acquisition(std::move(options), running, preview, errors, stop, std::move(usb_transport));
+}
+
+int hantek::service::run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* preview,
+                                    std::ostream& errors, std::stop_token stop,
+                                    std::unique_ptr<protocol::ITransport> usb_transport) {
+    using hantek::core::SampleRateCode;
+    auto& device_type = o.device_type;
+    auto& output_path = o.output_path;
+    auto& duration_sec = o.duration_sec;
+    auto& max_samples = o.max_samples;
+    auto& rate_specified = o.rate_specified;
+    auto& rate_code = o.rate_code;
+    auto& channel_count = o.channel_count;
+    auto& count_specified = o.count_specified;
+    auto& channel_mask = o.channel_mask;
+    auto& channel_settings = o.channel_settings;
+    auto& probe_units = o.probe_units;
+    auto& ranges_specified = o.ranges_specified;
+    auto& inverted_channels_mask = o.inverted_channels_mask;
+    auto& acq_mode_str = o.acq_mode_str;
+    auto& trigger = o.trigger;
+    auto& trigger_edge = o.trigger_edge;
+    auto& trigger_channel = o.trigger_channel;
+    auto& trigger_level = o.trigger_level;
+    auto& pre_trigger = o.pre_trigger;
+    auto& storage = o.storage;
+    auto& verify_after_run = o.verify_after_run;
+    auto& creation = o.creation;
+    auto& describe_rate = o.describe_rate;
+    auto& usb_timing = o.usb_timing;
+    auto& single_mode = o.single_mode;
+    auto& record = o.record;
+    auto& write_trailer = o.write_trailer;
+    auto& sync_on_close = o.sync_on_close;
+    auto& rotate_bytes = o.rotate_bytes;
+    auto& rotate_seconds = o.rotate_seconds;
+    auto& disk_reserve_bytes = o.disk_reserve_bytes;
+    auto& sim_ch1_hz = o.sim_ch1_hz;
+    auto& queue_policy = o.queue_policy;
+    auto& queue_blocks = o.queue_blocks;
+    auto& flush_ms = o.flush_ms;
     const bool rotating = rotate_bytes || rotate_seconds || disk_reserve_bytes.has_value();
     if ((rotating || sync_on_close) && !record) {
         errors << "Rotacao, reserva de disco e sincronizacao exigem gravacao de captura\n";
