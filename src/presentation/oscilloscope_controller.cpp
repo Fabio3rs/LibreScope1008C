@@ -181,7 +181,7 @@ void OscilloscopeController::clear_service_samples() {
     display_sample_rate_hz_ = 0.0;
     {
         std::lock_guard lock(data_mutex_);
-        latest_batch_ = {};
+        latest_batch_ = {}; local_history_last_.reset();
         service_display_ = {};
         service_analysis_has_transforms_ = false;
         service_display_positions_ = {};
@@ -751,7 +751,7 @@ void OscilloscopeController::set_mode(int mode) {
     else stop();
     {
         std::lock_guard lock(data_mutex_);
-        latest_batch_ = {};
+        latest_batch_ = {}; local_history_last_.reset();
         service_display_ = {};
         service_analysis_has_transforms_ = false;
         service_display_positions_ = {};
@@ -1190,6 +1190,7 @@ bool OscilloscopeController::loadScopeCsvFile(const QString& path) {
     batch.source = core::SignalSource::RecordingReplay;
     batch.time_quality = core::TimeQuality::Unknown;
     batch.channels[0] = std::move(capture->samples);
+    local_history_last_.reset(); // each loaded CSV starts a new local history
     update_channel_measurements(batch);
     refresh_automotive_analysis(batch);
     replay_position_ = tr("CSV Scope.exe · %1 amostras · Tempo desconhecido").arg(batch.channels[0].size());
@@ -1259,6 +1260,7 @@ void OscilloscopeController::show_scope_drc_frame(core::SampleBatch batch) {
         stats_[ch] = batch.calculate_statistics(ch);
     }
     refresh_automotive_analysis(batch);
+    show_replay_frame_in_history(batch);
     {
         std::lock_guard lock(data_mutex_);
         latest_batch_ = std::move(batch);
@@ -1382,7 +1384,7 @@ void OscilloscopeController::begin_replay(const QString& local, uint8_t mask) {
     replay_pending_ = replay_eof_ = false;
     gap_neighbor_.reset();
     replay_position_ = tr("Lendo captura");
-    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
+    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; local_history_last_.reset(); }
     stats_ = {};
     current_amr_file_ = QFileInfo(local).fileName();
     emit currentAmrFileChanged(current_amr_file_);
@@ -1453,7 +1455,7 @@ bool OscilloscopeController::seekReplayBlock(int number) {
     stop();
     replay_block_ = static_cast<size_t>(number - 1);
     replay_eof_ = false;
-    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; }
+    { std::lock_guard lock(data_mutex_); latest_batch_ = {}; local_history_last_.reset(); }
     stats_ = {};
     advance_replay();
     return true;
@@ -1519,6 +1521,7 @@ void OscilloscopeController::advance_replay() {
                 !reader->transform_extension())
                 replay_position_ += tr(" (escala nominal presumida ±20 V)");
             stats_ = frame->stats;
+            show_replay_frame_in_history(batch);
             { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(batch); }
         } else {
             // Indexed reads leave the cursor on the failed block so Step can retry it.
@@ -1526,7 +1529,7 @@ void OscilloscopeController::advance_replay() {
             stop();
             if (!frame->error.isEmpty() || frame->batch.error() != recording::ReadError::EndOfFile) {
                 std::lock_guard lock(data_mutex_);
-                latest_batch_ = {};
+                latest_batch_ = {}; local_history_last_.reset();
                 stats_ = {};
             }
             replay_position_ = frame->batch.error() == recording::ReadError::EndOfFile ? tr("Fim da captura") :
@@ -2133,25 +2136,45 @@ void OscilloscopeController::set_history_budget_bytes(qint64 bytes) {
     emit historyTelemetryChanged();
 }
 
+void OscilloscopeController::sync_local_history_telemetry() {
+    const auto h = local_history_.status();
+    history_budget_bytes_ = h.budget;
+    history_used_bytes_ = h.retained_bytes;
+    history_blocks_count_ = static_cast<int>(h.blocks);
+    history_duration_sec_ = h.retained_duration_sec;
+}
+
+void OscilloscopeController::show_replay_frame_in_history(const core::SampleBatch& batch) {
+    // A replay keeps its history in the capture file; the local history holds only the
+    // displayed frame, and the next live batch starts a new history.
+    const auto previous = std::tuple{history_budget_bytes_, history_used_bytes_, history_blocks_count_,
+                                     history_duration_sec_};
+    local_history_.reset(local_history_.status().budget);
+    local_history_.publish(batch);
+    local_history_last_.reset();
+    sync_local_history_telemetry();
+    if (previous != std::tie(history_budget_bytes_, history_used_bytes_, history_blocks_count_,
+                             history_duration_sec_))
+        emit historyTelemetryChanged();
+}
+
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
-    bool restart_history = false;
     {
         std::lock_guard lock(data_mutex_);
-        restart_history = batch.source != latest_batch_.source ||
-                          batch.session_id != latest_batch_.session_id ||
-                          batch.sequence_id <= latest_batch_.sequence_id;
         latest_batch_ = batch;
     }
     const auto previous = std::tuple{history_budget_bytes_, history_used_bytes_, history_blocks_count_,
                                      history_duration_sec_, analysis_window_points_};
     if (mode_ != 2) {
-        if (restart_history) local_history_.reset(local_history_.status().budget);
-        local_history_.publish(batch);
-        const auto h = local_history_.status();
-        history_budget_bytes_ = h.budget;
-        history_used_bytes_ = h.retained_bytes;
-        history_blocks_count_ = static_cast<int>(h.blocks);
-        history_duration_sec_ = h.retained_duration_sec;
+        // Compare with the last batch published to history, never with latest_batch_:
+        // the timer copies latest_batch_, so that comparison always restarted.
+        const auto step = classify_local_history_step(local_history_last_, batch);
+        if (step == LocalHistoryStep::Restart) local_history_.reset(local_history_.status().budget);
+        if (step != LocalHistoryStep::Repeat) {
+            local_history_.publish(batch);
+            local_history_last_ = LocalHistoryOrigin{batch.source, batch.session_id, batch.sequence_id};
+        }
+        sync_local_history_telemetry();
     }
     analysis_window_points_ = static_cast<int>(batch.max_voltage_sample_count());
     if (previous != std::tie(history_budget_bytes_, history_used_bytes_, history_blocks_count_,

@@ -15,7 +15,10 @@
 #include <mutex>
 #include <memory>
 #include <string>
+#include <optional>
+#include <cstdint>
 #include "hantek/core/types.hpp"
+#include "hantek/core/samples.hpp"
 #include "hantek/calibration/probe_profile.hpp"
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/recording/capture_reader.hpp"
@@ -33,6 +36,24 @@
 #include "hantek/service/acquisition.hpp"
 
 namespace hantek::presentation {
+
+// Identity of the last batch published to the local (simulated/CSV) history.
+// Kept apart from latest_batch_, which the producer callback overwrites.
+struct LocalHistoryOrigin {
+    core::SignalSource source{core::SignalSource::UsbHardware};
+    std::string session_id{};
+    uint64_t sequence_id{0};
+};
+
+enum class LocalHistoryStep { Repeat, Append, Restart };
+
+[[nodiscard]] inline LocalHistoryStep classify_local_history_step(
+        const std::optional<LocalHistoryOrigin>& last, const core::SampleBatch& batch) noexcept {
+    if (!last || last->source != batch.source || last->session_id != batch.session_id)
+        return LocalHistoryStep::Restart;
+    if (batch.sequence_id == last->sequence_id) return LocalHistoryStep::Repeat;
+    return batch.sequence_id > last->sequence_id ? LocalHistoryStep::Append : LocalHistoryStep::Restart;
+}
 
 struct ChannelPresentationConfig {
     bool active{true};
@@ -563,6 +584,8 @@ signals:
 
 private slots:
     void on_timer_tick();
+    void sync_local_history_telemetry();
+    void show_replay_frame_in_history(const core::SampleBatch& batch);
 
 private:
     bool request_service_preset(const QString& presetId, const QString& procedureId = {});
@@ -727,6 +750,7 @@ private:
     double history_duration_sec_{0.0};
     int analysis_window_points_{512};
     service::AcquisitionHistory local_history_{32 * 1024 * 1024};
+    std::optional<LocalHistoryOrigin> local_history_last_{};
 };
 
 } // namespace hantek::presentation

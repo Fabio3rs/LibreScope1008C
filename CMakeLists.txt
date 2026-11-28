@@ -590,6 +590,11 @@ if (TARGET hantek_presentation AND TARGET Qt6::Gui)
     add_test(NAME TestFftIntegration COMMAND test_fft_integration WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(TestFftIntegration PROPERTIES TIMEOUT 15)
 
+    add_executable(test_local_history tests/test_local_history.cpp)
+    target_link_libraries(test_local_history PRIVATE hantek_presentation)
+    add_test(NAME TestLocalHistory COMMAND test_local_history WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(TestLocalHistory PROPERTIES TIMEOUT 15)
+
     add_executable(test_math_channels tests/test_math_channels.cpp)
     target_link_libraries(test_math_channels PRIVATE hantek_presentation)
     add_test(NAME TestMathChannels COMMAND test_math_channels WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
