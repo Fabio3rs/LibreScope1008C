@@ -39,6 +39,7 @@
 #include "hantek/presentation/spectrum_engine.hpp"
 #include "hantek/presentation/math_engine.hpp"
 #include "hantek/presentation/xy_engine.hpp"
+#include "hantek/presentation/cursor_engine.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
 
@@ -478,17 +479,17 @@ public:
     void trigger_xy_calculation();
 
     // Métodos e controle do Sistema de Cursores (G24)
-    [[nodiscard]] int cursor_mode() const noexcept { return cursor_mode_; }
+    [[nodiscard]] int cursor_mode() const noexcept { return cursors_.mode(); }
     void set_cursor_mode(int mode);
-    [[nodiscard]] int cursor_source() const noexcept { return cursor_source_; }
+    [[nodiscard]] int cursor_source() const noexcept { return cursors_.source(); }
     void set_cursor_source(int source);
-    [[nodiscard]] double cursor1_time() const noexcept { return cursor1_time_; }
+    [[nodiscard]] double cursor1_time() const noexcept { return cursors_.time1(); }
     void set_cursor1_time(double t);
-    [[nodiscard]] double cursor2_time() const noexcept { return cursor2_time_; }
+    [[nodiscard]] double cursor2_time() const noexcept { return cursors_.time2(); }
     void set_cursor2_time(double t);
-    [[nodiscard]] double cursor1_voltage() const noexcept { return cursor1_voltage_; }
+    [[nodiscard]] double cursor1_voltage() const noexcept { return cursors_.voltage1(); }
     void set_cursor1_voltage(double v);
-    [[nodiscard]] double cursor2_voltage() const noexcept { return cursor2_voltage_; }
+    [[nodiscard]] double cursor2_voltage() const noexcept { return cursors_.voltage2(); }
     void set_cursor2_voltage(double v);
     [[nodiscard]] QString cursor_time1_readout() const;
     [[nodiscard]] QString cursor_time2_readout() const;
@@ -582,6 +583,7 @@ private:
     void setup_spectrum();
     void setup_math();
     void setup_xy();
+    void setup_cursors();
     [[nodiscard]] std::optional<ChannelWindow> channel_window(int channel) const;
     void attach_service();
     void update_service_subscription(bool force = false);
@@ -653,14 +655,7 @@ private:
     XyEngine xy_{this}; // X-Y settings and latest plot (a QObject child)
 
     // Estado do Sistema de Cursores (G24)
-    int cursor_mode_{0}; // 0 = Off, 1 = Vertical, 2 = Horizontal, 3 = Crosshair, 4 = Tracking
-    int cursor_source_{0}; // 0..7 canais, 8 = Math, 9 = REF
-    double cursor1_time_{0.0};
-    double cursor2_time_{0.001};
-    double cursor1_voltage_{0.0};
-    double cursor2_voltage_{1.0};
-    mutable std::mutex cursor_mutex_;
-    dsp::CursorReadout latest_cursors_{};
+    CursorEngine cursors_{this}; // cursor positions, mode, source and readouts (a QObject child)
 
     // Estado de Curva de Referência (G25)
     bool ref_enabled_{false};

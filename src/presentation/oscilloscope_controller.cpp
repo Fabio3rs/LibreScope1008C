@@ -77,6 +77,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     setup_spectrum();
     setup_math();
     setup_xy();
+    setup_cursors();
     start();
 }
 

@@ -95,12 +95,12 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.xy.deskew_seconds = xy_deskew_seconds();
 
     // 7. Cursors
-    doc.cursors.mode = cursor_mode_;
-    doc.cursors.source = cursor_source_;
-    doc.cursors.cursor1_time = cursor1_time_;
-    doc.cursors.cursor2_time = cursor2_time_;
-    doc.cursors.cursor1_voltage = cursor1_voltage_;
-    doc.cursors.cursor2_voltage = cursor2_voltage_;
+    doc.cursors.mode = cursor_mode();
+    doc.cursors.source = cursor_source();
+    doc.cursors.cursor1_time = cursor1_time();
+    doc.cursors.cursor2_time = cursor2_time();
+    doc.cursors.cursor1_voltage = cursor1_voltage();
+    doc.cursors.cursor2_voltage = cursor2_voltage();
 
     // 8. REF
     {
@@ -319,7 +319,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     }
     emit referenceChanged();
 
-    if (cursor_mode_ > 0 && cursor_source_ == 9) trigger_cursor_calculation();
+    if (cursor_mode() > 0 && cursor_source() == 9) trigger_cursor_calculation();
 
     // 5. Gerador Digital D0..D7
     generator_editor_.update([&](generator::DigitalPatternModel& pattern) {
@@ -467,7 +467,7 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["fftEnabled"] = fft_enabled();
     summary["mathEnabled"] = math_enabled();
     summary["xyEnabled"] = xy_mode_enabled();
-    summary["cursorsEnabled"] = (cursor_mode_ != 0);
+    summary["cursorsEnabled"] = (cursor_mode() != 0);
     summary["refEnabled"] = ref_enabled_;
     summary["generatorConfigured"] = generator_configured_;
     summary["generatorRunning"] = generator_running_;
