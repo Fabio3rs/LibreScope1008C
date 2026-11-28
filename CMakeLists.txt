@@ -180,6 +180,8 @@ add_library(librescope_local_server STATIC
     src/service/acquisition_options.cpp
     src/service/acquisition_run.cpp
     src/service/acquisition_session.cpp
+    src/service/acquisition_session_generator.cpp
+    src/service/acquisition_session_history.cpp
     src/service/preview_encoder.cpp
     src/service/rpc_server.cpp)
 target_link_libraries(librescope_local_server PRIVATE hantek_core hantek_recording hantek_usb)
