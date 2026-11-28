@@ -165,7 +165,7 @@ QML ──► OscilloscopeController ──► ServiceLink ──► Acquisition
 | TSan (`TestServiceShutdown`: daemon e observador GUI instrumentados, vários clientes, cliente parado, desligamento; `TestPatternEditor`; `TestRpcWire`) | 0 avisos |
 | ARM64 e ARM32 sob QEMU (codec e contratos, com vetores golden) | Passou |
 | Build headless completo para ARM64 e ARM32 (GCC 13.3 cruzado, binários estáticos, libusb 1.0.27 sem udev), suíte sob QEMU | 39/39 em cada arquitetura |
-| Build completo para ARM64 com a GUI Qt Quick (Qt 6.4.2 multiarch, ferramentas Qt do host), suíte sob QEMU, offscreen | 60/60 |
+| Build completo com a GUI Qt Quick para ARM64 e ARM32 (Qt 6.4.2 multiarch, ferramentas Qt do host), suíte sob QEMU, offscreen | 60/60 em cada arquitetura |
 | libFuzzer, frames e decodificadores | 385 mil execuções, sem falhas |
 | Codec do núcleo também com GCC 16.2 e Clang 23 no Windows | Passou |
 
@@ -187,11 +187,10 @@ Regressões encontradas e corrigidas:
 - **TSan:** `TestLocalService` e `TestGeneratorBackend` não rodam sob o TSan do GCC 13, que aborta em `fork` via `QProcess`.
 - **Controller:** continua expondo ao QML o estado que é seu (canais, trigger, aquisição, status do serviço e telemetria do histórico), em 43 propriedades. Os comandos de replay ficam no `ReplaySession`; o controller só implementa a interface de exibição que eles usam, e mantém o replay AMR, que o simulador reproduz.
 - **Raspberry Pi:** fora do escopo desta rodada.
-- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) passa sob QEMU em ARM64 e ARM32; o build completo com a GUI Qt Quick, em ARM64.
+- **ARM:** o build headless (núcleo, gravação, USB, serviço RPC, daemon e testes) passa sob QEMU em ARM64 e ARM32; o build completo com a GUI Qt Quick, nas duas.
   - Com um emulador configurado (`CMAKE_CROSSCOMPILING_EMULATOR`), o limite de cada teste é multiplicado por 20: a geração do relatório PDF leva cerca de 230 s sob QEMU.
   - O build com a GUI revelou uma corrida em `TestReferenceTrace`: o teste injetava um lote e capturava a referência enquanto o simulador, iniciado pelo controller, substituía o lote exibido. O teste agora para o controller antes.
   - Com link estático, `TestRecoverySyncFailure` não é registrado: ele injeta a falha via `LD_PRELOAD`. Continua rodando nos builds dinâmicos.
-  - A GUI não foi compilada para ARM32.
 - **Testes intermitentes:** com `ctest -j 4` no Windows, `TestServiceShutdown` falhou 2 vezes e `TestManualSoakWorkflow` 1 vez, em cerca de 31 execuções completas; nas últimas 16 não falharam. Isolados e em subconjuntos repetidos, passam. A saída da falha não foi capturada, e a causa não foi identificada; o teste tem esperas de 4–8 s por inicialização, status e desligamento.
 - **Conexão nova no Windows:** a primeira chamada de uma conexão binária leva 7–11 ms (1–2,5 ms no Linux). Depois disso, a latência fica abaixo de 1 ms.
 
