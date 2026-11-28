@@ -37,6 +37,8 @@ void OscilloscopeController::setup_service() {
                                           : reason);
     });
     service_link_.on_status = [this](const RemoteStatus& status) { apply_remote_status(status); };
+    // canExportReplay follows the replay position.
+    connect(&replay_, &ReplaySession::positionChanged, this, &OscilloscopeController::replayPositionChanged);
     generator_.set_service({&service_link_, [this] { return mode_ == 2; },
                             [this](const RemoteStatus& status) { apply_remote_status(status); },
                             [this](const QString& error) { service_failed(error); }});
@@ -228,7 +230,7 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
     if (status.gap_text != replay_.position) {
         if (status.gap_pending) clear_service_samples();
         replay_.position = status.gap_text;
-        emit replayPositionChanged();
+        emit replay_.positionChanged();
     }
     const auto reported = std::tuple{status.history_retained_bytes, status.history_budget_bytes, status.history_blocks,
                                      status.history_duration_sec};

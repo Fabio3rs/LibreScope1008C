@@ -46,7 +46,7 @@
 #include "hantek/presentation/recording_settings.hpp"
 #include "hantek/presentation/generator_output.hpp"
 #include "hantek/presentation/replay_frames.hpp"
-#include "hantek/presentation/replay_state.hpp"
+#include "hantek/presentation/replay_session.hpp"
 
 namespace hantek::presentation {
 
@@ -102,20 +102,9 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool sampleTimingAvailable READ sample_timing_available NOTIFY cursorReadoutsChanged)
     Q_PROPERTY(bool sampleTimingInferred READ sample_timing_inferred NOTIFY cursorReadoutsChanged)
     Q_PROPERTY(bool running READ is_running NOTIFY runningChanged)
-    Q_PROPERTY(QString replayPosition READ replay_position NOTIFY replayPositionChanged)
-    Q_PROPERTY(bool replayIndexing READ replay_indexing NOTIFY replayPositionChanged)
-    Q_PROPERTY(int replayBlockCount READ replay_block_count NOTIFY replayPositionChanged)
-    Q_PROPERTY(double replayDurationSeconds READ replay_duration_seconds NOTIFY replayPositionChanged)
-    Q_PROPERTY(int replayBlockNumber READ replay_block_number NOTIFY replayPositionChanged)
-    Q_PROPERTY(qulonglong replayCacheBytes READ replay_cache_bytes NOTIFY replayPositionChanged)
-    Q_PROPERTY(QVariantList replayOverview READ replay_overview NOTIFY replayOverviewChanged)
-    Q_PROPERTY(int replayOverviewChannel READ replay_overview_channel NOTIFY replayOverviewChanged)
+    // Replay position, indexing, overview and export progress.
+    Q_PROPERTY(hantek::presentation::ReplaySession* replay READ replay_object CONSTANT)
     Q_PROPERTY(bool canExportReplay READ can_export_replay NOTIFY replayPositionChanged)
-    Q_PROPERTY(bool scopeCsvLoaded READ scope_csv_loaded NOTIFY replayPositionChanged)
-    Q_PROPERTY(bool scopeDrcLoaded READ scope_drc_loaded NOTIFY replayPositionChanged)
-    Q_PROPERTY(bool replayExportBusy READ replay_export_busy NOTIFY replayExportChanged)
-    Q_PROPERTY(QString replayExportStatus READ replay_export_status NOTIFY replayExportChanged)
-    Q_PROPERTY(QString gapNeighborAction READ gap_neighbor_action NOTIFY replayPositionChanged)
     Q_PROPERTY(int mode READ mode WRITE set_mode NOTIFY modeChanged)
     Q_PROPERTY(int timebaseIndex READ timebase_index WRITE set_timebase_index NOTIFY timebaseIndexChanged)
     Q_PROPERTY(QString timebaseString READ timebase_string NOTIFY timebaseIndexChanged)
@@ -177,20 +166,10 @@ public:
     Q_INVOKABLE QVariantList serviceRateOptions(const QString& device, const QString& mode, int preTrigger = -1) const;
     Q_INVOKABLE double usbChannelRate(const QString& mode, int rate, int mask) const;
     [[nodiscard]] bool is_running() const noexcept { return is_running_; }
-    QString replay_position() const { return replay_.position; }
-    int replay_block_count() const;
-    double replay_duration_seconds() const;
-    int replay_block_number() const;
-    qulonglong replay_cache_bytes() const noexcept { return replay_.index ? replay_.cache_bytes : 0; }
-    QVariantList replay_overview() const { return replay_.index ? replay_.overview : QVariantList{}; }
-    int replay_overview_channel() const { return replay_.index ? replay_.overview_channel : 0; }
+    [[nodiscard]] ReplaySession& replay() noexcept { return replay_; }
+    [[nodiscard]] const ReplaySession& replay() const noexcept { return replay_; }
+    [[nodiscard]] ReplaySession* replay_object() noexcept { return &replay_; }
     bool can_export_replay() const { return mode_ == 1 && (replay_.reader || replay_.index); }
-    bool replay_indexing() const noexcept { return bool(replay_.index_cancel); }
-    bool scope_csv_loaded() const noexcept { return replay_.scope_csv_loaded; }
-    bool scope_drc_loaded() const noexcept { return bool(replay_.drc); }
-    bool replay_export_busy() const { return bool(replay_.export_cancel); }
-    QString replay_export_status() const { return replay_.export_status; }
-    QString gap_neighbor_action() const;
     Q_INVOKABLE void showGapNeighbor();
     Q_INVOKABLE bool loadLsrecFile(const QString& path);
     Q_INVOKABLE bool loadScopeCsvFile(const QString& path);
@@ -370,8 +349,6 @@ public:
 
 signals:
     void replayPositionChanged();
-    void replayOverviewChanged();
-    void replayExportChanged();
     void runningChanged(bool running);
     void serviceChanged();
     void modeChanged(int mode);
@@ -424,7 +401,7 @@ private:
     void cancel_replay_index();
     void show_scope_drc_frame(core::SampleBatch batch);
     using GapNeighbor = ReplayNeighbor;
-    ReplayState replay_; // the recording being replayed
+    ReplaySession replay_{this}; // the recording being replayed (a QObject child)
     void detach_service();
     ServiceLink service_link_;
     bool service_gap_pending_{false};

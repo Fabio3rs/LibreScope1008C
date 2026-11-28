@@ -132,10 +132,10 @@ int main(int argc, char* argv[]) {
         if (!dialog || !status ||
             !dialog->setProperty("selectedFile", QUrl::fromLocalFile(args[recoveredReplay + 1])) ||
             !QMetaObject::invokeMethod(dialog, "accepted") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }, 5000))
+            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }, 5000))
             return smoke_failure(__LINE__);
         scope_ctrl.single();
-        if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position().startsWith("Bloco 1"); }, 5000))
+        if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text().startsWith("Bloco 1"); }, 5000))
             return smoke_failure(__LINE__);
         const auto last = scope_ctrl.get_channel_data_copy(0);
         scope_ctrl.single();
@@ -267,8 +267,8 @@ int main(int argc, char* argv[]) {
             QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
             std::optional<Clock::time_point> delivered;
             const auto connection = QObject::connect(
-                &scope_ctrl, &presentation::OscilloscopeController::replayPositionChanged, &loop, [&] {
-                    if (scope_ctrl.replay_block_number() != block) return;
+                &scope_ctrl.replay(), &presentation::ReplaySession::positionChanged, &loop, [&] {
+                    if (scope_ctrl.replay().block_number() != block) return;
                     delivered = Clock::now();
                     loop.quit();
                 });
@@ -287,13 +287,13 @@ int main(int argc, char* argv[]) {
         if (!opened) return smoke_failure(__LINE__);
         std::cout << "Replay open to first block (ms): " << *opened << '\n';
         auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
-        if (!overview || !overview->isVisible() || scope_ctrl.replay_overview().isEmpty()) return smoke_failure(__LINE__);
+        if (!overview || !overview->isVisible() || scope_ctrl.replay().overview_bins().isEmpty()) return smoke_failure(__LINE__);
         std::mt19937 random(42);
-        const auto count = scope_ctrl.replay_block_count();
+        const auto count = scope_ctrl.replay().block_count();
         std::vector<double> timings;
         for (int i = 0; i < 128; ++i) {
             const int block = 1 + random() % count;
-            if (block == scope_ctrl.replay_block_number()) continue;
+            if (block == scope_ctrl.replay().block_number()) continue;
             const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.seekReplayBlock(block); });
             if (!elapsed) return smoke_failure(__LINE__);
             timings.push_back(*elapsed);
@@ -308,7 +308,7 @@ int main(int argc, char* argv[]) {
             bool valid = false;
             const int block = args.value(gapArg + 1).toInt(&valid);
             if (!valid || block < 2 || block > count) return smoke_failure(__LINE__);
-            if (scope_ctrl.replay_block_number() == block &&
+            if (scope_ctrl.replay().block_number() == block &&
                 !measure_block(block - 1, 5000, [&] { return scope_ctrl.seekReplayBlock(block - 1); }))
                 return smoke_failure(__LINE__);
             const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.seekReplayBlock(block); });
@@ -318,9 +318,9 @@ int main(int argc, char* argv[]) {
                 return smoke_failure(__LINE__);
             const auto started = Clock::now();
             scope_ctrl.showGapNeighbor();
-            if (scope_ctrl.replay_block_number() != block - 1) return smoke_failure(__LINE__);
+            if (scope_ctrl.replay().block_number() != block - 1) return smoke_failure(__LINE__);
             scope_ctrl.showGapNeighbor();
-            if (scope_ctrl.replay_block_number() != block) return smoke_failure(__LINE__);
+            if (scope_ctrl.replay().block_number() != block) return smoke_failure(__LINE__);
             std::cout << "Replay gap seek (ms): " << *elapsed << "; neighbor round trip (ms): "
                       << std::chrono::duration<double, std::milli>(Clock::now() - started).count() << '\n';
         }
@@ -331,9 +331,9 @@ int main(int argc, char* argv[]) {
             QTimer timeout;
             timeout.setSingleShot(true);
             QObject::connect(&timeout, &QTimer::timeout, &completion, &QEventLoop::quit);
-            QObject::connect(&scope_ctrl, &presentation::OscilloscopeController::replayExportChanged,
+            QObject::connect(&scope_ctrl.replay(), &presentation::ReplaySession::exportChanged,
                              &completion, [&] {
-                if (!scope_ctrl.replay_export_busy()) completion.quit();
+                if (!scope_ctrl.replay().export_busy()) completion.quit();
             });
             const auto start = Clock::now();
             if (exportArg + 1 >= args.size() ||
@@ -342,17 +342,17 @@ int main(int argc, char* argv[]) {
             const bool cancel = args.contains("--benchmark-replay-cancel");
             if (cancel) {
                 if (!QTest::qWaitFor([&] {
-                        const auto status = scope_ctrl.replay_export_status();
+                        const auto status = scope_ctrl.replay().export_text();
                         return status.startsWith("Escrevendo CSV (") && status != "Escrevendo CSV (0%)";
                     }, 30000)) return smoke_failure(__LINE__);
                 scope_ctrl.cancelReplayExport();
             }
-            if (scope_ctrl.replay_export_busy()) {
+            if (scope_ctrl.replay().export_busy()) {
                 timeout.start(120000);
                 completion.exec();
             }
-            if (scope_ctrl.replay_export_busy() || QFile::exists(args[exportArg + 1]) == cancel ||
-                (cancel && scope_ctrl.replay_export_status() != "Exportação cancelada"))
+            if (scope_ctrl.replay().export_busy() || QFile::exists(args[exportArg + 1]) == cancel ||
+                (cancel && scope_ctrl.replay().export_text() != "Exportação cancelada"))
                 return smoke_failure(__LINE__);
             std::cout << (cancel ? "Replay export cancellation (ms): " : "Replay export (ms): ")
                       << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << '\n';
@@ -551,7 +551,7 @@ int main(int argc, char* argv[]) {
 
     std::cout << "[RUN ] AMR Fixture Loading (AM_ACTUATORS_CCSV.amr) ... " << std::flush;
     bool loaded = scope_ctrl.loadAmrFile("Hantek1008C/Auto/wfm/AM_ACTUATORS_CCSV.amr");
-    if (!loaded || !scope_ctrl.replay_position().contains("Tempo inferido")) {
+    if (!loaded || !scope_ctrl.replay().position_text().contains("Tempo inferido")) {
         std::cerr << "FAIL: could not load AMR fixture\n";
         return smoke_failure(__LINE__);
     }
@@ -1517,10 +1517,10 @@ int main(int argc, char* argv[]) {
                          recording::CaptureCreation::Exclusive, {}, false, transform) ||
             !writer.write_batch(current) || !writer.close()) return smoke_failure(__LINE__);
         if (!scope_ctrl.loadLsrecFile(currentFile)) return smoke_failure(__LINE__);
-        if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
+        if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             scope_ctrl.getChannelUnit(0) != "A" ||
             scope_ctrl.getMeasurement(0, "vmax") != "1,00 A") {
-            std::cerr << "Current replay position=" << scope_ctrl.replay_position().toStdString()
+            std::cerr << "Current replay position=" << scope_ctrl.replay().position_text().toStdString()
                       << " unit=" << scope_ctrl.getChannelUnit(0).toStdString()
                       << " vmax=" << scope_ctrl.getMeasurement(0, "vmax").toStdString() << '\n';
             return smoke_failure(__LINE__);
@@ -1598,7 +1598,7 @@ int main(int argc, char* argv[]) {
     block.sequence_id = 2;
     make_tone(3.0f, 32);
     if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.loadLsrecFile(gapFile)) return smoke_failure(__LINE__);
-    if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position() == "Bloco 0"; }) ||
+    if (!QTest::qWaitFor([&]{ return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
         scope_ctrl.getChannelUnit(0) != "V") return smoke_failure(__LINE__);
     const auto csvPath = gapDir.filePath(QStringLiteral("janela % # \u6ce2.csv"));
     if (!scope_ctrl.exportCsv(QUrl::fromLocalFile(csvPath).toString(QUrl::FullyEncoded))) return smoke_failure(__LINE__);
@@ -1607,7 +1607,7 @@ int main(int argc, char* argv[]) {
     csv.close();
     const auto replayCsvPath = gapDir.filePath(QStringLiteral("captura completa \u6ce2.csv"));
     if (!scope_ctrl.exportReplayCsv(QUrl::fromLocalFile(replayCsvPath).toString()) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); })) return smoke_failure(__LINE__);
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); })) return smoke_failure(__LINE__);
     QFile replayCsv(replayCsvPath);
     if (!replayCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     int rows = 0, gaps = 0;
@@ -1650,7 +1650,7 @@ int main(int argc, char* argv[]) {
         QTest::touchEvent(window, touchscreen).press(0, pos, window);
         QTest::qWait(40);
         QTest::touchEvent(window, touchscreen).release(0, pos, window);
-        if (!QTest::qWaitFor([&]{ return scope_ctrl.replay_position().startsWith(QString("Bloco %1").arg(sequence)); })) {
+        if (!QTest::qWaitFor([&]{ return scope_ctrl.replay().position_text().startsWith(QString("Bloco %1").arg(sequence)); })) {
             std::function<QQuickItem*(QQuickItem*, QPointF)> top = [&](QQuickItem* item, QPointF scene) -> QQuickItem* {
                 const auto children = item->childItems();
                 for (auto it = children.rbegin(); it != children.rend(); ++it) {
@@ -1677,7 +1677,7 @@ int main(int argc, char* argv[]) {
                               << " w=" << child->width() << " implicit=" << child->implicitWidth()
                               << " visible=" << child->isVisible() << '\n';
             std::cerr << "gap neighbor touch at " << pos.x() << "," << pos.y() << " left position '"
-                      << scope_ctrl.replay_position().toStdString() << "', expected block " << sequence << '\n';
+                      << scope_ctrl.replay().position_text().toStdString() << "', expected block " << sequence << '\n';
             return smoke_failure(__LINE__);
         }
         const auto math = scope_ctrl.math().samples_copy();
@@ -2012,39 +2012,39 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         loadingReplay.single();
         if (loadingReplay.is_running() ||
-            !QTest::qWaitFor([&] { return loadingReplay.replay_position() == "Bloco 0"; }))
+            !QTest::qWaitFor([&] { return loadingReplay.replay().position_text() == "Bloco 0"; }))
             return smoke_failure(__LINE__);
     }
     if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; })) return smoke_failure(__LINE__);
+        !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; })) return smoke_failure(__LINE__);
     const auto* replayRate = window->findChild<QQuickItem*>("channelRateReadout");
     if (!replayRate || replayRate->property("hz").toDouble() != 1000 ||
         scope_ctrl.history_blocks_count() != 1) return smoke_failure(__LINE__);
     scope_ctrl.single();
-    if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
+    if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return smoke_failure(__LINE__);
-    if (replayRate->property("hz").toDouble() != 2000 || scope_ctrl.gap_neighbor_action().isEmpty())
+    if (replayRate->property("hz").toDouble() != 2000 || scope_ctrl.replay().gap_neighbor_action().isEmpty())
         return smoke_failure(__LINE__);
     auto* blockSelector = window->findChild<QQuickItem*>("replayBlockSelector");
     auto* cacheUsage = window->findChild<QQuickItem*>("replayCacheUsage");
-    if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay_cache_bytes() == 0 ||
+    if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay().cache_size() == 0 ||
         !cacheUsage->property("text").toString().contains("KiB")) return smoke_failure(__LINE__);
-    if (scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 2 ||
+    if (scope_ctrl.replay().block_count() != 2 || scope_ctrl.replay().block_number() != 2 ||
         scope_ctrl.seekReplayBlock(3) || !blockSelector ||
         !QTest::qWaitFor([&] { return blockSelector->isVisible() && blockSelector->height() >= 44 &&
                                       blockSelector->property("value").toInt() == 2; })) return smoke_failure(__LINE__);
     const auto previousBlock = blockSelector->mapToScene(QPointF(22, blockSelector->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, previousBlock, window);
     QTest::touchEvent(window, touchscreen).release(0, previousBlock, window);
-    if (!QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
-        scope_ctrl.replay_block_number() != 1 ||
-        !scope_ctrl.gap_neighbor_action().isEmpty() ||
+    if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
+        scope_ctrl.replay().block_number() != 1 ||
+        !scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
         scope_ctrl.history_blocks_count() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f))
         return smoke_failure(__LINE__);
     auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
-    const auto overviewBins = scope_ctrl.replay_overview();
-    if (overviewBins.size() != 2 || scope_ctrl.replay_overview_channel() != 1 ||
+    const auto overviewBins = scope_ctrl.replay().overview_bins();
+    if (overviewBins.size() != 2 || scope_ctrl.replay().overview_source() != 1 ||
         overviewBins[1].toList().value(1).toFloat() != 3.0f || !overview ||
         !QTest::qWaitFor([&] { return overview->isVisible() && overview->width() > 0; })) return smoke_failure(__LINE__);
     const auto gapColor = overview->property("gapColor").value<QColor>();
@@ -2063,7 +2063,7 @@ int main(int argc, char* argv[]) {
     const auto laterBin = overview->mapToScene(QPointF(overview->width() * 0.75, overview->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, laterBin, window);
     QTest::touchEvent(window, touchscreen).release(0, laterBin, window);
-    if (!QTest::qWaitFor([&] { return scope_ctrl.replay_block_number() == 2; })) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor([&] { return scope_ctrl.replay().block_number() == 2; })) return smoke_failure(__LINE__);
     auto* replayTimeButton = window->findChild<QQuickItem*>("replayTimeButton");
     if (!replayTimeButton || !replayTimeButton->isVisible()) return smoke_failure(__LINE__);
     const auto timeButtonCenter = replayTimeButton->mapToScene(
@@ -2086,7 +2086,7 @@ int main(int argc, char* argv[]) {
     replayTimeInput->setProperty("text", QStringLiteral("999"));
     QTest::keyClick(window, Qt::Key_Return);
     if (replayTimeDialog->property("errorText").toString().isEmpty() ||
-        scope_ctrl.replay_block_number() != 2 ||
+        scope_ctrl.replay().block_number() != 2 ||
         !replayTimeDialog->property("opened").toBool()) {
         std::cerr << "Replay time dialog did not reject an out-of-range time\n";
         return smoke_failure(__LINE__);
@@ -2102,7 +2102,7 @@ int main(int argc, char* argv[]) {
     replayTimeInput->setProperty("text", QStringLiteral("0,125"));
     QTest::keyClick(window, Qt::Key_Return);
     if (!QTest::qWaitFor([&] {
-            return scope_ctrl.replay_block_number() == 1 &&
+            return scope_ctrl.replay().block_number() == 1 &&
                    !replayTimeDialog->property("visible").toBool();
         })) {
         std::cerr << "Replay time dialog did not seek using the decimal comma\n";
@@ -2110,9 +2110,9 @@ int main(int argc, char* argv[]) {
     }
     const auto sessionCsv = gapDir.filePath(QStringLiteral("sessao.csv"));
     if (!scope_ctrl.exportReplayCsv(sessionCsv) ||
-        scope_ctrl.replay_export_status() != "Indexando para exportação" ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != "Captura exportada com uma lacuna") return smoke_failure(__LINE__);
+        scope_ctrl.replay().export_text() != "Indexando para exportação" ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+        scope_ctrl.replay().export_text() != "Captura exportada com uma lacuna") return smoke_failure(__LINE__);
     QFile sessionOutput(sessionCsv);
     if (!sessionOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     bool sawHeader = false;
@@ -2166,8 +2166,8 @@ int main(int argc, char* argv[]) {
     if (!QMetaObject::invokeMethod(exportDialog, "close") ||
         !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(absoluteCsv)) ||
         !QMetaObject::invokeMethod(exportDialog, "accepted")) return smoke_failure(__LINE__);
-    if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)")
+    if (!QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+        scope_ctrl.replay().export_text() != "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)")
         return smoke_failure(__LINE__);
     QFile absoluteOutput(absoluteCsv);
     if (!absoluteOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
@@ -2202,10 +2202,10 @@ int main(int argc, char* argv[]) {
         groupedManifest.write(R"({"segments":[{"file_name":"grouped.lsrec"}]})") < 0) return smoke_failure(__LINE__);
     groupedManifest.close();
     if (!scope_ctrl.loadReplayManifest(QUrl::fromLocalFile(groupedManifestPath).toString()) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.replay_block_count() == 257 &&
-                                     scope_ctrl.replay_position() == "Bloco 0"; }) ||
+        !QTest::qWaitFor([&] { return scope_ctrl.replay().block_count() == 257 &&
+                                     scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
         !scope_ctrl.seekReplayOverviewBin(0) ||
-        !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
+        !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
             return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) {
         std::cerr << "Grouped overview did not seek to the discontinuity\n";
         return smoke_failure(__LINE__);
@@ -2230,12 +2230,12 @@ int main(int argc, char* argv[]) {
                 scope_ctrl.math().samples_copy() == expectedMath;
         });
     };
-    if (!replayAnalysisMatches(3.0) || scope_ctrl.gap_neighbor_action().isEmpty() ||
+    if (!replayAnalysisMatches(3.0) || scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
-    if (!replayAnalysisMatches(1.0) || !scope_ctrl.replay_position().startsWith("Bloco 0") ||
-        scope_ctrl.replay_block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
+    if (!replayAnalysisMatches(1.0) || !scope_ctrl.replay().position_text().startsWith("Bloco 0") ||
+        scope_ctrl.replay().block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
     const auto displayedCsv = gapDir.filePath(QStringLiteral("bloco exibido.csv"));
@@ -2252,7 +2252,7 @@ int main(int argc, char* argv[]) {
         !QMetaObject::invokeMethod(exportDialog, "close") ||
         !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(displayedCsv)) ||
         !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }))
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }))
         return smoke_failure(__LINE__);
     window->resize(replayWindowSize);
     QFile displayedExport(displayedCsv);
@@ -2261,22 +2261,22 @@ int main(int argc, char* argv[]) {
     if (!displayedContents.contains("SampleIndex,CH1_V,Gap\n0,1.00000,0\n") ||
         !displayedContents.endsWith("\n255,1.00000,0\n")) return smoke_failure(__LINE__);
     scope_ctrl.showGapNeighbor();
-    if (!replayAnalysisMatches(3.0) || !scope_ctrl.replay_position().startsWith("Bloco 2") ||
-        scope_ctrl.replay_block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
+    if (!replayAnalysisMatches(3.0) || !scope_ctrl.replay().position_text().startsWith("Bloco 2") ||
+        scope_ctrl.replay().block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
     scope_ctrl.spectrum().set_enabled(false);
     scope_ctrl.math().set_enabled(false);
     QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
     if (!scope_ctrl.exportReplayCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != QStringLiteral("Captura exportada com uma lacuna") ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+        scope_ctrl.replay().export_text() != QStringLiteral("Captura exportada com uma lacuna") ||
         !resumedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     const auto resumedContents = resumedExport.readAll();
     if (!resumedContents.contains("SampleIndex,CH1_V,Gap\n256,3.00000,1\n257,3.00000,0\n") ||
         !resumedContents.endsWith("\n511,3.00000,0\n")) return smoke_failure(__LINE__);
     if (!scope_ctrl.seekReplayOverviewBin(255) ||
-        !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay_position();
+        !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
             return position.startsWith("Bloco 257") && position.contains("Lacuna no fim"); })) {
         std::cerr << "Terminal gap was not announced on the last block\n";
         return smoke_failure(__LINE__);
@@ -2289,7 +2289,7 @@ int main(int argc, char* argv[]) {
         !writer.write_batch(block) ||
         !writer.close(true, recording::ClosureReason::Recovered, true, true) ||
         !scope_ctrl.loadLsrecFile(terminalPath) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }))
+        !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }))
         return smoke_failure(__LINE__);
     scope_ctrl.single();
     if (!QTest::qWaitFor([&] {
@@ -2313,8 +2313,8 @@ int main(int argc, char* argv[]) {
         !QMetaObject::invokeMethod(captureDialog, "accepted") ||
         !QTest::qWaitFor([&] {
             const auto position = captureStatus->property("text").toString();
-            return captureStatus->isVisible() && scope_ctrl.replay_block_number() == 1 &&
-                   scope_ctrl.replay_block_count() == 1 &&
+            return captureStatus->isVisible() && scope_ctrl.replay().block_number() == 1 &&
+                   scope_ctrl.replay().block_count() == 1 &&
                    position.contains("Lacuna antes da sequência 2") && position.contains("Lacuna no fim") &&
                    position.contains("Duração da lacuna desconhecida");
         }) || scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
@@ -2323,8 +2323,8 @@ int main(int argc, char* argv[]) {
     }
     const auto recoveredCsvPath = gapDir.filePath(QStringLiteral("recovered.csv"));
     if (!scope_ctrl.exportReplayCsv(recoveredCsvPath) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != "Captura exportada com 2 lacunas") return smoke_failure(__LINE__);
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+        scope_ctrl.replay().export_text() != "Captura exportada com 2 lacunas") return smoke_failure(__LINE__);
     QFile recoveredCsv(recoveredCsvPath);
     if (!recoveredCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     bool sawTerminalGap = false;
@@ -2350,8 +2350,8 @@ int main(int argc, char* argv[]) {
     const auto recoveredBlockPath = gapDir.filePath(QStringLiteral("bloco final recuperado.csv"));
     QFile recoveredBlockCsv(recoveredBlockPath);
     if (!scope_ctrl.exportReplayCsv(recoveredBlockPath, QStringLiteral("sample"), true) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-        scope_ctrl.replay_export_status() != "Captura exportada com 2 lacunas" ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+        scope_ctrl.replay().export_text() != "Captura exportada com 2 lacunas" ||
         !recoveredBlockCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
     const auto recoveredBlockContents = recoveredBlockCsv.readAll();
     if (!recoveredBlockContents.contains("# TerminalGapAtSampleIndex: 256\n") ||
@@ -2362,13 +2362,13 @@ int main(int argc, char* argv[]) {
     brokenReplayManifest.close();
     const auto* playbackButton = window->findChild<QQuickItem*>("runButton");
     if (!scope_ctrl.loadReplayManifest(brokenReplayManifest.fileName()) ||
-        !scope_ctrl.replay_indexing() || !playbackButton || playbackButton->isEnabled() ||
+        !scope_ctrl.replay().indexing() || !playbackButton || playbackButton->isEnabled() ||
         blockSelector->isEnabled() ||
         !QTest::qWaitFor([&] {
             const auto status = captureStatus->property("text").toString();
             return status.startsWith("Falha ao abrir sessão") && status.contains("--rebuild-manifest");
-        }) || scope_ctrl.replay_indexing() || !playbackButton->isEnabled() ||
-        !blockSelector->isEnabled() || scope_ctrl.replay_block_count() != 1 ||
+        }) || scope_ctrl.replay().indexing() || !playbackButton->isEnabled() ||
+        !blockSelector->isEnabled() || scope_ctrl.replay().block_count() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
         std::cerr << "Invalid manifest did not leave the previous replay available with recovery guidance\n";
         return smoke_failure(__LINE__);
@@ -2387,18 +2387,18 @@ int main(int argc, char* argv[]) {
         if (!captureDialog ||
             !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !scope_ctrl.scope_csv_loaded() || scope_ctrl.sample_timing_available() ||
+            !scope_ctrl.replay().csv_loaded() || scope_ctrl.sample_timing_available() ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}) ||
             scope_ctrl.getChannelUnit(0) != QStringLiteral("V") ||
             scope_ctrl.getMeasurement(0, "vpp") != "3,00 V" ||
             replayRate->property("text").toString() != QStringLiteral("—"))
             return smoke_failure(__LINE__);
-        if (scope_ctrl.can_export_replay() || !scope_ctrl.replay_export_busy() ||
+        if (scope_ctrl.can_export_replay() || !scope_ctrl.replay().export_busy() ||
             !exportFitsBanner() ||
             exportButton->property("text").toString() != QStringLiteral("Cancelar exportação") ||
-            !captureStatus->property("text").toString().contains(scope_ctrl.replay_export_status()))
+            !captureStatus->property("text").toString().contains(scope_ctrl.replay().export_text()))
             return smoke_failure(__LINE__);
-        if (!QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) || exportButton->isVisible())
+        if (!QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) || exportButton->isVisible())
             return smoke_failure(__LINE__);
         scope_ctrl.reference().capture(0);
         if (!scope_ctrl.reference().valid() || scope_ctrl.reference().sample_rate() != 0.0 ||
@@ -2408,7 +2408,7 @@ int main(int argc, char* argv[]) {
         scope_ctrl.start();
         scope_ctrl.single();
         if (scope_ctrl.is_running() || scope_ctrl.loadScopeCsvFile(nativeCsv.fileName() + ".missing") ||
-            scope_ctrl.replay_position() != QStringLiteral("Não foi possível abrir o CSV.") ||
+            scope_ctrl.replay().position_text() != QStringLiteral("Não foi possível abrir o CSV.") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
             return smoke_failure(__LINE__);
         QFile malformedCsv(nativeCsv.fileName());
@@ -2439,13 +2439,13 @@ int main(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeDrc.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.scope_drc_loaded(); }) ||
-            scope_ctrl.replay_block_count() != 2 || scope_ctrl.replay_block_number() != 1 ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay().drc_loaded(); }) ||
+            scope_ctrl.replay().block_count() != 2 || scope_ctrl.replay().block_number() != 1 ||
             scope_ctrl.sample_timing_available() || scope_ctrl.getChannelUnit(0) != "V" ||
-            !scope_ctrl.seekReplayBlock(2) || scope_ctrl.replay_block_number() != 2 ||
-            !scope_ctrl.replay_position().contains("Lacuna antes") ||
-            !scope_ctrl.replay_position().contains("Lacuna após") ||
-            !scope_ctrl.replay_position().contains("Segmentos com erro de leitura: 1") ||
+            !scope_ctrl.seekReplayBlock(2) || scope_ctrl.replay().block_number() != 2 ||
+            !scope_ctrl.replay().position_text().contains("Lacuna antes") ||
+            !scope_ctrl.replay().position_text().contains("Lacuna após") ||
+            !scope_ctrl.replay().position_text().contains("Segmentos com erro de leitura: 1") ||
             scope_ctrl.get_channel_data_copy(0) != std::vector<float>({
                 std::bit_cast<float>(0x3db535b4u), std::bit_cast<float>(0x3df0f303u)}))
             return smoke_failure(__LINE__);
@@ -2456,8 +2456,8 @@ int main(int argc, char* argv[]) {
         dfrAlias.close();
         if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(dfrAlias.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.scope_drc_loaded() &&
-                scope_ctrl.replay_block_count() == 2 && scope_ctrl.replay_block_number() == 1; }))
+            !QTest::qWaitFor([&] { return scope_ctrl.replay().drc_loaded() &&
+                scope_ctrl.replay().block_count() == 2 && scope_ctrl.replay().block_number() == 1; }))
             return smoke_failure(__LINE__);
         const auto drcCsv = gapDir.filePath(QStringLiteral("sessão DRC.csv"));
         if (!exportButton->isVisible() || !QMetaObject::invokeMethod(exportButton, "clicked") ||
@@ -2465,8 +2465,8 @@ int main(int argc, char* argv[]) {
             !QMetaObject::invokeMethod(exportDialog, "close") ||
             !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(drcCsv)) ||
             !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-            scope_ctrl.replay_export_status() != QStringLiteral("Captura exportada com 2 lacunas"))
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+            scope_ctrl.replay().export_text() != QStringLiteral("Captura exportada com 2 lacunas"))
             return smoke_failure(__LINE__);
         QFile drcOutput(drcCsv);
         if (!drcOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
@@ -2509,11 +2509,11 @@ int main(int argc, char* argv[]) {
             !writer.close()) return smoke_failure(__LINE__);
         const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
         if (!scope_ctrl.loadLsrecFile(unknownPath) ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 0"; }) ||
-            scope_ctrl.scope_csv_loaded() || scope_ctrl.scope_drc_loaded() ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
+            scope_ctrl.replay().csv_loaded() || scope_ctrl.replay().drc_loaded() ||
             scope_ctrl.sample_timing_available() || !scope_ctrl.exportReplayCsv(unknownCsv) ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
-            scope_ctrl.replay_export_status() != "Captura exportada") return smoke_failure(__LINE__);
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+            scope_ctrl.replay().export_text() != "Captura exportada") return smoke_failure(__LINE__);
         QFile unknownExport(unknownCsv);
         if (!unknownExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
         const auto unknownContents = unknownExport.readAll();
@@ -2538,11 +2538,11 @@ int main(int argc, char* argv[]) {
         mixedTimingManifest.close();
         auto* displayedTime = window->findChild<QQuickItem*>("replayExportDisplayedTimeItem");
         if (!scope_ctrl.loadReplayManifest(mixedTimingManifest.fileName()) ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay_indexing() &&
-                                         scope_ctrl.replay_position() == "Bloco 0"; }) ||
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay().indexing() &&
+                                         scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             !displayedTime || displayedTime->isEnabled() ||
             !scope_ctrl.seekReplayBlock(2) ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay_position() == "Bloco 1" &&
+            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 1" &&
                                          scope_ctrl.sample_timing_available(); })) return smoke_failure(__LINE__);
         QFile timedExport(gapDir.filePath(QStringLiteral("timed-block.csv")));
         if (!QTest::qWaitFor(exportFitsBanner) || !tapChannelControl(exportButton) ||
@@ -2554,7 +2554,7 @@ int main(int argc, char* argv[]) {
             !QMetaObject::invokeMethod(exportDialog, "close") ||
             !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(timedExport.fileName())) ||
             !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay_export_busy(); }) ||
+            !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
             !timedExport.open(QIODevice::ReadOnly) ||
             !timedExport.readAll().contains("Time_s,CH1_V,CH2_V,Gap\n0.000000000,3.00000,2.00000,0\n"))
             return smoke_failure(__LINE__);
@@ -2563,7 +2563,7 @@ int main(int argc, char* argv[]) {
         if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
             !captureStatus->property("visible").toBool() ||
             !captureStatus->property("text").toString().contains("#SIZE") ||
-            scope_ctrl.mode() != 0 || scope_ctrl.scope_csv_loaded())
+            scope_ctrl.mode() != 0 || scope_ctrl.replay().csv_loaded())
             return smoke_failure(__LINE__);
         auto knownClock = unknownClock;
         knownClock.time_quality = core::TimeQuality::HardwareClock;

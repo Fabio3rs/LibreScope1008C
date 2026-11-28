@@ -16,7 +16,7 @@ ApplicationWindow {
     readonly property bool isShort: height < 550
     readonly property bool singleModeAvailable: scopeController &&
         (scopeController.mode !== 2 || scopeController.serviceMode === "triggered")
-    readonly property bool singleEnabled: singleModeAvailable && !scopeController.replayIndexing &&
+    readonly property bool singleEnabled: singleModeAvailable && !scopeController.replay.indexing &&
         (scopeController.mode !== 2 || (scopeController.serviceReady && !scopeController.running))
     property bool showCursorsToggle: false
     property bool channelPanelCollapsed: false

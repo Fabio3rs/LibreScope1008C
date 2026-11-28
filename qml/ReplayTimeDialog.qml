@@ -40,7 +40,7 @@ Dialog {
             objectName: "replayTimeDuration"
             width: parent.width
             text: scopeController ? I18n.tr("duracao_gravada")
-                .arg(scopeController.replayDurationSeconds.toLocaleString(Qt.locale(I18n.language), "g", 8)) : ""
+                .arg(scopeController.replay.durationSeconds.toLocaleString(Qt.locale(I18n.language), "g", 8)) : ""
             wrapMode: Text.WordWrap
         }
         TextField {

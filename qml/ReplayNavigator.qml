@@ -7,38 +7,38 @@ import HantekQml 1.0
 RowLayout {
     id: replayNavigator
     signal timeDialogRequested()
-    visible: scopeController && scopeController.replayBlockCount > 0
-    enabled: scopeController && !scopeController.replayIndexing
-    Label { text: scopeController && scopeController.scopeDrcLoaded ? "Quadro DRC" : "Bloco da sessão" }
+    visible: scopeController && scopeController.replay.blockCount > 0
+    enabled: scopeController && !scopeController.replay.indexing
+    Label { text: scopeController && scopeController.replay.drcLoaded ? "Quadro DRC" : "Bloco da sessão" }
     TouchSpinBox {
         objectName: "replayBlockSelector"
         from: 1
-        to: scopeController ? Math.max(1, scopeController.replayBlockCount) : 1
-        value: scopeController ? Math.max(1, scopeController.replayBlockNumber) : 1
+        to: scopeController ? Math.max(1, scopeController.replay.blockCount) : 1
+        value: scopeController ? Math.max(1, scopeController.replay.blockNumber) : 1
         editable: true
         onValueModified: {
             if (!scopeController.seekReplayBlock(value))
-                value = Qt.binding(() => Math.max(1, scopeController.replayBlockNumber))
+                value = Qt.binding(() => Math.max(1, scopeController.replay.blockNumber))
         }
         Accessible.name: "Ir ao bloco da sessão"
     }
-    Label { text: scopeController ? "/ " + scopeController.replayBlockCount : "" }
+    Label { text: scopeController ? "/ " + scopeController.replay.blockCount : "" }
     TouchButton {
         objectName: "replayTimeButton"
         Layout.minimumHeight: 48
-        enabled: scopeController && scopeController.replayDurationSeconds > 0
+        enabled: scopeController && scopeController.replay.durationSeconds > 0
         text: I18n.tr("ir_ao_tempo")
         onClicked: replayNavigator.timeDialogRequested()
     }
     Label {
         objectName: "replayCacheUsage"
-        readonly property double bytes: scopeController ? scopeController.replayCacheBytes : 0
+        readonly property double bytes: scopeController ? scopeController.replay.cacheBytes : 0
         text: bytes >= 1048576 ? "Cache " + (bytes / 1048576).toFixed(1) + " MiB"
                                : "Cache " + Math.ceil(bytes / 1024) + " KiB"
     }
     Label {
         visible: sessionOverview.visible
-        text: scopeController ? "CH" + scopeController.replayOverviewChannel : ""
+        text: scopeController ? "CH" + scopeController.replay.overviewChannel : ""
     }
     Canvas {
         id: sessionOverview
@@ -46,7 +46,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.preferredHeight: 44
         visible: bins.length > 0
-        property var bins: scopeController ? scopeController.replayOverview : []
+        property var bins: scopeController ? scopeController.replay.overview : []
         property color traceColor: ScopeTheme.borderHighlight
         property color gapColor: ScopeTheme.stateWarning
         onBinsChanged: requestPaint()

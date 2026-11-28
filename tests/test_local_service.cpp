@@ -545,8 +545,8 @@ int main(int argc, char** argv) {
             require(inspect.xy().phase_valid() && std::abs(inspect.xy().estimated_phase_deg()) < 0.2,
                     "deskew did not correct replay phase");
             inspect.single();
-            require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
-                inspect.replay_position().contains("Lacuna") && !inspect.xy().phase_valid(); }),
+            require(poll([&] { return inspect.replay().position_text().startsWith("Bloco 2") &&
+                inspect.replay().position_text().contains("Lacuna") && !inspect.xy().phase_valid(); }),
                 "unknown-clock replay window did not report the gap and invalidate phase");
         }
         {
@@ -561,40 +561,40 @@ int main(int argc, char** argv) {
             corrupt.close();
             hantek::presentation::OscilloscopeController inspect;
             require(inspect.loadLsrecFile(corrupt.fileName()), "LSREC replay open failed");
-            require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "first replay window missing");
+            require(poll([&] { return inspect.replay().position_text() == "Bloco 0"; }), "first replay window missing");
             const auto before = inspect.get_channel_data_copy(1);
             const auto before_rms = inspect.getMeasurement(1, "vrms");
             inspect.single();
-            require(poll([&] { return inspect.replay_position().startsWith("Bloco 2") &&
-                inspect.replay_position().contains("CRC inválido") && !inspect.get_channel_data_copy(1).empty(); }),
+            require(poll([&] { return inspect.replay().position_text().startsWith("Bloco 2") &&
+                inspect.replay().position_text().contains("CRC inválido") && !inspect.get_channel_data_copy(1).empty(); }),
                 "manual replay failed to show and cross a damaged block");
             const auto after = inspect.get_channel_data_copy(1);
             inspect.showGapNeighbor();
-            require(inspect.replay_position().startsWith("Bloco 0") && inspect.replay_position().contains("Lacuna") &&
+            require(inspect.replay().position_text().startsWith("Bloco 0") && inspect.replay().position_text().contains("Lacuna") &&
                     inspect.get_channel_data_copy(1) == before && inspect.getMeasurement(1, "vrms") == before_rms,
                     "previous waveform or measurements were lost at the gap");
             inspect.single();
-            require(inspect.replay_position().startsWith("Bloco 2") && inspect.get_channel_data_copy(1) == after,
+            require(inspect.replay().position_text().startsWith("Bloco 2") && inspect.get_channel_data_copy(1) == after,
                     "stepping from the previous window skipped the resumed waveform");
             inspect.single();
-            require(poll([&] { return inspect.replay_position() == "Bloco 3" && inspect.gap_neighbor_action().isEmpty(); }),
+            require(poll([&] { return inspect.replay().position_text() == "Bloco 3" && inspect.replay().gap_neighbor_action().isEmpty(); }),
                     "a later intact block retained the previous gap warning");
             QFile terminal(dir.filePath("terminal.lsrec"));
             require(terminal.open(QIODevice::WriteOnly) && terminal.write(bytes.constData(), block2) == block2 &&
                     terminal.write("LSGAP01\0", 8) == 8, "writing terminal gap fixture failed");
             terminal.close();
-            require(inspect.loadLsrecFile(terminal.fileName()) && inspect.gap_neighbor_action().isEmpty(),
+            require(inspect.loadLsrecFile(terminal.fileName()) && inspect.replay().gap_neighbor_action().isEmpty(),
                     "loading another file retained a gap from the previous recording");
-            require(poll([&] { return inspect.replay_position() == "Bloco 0"; }), "terminal fixture not ready");
+            require(poll([&] { return inspect.replay().position_text() == "Bloco 0"; }), "terminal fixture not ready");
             inspect.single();
             require(poll([&] {
-                const auto position = inspect.replay_position();
+                const auto position = inspect.replay().position_text();
                 return position.startsWith("Fim da captura") &&
                        position.contains("falha de aquisição") &&
                        position.contains("Lacuna no fim") &&
                        inspect.get_channel_data_copy(1) == before;
             }), "terminal gap did not preserve the last good waveform and warning");
-            require(inspect.gap_neighbor_action().isEmpty(), "terminal gap offered an unavailable next block");
+            require(inspect.replay().gap_neighbor_action().isEmpty(), "terminal gap offered an unavailable next block");
             inspect.showGapNeighbor();
             require(inspect.get_channel_data_copy(1) == before, "terminal gap action changed the last good waveform");
 
@@ -612,13 +612,13 @@ int main(int argc, char** argv) {
             manifest.close();
             require(inspect.loadReplayManifest(manifest.fileName()), "terminal session open failed");
             require(poll([&] {
-                const auto overview = inspect.replay_overview();
+                const auto overview = inspect.replay().overview_bins();
                 return overview.size() == 1 && overview.front().toList().value(2).toBool() &&
-                       inspect.replay_position().startsWith("Bloco 0");
+                       inspect.replay().position_text().startsWith("Bloco 0");
             }), "replay overview hid the terminal gap before the empty segment");
             require(inspect.seekReplayOverviewBin(0) && poll([&] {
-                return inspect.replay_position().startsWith("Bloco 0") &&
-                       inspect.replay_position().contains("Lacuna no fim") &&
+                return inspect.replay().position_text().startsWith("Bloco 0") &&
+                       inspect.replay().position_text().contains("Lacuna no fim") &&
                        inspect.get_channel_data_copy(1) == before;
             }), "seeking the terminal gap did not preserve the last good waveform");
 
@@ -648,8 +648,8 @@ int main(int argc, char** argv) {
             inspect.spectrum().set_enabled(true);
             require(inspect.loadReplayManifest(manifest.fileName()), "resumed session open failed");
             require(poll([&] {
-                const auto overview = inspect.replay_overview();
-                return overview.size() == 2 && inspect.replay_overview_channel() == 2 &&
+                const auto overview = inspect.replay().overview_bins();
+                return overview.size() == 2 && inspect.replay().overview_source() == 2 &&
                        overview.front().toList().value(0).isValid() &&
                        !overview.back().toList().value(0).isValid() &&
                        !overview.back().toList().value(2).toBool() &&
@@ -659,13 +659,13 @@ int main(int argc, char** argv) {
             const auto unreadablePath = dir.filePath("terminal-resumed-moved.lsrec");
             require(QFile::rename(resumedPath, unreadablePath), "removing the indexed replay segment failed");
             inspect.single();
-            require(poll([&] { return inspect.replay_position().startsWith("Falha ao ler sessão na sequência 1:") &&
+            require(poll([&] { return inspect.replay().position_text().startsWith("Falha ao ler sessão na sequência 1:") &&
                                       inspect.get_channel_data_copy(1).empty() && !inspect.spectrum().valid(); }),
                     "failed indexed read displayed the previous waveform or FFT");
             require(QFile::rename(unreadablePath, resumedPath), "restoring the indexed replay segment failed");
             inspect.single();
             require(poll([&] {
-                return inspect.replay_position().startsWith("Bloco 1") &&
+                return inspect.replay().position_text().startsWith("Bloco 1") &&
                        inspect.get_channel_data_copy(0) == resumedBatch.channels[0] &&
                        inspect.get_channel_data_copy(1).empty() && !inspect.spectrum().valid();
             }), "replay did not resume with the restored segment");
@@ -1086,8 +1086,8 @@ int main(int argc, char** argv) {
         recovering.gaps.usb_cause = api::UsbGapCause{hantek::core::DeviceError::Timeout, 0xc7, true};
         recovery->reply(*request, recovering);
         recovery->preview(trace_frame(2, {1.0f, 2.0f}));
-        require(poll([&] { return waiting.replay_position().contains("Aguardando dados do USB") &&
-                                  waiting.replay_position().contains("0xC7 IN") &&
+        require(poll([&] { return waiting.replay().position_text().contains("Aguardando dados do USB") &&
+                                  waiting.replay().position_text().contains("0xC7 IN") &&
                                   waiting.get_channel_data_copy(0).empty(); }),
                 "USB recovery status kept a stale waveform");
         auto resumed = recovering;
@@ -1104,9 +1104,9 @@ int main(int argc, char** argv) {
                                                                        0.0, nan, nan, 3.5, nan, nan};
         recovery->preview(resumedFrame);
         const auto expectedRecoveryTime = QLocale().toString(125.0, 'f', 1) + " ms (host)";
-        require(poll([&] { return waiting.replay_position().contains("retomada em 3") &&
-                                  waiting.replay_position().contains("0xC7 IN") &&
-                                  waiting.replay_position().contains(expectedRecoveryTime) &&
+        require(poll([&] { return waiting.replay().position_text().contains("retomada em 3") &&
+                                  waiting.replay().position_text().contains("0xC7 IN") &&
+                                  waiting.replay().position_text().contains(expectedRecoveryTime) &&
                                   waiting.get_channel_data_copy(0) == std::vector<float>{3.0f, 4.0f}; }),
                 "USB recovery did not restore the waveform with a gap notice");
         require(waiting.getMeasurement(0, "vpp") == "---" && waiting.getMeasurement(0, "vtop") == "---" &&

@@ -32,10 +32,10 @@ Rectangle {
         Text {
             id: captureStatus
             objectName: "captureStatus"
-            text: scopeController ? ((scopeController.replayPosition || scopeController.diagnosticText)
-                                      + ((scopeController.canExportReplay || scopeController.replayExportBusy)
-                                         && scopeController.replayExportStatus
-                                         ? " | " + scopeController.replayExportStatus : ""))
+            text: scopeController ? ((scopeController.replay.position || scopeController.diagnosticText)
+                                      + ((scopeController.canExportReplay || scopeController.replay.exportBusy)
+                                         && scopeController.replay.exportStatus
+                                         ? " | " + scopeController.replay.exportStatus : ""))
                                   : I18n.tr("aguardando_sinal", "Aguardando sinal...")
             color: ScopeTheme.borderHighlight
             font.family: "Monospace"
@@ -44,7 +44,7 @@ Rectangle {
             // The diagnostic and gap description must stay readable when
             // the banner is narrow; secondary telemetry gives way first.
             Layout.minimumWidth: Math.min(implicitWidth, 160)
-            wrapMode: scopeController && scopeController.replayPosition ? Text.Wrap : Text.NoWrap
+            wrapMode: scopeController && scopeController.replay.position ? Text.Wrap : Text.NoWrap
             elide: wrapMode === Text.NoWrap ? Text.ElideRight : Text.ElideNone
         }
 
@@ -70,12 +70,12 @@ Rectangle {
             id: replayExportButton
             objectName: "replayExportButton"
             Layout.minimumHeight: minTouchHeight
-            visible: scopeController && (scopeController.canExportReplay || scopeController.scopeDrcLoaded ||
-                                         scopeController.replayExportBusy)
-            text: scopeController && scopeController.replayExportBusy ? "Cancelar exportação" : "Exportar captura"
+            visible: scopeController && (scopeController.canExportReplay || scopeController.replay.drcLoaded ||
+                                         scopeController.replay.exportBusy)
+            text: scopeController && scopeController.replay.exportBusy ? "Cancelar exportação" : "Exportar captura"
             onClicked: {
-                if (scopeController.replayExportBusy) scopeController.cancelReplayExport()
-                else if (scopeController.scopeDrcLoaded) replayExportMenu.selectTimeReference("")
+                if (scopeController.replay.exportBusy) scopeController.cancelReplayExport()
+                else if (scopeController.replay.drcLoaded) replayExportMenu.selectTimeReference("")
                 else replayExportMenu.popup(replayExportButton, 0, replayExportButton.height)
             }
             Menu {
@@ -103,8 +103,8 @@ Rectangle {
                     id: replayExportDisplayedBlockItem
                     objectName: "replayExportDisplayedBlockItem"
                     height: Math.max(44, implicitHeight)
-                    enabled: scopeController && scopeController.replayBlockNumber > 0 &&
-                             !scopeController.replayIndexing && !scopeController.running &&
+                    enabled: scopeController && scopeController.replay.blockNumber > 0 &&
+                             !scopeController.replay.indexing && !scopeController.running &&
                              scopeController.analysisWindowPoints > 0
                     text: "Bloco exibido (índice de amostra)"
                     onTriggered: replayExportMenu.selectTimeReference("sample", true)
@@ -122,9 +122,9 @@ Rectangle {
             id: gapNeighborButton
             objectName: "gapNeighborButton"
             Layout.minimumHeight: 44
-            visible: scopeController && scopeController.gapNeighborAction.length > 0
-            enabled: scopeController && !scopeController.replayIndexing
-            text: scopeController ? scopeController.gapNeighborAction : ""
+            visible: scopeController && scopeController.replay.gapNeighborAction.length > 0
+            enabled: scopeController && !scopeController.replay.indexing
+            text: scopeController ? scopeController.replay.gapNeighborAction : ""
             onClicked: scopeController.showGapNeighbor()
         }
     }

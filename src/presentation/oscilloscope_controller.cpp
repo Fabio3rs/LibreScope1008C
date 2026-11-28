@@ -218,10 +218,10 @@ void OscilloscopeController::set_mode(int mode) {
     replay_.reader.reset();
     replay_.index.reset();
     replay_.drc.reset();
-    emit replayOverviewChanged();
+    emit replay_.overviewChanged();
     replay_.gap_neighbor.reset();
     replay_.position.clear();
-    emit replayPositionChanged();
+    emit replay_.positionChanged();
     service_config_ = {};
     service_gap_pending_ = false;
     service_hidden_mask_ = 0;

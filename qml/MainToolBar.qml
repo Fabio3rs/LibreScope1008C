@@ -60,7 +60,7 @@ ToolBar {
             id: runBtn
             objectName: "runButton"
             primary: true
-            enabled: scopeController && !scopeController.scopeCsvLoaded && !scopeController.scopeDrcLoaded && !scopeController.replayIndexing
+            enabled: scopeController && !scopeController.replay.csvLoaded && !scopeController.replay.drcLoaded && !scopeController.replay.indexing
             success: scopeController && scopeController.running
             text: scopeController && scopeController.mode === 2
                   ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
@@ -80,7 +80,7 @@ ToolBar {
         TouchButton {
             objectName: "singleButton"
             Layout.minimumHeight: 44
-            visible: toolBar.singleModeAvailable && !scopeController.scopeCsvLoaded && !scopeController.scopeDrcLoaded
+            visible: toolBar.singleModeAvailable && !scopeController.replay.csvLoaded && !scopeController.replay.drcLoaded
             enabled: toolBar.singleEnabled
             text: "Single"
             onClicked: {
