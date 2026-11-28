@@ -37,6 +37,11 @@ void OscilloscopeController::setup_service() {
                                           : reason);
     });
     service_link_.on_status = [this](const RemoteStatus& status) { apply_remote_status(status); };
+    generator_.set_service({&service_link_, [this] { return mode_ == 2; },
+                            [this](const RemoteStatus& status) { apply_remote_status(status); },
+                            [this](const QString& error) { service_failed(error); }});
+    connect(&generator_, &GeneratorOutput::stateChanged, this, &OscilloscopeController::generatorStateChanged);
+    connect(&generator_, &GeneratorOutput::patternChanged, this, &OscilloscopeController::generatorPatternChanged);
     service_link_.on_frame = [this](std::optional<RemoteFrame> frame) {
         if (mode_ != 2 || service_gap_pending_) return;
         if (!frame) return fail_service_connection(tr("Resposta inválida do serviço"));
@@ -45,15 +50,11 @@ void OscilloscopeController::setup_service() {
 }
 
 // Applies a command's outcome: the confirmed status or the refusal.
-ServiceLink::Done OscilloscopeController::service_outcome(bool generator, bool history) {
-    return [this, generator, history](ServiceLink::Outcome outcome) {
-        if (!outcome) return service_failed(outcome.error(), generator, history);
+ServiceLink::Done OscilloscopeController::service_outcome(bool history) {
+    return [this, history](ServiceLink::Outcome outcome) {
+        if (!outcome) return service_failed(outcome.error(), history);
         apply_remote_status(*outcome);
         if (history) emit historyTelemetryChanged();
-        if (generator) {
-            generator_request_pending_ = false;
-            emit generatorStateChanged();
-        }
     };
 }
 
@@ -86,9 +87,8 @@ void OscilloscopeController::fail_service_connection(const QString& reason) {
     service_config_ = {};
     service_gap_pending_ = false;
     clear_service_samples();
-    generator_state_origin_ = "unknown";
+    generator_.mark_unknown();
     emit serviceChanged();
-    emit generatorStateChanged();
 }
 
 void OscilloscopeController::clear_service_samples() {
@@ -117,26 +117,15 @@ void OscilloscopeController::detach_service() {
     service_error_.clear();
     service_capture_generation_.reset();
     is_running_ = false;
-    if (generator_request_pending_) {
-        generator_request_pending_ = false;
-        generator_state_origin_ = "unknown";
-        generator_last_error_ = tr("Operação do gerador interrompida. Estado remoto desconhecido.");
-        emit generatorStateChanged();
-    }
+    generator_.connection_lost();
     emit runningChanged(false);
 }
 
-void OscilloscopeController::service_failed(const QString& error, bool generator, bool history) {
+void OscilloscopeController::service_failed(const QString& error, bool history) {
     service_error_ = error;
     if (service_error_.isEmpty()) service_error_ = tr("Resposta inválida do serviço");
     service_status_ = service_error_;
     if (history) emit historyTelemetryChanged();
-    if (generator) {
-        generator_last_error_ = service_error_;
-        generator_state_origin_ = "unknown";
-        generator_request_pending_ = false;
-        emit generatorStateChanged();
-    }
     emit serviceChanged();
 }
 
@@ -228,50 +217,10 @@ void OscilloscopeController::request_service_stop(bool cancel) {
 }
 
 void OscilloscopeController::request_service_history(std::uint64_t bytes) {
-    if (service_link_.ready()) service_link_.set_history_budget(bytes, service_outcome(false, true));
+    if (service_link_.ready()) service_link_.set_history_budget(bytes, service_outcome(true));
 }
 
-bool OscilloscopeController::request_service_generator(GeneratorCommand command, std::uint32_t period_us,
-                                                       std::vector<std::uint8_t> positions) {
-    if (generator_request_pending_) return false;
-    if (!service_link_.ready()) {
-        generator_last_error_ = tr("Serviço desconectado");
-        emit generatorStateChanged();
-        return false;
-    }
-    generator_request_pending_ = true;
-    generator_last_error_.clear();
-    switch (command) {
-    case GeneratorCommand::Start: service_link_.start_generator(service_outcome(true)); break;
-    case GeneratorCommand::Stop: service_link_.stop_generator(service_outcome(true)); break;
-    case GeneratorCommand::Upload:
-        service_link_.configure_generator(period_us, std::move(positions), service_outcome(true));
-        break;
-    case GeneratorCommand::Readback:
-        service_link_.read_generator([this](auto reply) {
-            if (!reply) return service_failed(reply.error(), true);
-            apply_remote_status(reply->status);
-            apply_generator_readback(reply->supported, reply->pattern);
-            generator_request_pending_ = false;
-            emit generatorStateChanged();
-        });
-        break;
-    }
-    emit generatorStateChanged();
-    return true;
-}
 
-void OscilloscopeController::apply_generator_readback(bool supported, const std::vector<std::uint8_t>& points) {
-    generator_readback_supported_ = supported;
-    if (!supported) return;
-    if (points.empty() || points.size() > generator::DigitalPatternModel::kMaxPoints) {
-        generator_state_origin_ = "unknown";
-        generator_last_error_ = tr("Tabela de retorno do gerador inválida");
-        return;
-    }
-    generator_editor_.assign_points(points);
-    emit generatorPatternChanged();
-}
 
 void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
     // A reply or event that arrives after leaving the service mode is stale.
@@ -316,20 +265,7 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
         is_recording_ = status.recording;
         emit recordingChanged(is_recording_);
     }
-    const auto& g = status.generator;
-    const RemoteGenerator current_generator{generator_running_, generator_configured_, generator_output_uncertain_,
-                                            generator_state_origin_, generator_last_error_, generator_backend_points_,
-                                            generator_backend_step_us_};
-    if (current_generator != g) {
-        generator_running_ = g.running;
-        generator_configured_ = g.configured;
-        generator_output_uncertain_ = g.output_uncertain;
-        generator_state_origin_ = g.origin;
-        generator_last_error_ = g.error;
-        generator_backend_points_ = g.points;
-        generator_backend_step_us_ = g.step_us;
-        emit generatorStateChanged();
-    }
+    generator_.apply_remote(status.generator);
     update_service_subscription();
     emit serviceChanged();
 }

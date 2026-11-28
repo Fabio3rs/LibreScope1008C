@@ -121,8 +121,8 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
 
     // 9. Generator
     {
-        const auto pattern = generator_editor_.snapshot();
-        doc.generator.configured = generator_configured_;
+        const auto pattern = generator_.editor().snapshot();
+        doc.generator.configured = generator_.configured();
         // REGRA DE SEGURANÇA G32: Salva sempre como running = false
         doc.generator.running = false;
         doc.generator.preset_name = pattern.name();
@@ -229,13 +229,13 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
     const auto& doc = *opt_doc;
 
-    if (generator_request_pending_) {
+    if (generator_.request_pending()) {
         result["success"] = false;
         result["error"] = tr("Aguarde a resposta do gerador antes de restaurar a sessão.");
         return result;
     }
 
-    if (generator_running_ && (mode_ == 2 || !stopGenerator())) {
+    if (generator_.running() && (mode_ == 2 || !generator_.stop())) {
         result["success"] = false;
         result["error"] = tr("Pare o gerador antes de restaurar a sessão.");
         return result;
@@ -321,7 +321,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
     if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
 
     // 5. Gerador Digital D0..D7
-    generator_editor_.update([&](generator::DigitalPatternModel& pattern) {
+    generator_.editor().update([&](generator::DigitalPatternModel& pattern) {
         pattern.set_point_count(static_cast<size_t>(doc.generator.point_count));
         pattern.set_step_us(doc.generator.step_us);
         pattern.set_track_count(static_cast<uint16_t>(doc.generator.track_count));
@@ -330,10 +330,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         for (size_t p = 0; p < doc.generator.pattern_bytes.size() && p < pattern.point_count(); ++p)
             pattern.set_point_mask(p, doc.generator.pattern_bytes[p]);
     });
-    if (mode_ != 2) {
-        generator_configured_ = doc.generator.configured;
-        generator_running_ = false;
-    }
+    if (mode_ != 2) generator_.restore(doc.generator.configured);
     emit generatorPatternChanged();
     emit generatorStateChanged();
 
@@ -381,12 +378,12 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 }
 
 void OscilloscopeController::resetToDefaults() {
-    if (generator_request_pending_) {
+    if (generator_.request_pending()) {
         session_warnings_ = {tr("Aguarde a resposta do gerador antes de restaurar os padrões.")};
         emit sessionWarningsChanged();
         return;
     }
-    if (generator_running_ && (mode_ == 2 || !stopGenerator())) {
+    if (generator_.running() && (mode_ == 2 || !generator_.stop())) {
         session_warnings_ = {tr("Pare o gerador antes de restaurar os padrões.")};
         emit sessionWarningsChanged();
         return;
@@ -422,11 +419,8 @@ void OscilloscopeController::resetToDefaults() {
     emit referenceChanged();
 
     {
-        generator_editor_.replace(generator::DigitalPatternModel::make_square_wave(1000.0, 40));
-        if (mode_ != 2) {
-            generator_configured_ = false;
-            generator_running_ = false;
-        }
+        generator_.editor().replace(generator::DigitalPatternModel::make_square_wave(1000.0, 40));
+        if (mode_ != 2) generator_.restore(false);
     }
     emit generatorPatternChanged();
     emit generatorStateChanged();
@@ -466,8 +460,8 @@ QVariantMap OscilloscopeController::getSessionSummary() const {
     summary["xyEnabled"] = xy_.enabled();
     summary["cursorsEnabled"] = (cursors_.mode() != 0);
     summary["refEnabled"] = ref_enabled();
-    summary["generatorConfigured"] = generator_configured_;
-    summary["generatorRunning"] = generator_running_;
+    summary["generatorConfigured"] = generator_.configured();
+    summary["generatorRunning"] = generator_.running();
 
     QVariantList ch_list;
     for (int i = 0; i < 8; ++i) {
@@ -592,7 +586,7 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_.configured(), generator_.editor().snapshot());
 
     storage::ReportOptions opt;
     opt.chart_width = width;
@@ -622,7 +616,7 @@ bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVar
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_.configured(), generator_.editor().snapshot());
 
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
@@ -647,7 +641,7 @@ bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVa
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_.configured(), generator_.editor().snapshot());
 
     storage::ReportOptions opt = storage::ReportOptions::from_variant_map(reportOptions);
 
@@ -672,7 +666,7 @@ bool OscilloscopeController::exportData(const QString& filePath, const QString& 
 
     storage::WaveformExportData data = prepare_export_data(
         rate, timebase_index_, trigger_channel_, trigger_slope_, trigger_level_,
-        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_configured_, generator_editor_.snapshot());
+        channels_, stats_, batch, reference_.snapshot(), ref_enabled(), generator_.configured(), generator_.editor().snapshot());
 
     auto res = storage::ReportGenerator::export_data_table(
         report_output_path(filePath), data, format.toLower().toStdString(), startTime, endTime);

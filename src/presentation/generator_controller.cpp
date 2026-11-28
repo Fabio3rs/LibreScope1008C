@@ -39,10 +39,10 @@ bool GeneratorController::edited(bool changed) {
 
 bool GeneratorController::loadSqu(const QString& path) {
     if (auto loaded = editor_.load_squ(local_path(path)); !loaded) {
-        scope_.report_generator_error(QString::fromStdString(loaded.error()));
+        scope_.generator_output().report_error(QString::fromStdString(loaded.error()));
         return false;
     }
-    scope_.report_generator_error({});
+    scope_.generator_output().report_error({});
     return edited(true);
 }
 
@@ -84,7 +84,7 @@ QVariantMap GeneratorController::summary() const {
     const auto pattern = editor_.snapshot();
     QVariantMap map;
     map["name"] = QString::fromStdString(pattern.name());
-    map["running"] = scope_.generator_running();
+    map["running"] = scope_.generator_output().running();
     map["points"] = static_cast<qulonglong>(pattern.point_count());
     map["tracks"] = static_cast<int>(pattern.track_count());
     map["step_us"] = pattern.step_us();

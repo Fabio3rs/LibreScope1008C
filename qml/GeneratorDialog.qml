@@ -34,18 +34,18 @@ Dialog {
         (scopeController.mode === 2 && scopeController.serviceReady)
     readonly property bool acquisitionOwnsDevice: scopeController.mode === 2 && scopeController.running
     readonly property bool deviceIdle: deviceAvailable && !acquisitionOwnsDevice &&
-        !scopeController.generatorRequestPending
-    readonly property bool canConfigure: deviceIdle && !scopeController.generatorOutputUncertain
-    readonly property bool canStart: canConfigure && scopeController.generatorConfigured &&
-        scopeController.generatorStateOrigin !== "unknown" &&
-        scopeController.generatorBackendPoints > 0 && !scopeController.generatorRunning
+        !scopeController.generator.requestPending
+    readonly property bool canConfigure: deviceIdle && !scopeController.generator.outputUncertain
+    readonly property bool canStart: canConfigure && scopeController.generator.configured &&
+        scopeController.generator.stateOrigin !== "unknown" &&
+        scopeController.generator.backendPoints > 0 && !scopeController.generator.running
 
     readonly property string backendSummary: {
-        if (scopeController.generatorStateOrigin === "unknown" ||
-                scopeController.generatorBackendPoints <= 0)
+        if (scopeController.generator.stateOrigin === "unknown" ||
+                scopeController.generator.backendPoints <= 0)
             return ""
-        const points = scopeController.generatorBackendPoints + " pontos"
-        const step = scopeController.generatorBackendStepUs
+        const points = scopeController.generator.backendPoints + " pontos"
+        const step = scopeController.generator.backendStepUs
         return step > 0 ? points + " · último intervalo enviado " +
                          step.toLocaleString(Qt.locale(), "f", 0) + " µs/ponto" : points
     }
@@ -60,7 +60,7 @@ Dialog {
         width: Math.min(420, root.width - 32)
         onAccepted: {
             if (root.canStart)
-                scopeController.startGenerator()
+                scopeController.generator.start()
         }
 
         contentItem: Label {
@@ -86,7 +86,7 @@ Dialog {
 
     function openSqu(path) {
         const loaded = generatorController.loadSqu(path)
-        fileError = loaded ? "" : scopeController.generatorLastError
+        fileError = loaded ? "" : scopeController.generator.lastError
         return loaded
     }
 
@@ -153,9 +153,9 @@ Dialog {
                 Button {
                     id: devicePanelButton
                     objectName: "generatorDevicePanelButton"
-                    text: scopeController.generatorRequestPending ? "Gerador · Aguardando" :
-                          root.deviceAvailable && scopeController.generatorRunning &&
-                              scopeController.generatorStateOrigin !== "unknown" ?
+                    text: scopeController.generator.requestPending ? "Gerador · Aguardando" :
+                          root.deviceAvailable && scopeController.generator.running &&
+                              scopeController.generator.stateOrigin !== "unknown" ?
                               "Gerador · Ativo" : "Controlar gerador"
                     implicitHeight: 48
                     checkable: true
@@ -186,11 +186,11 @@ Dialog {
                     wrapMode: Text.WordWrap
                     text: !root.deviceAvailable ? "Gerador indisponível" :
                           root.acquisitionOwnsDevice ? "Pare a aquisição para controlar o gerador" :
-                          scopeController.generatorRequestPending ? "Aguardando resposta do gerador…" :
-                          scopeController.generatorOutputUncertain ? "Saída incerta · confirme a parada" :
-                          scopeController.generatorStateOrigin === "unknown" ? "Estado do gerador desconhecido" :
-                          scopeController.generatorRunning ? "Gerador ativo segundo o backend" :
-                          scopeController.generatorConfigured ? "Tabela configurada no backend" :
+                          scopeController.generator.requestPending ? "Aguardando resposta do gerador…" :
+                          scopeController.generator.outputUncertain ? "Saída incerta · confirme a parada" :
+                          scopeController.generator.stateOrigin === "unknown" ? "Estado do gerador desconhecido" :
+                          scopeController.generator.running ? "Gerador ativo segundo o backend" :
+                          scopeController.generator.configured ? "Tabela configurada no backend" :
                           "Gerador parado"
                 }
 
@@ -209,15 +209,15 @@ Dialog {
                         objectName: "uploadGeneratorButton"
                         text: "Enviar tabela"
                         implicitHeight: 48
-                        enabled: root.canConfigure && !scopeController.generatorRunning
-                        onClicked: scopeController.uploadGeneratorPattern()
+                        enabled: root.canConfigure && !scopeController.generator.running
+                        onClicked: scopeController.generator.upload()
                     }
                     Button {
                         objectName: "readGeneratorButton"
                         text: "Ler para o editor"
                         implicitHeight: 48
-                        enabled: root.canConfigure && scopeController.generatorHardwareReadbackSupported
-                        onClicked: scopeController.readbackGeneratorPattern()
+                        enabled: root.canConfigure && scopeController.generator.hardwareReadbackSupported
+                        onClicked: scopeController.generator.readback()
                     }
                     Button {
                         objectName: "startGeneratorButton"
@@ -230,10 +230,10 @@ Dialog {
                         objectName: "stopGeneratorButton"
                         text: "Parar gerador"
                         implicitHeight: 48
-                        enabled: root.deviceIdle && (scopeController.generatorRunning ||
-                            scopeController.generatorOutputUncertain ||
-                            scopeController.generatorStateOrigin === "unknown")
-                        onClicked: scopeController.stopGenerator()
+                        enabled: root.deviceIdle && (scopeController.generator.running ||
+                            scopeController.generator.outputUncertain ||
+                            scopeController.generator.stateOrigin === "unknown")
+                        onClicked: scopeController.generator.stop()
                     }
                 }
 
@@ -241,7 +241,7 @@ Dialog {
                     width: parent.width
                     wrapMode: Text.WordWrap
                     visible: text.length > 0
-                    text: scopeController.generatorLastError
+                    text: scopeController.generator.lastError
                 }
             }
 

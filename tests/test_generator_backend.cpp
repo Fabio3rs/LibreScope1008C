@@ -390,23 +390,23 @@ void test_controller_generator_simulation() {
     require(editor.point_count() == 50, "point count mismatch");
 
     // Upload para backend
-    require(ctrl.uploadGeneratorPattern(), "uploadGeneratorPattern failed");
-    require(ctrl.generator_configured(), "generatorConfigured must be true");
-    require(editor.setStepUs(75.0) && ctrl.generator_backend_step_us() == 25.0 &&
-            ctrl.generator_backend_points() == 50, "local edit changed the configured backend summary");
-    require(ctrl.generator_state_origin() == "inferred_confirmed", "generatorStateOrigin must be inferred_confirmed");
+    require(ctrl.generator_output().upload(), "uploadGeneratorPattern failed");
+    require(ctrl.generator_output().configured(), "generatorConfigured must be true");
+    require(editor.setStepUs(75.0) && ctrl.generator_output().backend_step_us() == 25.0 &&
+            ctrl.generator_output().backend_points() == 50, "local edit changed the configured backend summary");
+    require(ctrl.generator_output().state_origin() == "inferred_confirmed", "generatorStateOrigin must be inferred_confirmed");
 
     // Início
-    require(ctrl.startGenerator(), "startGenerator failed");
-    require(ctrl.generator_running(), "generatorRunning must be true");
+    require(ctrl.generator_output().start(), "startGenerator failed");
+    require(ctrl.generator_output().running(), "generatorRunning must be true");
 
     // Parada
-    require(ctrl.stopGenerator(), "stopGenerator failed");
-    require(!ctrl.generator_running(), "generatorRunning must be false");
+    require(ctrl.generator_output().stop(), "stopGenerator failed");
+    require(!ctrl.generator_output().running(), "generatorRunning must be false");
 
     // Readback
-    require(ctrl.readbackGeneratorPattern(), "readbackGeneratorPattern failed");
-    require(ctrl.generator_state_origin() == "device_reported", "generatorStateOrigin must be device_reported");
+    require(ctrl.generator_output().readback(), "readbackGeneratorPattern failed");
+    require(ctrl.generator_output().state_origin() == "device_reported", "generatorStateOrigin must be device_reported");
 
     std::cout << "[PASS] test_controller_generator_simulation" << std::endl;
 }
@@ -465,11 +465,11 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         hantek::presentation::OscilloscopeController viewer;
         viewer.set_mode(2);
         require(poll_condition([&] { return viewer.service_ready(); }), "controller is offline");
-        require(viewer.readbackGeneratorPattern() && viewer.generator_request_pending(),
+        require(viewer.generator_output().readback() && viewer.generator_output().request_pending(),
                 "unconfigured readback was not dispatched");
         require(poll_condition([&] {
-            return !viewer.generator_request_pending() && !viewer.generator_last_error().isEmpty();
-        }) && viewer.generator_state_origin() == "unknown",
+            return !viewer.generator_output().request_pending() && !viewer.generator_output().last_error().isEmpty();
+        }) && viewer.generator_output().state_origin() == "unknown",
                 "controller did not publish the readback rejection");
 
         const auto long_interval = configure(3'000'000'000u, {255});
@@ -500,16 +500,16 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         const auto st1 = status();
         require(st1.generator.running && st1.generator.configured, "status must report the configured generator");
 
-        require(poll_condition([&] { return viewer.service_ready() && viewer.generator_running(); }),
+        require(poll_condition([&] { return viewer.service_ready() && viewer.generator_output().running(); }),
                 "controller did not observe the active generator");
-        require(viewer.generator_backend_points() == 40 && viewer.generator_backend_step_us() == 40.0,
+        require(viewer.generator_output().backend_points() == 40 && viewer.generator_output().backend_step_us() == 40.0,
                 "controller did not expose the daemon's configured timing");
         const auto savedSession = dir.filePath("generator-session.json");
         require(viewer.saveSession(savedSession), "could not save generator session");
         require(!viewer.restoreSession(savedSession).value("success").toBool(),
                 "controller restored a session over active generator output");
         viewer.resetToDefaults();
-        require(viewer.current_session_file() == savedSession && viewer.generator_running() &&
+        require(viewer.current_session_file() == savedSession && viewer.generator_output().running() &&
                 !viewer.session_warnings().isEmpty(),
                 "reset changed the session or hid the active generator");
         require(status().generator.running, "blocked restoration changed the daemon output");
@@ -529,30 +529,30 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
             observer_received_pattern = snapshot.point_count() == 40 &&
                 snapshot.get_point_mask(0) == 0xFF && snapshot.get_point_mask(1) == 0x00;
         });
-        require(viewer.readbackGeneratorPattern() && viewer.generator_request_pending(),
+        require(viewer.generator_output().readback() && viewer.generator_output().request_pending(),
                 "controller readback was not marked pending");
-        require(!viewer.stopGenerator() && viewer.generator_running(),
+        require(!viewer.generator_output().stop() && viewer.generator_output().running(),
                 "a second operation was accepted during readback");
         require(poll_condition([&] {
-            return observer_received_pattern && !viewer.generator_request_pending();
+            return observer_received_pattern && !viewer.generator_output().request_pending();
         }),
                 "readback did not update the preview observer");
 
         // 6. Para gerador via IPC
         const auto stop_reply = client.call_sync<api::StopGenerator>({});
         require(stop_reply && !stop_reply->generator.running, "generator stop failed");
-        require(poll_condition([&] { return !viewer.generator_running(); }) &&
+        require(poll_condition([&] { return !viewer.generator_output().running(); }) &&
                 viewer.restoreSession(savedSession).value("success").toBool(),
                 "controller could not restore after generator stop");
 
-        require(!viewer.generator_request_pending(),
+        require(!viewer.generator_output().request_pending(),
                 "session restore queued a generator operation");
         const auto after_restore = client.call_sync<api::ReadGenerator>({});
         require(after_restore && after_restore->pattern == pattern,
                 "session restore replaced the remote generator pattern");
 
         viewer.resetToDefaults();
-        require(viewer.generator_configured() && !viewer.generator_request_pending(),
+        require(viewer.generator_output().configured() && !viewer.generator_output().request_pending(),
                 "local reset changed the known remote generator state");
 
         // 7. Reconnect invalida inferências para "unknown"
@@ -578,8 +578,8 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         require(daemon.waitForFinished(3000), "test daemon did not exit");
         require(poll_condition([&] { return !viewer.service_ready(); }),
                 "viewer did not observe daemon disconnect");
-        require(!viewer.startGenerator() && !viewer.generator_request_pending() &&
-                    !viewer.generator_last_error().isEmpty(),
+        require(!viewer.generator_output().start() && !viewer.generator_output().request_pending() &&
+                    !viewer.generator_output().last_error().isEmpty(),
                 "disconnected controller accepted an operation");
         std::cout << "[PASS] test_local_service_ipc_generator" << std::endl;
     } catch (...) {

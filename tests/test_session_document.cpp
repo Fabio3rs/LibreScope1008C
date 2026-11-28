@@ -508,12 +508,12 @@ void test_controller_session_integration(int argc, char* argv[]) {
     }
     const auto beforeImportPoints = ctrl_editor.point_count();
     assert(!ctrl_editor.loadSqu(test_dir.filePath("missing.squ")));
-    assert(!ctrl.generator_last_error().isEmpty() && ctrl_editor.point_count() == beforeImportPoints);
+    assert(!ctrl.generator_output().last_error().isEmpty() && ctrl_editor.point_count() == beforeImportPoints);
     assert(ctrl_editor.loadSqu(squ_path));
-    assert(ctrl.generator_last_error().isEmpty());
+    assert(ctrl.generator_output().last_error().isEmpty());
     ctrl_editor.setStepUs(60.0);
-    ctrl.set_generator_running(true);
-    assert(ctrl.generator_running());
+    ctrl.generator_output().set_running(true);
+    assert(ctrl.generator_output().running());
 
     // 2. Salvar sessão em arquivo
     const auto session_path = test_dir.filePath(QStringLiteral("sessão 測試 #%25.json"));
@@ -540,11 +540,11 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.theme() == "dark");
     assert(ctrl.grid_style() == "full");
     assert(ctrl.language() == "pt-BR");
-    assert(!ctrl.generator_running());
+    assert(!ctrl.generator_output().running());
 
     // 4. Restaurar a sessão salva
     ctrl_editor.applyPreset("ckp60_2");
-    assert(ctrl.startGenerator() && ctrl.generator_running());
+    assert(ctrl.generator_output().start() && ctrl.generator_output().running());
     QVariantMap restore_res = ctrl.restoreSession(session_url);
     assert(restore_res.value("success").toBool());
 
@@ -575,9 +575,9 @@ void test_controller_session_integration(int argc, char* argv[]) {
     assert(ctrl.language() == "en-US");
 
     // REGRA DE SEGURANÇA G32: O gerador recupera parâmetros mas FICA DESLIGADO!
-    assert(ctrl.generator_configured());
+    assert(ctrl.generator_output().configured());
     assert(ctrl_editor.step_us() == 60.0);
-    assert(!ctrl.generator_running());
+    assert(!ctrl.generator_output().running());
 
     // 5. Testar restauração de arquivo inexistente (deve preservar estado utilizável)
     QVariantMap fail_res = ctrl.restoreSession("arquivo_inexistente_9999.json");
@@ -637,9 +637,9 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(fresh.spectrum().enabled());
     assert(fresh.grid_style() == "cross");
     assert(fresh.language() == "en-US");
-    assert(fresh.generator_configured());
+    assert(fresh.generator_output().configured());
     assert(fresh_editor.step_us() == 60.0);
-    assert(!fresh.generator_running());
+    assert(!fresh.generator_output().running());
     {
         const QTemporaryDir directory;
         assert(directory.isValid());

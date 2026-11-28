@@ -33,123 +33,15 @@
 
 namespace hantek::presentation {
 
-bool OscilloscopeController::startGenerator() {
-    if (mode_ == 2) {
-        return request_service_generator(GeneratorCommand::Start);
-    }
-    if (sim_device_) {
-        if (!generator_configured_) {
-            (void)uploadGeneratorPattern();
-        }
-        auto res = sim_device_->start_generator();
-        if (res.has_value()) {
-            generator_running_ = true;
-            generator_state_origin_ = "inferred_confirmed";
-            generator_last_error_.clear();
-            emit generatorStateChanged();
-            return true;
-        } else {
-            generator_state_origin_ = "unknown";
-            const auto err_view = to_string(res.error());
-            generator_last_error_ = QString::fromUtf8(err_view.data(), static_cast<qsizetype>(err_view.size()));
-            emit generatorStateChanged();
-            return false;
-        }
-    }
-    return false;
-}
 
-bool OscilloscopeController::stopGenerator() {
-    if (mode_ == 2) {
-        return request_service_generator(GeneratorCommand::Stop);
-    }
-    if (sim_device_) {
-        const auto res = sim_device_->stop_generator();
-        if (!res) return false;
-        generator_running_ = false;
-        generator_state_origin_ = "inferred_confirmed";
-        generator_last_error_.clear();
-        emit generatorStateChanged();
-        return true;
-    }
-    return false;
-}
 
-bool OscilloscopeController::uploadGeneratorPattern() {
-    auto [period_us, positions] = generator_editor_.upload();
-    if (positions.empty()) return false;
 
-    if (mode_ == 2) {
-        return request_service_generator(GeneratorCommand::Upload, period_us, std::move(positions));
-    }
-    if (sim_device_) {
-        auto res = sim_device_->configure_generator(period_us, positions);
-        if (res.has_value()) {
-            generator_backend_points_ = static_cast<int>(positions.size());
-            generator_backend_step_us_ = period_us;
-            generator_configured_ = true;
-            generator_state_origin_ = "inferred_confirmed";
-            generator_last_error_.clear();
-            emit generatorStateChanged();
-            return true;
-        } else {
-            generator_state_origin_ = "unknown";
-            const auto err_view = to_string(res.error());
-            generator_last_error_ = QString::fromUtf8(err_view.data(), static_cast<qsizetype>(err_view.size()));
-            emit generatorStateChanged();
-            return false;
-        }
-    }
-    return false;
-}
 
-bool OscilloscopeController::readbackGeneratorPattern() {
-    if (mode_ == 2) {
-        return request_service_generator(GeneratorCommand::Readback);
-    }
-    if (sim_device_) {
-        auto res = sim_device_->readback_generator_pattern();
-        if (res.has_value()) {
-            generator_editor_.assign_points(*res);
-            generator_backend_points_ = static_cast<int>(res->size());
-            generator_state_origin_ = "device_reported";
-            generator_last_error_.clear();
-            emit generatorPatternChanged();
-            emit generatorStateChanged();
-            return true;
-        } else {
-            if (res.error() == core::DeviceError::NotSupported) {
-                generator_readback_supported_ = false;
-                emit generatorStateChanged();
-                return false;
-            }
-            generator_state_origin_ = "unknown";
-            const auto err_view = to_string(res.error());
-            generator_last_error_ = QString::fromUtf8(err_view.data(), static_cast<qsizetype>(err_view.size()));
-            emit generatorStateChanged();
-            return false;
-        }
-    }
-    return false;
-}
-
-void OscilloscopeController::set_generator_running(bool running) {
-    if (running) {
-        (void)startGenerator();
-    } else {
-        (void)stopGenerator();
-    }
-}
 
 generator::DigitalPatternModel OscilloscopeController::generator_pattern_snapshot() const {
-    return generator_editor_.snapshot();
+    return generator_.editor().snapshot();
 }
 
-void OscilloscopeController::report_generator_error(const QString& error) {
-    if (generator_last_error_ == error) return;
-    generator_last_error_ = error;
-    emit generatorStateChanged();
-}
 
 // ============================================================================
 // Persistência de Sessões, Configurações e Preferências (G32)

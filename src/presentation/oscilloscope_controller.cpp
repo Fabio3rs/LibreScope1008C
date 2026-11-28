@@ -63,6 +63,7 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     }
 
     sim_device_ = std::make_unique<backends::SimulatedDevice>();
+    generator_.set_simulator(sim_device_.get());
     (void)sim_device_->open();
 
     sim_device_->set_data_callback([this](const core::SampleBatch& batch) {
@@ -209,11 +210,7 @@ void OscilloscopeController::set_mode(int mode) {
     }
     mode_ = mode;
     replay_.scope_csv_loaded = false;
-    generator_output_uncertain_ = false;
-    generator_backend_points_ = 0;
-    generator_backend_step_us_ = 0;
-    generator_state_origin_ = "unknown";
-    emit generatorStateChanged();
+    generator_.forget();
     display_sample_rate_hz_ = 0.0;
     refresh_replay_analysis();
     replay_.stop.request_stop();

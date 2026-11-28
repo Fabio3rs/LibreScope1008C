@@ -400,11 +400,11 @@ void test_controller_generator_integration() {
     assert(summary["valid"].toBool());
 
     // Estado de execução
-    assert(!controller.generator_running());
-    controller.set_generator_running(true);
-    assert(controller.generator_running());
-    controller.set_generator_running(false);
-    assert(!controller.generator_running());
+    assert(!controller.generator_output().running());
+    controller.generator_output().set_running(true);
+    assert(controller.generator_output().running());
+    controller.generator_output().set_running(false);
+    assert(!controller.generator_output().running());
 
     std::cout << "  -> PASSED: OscilloscopeController generator invokables & properties verified" << std::endl;
 }

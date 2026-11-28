@@ -42,6 +42,7 @@
 #include "hantek/presentation/xy_engine.hpp"
 #include "hantek/presentation/cursor_engine.hpp"
 #include "hantek/presentation/reference_store.hpp"
+#include "hantek/presentation/generator_output.hpp"
 #include "hantek/presentation/replay_frames.hpp"
 #include "hantek/presentation/replay_state.hpp"
 
@@ -134,6 +135,8 @@ class OscilloscopeController : public QObject {
     // Canal Matemático Integrado (G22)
     // FFT of a displayed channel; QML reads its settings and result here.
     Q_PROPERTY(hantek::presentation::SpectrumEngine* spectrum READ spectrum_object CONSTANT)
+    // Digital generator output (state and start/stop/upload/readback).
+    Q_PROPERTY(hantek::presentation::GeneratorOutput* generator READ generator_object CONSTANT)
     // MATH channel, X-Y plot and measurement cursors.
     Q_PROPERTY(hantek::presentation::MathEngine* math READ math_object CONSTANT)
     Q_PROPERTY(hantek::presentation::XyEngine* xy READ xy_object CONSTANT)
@@ -156,15 +159,6 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool refValid READ ref_valid NOTIFY referenceChanged)
 
     // Gerador de Funções e Editor Digital D0..D7 (G29/G30)
-    Q_PROPERTY(bool generatorRunning READ generator_running WRITE set_generator_running NOTIFY generatorStateChanged)
-    Q_PROPERTY(bool generatorOutputUncertain READ generator_output_uncertain NOTIFY generatorStateChanged)
-    Q_PROPERTY(bool generatorConfigured READ generator_configured NOTIFY generatorStateChanged)
-    Q_PROPERTY(QString generatorStateOrigin READ generator_state_origin NOTIFY generatorStateChanged)
-    Q_PROPERTY(bool generatorRequestPending READ generator_request_pending NOTIFY generatorStateChanged)
-    Q_PROPERTY(QString generatorLastError READ generator_last_error NOTIFY generatorStateChanged)
-    Q_PROPERTY(bool generatorHardwareReadbackSupported READ generator_readback_supported NOTIFY generatorStateChanged)
-    Q_PROPERTY(int generatorBackendPoints READ generator_backend_points NOTIFY generatorStateChanged)
-    Q_PROPERTY(double generatorBackendStepUs READ generator_backend_step_us NOTIFY generatorStateChanged)
 
     // Persistência de Sessões, Configurações e Preferências (G32)
     Q_PROPERTY(QString theme READ theme WRITE set_theme NOTIFY preferencesChanged)
@@ -324,15 +318,12 @@ public:
     // Métodos Q_INVOKABLE para o Gerador e Editor Digital (G29)
     [[nodiscard]] generator::DigitalPatternModel generator_pattern_snapshot() const;
     // The pattern being edited; GeneratorController edits it for QML.
-    [[nodiscard]] generator::PatternEditor& generator_editor() noexcept { return generator_editor_; }
+    [[nodiscard]] generator::PatternEditor& generator_editor() noexcept { return generator_.editor(); }
+    [[nodiscard]] GeneratorOutput& generator_output() noexcept { return generator_; }
+    [[nodiscard]] const GeneratorOutput& generator_output() const noexcept { return generator_; }
+    [[nodiscard]] GeneratorOutput* generator_object() noexcept { return &generator_; }
     // Announces an edit of the pattern (generatorPatternChanged).
     void generator_pattern_edited() { emit generatorPatternChanged(); }
-    // Shows a generator error such as a rejected .squ file; empty clears it.
-    void report_generator_error(const QString& error);
-    Q_INVOKABLE bool startGenerator();
-    Q_INVOKABLE bool stopGenerator();
-    Q_INVOKABLE bool uploadGeneratorPattern();
-    Q_INVOKABLE bool readbackGeneratorPattern();
 
     // Persistência de Sessões, Configurações e Preferências (G32)
     Q_INVOKABLE bool saveSession(const QString& filePath);
@@ -365,16 +356,6 @@ public:
     void set_language(const QString& lang);
     [[nodiscard]] QString current_session_file() const { return current_session_file_; }
     [[nodiscard]] QStringList session_warnings() const { return session_warnings_; }
-    [[nodiscard]] int generator_backend_points() const noexcept { return generator_backend_points_; }
-    [[nodiscard]] double generator_backend_step_us() const noexcept { return generator_backend_step_us_; }
-    [[nodiscard]] bool generator_output_uncertain() const noexcept { return generator_output_uncertain_; }
-    [[nodiscard]] bool generator_request_pending() const noexcept { return generator_request_pending_; }
-    [[nodiscard]] bool generator_running() const noexcept { return generator_running_; }
-    void set_generator_running(bool running);
-    [[nodiscard]] bool generator_configured() const noexcept { return generator_configured_; }
-    [[nodiscard]] QString generator_state_origin() const { return generator_state_origin_; }
-    [[nodiscard]] QString generator_last_error() const { return generator_last_error_; }
-    [[nodiscard]] bool generator_readback_supported() const noexcept { return generator_readback_supported_; }
 
     void trigger_fft_calculation(bool new_samples = false);
     [[nodiscard]] SpectrumEngine& spectrum() noexcept { return spectrum_; }
@@ -476,14 +457,10 @@ private:
     void request_service_acquisition(bool single);
     void request_service_stop(bool cancel);
     void request_service_history(std::uint64_t bytes);
-    enum class GeneratorCommand { Start, Stop, Upload, Readback };
-    bool request_service_generator(GeneratorCommand command, std::uint32_t period_us = 0,
-                                   std::vector<std::uint8_t> positions = {});
-    void apply_generator_readback(bool supported, const std::vector<std::uint8_t>& pattern);
-    ServiceLink::Done service_outcome(bool generator = false, bool history = false);
+    ServiceLink::Done service_outcome(bool history = false);
     void apply_remote_status(const RemoteStatus& status);
     void apply_remote_frame(RemoteFrame&& frame);
-    void service_failed(const QString& error, bool generator = false, bool history = false);
+    void service_failed(const QString& error, bool history = false);
     bool apply_confirmed_preset(const QString& presetId);
     void advance_replay();
     void begin_replay(const QString& path, uint8_t mask);
@@ -546,22 +523,13 @@ private:
 
     // Estado de Curva de Referência (G25)
     ReferenceStore reference_; // REF trace and visibility
+    GeneratorOutput generator_{this}; // pattern editor and generator output (a QObject child)
     QString ref_file_error_;
     QString report_export_error_;
     void set_ref_file_error(QString error);
     void reference_replaced();
 
     // Estado do Gerador Digital D0..D7 (G29/G30)
-    int generator_backend_points_{0};
-    double generator_backend_step_us_{0};
-    bool generator_request_pending_{false};
-    bool generator_output_uncertain_{false};
-    bool generator_running_{false};
-    bool generator_configured_{false};
-    QString generator_state_origin_{"unknown"};
-    QString generator_last_error_{};
-    bool generator_readback_supported_{true};
-    generator::PatternEditor generator_editor_;
 
     QTimer* timer_{nullptr};
     void fail_service_connection(const QString& reason);
