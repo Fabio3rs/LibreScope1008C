@@ -213,6 +213,11 @@ int main(int argc, char** argv) {
                 interval_ms, elapsed);
     print_latency(push_hz ? "frame age (arrival->client)" : "frame round trip", frame_ms);
     print_latency("client decode", decode_ms);
+    // The first command of a connection includes its setup; report it apart.
+    if (!control_ms.empty()) {
+        std::printf("status first call         %.3f ms\n", control_ms.front());
+        control_ms.erase(control_ms.begin());
+    }
     print_latency("status during stream", control_ms);
     std::printf("frames=%zu fresh=%zu fresh_per_s=%.1f bytes_per_frame=%.0f MiB_per_s=%.3f samples_per_fresh=%.0f\n",
                 frames, new_frames, new_frames / elapsed, frames ? double(bytes) / frames : 0.0,
