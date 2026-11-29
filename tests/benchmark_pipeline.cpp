@@ -37,7 +37,7 @@
 #include "hantek/dsp/math_channel.hpp"
 #include "hantek/dsp/xy_plot.hpp"
 #include "hantek/service/acquisition.hpp"
-#include "tests/temp_directory.hpp"
+#include "tests/support/temp_directory.hpp"
 
 namespace {
 

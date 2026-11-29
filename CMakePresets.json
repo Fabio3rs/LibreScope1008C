@@ -1,0 +1,115 @@
+{
+  "version": 2,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 20,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "headless-release",
+      "displayName": "Headless Release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/headless-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "LIBRESCOPE_BUILD_GUI": "OFF"
+      }
+    },
+    {
+      "name": "headless-debug",
+      "displayName": "Headless Debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/headless-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "LIBRESCOPE_BUILD_GUI": "OFF"
+      }
+    },
+    {
+      "name": "qt-release",
+      "displayName": "Qt Release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/qt-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "LIBRESCOPE_BUILD_GUI": "ON"
+      }
+    },
+    {
+      "name": "qt-debug",
+      "displayName": "Qt Debug",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/qt-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "LIBRESCOPE_BUILD_GUI": "ON"
+      }
+    },
+    {
+      "name": "sanitizers",
+      "displayName": "Headless Debug + Sanitizers",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/sanitizers",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "LIBRESCOPE_BUILD_GUI": "OFF",
+        "ENABLE_SANITIZERS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "headless-release",
+      "configurePreset": "headless-release"
+    },
+    {
+      "name": "headless-debug",
+      "configurePreset": "headless-debug"
+    },
+    {
+      "name": "qt-release",
+      "configurePreset": "qt-release"
+    },
+    {
+      "name": "qt-debug",
+      "configurePreset": "qt-debug"
+    },
+    {
+      "name": "sanitizers",
+      "configurePreset": "sanitizers"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "headless-release",
+      "configurePreset": "headless-release",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 4 }
+    },
+    {
+      "name": "headless-debug",
+      "configurePreset": "headless-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 4 }
+    },
+    {
+      "name": "qt-release",
+      "configurePreset": "qt-release",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 4 }
+    },
+    {
+      "name": "qt-debug",
+      "configurePreset": "qt-debug",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 4 }
+    },
+    {
+      "name": "sanitizers",
+      "configurePreset": "sanitizers",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 4 }
+    }
+  ]
+}

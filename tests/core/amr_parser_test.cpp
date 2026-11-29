@@ -1,0 +1,283 @@
+#include <gtest/gtest.h>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <vector>
+
+#include "hantek/core/amr_parser.hpp"
+#include "hantek/core/amr_writer.hpp"
+#include "support/temp_directory.hpp"
+#include "support/test_paths.hpp"
+
+using namespace hantek::core;
+
+namespace {
+
+std::filesystem::path proprietary_amr_path(const char* name) {
+    return test::source_dir() / "Hantek1008C/Auto/wfm" / name;
+}
+
+} // namespace
+
+TEST(AmrParserTest, Real1ChFile) {
+    const auto path = proprietary_amr_path("AM_ACTUATORS_CCSV.amr");
+    if (!std::filesystem::exists(path)) {
+        GTEST_SKIP() << "Proprietary Hantek AMR file not present on this system";
+    }
+    auto res = AmrParser::parse_file(path.string());
+    ASSERT_TRUE(res.has_value());
+    const auto& doc = *res;
+    EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
+    EXPECT_EQ(doc.channel_count, 1);
+    EXPECT_EQ(doc.points_per_channel, 1467u);
+    ASSERT_EQ(doc.channels.size(), 1u);
+    EXPECT_EQ(doc.channels[0].samples.size(), 1467u);
+    EXPECT_NE(doc.channels[0].calibration.max_voltage, 0.0);
+    EXPECT_GT(doc.duration_seconds(10000.0), 0.0);
+}
+
+TEST(AmrParserTest, Real2ChFile) {
+    const auto path = proprietary_amr_path("AM_ACTUATORS_IP_IVC.amr");
+    if (!std::filesystem::exists(path)) {
+        GTEST_SKIP() << "Proprietary Hantek AMR file not present on this system";
+    }
+    auto res = AmrParser::parse_file(path.string());
+    ASSERT_TRUE(res.has_value());
+    const auto& doc = *res;
+    EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
+    EXPECT_EQ(doc.channel_count, 2);
+    EXPECT_EQ(doc.points_per_channel, 50006u);
+    ASSERT_EQ(doc.channels.size(), 2u);
+    EXPECT_EQ(doc.channels[0].samples.size(), 50006u);
+    EXPECT_EQ(doc.channels[1].samples.size(), 50006u);
+}
+
+TEST(AmrParserTest, Real4ChFile) {
+    const auto path = proprietary_amr_path("AM_ACTUATORS_ID_CRD.amr");
+    if (!std::filesystem::exists(path)) {
+        GTEST_SKIP() << "Proprietary Hantek AMR file not present on this system";
+    }
+    auto res = AmrParser::parse_file(path.string());
+    ASSERT_TRUE(res.has_value());
+    const auto& doc = *res;
+    EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
+    EXPECT_EQ(doc.channel_count, 4);
+    EXPECT_EQ(doc.points_per_channel, 62502u);
+    ASSERT_EQ(doc.channels.size(), 4u);
+    for (size_t ch = 0; ch < 4; ++ch) {
+        EXPECT_EQ(doc.channels[ch].samples.size(), 62502u);
+    }
+}
+
+TEST(AmrParserTest, FileNotFound) {
+    auto res = AmrParser::parse_file("non_existent_file_xyz123.amr");
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), ParseError::FileNotFound);
+}
+
+TEST(AmrParserTest, FileTooSmall) {
+    std::vector<uint8_t> short_buf(20, 0x41);
+    auto res = AmrParser::parse_bytes(short_buf);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), ParseError::FileTooSmall);
+}
+
+TEST(AmrParserTest, InvalidMagic) {
+    std::vector<uint8_t> bad_buf(30, 0x00);
+    std::memcpy(bad_buf.data(), "CORRUPT_MAGIC_HEADER", 20);
+    auto res = AmrParser::parse_bytes(bad_buf);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), ParseError::InvalidMagic);
+}
+
+TEST(AmrParserTest, ZeroChannels) {
+    std::vector<uint8_t> buf = {
+        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0,
+        0, 0, // ch = 0
+        100, 0, 0, 0 // pts = 100
+    };
+    auto res = AmrParser::parse_bytes(buf);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), ParseError::CorruptedHeader);
+}
+
+TEST(AmrParserTest, ZeroPoints) {
+    std::vector<uint8_t> buf = {
+        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0,
+        1, 0, // ch = 1
+        0, 0, 0, 0 // pts = 0
+    };
+    auto res = AmrParser::parse_bytes(buf);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), ParseError::CorruptedHeader);
+}
+
+TEST(AmrParserTest, TruncatedPayload) {
+    std::vector<uint8_t> buf(35, 0);
+    const uint8_t magic[20] = {
+        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
+    };
+    std::memcpy(buf.data(), magic, 20);
+    uint16_t ch = 1;
+    uint32_t pts = 10;
+    std::memcpy(buf.data() + 20, &ch, 2);
+    std::memcpy(buf.data() + 22, &pts, 4);
+
+    auto res = AmrParser::parse_bytes(buf);
+    ASSERT_FALSE(res.has_value());
+    EXPECT_EQ(res.error(), ParseError::PayloadTruncated);
+}
+
+TEST(AmrParserTest, SyntheticStandardFloat) {
+    uint16_t ch = 2;
+    uint32_t pts = 3;
+    size_t total_size = 26 + (2 * 16) + (2 * 3 * 4);
+    std::vector<uint8_t> buf(total_size, 0);
+
+    const uint8_t magic[20] = {
+        'H', 0, 'T', 0, 'K', 0, '-', 0, 'D', 0, 'S', 0, 'O', 0, '-', 0, 'A', 0, 'M', 0
+    };
+    std::memcpy(buf.data(), magic, 20);
+    std::memcpy(buf.data() + 20, &ch, 2);
+    std::memcpy(buf.data() + 22, &pts, 4);
+
+    double ch0_max = 15.0, ch0_min = -5.0;
+    std::memcpy(buf.data() + 26, &ch0_max, 8);
+    std::memcpy(buf.data() + 34, &ch0_min, 8);
+
+    double ch1_max = 3.3, ch1_min = 0.0;
+    std::memcpy(buf.data() + 42, &ch1_max, 8);
+    std::memcpy(buf.data() + 50, &ch1_min, 8);
+
+    float ch0_samples[3] = {1.0f, 2.0f, 3.0f};
+    std::memcpy(buf.data() + 58, ch0_samples, 12);
+
+    float ch1_samples[3] = {0.5f, 1.5f, 2.5f};
+    std::memcpy(buf.data() + 70, ch1_samples, 12);
+
+    auto res = AmrParser::parse_bytes(buf);
+    ASSERT_TRUE(res.has_value());
+    const auto& doc = *res;
+    EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
+    EXPECT_EQ(doc.channel_count, 2);
+    EXPECT_EQ(doc.points_per_channel, 3u);
+
+    EXPECT_NEAR(doc.channels[0].calibration.max_voltage, 15.0, 1e-6);
+    EXPECT_NEAR(doc.channels[0].calibration.min_voltage, -5.0, 1e-6);
+    EXPECT_NEAR(doc.channels[0].samples[0], 1.0f, 1e-6f);
+    EXPECT_NEAR(doc.channels[0].samples[1], 2.0f, 1e-6f);
+    EXPECT_NEAR(doc.channels[0].samples[2], 3.0f, 1e-6f);
+
+    EXPECT_NEAR(doc.channels[1].calibration.max_voltage, 3.3, 1e-6);
+    EXPECT_NEAR(doc.channels[1].calibration.min_voltage, 0.0, 1e-6);
+    EXPECT_NEAR(doc.channels[1].samples[0], 0.5f, 1e-6f);
+    EXPECT_NEAR(doc.channels[1].samples[1], 1.5f, 1e-6f);
+    EXPECT_NEAR(doc.channels[1].samples[2], 2.5f, 1e-6f);
+}
+
+TEST(AmrParserTest, SyntheticRawAdc) {
+    uint16_t ch = 1;
+    uint32_t pts = 3;
+    size_t total_size = 26 + (1 * 16) + (1 * 3 * 2);
+    std::vector<uint8_t> buf(total_size, 0);
+
+    const uint8_t magic_new[20] = {
+        'H', 0, 'T', 0, 'K', 0, '-', 0, 'N', 0, 'E', 0, 'W', 0, '-', 0, 'A', 0, 'M', 0
+    };
+    std::memcpy(buf.data(), magic_new, 20);
+    std::memcpy(buf.data() + 20, &ch, 2);
+    std::memcpy(buf.data() + 22, &pts, 4);
+
+    double ch0_max = 10.0, ch0_min = 0.0;
+    std::memcpy(buf.data() + 26, &ch0_max, 8);
+    std::memcpy(buf.data() + 34, &ch0_min, 8);
+
+    uint16_t raw_samples[3] = {0, 2047, 4095};
+    std::memcpy(buf.data() + 42, raw_samples, 6);
+
+    auto res = AmrParser::parse_bytes(buf);
+    ASSERT_TRUE(res.has_value());
+    const auto& doc = *res;
+    EXPECT_EQ(doc.format_type, AmrFormatType::RawAdc);
+    EXPECT_EQ(doc.channel_count, 1);
+    EXPECT_EQ(doc.points_per_channel, 3u);
+
+    EXPECT_NEAR(doc.channels[0].samples[0], 0.0f, 1e-3f);
+    EXPECT_NEAR(doc.channels[0].samples[1], 4.9987f, 1e-2f);
+    EXPECT_NEAR(doc.channels[0].samples[2], 10.0f, 1e-3f);
+}
+
+TEST(AmrParserTest, SyntheticRoundTripSerializationAndFileWrite) {
+    AmrDocument orig_doc{};
+    orig_doc.format_type = AmrFormatType::StandardFloat;
+    orig_doc.channel_count = 2;
+    orig_doc.points_per_channel = 1000;
+
+    for (size_t ch = 0; ch < 2; ++ch) {
+        AmrChannel channel{};
+        channel.calibration.max_voltage = 10.0 * (ch + 1);
+        channel.calibration.min_voltage = -10.0 * (ch + 1);
+        channel.samples.resize(1000);
+        for (size_t i = 0; i < 1000; ++i) {
+            float phase = static_cast<float>(i) * 0.05f;
+            channel.samples[i] = (ch == 0) ? std::sin(phase) * 5.0f : std::cos(phase) * 3.0f;
+        }
+        orig_doc.channels.push_back(channel);
+    }
+
+    auto bytes = AmrWriter::serialize(orig_doc);
+    ASSERT_FALSE(bytes.empty());
+
+    auto roundtrip_res = AmrParser::parse_bytes(bytes);
+    ASSERT_TRUE(roundtrip_res.has_value());
+    const auto& rt_doc = *roundtrip_res;
+
+    EXPECT_EQ(rt_doc.channel_count, orig_doc.channel_count);
+    EXPECT_EQ(rt_doc.points_per_channel, orig_doc.points_per_channel);
+    for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
+        EXPECT_NEAR(rt_doc.channels[ch].calibration.max_voltage, orig_doc.channels[ch].calibration.max_voltage, 1e-9);
+        EXPECT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
+        ASSERT_EQ(rt_doc.channels[ch].samples.size(), orig_doc.channels[ch].samples.size());
+        for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
+            EXPECT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-6f);
+        }
+    }
+
+    test::TempDirectory temp;
+    const auto temp_file = temp.path() / "synthetic_roundtrip.amr";
+    auto write_res = AmrWriter::write_file(temp_file, orig_doc);
+    ASSERT_TRUE(write_res.has_value());
+
+    auto file_read_res = AmrParser::parse_file(temp_file);
+    ASSERT_TRUE(file_read_res.has_value());
+    EXPECT_EQ(file_read_res->points_per_channel, orig_doc.points_per_channel);
+}
+
+TEST(AmrParserTest, ProprietaryRoundTripSerialization) {
+    const auto path = proprietary_amr_path("AM_ACTUATORS_CCSV.amr");
+    if (!std::filesystem::exists(path)) {
+        GTEST_SKIP() << "Proprietary Hantek AMR file not present on this system";
+    }
+
+    auto orig_res = AmrParser::parse_file(path.string());
+    ASSERT_TRUE(orig_res.has_value());
+    const auto& orig_doc = *orig_res;
+
+    auto bytes = AmrWriter::serialize(orig_doc);
+    ASSERT_FALSE(bytes.empty());
+
+    auto roundtrip_res = AmrParser::parse_bytes(bytes);
+    ASSERT_TRUE(roundtrip_res.has_value());
+    const auto& rt_doc = *roundtrip_res;
+
+    EXPECT_EQ(rt_doc.channel_count, orig_doc.channel_count);
+    EXPECT_EQ(rt_doc.points_per_channel, orig_doc.points_per_channel);
+    for (size_t ch = 0; ch < orig_doc.channel_count; ++ch) {
+        EXPECT_NEAR(rt_doc.channels[ch].calibration.max_voltage, orig_doc.channels[ch].calibration.max_voltage, 1e-9);
+        EXPECT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
+        for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
+            EXPECT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-6f);
+        }
+    }
+}

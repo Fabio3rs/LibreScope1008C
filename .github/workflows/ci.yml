@@ -70,7 +70,7 @@ jobs:
           -DCMAKE_C_COMPILER=gcc-14
 
     - name: Build
-      run: cmake --build build --target all test_gui_smoke test_quick_smoke
+      run: cmake --build build
 
     - name: Run Tests (CTest with xvfb)
       run: |
@@ -128,7 +128,7 @@ jobs:
           -DCMAKE_CXX_COMPILER=g++
 
     - name: Build
-      run: cmake --build build --target all test_gui_smoke test_quick_smoke
+      run: cmake --build build
 
     - name: Run Tests
       run: ctest --test-dir build --output-on-failure

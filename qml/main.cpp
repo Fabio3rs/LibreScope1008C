@@ -54,6 +54,7 @@ int main(int argc, char* argv[]) {
     }
 
     QGuiApplication app(argc, argv);
+    Q_INIT_RESOURCE(qml);
     app.setApplicationName("Hantek 1008C Native (Qt Quick)");
     app.setOrganizationName("HantekLinux");
 
