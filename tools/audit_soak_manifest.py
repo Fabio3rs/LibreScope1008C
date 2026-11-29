@@ -54,11 +54,17 @@ check(args.max_rotation_interval_ms is None or args.max_rotation_interval_ms > 0
 reconstructed = manifest.get("reconstructed") is True
 check(not args.allow_interrupted_tail or (args.checkpoint and reconstructed),
       "An interrupted tail requires a reconstructed checkpoint")
+# A process killed mid-write leaves the last segment with a torn final block.
+# --rebuild-manifest --skip-damaged then omits that one trailing segment; it is
+# verified below and reported apart from the totals, which exclude it.
+omitted = manifest.get("omitted_segments")
+torn_tail = (omitted[0] if args.allow_interrupted_tail and reconstructed and isinstance(omitted, list)
+             and len(omitted) == 1 and manifest.get("trailing_omitted_segments") == 1 else None)
 if reconstructed:
     check(args.checkpoint and manifest["final"] is False
           and manifest["closure_reason"] == "Recovered"
-          and manifest.get("omitted_segments") == []
-          and manifest.get("trailing_omitted_segments") == 0
+          and (torn_tail is not None or (omitted == []
+               and manifest.get("trailing_omitted_segments") == 0))
           and all(segment.get("missing_segments_before", 0) == 0 for segment in segments),
           "Reconstructed manifest must be a checkpoint with no omitted segments")
 first_sequence_key = "first_verified_sequence" if reconstructed else "first_sequence"
@@ -210,6 +216,29 @@ for index, segment in enumerate(segments, start=1):
 
 check(total_blocks == int(manifest["total_blocks"]) and total_samples == int(manifest["total_samples_per_channel"]),
       "Manifest totals mismatch")
+torn_tail_report = None
+if torn_tail is not None:
+    name = torn_tail.get("file_name", "")
+    index = len(segments) + 1
+    check(isinstance(name, str) and Path(name).name == name and name not in seen_names
+          and torn_tail.get("index") == index, "Invalid omitted tail segment")
+    path = args.manifest.parent / name
+    check(path.stat().st_size == int(torn_tail["file_size_bytes"]), f"Size mismatch: {path}")
+    with path.open("rb") as source:
+        crc = zlib.crc32(source.read())
+    check(crc == int(torn_tail["file_crc32"], 16), f"CRC mismatch: {path}")
+    result = subprocess.run([args.daemon, "--audit", path], stdout=subprocess.PIPE, text=True)
+    check(result.stdout.strip(), f"Audit produced no report: {path}")
+    audit = json.loads(result.stdout)
+    blocks = int(audit["total_blocks"])
+    check(audit.get("session_uuid") == session_uuid and audit.get("segment_index") == index
+          and audit["is_truncated"] is True and int(audit["corrupted_blocks"]) == 1
+          and int(audit["gaps_detected"]) == 0 and audit["has_completion_trailer"] is False
+          and not audit["has_terminal_gap"]
+          and (blocks == 0 or int(audit["first_verified_sequence"]) == next_sequence),
+          f"Omitted tail is not a torn final block: {path}")
+    torn_tail_report = dict(segment=index, file_name=name, verified_blocks=blocks,
+                            verified_samples_per_channel=int(audit["total_samples_per_channel"]))
 check(total_gaps == args.expected_gaps, f"Expected {args.expected_gaps} gaps, found {total_gaps}")
 if args.verify_gap_export is not None:
     resumed_samples = {boundary["sample_index"] for boundary in gap_boundaries}
@@ -250,4 +279,5 @@ print(json.dumps(dict(manifest_sha256=manifest_sha256,
                       final=manifest["final"], segments=len(segments), blocks=total_blocks,
                       samples_per_channel=total_samples, gaps=total_gaps,
                       **({"gap_boundaries": gap_boundaries} if args.report_gap_boundaries else {}),
-                      **({"interrupted_tail": True} if interrupted_tail else {}))))
+                      **({"interrupted_tail": True} if interrupted_tail else {}),
+                      **({"omitted_torn_tail": torn_tail_report} if torn_tail_report else {}))))

@@ -123,6 +123,9 @@ O auditor sai com código diferente de zero se houver CRC inválido, sequência 
 # Reconstrói o manifesto de uma sessão sem manifesto final
 ./build/librescope_recovery --rebuild-manifest ~/gravacoes/sessao.lsrec --skip-damaged \
     > ~/gravacoes/sessao.recuperado.manifest.json
+# Audita o que sobrou; aceita um último segmento rompido no meio de um bloco
+python3 tools/audit_soak_manifest.py --checkpoint --allow-interrupted-tail --min-span-seconds 0 \
+    ./build/librescope_acqd ~/gravacoes/sessao.recuperado.manifest.json
 
 # Exporta pelo manifesto ou por um segmento
 ./build/librescope_export ~/gravacoes/sessao.lsrec.manifest.json -o sessao.csv --channels 1,2

@@ -165,3 +165,33 @@ with tempfile.TemporaryDirectory() as directory:
     partial = json.loads(subprocess.check_output(partial_command))
     assert not partial["final"] and partial["interrupted_tail"]
     assert partial["segments"] == 2 and partial["blocks"] == 2 and partial["gaps"] == 1
+
+    # A process killed mid-write tears the last block of the tail segment. With
+    # --skip-damaged the rebuilt checkpoint omits that segment; the auditor must
+    # verify and report it apart from the totals, and only on explicit request.
+    for segment, data in zip(segments, original_data):
+        segment.write_bytes(data)
+    segments[-1].write_bytes(original_data[-1][:-64 - 3])
+    rebuilt.write_bytes(subprocess.check_output([recovery, "--rebuild-manifest", base, "--skip-damaged"],
+                                                stderr=subprocess.DEVNULL))
+    torn_command = [sys.executable, audit, daemon, rebuilt, "--checkpoint", "--expected-gaps", "1"]
+    strict = subprocess.run(torn_command, capture_output=True, text=True)
+    assert strict.returncode == 1 and "no omitted segments" in strict.stderr
+    torn = json.loads(subprocess.check_output([*torn_command, "--allow-interrupted-tail"]))
+    assert not torn["final"] and torn["segments"] == 2 and torn["blocks"] == 2 and "interrupted_tail" not in torn
+    assert torn["omitted_torn_tail"] == {"segment": 3, "file_name": segments[-1].name,
+                                         "verified_blocks": 0, "verified_samples_per_channel": 0}
+    unskipped = rebuilt.with_name("unskipped.json")
+    unskipped.write_bytes(subprocess.check_output([recovery, "--rebuild-manifest", base],
+                                                  stderr=subprocess.DEVNULL))
+    kept = subprocess.run([*torn_command[:3], unskipped, *torn_command[4:], "--allow-interrupted-tail"],
+                          capture_output=True, text=True)
+    assert kept.returncode == 1 and "Invalid trailer" in kept.stderr
+
+    # A torn segment followed by an intact one is not an interrupted tail.
+    segments[1].write_bytes(original_data[1][:-64 - 3])
+    segments[-1].write_bytes(original_data[-1])
+    rebuilt.write_bytes(subprocess.check_output([recovery, "--rebuild-manifest", base, "--skip-damaged"],
+                                                stderr=subprocess.DEVNULL))
+    middle = subprocess.run([*torn_command, "--allow-interrupted-tail"], capture_output=True, text=True)
+    assert middle.returncode == 1 and "no omitted segments" in middle.stderr
