@@ -587,6 +587,7 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     };
     UsbRecovery recovery;
     bool duration_expired = false;
+    auto next_status_tp = std::chrono::steady_clock::now() + std::chrono::seconds(o.status_interval_s);
     while (running && queue.error() == hantek::core::DeviceError::None) {
         Seconds wait = std::chrono::milliseconds(500);
         if (duration_sec > 0.0) {
@@ -608,10 +609,17 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
             if (stop_event.wait_for(lock, wait, [&] { return !running.load(); })) break;
         }
         update_diagnostics(recovery.discarded_bytes);
-        std::cout << "\r" << telemetry.format_status_line();
+        // A service writing to journald or a file asks for sparse, newline-terminated
+        // status lines instead of the terminal's live line every 500 ms.
+        if (o.status_interval_s) {
+            const auto now = std::chrono::steady_clock::now();
+            if (now < next_status_tp) continue;
+            next_status_tp = now + std::chrono::seconds(o.status_interval_s);
+        }
+        std::cout << (o.status_interval_s ? "" : "\r") << telemetry.format_status_line();
         print_usb_timing();
         if (record) print_queue_status(queue, rotating ? std::optional(rotated.max_rotation_ns()) : std::nullopt);
-        std::cout << std::flush;
+        std::cout << (o.status_interval_s ? "\n" : "") << std::flush;
     }
 
     std::cout << "\n\n[STATUS] Concluindo sessao e sincronizando buffers no disco...\n";

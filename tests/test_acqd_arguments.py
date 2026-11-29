@@ -33,6 +33,17 @@ with tempfile.TemporaryDirectory() as temp:
         result = run(directory, "--output", str(single), "--flush-ms", value)
         assert result.returncode == 1 and b"--flush-ms" in result.stderr
         assert not single.exists()
+    for value in ("0", "86401", "-1", "abc"):
+        result = run(directory, "--output", str(single), "--status-interval", value)
+        assert result.returncode == 1 and b"--status-interval" in result.stderr
+        assert not single.exists()
+    # Services log one status line per interval instead of the 500 ms live line.
+    result = run(directory, "--device", "sim", "--channels", "1", "--duration", "2.5",
+                 "--status-interval", "1", "--output", str(single))
+    assert result.returncode == 0, result.stderr
+    status = [line for line in result.stdout.split(b"\n") if b"Fila pico:" in line]
+    assert len(status) == 2 and not any(b"\r" in line for line in status), result.stdout
+    single.unlink()
     for backend, mode in (("sim", "roll"), ("usb", "roll"), ("usb", "scan")):
         result = run(directory, "--device", backend, "--mode", mode, "--single", "--output", str(single))
         assert result.returncode == 1 and b"--single requer --mode triggered" in result.stderr

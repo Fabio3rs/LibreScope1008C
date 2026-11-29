@@ -52,6 +52,7 @@ void print_help(const char* prog) {
               << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 1024)\n"
               << "  --queue-policy <stop|drop|block> Em fila cheia: para (padrao), descarta com lacuna ou aguarda vaga\n"
               << "  --flush-ms N              Intervalo de flush do buffer C (1..60000, padrao 250)\n"
+              << "  --status-interval N       Uma linha de status a cada N s (1..86400), para logs e journald\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
               << "  --sim-ch1-hz HZ           Frequencia da senoide CH1 no simulador\n"
               << "  --no-trailer              Desativa o trailer verificavel (habilitado por padrao)\n"
@@ -108,11 +109,11 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
     auto& queue_blocks = o.queue_blocks;
     auto& flush_ms = o.flush_ms;
     bool help = false;
-    constexpr std::array<std::string_view, 24> options{
+    constexpr std::array<std::string_view, 25> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert", "--queue-policy", "--queue-blocks", "--flush-ms", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
+        "--probe", "--invert", "--queue-policy", "--queue-blocks", "--flush-ms", "--status-interval", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -259,6 +260,9 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
                     queue_blocks <= hantek::recording::RecordingQueue::max_capacity_limit;
         } else if (arg == "--flush-ms") {
             valid = parse_nonnegative(value, flush_ms) && flush_ms >= 1 && flush_ms <= 60'000;
+        } else if (arg == "--status-interval") {
+            valid = parse_nonnegative(value, o.status_interval_s) && o.status_interval_s >= 1 &&
+                    o.status_interval_s <= 86'400;
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;

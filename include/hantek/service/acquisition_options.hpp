@@ -52,6 +52,7 @@ struct AcquisitionOptions {
     recording::QueueOverflowPolicy queue_policy = recording::QueueOverflowPolicy::StopOnOverflow;
     uint64_t queue_blocks = recording::RecordingQueue::default_capacity;
     uint64_t flush_ms = static_cast<uint64_t>(recording::RecordingQueue::default_flush_interval.count());
+    uint64_t status_interval_s = 0; // 0: live line every 500 ms; N: one status line every N s
 };
 
 // Strict decimal parsing for CLI values: the whole text must be a number.
