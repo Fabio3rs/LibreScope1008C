@@ -266,8 +266,10 @@ if(TARGET librescope_compression_exp AND TARGET GTest::gtest_main)
     gtest_discover_tests(test_lsrec_compression
         DISCOVERY_MODE PRE_TEST
         TEST_PREFIX "compression."
-        PROPERTIES TIMEOUT 60
+        PROPERTIES TIMEOUT 120
     )
+elseif(LIBRESCOPE_REQUIRE_COMPRESSION_EXP)
+    message(FATAL_ERROR "test_lsrec_compression requested via LIBRESCOPE_REQUIRE_COMPRESSION_EXP=ON, but librescope_compression_exp target was not created (enable -DLIBRESCOPE_BUILD_BENCHMARKS=ON and ensure libzstd/liblz4 are installed)")
 endif()
 
 if(LIBRESCOPE_BUILD_FUZZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -275,6 +277,14 @@ if(LIBRESCOPE_BUILD_FUZZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_link_libraries(fuzz_rpc_frames PRIVATE hantek_core)
     target_compile_options(fuzz_rpc_frames PRIVATE -fsanitize=fuzzer,address,undefined)
     target_link_options(fuzz_rpc_frames PRIVATE -fsanitize=fuzzer,address,undefined)
+
+    if(TARGET librescope_compression_exp)
+        set(LIBRESCOPE_FUZZ_SANITIZERS "fuzzer,address,undefined" CACHE STRING "Sanitizers passed to experimental compression fuzzer")
+        add_executable(fuzz_lsrec_compression fuzz/fuzz_lsrec_compression.cpp)
+        target_link_libraries(fuzz_lsrec_compression PRIVATE librescope_compression_exp)
+        target_compile_options(fuzz_lsrec_compression PRIVATE "-fsanitize=${LIBRESCOPE_FUZZ_SANITIZERS}")
+        target_link_options(fuzz_lsrec_compression PRIVATE "-fsanitize=${LIBRESCOPE_FUZZ_SANITIZERS}")
+    endif()
 endif()
 
 # User-mode emulation (QEMU) runs every test several times slower than native;

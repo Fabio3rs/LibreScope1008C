@@ -33,6 +33,7 @@ enum class CodecId : uint8_t {
 }
 
 [[nodiscard]] bool parse_codec(std::string_view name, CodecId& out) noexcept;
+[[nodiscard]] bool is_codec_available(CodecId codec) noexcept;
 
 struct ZstdInternalBlockStats {
     size_t frames{0};

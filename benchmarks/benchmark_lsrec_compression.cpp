@@ -1,4 +1,5 @@
 #include "benchmarks/compression/bench_suites.hpp"
+#include "benchmarks/compression/bench_suites_v2.hpp"
 
 #include <charconv>
 #include <iostream>
@@ -14,16 +15,20 @@ bool parse_int(std::string_view sv, int& out) noexcept {
 void print_usage() {
     std::cout << "Usage:\n"
               << "  benchmark_lsrec_compression --characterize <path_or_dir> [...]\n"
-              << "  benchmark_lsrec_compression --suite <all|codecs|filters|frames|arch|streaming|replay|dict|internals|single> [options]\n"
+              << "  benchmark_lsrec_compression --suite <name> [options]\n"
+              << "Suites (Round 1): all, single, codecs, filters, frames, arch, streaming, replay, dict, internals, extra\n"
+              << "Suites (Round 2): revalidate, fair_ab, columnar, channels, granularity, indexes, durability, large, soak, profiling, pareto, all_v2\n"
               << "Options:\n"
               << "  --input <file.lsrec>         Input LSREC file (repeatable)\n"
               << "  --manifest <file.json>       Input rotated session manifest\n"
               << "  --codec <none|zstd|lz4|lz4hc|zlib|flac|lzma2>\n"
               << "  --level <int>                Codec compression level (default 1)\n"
               << "  --chunk-kib <int>            Target uncompressed chunk size in KiB (default 64)\n"
-              << "  --filter <name>              Reversible filter (none, pack12, delta1, shuffle, bitshuffle, delta1-shuffle, ...)\n"
+              << "  --filter <name>              Reversible filter\n"
               << "  --threads <int>              Compression worker threads (default 1)\n"
               << "  --repeat <int>               Repetitions per measurement (default 5)\n"
+              << "  --duration <sec>             Duration for soak suite (default 60)\n"
+              << "  --rss-probe <mode>           Isolated single-run RSS probe (archA_index|archE3_write|archE3_read)\n"
               << "  --arch <A|B|C|D|E|M>         Architecture for --suite single (M=in-memory)\n"
               << "  --work-dir <dir>             Scratch directory for file outputs\n"
               << "  --csv <file.csv>             Write CSV summary\n"
@@ -42,6 +47,8 @@ int main(int argc, char** argv) {
 
     BenchConfig cfg;
     std::string suite = "single";
+    int duration_sec = 60;
+    std::string rss_probe_mode;
     std::vector<std::filesystem::path> characterize_targets;
 
     for (int i = 1; i < argc; ++i) {
@@ -84,6 +91,11 @@ int main(int argc, char** argv) {
             if (!parse_int(need_val("--threads"), cfg.threads) || cfg.threads < 1) return 2;
         } else if (arg == "--repeat") {
             if (!parse_int(need_val("--repeat"), cfg.repeat) || cfg.repeat < 1) return 2;
+        } else if (arg == "--duration") {
+            if (!parse_int(need_val("--duration"), duration_sec) || duration_sec < 1) return 2;
+        } else if (arg == "--rss-probe") {
+            suite = "rss_probe";
+            rss_probe_mode = need_val("--rss-probe");
         } else if (arg == "--arch") {
             const std::string_view v = need_val("--arch");
             if (v.size() != 1) return 2;
@@ -100,6 +112,10 @@ int main(int argc, char** argv) {
             std::cerr << "Unknown option: " << arg << "\n";
             return 2;
         }
+    }
+
+    if (suite == "rss_probe") {
+        return run_isolated_rss_probe(cfg, rss_probe_mode);
     }
 
     print_environment_banner();
@@ -134,6 +150,38 @@ int main(int argc, char** argv) {
         rc |= run_dictionary_suite(cfg);
         rc |= run_replay_seek_suite(cfg);
         rc |= run_streaming_io_suite(cfg);
+    } else if (suite == "revalidate") {
+        rc = run_revalidate_suite(cfg);
+    } else if (suite == "fair_ab") {
+        rc = run_fair_ab_suite(cfg);
+    } else if (suite == "columnar") {
+        rc = run_columnar_and_crc_suite(cfg);
+    } else if (suite == "channels") {
+        rc = run_channel_selective_suite(cfg);
+    } else if (suite == "granularity") {
+        rc = run_granularity_and_deadlines_suite(cfg);
+    } else if (suite == "indexes") {
+        rc = run_indexes_cache_envelopes_suite(cfg);
+    } else if (suite == "durability") {
+        rc = run_durability_recovery_rotated_suite(cfg);
+    } else if (suite == "large") {
+        rc = run_large_files_suite(cfg);
+    } else if (suite == "soak") {
+        rc = run_sustained_soak_suite(cfg, duration_sec);
+    } else if (suite == "profiling") {
+        rc = run_profiling_neon_suite(cfg);
+    } else if (suite == "pareto") {
+        rc = run_pareto_summary_suite(cfg);
+    } else if (suite == "all_v2") {
+        rc |= run_revalidate_suite(cfg);
+        rc |= run_fair_ab_suite(cfg);
+        rc |= run_columnar_and_crc_suite(cfg);
+        rc |= run_channel_selective_suite(cfg);
+        rc |= run_granularity_and_deadlines_suite(cfg);
+        rc |= run_indexes_cache_envelopes_suite(cfg);
+        rc |= run_durability_recovery_rotated_suite(cfg);
+        rc |= run_profiling_neon_suite(cfg);
+        rc |= run_pareto_summary_suite(cfg);
     } else {
         std::cerr << "Unknown suite: " << suite << "\n";
         return 2;

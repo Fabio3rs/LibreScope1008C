@@ -86,9 +86,11 @@ core::SampleBatch decode_block_to_batch(
     const recording::BlockHeader& bh,
     std::span<const uint8_t> payload) {
     core::SampleBatch batch{};
-    batch.sequence_id = bh.seq_id;
-    batch.host_timestamp_ns = bh.timestamp_ns;
-    batch.timestamp_seconds = static_cast<double>(bh.timestamp_ns) / 1e9;
+    const uint64_t seq = bh.seq_id;
+    const uint64_t ts = bh.timestamp_ns;
+    batch.sequence_id = seq;
+    batch.host_timestamp_ns = ts;
+    batch.timestamp_seconds = static_cast<double>(ts) / 1e9;
     batch.source = core::SignalSource::RecordingReplay;
     const bool extended = recording::has_extended_capture_header(hdr_info.fixed.version);
     batch.sample_rate_hz = (extended && (hdr_info.fixed.reserved_flags & recording::HAS_CHANNEL_RATE))
@@ -1689,9 +1691,10 @@ bool ArchEReader::read_chunk_batches(
         if (sample_cursor + bm.points_per_channel > ch.total_samples_per_ch) return false;
 
         core::SampleBatch batch{};
+        const uint64_t ts = bm.timestamp_ns;
         batch.sequence_id = bm.seq_id;
-        batch.host_timestamp_ns = bm.timestamp_ns;
-        batch.timestamp_seconds = static_cast<double>(bm.timestamp_ns) / 1e9;
+        batch.host_timestamp_ns = ts;
+        batch.timestamp_seconds = static_cast<double>(ts) / 1e9;
         batch.source = core::SignalSource::RecordingReplay;
         batch.sample_rate_hz = batch_rate;
         batch.time_quality = lsrec_header_.fixed.version >= recording::CAPTURE_FORMAT_VERSION_3

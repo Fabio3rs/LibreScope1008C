@@ -7,11 +7,26 @@
 #include <zdict.h>
 #include <lz4.h>
 #include <lz4hc.h>
+#ifndef LIBRESCOPE_EXP_HAS_ZLIB
+#define LIBRESCOPE_EXP_HAS_ZLIB 1
+#endif
+#ifndef LIBRESCOPE_EXP_HAS_LZMA
+#define LIBRESCOPE_EXP_HAS_LZMA 1
+#endif
+#ifndef LIBRESCOPE_EXP_HAS_FLAC
+#define LIBRESCOPE_EXP_HAS_FLAC 1
+#endif
+#if LIBRESCOPE_EXP_HAS_ZLIB
 #include <zlib.h>
+#endif
+#if LIBRESCOPE_EXP_HAS_LZMA
 #include <lzma.h>
+#endif
+#if LIBRESCOPE_EXP_HAS_FLAC
 #include <FLAC/format.h>
 #include <FLAC/stream_encoder.h>
 #include <FLAC/stream_decoder.h>
+#endif
 
 namespace hantek::experimental {
 
@@ -42,6 +57,23 @@ bool parse_codec(std::string_view name, CodecId& out) noexcept {
     if (name == "zlib") { out = CodecId::Zlib; return true; }
     if (name == "flac") { out = CodecId::Flac; return true; }
     if (name == "lzma2" || name == "xz") { out = CodecId::Lzma2; return true; }
+    return false;
+}
+
+bool is_codec_available(CodecId codec) noexcept {
+    switch (codec) {
+    case CodecId::None:
+    case CodecId::Zstd:
+    case CodecId::Lz4:
+    case CodecId::Lz4Hc:
+        return true;
+    case CodecId::Zlib:
+        return LIBRESCOPE_EXP_HAS_ZLIB != 0;
+    case CodecId::Lzma2:
+        return LIBRESCOPE_EXP_HAS_LZMA != 0;
+    case CodecId::Flac:
+        return LIBRESCOPE_EXP_HAS_FLAC != 0;
+    }
     return false;
 }
 
@@ -208,6 +240,7 @@ bool CodecContext::compress(
     }
 
     case CodecId::Zlib: {
+#if LIBRESCOPE_EXP_HAS_ZLIB
         uLongf bound = compressBound(static_cast<uLong>(input.size()));
         output.resize(bound);
         const int zlevel = std::clamp(level, 0, 9);
@@ -215,9 +248,14 @@ bool CodecContext::compress(
         if (rc != Z_OK) return false;
         output.resize(bound);
         return true;
+#else
+        (void)level;
+        return false;
+#endif
     }
 
     case CodecId::Lzma2: {
+#if LIBRESCOPE_EXP_HAS_LZMA
         const size_t bound = lzma_stream_buffer_bound(input.size());
         output.resize(bound);
         size_t out_pos = 0;
@@ -229,6 +267,10 @@ bool CodecContext::compress(
         if (rc != LZMA_OK) return false;
         output.resize(out_pos);
         return true;
+#else
+        (void)level;
+        return false;
+#endif
     }
 
     case CodecId::Flac:
@@ -242,6 +284,8 @@ bool CodecContext::decompress(
     std::span<const uint8_t> input,
     size_t expected_raw_size,
     std::vector<uint8_t>& output) {
+    constexpr size_t kMaxCodecRawBytes = 64ULL * 1024 * 1024;
+    if (expected_raw_size > kMaxCodecRawBytes) return false;
     switch (codec) {
     case CodecId::None:
         if (input.size() != expected_raw_size) return false;
@@ -250,6 +294,11 @@ bool CodecContext::decompress(
 
     case CodecId::Zstd: {
         if (!impl_->dctx) return false;
+        const unsigned long long fcs = ZSTD_getFrameContentSize(input.data(), input.size());
+        if (fcs == ZSTD_CONTENTSIZE_ERROR ||
+            (fcs != ZSTD_CONTENTSIZE_UNKNOWN && fcs != expected_raw_size)) {
+            return false;
+        }
         output.resize(expected_raw_size);
         const size_t res = ZSTD_decompressDCtx(
             impl_->dctx, output.data(), output.size(), input.data(), input.size());
@@ -274,13 +323,18 @@ bool CodecContext::decompress(
     }
 
     case CodecId::Zlib: {
+#if LIBRESCOPE_EXP_HAS_ZLIB
         output.resize(expected_raw_size);
         uLongf dst_len = static_cast<uLongf>(expected_raw_size);
         const int rc = uncompress(output.data(), &dst_len, input.data(), static_cast<uLong>(input.size()));
         return rc == Z_OK && dst_len == expected_raw_size;
+#else
+        return false;
+#endif
     }
 
     case CodecId::Lzma2: {
+#if LIBRESCOPE_EXP_HAS_LZMA
         output.resize(expected_raw_size);
         uint64_t memlimit = 128ULL * 1024 * 1024;
         size_t in_pos = 0;
@@ -290,6 +344,9 @@ bool CodecContext::decompress(
             input.data(), &in_pos, input.size(),
             output.data(), &out_pos, output.size());
         return rc == LZMA_OK && in_pos == input.size() && out_pos == expected_raw_size;
+#else
+        return false;
+#endif
     }
 
     case CodecId::Flac:
@@ -337,6 +394,7 @@ bool CodecContext::decompress_zstd_dict(std::span<const uint8_t> input, size_t e
 
 namespace {
 
+#if LIBRESCOPE_EXP_HAS_FLAC
 struct FlacWriteState {
     std::vector<uint8_t>* out;
 };
@@ -411,6 +469,7 @@ FLAC__StreamDecoderWriteStatus flac_decode_write_cb(
 void flac_error_cb(const FLAC__StreamDecoder*, FLAC__StreamDecoderErrorStatus, void* client_data) {
     static_cast<FlacReadState*>(client_data)->error = true;
 }
+#endif // LIBRESCOPE_EXP_HAS_FLAC
 
 } // namespace
 
@@ -421,6 +480,7 @@ bool CodecContext::compress_flac_raw16(
     std::span<const uint16_t> planar_samples,
     size_t points_per_channel,
     std::vector<uint8_t>& output) {
+#if LIBRESCOPE_EXP_HAS_FLAC
     if (channel_count < 1 || channel_count > 8 || points_per_channel == 0) return false;
     if (planar_samples.size() != static_cast<size_t>(channel_count) * points_per_channel) return false;
     output.clear();
@@ -458,6 +518,11 @@ bool CodecContext::compress_flac_raw16(
     const FLAC__bool fin = ok && FLAC__stream_encoder_finish(enc);
     FLAC__stream_encoder_delete(enc);
     return fin != 0;
+#else
+    (void)channel_count; (void)sample_rate_hz; (void)level; (void)planar_samples; (void)points_per_channel;
+    output.clear();
+    return false;
+#endif
 }
 
 bool CodecContext::decompress_flac_raw16(
@@ -465,6 +530,7 @@ bool CodecContext::decompress_flac_raw16(
     uint8_t expected_channels,
     size_t expected_points_per_channel,
     std::vector<uint16_t>& out_planar) {
+#if LIBRESCOPE_EXP_HAS_FLAC
     if (expected_channels < 1 || expected_channels > 8 || expected_points_per_channel == 0) return false;
     out_planar.resize(static_cast<size_t>(expected_channels) * expected_points_per_channel);
 
@@ -484,6 +550,11 @@ bool CodecContext::decompress_flac_raw16(
     const FLAC__bool fin = FLAC__stream_decoder_finish(dec);
     FLAC__stream_decoder_delete(dec);
     return ok && fin && !st.error && st.received_points == expected_points_per_channel;
+#else
+    (void)input; (void)expected_channels; (void)expected_points_per_channel;
+    out_planar.clear();
+    return false;
+#endif
 }
 
 bool train_zstd_dictionary(
@@ -506,9 +577,21 @@ CodecVersions query_codec_versions() {
     return CodecVersions{
         .zstd = ZSTD_versionString(),
         .lz4 = LZ4_versionString(),
+#if LIBRESCOPE_EXP_HAS_ZLIB
         .zlib = zlibVersion(),
+#else
+        .zlib = "disabled",
+#endif
+#if LIBRESCOPE_EXP_HAS_LZMA
         .lzma = lzma_version_string(),
+#else
+        .lzma = "disabled",
+#endif
+#if LIBRESCOPE_EXP_HAS_FLAC
         .flac = FLAC__VERSION_STRING,
+#else
+        .flac = "disabled",
+#endif
     };
 }
 

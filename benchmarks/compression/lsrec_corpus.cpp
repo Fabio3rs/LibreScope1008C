@@ -463,7 +463,7 @@ bool stream_lsrec_raw_blocks(
         if (got >= static_cast<std::streamsize>(recording::CAPTURE_TRAILER_MAGIC.size()) &&
             std::memcmp(&bh, recording::CAPTURE_TRAILER_MAGIC.data(), recording::CAPTURE_TRAILER_MAGIC.size()) == 0) {
             std::vector<uint8_t> tr(sizeof(recording::CaptureCompletionTrailer));
-            const size_t copied = std::min<size_t>(static_cast<size_t>(got), tr.size());
+            const size_t copied = std::min({static_cast<size_t>(got), tr.size(), sizeof(bh)});
             std::memcpy(tr.data(), &bh, copied);
             if (copied < tr.size()) {
                 is.read(reinterpret_cast<char*>(tr.data() + copied), tr.size() - copied);
