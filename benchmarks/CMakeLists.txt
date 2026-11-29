@@ -43,3 +43,38 @@ if(BUILD_TESTING)
         set_tests_properties(TestBenchmarkRenderer PROPERTIES TIMEOUT 15 LABELS benchmark)
     endif()
 endif()
+
+# Optional experimental LSREC compression feasibility study benchmark & tests
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(EXP_ZSTD QUIET IMPORTED_TARGET libzstd)
+    pkg_check_modules(EXP_LZ4 QUIET IMPORTED_TARGET liblz4)
+    pkg_check_modules(EXP_ZLIB QUIET IMPORTED_TARGET zlib)
+    pkg_check_modules(EXP_LZMA QUIET IMPORTED_TARGET liblzma)
+    pkg_check_modules(EXP_FLAC QUIET IMPORTED_TARGET flac)
+endif()
+
+if(TARGET PkgConfig::EXP_ZSTD AND TARGET PkgConfig::EXP_LZ4 AND
+   TARGET PkgConfig::EXP_ZLIB AND TARGET PkgConfig::EXP_LZMA AND TARGET PkgConfig::EXP_FLAC)
+    add_library(librescope_compression_exp STATIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/compression/reversible_filters.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/compression/codecs.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/compression/lsrec_corpus.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/compression/experimental_containers.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites.cpp
+    )
+    target_include_directories(librescope_compression_exp PUBLIC ${PROJECT_SOURCE_DIR})
+    target_link_libraries(librescope_compression_exp PUBLIC
+        hantek_recording
+        PkgConfig::EXP_ZSTD
+        PkgConfig::EXP_LZ4
+        PkgConfig::EXP_ZLIB
+        PkgConfig::EXP_LZMA
+        PkgConfig::EXP_FLAC
+    )
+
+    add_executable(benchmark_lsrec_compression ${CMAKE_CURRENT_SOURCE_DIR}/benchmark_lsrec_compression.cpp)
+    target_link_libraries(benchmark_lsrec_compression PRIVATE librescope_compression_exp)
+else()
+    message(STATUS "Experimental LSREC compression benchmark skipped (optional codecs libzstd/liblz4/zlib/liblzma/flac not all found)")
+endif()

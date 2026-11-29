@@ -1,0 +1,145 @@
+#include "benchmarks/compression/bench_suites.hpp"
+
+#include <charconv>
+#include <iostream>
+#include <string_view>
+
+namespace {
+
+bool parse_int(std::string_view sv, int& out) noexcept {
+    const auto [ptr, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), out);
+    return ec == std::errc{} && ptr == sv.data() + sv.size();
+}
+
+void print_usage() {
+    std::cout << "Usage:\n"
+              << "  benchmark_lsrec_compression --characterize <path_or_dir> [...]\n"
+              << "  benchmark_lsrec_compression --suite <all|codecs|filters|frames|arch|streaming|replay|dict|internals|single> [options]\n"
+              << "Options:\n"
+              << "  --input <file.lsrec>         Input LSREC file (repeatable)\n"
+              << "  --manifest <file.json>       Input rotated session manifest\n"
+              << "  --codec <none|zstd|lz4|lz4hc|zlib|flac|lzma2>\n"
+              << "  --level <int>                Codec compression level (default 1)\n"
+              << "  --chunk-kib <int>            Target uncompressed chunk size in KiB (default 64)\n"
+              << "  --filter <name>              Reversible filter (none, pack12, delta1, shuffle, bitshuffle, delta1-shuffle, ...)\n"
+              << "  --threads <int>              Compression worker threads (default 1)\n"
+              << "  --repeat <int>               Repetitions per measurement (default 5)\n"
+              << "  --arch <A|B|C|D|E|M>         Architecture for --suite single (M=in-memory)\n"
+              << "  --work-dir <dir>             Scratch directory for file outputs\n"
+              << "  --csv <file.csv>             Write CSV summary\n"
+              << "  --json <file.json>           Write JSON summary\n";
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    using namespace hantek::experimental;
+
+    if (argc < 2) {
+        print_usage();
+        return 2;
+    }
+
+    BenchConfig cfg;
+    std::string suite = "single";
+    std::vector<std::filesystem::path> characterize_targets;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        auto need_val = [&](const char* name) -> const char* {
+            if (i + 1 >= argc) {
+                std::cerr << "Missing value for " << name << "\n";
+                std::exit(2);
+            }
+            return argv[++i];
+        };
+
+        if (arg == "--help" || arg == "-h") {
+            print_usage();
+            return 0;
+        } else if (arg == "--characterize") {
+            suite = "characterize";
+            characterize_targets.emplace_back(need_val("--characterize"));
+        } else if (arg == "--suite") {
+            suite = need_val("--suite");
+        } else if (arg == "--input") {
+            cfg.inputs.emplace_back(need_val("--input"));
+        } else if (arg == "--manifest") {
+            cfg.manifest_path = need_val("--manifest");
+        } else if (arg == "--codec") {
+            const auto* v = need_val("--codec");
+            if (!parse_codec(v, cfg.codec)) {
+                std::cerr << "Unknown codec: " << v << "\n";
+                return 2;
+            }
+        } else if (arg == "--level") {
+            if (!parse_int(need_val("--level"), cfg.level)) return 2;
+        } else if (arg == "--chunk-kib") {
+            int kib = 0;
+            if (!parse_int(need_val("--chunk-kib"), kib) || kib < 1) return 2;
+            cfg.chunk_kib = static_cast<size_t>(kib);
+        } else if (arg == "--filter") {
+            cfg.filter_name = need_val("--filter");
+        } else if (arg == "--threads") {
+            if (!parse_int(need_val("--threads"), cfg.threads) || cfg.threads < 1) return 2;
+        } else if (arg == "--repeat") {
+            if (!parse_int(need_val("--repeat"), cfg.repeat) || cfg.repeat < 1) return 2;
+        } else if (arg == "--arch") {
+            const std::string_view v = need_val("--arch");
+            if (v.size() != 1) return 2;
+            cfg.arch = v[0];
+        } else if (arg == "--work-dir") {
+            cfg.work_dir = need_val("--work-dir");
+        } else if (arg == "--csv") {
+            cfg.csv_path = need_val("--csv");
+        } else if (arg == "--json") {
+            cfg.json_path = need_val("--json");
+        } else if (!arg.starts_with("--") && suite == "characterize") {
+            characterize_targets.emplace_back(arg);
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            return 2;
+        }
+    }
+
+    print_environment_banner();
+    std::vector<CompressionRow> rows;
+    int rc = 0;
+
+    if (suite == "characterize") {
+        rc = run_characterize(characterize_targets);
+    } else if (suite == "single") {
+        rc = run_single_benchmark(cfg, rows);
+    } else if (suite == "codecs" || suite == "filters") {
+        rc = run_codecs_and_filters_suite(cfg, rows);
+    } else if (suite == "frames") {
+        rc = run_frames_and_deadlines_suite(cfg, rows);
+    } else if (suite == "arch") {
+        rc = run_architectures_suite(cfg, rows);
+    } else if (suite == "streaming") {
+        rc = run_streaming_io_suite(cfg);
+    } else if (suite == "replay") {
+        rc = run_replay_seek_suite(cfg);
+    } else if (suite == "dict") {
+        rc = run_dictionary_suite(cfg);
+    } else if (suite == "internals") {
+        rc = run_zstd_internals_suite(cfg);
+    } else if (suite == "extra") {
+        rc = run_extra_experiments(cfg);
+    } else if (suite == "all") {
+        rc |= run_codecs_and_filters_suite(cfg, rows);
+        rc |= run_frames_and_deadlines_suite(cfg, rows);
+        rc |= run_architectures_suite(cfg, rows);
+        rc |= run_zstd_internals_suite(cfg);
+        rc |= run_dictionary_suite(cfg);
+        rc |= run_replay_seek_suite(cfg);
+        rc |= run_streaming_io_suite(cfg);
+    } else {
+        std::cerr << "Unknown suite: " << suite << "\n";
+        return 2;
+    }
+
+    if (!cfg.csv_path.empty() && !rows.empty()) write_csv_report(cfg.csv_path, rows);
+    if (!cfg.json_path.empty() && !rows.empty()) write_json_report(cfg.json_path, rows);
+    return rc;
+}

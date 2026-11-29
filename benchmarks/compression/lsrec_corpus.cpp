@@ -1,0 +1,489 @@
+#include "benchmarks/compression/lsrec_corpus.hpp"
+#include "hantek/recording/capture_writer.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <numeric>
+#include <random>
+
+namespace hantek::experimental {
+
+namespace {
+
+constexpr double kTwoPi = 6.28318530717958647692;
+
+uint64_t splitmix64(uint64_t x) noexcept {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+double uniform01(uint64_t& state) noexcept {
+    state = splitmix64(state);
+    return static_cast<double>(state >> 11) * (1.0 / 9007199254740992.0);
+}
+
+double gaussian_approx(uint64_t& state) noexcept {
+    // Sum of 6 uniforms centered at 0, variance = 0.5 -> scale by sqrt(2) for N(0,1)
+    double sum = 0.0;
+    for (int i = 0; i < 6; ++i) sum += uniform01(state);
+    return (sum - 3.0) * 1.4142135623730951;
+}
+
+float eval_synthetic_volts(
+    SyntheticSignalKind kind,
+    uint8_t channel_idx,
+    uint64_t global_idx,
+    uint64_t seed) noexcept {
+    const double t = static_cast<double>(global_idx) / 200'000.0;
+    uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0xD6E8FEB86659FD93ULL) ^
+                   (global_idx * 0xA0761D6478BD642FULL);
+
+    const auto effective_kind = [&]() -> SyntheticSignalKind {
+        if (kind != SyntheticSignalKind::MixedChannels) return kind;
+        switch (channel_idx % 8) {
+        case 0: return SyntheticSignalKind::Square;
+        case 1: return SyntheticSignalKind::Sine;
+        case 2: return SyntheticSignalKind::Ignition;
+        case 3: return SyntheticSignalKind::CkpCmp;
+        case 4: return SyntheticSignalKind::Pwm;
+        case 5: return SyntheticSignalKind::DcNoise;
+        case 6: return SyntheticSignalKind::Constant;
+        default: return SyntheticSignalKind::Transients;
+        }
+    }();
+
+    switch (effective_kind) {
+    case SyntheticSignalKind::Constant:
+        return (channel_idx % 2 == 0) ? 0.0f : 3.30f;
+
+    case SyntheticSignalKind::Sine: {
+        const double freq = 1000.0 * (1.0 + 0.25 * channel_idx);
+        return static_cast<float>(5.0 * std::sin(kTwoPi * freq * t));
+    }
+
+    case SyntheticSignalKind::Square: {
+        const double phase = std::fmod(t * 1000.0 + 0.1 * channel_idx, 1.0);
+        const float level = (phase < 0.5) ? 2.05f : -0.15f;
+        return level + static_cast<float>(0.01 * gaussian_approx(rng));
+    }
+
+    case SyntheticSignalKind::Ramp: {
+        const double phase = std::fmod(t * 500.0 + 0.15 * channel_idx, 1.0);
+        return static_cast<float>(-5.0 + 10.0 * phase);
+    }
+
+    case SyntheticSignalKind::Pwm: {
+        const double duty = 0.20 + 0.60 * (0.5 + 0.5 * std::sin(kTwoPi * 20.0 * t));
+        const double phase = std::fmod(t * 2500.0, 1.0);
+        return (phase < duty) ? 5.0f : 0.0f;
+    }
+
+    case SyntheticSignalKind::Ignition: {
+        // Periodic automotive ignition waveform: baseline 0 V, dwell -1.5 V, KV spike +16 V + damped ringdown
+        const uint64_t period = 2000;
+        const uint64_t pos = (global_idx + channel_idx * 250) % period;
+        if (pos < 400) return static_cast<float>(0.02 * gaussian_approx(rng));
+        if (pos < 900) return static_cast<float>(-1.5 + 0.03 * gaussian_approx(rng));
+        if (pos < 915) {
+            const double x = static_cast<double>(pos - 900) / 15.0;
+            return static_cast<float>(16.0 * std::sin(3.14159265 * x));
+        }
+        if (pos < 1200) {
+            const double dt = static_cast<double>(pos - 915);
+            return static_cast<float>(2.5 * std::exp(-dt / 60.0) * std::cos(dt * 0.45) + 0.5);
+        }
+        return static_cast<float>(0.02 * gaussian_approx(rng));
+    }
+
+    case SyntheticSignalKind::CkpCmp: {
+        if (channel_idx % 2 == 0) {
+            // 60-2 CKP reluctance/Hall waveform
+            const uint64_t tooth_len = 30;
+            const uint64_t cycle = 60 * tooth_len;
+            const uint64_t pos = global_idx % cycle;
+            const uint64_t tooth = pos / tooth_len;
+            if (tooth >= 58) return 0.0f;
+            const double ph = static_cast<double>(pos % tooth_len) / tooth_len;
+            return static_cast<float>(4.5 * std::sin(kTwoPi * ph));
+        } else {
+            // CMP Hall pulse once per 2 revolutions (120 teeth)
+            const uint64_t pos = global_idx % (120 * 30);
+            return (pos >= 300 && pos < 750) ? 5.0f : 0.0f;
+        }
+    }
+
+    case SyntheticSignalKind::Transients: {
+        double v = 1.2 * std::sin(kTwoPi * 350.0 * t);
+        if ((global_idx % 1024) < 6) {
+            v += 12.0 * std::exp(-static_cast<double>(global_idx % 1024) * 0.5);
+        }
+        return static_cast<float>(v + 0.02 * gaussian_approx(rng));
+    }
+
+    case SyntheticSignalKind::DcNoise:
+        return static_cast<float>(1.25 + 0.03 * gaussian_approx(rng));
+
+    case SyntheticSignalKind::RandomNoise:
+        return static_cast<float>((uniform01(rng) * 2.0 - 1.0) * 18.0);
+
+    case SyntheticSignalKind::UniformAdc12: {
+        const uint64_t code = splitmix64(rng) & 0x0FFFu;
+        return (static_cast<float>(code) - 2048.0f) * 0.010f;
+    }
+
+    case SyntheticSignalKind::MixedChannels:
+        return 0.0f;
+    }
+    return 0.0f;
+}
+
+uint16_t eval_synthetic_raw16(
+    SyntheticSignalKind kind,
+    uint8_t channel_idx,
+    uint64_t global_idx,
+    uint64_t seed) noexcept {
+    if (kind == SyntheticSignalKind::UniformAdc12) {
+        uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0xD6E8FEB86659FD93ULL) ^
+                       (global_idx * 0xA0761D6478BD642FULL);
+        return static_cast<uint16_t>(splitmix64(rng) & 0x0FFFu);
+    }
+    if (kind == SyntheticSignalKind::RandomNoise) {
+        uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0x9E3779B97F4A7C15ULL) ^
+                       (global_idx * 0xBF58476D1CE4E5B9ULL);
+        return static_cast<uint16_t>(splitmix64(rng) % 4096ULL);
+    }
+    const float volts = eval_synthetic_volts(kind, channel_idx, global_idx, seed);
+    const float code = std::clamp(2048.0f + volts / 0.010f, 0.0f, 4095.0f);
+    return static_cast<uint16_t>(std::lround(code));
+}
+
+} // namespace
+
+DistributionStats compute_distribution(std::vector<double>& values) {
+    if (values.empty()) return {};
+    std::sort(values.begin(), values.end());
+    const double sum = std::accumulate(values.begin(), values.end(), 0.0);
+    auto pct = [&](double f) {
+        const size_t idx = std::min(values.size() - 1, static_cast<size_t>(std::ceil(f * values.size())) - 1);
+        return values[idx];
+    };
+    return DistributionStats{
+        .min = values.front(),
+        .p50 = values[values.size() / 2],
+        .p95 = pct(0.95),
+        .p99 = pct(0.99),
+        .max = values.back(),
+        .mean = sum / static_cast<double>(values.size()),
+    };
+}
+
+std::optional<LsrecFileCharacterization> characterize_lsrec_file(const std::filesystem::path& path) {
+    std::error_code ec;
+    const uint64_t file_size = std::filesystem::file_size(path, ec);
+    if (ec) return std::nullopt;
+
+    recording::CaptureReader reader(recording::CaptureReader::sequential_buffer_bytes);
+    if (!reader.open(path)) return std::nullopt;
+    const auto audit = reader.audit_integrity();
+
+    LsrecFileCharacterization info;
+    info.path = path.string();
+    info.file_size_bytes = file_size;
+    info.format_version = reader.header().version;
+    info.storage_format = static_cast<recording::SampleStorageFormat>(reader.header().sample_format);
+    info.channel_mask = reader.header().active_channels_mask;
+    info.channel_count = reader.header().channel_count;
+    info.nominal_aggregate_hz = reader.header().sample_rate_hz;
+    info.nominal_channel_hz = recording::has_extended_capture_header(info.format_version) &&
+                                      (reader.header().reserved_flags & recording::HAS_CHANNEL_RATE)
+        ? reader.header().channel_rate_hz
+        : reader.header().sample_rate_hz;
+    info.integrity_status = audit.status;
+    info.file_header_bytes = reader.header().header_size;
+    info.has_completion_trailer = audit.has_completion_trailer;
+    info.has_terminal_gap = audit.has_terminal_gap;
+
+    RawLsrecHeaderInfo raw_hdr;
+    std::vector<double> pts_vec;
+    std::vector<double> payload_vec;
+    std::vector<double> inter_block_ms_vec;
+    std::optional<uint64_t> first_ts;
+    std::optional<uint64_t> prev_ts;
+    std::optional<uint64_t> last_ts;
+    std::vector<uint8_t> trailer_bytes;
+
+    (void)stream_lsrec_raw_blocks(
+        path,
+        raw_hdr,
+        [&](const recording::BlockHeader& bh, std::span<const uint8_t>) {
+            ++info.total_blocks;
+            info.total_samples_per_channel += bh.points_per_channel;
+            info.total_trailing_adc_words += bh.trailing_adc_words;
+            info.block_header_bytes += sizeof(recording::BlockHeader);
+            info.payload_bytes += bh.payload_bytes;
+            pts_vec.push_back(static_cast<double>(bh.points_per_channel));
+            payload_vec.push_back(static_cast<double>(bh.payload_bytes));
+            if (!first_ts) first_ts = bh.timestamp_ns;
+            if (prev_ts && bh.timestamp_ns >= *prev_ts) {
+                inter_block_ms_vec.push_back(static_cast<double>(bh.timestamp_ns - *prev_ts) / 1e6);
+            }
+            prev_ts = bh.timestamp_ns;
+            last_ts = bh.timestamp_ns;
+            return true;
+        },
+        &trailer_bytes);
+
+    info.trailer_bytes = trailer_bytes.size();
+    const uint64_t metadata_bytes = info.file_header_bytes + info.block_header_bytes + info.trailer_bytes;
+    info.metadata_overhead_percent = file_size > 0
+        ? (100.0 * static_cast<double>(metadata_bytes) / static_cast<double>(file_size))
+        : 0.0;
+    info.points_per_block = compute_distribution(pts_vec);
+    info.payload_bytes_per_block = compute_distribution(payload_vec);
+    info.inter_block_ms = compute_distribution(inter_block_ms_vec);
+
+    if (first_ts && last_ts && *last_ts > *first_ts) {
+        info.duration_by_timestamps_s = static_cast<double>(*last_ts - *first_ts) / 1e9;
+    }
+    if (info.nominal_channel_hz > 0.0) {
+        info.duration_by_nominal_rate_s = static_cast<double>(info.total_samples_per_channel) / info.nominal_channel_hz;
+    }
+    const double span_s = info.duration_by_timestamps_s > 0.0
+        ? info.duration_by_timestamps_s
+        : info.duration_by_nominal_rate_s;
+    if (span_s > 0.0) {
+        info.effective_block_rate_hz = static_cast<double>(info.total_blocks) / span_s;
+        info.effective_write_bytes_per_sec = static_cast<double>(file_size) / span_s;
+        info.effective_sample_rate_per_channel_hz = static_cast<double>(info.total_samples_per_channel) / span_s;
+    }
+    return info;
+}
+
+void generate_synthetic_samples_raw16(
+    SyntheticSignalKind signal,
+    uint8_t channel_count,
+    size_t points_per_channel,
+    uint64_t sample_offset,
+    uint64_t seed,
+    std::vector<uint16_t>& out_planar) {
+    out_planar.resize(static_cast<size_t>(channel_count) * points_per_channel);
+    for (uint8_t ch = 0; ch < channel_count; ++ch) {
+        uint16_t* dst = out_planar.data() + static_cast<size_t>(ch) * points_per_channel;
+        for (size_t i = 0; i < points_per_channel; ++i) {
+            dst[i] = eval_synthetic_raw16(signal, ch, sample_offset + i, seed);
+        }
+    }
+}
+
+void generate_synthetic_samples_float32(
+    SyntheticSignalKind signal,
+    uint8_t channel_count,
+    size_t points_per_channel,
+    uint64_t sample_offset,
+    uint64_t seed,
+    std::vector<float>& out_planar) {
+    out_planar.resize(static_cast<size_t>(channel_count) * points_per_channel);
+    for (uint8_t ch = 0; ch < channel_count; ++ch) {
+        float* dst = out_planar.data() + static_cast<size_t>(ch) * points_per_channel;
+        for (size_t i = 0; i < points_per_channel; ++i) {
+            dst[i] = eval_synthetic_volts(signal, ch, sample_offset + i, seed);
+        }
+    }
+}
+
+bool generate_synthetic_lsrec(
+    const std::filesystem::path& output_path,
+    const SyntheticCorpusSpec& spec) {
+    const uint8_t ch_count = std::popcount(spec.channel_mask);
+    if (ch_count == 0) return false;
+
+    std::optional<recording::CaptureTransformExtension> transforms;
+    if (spec.format == recording::SampleStorageFormat::RawAdc12_Int16) {
+        transforms.emplace();
+    }
+    recording::ChannelRanges ranges{};
+    for (size_t ch = 0; ch < 8; ++ch) {
+        if (spec.channel_mask & (1u << ch)) ranges[ch] = 3; // 20V
+    }
+    const recording::CaptureSegmentIdentity identity{
+        .session_uuid = {0x53, 0x59, 0x4E, 0x54, 0x48, 0x01, 0x40, 0x00,
+                         0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01},
+        .index = 1,
+    };
+
+    recording::CaptureWriter writer;
+    if (!writer.open(
+            output_path,
+            spec.channel_rate_hz * ch_count,
+            spec.channel_mask,
+            spec.format,
+            spec.channel_rate_hz,
+            0,
+            recording::CaptureCreation::Replace,
+            ranges,
+            false,
+            transforms,
+            identity)) {
+        return false;
+    }
+    writer.enable_completion_trailer(true);
+
+    size_t pts = spec.points_per_channel_override;
+    if (pts == 0) {
+        switch (spec.cadence) {
+        case SyntheticCadence::RollSmall: pts = 2; break;
+        case SyntheticCadence::TriggeredMedium: pts = 500; break;
+        case SyntheticCadence::TriggeredFull: pts = std::max<size_t>(500, 4000 / ch_count); break;
+        }
+    }
+
+    uint64_t sample_offset = 0;
+    uint64_t ts_ns = 1'700'000'000'000'000'000ULL;
+    const uint64_t dt_ns = static_cast<uint64_t>(
+        std::max(1.0, 1e9 * static_cast<double>(pts) / std::max(1.0, spec.channel_rate_hz)));
+
+    std::vector<uint16_t> raw_planar;
+    std::vector<float> float_planar;
+
+    for (size_t b = 0; b < spec.total_blocks; ++b) {
+        const size_t block_pts = (spec.cadence == SyntheticCadence::RollSmall &&
+                                  spec.points_per_channel_override == 0 && (b % 3 == 0))
+            ? (pts + 1)
+            : pts;
+
+        core::SampleBatch batch{};
+        batch.sequence_id = b;
+        batch.host_timestamp_ns = ts_ns;
+        batch.sample_rate_hz = spec.channel_rate_hz;
+        batch.time_quality = core::TimeQuality::HostMonotonic;
+
+        if (spec.format == recording::SampleStorageFormat::RawAdc12_Int16) {
+            generate_synthetic_samples_raw16(spec.signal, ch_count, block_pts, sample_offset, spec.seed, raw_planar);
+            size_t active_i = 0;
+            for (size_t ch = 0; ch < 8; ++ch) {
+                if (!(spec.channel_mask & (1u << ch))) continue;
+                batch.transforms[ch] = transforms->channels[ch].to_transform();
+                batch.raw_channels[ch].assign(
+                    raw_planar.data() + active_i * block_pts,
+                    raw_planar.data() + (active_i + 1) * block_pts);
+                ++active_i;
+            }
+        } else {
+            generate_synthetic_samples_float32(spec.signal, ch_count, block_pts, sample_offset, spec.seed, float_planar);
+            size_t active_i = 0;
+            for (size_t ch = 0; ch < 8; ++ch) {
+                if (!(spec.channel_mask & (1u << ch))) continue;
+                batch.channels[ch].assign(
+                    float_planar.data() + active_i * block_pts,
+                    float_planar.data() + (active_i + 1) * block_pts);
+                ++active_i;
+            }
+        }
+
+        if (spec.include_trailing_adc_words && ch_count >= 2 && (b % 2 == 1)) {
+            batch.physical_scan_width = ch_count;
+            batch.trailing_adc_words.resize(ch_count - 1);
+            for (size_t w = 0; w < batch.trailing_adc_words.size(); ++w) {
+                batch.trailing_adc_words[w] = eval_synthetic_raw16(
+                    spec.signal, static_cast<uint8_t>(w), sample_offset + block_pts, spec.seed);
+            }
+        }
+
+        if (!writer.write_batch(batch)) return false;
+        sample_offset += block_pts;
+        ts_ns += dt_ns;
+    }
+
+    return writer.close(false, recording::ClosureReason::Normal, true, false).has_value();
+}
+
+bool stream_lsrec_raw_blocks(
+    const std::filesystem::path& path,
+    RawLsrecHeaderInfo& out_header,
+    const std::function<bool(const recording::BlockHeader&, std::span<const uint8_t>)>& on_block,
+    std::vector<uint8_t>* out_trailer_bytes) {
+    out_header = {};
+    if (out_trailer_bytes) out_trailer_bytes->clear();
+
+    std::ifstream is(path, std::ios::binary);
+    if (!is) return false;
+
+    is.read(reinterpret_cast<char*>(&out_header.fixed), sizeof(out_header.fixed));
+    if (!is || out_header.fixed.header_size < sizeof(recording::CaptureFileHeader) ||
+        out_header.fixed.header_size > 4096) {
+        return false;
+    }
+
+    out_header.raw_header_bytes.resize(out_header.fixed.header_size);
+    std::memcpy(out_header.raw_header_bytes.data(), &out_header.fixed, sizeof(out_header.fixed));
+    const size_t ext_bytes = out_header.fixed.header_size - sizeof(recording::CaptureFileHeader);
+    if (ext_bytes > 0) {
+        is.read(reinterpret_cast<char*>(out_header.raw_header_bytes.data() + sizeof(out_header.fixed)), ext_bytes);
+        if (!is) return false;
+    }
+
+    const uint32_t ver = out_header.fixed.version;
+    size_t cursor = sizeof(recording::CaptureFileHeader);
+    if (ver == recording::CAPTURE_FORMAT_VERSION_4 ||
+        (ver == recording::CAPTURE_FORMAT_VERSION_5 &&
+         ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
+        recording::CaptureTransformExtension ext{};
+        std::memcpy(&ext, out_header.raw_header_bytes.data() + cursor, sizeof(ext));
+        out_header.transforms = ext;
+        cursor += sizeof(ext);
+    }
+    if (ver == recording::CAPTURE_FORMAT_VERSION_5 &&
+        cursor + sizeof(recording::CaptureSegmentExtension) == out_header.fixed.header_size) {
+        recording::CaptureSegmentExtension seg_ext{};
+        std::memcpy(seg_ext.data(), out_header.raw_header_bytes.data() + cursor, seg_ext.size());
+        out_header.identity = recording::decode_segment_identity(seg_ext);
+    }
+
+    std::vector<uint8_t> payload;
+    while (true) {
+        recording::BlockHeader bh{};
+        is.read(reinterpret_cast<char*>(&bh), sizeof(bh));
+        const auto got = is.gcount();
+        if (got == 0 && is.eof()) break;
+
+        if (got >= static_cast<std::streamsize>(recording::USB_GAP_TRAILER.size()) &&
+            std::memcmp(&bh, recording::USB_GAP_TRAILER.data(), recording::USB_GAP_TRAILER.size()) == 0) {
+            if (out_trailer_bytes) {
+                out_trailer_bytes->assign(
+                    reinterpret_cast<const uint8_t*>(&bh),
+                    reinterpret_cast<const uint8_t*>(&bh) + got);
+            }
+            break;
+        }
+        if (got >= static_cast<std::streamsize>(recording::CAPTURE_TRAILER_MAGIC.size()) &&
+            std::memcmp(&bh, recording::CAPTURE_TRAILER_MAGIC.data(), recording::CAPTURE_TRAILER_MAGIC.size()) == 0) {
+            std::vector<uint8_t> tr(sizeof(recording::CaptureCompletionTrailer));
+            const size_t copied = std::min<size_t>(static_cast<size_t>(got), tr.size());
+            std::memcpy(tr.data(), &bh, copied);
+            if (copied < tr.size()) {
+                is.read(reinterpret_cast<char*>(tr.data() + copied), tr.size() - copied);
+                if (is.gcount() != static_cast<std::streamsize>(tr.size() - copied)) break;
+            }
+            if (out_trailer_bytes) *out_trailer_bytes = std::move(tr);
+            break;
+        }
+        if (got != sizeof(bh) || bh.sync_marker != recording::BLOCK_SYNC_MARKER ||
+            bh.payload_bytes > recording::MAX_BLOCK_PAYLOAD_BYTES) {
+            break;
+        }
+        payload.resize(bh.payload_bytes);
+        if (bh.payload_bytes > 0) {
+            is.read(reinterpret_cast<char*>(payload.data()), bh.payload_bytes);
+            if (is.gcount() != static_cast<std::streamsize>(bh.payload_bytes)) break;
+        }
+        if (!on_block(bh, payload)) break;
+    }
+    return true;
+}
+
+} // namespace hantek::experimental

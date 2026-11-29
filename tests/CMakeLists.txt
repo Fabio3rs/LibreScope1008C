@@ -259,6 +259,17 @@ if((WIN32 AND LIBRESCOPE_USB_RUNTIME_FILES) OR CMAKE_SYSTEM_NAME STREQUAL "Linux
     set_tests_properties(${installed_smoke_test} PROPERTIES TIMEOUT 180)
 endif()
 
+if(TARGET librescope_compression_exp AND TARGET GTest::gtest_main)
+    add_executable(test_lsrec_compression recording/lsrec_compression_test.cpp)
+    target_include_directories(test_lsrec_compression PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_lsrec_compression PRIVATE librescope_compression_exp GTest::gtest_main)
+    gtest_discover_tests(test_lsrec_compression
+        DISCOVERY_MODE PRE_TEST
+        TEST_PREFIX "compression."
+        PROPERTIES TIMEOUT 60
+    )
+endif()
+
 if(LIBRESCOPE_BUILD_FUZZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     add_executable(fuzz_rpc_frames fuzz/fuzz_rpc_frames.cpp)
     target_link_libraries(fuzz_rpc_frames PRIVATE hantek_core)
