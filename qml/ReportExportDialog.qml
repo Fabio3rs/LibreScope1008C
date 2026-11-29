@@ -19,6 +19,13 @@ Dialog {
         selectionCheck.checked = false
     }
     title: "Exportar Imagens e Relatórios Técnicos"
+    // Without a palette the Basic style drew dark checkbox labels on the dark background.
+    palette.window: ScopeTheme.surfaceDark
+    palette.windowText: ScopeTheme.textPrimary
+    palette.base: ScopeTheme.backgroundDark
+    palette.text: ScopeTheme.textPrimary
+    palette.button: ScopeTheme.surfaceRaised
+    palette.buttonText: ScopeTheme.textPrimary
     modal: true
     width: Math.min(720, parent.width - 16)
     height: Math.min(540, parent.height - 16)

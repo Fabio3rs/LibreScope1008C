@@ -25,6 +25,16 @@ Dialog {
     width: Math.min(680, parent.width - 24)
     height: Math.min(520, parent.height - 24)
     modal: true
+    // Without a palette the Basic style drew this dialog white inside the dark theme.
+    palette.window: ScopeTheme.surfaceDark
+    palette.windowText: ScopeTheme.textPrimary
+    palette.base: ScopeTheme.backgroundDark
+    palette.text: ScopeTheme.textPrimary
+    palette.button: ScopeTheme.surfaceRaised
+    palette.buttonText: ScopeTheme.textPrimary
+    palette.light: ScopeTheme.surfaceRaised
+    palette.mid: ScopeTheme.border
+    palette.dark: ScopeTheme.borderLight
     standardButtons: Dialog.Ok | Dialog.Cancel
     function selectRates(preferred) {
         remoteRate.model = scopeController.serviceRateOptions(remoteDevice.currentText, remoteMode.currentText, preTrigger.value)

@@ -6,6 +6,13 @@ import HantekQml 1.0
 Dialog {
     id: root
     title: I18n.tr("preferencias", "Preferências e Aparência")
+    // Without a palette the Basic style drew dark checkbox labels on the dark background.
+    palette.window: ScopeTheme.surfaceDark
+    palette.windowText: ScopeTheme.textPrimary
+    palette.base: ScopeTheme.backgroundDark
+    palette.text: ScopeTheme.textPrimary
+    palette.button: ScopeTheme.surfaceRaised
+    palette.buttonText: ScopeTheme.textPrimary
     modal: true
     width: Math.min(680, parent.width - 16)
     height: Math.min(500, parent.height - 16)
