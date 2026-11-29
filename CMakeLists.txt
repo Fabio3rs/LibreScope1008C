@@ -906,7 +906,10 @@ else()
             qt6-qpa-plugins
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates
             qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtqml-workerscript
-            qml6-module-qtquick-dialogs qml6-module-qt-labs-folderlistmodel)
+            qml6-module-qtquick-dialogs qml6-module-qt-labs-folderlistmodel
+            # Toolbar and dialog icons are Unicode symbols and emoji that the
+            # default Raspberry Pi OS fonts lack (they render as empty boxes).
+            fonts-symbola)
         if(CPACK_DEBIAN_PACKAGE_DEPENDS)
             list(PREPEND librescope_qml_deps "${CPACK_DEBIAN_PACKAGE_DEPENDS}")
         endif()

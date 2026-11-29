@@ -35,6 +35,17 @@ ApplicationWindow {
         value: scopeController ? scopeController.preferences.language : "pt-BR"
     }
 
+    // On a screen smaller than the default size (the Pi's 1024x600 panel), the
+    // window opened partly off-screen with the toolbar hidden. Fill the
+    // available desktop instead; the compact layout takes over from there.
+    Component.onCompleted: {
+        const availableWidth = Screen.desktopAvailableWidth
+        const availableHeight = Screen.desktopAvailableHeight
+        if (availableWidth > 0 && availableHeight > 0 && visibility !== Window.FullScreen &&
+                (width > availableWidth || height > availableHeight))
+            showMaximized()
+    }
+
     function toggleKiosk() {
         if (visibility === Window.FullScreen) {
             showNormal()

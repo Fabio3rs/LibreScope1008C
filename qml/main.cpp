@@ -42,6 +42,13 @@ int main(int argc, char* argv[]) {
     if (raw_args.contains("--software")) {
         qputenv("QT_QUICK_BACKEND", "software");
     }
+    // wayfire (Raspberry Pi OS Bookworm) draws its own title bar and Qt 6.4
+    // adds a second one, taking ~30 px of a 600 px screen. An explicit
+    // setting from the user still wins.
+    if (!qEnvironmentVariableIsSet("QT_WAYLAND_DISABLE_WINDOWDECORATION") &&
+        qgetenv("DESKTOP_SESSION").contains("wayfire")) {
+        qputenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1");
+    }
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("Hantek 1008C Native (Qt Quick)");

@@ -59,9 +59,21 @@ Rectangle {
                     model: 8
                     RowLayout {
                         id: measurementRow
+                        objectName: "measurementRow" + index
                         readonly property int channel: index
+                        // Only active channels take a row, so on a 600 px screen
+                        // the visible rows show the channels in use.
+                        property bool active: scopeController ? scopeController.isChannelActive(index) : true
+                        visible: active
                         Layout.fillWidth: true
                         spacing: 4
+                        Connections {
+                            target: scopeController
+                            function onChannelConfigChanged(ch) {
+                                if (ch === measurementRow.channel)
+                                    measurementRow.active = scopeController.isChannelActive(ch)
+                            }
+                        }
 
                         Text {
                             text: "CH" + (index + 1)

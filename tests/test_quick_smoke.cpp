@@ -594,6 +594,23 @@ int main(int argc, char* argv[]) {
     for (int i = 0; i < 8; ++i) {
         scope_ctrl.setChannelActive(i, true);
     }
+    // Measurement rows follow the active channels, so a 600 px screen spends
+    // its rows on channels in use.
+    // Repeater rows live only in the item tree, so walk it from the Flickable.
+    QQuickItem* lastMeasurementRow = nullptr;
+    if (auto* table = window->findChild<QQuickItem*>("measurementsPanel")) {
+        std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
+            if (item->objectName() == QLatin1String("measurementRow7")) lastMeasurementRow = item;
+            for (auto* child : item->childItems()) find(child);
+        };
+        if (auto* content = table->property("contentItem").value<QQuickItem*>()) find(content);
+    }
+    if (!lastMeasurementRow || !QTest::qWaitFor([&] { return lastMeasurementRow->isVisible(); }))
+        return smoke_failure(__LINE__);
+    scope_ctrl.setChannelActive(7, false);
+    if (!QTest::qWaitFor([&] { return !lastMeasurementRow->isVisible(); })) return smoke_failure(__LINE__);
+    scope_ctrl.setChannelActive(7, true);
+    if (!QTest::qWaitFor([&] { return lastMeasurementRow->isVisible(); })) return smoke_failure(__LINE__);
     std::cout << "OK (All 8 channels enabled)\n" << std::flush;
 
     // Passo 4: Preset Automotivo de Ignição Secundária

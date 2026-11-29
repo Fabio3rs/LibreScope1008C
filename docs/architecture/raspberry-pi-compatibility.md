@@ -64,7 +64,8 @@ Dependências de build da GUI (as mesmas do CI Ubuntu 24.04):
 sudo apt install -y qt6-base-dev qt6-base-dev-tools qt6-declarative-dev \
     qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-templates \
     qml6-module-qtquick-layouts qml6-module-qtquick-window qml6-module-qtquick-dialogs \
-    qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-workerscript libgl1-mesa-dev
+    qml6-module-qt-labs-folderlistmodel qml6-module-qtqml-workerscript libgl1-mesa-dev \
+    qt6-wayland fonts-symbola
 ```
 
 ```bash
