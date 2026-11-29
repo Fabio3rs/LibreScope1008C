@@ -75,6 +75,13 @@ Rectangle {
                 lastX = mouse.x
             }
         }
+        // Double tap restores the full view. This MouseArea holds the touch
+        // grab for panning, so a TapHandler on the parent never saw the taps.
+        onDoubleClicked: (mouse) => {
+            if (mouse.button !== Qt.LeftButton) return
+            waveformItem.zoom = 1.0
+            waveformItem.pan = 0.0
+        }
         onWheel: (wheel) => {
             var factor = wheel.angleDelta.y > 0 ? 1.15 : (1.0 / 1.15)
             waveformItem.zoomAt(waveformItem.zoom * factor, wheel.x / width)
@@ -104,14 +111,6 @@ Rectangle {
             var targetZoom = Math.max(0.1, Math.min(50.0, initialZoom * scale))
             var centerNorm = (waveformItem.width > 0) ? (centroid.position.x / waveformItem.width) : 0.5
             waveformItem.zoomAt(targetZoom, centerNorm)
-        }
-    }
-
-    TapHandler {
-        acceptedButtons: Qt.LeftButton
-        onDoubleTapped: {
-            waveformItem.zoom = 1.0
-            waveformItem.pan = 0.0
         }
     }
 

@@ -1384,6 +1384,22 @@ int main(int argc, char* argv[]) {
         std::cerr << "FAIL: pan did not change the rendered trace\n";
         return smoke_failure(__LINE__);
     }
+    // A double tap on the trace restores the full view. The pan MouseArea holds
+    // the touch grab, so the reset must come from it (a TapHandler on the
+    // parent never saw the second tap on the Pi's touchscreen).
+    const auto traceCenter = interior.center().toPoint();
+    for (int tap = 0; tap < 2; ++tap) {
+        QTest::touchEvent(window, touchscreen).press(0, traceCenter, window);
+        QTest::touchEvent(window, touchscreen).release(0, traceCenter, window);
+        QTest::qWait(60);
+    }
+    if (!QTest::qWaitFor([&] {
+            return wave->property("zoom").toDouble() == 1.0 && wave->property("pan").toDouble() == 0.0;
+        })) {
+        std::cerr << "FAIL: double tap did not reset zoom and pan (zoom=" << wave->property("zoom").toDouble()
+                  << " pan=" << wave->property("pan").toDouble() << ")\n";
+        return smoke_failure(__LINE__);
+    }
     wave->setProperty("zoom", initialZoom);
     if (traceImage() != beforeZoom) {
         std::cerr << "FAIL: full trace did not return after resetting zoom\n";
