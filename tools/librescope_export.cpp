@@ -41,7 +41,7 @@ void print_usage(const char* prog) {
               << "Opcoes:\n"
               << "  -o, --output <caminho>     Novo arquivo de saida (obrigatorio)\n"
               << "  -f, --format <formato>     Formato: csv (padrao), tsv, amr, scope-csv (Scope.exe 1.0.30)\n"
-              << "  --scope-template <csv>    Copia CLOCK, PROBE e VOLTDIV para scope-csv\n"
+              << "  --scope-template <csv>    Obrigatorio em scope-csv: CSV do Scope.exe de onde copiar CLOCK, PROBE e VOLTDIV\n"
               << "  --channels <lista>         Canais separados por virgula (ex: 1,2,3) ou 'all' (padrao: all)\n"
               << "  --time-ref <ref>           Referencia temporal: relative (padrao), absolute, sample\n"
               << "                             absolute: carimbo do host no arquivo, sem garantia de UTC\n"

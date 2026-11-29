@@ -133,7 +133,7 @@ python3 tools/audit_soak_manifest.py --checkpoint --allow-interrupted-tail --min
     --start 100000 --count 5000 --time-ref absolute
 ```
 
-Formatos de exportação: `csv` (padrão), `tsv`, `amr` e `scope-csv` (compatível com o `Scope.exe` 1.0.30). O CSV traz cabeçalho de metadados, coluna de tempo e a coluna `Gap`, que vale 1 na primeira amostra após cada lacuna. O TSV atual contém só os valores dos canais, sem tempo nem `Gap`. `--time-ref absolute` usa o relógio do host gravado no arquivo, sem garantia de UTC. Também é possível exportar sessões DRC/DFR do software original com `--drc-csv` e `--drc-session-csv`. Detalhes: [formato de gravação](docs/architecture/recording-format.md), [durabilidade e recuperação](docs/architecture/capture-durability-and-recovery.md), [exportação](docs/architecture/streaming-export.md).
+Formatos de exportação: `csv` (padrão), `tsv`, `amr` e `scope-csv` (compatível com o `Scope.exe` 1.0.30; exige `--scope-template` com um CSV do próprio `Scope.exe`, de onde copia CLOCK, PROBE e VOLTDIV). O CSV traz cabeçalho de metadados, coluna de tempo e a coluna `Gap`, que vale 1 na primeira amostra após cada lacuna. O TSV atual contém só os valores dos canais, sem tempo nem `Gap`. `--time-ref absolute` usa o relógio do host gravado no arquivo, sem garantia de UTC. Também é possível exportar sessões DRC/DFR do software original com `--drc-csv` e `--drc-session-csv`. Detalhes: [formato de gravação](docs/architecture/recording-format.md), [durabilidade e recuperação](docs/architecture/capture-durability-and-recovery.md), [exportação](docs/architecture/streaming-export.md).
 
 ### 2.7. Serviço local para clientes
 
