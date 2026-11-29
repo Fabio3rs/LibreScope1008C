@@ -511,9 +511,10 @@ if (TARGET test_quick_smoke)
             "${software_test_dir}/Hantek1008C/Auto/wfm/${sample}.amr" COPYONLY)
     endforeach()
     add_test(NAME TestQuickSoftwareSmoke COMMAND test_quick_smoke WORKING_DIRECTORY "${software_test_dir}")
-    # Same executable and steps as TestQuickSmoke, so the same limit: 15 s left
-    # ~2 s of headroom over a quiet 12.8 s run and timed out on a busy runner.
-    set_tests_properties(TestQuickSoftwareSmoke PROPERTIES TIMEOUT 25
+    # Same executable and steps as TestQuickSmoke, so the same limit. A quiet run
+    # takes 12.8 s on x86-64 and ~20 s on a Raspberry Pi 4, where 25 s timed out
+    # under ctest --parallel 4.
+    set_tests_properties(TestQuickSoftwareSmoke PROPERTIES TIMEOUT 60
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 
@@ -575,7 +576,7 @@ if (TARGET test_gui_smoke)
     set_tests_properties(TestGuiSmoke PROPERTIES TIMEOUT 15)
 endif()
 if (TARGET test_quick_smoke)
-    set_tests_properties(TestQuickSmoke PROPERTIES TIMEOUT 25)
+    set_tests_properties(TestQuickSmoke PROPERTIES TIMEOUT 60)
 endif()
 if (TARGET benchmark_renderer)
     set_tests_properties(TestBenchmarkRenderer PROPERTIES TIMEOUT 15)
