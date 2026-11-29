@@ -32,6 +32,9 @@ int main(int argc, char* argv[]) {
                   << "  --kiosk          Inicia em modo tela cheia dedicado (kiosk touch-first)\n"
                   << "  --no-cursor      Oculta o cursor do mouse (para telas exclusivamente touch)\n"
                   << "  --software       Força o backend de renderização por software do Scene Graph\n"
+                  << "  --service        Inicia conectado ao serviço local (librescope_acqd --serve)\n"
+                  << "  --endpoint NOME  Nome do serviço local (padrão: librescope)\n"
+                  << "  --settings ARQ   Guarda as preferências da interface neste arquivo INI\n"
                   << "  --help, -h       Exibe esta mensagem de ajuda\n\n"
                   << "Variáveis de ambiente suportadas:\n"
                   << "  QSG_RHI_BACKEND  opengl | vulkan | d3d11\n"
@@ -106,6 +109,9 @@ int main(int argc, char* argv[]) {
         return 2;
     }
     if (const auto endpoint = option("--endpoint")) scope_ctrl.set_service_endpoint(*endpoint);
+    // A kiosk opened while the daemon records headless should show that
+    // session, not the built-in simulator.
+    if (args.contains("--service")) scope_ctrl.set_mode(2);
     const auto settings_file = option("--settings");
     auto preferences = settings_file ? std::make_unique<QSettings>(*settings_file, QSettings::IniFormat)
                                      : std::make_unique<QSettings>();

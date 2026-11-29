@@ -30,6 +30,7 @@ Button {
         }
 
         Text {
+            visible: control.text.length > 0
             text: control.text
             font: control.font
             color: {

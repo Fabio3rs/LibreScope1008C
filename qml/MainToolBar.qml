@@ -223,7 +223,9 @@ ToolBar {
             objectName: "kioskToggleButton"
             Layout.minimumHeight: 44
             iconText: toolBar.fullScreen ? "🗗" : "⛶"
-            text: toolBar.fullScreen ? "Janela" : "Kiosk"
+            // At 1024 px the service controls and the recording badge leave no
+            // room for the label, which pushed this button off the screen.
+            text: toolBar.windowWidth < 1100 ? "" : (toolBar.fullScreen ? "Janela" : "Kiosk")
             highlighted: toolBar.fullScreen
             Accessible.name: "Alternar modo kiosk em tela cheia"
             onClicked: toolBar.kioskToggled()
