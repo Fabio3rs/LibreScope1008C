@@ -516,6 +516,8 @@ void check_single_trigger_timeout(bool automatic, bool record = false) {
     TEST_ASSERT(polled && result == 1);
     if (record) {
         TEST_ASSERT(errors.str().contains("[SEM DADOS] A aquisicao terminou sem receber"));
+        // A session that waited for a real edge must say so instead of looking like a dead link.
+        TEST_ASSERT(errors.str().contains("[DISPARO] Nenhuma janela disparou no CH1") != automatic);
         hantek::recording::CaptureReader reader;
         TEST_ASSERT(reader.open(path));
         const auto audit = reader.audit_integrity();

@@ -692,6 +692,16 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
                 errors << "[SEM DADOS] Parada solicitada antes do primeiro bloco de amostras.\n";
             else
                 errors << "[SEM DADOS] A aquisicao terminou sem receber um bloco de amostras.\n";
+            const bool waited_for_trigger = o.device_type == "usb" && acq_mode == AcquisitionMode::Triggered
+                && (trigger == "normal" || (trigger.empty() && single_mode));
+            if (waited_for_trigger && !terminal_gap) {
+                // Without an edge the device keeps answering "waiting"; this is not a USB failure.
+                errors << "[DISPARO] Nenhuma janela disparou no CH" << unsigned(plan.trigger_source) + 1
+                       << " (nivel " << o.trigger_level.value_or(0) << " V, borda "
+                       << (o.trigger_edge.value_or(hantek::core::TriggerSlope::Rising) == hantek::core::TriggerSlope::Rising
+                               ? "de subida" : "de descida")
+                       << "). Confira o sinal, o canal e o nivel, ou use --trigger auto.\n";
+            }
             if (preview) preview->set_state(Preview::State::Error);
             return 1;
         }
