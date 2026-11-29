@@ -31,7 +31,7 @@ enum class QueueOverflowPolicy {
 class RecordingQueue {
 public:
     using Sink = std::function<std::expected<void, core::DeviceError>(const core::SampleBatch&)>;
-    static constexpr size_t default_capacity = 64;
+    static constexpr size_t default_capacity = 1024;
     static constexpr size_t min_capacity = 2;
     static constexpr size_t max_capacity_limit = 4096;
     static constexpr auto default_flush_interval = std::chrono::milliseconds(250);
@@ -309,7 +309,10 @@ private:
             if (result) {
                 in_flight_bytes_ -= slot.retained_bytes;
                 head_ = (head_ + 1) % slots_.size();
-                --size_;
+                // Restart at slot 0 whenever the queue drains, so only the slots
+                // needed by the peak backlog ever grow. A large capacity then
+                // costs memory only during the stall that uses it.
+                if (--size_ == 0) head_ = 0;
             } else if (!emergency_aborted_) {
                 error_ = result.error();
             }

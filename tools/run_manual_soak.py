@@ -64,7 +64,7 @@ def main():
     capture.add_argument("--rotate-seconds", type=int, default=300)
     capture.add_argument("--usb-timing", action="store_true",
                          help="Record USB timing and rearm diagnostics in capture.log")
-    capture.add_argument("--queue-blocks", type=int, default=64, choices=range(2, 4097),
+    capture.add_argument("--queue-blocks", type=int, default=1024, choices=range(2, 4097),
                          metavar="2..4096")
     capture.add_argument("--flush-ms", type=int, metavar="1..60000",
                          help="Override the daemon's periodic C buffer flush interval")

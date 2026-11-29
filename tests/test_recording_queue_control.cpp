@@ -373,6 +373,29 @@ void test_memory_and_in_flight_accounting() {
                 drained.peak_in_flight_bytes == full.peak_in_flight_bytes);
 }
 
+// A large queue must cost memory only for the backlog it actually held.
+// Before the queue rewound on drain, every submit advanced through the ring and
+// grew each slot in turn, retaining capacity x block size (321 MB at 4096
+// simulator blocks on the Pi) even when it never held more than one block.
+void test_large_capacity_retains_only_peak_backlog() {
+    RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> { return {}; },
+                         {}, QueueOverflowPolicy::StopOnOverflow, RecordingQueue::max_capacity_limit);
+    constexpr size_t pts = 1000;
+    const auto empty = queue.statistics().retained_bytes;
+    for (size_t i = 0; i < 3 * RecordingQueue::max_capacity_limit; ++i) {
+        TEST_ASSERT(queue.submit(make_batch(i, pts, 0xFF)));
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (queue.statistics().occupied_slots != 0 && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        TEST_ASSERT(queue.statistics().occupied_slots == 0);
+    }
+    const auto stats = queue.statistics();
+    queue.finish();
+    constexpr size_t block = 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
+    TEST_ASSERT(stats.peak_size <= 2);
+    TEST_ASSERT(stats.retained_bytes - empty <= 2 * block + 4096);
+}
+
 // 7. Preservacao de amostras brutas raw16 na fila sem recalculolos repetidos
 void test_raw16_preservation_in_queue() {
     core::SampleBatch received_batch;
@@ -541,6 +564,7 @@ int main() {
     run_test("test_raw16_preservation_in_queue", test_raw16_preservation_in_queue);
     run_test("test_preview_decoupling_under_heavy_load", test_preview_decoupling_under_heavy_load);
     run_test("test_runtime_capacity", test_runtime_capacity);
+    run_test("large capacity retains only the peak backlog", test_large_capacity_retains_only_peak_backlog);
     run_test("queue absorbs a periodic flush stall", [] { check_periodic_flush_stall(false); });
     run_test("queue accounts for pending blocks when periodic flush fails",
              [] { check_periodic_flush_stall(true); });

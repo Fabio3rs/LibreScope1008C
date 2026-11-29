@@ -49,7 +49,7 @@ void print_help(const char* prog) {
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
               << "  --usb-timing              Mede A2 e, em Roll/Scan, consultas e drenagens USB\n"
-              << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 64)\n"
+              << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 1024)\n"
               << "  --queue-policy <stop|drop|block> Em fila cheia: para (padrao), descarta com lacuna ou aguarda vaga\n"
               << "  --flush-ms N              Intervalo de flush do buffer C (1..60000, padrao 250)\n"
               << "  --sync-on-close           Solicita sincronizacao de cada arquivo ao fechar\n"
