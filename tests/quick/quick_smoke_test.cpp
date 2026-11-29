@@ -2772,7 +2772,15 @@ TEST(QuickSmokeTest, MainWindowAndSceneGraph) {
     EXPECT_EQ(run_quick_smoke(argc, argv), 0);
 }
 
+#include <string_view>
+
 int main(int argc, char* argv[]) {
+    if (argc >= 2) {
+        const std::string_view arg1(argv[1]);
+        if (arg1 == "--observe-service" || arg1.rfind("--exercise-", 0) == 0) {
+            return run_quick_smoke(argc, argv);
+        }
+    }
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }

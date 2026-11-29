@@ -68,9 +68,19 @@ add_dependencies(librescope_tests
     librescope_doctor
 )
 
-set(librescope_core_test_props TIMEOUT 30)
+set(librescope_timeout_scale 1)
+if(CMAKE_CROSSCOMPILING_EMULATOR)
+    set(librescope_timeout_scale 20)
+    target_compile_definitions(librescope_tests PRIVATE
+        LIBRESCOPE_TEST_EMULATOR="${CMAKE_CROSSCOMPILING_EMULATOR}"
+    )
+endif()
+
+math(EXPR librescope_core_timeout "30 * ${librescope_timeout_scale}")
+set(librescope_core_test_props TIMEOUT ${librescope_core_timeout})
 if(ENABLE_SANITIZERS)
-    set(librescope_core_test_props TIMEOUT 180 ENVIRONMENT "LIBRESCOPE_RECOVERY_TEST_TIMEOUT=120")
+    math(EXPR librescope_core_asan_timeout "180 * ${librescope_timeout_scale}")
+    set(librescope_core_test_props TIMEOUT ${librescope_core_asan_timeout} ENVIRONMENT "LIBRESCOPE_RECOVERY_TEST_TIMEOUT=120")
 endif()
 
 gtest_discover_tests(librescope_tests
@@ -137,23 +147,42 @@ if(TARGET hantek_widgets)
         LIBRESCOPE_REPLAY_TEST_DIR="${replay_test_dir}"
     )
     target_link_libraries(librescope_widgets_tests PRIVATE hantek_widgets GTest::gtest_main)
+    math(EXPR librescope_widgets_timeout "15 * ${librescope_timeout_scale}")
     gtest_discover_tests(librescope_widgets_tests
         DISCOVERY_MODE PRE_TEST
         TEST_PREFIX "widgets."
-        PROPERTIES TIMEOUT 15 WORKING_DIRECTORY "${replay_test_dir}"
+        PROPERTIES TIMEOUT ${librescope_widgets_timeout} WORKING_DIRECTORY "${replay_test_dir}"
     )
 endif()
 
 if(TARGET hantek_quick_frontend)
-    add_executable(librescope_quick_tests quick/quick_smoke_test.cpp)
+    add_executable(librescope_quick_tests
+        quick/quick_smoke_test.cpp
+        quick/quick_service_integration_test.cpp
+        support/process_runner.cpp
+        support/rpc_client.cpp
+    )
+    target_include_directories(librescope_quick_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(librescope_quick_tests PRIVATE
+        LIBRESCOPE_TEST_ACQD_PATH="$<TARGET_FILE:librescope_acqd>"
+        LIBRESCOPE_TEST_RECOVERY_PATH="$<TARGET_FILE:librescope_recovery>"
+        LIBRESCOPE_TEST_QUICK_TESTS_PATH="$<TARGET_FILE:librescope_quick_tests>"
+    )
+    if(CMAKE_CROSSCOMPILING_EMULATOR)
+        target_compile_definitions(librescope_quick_tests PRIVATE
+            LIBRESCOPE_TEST_EMULATOR="${CMAKE_CROSSCOMPILING_EMULATOR}"
+        )
+    endif()
     target_link_libraries(librescope_quick_tests PRIVATE hantek_quick_frontend GTest::gtest)
     if(TARGET Qt${QT_VERSION_MAJOR}::Test)
         target_link_libraries(librescope_quick_tests PRIVATE Qt${QT_VERSION_MAJOR}::Test)
     endif()
+    add_dependencies(librescope_quick_tests librescope_acqd librescope_recovery)
+    math(EXPR librescope_quick_timeout "60 * ${librescope_timeout_scale}")
     gtest_discover_tests(librescope_quick_tests
         DISCOVERY_MODE PRE_TEST
         TEST_PREFIX "quick."
-        PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${replay_test_dir}"
+        PROPERTIES TIMEOUT ${librescope_quick_timeout} WORKING_DIRECTORY "${replay_test_dir}"
     )
 
     set(software_test_dir "${CMAKE_BINARY_DIR}/software-render-tests")
@@ -161,7 +190,8 @@ if(TARGET hantek_quick_frontend)
         configure_file(fixtures/triangle.amr
             "${software_test_dir}/Hantek1008C/Auto/wfm/${sample}.amr" COPYONLY)
     endforeach()
-    add_test(NAME TestQuickSoftwareSmoke COMMAND librescope_quick_tests WORKING_DIRECTORY "${software_test_dir}")
+    add_test(NAME TestQuickSoftwareSmoke COMMAND librescope_quick_tests --gtest_filter=QuickSmokeTest.MainWindowAndSceneGraph
+        WORKING_DIRECTORY "${software_test_dir}")
     set_tests_properties(TestQuickSoftwareSmoke PROPERTIES TIMEOUT 60
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
@@ -201,10 +231,11 @@ if(TARGET hantek_presentation AND TARGET Qt${QT_VERSION_MAJOR}::Gui)
     target_compile_options(librescope_presentation_tests PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
     target_link_libraries(librescope_presentation_tests PRIVATE hantek_presentation GTest::gtest)
     add_dependencies(librescope_presentation_tests librescope_acqd)
+    math(EXPR librescope_pres_timeout "60 * ${librescope_timeout_scale}")
     gtest_discover_tests(librescope_presentation_tests
         DISCOVERY_MODE PRE_TEST
         TEST_PREFIX "presentation."
-        PROPERTIES TIMEOUT 60 WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        PROPERTIES TIMEOUT ${librescope_pres_timeout} WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     )
 endif()
 

@@ -22,7 +22,7 @@ jobs:
     - run: sudo apt-get update && sudo apt-get install -y g++-14 ninja-build libusb-1.0-0-dev
     # A decimal-comma locale for TestJsonLocale, which skips without one.
     - run: sudo locale-gen pt_BR.UTF-8
-    - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14 -DLIBRESCOPE_BUILD_GUI=OFF
+    - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-14 -DLIBRESCOPE_BUILD_GUI=OFF -DLIBRESCOPE_TEST_PYTHON_TOOLS=ON -DLIBRESCOPE_BUILD_BENCHMARKS=ON
     - run: cmake --build build
     - run: ctest --test-dir build --output-on-failure
 

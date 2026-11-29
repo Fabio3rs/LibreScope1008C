@@ -561,7 +561,13 @@ std::expected<ChildProcess, std::string> ChildProcess::start(const ProcessOption
         }
 
         std::vector<char*> argv;
-        argv.reserve(opts.args.size() + 1);
+#ifdef LIBRESCOPE_TEST_EMULATOR
+        const std::string emulator = LIBRESCOPE_TEST_EMULATOR;
+        if (!emulator.empty() && opts.args[0] != emulator) {
+            argv.push_back(const_cast<char*>(emulator.c_str()));
+        }
+#endif
+        argv.reserve(argv.size() + opts.args.size() + 1);
         for (const auto& a : opts.args) {
             argv.push_back(const_cast<char*>(a.c_str()));
         }

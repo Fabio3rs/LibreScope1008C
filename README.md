@@ -42,7 +42,7 @@ Limitações principais:
 - Compilador com C++23: builds completos registrados com GCC 13.1 (MinGW), 13.3 e 14.2 e Clang 23.1.2. GCC 12 ou anterior não foi testado.
 - CMake ≥ 3.20 (mínimo declarado no `CMakeLists.txt`) e Ninja.
 - libusb-1.0: 1.0.27 (Ubuntu 24.04) e 1.0.30 (Windows) foram usadas.
-- Python 3, para parte dos testes e para o auditor de manifestos.
+- Python 3: opcional; exigido apenas quando `-DLIBRESCOPE_TEST_PYTHON_TOOLS=ON` (auditor de manifestos e soak manual).
 
 No Debian, Ubuntu ou Raspberry Pi OS:
 
@@ -57,14 +57,22 @@ Observações específicas do Raspberry Pi OS (versão do GCC, glibc dos pacotes
 ```bash
 git clone --recurse-submodules https://github.com/Fabio3rs/LibreScope1008C.git
 cd LibreScope1008C
+cmake --preset headless-release
+cmake --build --preset headless-release
+ctest --preset headless-release
+```
+
+Ou manualmente:
+
+```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLIBRESCOPE_BUILD_GUI=OFF
 cmake --build build
 ctest --test-dir build --parallel 4 --output-on-failure
 ```
 
-`LIBRESCOPE_BUILD_GUI=OFF` impede o CMake de procurar o Qt, mesmo que ele esteja instalado. Sem a opção, a GUI é compilada quando o Qt é encontrado. O build gera `librescope_acqd`, `librescope_recovery`, `librescope_export`, `librescope_doctor`, `hantek_cli` e `amr_validator`. O submódulo GoogleTest é opcional; sem ele, apenas `GoogleTestSuite` deixa de existir.
+`LIBRESCOPE_BUILD_GUI=OFF` impede o CMake de procurar o Qt, mesmo que ele esteja instalado. Sem a opção, a GUI é compilada quando o Qt é encontrado. O build gera `librescope_acqd`, `librescope_recovery`, `librescope_export`, `librescope_doctor`, `hantek_cli` e `amr_validator`. Com `BUILD_TESTING=ON` (padrão), o submódulo `vendor/googletest` é usado automaticamente (ou uma instalação externa com `-DLIBRESCOPE_USE_EXTERNAL_GTEST=ON`); para compilar apenas o produto sem testes nem Google Test, use `-DBUILD_TESTING=OFF`.
 
-Os testes usam diretórios temporários e endpoints IPC próprios, então podem rodar em paralelo e com `--schedule-random`. `LIBRESCOPE_TEST_KEEP_ARTIFACTS=1` preserva os diretórios dos testes (o caminho é impresso). Para medir os benchmarks sem contenção, use `ctest -L benchmark --parallel 1`.
+Os testes usam diretórios temporários e endpoints IPC próprios, então podem rodar em paralelo e com `--schedule-random`. `LIBRESCOPE_TEST_KEEP_ARTIFACTS=1` preserva os diretórios dos testes (o caminho é impresso). Para compilar e medir os benchmarks sem contenção, habilite `-DLIBRESCOPE_BUILD_BENCHMARKS=ON` e execute `ctest -L benchmark --parallel 1`.
 
 ### 2.3. Primeira gravação com o simulador
 

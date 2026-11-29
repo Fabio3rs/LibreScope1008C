@@ -28,3 +28,18 @@ if(TARGET hantek_acquisition_client)
         target_link_libraries(librescope_ipc_bench PRIVATE psapi)
     endif()
 endif()
+
+if(BUILD_TESTING)
+    add_test(NAME TestBenchmarkPipeline COMMAND benchmark_pipeline)
+    add_test(NAME TestBenchmarkPipelineRaw16
+        COMMAND benchmark_pipeline --channels 8 --raw16 --no-replay-cache --sync-on-close)
+    set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16
+        PROPERTIES TIMEOUT 30 LABELS benchmark)
+    if(ENABLE_SANITIZERS)
+        set_tests_properties(TestBenchmarkPipeline TestBenchmarkPipelineRaw16 PROPERTIES TIMEOUT 600)
+    endif()
+    if(TARGET benchmark_renderer)
+        add_test(NAME TestBenchmarkRenderer COMMAND benchmark_renderer WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        set_tests_properties(TestBenchmarkRenderer PROPERTIES TIMEOUT 15 LABELS benchmark)
+    endif()
+endif()
