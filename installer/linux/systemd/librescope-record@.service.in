@@ -1,0 +1,48 @@
+# Gravacao headless continua com o Hantek 1008C, executada pela conta %i.
+# Instale, ajuste /etc/librescope/record.conf e inicie com:
+#   sudo systemctl start librescope-record@USUARIO
+# Habilitar no boot (systemctl enable) e uma decisao do operador.
+[Unit]
+Description=LibreScope 1008C headless recording (%i)
+Documentation=https://github.com/Fabio3rs/LibreScope1008C/blob/main/docs/architecture/raspberry-pi-compatibility.md
+After=local-fs.target systemd-udevd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=%i
+SupplementaryGroups=plugdev
+Environment=LIBRESCOPE_RECORD_DIR=/home/%i/gravacoes
+Environment="LIBRESCOPE_RECORD_ARGS=--mode roll --channel-mask 255 --storage raw --rotate-seconds 300 --disk-reserve-bytes 1073741824 --queue-blocks 4096 --sync-on-close"
+EnvironmentFile=-/etc/librescope/record.conf
+# Each start opens a new session; the daemon never overwrites an existing one.
+ExecStart=/bin/sh -c 'exec @LIBRESCOPE_BINDIR@/librescope_acqd --device usb --duration 0 --status-interval 60 $LIBRESCOPE_RECORD_ARGS --output "$LIBRESCOPE_RECORD_DIR/sessao-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).lsrec"'
+# SIGINT drains the queue, writes the trailer and publishes the final manifest.
+KillSignal=SIGINT
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=10
+UMask=0022
+Nice=-5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=2
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+DevicePolicy=closed
+DeviceAllow=char-usb_device rw
+
+[Install]
+WantedBy=multi-user.target

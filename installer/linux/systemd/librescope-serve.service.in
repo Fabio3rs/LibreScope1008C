@@ -1,0 +1,24 @@
+# Servico local para a GUI, na sessao do usuario (o socket fica em $XDG_RUNTIME_DIR):
+#   systemctl --user start librescope-serve
+# A GUI conecta com "Servico local"; a gravacao continua se a GUI fechar.
+[Unit]
+Description=LibreScope 1008C local acquisition service
+Documentation=https://github.com/Fabio3rs/LibreScope1008C/blob/main/docs/architecture/local-service.md
+
+[Service]
+Type=exec
+Environment=LIBRESCOPE_ENDPOINT=librescope
+Environment=LIBRESCOPE_RECORD_DIR=%h/gravacoes
+EnvironmentFile=-%E/librescope/serve.conf
+ExecStartPre=/bin/mkdir -p ${LIBRESCOPE_RECORD_DIR}
+ExecStart=@LIBRESCOPE_BINDIR@/librescope_acqd --serve ${LIBRESCOPE_ENDPOINT} ${LIBRESCOPE_RECORD_DIR}
+# SIGINT drains and verifies an active recording before exit.
+KillSignal=SIGINT
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+UMask=0022
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

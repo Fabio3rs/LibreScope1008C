@@ -868,6 +868,20 @@ endif()
 if (UNIX AND NOT APPLE)
     install(FILES udev/99-hantek1008c.rules DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/udev)
     install(PROGRAMS udev/install_udev.sh DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/udev)
+    # systemd units are installed but never enabled; starting them is the operator's choice.
+    # Render them at install time: CPack installs under /usr whatever prefix was configured.
+    install(CODE "
+        set(LIBRESCOPE_BINDIR \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")
+        foreach(unit librescope-record@.service librescope-serve.service)
+            configure_file(\"${CMAKE_CURRENT_SOURCE_DIR}/installer/linux/systemd/\${unit}.in\"
+                \"${CMAKE_BINARY_DIR}/systemd/\${unit}\" @ONLY)
+        endforeach()
+        file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/lib/systemd/system\" TYPE FILE
+            FILES \"${CMAKE_BINARY_DIR}/systemd/librescope-record@.service\")
+        file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/lib/systemd/user\" TYPE FILE
+            FILES \"${CMAKE_BINARY_DIR}/systemd/librescope-serve.service\")
+    ")
+    install(FILES installer/linux/systemd/record.conf.example DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/systemd)
 endif()
 
 # Configuração CPack
