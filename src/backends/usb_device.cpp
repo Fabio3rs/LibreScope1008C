@@ -701,6 +701,8 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     uint64_t sequence = first_sequence;
     bool scan_has_data = false;
     while (!stop.stop_requested() && acquiring_) {
+        size_t announced = 0;
+        constexpr size_t reply_packet_bytes = 64;
         {
             std::lock_guard io(io_mutex_);
             std::array<uint8_t, 64> reply{};
@@ -731,6 +733,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
                     remaining = 0;
                 }
             }
+            announced = remaining;
             // On stop, finish a partial row using this announced window.
             // Stop at an aligned packet boundary or the end of this count.
             while (remaining && (!stop.stop_requested() || bytes.size() % row_width != 0)) {
@@ -756,8 +759,14 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
         }
         // Let the Scan FIFO accumulate rows even after a successful read.
         // Polling immediately in that case repeatedly publishes tiny blocks.
+        // In Roll, a count that fit in one packet means the FIFO fills slower
+        // than we poll. Waiting 30 ms before the next poll halved CPU and USB
+        // round trips on a Pi 4 (indexes 8-10) with identical delivered rates.
+        // Larger counts are drained back to back so a fast stream never waits.
         if ((scan || !complete) && !stop.stop_requested() && acquiring_) {
             std::this_thread::sleep_for(10ms);
+        } else if (announced <= reply_packet_bytes && !stop.stop_requested() && acquiring_) {
+            std::this_thread::sleep_for(30ms);
         }
     }
     return {};
