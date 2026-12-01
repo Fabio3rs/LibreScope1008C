@@ -50,10 +50,17 @@ public:
     };
 
     using Flush = std::function<std::expected<void, core::DeviceError>()>;
+    // Optional. Runs on the writer thread after each timed flush. Returning true
+    // means the sink still holds data in memory (for example an open compressed
+    // chunk), so the flush timer is re-armed even if no new block arrives.
+    // Without it, the flush timer is armed only by a write, and an idle stream
+    // never gets another flush.
+    using PendingProbe = std::function<bool()>;
     explicit RecordingQueue(Sink sink, Flush flush = {}, QueueOverflowPolicy policy = QueueOverflowPolicy::StopOnOverflow,
                             size_t capacity = default_capacity,
-                            std::chrono::milliseconds flush_interval = default_flush_interval)
-        : sink_(std::move(sink)), flush_(std::move(flush)), policy_(policy),
+                            std::chrono::milliseconds flush_interval = default_flush_interval,
+                            PendingProbe has_pending = {})
+        : sink_(std::move(sink)), flush_(std::move(flush)), has_pending_(std::move(has_pending)), policy_(policy),
           flush_interval_(flush_interval),
           slots_(std::clamp(capacity, min_capacity, max_capacity_limit)), worker_([this] { consume(); }) {}
     ~RecordingQueue() { finish(); }
@@ -274,6 +281,7 @@ private:
                     const auto started = Clock::now();
                     auto result = invoke(flush_);
                     const auto elapsed = elapsed_ns(started);
+                    const bool still_pending = result && has_pending_ && probe_pending();
                     lock.lock();
                     statistics_.max_flush_ns = std::max(statistics_.max_flush_ns, elapsed);
                     if (emergency_aborted_) {
@@ -286,6 +294,7 @@ private:
                         return;
                     }
                     deadline.reset();
+                    if (still_pending && !closing_) deadline = Clock::now() + flush_interval_;
                 }
             } else {
                 available_.wait(lock, ready);
@@ -330,6 +339,14 @@ private:
             std::chrono::steady_clock::now() - started).count());
     }
 
+    bool probe_pending() noexcept {
+        try {
+            return has_pending_();
+        } catch (...) {
+            return true; // Keep polling: the next flush reports any real failure.
+        }
+    }
+
     template<class Callback, class... Args>
     static std::expected<void, core::DeviceError> invoke(Callback& callback, const Args&... args) {
         try {
@@ -343,6 +360,7 @@ private:
 
     Sink sink_;
     Flush flush_;
+    PendingProbe has_pending_;
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     const std::chrono::milliseconds flush_interval_;
     std::chrono::milliseconds block_timeout_{1000};

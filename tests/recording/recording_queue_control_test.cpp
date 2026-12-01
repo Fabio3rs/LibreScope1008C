@@ -491,3 +491,27 @@ TEST(RecordingQueueControlTest, QueueAbsorbsPeriodicFlushStall) {
 TEST(RecordingQueueControlTest, QueueAccountsForPendingBlocksWhenPeriodicFlushFails) {
     check_periodic_flush_stall(true);
 }
+
+TEST(RecordingQueueControlTest, PendingProbeKeepsFlushingWhileSinkHoldsData) {
+    using namespace std::chrono_literals;
+    for (const bool use_probe : {false, true}) {
+        std::atomic<int> flushes{0};
+        std::atomic<int> held{1}; // Writer-side data that only a flush can release.
+        {
+            RecordingQueue queue(
+                [](const core::SampleBatch&) -> std::expected<void, core::DeviceError> { return {}; },
+                [&]() -> std::expected<void, core::DeviceError> {
+                    if (++flushes >= 3) held = 0;
+                    return {};
+                },
+                QueueOverflowPolicy::StopOnOverflow, 8, 10ms,
+                use_probe ? RecordingQueue::PendingProbe([&] { return held.load() != 0; })
+                          : RecordingQueue::PendingProbe{});
+            ASSERT_TRUE(queue.submit(make_batch(0)));
+            std::this_thread::sleep_for(300ms);
+            // Without the probe one write arms exactly one timed flush, however long the queue idles.
+            EXPECT_EQ(flushes.load(), use_probe ? 3 : 1);
+            queue.finish();
+        }
+    }
+}

@@ -3,6 +3,9 @@
 > [!IMPORTANT]
 > **Status Experimental:** Este documento registra evidências empíricas produzidas exclusivamente na camada experimental (`benchmarks/compression/` e `tests/recording/lsrec_compression_test.cpp`). **Nenhuma nova versão oficial do formato LSREC foi introduzida nesta rodada**, nem houve alteração no formato de produção (`LSREC01`–`LSREC05`), protocolo USB/RPC, daemon `librescope_acqd` ou interface Qt/QML. O relatório anterior ([`lsrec-compression.md`](file:///home/pi/LibreScope/docs/benchmarks/lsrec-compression.md)) é preservado integralmente como referência histórica da Rodada 1.
 
+> [!WARNING]
+> **Errata (Rodada 3):** as razões de compressão de Roll/Scan deste relatório foram medidas sem prazo de fechamento de chunk; com o prazo recomendado aqui (500–1000 ms) a razão real em Roll 8ch é `1,3–2,0×`, não `3,4–5,4×`. A garantia de prazo não valia com entrada ociosa (bug corrigido), a perda em queda de energia não estava limitada (sem fsync periódico) e o teste de Zstd multithread não exercitava paralelismo. Veja [`lsrec-compression-realtime-policy.md`](lsrec-compression-realtime-policy.md).
+
 ---
 
 ## 1. Resumo Executivo

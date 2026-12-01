@@ -2,6 +2,9 @@
 
 **Escopo:** Avaliação arquitetural baseada em medições reais no Raspberry Pi 4 (sem alterar o formato LSREC de produção nem o pipeline de aquisição em produção).
 
+> [!WARNING]
+> **Errata (Rodada 3):** as razões de compressão de Roll/Scan deste relatório foram medidas sem prazo de fechamento de chunk; com o prazo recomendado aqui (500–1000 ms) a razão real em Roll 8ch é `1,3–2,0×`, não `3,4–5,4×`. A garantia de prazo não valia com entrada ociosa (bug corrigido), a perda em queda de energia não estava limitada (sem fsync periódico) e o teste de Zstd multithread não exercitava paralelismo. Veja [`lsrec-compression-realtime-policy.md`](lsrec-compression-realtime-policy.md).
+
 ---
 
 ## 1. Ambiente Experimental

@@ -1,8 +1,12 @@
 #include "benchmarks/compression/bench_suites.hpp"
 #include "benchmarks/compression/bench_suites_v2.hpp"
+#include "benchmarks/compression/bench_suites_rt.hpp"
 
+#include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <iostream>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -27,7 +31,11 @@ void print_usage() {
               << "  --filter <name>              Reversible filter\n"
               << "  --threads <int>              Compression worker threads (default 1)\n"
               << "  --repeat <int>               Repetitions per measurement (default 5)\n"
-              << "  --duration <sec>             Duration for soak suite (default 60)\n"
+              << "  --duration <sec>             Duration for soak suite / per fsync_cadence run (default 60)\n"
+              << "  --chunk-deadline <s[,s...]>  Chunk deadlines in seconds, 0 = off (deadline_policy, fsync_cadence)\n"
+              << "  --fsync-interval <s[,s...]>  fsync intervals in seconds, 0 = off (fsync_cadence)\n"
+              << "  --stall <s[,s...]>           Injected writer stalls in seconds (stall)\n"
+              << "  Round 3 suites: deadline_policy, idle_deadline, fsync_cadence, stall, all_rt\n"
               << "  --rss-probe <mode>           Isolated single-run RSS probe (archA_index|archE3_write|archE3_read)\n"
               << "  --arch <A|B|C|D|E|M>         Architecture for --suite single (M=in-memory)\n"
               << "  --work-dir <dir>             Scratch directory for file outputs\n"
@@ -93,6 +101,23 @@ int main(int argc, char** argv) {
             if (!parse_int(need_val("--repeat"), cfg.repeat) || cfg.repeat < 1) return 2;
         } else if (arg == "--duration") {
             if (!parse_int(need_val("--duration"), duration_sec) || duration_sec < 1) return 2;
+        } else if (arg == "--chunk-deadline" || arg == "--fsync-interval" || arg == "--stall") {
+            auto& list = arg == "--chunk-deadline" ? cfg.chunk_deadlines_s
+                       : arg == "--fsync-interval" ? cfg.fsync_intervals_s : cfg.stall_seconds;
+            const std::string spec = need_val(arg.data());
+            size_t pos = 0;
+            while (pos <= spec.size()) {
+                const size_t comma = std::min(spec.find(',', pos), spec.size());
+                char* end = nullptr;
+                const std::string item = spec.substr(pos, comma - pos);
+                const double v = std::strtod(item.c_str(), &end);
+                if (item.empty() || end != item.c_str() + item.size() || v < 0) {
+                    std::cerr << "Invalid value for " << arg << ": " << spec << "\n";
+                    return 2;
+                }
+                list.push_back(v);
+                pos = comma + 1;
+            }
         } else if (arg == "--rss-probe") {
             suite = "rss_probe";
             rss_probe_mode = need_val("--rss-probe");
@@ -172,6 +197,19 @@ int main(int argc, char** argv) {
         rc = run_profiling_neon_suite(cfg);
     } else if (suite == "pareto") {
         rc = run_pareto_summary_suite(cfg);
+    } else if (suite == "deadline_policy") {
+        rc = run_deadline_policy_suite(cfg);
+    } else if (suite == "idle_deadline") {
+        rc = run_idle_deadline_suite(cfg);
+    } else if (suite == "fsync_cadence") {
+        rc = run_fsync_cadence_suite(cfg, duration_sec);
+    } else if (suite == "stall") {
+        rc = run_stall_tolerance_suite(cfg);
+    } else if (suite == "all_rt") {
+        rc |= run_deadline_policy_suite(cfg);
+        rc |= run_idle_deadline_suite(cfg);
+        rc |= run_stall_tolerance_suite(cfg);
+        rc |= run_fsync_cadence_suite(cfg, duration_sec);
     } else if (suite == "all_v2") {
         rc |= run_revalidate_suite(cfg);
         rc |= run_fair_ab_suite(cfg);

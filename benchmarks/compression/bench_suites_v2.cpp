@@ -467,7 +467,8 @@ int run_fair_ab_suite(const BenchConfig& cfg) {
                         },
                         recording::QueueOverflowPolicy::StopOnOverflow,
                         recording::RecordingQueue::default_capacity,
-                        recording::RecordingQueue::default_flush_interval);
+                        recording::RecordingQueue::default_flush_interval,
+                        [&] { return ew.pending_blocks() > 0; });
                     for (const auto& b : batches) (void)q.submit(b);
                     q.finish();
                     const auto ferr = ew.finalize(recording::ClosureReason::Normal, true, false);
@@ -1532,7 +1533,11 @@ int run_sustained_soak_suite(const BenchConfig& cfg, int duration_sec) {
                 auto pd = ew.poll_deadline();
                 if (!pd) return std::unexpected(pd.error());
                 return ew.flush(false);
-            });
+            },
+            recording::QueueOverflowPolicy::StopOnOverflow,
+            recording::RecordingQueue::default_capacity,
+            recording::RecordingQueue::default_flush_interval,
+            [&] { return ew.pending_blocks() > 0; });
 
         const auto io0 = read_proc_io();
         const double cpu0 = process_cpu_seconds();

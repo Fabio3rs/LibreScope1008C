@@ -24,6 +24,10 @@ struct BenchConfig {
     char arch{'E'};
     std::filesystem::path csv_path;
     std::filesystem::path json_path;
+    // Round 3 policy sweeps; empty selects the suite defaults. 0 means "off".
+    std::vector<double> chunk_deadlines_s;
+    std::vector<double> fsync_intervals_s;
+    std::vector<double> stall_seconds;
 };
 
 struct CompressionRow {

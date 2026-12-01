@@ -8,6 +8,7 @@
 #include "benchmarks/compression/reversible_filters.hpp"
 #include "hantek/recording/capture_reader.hpp"
 #include "hantek/recording/capture_writer.hpp"
+#include "hantek/recording/recording_queue.hpp"
 #include "tests/support/temp_directory.hpp"
 
 #include <array>
@@ -970,5 +971,89 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
         EXPECT_EQ(pst.failures, 0u);
         EXPECT_TRUE(std::filesystem::exists(dst_p));
         EXPECT_TRUE(std::filesystem::exists(src)); // Original preserved!
+    }
+}
+
+TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
+    const auto dir = make_temp_subdir("v3_deadline_policy");
+    auto make_block = [](uint64_t seq) {
+        core::SampleBatch b{};
+        b.sequence_id = seq;
+        b.sample_rate_hz = 400.0;
+        b.host_timestamp_ns = 1'000'000'000ULL + seq * 100'000'000ULL; // 10 blocks/s
+        b.raw_channels[0] = {static_cast<uint16_t>(seq % 4096), 7, 8, 9};
+        return b;
+    };
+
+    // Block-timestamp clock: 25 blocks 100 ms apart, 1 s deadline -> spans [0,1.0] [1.1,2.1] [2.2,2.4].
+    {
+        ArchEV2Options o;
+        o.deadline_clock = DeadlineClock::BlockTimestamp;
+        o.max_chunk_duration = std::chrono::milliseconds(1000);
+        o.sync_on_close = false;
+        ExperimentalChunkWriter ew;
+        const auto p = dir / "ts_clock.lsrecx";
+        ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
+                            recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
+        for (uint64_t s = 0; s < 25; ++s) ASSERT_TRUE(ew.append_batch(make_block(s)));
+        EXPECT_FALSE(*ew.poll_deadline()); // The host clock plays no part.
+        ASSERT_TRUE(ew.finalize());
+        EXPECT_EQ(ew.stats().chunks_written, 3u);
+        EXPECT_EQ(ew.stats().deadline_flushes, 2u);
+        EXPECT_EQ(ew.stats().max_chunk_span_ns, 1'000'000'000u);
+        ArchEV2Reader rd;
+        RecoveryReport rep{};
+        ASSERT_TRUE(rd.open(p));
+        ASSERT_TRUE(rd.audit_integrity(rep));
+        EXPECT_EQ(rep.blocks_recovered, 25u);
+    }
+
+    // Live: the open chunk reaches the file within deadline + flush interval although input stopped.
+    {
+        ArchEV2Options o;
+        o.max_chunk_duration = std::chrono::milliseconds(200);
+        o.sync_on_close = false;
+        ExperimentalChunkWriter ew;
+        const auto p = dir / "idle.lsrecx";
+        ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
+                            recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
+        const auto size_after_open = std::filesystem::file_size(p);
+        {
+            recording::RecordingQueue q(
+                [&](const core::SampleBatch& b) { return ew.append_batch(b); },
+                [&]() -> std::expected<void, core::DeviceError> {
+                    if (auto d = ew.poll_deadline(); !d) return std::unexpected(d.error());
+                    return ew.flush(false);
+                },
+                recording::QueueOverflowPolicy::StopOnOverflow, 64, std::chrono::milliseconds(50),
+                [&] { return ew.pending_blocks() > 0; });
+            for (uint64_t s = 0; s < 3; ++s) ASSERT_TRUE(q.submit(make_block(s)));
+            std::this_thread::sleep_for(std::chrono::milliseconds(600));
+            EXPECT_GT(std::filesystem::file_size(p), size_after_open);
+            q.finish();
+        }
+        EXPECT_EQ(ew.stats().deadline_flushes, 1u);
+        ASSERT_TRUE(ew.finalize());
+    }
+
+    // fsync cadence: flush() fsyncs only once the interval elapsed and new bytes exist.
+    for (const int interval_ms : {0, 20}) {
+        ArchEV2Options o;
+        o.fsync_interval = std::chrono::milliseconds(interval_ms);
+        o.sync_on_close = false;
+        ExperimentalChunkWriter ew;
+        const auto p = dir / "fsync.lsrecx";
+        ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
+                            recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
+        ASSERT_TRUE(ew.append_batch(make_block(0)));
+        ASSERT_TRUE(ew.flush(true));
+        EXPECT_EQ(ew.stats().fsync_count, 0u); // Interval not yet elapsed (or disabled).
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        ASSERT_TRUE(ew.flush(false));
+        EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1u : 0u);
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        ASSERT_TRUE(ew.flush(false)); // Nothing new since the last fsync.
+        EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1u : 0u);
+        ASSERT_TRUE(ew.finalize());
     }
 }

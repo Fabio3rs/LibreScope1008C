@@ -66,6 +66,7 @@ if(TARGET PkgConfig::EXP_ZSTD AND TARGET PkgConfig::EXP_LZ4)
         ${CMAKE_CURRENT_SOURCE_DIR}/compression/arch_e_v2.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites_v2.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites_rt.cpp
     )
     target_include_directories(librescope_compression_exp PUBLIC ${PROJECT_SOURCE_DIR})
     target_link_libraries(librescope_compression_exp PUBLIC

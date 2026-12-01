@@ -164,6 +164,15 @@ struct ArchEV2Footer {
 static_assert(sizeof(ArchEV2Footer) == 64);
 #pragma pack(pop)
 
+// Clock used by max_chunk_duration.
+// HostMonotonic: wall time since the chunk opened (live recording).
+// BlockTimestamp: span of block host timestamps in the chunk. Offline conversion
+// uses it to reproduce the chunking a live recording with the same deadline produces.
+enum class DeadlineClock : uint8_t {
+    HostMonotonic = 0,
+    BlockTimestamp = 1,
+};
+
 struct ArchEV2Options {
     CodecId codec{CodecId::Zstd};
     int level{1};
@@ -179,6 +188,11 @@ struct ArchEV2Options {
     size_t max_chunk_samples{0};
     size_t max_chunk_blocks{0};
     std::chrono::milliseconds max_chunk_duration{0};
+    DeadlineClock deadline_clock{DeadlineClock::HostMonotonic};
+    // flush() also fsyncs once this much time has passed since the last fsync
+    // (0 = only on close when sync_on_close). It bounds loss on kernel crash or power loss;
+    // max_chunk_duration bounds loss on a process crash.
+    std::chrono::milliseconds fsync_interval{0};
     bool compress_block_dir{true};
     bool compress_index{true};
     bool allow_raw_fallback{true};
@@ -216,6 +230,10 @@ struct WriterTimingBreakdown {
     uint64_t peak_pending_bytes{0};
     uint64_t flushed_chunks{0};
     uint64_t deadline_flushes{0};
+    uint64_t fsync_count{0};
+    uint64_t max_fsync_ns{0};
+    uint64_t max_deadline_lag_ns{0}; // HostMonotonic: how late a deadline close happened
+    uint64_t max_chunk_span_ns{0};   // Block timestamp span of the widest chunk (loss window)
 };
 
 enum class WriterFaultPoint : uint8_t {
@@ -315,6 +333,8 @@ private:
     [[nodiscard]] std::expected<void, core::DeviceError> write_preamble(bool preverified_crcs);
     [[nodiscard]] std::expected<void, core::DeviceError> write_raw_bytes(const void* data, size_t n);
     [[nodiscard]] std::expected<void, core::DeviceError> flush_chunk_internal(bool from_deadline);
+    [[nodiscard]] bool monotonic_deadline_expired() const noexcept;
+    [[nodiscard]] std::expected<void, core::DeviceError> fsync_now();
     [[nodiscard]] std::expected<void, core::DeviceError> append_slice_internal(
         const ArchEV2BlockMeta& meta,
         std::span<const uint8_t> payload);
@@ -341,6 +361,9 @@ private:
     uint64_t next_chunk_sample_offset_{0};
     uint64_t total_dir_entries_written_{0};
     std::optional<std::chrono::steady_clock::time_point> chunk_opened_at_;
+    uint64_t chunk_first_ts_ns_{0};
+    uint64_t chunk_last_ts_ns_{0};
+    std::chrono::steady_clock::time_point last_fsync_at_{};
 
     CodecContext codec_;
     std::vector<uint8_t> scratch_lsrec_payload_;

@@ -327,6 +327,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open_from_lsrec_
     next_chunk_sample_offset_ = 0;
     total_dir_entries_written_ = 0;
     chunk_opened_at_.reset();
+    chunk_first_ts_ns_ = 0;
+    chunk_last_ts_ns_ = 0;
+    last_fsync_at_ = Clock::now();
     index_entries_.clear();
     session_envelopes_.clear();
     stats_ = {};
@@ -382,9 +385,18 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_slice_int
                             pending_.size() >= options_.max_chunk_blocks;
     const bool hit_samples = !pending_.empty() && options_.max_chunk_samples > 0 &&
                              pending_samples_per_ch_ + meta.points_per_channel > options_.max_chunk_samples;
-    const bool hit_deadline = !pending_.empty() && options_.max_chunk_duration.count() > 0 &&
-                              chunk_opened_at_ &&
-                              (Clock::now() - *chunk_opened_at_) >= options_.max_chunk_duration;
+    bool hit_deadline = false;
+    if (!pending_.empty() && options_.max_chunk_duration.count() > 0) {
+        if (options_.deadline_clock == DeadlineClock::BlockTimestamp) {
+            // A block that would stretch the chunk past the deadline starts the next chunk.
+            const uint64_t limit_ns = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(options_.max_chunk_duration).count());
+            hit_deadline = meta.timestamp_ns >= chunk_first_ts_ns_ &&
+                           meta.timestamp_ns - chunk_first_ts_ns_ > limit_ns;
+        } else {
+            hit_deadline = monotonic_deadline_expired();
+        }
+    }
 
     if (hit_bytes || hit_blocks || hit_samples || hit_deadline) {
         if (auto r = flush_chunk_internal(hit_deadline); !r) return r;
@@ -392,7 +404,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_slice_int
 
     if (pending_.empty()) {
         chunk_opened_at_ = Clock::now();
+        chunk_first_ts_ns_ = meta.timestamp_ns;
     }
+    chunk_last_ts_ns_ = std::max(chunk_last_ts_ns_, meta.timestamp_ns);
 
     PendingSlice ps;
     ps.meta = meta;
@@ -610,14 +624,19 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_raw_block
 
 std::expected<bool, core::DeviceError> ExperimentalChunkWriter::poll_deadline() {
     if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
-    if (pending_.empty() || options_.max_chunk_duration.count() <= 0 || !chunk_opened_at_) {
+    if (pending_.empty() || options_.max_chunk_duration.count() <= 0 ||
+        options_.deadline_clock != DeadlineClock::HostMonotonic) {
         return false;
     }
-    if ((Clock::now() - *chunk_opened_at_) >= options_.max_chunk_duration) {
+    if (monotonic_deadline_expired()) {
         if (auto r = flush_chunk_internal(true); !r) return std::unexpected(r.error());
         return true;
     }
     return false;
+}
+
+bool ExperimentalChunkWriter::monotonic_deadline_expired() const noexcept {
+    return chunk_opened_at_ && (Clock::now() - *chunk_opened_at_) >= options_.max_chunk_duration;
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk() {
@@ -923,12 +942,44 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
     ++stats_.chunks_written;
     next_chunk_sample_offset_ += pts_total;
     total_dir_entries_written_ += pending_.size();
-    if (from_deadline) ++stats_.deadline_flushes;
+    if (from_deadline) {
+        ++stats_.deadline_flushes;
+        if (options_.deadline_clock == DeadlineClock::HostMonotonic && chunk_opened_at_) {
+            const auto late = (Clock::now() - *chunk_opened_at_) - options_.max_chunk_duration;
+            if (late.count() > 0) {
+                stats_.max_deadline_lag_ns = std::max<uint64_t>(
+                    stats_.max_deadline_lag_ns,
+                    static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(late).count()));
+            }
+        }
+    }
+    if (chunk_last_ts_ns_ >= chunk_first_ts_ns_) {
+        stats_.max_chunk_span_ns = std::max(stats_.max_chunk_span_ns, chunk_last_ts_ns_ - chunk_first_ts_ns_);
+    }
 
     pending_.clear();
     pending_payload_bytes_ = 0;
     pending_samples_per_ch_ = 0;
     chunk_opened_at_.reset();
+    chunk_first_ts_ns_ = 0;
+    chunk_last_ts_ns_ = 0;
+    return {};
+}
+
+std::expected<void, core::DeviceError> ExperimentalChunkWriter::fsync_now() {
+    if (fault_.point == WriterFaultPoint::SyncError &&
+        stats_.chunks_written >= fault_.trigger_after_chunks) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
+    const auto t0 = Clock::now();
+    const bool ok = recording::sync_flushed_file(fp_);
+    const uint64_t ns = elapsed_ns(t0);
+    stats_.fsync_ns += ns;
+    stats_.max_fsync_ns = std::max(stats_.max_fsync_ns, ns);
+    ++stats_.fsync_count;
+    last_fsync_at_ = Clock::now();
+    if (!ok) return std::unexpected(core::DeviceError::IoError);
+    last_fsync_offset_ = current_offset_;
     return {};
 }
 
@@ -949,22 +1000,17 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush(bool close
     stats_.fflush_ns += elapsed_ns(t0);
     last_fflush_offset_ = current_offset_;
     stats_.flushed_chunks = stats_.chunks_written;
+    if (options_.fsync_interval.count() > 0 && current_offset_ > last_fsync_offset_ &&
+        Clock::now() - last_fsync_at_ >= options_.fsync_interval) {
+        return fsync_now();
+    }
     return {};
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::sync() {
     if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
     if (auto r = flush(true); !r) return r;
-    if (fault_.point == WriterFaultPoint::SyncError &&
-        stats_.chunks_written >= fault_.trigger_after_chunks) {
-        return std::unexpected(core::DeviceError::IoError);
-    }
-    const auto t0 = Clock::now();
-    const bool ok = recording::sync_flushed_file(fp_);
-    stats_.fsync_ns += elapsed_ns(t0);
-    if (!ok) return std::unexpected(core::DeviceError::IoError);
-    last_fsync_offset_ = current_offset_;
-    return {};
+    return fsync_now();
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::finalize(
@@ -1117,10 +1163,7 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::finalize(
             cleanup_close();
             return std::unexpected(core::DeviceError::IoError);
         }
-        const auto ts0 = Clock::now();
-        synced = recording::sync_flushed_file(fp_);
-        stats_.fsync_ns += elapsed_ns(ts0);
-        if (synced) last_fsync_offset_ = current_offset_;
+        synced = fsync_now().has_value();
     }
 
     const bool closed = std::fclose(std::exchange(fp_, nullptr)) == 0;
