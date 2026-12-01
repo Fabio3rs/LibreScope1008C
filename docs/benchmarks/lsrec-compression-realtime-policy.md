@@ -1,7 +1,7 @@
 # LSREC Compressão — Rodada 3: Política de Prazo de Chunk, fsync e Tolerância a Stall em Tempo Real
 
 > [!IMPORTANT]
-> **Status Experimental.** Continua restrito à camada `benchmarks/compression/` (`.lsrecx` v2). O formato de produção (`LSREC01`–`LSREC05`) não muda. A única alteração fora da camada experimental é um parâmetro **opcional** novo em `RecordingQueue` (`PendingProbe`), compatível com todos os usos existentes.
+> **Status.** A compressão (`.lsrecx` v2) continua experimental, restrita a `benchmarks/compression/`, e o formato de produção (`LSREC01`–`LSREC05`) não muda. Esta rodada também altera a **gravação de produção** para sistemas sob pressão (§9): fsync da rotação numa thread própria, teto de RAM da fila com devolução de memória após picos, capacidade padrão de 4.096 blocos, `PendingProbe` opcional em `RecordingQueue` e a unit `librescope-record@` com `--queue-policy drop` e `OOMScoreAdjust=-500`. Detalhes em [`queue-and-memory-budget.md`](../architecture/queue-and-memory-budget.md#41-teto-de-ram-capacidade-por-tempo-e-fsync-fora-da-thread-de-escrita-01122026).
 >
 > Esta rodada **corrige conclusões** de [`lsrec-compression.md`](lsrec-compression.md) (Rodada 1) e [`lsrec-compression-advanced.md`](lsrec-compression-advanced.md) (Rodada 2). Veja a §1.
 
@@ -198,16 +198,38 @@ L1 escala quase linearmente (3,5× com 4 threads). L3 satura a partir de 2 threa
 
 ---
 
-## 9. Verificação
+## 9. Produção: fsync da rotação fora da thread de escrita
+
+Medições com o `librescope_acqd` de produção (`.lsrec` sem compressão), simulador de 4 canais Float32 (~3,2 MB/s, 50 blocos/s), rotação a cada 10 s com `--sync-on-close`, 75 s, no pendrive USB. "Sob pressão" = outro processo gravando arquivos de 256 MB com `conv=fsync` em loop no mesmo pendrive. Antes = binário da `main`; depois = esta branch (fsync da rotação em segundo plano, 4.096 slots, teto de RAM automático de 352 MiB). Todas as execuções: 3.750 blocos, 0 recusados, 0 gaps.
+
+| Cenário | Versão | Rotação máx. (thread de escrita) | Espera máx. na fila | Pico da fila | Pico de bytes na fila | Sync do segmento (em 2º plano) |
+|---|---|---:|---:|---:|---:|---:|
+| Sem pressão | antes | 1.125 ms | 1.107 ms | 57 / 1024 | 3,7 MB | — |
+| Sem pressão | **depois** | **1,6 ms** | **38 ms** | **3** / 4096 | 0,2 MB | 991 ms |
+| Sob pressão #1 | antes | 6.492 ms | 6.469 ms | 325 / 1024 | 21,1 MB | — |
+| Sob pressão #1 | **depois** | **1,9 ms** | 3.188 ms | 160 / 4096 | 10,4 MB | 14.984 ms |
+| Sob pressão #2 | antes | **10.906 ms** | 10.887 ms | **546 / 1024** | 35,5 MB | — |
+| Sob pressão #2 | **depois** | **3,5 ms** | 2.987 ms | 151 / 4096 | 9,8 MB | — |
+
+- A rotação deixa de travar a gravação: de 1,1–10,9 s para 1,6–3,5 ms. O fsync continua acontecendo (até 15 s sob pressão), mas numa thread própria.
+- Sob pressão, ainda sobram travamentos de ~3 s num `write`/`fflush` comum: o pendrive saturado pelo outro processo bloqueia a escrita no kernel. Isso só a folga da fila absorve: 4.096 blocos ≈ 82 s nesta taxa, e 352 MiB de teto ≈ 110 s.
+- Na execução #2 da versão antiga a fila chegou a 546 de 1.024 blocos (53%). Um travamento ~2× maior teria encerrado a gravação com a política padrão `stop`.
+- Recomendação de hardware: um SSD reduz os dois tempos (fsync e escrita sob concorrência). As mudanças acima continuam valendo com SSD, porque o travamento vem da disputa pelo mesmo dispositivo, que também acontece num SSD sob carga, só que em escala menor.
+
+Evidências: `/home/pi/librescope-pi4-evidence/r4/` (`baseline*`, `new*`, `repeat.txt`).
+
+## 10. Verificação
 
 | Verificação | Resultado |
 |---|---|
 | `test_lsrec_compression` (Release, inclui `ChunkDeadlinePolicyAndFsyncCadence`) | 12/12 PASS |
-| `librescope_tests` (produção, inclui `RecordingQueueControlTest.PendingProbeKeepsFlushingWhileSinkHoldsData`) | 306 PASS, 7 SKIP (arquivos AMR / locale ausentes, sem relação) |
-| Clang 22 TSan (`halt_on_error=1`), código final: `test_lsrec_compression` + `RecordingQueue*` | 12/12 + 15/15 PASS, 0 races |
+| `librescope_tests` (produção; inclui `PendingProbeKeepsFlushingWhileSinkHoldsData`, `MemoryBudgetCapsBacklogAndReleasesItAfterDrain`, `BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure`) | 308 PASS, 7 SKIP (arquivos AMR / locale ausentes, sem relação) |
+| CTest `TestDoctorPassive`, `TestLinuxInstalledHeadless` | 2/2 PASS |
+| Clang 22 TSan (`halt_on_error=1`), código final: `RecordingQueue*`, `CaptureRotation*`, `CaptureRecording*` + `test_lsrec_compression` | 45/45 + 12/12 PASS, 0 races |
+| Gravações de §9: manifesto final, segmentos auditados | `final=true`, 0 gaps, `Complete` |
 | `deadline_policy`: reconstrução comparada byte a byte com o original | 196/196 PASS |
 
-## 10. Comandos
+## 11. Comandos
 
 ```bash
 cmake --build build-pi-bench -j4 --target benchmark_lsrec_compression test_lsrec_compression librescope_tests

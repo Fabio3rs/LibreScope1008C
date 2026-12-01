@@ -515,3 +515,59 @@ TEST(RecordingQueueControlTest, PendingProbeKeepsFlushingWhileSinkHoldsData) {
         }
     }
 }
+
+TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) {
+    using namespace std::chrono_literals;
+    // ~24 KB of samples per block (one channel, 4000 points, volts + raw).
+    const auto block = [](uint64_t seq) { return make_batch(seq, 4000); };
+
+    {
+        std::promise<void> release;
+        auto gate = release.get_future().share();
+        RecordingQueue queue([gate](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+            gate.wait();
+            return {};
+        }, {}, QueueOverflowPolicy::DropAndRecordGap, 256);
+        queue.set_memory_budget(64 * 1024);
+        EXPECT_TRUE(queue.submit(block(0)));
+        EXPECT_TRUE(queue.submit(block(1)));
+        EXPECT_FALSE(queue.submit(block(2))); // Slots are free, the budget is not.
+        auto stats = queue.statistics();
+        EXPECT_EQ(stats.memory_rejections, 1u);
+        EXPECT_EQ(stats.rejected, 1u);
+        EXPECT_EQ(stats.memory_budget_bytes, 64u * 1024u);
+        EXPECT_LE(stats.peak_in_flight_bytes, 64u * 1024u);
+        release.set_value();
+        queue.finish();
+    }
+    {
+        // A block above the budget still enters an empty queue.
+        RecordingQueue queue([](const core::SampleBatch&) -> std::expected<void, core::DeviceError> { return {}; });
+        queue.set_memory_budget(1024);
+        EXPECT_TRUE(queue.submit(block(0)));
+        queue.finish();
+        EXPECT_EQ(queue.statistics().rejected, 0u);
+    }
+    {
+        // A 200-block backlog grows 200 slots; once drained, slots past the
+        // first 64 are released because they exceed a quarter of the budget.
+        std::promise<void> release;
+        auto gate = release.get_future().share();
+        RecordingQueue queue([gate](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
+            gate.wait();
+            return {};
+        }, {}, QueueOverflowPolicy::StopOnOverflow, 512);
+        queue.set_memory_budget(8u << 20);
+        for (uint64_t s = 0; s < 200; ++s) ASSERT_TRUE(queue.submit(block(s)));
+        const auto grown = queue.allocated_memory_bytes();
+        release.set_value();
+        for (int i = 0; i < 200 && !queue.empty(); ++i) std::this_thread::sleep_for(5ms);
+        ASSERT_TRUE(queue.empty());
+        std::this_thread::sleep_for(20ms); // The trim runs when the last write returns.
+        const auto stats = queue.statistics();
+        EXPECT_GT(stats.trimmed_bytes, 2u << 20);
+        EXPECT_LT(queue.allocated_memory_bytes() + stats.trimmed_bytes, grown + 1);
+        EXPECT_LE(queue.allocated_memory_bytes(), 3u << 20); // 64 warm slots + empty slot array
+        queue.finish();
+    }
+}

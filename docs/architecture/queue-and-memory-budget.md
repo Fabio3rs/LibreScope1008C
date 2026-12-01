@@ -80,6 +80,19 @@ Para evitar alocações dinâmicas repetidas e fragmentação de heap durante se
 
    Desde 29/11/2026 a fila volta ao slot 0 sempre que esvazia. Assim, só crescem os slots usados pelo maior acúmulo da sessão, e a capacidade deixa de determinar a memória retida. No Raspberry Pi 4, com o simulador em oito canais Float32 (cerca de 33 KB por bloco) e rotação a cada 10 s com sincronização, o pico de RSS foi de 30 MB com 4.096 blocos (antes, 321 MB) e de 40 MB com 1.024 (antes, 134 MB). O padrão passou de 64 para 1.024 blocos. Com 64, as duas capturas físicas longas registradas pararam por fila cheia: a de 5 h 25 min no WSL2 e a de 42 min no Pi, em que um `fflush` levou 1,59 s enquanto outro processo escrevia no mesmo volume. Em Roll de oito canais (44 blocos/s no Pi), 1.024 blocos cobrem cerca de 23 s de escrita parada; em Triggered de oito canais (28 blocos/s), cerca de 36 s. O pior caso continua sendo capacidade × tamanho do bloco, atingido só se o disco parar por todo esse tempo.
 
+### 4.1 Teto de RAM, capacidade por tempo e fsync fora da thread de escrita (01/12/2026)
+
+A capacidade em blocos dá folgas muito diferentes conforme o modo: com 1.024 blocos eram ~34 s em Triggered de 8 canais (30 blocos/s), mas só ~11 s em Roll de 1 canal (93 blocos/s), justamente o modo que quase não usa memória. Por isso o limite passou a ser medido em bytes:
+
+- **Teto de RAM da fila** (`RecordingQueue::set_memory_budget`, CLI `--queue-memory-bytes N`). Ao atingir o teto, aplica-se a política de overflow, como numa fila cheia. Por padrão o `librescope_acqd` usa 5% da `MemAvailable` na abertura, entre 16 MiB e 512 MiB (~350 MiB no Pi 4 com 7 GiB livres; ~30 MiB no Pi 3B+). `0` desliga o teto. Um bloco sempre entra numa fila vazia, mesmo que sozinho passe do teto.
+- **Capacidade padrão de 4.096 blocos** (antes 1.024). Com o teto em bytes, a contagem de blocos deixa de ser o limite de memória e passa a definir a folga em tempo nos modos de muitos blocos pequenos (Roll 1ch: ~44 s). O vetor de slots vazios custa ~4 MB.
+- **Devolução de memória após picos.** Quando a fila esvazia e a reserva passa de ¼ do teto (16 MiB sem teto), os slots além dos 64 primeiros liberam seus vetores. Sem isso, um único stall deixava a memória do pico retida até o fim da sessão.
+- **Novos contadores:** `memory_rejections` (overflows causados pelo teto), `trimmed_bytes` e `memory_budget_bytes`, exibidos na linha de status.
+- **fsync da rotação em segundo plano.** Com `--sync-on-close`, a rotação fazia fsync do segmento fechado e do checkpoint do manifesto na thread de escrita, segurando o mutex. Agora o `RotatingCaptureWriter` só fecha o segmento (`fflush`) e entrega a uma thread própria, em ordem: fsync do segmento → manifesto → fsync do manifesto → publicação → fsync do diretório. Um manifesto publicado continua listando só segmentos já sincronizados. Falhas aparecem no próximo `write_batch`/`flush` e no `close()`, que espera os syncs pendentes. `RotationPolicy::background_sync = false` volta ao comportamento anterior. A linha de status mostra `Sync segmento max ns`.
+- **Unit `librescope-record@`:** passa a usar `--queue-policy drop` (um overflow numa sessão sem operador vira lacuna marcada, não o fim da gravação) e `OOMScoreAdjust=-500` (com a RAM da fila limitada, o gravador é o último processo que o OOM killer deve escolher).
+
+Medição no Pi 4 (simulador, 4 canais Float32, ~3,2 MB/s, rotação a cada 10 s com `--sync-on-close`, 75 s, outro processo gravando 256 MB com fsync em loop no mesmo pendrive): veja [`lsrec-compression-realtime-policy.md`](../benchmarks/lsrec-compression-realtime-policy.md#9-produção-fsync-da-rotação-fora-da-thread-de-escrita).
+
 ---
 
 ## 5. Abort de Emergência (`emergency_abort`)
@@ -101,6 +114,7 @@ librescope_acqd --device usb --output sessao.lsrec --queue-policy <stop|drop|blo
 - `--queue-policy stop`: Interrompe gravação com erro em caso de fila cheia (padrão).
 - `--queue-policy drop`: Descarta blocos excedentes registrando `Flag_GapDetected`.
 - `--queue-policy block`: Bloqueia o produtor aguardando vaga na fila (timeout padrão de 1000 ms).
+- `--queue-memory-bytes N`: Teto de RAM da fila (0 = sem teto; padrão 5% da RAM disponível, entre 16 MiB e 512 MiB).
 
 ### 6.2 Telemetria JSON no Serviço Local (`local_server`)
 No endpoint `{"op": "recording", "v": 1}`, foram adicionados os novos campos:

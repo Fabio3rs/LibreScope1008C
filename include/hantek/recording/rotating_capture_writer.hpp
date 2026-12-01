@@ -26,6 +26,10 @@ struct RotationPolicy {
     uint64_t min_disk_free_bytes = 100 * 1024 * 1024;                    ///< Limite mínimo de segurança de espaço livre (100 MB)
     bool enable_completion_trailer = true;                               ///< Emite trailer LSEND01 em todos os segmentos
     bool sync_segments = false;                                          ///< Solicita sincronização do arquivo ao fechar cada segmento
+    /// Com sync_segments, a rotação entrega o fsync do segmento fechado e do manifesto a uma
+    /// thread própria, e a gravação segue no segmento novo. O manifesto só é publicado depois
+    /// que os segmentos que ele lista foram sincronizados. false mantém o fsync na thread de escrita.
+    bool background_sync = true;
 };
 
 /// Metadados registrados por segmento fechado
@@ -112,6 +116,8 @@ public:
     [[nodiscard]] uint64_t max_rotation_ns() const noexcept {
         return max_rotation_ns_.load(std::memory_order_relaxed);
     }
+    /// Maior tempo de fsync de um segmento fechado mais o checkpoint do manifesto (0 sem sync_segments)
+    [[nodiscard]] uint64_t max_segment_sync_ns() const noexcept;
 
     /// Injeta provedor customizado de espaço em disco para testes
     void set_disk_space_provider(DiskSpaceProvider provider) {
@@ -119,12 +125,17 @@ public:
     }
 
 private:
+    class DurabilityWorker;
+
     [[nodiscard]] std::filesystem::path make_segment_path(size_t index) const;
     [[nodiscard]] std::expected<void, core::DeviceError> start_new_segment(uint64_t next_seq);
     [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason,
-        bool terminal_gap = false, bool complete = true);
+        bool terminal_gap = false, bool complete = true, bool defer_sync = false);
     [[nodiscard]] std::expected<void, core::DeviceError> check_disk_reserve() const;
     [[nodiscard]] std::expected<void, core::DeviceError> write_manifest(ClosureReason reason, bool final);
+    [[nodiscard]] std::string manifest_json(ClosureReason reason, bool final) const;
+    // Waits for background segment syncs and reports the first failure.
+    [[nodiscard]] std::expected<void, core::DeviceError> drain_background_sync();
     bool manifest_published_{false};
 
     std::filesystem::path base_path_;
@@ -160,6 +171,7 @@ private:
     mutable std::mutex mutex_;
     bool is_open_{false};
     DiskSpaceProvider disk_space_provider_;
+    std::unique_ptr<DurabilityWorker> durability_;
 };
 
 } // namespace hantek::recording

@@ -16,6 +16,9 @@
 #include <optional>
 #include <condition_variable>
 #include <mutex>
+#include <fstream>
+#include <limits>
+#include <sstream>
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -260,8 +263,32 @@ recording::ClosureReason closure_reason(const AcquisitionOptions& o, core::Devic
     return o.max_samples > 0 ? ClosureReason::MaxSamplesReached : ClosureReason::Normal;
 }
 
+// MemAvailable from /proc/meminfo, when the platform has it.
+std::optional<std::uint64_t> available_memory_bytes() {
+    std::ifstream meminfo("/proc/meminfo");
+    std::string line;
+    while (std::getline(meminfo, line)) {
+        if (!line.starts_with("MemAvailable:")) continue;
+        std::istringstream fields(line.substr(13));
+        std::uint64_t kib = 0;
+        if (fields >> kib) return kib * 1024;
+    }
+    return std::nullopt;
+}
+
+// Default queue RAM cap: 5% of the memory available at start, between 16 MiB and
+// 512 MiB. On a Pi 4 with ~7 GiB free that is ~350 MiB; on a Pi 3B+ with ~600 MiB
+// free, ~30 MiB. Without the figure the cap stays off, as before.
+std::uint64_t queue_memory_budget(const AcquisitionOptions& o) {
+    if (o.queue_memory_bytes) return *o.queue_memory_bytes;
+    const auto available = available_memory_bytes();
+    if (!available) return 0;
+    return std::clamp<std::uint64_t>(*available / 20, std::uint64_t{16} << 20, std::uint64_t{512} << 20);
+}
+
 // The live status line's queue counters.
-void print_queue_status(const recording::RecordingQueue& queue, std::optional<std::uint64_t> rotation_ns) {
+void print_queue_status(const recording::RecordingQueue& queue, std::optional<std::uint64_t> rotation_ns,
+                        std::optional<std::uint64_t> segment_sync_ns) {
     const auto stats = queue.statistics();
     std::cout << " | Fila pico: " << stats.peak_size << "/" << queue.capacity()
               << " | Fila recusados: " << stats.rejected
@@ -272,8 +299,12 @@ void print_queue_status(const recording::RecordingQueue& queue, std::optional<st
               << " | Fila atual: " << stats.occupied_slots
               << " | Fila bytes: " << stats.in_flight_bytes
               << " | Fila bytes retidos: " << stats.retained_bytes
-              << " | Fila pico bytes: " << stats.peak_in_flight_bytes;
+              << " | Fila pico bytes: " << stats.peak_in_flight_bytes
+              << " | Fila teto bytes: " << stats.memory_budget_bytes
+              << " | Fila recusas por memoria: " << stats.memory_rejections
+              << " | Fila bytes liberados: " << stats.trimmed_bytes;
     if (rotation_ns) std::cout << " | Rotacao max ns: " << *rotation_ns;
+    if (segment_sync_ns) std::cout << " | Sync segmento max ns: " << *segment_sync_ns;
 }
 
 // Losses and anomalies of the USB session; returns the bytes of the window the stop interrupted.
@@ -425,6 +456,12 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         if (result && preview) preview->blocks = flushed_blocks();
         return result;
     }, queue_policy, static_cast<size_t>(queue_blocks), std::chrono::milliseconds(flush_ms));
+    if (record) {
+        const auto budget = queue_memory_budget(o);
+        queue.set_memory_budget(static_cast<size_t>(std::min<std::uint64_t>(budget, std::numeric_limits<size_t>::max())));
+        std::cout << "Fila de gravacao: " << queue.capacity() << " blocos, teto de RAM "
+                  << (budget ? std::to_string(budget >> 20) + " MiB" : std::string("desativado")) << "\n";
+    }
     auto update_diagnostics = [&](size_t unpublished_bytes, size_t cancelled_bytes = 0) {
         if (!preview) return;
         const auto stats = queue.statistics();
@@ -618,7 +655,11 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         }
         std::cout << (o.status_interval_s ? "" : "\r") << telemetry.format_status_line();
         print_usb_timing();
-        if (record) print_queue_status(queue, rotating ? std::optional(rotated.max_rotation_ns()) : std::nullopt);
+        if (record) {
+            const bool synced_rotation = rotating && rotation.sync_segments;
+            print_queue_status(queue, rotating ? std::optional(rotated.max_rotation_ns()) : std::nullopt,
+                               synced_rotation ? std::optional(rotated.max_segment_sync_ns()) : std::nullopt);
+        }
         std::cout << (o.status_interval_s ? "\n" : "") << std::flush;
     }
 

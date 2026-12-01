@@ -31,7 +31,7 @@ enum class QueueOverflowPolicy {
 class RecordingQueue {
 public:
     using Sink = std::function<std::expected<void, core::DeviceError>(const core::SampleBatch&)>;
-    static constexpr size_t default_capacity = 1024;
+    static constexpr size_t default_capacity = 4096;
     static constexpr size_t min_capacity = 2;
     static constexpr size_t max_capacity_limit = 4096;
     static constexpr auto default_flush_interval = std::chrono::milliseconds(250);
@@ -40,6 +40,9 @@ public:
         uint64_t rejected{};
         uint64_t abandoned{};
         uint64_t gaps_detected{};
+        uint64_t memory_rejections{};   ///< Overflows caused by the memory budget, not by free slots
+        uint64_t trimmed_bytes{};       ///< Slot memory released after a backlog drained
+        size_t memory_budget_bytes{};
         uint64_t max_write_ns{};
         uint64_t max_flush_ns{};
         uint64_t max_queue_wait_ns{};
@@ -74,6 +77,20 @@ public:
         return policy_;
     }
 
+    // Caps the bytes held by queued blocks (0 = only the slot count limits).
+    // Reaching it triggers the overflow policy, like a full queue. A block is
+    // always accepted into an empty queue, so a block larger than the budget
+    // never stalls the session. After a backlog drains, slot memory above a
+    // quarter of the budget goes back to the system.
+    void set_memory_budget(size_t bytes) noexcept {
+        std::lock_guard lock(mutex_);
+        memory_budget_ = bytes;
+    }
+    [[nodiscard]] size_t memory_budget() const noexcept {
+        std::lock_guard lock(mutex_);
+        return memory_budget_;
+    }
+
     void set_block_timeout(std::chrono::milliseconds timeout) noexcept {
         std::lock_guard lock(mutex_);
         block_timeout_ = timeout;
@@ -92,25 +109,34 @@ public:
             return false;
         }
 
-        if (size_ == slots_.size()) {
+        const size_t incoming = incoming_bytes(batch, prefix_points);
+        const auto has_room = [&] {
+            return size_ < slots_.size() &&
+                   (memory_budget_ == 0 || size_ == 0 || in_flight_bytes_ + incoming <= memory_budget_);
+        };
+        if (!has_room()) {
+            const auto reject = [&] {
+                ++statistics_.rejected;
+                if (size_ < slots_.size()) ++statistics_.memory_rejections;
+            };
             if (policy_ == QueueOverflowPolicy::BlockProducer) {
-                const auto wait_ok = space_available_.wait_for(lock, block_timeout_, [this] {
-                    return size_ < slots_.size() || closing_ || emergency_aborted_ || error_ != core::DeviceError::None;
+                const auto wait_ok = space_available_.wait_for(lock, block_timeout_, [&] {
+                    return has_room() || closing_ || emergency_aborted_ || error_ != core::DeviceError::None;
                 });
-                if (!wait_ok || closing_ || emergency_aborted_ || error_ != core::DeviceError::None || size_ == slots_.size()) {
-                    ++statistics_.rejected;
+                if (!wait_ok || closing_ || emergency_aborted_ || error_ != core::DeviceError::None || !has_room()) {
+                    reject();
                     if (error_ == core::DeviceError::None && !closing_ && !emergency_aborted_) {
                         error_ = core::DeviceError::BufferOverflow;
                     }
                     return false;
                 }
             } else if (policy_ == QueueOverflowPolicy::DropAndRecordGap) {
-                ++statistics_.rejected;
+                reject();
                 ++statistics_.gaps_detected;
                 pending_gap_ = true;
                 return false;
             } else { // StopOnOverflow
-                ++statistics_.rejected;
+                reject();
                 error_ = core::DeviceError::BufferOverflow;
                 return false;
             }
@@ -202,6 +228,7 @@ public:
     [[nodiscard]] Statistics statistics() const {
         std::lock_guard lock(mutex_);
         auto snapshot = statistics_;
+        snapshot.memory_budget_bytes = memory_budget_;
         snapshot.occupied_slots = size_;
         snapshot.in_flight_bytes = in_flight_bytes_;
         snapshot.retained_bytes = retained_bytes_;
@@ -251,6 +278,40 @@ private:
         for (const auto& channel : batch.raw_channels)
             bytes += channel.capacity() * sizeof(core::RawSample);
         return bytes;
+    }
+
+    // Bytes a submitted block will hold once copied into a slot (vector sizes,
+    // not capacities; a reused slot may keep more).
+    static size_t incoming_bytes(const core::SampleBatch& batch, std::optional<size_t> prefix_points) noexcept {
+        size_t bytes = sizeof(Slot) + batch.session_id.size() + 1;
+        if (!prefix_points) bytes += batch.trailing_adc_words.size() * sizeof(core::RawSample);
+        for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
+            const size_t volts = prefix_points ? std::min(batch.channels[ch].size(), *prefix_points)
+                                               : batch.channels[ch].size();
+            const size_t raw = prefix_points ? std::min(batch.raw_channels[ch].size(), *prefix_points)
+                                             : batch.raw_channels[ch].size();
+            bytes += volts * sizeof(core::VoltageSample) + raw * sizeof(core::RawSample);
+        }
+        return bytes;
+    }
+
+    // Runs with the lock held, on an empty queue. Slots are reused from 0, so
+    // only slots past the usual depth grew during the backlog; release those
+    // once they hold more than a quarter of the budget (16 MiB without one).
+    void trim_after_backlog() noexcept {
+        static constexpr size_t keep_slots = 64;
+        const size_t limit = memory_budget_ ? memory_budget_ / 4 : size_t{16} << 20;
+        if (retained_bytes_ <= limit || slots_.size() <= keep_slots) return;
+        size_t released = 0;
+        for (size_t i = keep_slots; i < slots_.size(); ++i) {
+            auto& entry = slots_[i];
+            if (!entry.retained_bytes) continue;
+            released += entry.retained_bytes - empty_slot_bytes_;
+            entry.batch = core::SampleBatch{};
+            entry.retained_bytes = 0;
+        }
+        retained_bytes_ -= released;
+        statistics_.trimmed_bytes += released;
     }
 
     void abandon_pending() noexcept {
@@ -321,7 +382,10 @@ private:
                 // Restart at slot 0 whenever the queue drains, so only the slots
                 // needed by the peak backlog ever grow. A large capacity then
                 // costs memory only during the stall that uses it.
-                if (--size_ == 0) head_ = 0;
+                if (--size_ == 0) {
+                    head_ = 0;
+                    trim_after_backlog();
+                }
             } else if (!emergency_aborted_) {
                 error_ = result.error();
             }
@@ -361,6 +425,7 @@ private:
     Sink sink_;
     Flush flush_;
     PendingProbe has_pending_;
+    size_t memory_budget_{0};
     QueueOverflowPolicy policy_{QueueOverflowPolicy::StopOnOverflow};
     const std::chrono::milliseconds flush_interval_;
     std::chrono::milliseconds block_timeout_{1000};

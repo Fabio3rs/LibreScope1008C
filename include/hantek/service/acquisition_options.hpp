@@ -51,6 +51,9 @@ struct AcquisitionOptions {
     std::optional<float> sim_ch1_hz;
     recording::QueueOverflowPolicy queue_policy = recording::QueueOverflowPolicy::StopOnOverflow;
     uint64_t queue_blocks = recording::RecordingQueue::default_capacity;
+    // Bytes the recording queue may hold; nullopt picks 5% of the available RAM
+    // (16 MiB..512 MiB), 0 leaves only the block count as the limit.
+    std::optional<uint64_t> queue_memory_bytes;
     uint64_t flush_ms = static_cast<uint64_t>(recording::RecordingQueue::default_flush_interval.count());
     uint64_t status_interval_s = 0; // 0: live line every 500 ms; N: one status line every N s
 };

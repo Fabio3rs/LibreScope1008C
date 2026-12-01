@@ -11,6 +11,9 @@
 #include <algorithm>
 #include <limits>
 #include <random>
+#include <condition_variable>
+#include <deque>
+#include <thread>
 
 namespace hantek::recording {
 
@@ -18,6 +21,144 @@ static std::string utf8_path(const std::filesystem::path& path) {
     const auto utf8 = path.u8string();
     return {utf8.begin(), utf8.end()};
 }
+
+// Writes the manifest to a staged file and publishes it; with sync, the file and
+// then its directory are synced, so a published manifest survives a power loss.
+static std::expected<void, core::DeviceError> publish_manifest(
+    const std::filesystem::path& manifest_path, const std::string& json_text, bool replace, bool sync) {
+    core::StagedOutput staging;
+    const auto failure = [&](const char* operation, int error = 0) {
+        const auto path = utf8_path(manifest_path);
+        if (error)
+            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s, errno=%d): %s\n",
+                         operation, error, path.c_str());
+        else
+            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s): %s\n", operation, path.c_str());
+        return std::unexpected(core::DeviceError::IoError);
+    };
+    if (!staging.prepare(manifest_path, replace)) return failure("preparar");
+#ifdef _WIN32
+    auto* file = _wfopen(staging.file().c_str(), L"wb");
+#else
+    auto* file = std::fopen(staging.file().c_str(), "wb");
+#endif
+    if (!file) return failure("abrir temporario", errno);
+    const char* failed_operation = nullptr;
+    if (std::fwrite(json_text.data(), 1, json_text.size(), file) != json_text.size())
+        failed_operation = "escrever";
+    else if (std::fflush(file) != 0 || std::ferror(file))
+        failed_operation = "flush";
+    else if (sync && !sync_flushed_file(file))
+        failed_operation = "sincronizar";
+    const int stream_error = failed_operation ? errno : 0;
+    const int close_status = std::fclose(file);
+    if (failed_operation) return failure(failed_operation, stream_error);
+    if (close_status != 0) return failure("fechar temporario", errno);
+    if (!staging.publish(manifest_path, replace)) return failure("publicar");
+#ifndef _WIN32
+    if (sync && !sync_parent_directory(manifest_path))
+        return failure("sincronizar diretorio", errno);
+#endif
+    return {};
+}
+
+// Syncs closed segments and publishes the manifest checkpoint that lists them,
+// in submission order, off the writer thread. It touches only the data in each
+// job, never the RotatingCaptureWriter, so the writer can be moved freely.
+class RotatingCaptureWriter::DurabilityWorker {
+public:
+    struct Job {
+        std::filesystem::path segment;
+        std::filesystem::path manifest;
+        std::string manifest_json;
+        bool replace{false};
+    };
+
+    DurabilityWorker() : thread_([this] { run(); }) {}
+    ~DurabilityWorker() {
+        {
+            std::lock_guard lock(mutex_);
+            stop_ = true;
+        }
+        work_.notify_one();
+        thread_.join(); // Finishes the queued jobs first.
+    }
+    DurabilityWorker(const DurabilityWorker&) = delete;
+    DurabilityWorker& operator=(const DurabilityWorker&) = delete;
+
+    // Blocks only when kMaxPending rotations are still waiting for their sync,
+    // which falls back to the old behaviour of syncing in line.
+    void submit(Job job) {
+        std::unique_lock lock(mutex_);
+        space_.wait(lock, [this] { return jobs_.size() < kMaxPending; });
+        jobs_.push_back(std::move(job));
+        work_.notify_one();
+    }
+
+    [[nodiscard]] std::expected<void, core::DeviceError> drain() {
+        std::unique_lock lock(mutex_);
+        idle_.wait(lock, [this] { return jobs_.empty() && !busy_; });
+        if (failed_) return std::unexpected(core::DeviceError::IoError);
+        return {};
+    }
+
+    [[nodiscard]] bool failed() const {
+        std::lock_guard lock(mutex_);
+        return failed_;
+    }
+
+    [[nodiscard]] uint64_t max_sync_ns() const noexcept { return max_sync_ns_.load(std::memory_order_relaxed); }
+
+private:
+    static constexpr size_t kMaxPending = 2;
+
+    void run() {
+        std::unique_lock lock(mutex_);
+        for (;;) {
+            work_.wait(lock, [this] { return stop_ || !jobs_.empty(); });
+            if (jobs_.empty()) return;
+            Job job = std::move(jobs_.front());
+            jobs_.pop_front();
+            busy_ = true;
+            space_.notify_one();
+            // After a failure, later checkpoints would describe data that may not be
+            // durable; the final manifest written by close() replaces them.
+            const bool skip = failed_;
+            lock.unlock();
+
+            bool ok = true;
+            const auto started = std::chrono::steady_clock::now();
+            if (!skip) {
+                ok = sync_closed_file(job.segment);
+                if (!ok)
+                    std::fprintf(stderr, "[LSREC] Falha ao sincronizar segmento (errno=%d): %s\n",
+                                 errno, utf8_path(job.segment).c_str());
+                else
+                    ok = publish_manifest(job.manifest, job.manifest_json, job.replace, true).has_value();
+            }
+            const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - started).count());
+            if (elapsed > max_sync_ns_.load(std::memory_order_relaxed))
+                max_sync_ns_.store(elapsed, std::memory_order_relaxed);
+
+            lock.lock();
+            busy_ = false;
+            if (!ok) failed_ = true;
+            if (jobs_.empty()) idle_.notify_all();
+        }
+    }
+
+    mutable std::mutex mutex_;
+    std::condition_variable work_;
+    std::condition_variable space_;
+    std::condition_variable idle_;
+    std::deque<Job> jobs_;
+    bool busy_{false};
+    bool stop_{false};
+    bool failed_{false};
+    std::atomic_uint64_t max_sync_ns_{0};
+    std::thread thread_; // Last: starts after the state above exists.
+};
 
 RotatingCaptureWriter::RotatingCaptureWriter() = default;
 
@@ -59,6 +200,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     completed_segments_ = std::move(other.completed_segments_);
     is_open_ = other.is_open_;
     disk_space_provider_ = std::move(other.disk_space_provider_);
+    durability_ = std::move(other.durability_);
     other.is_open_ = false;
 }
 
@@ -98,6 +240,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     completed_segments_ = std::move(other.completed_segments_);
     is_open_ = other.is_open_;
     disk_space_provider_ = std::move(other.disk_space_provider_);
+    durability_ = std::move(other.durability_);
     other.is_open_ = false;
     return *this;
 }
@@ -172,11 +315,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
     return {};
 }
 
-std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason, bool terminal_gap, bool complete) {
+std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason, bool terminal_gap, bool complete, bool defer_sync) {
     if (!current_writer_.is_open()) return {};
 
     auto close_res = current_writer_.close(terminal_gap, reason,
-                                           complete && policy_.enable_completion_trailer, policy_.sync_segments);
+                                           complete && policy_.enable_completion_trailer,
+                                           policy_.sync_segments && !defer_sync);
     if (!close_res) {
         std::fprintf(stderr, "[LSREC] Falha ao fechar segmento: %s\n", utf8_path(current_segment_path_).c_str());
         return close_res;
@@ -247,6 +391,14 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     session_uuid_[6] = (session_uuid_[6] & 0x0f) | 0x40;
     session_uuid_[8] = (session_uuid_[8] & 0x3f) | 0x80;
     max_rotation_ns_.store(0, std::memory_order_relaxed);
+    durability_.reset();
+    if (policy_.sync_segments && policy_.background_sync) {
+        try {
+            durability_ = std::make_unique<DurabilityWorker>();
+        } catch (const std::exception&) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
+    }
     global_total_blocks_ = 0;
     global_total_samples_per_channel_ = 0;
     completed_segments_.clear();
@@ -269,6 +421,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
+    if (durability_ && durability_->failed()) return std::unexpected(core::DeviceError::IoError);
 
     // 1. Verificação contínua de espaço em disco
     if (auto reserve = check_disk_reserve(); !reserve) {
@@ -298,12 +451,18 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
 
     if (should_rotate) {
         const auto rotation_start = std::chrono::steady_clock::now();
-        auto close_res = close_current_segment(ClosureReason::Normal);
+        const bool background = durability_ != nullptr;
+        auto close_res = close_current_segment(ClosureReason::Normal, false, true, background);
         if (!close_res) {
             is_open_ = false;
             return close_res;
         }
-        if (auto checkpoint = write_manifest(ClosureReason::Interrupted, false); !checkpoint) {
+        if (background) {
+            durability_->submit({completed_segments_.back().file_path, manifest_path_,
+                                 manifest_json(ClosureReason::Interrupted, false),
+                                 manifest_published_ || creation_ == CaptureCreation::Replace});
+            manifest_published_ = true;
+        } else if (auto checkpoint = write_manifest(ClosureReason::Interrupted, false); !checkpoint) {
             is_open_ = false;
             return checkpoint;
         }
@@ -355,6 +514,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
 std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
     std::lock_guard lock(mutex_);
     if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (durability_ && durability_->failed()) return std::unexpected(core::DeviceError::IoError);
     return current_writer_.flush();
 }
 
@@ -364,8 +524,23 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReaso
 
     auto close_res = close_current_segment(reason, terminal_gap, complete);
     is_open_ = false;
-    if (!close_res) return close_res;
-    return write_manifest(reason, complete && !terminal_gap);
+    if (!close_res) {
+        (void)drain_background_sync();
+        durability_.reset();
+        return close_res;
+    }
+    auto manifest = write_manifest(reason, complete && !terminal_gap);
+    durability_.reset();
+    return manifest;
+}
+
+uint64_t RotatingCaptureWriter::max_segment_sync_ns() const noexcept {
+    std::lock_guard lock(mutex_);
+    return durability_ ? durability_->max_sync_ns() : 0;
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::drain_background_sync() {
+    return durability_ ? durability_->drain() : std::expected<void, core::DeviceError>{};
 }
 
 bool RotatingCaptureWriter::is_open() const noexcept {
@@ -403,7 +578,7 @@ size_t RotatingCaptureWriter::current_segment_index() const noexcept {
     return current_segment_index_;
 }
 
-std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(ClosureReason reason, bool final) {
+std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool final) const {
     using namespace json11;
 
     Json::array segments_arr;
@@ -443,43 +618,19 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     root["total_samples_per_channel"] = std::to_string(global_total_samples_per_channel_);
     root["segments"] = segments_arr;
 
-    const std::string json_text = Json(root).dump();
-    core::StagedOutput staging;
+    return Json(root).dump();
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(ClosureReason reason, bool final) {
+    // Queued checkpoints go first, so the manifests on disk never go back in time.
+    const auto drained = drain_background_sync();
     const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
-    const auto failure = [&](const char* operation, int error = 0) {
-        const auto path = utf8_path(manifest_path_);
-        if (error)
-            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s, errno=%d): %s\n",
-                         operation, error, path.c_str());
-        else
-            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s): %s\n", operation, path.c_str());
-        return std::unexpected(core::DeviceError::IoError);
-    };
-    if (!staging.prepare(manifest_path_, replace)) return failure("preparar");
-#ifdef _WIN32
-    auto* file = _wfopen(staging.file().c_str(), L"wb");
-#else
-    auto* file = std::fopen(staging.file().c_str(), "wb");
-#endif
-    if (!file) return failure("abrir temporario", errno);
-    const char* failed_operation = nullptr;
-    if (std::fwrite(json_text.data(), 1, json_text.size(), file) != json_text.size())
-        failed_operation = "escrever";
-    else if (std::fflush(file) != 0 || std::ferror(file))
-        failed_operation = "flush";
-    else if (policy_.sync_segments && !sync_flushed_file(file))
-        failed_operation = "sincronizar";
-    const int stream_error = failed_operation ? errno : 0;
-    const int close_status = std::fclose(file);
-    if (failed_operation) return failure(failed_operation, stream_error);
-    if (close_status != 0) return failure("fechar temporario", errno);
-    if (!staging.publish(manifest_path_, replace)) return failure("publicar");
+    if (auto published = publish_manifest(manifest_path_, manifest_json(reason, final), replace,
+                                          policy_.sync_segments); !published) {
+        return published;
+    }
     manifest_published_ = true;
-#ifndef _WIN32
-    if (policy_.sync_segments && !sync_parent_directory(manifest_path_))
-        return failure("sincronizar diretorio", errno);
-#endif
-    return {};
+    return drained;
 }
 
 } // namespace hantek::recording

@@ -49,7 +49,9 @@ void print_help(const char* prog) {
               << "  --rotate-seconds N        Rotaciona entre blocos apos N segundos por segmento\n"
               << "  --disk-reserve-bytes N    Reserva N bytes livres em disco durante a gravacao\n"
               << "  --usb-timing              Mede A2 e, em Roll/Scan, consultas e drenagens USB\n"
-              << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 1024)\n"
+              << "  --queue-blocks N          Blocos em espera para o gravador (2..4096, padrao 4096)\n"
+              << "  --queue-memory-bytes N    Teto de RAM da fila de gravacao (0 = sem teto;\n"
+              << "                            padrao: 5% da RAM disponivel, entre 16 MiB e 512 MiB)\n"
               << "  --queue-policy <stop|drop|block> Em fila cheia: para (padrao), descarta com lacuna ou aguarda vaga\n"
               << "  --flush-ms N              Intervalo de flush do buffer C (1..60000, padrao 250)\n"
               << "  --status-interval N       Uma linha de status a cada N s (1..86400), para logs e journald\n"
@@ -109,11 +111,11 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
     auto& queue_blocks = o.queue_blocks;
     auto& flush_ms = o.flush_ms;
     bool help = false;
-    constexpr std::array<std::string_view, 25> options{
+    constexpr std::array<std::string_view, 26> options{
         "--range", "--trigger-level",
         "--channel-mask", "--trigger-edge", "--trigger-channel",
         "--device", "--output", "--duration", "--samples", "--rate", "--channels", "--mode", "--storage", "--trigger", "--pre-trigger",
-        "--probe", "--invert", "--queue-policy", "--queue-blocks", "--flush-ms", "--status-interval", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
+        "--probe", "--invert", "--queue-policy", "--queue-blocks", "--queue-memory-bytes", "--flush-ms", "--status-interval", "--rotate-bytes", "--rotate-seconds", "--disk-reserve-bytes", "--sim-ch1-hz"
     };
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -263,6 +265,10 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
         } else if (arg == "--status-interval") {
             valid = parse_nonnegative(value, o.status_interval_s) && o.status_interval_s >= 1 &&
                     o.status_interval_s <= 86'400;
+        } else if (arg == "--queue-memory-bytes") {
+            uint64_t bytes = 0;
+            valid = parse_nonnegative(value, bytes);
+            if (valid) o.queue_memory_bytes = bytes;
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;

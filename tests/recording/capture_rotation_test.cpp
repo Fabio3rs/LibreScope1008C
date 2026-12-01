@@ -532,3 +532,62 @@ TEST(CaptureRotationTest, RotationCountsAcquisitionErrorAsOneGap) {
         EXPECT_EQ(report.trailer_overruns, (i == 0 ? 1u : 0u));
     }
 }
+
+TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure) {
+    const auto read_manifest = [](const std::filesystem::path& p) {
+        std::ifstream is(p);
+        std::stringstream ss;
+        ss << is.rdbuf();
+        std::string err;
+        return json11::Json::parse(ss.str(), err);
+    };
+    RotationPolicy policy;
+    policy.max_segment_bytes = 8 * 1024;
+    policy.min_disk_free_bytes = 1024;
+    policy.sync_segments = true;
+
+    for (const bool background : {true, false}) {
+        test::TempDirectory temp;
+        const auto base = temp.path() / "bg_sync.lsrec";
+        policy.background_sync = background;
+        RotatingCaptureWriter writer;
+        ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
+                                CaptureCreation::Exclusive, std::nullopt, policy).has_value());
+        for (uint64_t i = 0; i < 8; ++i) ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
+        // The writer may be moved mid-session; queued syncs do not refer to it.
+        RotatingCaptureWriter moved = std::move(writer);
+        for (uint64_t i = 8; i < 15; ++i) ASSERT_TRUE(moved.write_batch(make_batch(i)).has_value());
+        EXPECT_EQ(moved.max_segment_sync_ns() > 0, background);
+        ASSERT_TRUE(moved.close(ClosureReason::Normal).has_value());
+
+        const auto segs = moved.segments();
+        ASSERT_GT(segs.size(), 2u);
+        const auto manifest = read_manifest(moved.manifest_path());
+        EXPECT_TRUE(manifest["final"].bool_value());
+        EXPECT_EQ(manifest["total_segments"].int_value(), static_cast<int>(segs.size()));
+        EXPECT_EQ(manifest["total_blocks"].string_value(), "15");
+        for (const auto& seg : segs) {
+            CaptureReader reader;
+            ASSERT_TRUE(reader.open(seg.file_path).has_value());
+            EXPECT_EQ(reader.audit_integrity().status, CaptureIntegrityStatus::Complete);
+        }
+    }
+
+    // A checkpoint that cannot be published surfaces on a later write and on close.
+    {
+        test::TempDirectory temp;
+        const auto base = temp.path() / "bg_fail.lsrec";
+        policy.background_sync = true;
+        RotatingCaptureWriter writer;
+        ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
+                                CaptureCreation::Exclusive, std::nullopt, policy).has_value());
+        std::filesystem::create_directory(writer.manifest_path()); // Blocks the exclusive publish.
+        bool failed = false;
+        for (uint64_t i = 0; i < 400 && !failed; ++i) {
+            failed = !writer.write_batch(make_batch(i)).has_value();
+            if (!failed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        EXPECT_TRUE(failed);
+        EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
+    }
+}

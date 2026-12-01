@@ -13,7 +13,7 @@ Type=exec
 User=%i
 SupplementaryGroups=plugdev
 Environment=LIBRESCOPE_RECORD_DIR=/home/%i/gravacoes
-Environment="LIBRESCOPE_RECORD_ARGS=--mode roll --channel-mask 255 --storage raw --rotate-seconds 300 --disk-reserve-bytes 1073741824 --queue-blocks 4096 --sync-on-close"
+Environment="LIBRESCOPE_RECORD_ARGS=--mode roll --channel-mask 255 --storage raw --rotate-seconds 300 --disk-reserve-bytes 1073741824 --queue-blocks 4096 --queue-policy drop --sync-on-close"
 EnvironmentFile=-/etc/librescope/record.conf
 # Each start opens a new session; the daemon never overwrites an existing one.
 ExecStart=/bin/sh -c 'exec @LIBRESCOPE_BINDIR@/librescope_acqd --device usb --duration 0 --status-interval 60 $LIBRESCOPE_RECORD_ARGS --output "$LIBRESCOPE_RECORD_DIR/sessao-$(date -u +%%Y%%m%%dT%%H%%M%%SZ).lsrec"'
@@ -24,6 +24,10 @@ Restart=on-failure
 RestartSec=10
 UMask=0022
 Nice=-5
+# The queue RAM is capped (--queue-memory-bytes, 5% of free RAM by default), so the
+# recorder is the last process the OOM killer should pick. An overflow drops blocks
+# and marks a gap (--queue-policy drop) instead of ending an unattended session.
+OOMScoreAdjust=-500
 IOSchedulingClass=best-effort
 IOSchedulingPriority=2
 NoNewPrivileges=yes
