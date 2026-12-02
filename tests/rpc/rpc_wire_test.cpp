@@ -69,16 +69,16 @@ Sample make_sample() {
     s.u8 = 0xAB;
     s.u16 = 0x1234;
     s.u32 = 0xDEADBEEF;
-    s.u64 = 0x0102030405060708ull;
+    s.u64 = 0x0102030405060708ULL;
     s.i8 = -2;
     s.i32 = -123456;
     s.i64 = std::numeric_limits<std::int64_t>::min();
-    s.f32 = -1.5f;
+    s.f32 = -1.5F;
     s.f64 = 3.25;
     s.flag = true;
     s.colour = Colour::Green;
     s.text = "CH1 \xc3\xa1";
-    s.samples = {0.0f, 1.0f, -2.5f, std::numeric_limits<float>::infinity()};
+    s.samples = {0.0F, 1.0F, -2.5F, std::numeric_limits<float>::infinity()};
     s.raw = {0, 0x0FFF, 0xFFFF};
     s.triple = {7, 8, 9};
     s.inners = {Inner{-1, std::nullopt}, Inner{300, "x"}};
@@ -99,7 +99,7 @@ TEST(RpcWireTest, RoundTrip) {
 
     std::vector<float> nan{std::numeric_limits<float>::quiet_NaN()};
     const auto decoded = decode<std::vector<float>>(encode(nan));
-    ASSERT_EQ(decoded.size(), 1u);
+    ASSERT_EQ(decoded.size(), 1U);
     EXPECT_TRUE(std::isnan(decoded[0]));
     EXPECT_TRUE(decode<std::vector<float>>(encode(std::vector<float>{})).empty());
 }
@@ -109,7 +109,7 @@ TEST(RpcWireTest, GoldenVector) {
     const Bytes expected{0x02, 0x01, 0x01, 0x02, 0x00, 0x00, 0x00, 'h', 'i'};
     EXPECT_EQ(encode(inner), expected);
     const Bytes floats{0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3F, 0x00, 0x00, 0x20, 0xC0};
-    EXPECT_EQ(encode(std::vector<float>{1.0f, -2.5f}), floats);
+    EXPECT_EQ(encode(std::vector<float>{1.0F, -2.5F}), floats);
     const Bytes f64{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0A, 0x40};
     EXPECT_EQ(encode(3.25), f64);
     const Bytes i64{0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -164,13 +164,13 @@ TEST(RpcWireTest, FramingPartialAndBatched) {
         }
     }
     EXPECT_FALSE(assembler.failed());
-    ASSERT_EQ(headers.size(), 3u);
-    EXPECT_EQ(assembler.buffered(), 0u);
+    ASSERT_EQ(headers.size(), 3U);
+    EXPECT_EQ(assembler.buffered(), 0U);
     EXPECT_EQ(headers[0].kind, MessageKind::Request);
     EXPECT_EQ(headers[0].id, Echo::id);
-    EXPECT_EQ(headers[0].request_id, 7u);
+    EXPECT_EQ(headers[0].request_id, 7U);
     EXPECT_EQ(headers[1].kind, MessageKind::Event);
-    EXPECT_EQ(decode<std::uint32_t>(payloads[1]), 42u);
+    EXPECT_EQ(decode<std::uint32_t>(payloads[1]), 42U);
     EXPECT_EQ(decode<Inner>(payloads[2]), (Inner{2, std::nullopt}));
 
     FrameAssembler batch;
@@ -238,7 +238,7 @@ TEST(RpcWireTest, Dispatch) {
 
     auto first = out.next();
     ASSERT_TRUE(first.has_value());
-    EXPECT_EQ(first->header.request_id, 1u);
+    EXPECT_EQ(first->header.request_id, 1U);
     const auto echo = decode_response<Echo>(*first);
     ASSERT_TRUE(echo.has_value());
     EXPECT_EQ(echo->a, 42);
@@ -253,13 +253,13 @@ TEST(RpcWireTest, Dispatch) {
 
     auto third = out.next();
     ASSERT_TRUE(third.has_value());
-    EXPECT_EQ(third->header.request_id, 3u);
+    EXPECT_EQ(third->header.request_id, 3U);
     EXPECT_NE(third->header.flags & FrameFlags::Error, 0);
     EXPECT_EQ(decode<RpcError>(third->payload).code, ErrorCode::UnknownMethod);
 
     auto fourth = out.next();
     ASSERT_TRUE(fourth.has_value());
-    EXPECT_EQ(fourth->header.request_id, 4u);
+    EXPECT_EQ(fourth->header.request_id, 4U);
     EXPECT_EQ(decode<RpcError>(fourth->payload).code, ErrorCode::MalformedRequest);
 
     EXPECT_FALSE(out.next().has_value());

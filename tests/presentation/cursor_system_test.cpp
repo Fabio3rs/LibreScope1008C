@@ -179,7 +179,8 @@ void test_cursor_delta_time_zero_protection() {
 // 6. Comportamento em gaps e limites do buffer
 void test_cursor_tracking_gap_and_out_of_bounds() {
     constexpr double rate = 1'000.0;
-    std::vector<float> samples = { 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f, 5.0f };
+    std::vector<float> samples = {
+        1.0F, 2.0F, std::numeric_limits<float>::quiet_NaN(), 4.0F, 5.0F};
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double infinity = std::numeric_limits<double>::infinity();
     TEST_ASSERT(!CursorSystem::sample_at_time(samples, nan, 0.0, 0.0).second);
@@ -236,7 +237,7 @@ void test_oscilloscope_controller_cursor_integration() {
     batch.time_quality = TimeQuality::HardwareClock;
     batch.channels[0].resize(1000);
     for (size_t i = 0; i < 1000; ++i) {
-        batch.channels[0][i] = 5.0f; // 5 V DC constante
+        batch.channels[0][i] = 5.0F; // 5 V DC constante
     }
     batch.transforms[0].unit = PhysicalUnit::Volts;
 

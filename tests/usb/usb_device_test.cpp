@@ -32,7 +32,7 @@ TEST(UsbDeviceMockTest, LifecycleAndSyncHandshake) {
     EXPECT_EQ(info_res->product, "1008C USB Automotive Oscilloscope");
 
     dev.close();
-    ASSERT_GE(mock_ptr->recorded_writes.size(), 6u);
+    ASSERT_GE(mock_ptr->recorded_writes.size(), 6U);
     EXPECT_EQ(mock_ptr->recorded_writes[0][0], 0xB0);
     EXPECT_EQ(mock_ptr->recorded_writes[1][0], 0xF3);
     EXPECT_EQ(mock_ptr->recorded_writes[2][0], 0xA0);

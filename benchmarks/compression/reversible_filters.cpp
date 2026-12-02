@@ -12,7 +12,8 @@ constexpr uint16_t zigzag_encode_i32_to_u16(int32_t d) noexcept {
 }
 
 constexpr int32_t zigzag_decode_u16_to_i32(uint16_t z) noexcept {
-    return (z & 1u) ? -static_cast<int32_t>((z + 1u) >> 1) : static_cast<int32_t>(z >> 1);
+    return (z & 1U) ? -static_cast<int32_t>((z + 1U) >> 1)
+                    : static_cast<int32_t>(z >> 1);
 }
 
 void pack12_samples(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
@@ -22,18 +23,19 @@ void pack12_samples(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
     size_t i = 0;
     size_t o = 0;
     while (i + 1 < n) {
-        const uint16_t a = in[i] & 0x0FFFu;
-        const uint16_t b = in[i + 1] & 0x0FFFu;
-        out[o] = static_cast<uint8_t>(a & 0xFFu);
-        out[o + 1] = static_cast<uint8_t>(((a >> 8) & 0x0Fu) | ((b & 0x0Fu) << 4));
-        out[o + 2] = static_cast<uint8_t>((b >> 4) & 0xFFu);
+        const uint16_t a = in[i] & 0x0FFFU;
+        const uint16_t b = in[i + 1] & 0x0FFFU;
+        out[o] = static_cast<uint8_t>(a & 0xFFU);
+        out[o + 1] =
+            static_cast<uint8_t>(((a >> 8) & 0x0FU) | ((b & 0x0FU) << 4));
+        out[o + 2] = static_cast<uint8_t>((b >> 4) & 0xFFU);
         i += 2;
         o += 3;
     }
     if (i < n) {
-        const uint16_t a = in[i] & 0x0FFFu;
-        out[o] = static_cast<uint8_t>(a & 0xFFu);
-        out[o + 1] = static_cast<uint8_t>((a >> 8) & 0x0Fu);
+        const uint16_t a = in[i] & 0x0FFFU;
+        out[o] = static_cast<uint8_t>(a & 0xFFU);
+        out[o + 1] = static_cast<uint8_t>((a >> 8) & 0x0FU);
     }
 }
 
@@ -49,7 +51,7 @@ bool unpack12_samples(std::span<const uint8_t> in, size_t n, std::vector<uint16_
         const uint8_t b0 = in[i];
         const uint8_t b1 = in[i + 1];
         const uint8_t b2 = in[i + 2];
-        out[o] = static_cast<uint16_t>(b0 | ((b1 & 0x0Fu) << 8));
+        out[o] = static_cast<uint16_t>(b0 | ((b1 & 0x0FU) << 8));
         out[o + 1] = static_cast<uint16_t>((b1 >> 4) | (static_cast<uint16_t>(b2) << 4));
         i += 3;
         o += 2;
@@ -57,10 +59,10 @@ bool unpack12_samples(std::span<const uint8_t> in, size_t n, std::vector<uint16_
     if (o < n) {
         const uint8_t b0 = in[i];
         const uint8_t b1 = in[i + 1];
-        if ((b1 & 0xF0u) != 0) {
+        if ((b1 & 0xF0U) != 0) {
             return false;
         }
-        out[o] = static_cast<uint16_t>(b0 | ((b1 & 0x0Fu) << 8));
+        out[o] = static_cast<uint16_t>(b0 | ((b1 & 0x0FU) << 8));
     }
     return true;
 }
@@ -72,7 +74,7 @@ void byte_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
     uint8_t* hi = out.data() + n;
     for (size_t i = 0; i < n; ++i) {
         const uint16_t v = in[i];
-        lo[i] = static_cast<uint8_t>(v & 0xFFu);
+        lo[i] = static_cast<uint8_t>(v & 0xFFU);
         hi[i] = static_cast<uint8_t>(v >> 8);
     }
 }
@@ -97,7 +99,7 @@ void bit_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
     for (size_t i = 0; i < n; ++i) {
         const uint16_t v = in[i];
         const size_t byte_idx = i >> 3;
-        const uint8_t bit_mask = static_cast<uint8_t>(1u << (i & 7u));
+        const uint8_t bit_mask = static_cast<uint8_t>(1U << (i & 7U));
         for (size_t b = 0; b < 16; ++b) {
             if (v & (uint16_t{1} << b)) {
                 out[b * plane_bytes + byte_idx] |= bit_mask;
@@ -114,9 +116,9 @@ bool bit_unshuffle_u16(std::span<const uint8_t> in, size_t n, std::vector<uint16
     out.assign(n, 0);
     for (size_t b = 0; b < 16; ++b) {
         const uint8_t* plane = in.data() + b * plane_bytes;
-        const uint16_t val_bit = static_cast<uint16_t>(1u << b);
+        const uint16_t val_bit = static_cast<uint16_t>(1U << b);
         for (size_t i = 0; i < n; ++i) {
-            if (plane[i >> 3] & (1u << (i & 7u))) {
+            if (plane[i >> 3] & (1U << (i & 7U))) {
                 out[i] |= val_bit;
             }
         }
@@ -133,10 +135,10 @@ void byte_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
     uint8_t* p3 = p2 + n;
     for (size_t i = 0; i < n; ++i) {
         const uint32_t v = in[i];
-        p0[i] = static_cast<uint8_t>(v & 0xFFu);
-        p1[i] = static_cast<uint8_t>((v >> 8) & 0xFFu);
-        p2[i] = static_cast<uint8_t>((v >> 16) & 0xFFu);
-        p3[i] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+        p0[i] = static_cast<uint8_t>(v & 0xFFU);
+        p1[i] = static_cast<uint8_t>((v >> 8) & 0xFFU);
+        p2[i] = static_cast<uint8_t>((v >> 16) & 0xFFU);
+        p3[i] = static_cast<uint8_t>((v >> 24) & 0xFFU);
     }
 }
 
@@ -165,7 +167,7 @@ void bit_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
     for (size_t i = 0; i < n; ++i) {
         const uint32_t v = in[i];
         const size_t byte_idx = i >> 3;
-        const uint8_t bit_mask = static_cast<uint8_t>(1u << (i & 7u));
+        const uint8_t bit_mask = static_cast<uint8_t>(1U << (i & 7U));
         for (size_t b = 0; b < 32; ++b) {
             if (v & (uint32_t{1} << b)) {
                 out[b * plane_bytes + byte_idx] |= bit_mask;
@@ -184,7 +186,7 @@ bool bit_unshuffle_u32(std::span<const uint8_t> in, size_t n, std::vector<uint32
         const uint8_t* plane = in.data() + b * plane_bytes;
         const uint32_t val_bit = uint32_t{1} << b;
         for (size_t i = 0; i < n; ++i) {
-            if (plane[i >> 3] & (1u << (i & 7u))) {
+            if (plane[i >> 3] & (1U << (i & 7U))) {
                 out[i] |= val_bit;
             }
         }
@@ -256,9 +258,11 @@ void apply_delta1_mod12(std::span<const uint16_t> in, size_t ch_count, size_t pt
         const size_t base = ch * pts;
         uint16_t prev = 0;
         for (size_t i = 0; i < pts; ++i) {
-            const uint16_t cur = in[base + i] & 0x0FFFu;
-            const uint16_t diff = static_cast<uint16_t>((cur - prev) & 0x0FFFu);
-            const int32_t signed_d = (diff >= 2048u) ? static_cast<int32_t>(diff) - 4096 : static_cast<int32_t>(diff);
+            const uint16_t cur = in[base + i] & 0x0FFFU;
+            const uint16_t diff = static_cast<uint16_t>((cur - prev) & 0x0FFFU);
+            const int32_t signed_d = (diff >= 2048U)
+                                         ? static_cast<int32_t>(diff) - 4096
+                                         : static_cast<int32_t>(diff);
             out[base + i] = zigzag_encode_i32_to_u16(signed_d); // in [0..4095]
             prev = cur;
         }
@@ -339,7 +343,7 @@ bool encode_raw16_planar(
     }
     if (filter == RawFilter::Pack12 || filter == RawFilter::Delta1Mod12Pack12) {
         if (std::ranges::any_of(planar_samples,
-                                [](uint16_t v) { return v > 4095u; })) {
+                                [](uint16_t v) { return v > 4095U; })) {
             return false;
         }
     }

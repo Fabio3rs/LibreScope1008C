@@ -157,9 +157,11 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
         return reject(
             "pre_trigger_percent requires an integer 0..100, or 50 at rate 0");
     }
-    const auto active = [&](std::size_t ch) { return (c.channel_mask >> ch) & 1u; };
+    const auto active = [&](std::size_t ch) {
+        return (c.channel_mask >> ch) & 1U;
+    };
     if (trigger.channel > 8 ||
-        (trigger.channel && !active(trigger.channel - 1u))) {
+        (trigger.channel && !active(trigger.channel - 1U))) {
         return reject("trigger_channel requires an active USB triggered input from 1 to 8");
     }
     for (std::size_t ch = 0; ch < 8; ++ch) {
@@ -179,7 +181,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
     trigger_input.range = c.ranges[static_cast<std::size_t>(source_channel - 1)];
     trigger_input.probe_attenuation = static_cast<float>(
         calibration::get_standard_probe(c.probes[static_cast<std::size_t>(source_channel - 1)]).scale_factor);
-    const bool source_inverted = (c.invert_mask >> (source_channel - 1)) & 1u;
+    const bool source_inverted = (c.invert_mask >> (source_channel - 1)) & 1U;
     const auto level = static_cast<float>(source_inverted ? -trigger.level_volts : trigger.level_volts);
     if (triggered_usb &&
         (!std::isfinite(trigger.level_volts) ||
@@ -199,7 +201,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
     if (c.device != config_.device && generator_may_be_active()) {
         return reject("stop the generator before changing device");
     }
-    if (c.history_bytes && *c.history_bytes > 512u * 1024 * 1024) {
+    if (c.history_bytes && *c.history_bytes > 512U * 1024 * 1024) {
         return reject("history_bytes requires bytes from 0 to 512 MiB");
     }
 
@@ -366,7 +368,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
     for (std::size_t ch = 0; ch < 8; ++ch) {
         if (config_.ranges[ch] != core::VoltageRange::Range_20V) {
             run.channel_settings[ch].range = config_.ranges[ch];
-            run.ranges_specified |= static_cast<uint8_t>(1u << ch);
+            run.ranges_specified |= static_cast<uint8_t>(1U << ch);
         }
         if (config_.probes[ch] != calibration::ProbeType::Voltage1X) {
             const auto spec = calibration::get_standard_probe(config_.probes[ch]);
@@ -453,7 +455,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure_history(std::uint64_t bytes) {
     std::lock_guard lock(mutex_);
     refresh();
-    if (bytes > 512u * 1024 * 1024) {
+    if (bytes > 512U * 1024 * 1024) {
         return reject("history_bytes requires bytes from 0 to 512 MiB");
     }
     if (history_budget_ != bytes || preview_.history.status().budget != bytes) {

@@ -23,20 +23,20 @@ void test_ignition_secondary_synthetic() {
 
     const double sample_rate = 100000.0; // 100 kSa/s (dt = 10 us)
     const size_t n = 2000; // 20 ms
-    std::vector<float> samples(n, 0.0f);
+    std::vector<float> samples(n, 0.0F);
 
     // Gerar disparo sintético em t = 5 ms (índice 500)
     // 1. Dwell de carga: 2 ms a 5 ms (índices 200 a 500)
     for (size_t i = 200; i < 500; ++i) {
-        samples[i] = -0.5f - 0.5f * static_cast<float>(i - 200) / 300.0f;
+        samples[i] = -0.5F - 0.5F * static_cast<float>(i - 200) / 300.0F;
     }
 
     // 2. Pico de disparo (15.0 kV) em idx 500
-    samples[500] = 15.0f;
+    samples[500] = 15.0F;
 
     // 3. Patamar de queima (burn line): 1.5 ms (150 amostras, 1.8 kV)
     for (size_t i = 501; i < 650; ++i) {
-        samples[i] = 1.8f + 0.1f * std::sin(static_cast<float>(i) * 0.2f);
+        samples[i] = 1.8F + 0.1F * std::sin(static_cast<float>(i) * 0.2F);
     }
 
     // 4. Oscilações amortecidas da bobina: 4 períodos
@@ -107,7 +107,7 @@ void test_crankshaft_pattern_detection() {
 
     // Caso 1: Roda 60-2 Indutiva (58 dentes reais, 2 dentes ausentes)
     const size_t total_samples = static_cast<size_t>(rev_samples * 2.0); // 2 voltas
-    std::vector<float> ckp_60_2(total_samples, 0.0f);
+    std::vector<float> ckp_60_2(total_samples, 0.0F);
     const double tooth_period_samples = rev_samples / 60.0;
 
     for (size_t i = 0; i < total_samples; ++i) {
@@ -115,11 +115,11 @@ void test_crankshaft_pattern_detection() {
         double tooth_index = pos_in_rev / tooth_period_samples;
         if (tooth_index >= 58.0) {
             // Falha de 2 dentes
-            ckp_60_2[i] = 0.0f;
+            ckp_60_2[i] = 0.0F;
         } else {
             // Onda senoidal de dente indutivo (~ ±10V)
             double phase = 2.0 * PI * (tooth_index - std::floor(tooth_index));
-            ckp_60_2[i] = 10.0f * std::sin(phase);
+            ckp_60_2[i] = 10.0F * std::sin(phase);
         }
     }
 
@@ -136,17 +136,17 @@ void test_crankshaft_pattern_detection() {
     const double rps_hall = target_rpm_hall / 60.0;
     const double rev_samples_hall = sample_rate / rps_hall;
     const size_t total_samples_hall = static_cast<size_t>(rev_samples_hall * 2.0);
-    std::vector<float> ckp_36_1(total_samples_hall, 0.0f);
+    std::vector<float> ckp_36_1(total_samples_hall, 0.0F);
     const double tooth_samples_36 = rev_samples_hall / 36.0;
 
     for (size_t i = 0; i < total_samples_hall; ++i) {
         double pos_in_rev = std::fmod(static_cast<double>(i), rev_samples_hall);
         double tooth_index = pos_in_rev / tooth_samples_36;
         if (tooth_index >= 35.0) {
-            ckp_36_1[i] = 0.0f; // Falha
+            ckp_36_1[i] = 0.0F; // Falha
         } else {
             double frac = tooth_index - std::floor(tooth_index);
-            ckp_36_1[i] = (frac < 0.5) ? 5.0f : 0.0f; // Sinal digital Hall
+            ckp_36_1[i] = (frac < 0.5) ? 5.0F : 0.0F; // Sinal digital Hall
         }
     }
 
@@ -169,8 +169,8 @@ void test_ckp_cmp_correlation() {
     const double rev_samples = sample_rate / rps; // 2500 amostras por volta
     const size_t total_samples = static_cast<size_t>(rev_samples * 2.0);
 
-    std::vector<float> ckp(total_samples, 0.0f);
-    std::vector<float> cmp(total_samples, 0.0f);
+    std::vector<float> ckp(total_samples, 0.0F);
+    std::vector<float> cmp(total_samples, 0.0F);
     const double tooth_period_samples = rev_samples / 60.0;
 
     // Gerar CKP 60-2
@@ -179,14 +179,14 @@ void test_ckp_cmp_correlation() {
         double tooth = pos / tooth_period_samples;
         if (tooth < 58.0) {
             double phase = 2.0 * PI * (tooth - std::floor(tooth));
-            ckp[i] = 10.0f * std::sin(phase);
+            ckp[i] = 10.0F * std::sin(phase);
         }
     }
 
     // Gerar sinal CMP: borda positiva na metade da volta (180 graus de virabrequim)
     const size_t cmp_switch_idx = static_cast<size_t>(rev_samples * 0.5);
     for (size_t i = cmp_switch_idx; i < total_samples; ++i) {
-        cmp[i] = 5.0f;
+        cmp[i] = 5.0F;
     }
 
     auto corr = AutomotiveAnalyzer::correlate_ckp_cmp(ckp, cmp, sample_rate, 0, 1);
@@ -206,20 +206,21 @@ void test_injector_synthetic() {
 
     const double sample_rate = 50000.0; // 50 kSa/s (dt = 20 us)
     const size_t n = 2000;
-    std::vector<float> v_inj(n, 13.8f); // 13.8V bateria
-    std::vector<float> i_inj(n, 0.0f);
+    std::vector<float> v_inj(n, 13.8F); // 13.8V bateria
+    std::vector<float> i_inj(n, 0.0F);
 
     // Injeção de 3.0 ms começando em t = 5 ms (idx 250)
     // 3.0 ms = 150 amostras (idx 250 a 400)
     for (size_t i = 250; i < 400; ++i) {
-        v_inj[i] = 0.8f; // Transistor saturação terra
-        i_inj[i] = 1.2f * static_cast<float>(i - 250) / 150.0f; // Rampa de corrente
+        v_inj[i] = 0.8F; // Transistor saturação terra
+        i_inj[i] =
+            1.2F * static_cast<float>(i - 250) / 150.0F; // Rampa de corrente
     }
 
     // Pico indutivo de corte (flyback spike): 70.0V
-    v_inj[400] = 70.0f;
-    v_inj[401] = 45.0f;
-    v_inj[402] = 20.0f;
+    v_inj[400] = 70.0F;
+    v_inj[401] = 45.0F;
+    v_inj[402] = 20.0F;
 
     auto diag = AutomotiveAnalyzer::analyze_injector(v_inj, sample_rate, i_inj);
     assert(diag.valid);
@@ -247,14 +248,14 @@ void test_quality_and_edge_cases() {
     std::cout << "[TEST] test_quality_and_edge_cases..." << std::endl;
 
     // 1. Buffer insuficiente
-    std::vector<float> small(10, 1.0f);
+    std::vector<float> small(10, 1.0F);
     auto diag_small = AutomotiveAnalyzer::analyze_ignition(small, 10000.0);
     assert(!diag_small.valid);
     assert(diag_small.quality_assessment.find("insuficiente") != std::string::npos);
 
     // 2. Sinal com clipping / saturação
-    std::vector<float> clipped(500, 20.0f);
-    clipped[100] = 20.0f; // Saturação
+    std::vector<float> clipped(500, 20.0F);
+    clipped[100] = 20.0F; // Saturação
     auto diag_clip = AutomotiveAnalyzer::analyze_crankshaft(clipped, 10000.0);
     assert(!diag_clip.valid);
     assert(diag_clip.quality_assessment.find("saturação") != std::string::npos ||
@@ -263,7 +264,7 @@ void test_quality_and_edge_cases() {
     // 3. Roda fônica sem falha (senoide regular pura)
     std::vector<float> reg_wheel(1000);
     for (size_t i = 0; i < 1000; ++i) {
-        reg_wheel[i] = 5.0f * std::sin(static_cast<float>(i) * 0.3f);
+        reg_wheel[i] = 5.0F * std::sin(static_cast<float>(i) * 0.3F);
     }
     auto diag_no_missing = AutomotiveAnalyzer::analyze_crankshaft(reg_wheel, 20000.0);
     assert(!diag_no_missing.valid);
@@ -288,7 +289,7 @@ void test_oscilloscope_controller_automotive_integration() {
     batch.sample_rate_hz = 20'000.0;
     batch.time_quality = core::TimeQuality::HardwareClock;
     for (size_t i = 0; i < 1000; ++i) {
-        const auto sample = 5.0f * std::sin(static_cast<float>(i) * 0.3f);
+        const auto sample = 5.0F * std::sin(static_cast<float>(i) * 0.3F);
         batch.channels[0].push_back(sample);
         batch.channels[1].push_back(-sample);
     }

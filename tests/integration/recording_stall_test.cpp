@@ -125,8 +125,8 @@ void run_stall_scenario(bool resume) {
     ASSERT_TRUE(std::regex_search(result.stdout_bytes, m, counters_re)) << result.stdout_bytes;
     const unsigned long long rejected = std::stoull(m[1].str());
     const unsigned long long abandoned = std::stoull(m[2].str());
-    EXPECT_GT(rejected, 0ull);
-    EXPECT_EQ(abandoned, 0ull);
+    EXPECT_GT(rejected, 0ULL);
+    EXPECT_EQ(abandoned, 0ULL);
 
     if (resume) {
         const std::regex prog_re(R"(Fila pico: (\d+)/8 \| Fila recusados: (\d+) \| Fila abandonados: (\d+))");
@@ -177,20 +177,20 @@ void run_stall_scenario(bool resume) {
             ASSERT_FALSE(g["expected_sequence"].is_null());
             const auto missing = std::stoull(g["resumed_sequence"].string_value()) -
                                  std::stoull(g["expected_sequence"].string_value());
-            EXPECT_GT(missing, 0ull);
+            EXPECT_GT(missing, 0ULL);
             EXPECT_EQ(g["missing_sequence_count"].string_value(), std::to_string(missing));
             missing_sum += missing;
         }
         EXPECT_EQ(missing_sum, rejected);
     } else {
-        ASSERT_EQ(gaps.size(), 1u);
+        ASSERT_EQ(gaps.size(), 1U);
         EXPECT_TRUE(gaps[0]["resumed_sequence"].is_null());
         EXPECT_TRUE(gaps[0]["missing_sequence_count"].is_null());
     }
 
     const auto& summary = events.back();
     EXPECT_EQ(summary["gap_regions"].string_value(), std::to_string(gaps.size()));
-    EXPECT_GT(std::stoull(summary["readable_blocks"].string_value()), 0ull);
+    EXPECT_GT(std::stoull(summary["readable_blocks"].string_value()), 0ULL);
 
     const auto strict = hantek::test::run_process({
         .args = {LIBRESCOPE_TEST_ACQD_PATH, "--verify-file", capture.string()},

@@ -155,29 +155,31 @@ void test_pre_meas_saturated_series() {
 
 void test_ignition_analysis_decoupled_from_volt_div() {
     // Cria sinal de ignição realista em Volts físicos (de 0 a 12 kV)
-    std::vector<float> spark_waveform(600, 0.0f);
+    std::vector<float> spark_waveform(600, 0.0F);
     size_t idx = 100;
 
     // Disparo (pico de ionização até 12 kV)
     for (size_t i = 0; i < 10; ++i) {
-        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0f;
+        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0F;
     }
     idx += 10;
     // Ringing inicial pós-disparo
     for (size_t i = 0; i < 50; ++i) {
-        float decay = std::exp(-static_cast<float>(i) * 0.1f);
-        spark_waveform[idx + i] = 1500.0f + std::sin(static_cast<float>(i)) * 2500.0f * decay;
+        float decay = std::exp(-static_cast<float>(i) * 0.1F);
+        spark_waveform[idx + i] =
+            1500.0F + std::sin(static_cast<float>(i)) * 2500.0F * decay;
     }
     idx += 50;
     // Linha de queima estável (~1.8 kV durante 1.5 ms a 100 kSa/s = 150 amostras)
     for (size_t i = 0; i < 150; ++i) {
-        spark_waveform[idx + i] = 1800.0f + (static_cast<float>(i) * 1.5f);
+        spark_waveform[idx + i] = 1800.0F + (static_cast<float>(i) * 1.5F);
     }
     idx += 150;
     // Oscilação final da bobina
     for (size_t i = 0; i < 100; ++i) {
-        float decay = std::exp(-static_cast<float>(i) * 0.05f);
-        spark_waveform[idx + i] = std::sin(static_cast<float>(i) * 0.5f) * 2000.0f * decay;
+        float decay = std::exp(-static_cast<float>(i) * 0.05F);
+        spark_waveform[idx + i] =
+            std::sin(static_cast<float>(i) * 0.5F) * 2000.0F * decay;
     }
 
     const double dt = 1.0 / 100'000.0; // 100 kSa/s
@@ -206,18 +208,18 @@ void test_ignition_invalidation_when_signal_lost() {
     presentation::OscilloscopeController controller;
 
     // 1. Envia sinal de centelha válido
-    std::vector<float> spark_waveform(600, 0.0f);
+    std::vector<float> spark_waveform(600, 0.0F);
     size_t idx = 100;
     for (size_t i = 0; i < 10; ++i) {
-        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0f;
+        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0F;
     }
     idx += 60;
     for (size_t i = 0; i < 150; ++i) {
-        spark_waveform[idx + i] = 1800.0f;
+        spark_waveform[idx + i] = 1800.0F;
     }
     idx += 150;
     for (size_t i = 0; i < 100; ++i) {
-        spark_waveform[idx + i] = std::sin(static_cast<float>(i)) * 2000.0f;
+        spark_waveform[idx + i] = std::sin(static_cast<float>(i)) * 2000.0F;
     }
 
     controller.analyze_ignition(spark_waveform, 100'000.0);
@@ -225,7 +227,7 @@ void test_ignition_invalidation_when_signal_lost() {
     TEST_ASSERT(controller.diagnostic_text().contains("CH1 Automotive: FIRE="));
 
     // 2. Agora o sinal analógico desaparece (motor desligado, ponta desconectada = ruído 0V)
-    std::vector<float> flat_noise(600, 0.01f);
+    std::vector<float> flat_noise(600, 0.01F);
     controller.analyze_ignition(flat_noise, 100'000.0);
 
     // G10: Diagnóstico DEVE SER INVALIDADO (limpo), sem reter a centelha anterior!

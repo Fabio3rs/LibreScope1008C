@@ -30,8 +30,8 @@ enum class ScopeCsvError {
 
 // Scope.exe 1.0.30 probe lookup (0x00438920) and HTNTLVDll dsoGetVoltDIVFactor.
 inline constexpr std::array scope_probe_factors{1, 10, 100, 1000, 10000, 20, 10, 100, 100, 1000, 100, 1000, 1, 1};
-inline constexpr std::array scope_vertical_factors{414.4f, 207.2f, 82.98f, 41.44f, 20.72f,
-                                                  8.298f, 4.144f, 2.072f, 0.8298f};
+inline constexpr std::array scope_vertical_factors{
+    414.4F, 207.2F, 82.98F, 41.44F, 20.72F, 8.298F, 4.144F, 2.072F, 0.8298F};
 // Scope.exe 1.0.30 timebase table at acquisition object +0x11720.
 inline constexpr std::array scope_seconds_per_division{
     1e-9, 2e-9, 5e-9, 1e-8, 2e-8, 5e-8, 1e-7, 2e-7, 5e-7, 1e-6, 2e-6, 5e-6,
@@ -167,7 +167,7 @@ inline constexpr std::array scope_seconds_per_division{
     };
     const std::string first_hybrid_sample = compatible_output && hybrid ? line.substr(0, line.find(',')) : "";
     if (!layout_field("#VOLTDIV=", capture.volt_div_index, volt_div) ||
-        capture.samples.size() != (hybrid ? 2u : 0u)) {
+        capture.samples.size() != (hybrid ? 2U : 0U)) {
         return std::unexpected(ScopeCsvError::InvalidHeader);
     }
     if (hybrid) {

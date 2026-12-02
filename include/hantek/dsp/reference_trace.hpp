@@ -38,7 +38,7 @@ struct ReferenceTrace {
     core::ChannelStatistics statistics{};
 
     core::VoltageRange nominal_range{core::VoltageRange::Range_20V};
-    float probe_attenuation{1.0f};
+    float probe_attenuation{1.0F};
     // Descreve a conversão aplicada às amostras físicas durante a aquisição.
     std::optional<ReferenceAcquisition> acquisition;
     std::optional<ReferenceTiming> timing;

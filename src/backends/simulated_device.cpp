@@ -70,9 +70,9 @@ SimulatedDevice::SimulatedDevice() {
         channels_config_[i].name = "CH" + std::to_string(i + 1);
 
         synthetic_params_[i].waveform = (i % 2 == 0) ? SyntheticWaveform::Sine : SyntheticWaveform::Square;
-        synthetic_params_[i].frequency_hz = 50.0f * static_cast<float>(i + 1);
-        synthetic_params_[i].amplitude_volts = 2.5f * static_cast<float>(i + 1);
-        synthetic_params_[i].offset_volts = 0.0f;
+        synthetic_params_[i].frequency_hz = 50.0F * static_cast<float>(i + 1);
+        synthetic_params_[i].amplitude_volts = 2.5F * static_cast<float>(i + 1);
+        synthetic_params_[i].offset_volts = 0.0F;
     }
 }
 
@@ -133,7 +133,7 @@ std::expected<void, core::DeviceError> SimulatedDevice::configure_sample_rate(co
 void SimulatedDevice::set_enabled_channels(uint8_t mask) {
     std::lock_guard lock(config_mutex_);
     for (size_t ch = 0; ch < channels_config_.size(); ++ch) {
-        channels_config_[ch].enabled = (mask & (1u << ch)) != 0;
+        channels_config_[ch].enabled = (mask & (1U << ch)) != 0;
     }
 }
 
@@ -332,7 +332,7 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
     }
 
     static std::mt19937 rng(1337);
-    std::normal_distribution<float> noise_dist(0.0f, 1.0f);
+    std::normal_distribution<float> noise_dist(0.0F, 1.0F);
 
     const double dt = 1.0 / batch.sample_rate_hz;
 
@@ -347,14 +347,17 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
 
         for (size_t i = 0; i < batch_size; ++i) {
             const double t = timestamp + static_cast<double>(i) * dt;
-            float val = 0.0f;
+            float val = 0.0F;
 
             switch (p.waveform) {
                 case SyntheticWaveform::Sine:
                     val = p.amplitude_volts * std::sin(static_cast<float>(two_pi_f * t + p.phase_rad));
                     break;
                 case SyntheticWaveform::Square:
-                    val = (std::sin(static_cast<float>(two_pi_f * t + p.phase_rad)) >= 0.0f) ? p.amplitude_volts : -p.amplitude_volts;
+                    val = (std::sin(static_cast<float>(two_pi_f * t +
+                                                       p.phase_rad)) >= 0.0F)
+                              ? p.amplitude_volts
+                              : -p.amplitude_volts;
                     break;
                 case SyntheticWaveform::Triangle: {
                     double phase = std::fmod(p.frequency_hz * t, 1.0);
@@ -368,7 +371,7 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
                 }
                 case SyntheticWaveform::Pulse: {
                     double phase = std::fmod(p.frequency_hz * t, 1.0);
-                    val = (phase < 0.2) ? p.amplitude_volts : 0.0f;
+                    val = (phase < 0.2) ? p.amplitude_volts : 0.0F;
                     break;
                 }
                 case SyntheticWaveform::Noise:

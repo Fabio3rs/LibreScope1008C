@@ -105,7 +105,7 @@ using ChannelRanges = std::array<uint8_t, 8>;
 
 constexpr bool valid_channel_ranges(uint8_t mask, const ChannelRanges& ranges) {
     for (size_t ch = 0; ch < ranges.size(); ++ch) {
-        if (mask & (1u << ch)) {
+        if (mask & (1U << ch)) {
             if (ranges[ch] < 1 || ranges[ch] > 3) {
                 return false;
             }
@@ -181,11 +181,11 @@ struct CaptureFileHeader {
 static_assert(sizeof(CaptureFileHeader) == 64, "CaptureFileHeader deve possuir exatamente 64 bytes");
 
 struct CaptureChannelTransform {
-    float v_per_lsb{0.010f};
-    float cal_gain{1.0f};
-    float cal_zero{2048.0f};
+    float v_per_lsb{0.010F};
+    float cal_gain{1.0F};
+    float cal_zero{2048.0F};
     float cal_offset{};
-    float probe_attenuation{1.0f};
+    float probe_attenuation{1.0F};
     uint8_t unit{};
     uint8_t inverted{};
     uint16_t reserved{};
@@ -381,7 +381,7 @@ inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noex
     static_assert(offsetof(BlockHeader, block_crc32) == 32);
     if (version < CAPTURE_FORMAT_VERSION_3 ||
         version > CAPTURE_FORMAT_VERSION_5) {
-        return 0xffffffffu;
+        return 0xffffffffU;
     }
     return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
                               offsetof(BlockHeader, block_crc32)});

@@ -199,15 +199,15 @@ void check_stream_read_interruption(
         EXPECT_FALSE(log.contains("[USB] Sessao encerrada sem rearme"));
         EXPECT_FALSE(gap.pending.has_value());
         ASSERT_TRUE(gap.last.has_value());
-        EXPECT_EQ(gap.last->first, 1u);
-        EXPECT_EQ(gap.last->second, 2u);
+        EXPECT_EQ(gap.last->first, 1U);
+        EXPECT_EQ(gap.last->second, 2U);
         ASSERT_TRUE(gap.last_host_recovery_ns.has_value());
-        EXPECT_GT(*gap.last_host_recovery_ns, 0u);
+        EXPECT_GT(*gap.last_host_recovery_ns, 0U);
     } else {
         EXPECT_FALSE(log.contains("[USB] Rearme apos "));
         EXPECT_TRUE(log.contains("[USB] Sessao encerrada sem rearme apos "));
         EXPECT_TRUE(log.contains(" ms; sequencia esperada 1."));
-        EXPECT_EQ(gap.pending, 1u);
+        EXPECT_EQ(gap.pending, 1U);
         EXPECT_FALSE(gap.last.has_value());
         EXPECT_FALSE(gap.last_host_recovery_ns.has_value());
     }
@@ -222,10 +222,10 @@ void check_stream_read_interruption(
     EXPECT_EQ(report.has_completion_trailer, allow_reopen);
     EXPECT_EQ(report.has_terminal_gap, !allow_reopen);
     const bool resumed_in_first = allow_reopen && !rotate_on_resume;
-    EXPECT_EQ(report.total_blocks_found, (resumed_in_first ? 2u : 1u));
-    EXPECT_EQ(report.gaps_detected, (rotate_on_resume ? 0u : 1u));
-    EXPECT_EQ(report.first_verified_sequence, 0u);
-    EXPECT_EQ(report.last_verified_sequence, (resumed_in_first ? 2u : 0u));
+    EXPECT_EQ(report.total_blocks_found, (resumed_in_first ? 2U : 1U));
+    EXPECT_EQ(report.gaps_detected, (rotate_on_resume ? 0U : 1U));
+    EXPECT_EQ(report.first_verified_sequence, 0U);
+    EXPECT_EQ(report.last_verified_sequence, (resumed_in_first ? 2U : 0U));
     reader.close();
 
     ASSERT_TRUE(reader.open(first_path).has_value());
@@ -245,10 +245,10 @@ void check_stream_read_interruption(
         const auto resumed_report = reader.audit_integrity();
         EXPECT_TRUE(resumed_report.has_completion_trailer);
         EXPECT_FALSE(resumed_report.has_terminal_gap);
-        EXPECT_EQ(resumed_report.total_blocks_found, 1u);
-        EXPECT_EQ(resumed_report.gaps_detected, 1u);
-        EXPECT_EQ(resumed_report.first_verified_sequence, 2u);
-        EXPECT_EQ(resumed_report.last_verified_sequence, 2u);
+        EXPECT_EQ(resumed_report.total_blocks_found, 1U);
+        EXPECT_EQ(resumed_report.gaps_detected, 1U);
+        EXPECT_EQ(resumed_report.first_verified_sequence, 2U);
+        EXPECT_EQ(resumed_report.last_verified_sequence, 2U);
         reader.close();
         ASSERT_TRUE(reader.open(resumed_path).has_value());
     } else {
@@ -266,10 +266,10 @@ void check_stream_read_interruption(
 
         std::vector<hantek::recording::CaptureWindowSpan> spans;
         ASSERT_TRUE(indexed.read_window(9, 2, 0, &spans).has_value());
-        ASSERT_EQ(spans.size(), 2u);
-        EXPECT_EQ(spans[0].window_offset, 0u);
+        ASSERT_EQ(spans.size(), 2U);
+        EXPECT_EQ(spans[0].window_offset, 0U);
         EXPECT_FALSE(spans[0].gap_before);
-        EXPECT_EQ(spans[1].window_offset, 1u);
+        EXPECT_EQ(spans[1].window_offset, 1U);
         EXPECT_TRUE(spans[1].gap_before);
     }
 
@@ -284,7 +284,7 @@ void check_stream_read_interruption(
     const auto exported = hantek::recording::StreamingExporter{}.export_to_file(indexed, csv_path, options);
     ASSERT_TRUE(exported.has_value());
     EXPECT_EQ(exported->samples_written_per_channel, expected_rows);
-    EXPECT_EQ(exported->gaps_recorded, 1u);
+    EXPECT_EQ(exported->gaps_recorded, 1U);
 
     std::ifstream csv(csv_path);
     std::string row;
@@ -385,8 +385,8 @@ void check_acquisition_cancellation(bool record) {
     worker.join();
 
     ASSERT_EQ(result, 0) << errors.str();
-    EXPECT_EQ(forced, 0u);
-    EXPECT_EQ(preview.single_acquisitions_completed.load(), 0u);
+    EXPECT_EQ(forced, 0U);
+    EXPECT_EQ(preview.single_acquisitions_completed.load(), 0U);
     EXPECT_EQ(preview.get_state(), hantek::service::Preview::State::Ready);
 }
 
@@ -425,13 +425,13 @@ void check_single_trigger_timeout(bool automatic, bool record = false) {
         hantek::recording::CaptureReader reader;
         ASSERT_TRUE(reader.open(path).has_value());
         const auto audit = reader.audit_integrity();
-        EXPECT_EQ(audit.total_blocks_found, 0u);
+        EXPECT_EQ(audit.total_blocks_found, 0U);
         EXPECT_FALSE(audit.has_completion_trailer);
     } else {
         EXPECT_TRUE(errors.str().contains("expirou"));
     }
-    EXPECT_EQ(forced, (automatic ? 1u : 0u));
-    EXPECT_EQ(preview.single_acquisitions_completed.load(), 0u);
+    EXPECT_EQ(forced, (automatic ? 1U : 0U));
+    EXPECT_EQ(preview.single_acquisitions_completed.load(), 0U);
     EXPECT_EQ(preview.get_state(), hantek::service::Preview::State::Error);
 }
 
@@ -516,7 +516,7 @@ TEST(AcquisitionStateMachineTest, PreviewStateTransitions) {
     preview.reset();
     EXPECT_EQ(preview.get_state(), hantek::service::Preview::State::Ready);
     EXPECT_FALSE(preview.is_single.load());
-    EXPECT_EQ(preview.single_acquisitions_completed.load(), 0u);
+    EXPECT_EQ(preview.single_acquisitions_completed.load(), 0U);
 }
 
 TEST(AcquisitionStateMachineTest, RunAcquisitionSingleMode) {
@@ -547,7 +547,7 @@ TEST(AcquisitionStateMachineTest, RunAcquisitionSingleMode) {
                preview.get_state() == hantek::service::Preview::State::Completed;
     });
 
-    EXPECT_EQ(preview.single_acquisitions_completed.load(), 1u);
+    EXPECT_EQ(preview.single_acquisitions_completed.load(), 1U);
     EXPECT_EQ(preview.get_state(), hantek::service::Preview::State::Completed);
     running = false;
     if (worker.joinable()) {
@@ -556,7 +556,7 @@ TEST(AcquisitionStateMachineTest, RunAcquisitionSingleMode) {
 
     auto [rev, snap] = preview.read(512, "");
     ASSERT_TRUE(snap.has_value());
-    EXPECT_EQ(snap->channels[0].size(), 512u);
+    EXPECT_EQ(snap->channels[0].size(), 512U);
 }
 
 TEST(AcquisitionStateMachineTest, RollResumesRecordingAfterUsbReadTimeout) {
@@ -613,7 +613,7 @@ TEST(AcquisitionStateMachineTest, RunAcquisitionPreviewOnlyNoRecord) {
     int res = hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors);
     EXPECT_EQ(res, 0);
     EXPECT_FALSE(preview.recording.load());
-    EXPECT_EQ(preview.blocks.load(), 0u);
+    EXPECT_EQ(preview.blocks.load(), 0U);
 
     auto [rev, snap] = preview.read(512, "");
     ASSERT_TRUE(snap.has_value());
@@ -656,7 +656,7 @@ TEST(AcquisitionStateMachineTest, SingleRecordsOneCapturedUsbWindowHeadlessly) {
     ASSERT_TRUE(block.has_value());
     for (size_t channel = 0; channel < 8; ++channel) {
         const auto& samples = block->raw_channels[channel];
-        ASSERT_EQ(samples.size(), 500u);
+        ASSERT_EQ(samples.size(), 500U);
         for (size_t point = 0; point < samples.size(); ++point) {
             const auto& bank = point < 250 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
             const auto offset = (point % 250) * 16 + channel * 2;
@@ -665,10 +665,10 @@ TEST(AcquisitionStateMachineTest, SingleRecordsOneCapturedUsbWindowHeadlessly) {
         }
     }
     EXPECT_TRUE(reader.verify_remaining().has_value());
-    EXPECT_EQ(reader.valid_blocks_read(), 1u);
-    EXPECT_EQ(reader.total_samples_per_channel(), 500u);
+    EXPECT_EQ(reader.valid_blocks_read(), 1U);
+    EXPECT_EQ(reader.total_samples_per_channel(), 500U);
     EXPECT_TRUE(reader.has_completion_trailer());
-    EXPECT_EQ(reader.gaps_detected(), 0u);
+    EXPECT_EQ(reader.gaps_detected(), 0U);
     const uint32_t closure_reason = reader.completion_trailer()->closure_reason;
     EXPECT_EQ(closure_reason,
               static_cast<uint32_t>(hantek::recording::ClosureReason::SingleCompleted));

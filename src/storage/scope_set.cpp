@@ -115,14 +115,14 @@ std::expected<ScopeSetImportResult, std::string> apply_scope_set_vertical(
             spec.name = probe->label;
             spec.scale_factor = static_cast<float>(probe->factor);
             spec.unit = probe->unit;
-            spec.max_physical_range = 0.0f; // Unknown for a generic SET probe.
+            spec.max_physical_range = 0.0F; // Unknown for a generic SET probe.
             spec.is_current_clamp = probe->unit == core::PhysicalUnit::Amperes;
             spec.is_high_voltage = !spec.is_current_clamp;
         }
         if (channel.profile.probe.unit != spec.unit ||
             channel.profile.probe.scale_factor != spec.scale_factor ||
             channel.profile.probe.name != spec.name) {
-            channel.profile.user_zero_offset = 0.0f;
+            channel.profile.user_zero_offset = 0.0F;
             channel.offset_volts = 0.0;
             if (trigger.channel == static_cast<int>(i)) {
                 trigger.level_volts = 0.0;

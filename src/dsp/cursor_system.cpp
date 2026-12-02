@@ -84,7 +84,7 @@ std::pair<double, bool> CursorSystem::sample_at_time(
         return {0.0, false};
     }
 
-    if (frac <= 1e-6f || idx0 == idx1) {
+    if (frac <= 1e-6F || idx0 == idx1) {
         return {static_cast<double>(s0), true};
     }
 
@@ -93,7 +93,7 @@ std::pair<double, bool> CursorSystem::sample_at_time(
         return {0.0, false};
     }
 
-    const double val = static_cast<double>((1.0f - frac) * s0 + frac * s1);
+    const double val = static_cast<double>((1.0F - frac) * s0 + frac * s1);
     return {val, true};
 }
 

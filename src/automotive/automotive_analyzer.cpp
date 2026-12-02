@@ -106,10 +106,10 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
         if (samples[i] < v_min) { v_min = samples[i]; idx_min = i; }
     }
     for (size_t i = 0; i < n; ++i) {
-        if (std::abs(samples[i] - v_max) < 1e-4f) {
+        if (std::abs(samples[i] - v_max) < 1e-4F) {
             ++clip_count_max;
         }
-        if (std::abs(samples[i] - v_min) < 1e-4f) {
+        if (std::abs(samples[i] - v_min) < 1e-4F) {
             ++clip_count_min;
         }
     }
@@ -120,11 +120,12 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
     } else if (polarity == IgnitionPolarity::Positive) {
         is_negative = false;
     } else { // Auto
-        is_negative = (std::abs(v_min) > std::abs(v_max) * 1.2f);
+        is_negative = (std::abs(v_min) > std::abs(v_max) * 1.2F);
     }
     diag.polarity = is_negative ? IgnitionPolarity::Negative : IgnitionPolarity::Positive;
 
-    if ((is_negative ? clip_count_min : clip_count_max) > 15 && (std::abs(is_negative ? v_min : v_max) > 18.0f)) {
+    if ((is_negative ? clip_count_min : clip_count_max) > 15 &&
+        (std::abs(is_negative ? v_min : v_max) > 18.0F)) {
         diag.quality_assessment = "Sinal com saturação (clipping) no pico de disparo - Atenuação recomendada";
     }
 
@@ -139,7 +140,7 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
 
     // Localizar base / início do disparo (antes do pico)
     size_t idx_base = idx_peak;
-    while (idx_base > 0 && work[idx_base] > work[idx_peak] * 0.2f) {
+    while (idx_base > 0 && work[idx_base] > work[idx_peak] * 0.2F) {
         --idx_base;
     }
 
@@ -148,7 +149,8 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
     // Dwell time: antes do disparo, a bobina é carregada
     if (idx_peak > 20) {
         size_t dwell_start = idx_peak;
-        while (dwell_start > 5 && std::abs(work[dwell_start - 1] - work[dwell_start]) < 0.5f) {
+        while (dwell_start > 5 &&
+               std::abs(work[dwell_start - 1] - work[dwell_start]) < 0.5F) {
             --dwell_start;
         }
         if (dwell_start < idx_peak) {
@@ -162,18 +164,19 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
 
     if (burn_start < n) {
         // Encontrar patamar de queima (queda rápida após o pico e estabilização)
-        float max_drop_search = peak_val * 0.4f;
+        float max_drop_search = peak_val * 0.4F;
         while (burn_start < n && work[burn_start] > max_drop_search) {
             ++burn_start;
         }
 
         // A linha de queima termina onde ocorrem as oscilações residuais da bobina
         burn_end = burn_start;
-        float ref_burn = (burn_start < n) ? work[burn_start] : 0.0f;
+        float ref_burn = (burn_start < n) ? work[burn_start] : 0.0F;
         while (burn_end + 5 < n) {
             float diff = std::abs(work[burn_end] - ref_burn);
             // Quebra de patamar sinaliza fim da queima
-            if (work[burn_end] < 0.0f || diff > std::abs(ref_burn) * 1.5f + 0.5f) {
+            if (work[burn_end] < 0.0F ||
+                diff > std::abs(ref_burn) * 1.5F + 0.5F) {
                 break;
             }
             ++burn_end;
@@ -194,9 +197,9 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
     if (burn_end + 10 < n) {
         bool rising = false;
         for (size_t i = burn_end; i + 1 < std::min(n, burn_end + 200); ++i) {
-            if (!rising && work[i + 1] > work[i] + 0.1f) {
+            if (!rising && work[i + 1] > work[i] + 0.1F) {
                 rising = true;
-            } else if (rising && work[i + 1] < work[i] - 0.1f) {
+            } else if (rising && work[i + 1] < work[i] - 0.1F) {
                 ++osc_count;
                 rising = false;
             }
@@ -206,7 +209,7 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
 
     // Procurar segundo pico de disparo para estimar RPM
     size_t second_peak = 0;
-    float threshold = peak_val * 0.6f;
+    float threshold = peak_val * 0.6F;
     for (size_t i = idx_peak + 50; i < n; ++i) {
         if (work[i] > threshold && (i + 1 == n || work[i] >= work[i + 1]) && work[i] >= work[i - 1]) {
             second_peak = i;
@@ -257,13 +260,13 @@ CrankshaftDiagnostic AutomotiveAnalyzer::analyze_crankshaft(
     float v_max = *std::max_element(samples.begin(), samples.end());
     diag.vpp_volts = v_max - v_min;
 
-    if (v_min >= -0.5f && v_max >= 3.5f) {
+    if (v_min >= -0.5F && v_max >= 3.5F) {
         diag.sensor_type = "Hall (Digital)";
     } else {
         diag.sensor_type = "Indutivo (CA)";
     }
 
-    if (diag.vpp_volts < 0.2f) {
+    if (diag.vpp_volts < 0.2F) {
         diag.quality_assessment = "Amplitude insuficiente ou sinal ausente";
         diag.valid = false;
         return diag;
@@ -271,18 +274,18 @@ CrankshaftDiagnostic AutomotiveAnalyzer::analyze_crankshaft(
 
     int clipped_count = 0;
     for (float s : samples) {
-        if (std::abs(s - v_max) < 1e-4f || std::abs(s - v_min) < 1e-4f) {
+        if (std::abs(s - v_max) < 1e-4F || std::abs(s - v_min) < 1e-4F) {
             ++clipped_count;
         }
     }
-    if (clipped_count > 25 && (v_max > 18.0f || v_min < -18.0f)) {
+    if (clipped_count > 25 && (v_max > 18.0F || v_min < -18.0F)) {
         diag.quality_assessment = "Sinal com saturação (clipping) - Atenue o canal";
         diag.valid = false;
         return diag;
     }
 
-    const float mid = (v_max + v_min) * 0.5f;
-    const float hyst = diag.vpp_volts * 0.15f;
+    const float mid = (v_max + v_min) * 0.5F;
+    const float hyst = diag.vpp_volts * 0.15F;
 
     // Detectar cruzamentos de limiar para medir dentes
     std::vector<size_t> tooth_edges;
@@ -382,7 +385,7 @@ CkpCmpCorrelation AutomotiveAnalyzer::correlate_ckp_cmp(
     // Detectar borda principal no sinal CMP (Hall ou indutivo)
     float cmp_min = *std::min_element(cmp_samples.begin(), cmp_samples.end());
     float cmp_max = *std::max_element(cmp_samples.begin(), cmp_samples.end());
-    float cmp_mid = (cmp_min + cmp_max) * 0.5f;
+    float cmp_mid = (cmp_min + cmp_max) * 0.5F;
 
     size_t cmp_edge_idx = 0;
     bool found_cmp = false;
@@ -445,7 +448,7 @@ InjectorDiagnostic AutomotiveAnalyzer::analyze_injector(
     size_t idx_drop = 0;
     bool found_drop = false;
     for (size_t i = 0; i < n; ++i) {
-        if (voltage_samples[i] < 3.0f) {
+        if (voltage_samples[i] < 3.0F) {
             idx_drop = i;
             found_drop = true;
             break;
@@ -453,7 +456,7 @@ InjectorDiagnostic AutomotiveAnalyzer::analyze_injector(
     }
 
     // Encontrar pico indutivo de corte (flyback spike)
-    float max_spike = 0.0f;
+    float max_spike = 0.0F;
     size_t idx_spike = 0;
     for (size_t i = idx_drop; i < n; ++i) {
         if (voltage_samples[i] > max_spike) {
@@ -471,7 +474,7 @@ InjectorDiagnostic AutomotiveAnalyzer::analyze_injector(
         // Estimar período e duty cycle se houver repetição de injeção
         size_t next_drop = 0;
         for (size_t i = idx_spike + 10; i < n; ++i) {
-            if (voltage_samples[i] < 3.0f) {
+            if (voltage_samples[i] < 3.0F) {
                 next_drop = i;
                 break;
             }
@@ -486,7 +489,7 @@ InjectorDiagnostic AutomotiveAnalyzer::analyze_injector(
 
     // Analisar canal de corrente caso fornecido
     if (!current_samples.empty()) {
-        float max_curr = 0.0f;
+        float max_curr = 0.0F;
         for (float a : current_samples) {
             if (a > max_curr) {
                 max_curr = a;

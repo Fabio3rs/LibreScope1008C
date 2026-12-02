@@ -41,7 +41,7 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
     float w = static_cast<float>(width());
     float h = static_cast<float>(height());
 
-    if (w <= 0.0f || h <= 0.0f) {
+    if (w <= 0.0F || h <= 0.0F) {
         delete oldNode;
         return nullptr;
     }
@@ -84,23 +84,23 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
     auto* cursorsNode = static_cast<QSGGeometryNode*>(root->childAtIndex(9));
 
     // Constrói divisores das 8 trilhas e linhas angulares
-    float track_h = h / 8.0f;
+    float track_h = h / 8.0F;
     std::vector<QPointF> grid_pts;
     for (int i = 1; i < 8; ++i) {
         float y = i * track_h;
-        grid_pts.emplace_back(0.0f, y);
+        grid_pts.emplace_back(0.0F, y);
         grid_pts.emplace_back(w, y);
     }
     // Linhas angulares: 0°, 180°, 360°, 540°, 720°
     for (int k = 0; k <= 4; ++k) {
-        float x = (k / 4.0f) * w;
-        grid_pts.emplace_back(x, 0.0f);
+        float x = (k / 4.0F) * w;
+        grid_pts.emplace_back(x, 0.0F);
         grid_pts.emplace_back(x, h);
     }
 
     auto* gridGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(grid_pts.size()));
     gridGeom->setDrawingMode(QSGGeometry::DrawLines);
-    gridGeom->setLineWidth(1.0f);
+    gridGeom->setLineWidth(1.0F);
     auto* gv = gridGeom->vertexDataAsPoint2D();
     for (size_t i = 0; i < grid_pts.size(); ++i) {
         gv[i].set(static_cast<float>(grid_pts[i].x()), static_cast<float>(grid_pts[i].y()));
@@ -117,14 +117,14 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
             continue;
         }
 
-        float y_low = (ch + 1) * track_h - 4.0f;
-        float y_high = ch * track_h + 4.0f;
+        float y_low = (ch + 1) * track_h - 4.0F;
+        float y_high = ch * track_h + 4.0F;
 
         std::vector<QPointF> poly;
         const auto& pattern = controller_->pattern();
         const auto points = pattern.point_count();
         bool previous = pattern.get_bit(0, ch);
-        poly.emplace_back(0.0f, previous ? y_high : y_low);
+        poly.emplace_back(0.0F, previous ? y_high : y_low);
         for (size_t point = 1; point < points; ++point) {
             const bool state = pattern.get_bit(point, ch);
             if (state != previous) {
@@ -138,7 +138,7 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
 
         auto* trackGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), static_cast<int>(poly.size()));
         trackGeom->setDrawingMode(QSGGeometry::DrawLineStrip);
-        trackGeom->setLineWidth(1.5f);
+        trackGeom->setLineWidth(1.5F);
         auto* tv = trackGeom->vertexDataAsPoint2D();
         for (size_t i = 0; i < poly.size(); ++i) {
             tv[i].set(static_cast<float>(poly[i].x()), static_cast<float>(poly[i].y()));
@@ -154,11 +154,11 @@ QSGNode* GeneratorSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintN
 
         auto* curGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
         curGeom->setDrawingMode(QSGGeometry::DrawLines);
-        curGeom->setLineWidth(1.5f);
+        curGeom->setLineWidth(1.5F);
         auto* cv = curGeom->vertexDataAsPoint2D();
-        cv[0].set(x1, 0.0f);
+        cv[0].set(x1, 0.0F);
         cv[1].set(x1, h);
-        cv[2].set(x2, 0.0f);
+        cv[2].set(x2, 0.0F);
         cv[3].set(x2, h);
         cursorsNode->setGeometry(curGeom);
         cursorsNode->markDirty(QSGNode::DirtyGeometry);

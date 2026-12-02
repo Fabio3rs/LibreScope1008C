@@ -36,7 +36,8 @@ public:
             std::string id;
             id.reserve(32);
             for (int half = 0; half < 2; ++half) {
-                for (auto value = word(random), i = 0ull; i < 16; ++i, value >>= 4) {
+                for (auto value = word(random), i = 0ULL; i < 16;
+                     ++i, value >>= 4) {
                     id += hex[value & 15];
                 }
             }

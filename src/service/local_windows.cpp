@@ -116,7 +116,8 @@ public:
     bool write(std::span<const std::uint8_t> data) {
         // WriteFile on a byte pipe may complete partially; finish the buffer.
         while (!data.empty()) {
-            const auto chunk = static_cast<DWORD>(std::min<std::size_t>(data.size(), 1u << 20));
+            const auto chunk = static_cast<DWORD>(
+                std::min<std::size_t>(data.size(), 1U << 20));
             const int n = transfer(write_event_.get(),
                 [&](auto& op, DWORD& written){return WriteFile(pipe_.get(), data.data(), chunk, &written, &op);},
                 []{return true;});

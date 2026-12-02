@@ -106,7 +106,7 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     cfg_a.rate = 3;
     cfg_a.mode = hantek::core::AcquisitionMode::Roll;
     cfg_a.storage = api::Storage::Volts;
-    cfg_a.sim_ch1_hz = 500.0f;
+    cfg_a.sim_ch1_hz = 500.0F;
 
     api::AcquisitionConfig cfg_b;
     cfg_b.device = api::Device::Sim;
@@ -114,7 +114,7 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     cfg_b.rate = 2;
     cfg_b.mode = hantek::core::AcquisitionMode::Triggered;
     cfg_b.storage = api::Storage::Volts;
-    cfg_b.sim_ch1_hz = 2000.0f;
+    cfg_b.sim_ch1_hz = 2000.0F;
 
     auto ra = ca->call<api::Configure>(cfg_a);
     auto rb = cb->call<api::Configure>(cfg_b);
@@ -138,7 +138,7 @@ TEST(MultiInstanceTest, TwoDaemonsCoexistIndependently) {
     });
 
     for (auto* c_ptr : {&*ca, &*cb}) {
-        const float expected_hz = (c_ptr == &*ca) ? 500.0f : 2000.0f;
+        const float expected_hz = (c_ptr == &*ca) ? 500.0F : 2000.0F;
         const uint8_t expected_mask = (c_ptr == &*ca) ? 1 : 3;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
         bool matched = false;

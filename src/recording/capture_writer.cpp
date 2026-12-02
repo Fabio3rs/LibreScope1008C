@@ -282,7 +282,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
             return std::unexpected(core::DeviceError::InvalidParameter);
         }
         points_per_channel = count;
-        active_mask |= 1u << ch;
+        active_mask |= 1U << ch;
     }
     if (active_mask != header_.active_channels_mask) {
         return std::unexpected(core::DeviceError::InvalidParameter);
@@ -313,7 +313,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     }
     uint8_t* dst = payload_buffer_.data();
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-        if (!(active_mask & (1u << ch))) {
+        if (!(active_mask & (1U << ch))) {
             continue;
         }
         const void* src = raw ? static_cast<const void*>(batch.raw_channels[ch].data())

@@ -97,7 +97,7 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
             {reinterpret_cast<const uint8_t*>(&hdr), 60});
         os.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
 
-        std::vector<uint8_t> payload(256u * 1024u, 0);
+        std::vector<uint8_t> payload(256U * 1024U, 0);
         for (uint64_t seq = 0; seq < 256; ++seq) {
             hantek::recording::BlockHeader blk{};
             blk.sync_marker = hantek::recording::BLOCK_SYNC_MARKER;
@@ -154,7 +154,7 @@ TEST(RecoveryInterruptionTest, StagingKillAndSafeRetry) {
     EXPECT_EQ(kill_res.signal, 9);
 #endif
     EXPECT_FALSE(std::filesystem::exists(destination));
-    EXPECT_GT(std::filesystem::file_size(staged), 64u);
+    EXPECT_GT(std::filesystem::file_size(staged), 64U);
     EXPECT_EQ(read_bytes(source), original_bytes);
 
     const auto retry = hantek::test::run_process({
@@ -225,13 +225,13 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
     EXPECT_FALSE(rebuilt["final"].bool_value());
     EXPECT_EQ(rebuilt["total_blocks"].string_value(), "2");
     EXPECT_EQ(rebuilt["total_samples_per_channel"].string_value(), "4001");
-    ASSERT_EQ(rebuilt["segments"].array_items().size(), 2u);
+    ASSERT_EQ(rebuilt["segments"].array_items().size(), 2U);
     EXPECT_EQ(rebuilt["segments"][0]["index"].int_value(), 1);
     EXPECT_EQ(rebuilt["segments"][1]["index"].int_value(), 3);
     EXPECT_EQ(rebuilt["segments"][0]["integrity"].string_value(), "Complete");
     EXPECT_EQ(rebuilt["segments"][1]["integrity"].string_value(), "InterruptedRecoverable");
     EXPECT_EQ(rebuilt["segments"][1]["missing_segments_before"].int_value(), 1);
-    EXPECT_GT(std::filesystem::file_size(first), 64u * 1024u);
+    EXPECT_GT(std::filesystem::file_size(first), 64U * 1024U);
 
     const auto reconstructed = dir / std::filesystem::path(u8"sess\u00e3o reconstru\u00edda \u6ce2.JsOn");
     write_str(reconstructed, rebuild_res.stdout_bytes);
@@ -294,8 +294,8 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
     ASSERT_TRUE(pb.ok()) << pb.stderr_bytes;
     write_str(playable, pb.stdout_bytes);
     auto pb_json = parse_json(pb.stdout_bytes);
-    ASSERT_EQ(pb_json["segments"].array_items().size(), 2u);
-    ASSERT_EQ(pb_json["omitted_segments"].array_items().size(), 1u);
+    ASSERT_EQ(pb_json["segments"].array_items().size(), 2U);
+    ASSERT_EQ(pb_json["omitted_segments"].array_items().size(), 1U);
     EXPECT_EQ(pb_json["omitted_segments"][0]["index"].int_value(), 2);
     EXPECT_EQ(pb_json["omitted_segments"][0]["integrity"].string_value(), "Corrupted");
     EXPECT_EQ(pb_json["total_samples_per_channel"].string_value(), "4001");
@@ -351,8 +351,8 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
     ASSERT_TRUE(pb.ok()) << pb.stderr_bytes;
     write_str(playable, pb.stdout_bytes);
     pb_json = parse_json(pb.stdout_bytes);
-    EXPECT_EQ(pb_json["omitted_segments"].array_items().size(), 2u);
-    ASSERT_EQ(pb_json["segments"].array_items().size(), 1u);
+    EXPECT_EQ(pb_json["omitted_segments"].array_items().size(), 2U);
+    ASSERT_EQ(pb_json["segments"].array_items().size(), 1U);
     EXPECT_EQ(pb_json["segments"][0]["index"].int_value(), 3);
     EXPECT_EQ(pb_json["segments"][0]["missing_segments_before"].int_value(), 2);
     EXPECT_EQ(pb_json["trailing_omitted_segments"].int_value(), 0);
@@ -369,7 +369,7 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
             leading_rows.push_back(l);
         }
     }
-    ASSERT_EQ(leading_rows.size(), 2u);
+    ASSERT_EQ(leading_rows.size(), 2U);
     EXPECT_TRUE(leading_rows[1].rfind("0,", 0) == 0 && leading_rows[1].ends_with(",1"));
 
     write_str(changed, "unreadable terminal segment");

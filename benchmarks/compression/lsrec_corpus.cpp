@@ -71,7 +71,7 @@ float eval_synthetic_volts(
 
     switch (effective_kind) {
     case SyntheticSignalKind::Constant:
-        return (channel_idx % 2 == 0) ? 0.0f : 3.30f;
+        return (channel_idx % 2 == 0) ? 0.0F : 3.30F;
 
     case SyntheticSignalKind::Sine: {
         const double freq = 1000.0 * (1.0 + 0.25 * channel_idx);
@@ -80,7 +80,7 @@ float eval_synthetic_volts(
 
     case SyntheticSignalKind::Square: {
         const double phase = std::fmod(t * 1000.0 + 0.1 * channel_idx, 1.0);
-        const float level = (phase < 0.5) ? 2.05f : -0.15f;
+        const float level = (phase < 0.5) ? 2.05F : -0.15F;
         return level + static_cast<float>(0.01 * gaussian_approx(rng));
     }
 
@@ -92,7 +92,7 @@ float eval_synthetic_volts(
     case SyntheticSignalKind::Pwm: {
         const double duty = 0.20 + 0.60 * (0.5 + 0.5 * std::sin(kTwoPi * 20.0 * t));
         const double phase = std::fmod(t * 2500.0, 1.0);
-        return (phase < duty) ? 5.0f : 0.0f;
+        return (phase < duty) ? 5.0F : 0.0F;
     }
 
     case SyntheticSignalKind::Ignition: {
@@ -124,14 +124,14 @@ float eval_synthetic_volts(
             const uint64_t pos = global_idx % cycle;
             const uint64_t tooth = pos / tooth_len;
             if (tooth >= 58) {
-                return 0.0f;
+                return 0.0F;
             }
             const double ph = static_cast<double>(pos % tooth_len) / tooth_len;
             return static_cast<float>(4.5 * std::sin(kTwoPi * ph));
         } else {
             // CMP Hall pulse once per 2 revolutions (120 teeth)
             const uint64_t pos = global_idx % (120 * 30);
-            return (pos >= 300 && pos < 750) ? 5.0f : 0.0f;
+            return (pos >= 300 && pos < 750) ? 5.0F : 0.0F;
         }
     }
 
@@ -150,14 +150,14 @@ float eval_synthetic_volts(
         return static_cast<float>((uniform01(rng) * 2.0 - 1.0) * 18.0);
 
     case SyntheticSignalKind::UniformAdc12: {
-        const uint64_t code = splitmix64(rng) & 0x0FFFu;
-        return (static_cast<float>(code) - 2048.0f) * 0.010f;
+        const uint64_t code = splitmix64(rng) & 0x0FFFU;
+        return (static_cast<float>(code) - 2048.0F) * 0.010F;
     }
 
     case SyntheticSignalKind::MixedChannels:
-        return 0.0f;
+        return 0.0F;
     }
-    return 0.0f;
+    return 0.0F;
 }
 
 uint16_t eval_synthetic_raw16(
@@ -168,7 +168,7 @@ uint16_t eval_synthetic_raw16(
     if (kind == SyntheticSignalKind::UniformAdc12) {
         uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0xD6E8FEB86659FD93ULL) ^
                        (global_idx * 0xA0761D6478BD642FULL);
-        return static_cast<uint16_t>(splitmix64(rng) & 0x0FFFu);
+        return static_cast<uint16_t>(splitmix64(rng) & 0x0FFFU);
     }
     if (kind == SyntheticSignalKind::RandomNoise) {
         uint64_t rng = seed ^ (static_cast<uint64_t>(channel_idx) * 0x9E3779B97F4A7C15ULL) ^
@@ -176,7 +176,7 @@ uint16_t eval_synthetic_raw16(
         return static_cast<uint16_t>(splitmix64(rng) % 4096ULL);
     }
     const float volts = eval_synthetic_volts(kind, channel_idx, global_idx, seed);
-    const float code = std::clamp(2048.0f + volts / 0.010f, 0.0f, 4095.0f);
+    const float code = std::clamp(2048.0F + volts / 0.010F, 0.0F, 4095.0F);
     return static_cast<uint16_t>(std::lround(code));
 }
 
@@ -336,7 +336,7 @@ bool generate_synthetic_lsrec(
     }
     recording::ChannelRanges ranges{};
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (spec.channel_mask & (1u << ch)) {
+        if (spec.channel_mask & (1U << ch)) {
             ranges[ch] = 3; // 20V
         }
     }
@@ -396,7 +396,7 @@ bool generate_synthetic_lsrec(
             generate_synthetic_samples_raw16(spec.signal, ch_count, block_pts, sample_offset, spec.seed, raw_planar);
             size_t active_i = 0;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(spec.channel_mask & (1u << ch))) {
+                if (!(spec.channel_mask & (1U << ch))) {
                     continue;
                 }
                 batch.transforms[ch] = transforms->channels[ch].to_transform();
@@ -409,7 +409,7 @@ bool generate_synthetic_lsrec(
             generate_synthetic_samples_float32(spec.signal, ch_count, block_pts, sample_offset, spec.seed, float_planar);
             size_t active_i = 0;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(spec.channel_mask & (1u << ch))) {
+                if (!(spec.channel_mask & (1U << ch))) {
                     continue;
                 }
                 batch.channels[ch].assign(

@@ -99,20 +99,20 @@ TEST(LsrecCompressionTest, Float32FiltersBitExactSpecialValues) {
 
     // Include -0.0, +0.0, +Inf, -Inf, subnormals, quiet NaN with payload, signaling NaN with payload
     const std::vector<uint32_t> special_words{
-        0x00000000u, // +0.0f
-        0x80000000u, // -0.0f
-        0x7F800000u, // +Inf
-        0xFF800000u, // -Inf
-        0x00000001u, // smallest subnormal
-        0x80000001u, // negative subnormal
-        0x7FC01234u, // quiet NaN with payload
-        0x7F80ABCDu, // signaling NaN with payload
-        0x3F800000u, // 1.0f
-        0xBF800000u, // -1.0f
-        0x41200000u, // 10.0f
-        0xC1200000u, // -10.0f
-        0x7FC0BEEFu, // another NaN payload
-        0xFFC0DEADu, // negative NaN payload
+        0x00000000U, // +0.0f
+        0x80000000U, // -0.0f
+        0x7F800000U, // +Inf
+        0xFF800000U, // -Inf
+        0x00000001U, // smallest subnormal
+        0x80000001U, // negative subnormal
+        0x7FC01234U, // quiet NaN with payload
+        0x7F80ABCDU, // signaling NaN with payload
+        0x3F800000U, // 1.0f
+        0xBF800000U, // -1.0f
+        0x41200000U, // 10.0f
+        0xC1200000U, // -10.0f
+        0x7FC0BEEFU, // another NaN payload
+        0xFFC0DEADU, // negative NaN payload
     };
 
     // Repeat across 2 channels x 7 points
@@ -215,7 +215,7 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         ArchCReader rc;
         ASSERT_TRUE(rc.open(p_c, false));
         EXPECT_TRUE(rc.used_seek_table());
-        EXPECT_GT(rc.frame_count(), 1u);
+        EXPECT_GT(rc.frame_count(), 1U);
         ASSERT_TRUE(rc.build_lsrec_block_index());
         ASSERT_TRUE(rc.decompress_all_to_file(p_dec));
         EXPECT_EQ(read_bytes(p_dec), orig_bytes);
@@ -223,7 +223,7 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         // Cross-frame byte range read
         std::vector<uint8_t> slice;
         ASSERT_TRUE(rc.read_range(16 * 1024 - 128, 512, slice));
-        ASSERT_EQ(slice.size(), 512u);
+        ASSERT_EQ(slice.size(), 512U);
         EXPECT_EQ(std::memcmp(slice.data(), orig_bytes.data() + 16 * 1024 - 128, 512), 0);
 
         // Sample window seek across frame boundary
@@ -248,11 +248,11 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         ArchDReader rd;
         ASSERT_TRUE(rd.open(p_d));
         EXPECT_TRUE(rd.session_meta().has_value());
-        EXPECT_GE(rd.checkpoints_found(), 1u);
+        EXPECT_GE(rd.checkpoints_found(), 1U);
         EXPECT_EQ(rd.total_samples_per_channel(), 30ULL * 300ULL);
         size_t rec_c = 0, lost_c = 0;
         ASSERT_TRUE(rd.recover_to_lsrec(p_dec, rec_c, lost_c));
-        EXPECT_EQ(lost_c, 0u);
+        EXPECT_EQ(lost_c, 0U);
         EXPECT_EQ(read_bytes(p_dec), orig_bytes);
 
         if (std::system("command -v zstd >/dev/null 2>&1") == 0) {
@@ -277,12 +277,12 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         ArchEReader re;
         ASSERT_TRUE(re.open(p_e));
         EXPECT_TRUE(re.used_footer());
-        EXPECT_EQ(re.total_blocks(), 30u);
+        EXPECT_EQ(re.total_blocks(), 30U);
         EXPECT_EQ(re.total_samples_per_channel(), 30ULL * 300ULL);
 
         size_t rec_c = 0, lost_c = 0;
         ASSERT_TRUE(re.reconstruct_lsrec(p_dec, rec_c, lost_c));
-        EXPECT_EQ(lost_c, 0u);
+        EXPECT_EQ(lost_c, 0U);
         // ArchE reconstructs identical LSREC bytes (exact BlockHeaders, CRCs, trailing_adc_words, trailer!)
         EXPECT_EQ(read_bytes(p_dec), orig_bytes);
 
@@ -290,7 +290,7 @@ TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {
         ASSERT_TRUE(cr.open(p_dec));
         const auto audit = cr.audit_integrity();
         EXPECT_EQ(audit.status, recording::CaptureIntegrityStatus::Complete);
-        EXPECT_EQ(audit.total_blocks_found, 30u);
+        EXPECT_EQ(audit.total_blocks_found, 30U);
     }
 }
 
@@ -338,7 +338,9 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
                 batch.channels[ch].resize(500);
                 for (size_t i = 0; i < 500; ++i) {
                     rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
-                    uint32_t word = static_cast<uint32_t>(rng) & 0x7FBFFFFFu; // valid non-NaN/arbitrary bit pattern
+                    uint32_t word =
+                        static_cast<uint32_t>(rng) &
+                        0x7FBFFFFFU; // valid non-NaN/arbitrary bit pattern
                     std::memcpy(&batch.channels[ch][i], &word, 4);
                 }
             }
@@ -349,7 +351,7 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     opts.raw_filter = RawFilter::None;
     opts.float_filter = FloatFilter::None;
     ASSERT_TRUE(compress_file_arch_e(full_rand_lsrec, p_e, opts, st));
-    EXPECT_GT(st.uncompressed_fallback_chunks, 0u);
+    EXPECT_GT(st.uncompressed_fallback_chunks, 0U);
 
     ArchEReader re;
     ASSERT_TRUE(re.open(p_e));
@@ -370,7 +372,7 @@ TEST(LsrecCompressionTest, IncompressibleChunkFallbackAndRawRleBlocks) {
     ASSERT_TRUE(ctx.compress(CodecId::Zstd, 1, raw_bytes, comp, 1, true));
     ZstdInternalBlockStats ibs{};
     ASSERT_TRUE(inspect_zstd_stream_blocks(comp, ibs));
-    EXPECT_GE(ibs.raw_blocks, 1u);
+    EXPECT_GE(ibs.raw_blocks, 1U);
 }
 
 TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
@@ -393,7 +395,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
         const auto p_c = dir / "c.zst";
         ASSERT_TRUE(compress_file_arch_c(src_lsrec, p_c, 1, 32 * 1024, true, st));
         auto bytes = read_bytes(p_c);
-        ASSERT_GE(st.chunk_count, 4u);
+        ASSERT_GE(st.chunk_count, 4U);
         // Truncate last 30% (destroys seek table + truncates final frame)
         bytes.resize(bytes.size() * 7 / 10);
         const auto p_trunc = dir / "c_trunc.zst";
@@ -405,7 +407,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
         ArchCReader rc_fb;
         ASSERT_TRUE(rc_fb.open(p_trunc, true));
         EXPECT_FALSE(rc_fb.used_seek_table());
-        EXPECT_GE(rc_fb.frame_count(), 1u);
+        EXPECT_GE(rc_fb.frame_count(), 1U);
         EXPECT_LT(rc_fb.frame_count(), st.chunk_count);
 
         const auto rec_lsrec = dir / "c_rec.lsrec";
@@ -415,7 +417,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
         ASSERT_TRUE(cr.open(rec_lsrec));
         auto batches = cr.read_all_batches();
         ASSERT_TRUE(batches.has_value());
-        EXPECT_GT(batches->size(), 0u);
+        EXPECT_GT(batches->size(), 0U);
     }
 
     // 2. Arch D: Mid-frame corruption -> prefix AND posterior chunks remain recoverable
@@ -424,13 +426,13 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
         ASSERT_TRUE(compress_file_arch_d(src_lsrec, p_d, 1, 32 * 1024, 2, true, st));
         ArchDReader rd_orig;
         ASSERT_TRUE(rd_orig.open(p_d));
-        ASSERT_GE(rd_orig.chunks().size(), 4u);
+        ASSERT_GE(rd_orig.chunks().size(), 4U);
 
         auto bytes = read_bytes(p_d);
         // Corrupt middle of chunk 1's Zstd payload
         const uint64_t off = rd_orig.chunks()[1].zstd_frame_offset + 16;
-        bytes[off] ^= 0xFFu;
-        bytes[off + 1] ^= 0x55u;
+        bytes[off] ^= 0xFFU;
+        bytes[off + 1] ^= 0x55U;
         const auto p_corrupt = dir / "d_corrupt.zst";
         write_bytes(p_corrupt, bytes);
 
@@ -439,7 +441,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
         const auto rec_lsrec = dir / "d_rec.lsrec";
         size_t rec_c = 0, lost_c = 0;
         ASSERT_TRUE(rd_corrupt.recover_to_lsrec(rec_lsrec, rec_c, lost_c));
-        EXPECT_EQ(lost_c, 1u);
+        EXPECT_EQ(lost_c, 1U);
         EXPECT_EQ(rec_c, rd_orig.chunks().size() - 1);
     }
 
@@ -455,7 +457,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
 
         ArchEReader re_orig;
         ASSERT_TRUE(re_orig.open(p_e));
-        ASSERT_GE(re_orig.chunks().size(), 4u);
+        ASSERT_GE(re_orig.chunks().size(), 4U);
 
         // 3a. Corrupt chunk 1 payload -> chunks 0, 2, 3.. still recover!
         {
@@ -463,7 +465,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
             const auto& c1 = re_orig.chunks()[1];
             const size_t pay_off = static_cast<size_t>(
                 c1.file_offset + sizeof(ArchEChunkHeader) + c1.header.block_dir_stored_bytes + 4);
-            bytes[pay_off] ^= 0xAAu;
+            bytes[pay_off] ^= 0xAAU;
             const auto p_bad = dir / "e_bad_c1.lsrecx";
             write_bytes(p_bad, bytes);
 
@@ -472,7 +474,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
             const auto rec_lsrec = dir / "e_rec_c1.lsrec";
             size_t rec_c = 0, lost_c = 0;
             ASSERT_TRUE(re_bad.reconstruct_lsrec(rec_lsrec, rec_c, lost_c));
-            EXPECT_EQ(lost_c, 1u);
+            EXPECT_EQ(lost_c, 1U);
             EXPECT_EQ(rec_c, re_orig.chunks().size() - 1);
         }
 
@@ -495,7 +497,7 @@ TEST(LsrecCompressionTest, CorruptionTruncationAndRecovery) {
             const size_t hdr_off = static_cast<size_t>(re_orig.chunks()[0].file_offset);
             ArchEChunkHeader ch{};
             std::memcpy(&ch, bytes.data() + hdr_off, sizeof(ch));
-            ch.payload_raw_bytes = 0x7FFFFFFFu; // 2 GiB claim!
+            ch.payload_raw_bytes = 0x7FFFFFFFU; // 2 GiB claim!
             ch.header_crc32 = recording::Crc32::calculate(
                 {reinterpret_cast<const uint8_t*>(&ch), offsetof(ArchEChunkHeader, header_crc32)});
             std::memcpy(bytes.data() + hdr_off, &ch, sizeof(ch));
@@ -515,11 +517,14 @@ TEST(LsrecCompressionTest, ColumnarMetadataNonMonotonicTsAndCrcReconstruct) {
 
     // Non-monotonic timestamps, extreme values, gaps, varying points, trailing scan words
     std::vector<ArchEV2BlockMeta> blocks{
-        {10, 0, 12, 0x05, 0x20, 1, 2, 0x11111111u, BlockSplitState::Whole},
-        {11, std::numeric_limits<uint64_t>::max() - 5, 12, 0x05, 0x20, 0, 0, 0x22222222u, BlockSplitState::Whole},
-        {15, 5000, 8, 0x05, 0x21, 1, 2, 0x33333333u, BlockSplitState::Whole}, // gap + ts regression!
-        {14, 4900, 8, 0x07, 0x20, 0, 0, 0x44444444u, BlockSplitState::SplitStart},
-        {14, 4900, 4, 0x07, 0x20, 1, 3, 0x44444444u, BlockSplitState::SplitEnd},
+        {10, 0, 12, 0x05, 0x20, 1, 2, 0x11111111U, BlockSplitState::Whole},
+        {11, std::numeric_limits<uint64_t>::max() - 5, 12, 0x05, 0x20, 0, 0,
+         0x22222222U, BlockSplitState::Whole},
+        {15, 5000, 8, 0x05, 0x21, 1, 2, 0x33333333U,
+         BlockSplitState::Whole}, // gap + ts regression!
+        {14, 4900, 8, 0x07, 0x20, 0, 0, 0x44444444U,
+         BlockSplitState::SplitStart},
+        {14, 4900, 4, 0x07, 0x20, 1, 3, 0x44444444U, BlockSplitState::SplitEnd},
     };
     std::vector<uint16_t> tw{123, 456, 789};
 
@@ -558,7 +563,8 @@ TEST(LsrecCompressionTest, ColumnarMetadataNonMonotonicTsAndCrcReconstruct) {
     spec.points_per_channel_override = 200;
     ASSERT_TRUE(generate_synthetic_lsrec(bad_src, spec));
     auto bad_bytes = read_bytes(bad_src);
-    bad_bytes[bad_bytes.size() - 120] ^= 0xFFu; // Corrupt sample payload in last block
+    bad_bytes[bad_bytes.size() - 120] ^=
+        0xFFU; // Corrupt sample payload in last block
     const auto corrupt_in = dir / "precorrupt_bad.lsrec";
     write_bytes(corrupt_in, bad_bytes);
 
@@ -648,7 +654,7 @@ TEST(LsrecCompressionTest, ChannelGroupingAndSelectiveReplay) {
 
         if (grp == ChannelGrouping::PerChannel) {
             EXPECT_FALSE(sum.verification.all_channels_crc_ok);
-            EXPECT_EQ(sum.verification.verified_mask, 0x04u);
+            EXPECT_EQ(sum.verification.verified_mask, 0x04U);
         }
 
         RecoveryReport rep{};
@@ -670,7 +676,7 @@ TEST(LsrecCompressionTest, ChannelGroupingAndSelectiveReplay) {
     ASSERT_TRUE(r_orig.open(p_per));
     const size_t flip_off = static_cast<size_t>(
         r_orig.index_entries()[0].file_offset + r_orig.index_entries()[0].chunk_total_bytes - 5);
-    raw[flip_off] ^= 0xFFu;
+    raw[flip_off] ^= 0xFFU;
     const auto p_bad = dir / "per_ch_bad_ch8.lsrecx";
     write_bytes(p_bad, raw);
 
@@ -683,7 +689,7 @@ TEST(LsrecCompressionTest, ChannelGroupingAndSelectiveReplay) {
     EXPECT_FALSE(r_bad.read_chunk_batches(0, bt, 0xFF)); // All-ch read rejects corrupted CH8!
     RecoveryReport arep{};
     (void)r_bad.audit_integrity(arep);
-    EXPECT_GT(arep.chunks_lost, 0u);
+    EXPECT_GT(arep.chunks_lost, 0U);
 }
 
 TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
@@ -731,19 +737,20 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     const auto split_rec = dir / "split_rec.lsrec";
     WriterTimingBreakdown st{};
     ASSERT_TRUE(compress_file_arch_e_v2(big_src, split_v2, split_opts, st));
-    EXPECT_GE(st.chunks_written, 10u);
-    EXPECT_GT(st.split_slices_written, 2u);
+    EXPECT_GE(st.chunks_written, 10U);
+    EXPECT_GT(st.split_slices_written, 2U);
 
     ArchEV2Reader rd;
     ASSERT_TRUE(rd.open(split_v2, true));
     EXPECT_TRUE(rd.footer_has_envelopes());
     std::vector<float> emin, emax;
     ASSERT_TRUE(rd.get_overview_envelope(0, 4, emin, emax));
-    float max_seen = 0.0f;
+    float max_seen = 0.0F;
     for (float v : emax) {
         max_seen = std::max(max_seen, v);
     }
-    EXPECT_GE(max_seen, 4094.5f); // Narrow spike preserved in overview envelope!
+    EXPECT_GE(max_seen,
+              4094.5F); // Narrow spike preserved in overview envelope!
 
     // Exercise every byte-budgeted CacheUnit under tight budget
     for (auto cu : {CacheUnit::CompressedChunk, CacheUnit::DecompressedChunk,
@@ -752,20 +759,20 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
         std::vector<core::SampleBatch> sb;
         for (int q = 0; q < 4; ++q) {
             EXPECT_TRUE(rd.read_sample_window((q % 2) * 4096ULL, 2000, sb));
-            EXPECT_LE(rd.cache_bytes_used(), 32u * 1024u);
+            EXPECT_LE(rd.cache_bytes_used(), 32U * 1024U);
         }
-        EXPECT_GT(rd.cache_hits(), 0u);
+        EXPECT_GT(rd.cache_hits(), 0U);
     }
 
     RecoveryReport rep{};
     ASSERT_TRUE(rd.reconstruct_lsrec(split_rec, rep));
     EXPECT_EQ(read_bytes(split_rec), read_bytes(big_src));
     // Stored CRCs are checked over the joined fragments, in rebuild and in audit.
-    EXPECT_EQ(rep.source_crc_mismatches, 0u);
+    EXPECT_EQ(rep.source_crc_mismatches, 0U);
     EXPECT_EQ(rep.classification, RecoveryClassification::ByteExactComplete);
     RecoveryReport split_audit{};
     ASSERT_TRUE(rd.audit_integrity(split_audit));
-    EXPECT_EQ(split_audit.source_crc_mismatches, 0u);
+    EXPECT_EQ(split_audit.source_crc_mismatches, 0U);
     EXPECT_TRUE(split_audit.original_crcs_verified);
 
     // Real monotonic host deadline test while idle (no new blocks arriving)
@@ -782,7 +789,7 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     b0.sample_rate_hz = 400.0;
     b0.raw_channels[0] = {100, 101, 102, 103};
     ASSERT_TRUE(ew.append_batch(b0));
-    EXPECT_EQ(ew.pending_blocks(), 1u);
+    EXPECT_EQ(ew.pending_blocks(), 1U);
     auto pol0 = ew.poll_deadline();
     ASSERT_TRUE(pol0.has_value());
     EXPECT_FALSE(*pol0);
@@ -790,8 +797,8 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     auto pol1 = ew.poll_deadline();
     ASSERT_TRUE(pol1.has_value());
     EXPECT_TRUE(*pol1);
-    EXPECT_EQ(ew.pending_blocks(), 0u);
-    EXPECT_EQ(ew.stats().deadline_flushes, 1u);
+    EXPECT_EQ(ew.pending_blocks(), 0U);
+    EXPECT_EQ(ew.stats().deadline_flushes, 1U);
     ASSERT_TRUE(ew.finalize());
 }
 
@@ -822,7 +829,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
 
     ArchEV2Reader r_ok;
     ASSERT_TRUE(r_ok.open(base_p, true));
-    ASSERT_GE(r_ok.index_entries().size(), 4u);
+    ASSERT_GE(r_ok.index_entries().size(), 4U);
 
     // 1. Metadata integrity: corrupt compressed block dir while samples remain untouched -> detected!
     {
@@ -830,7 +837,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
         const auto& c0 = r_ok.index_entries()[0];
         const size_t dir_off = static_cast<size_t>(
             c0.file_offset + sizeof(ArchEV2ChunkHeader) + 4 * sizeof(ArchEV2GroupDesc) + 4 * sizeof(ArchEV2Envelope) + 2);
-        b[dir_off] ^= 0xAAu;
+        b[dir_off] ^= 0xAAU;
         const auto p = dir / "bad_dir.lsrecx";
         write_bytes(p, b);
         ArchEV2Reader rd;
@@ -843,7 +850,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
     // and refuses to emit fake LSEND01 completion trailer!
     {
         auto b = orig_bytes;
-        b[b.size() - 8] ^= 0x55u;
+        b[b.size() - 8] ^= 0x55U;
         const auto p = dir / "bad_footer.lsrecx";
         write_bytes(p, b);
         ArchEV2Reader rd;
@@ -863,7 +870,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
     {
         auto b = orig_bytes;
         const size_t c0_hdr = static_cast<size_t>(r_ok.index_entries()[0].file_offset);
-        b[c0_hdr + 12] ^= 0x11u; // Break header CRC of chunk 0
+        b[c0_hdr + 12] ^= 0x11U; // Break header CRC of chunk 0
         b[c0_hdr + 16] = '2'; b[c0_hdr + 17] = 'C'; b[c0_hdr + 18] = 'S'; b[c0_hdr + 19] = 'L';
         const auto p = dir / "bad_c0_false_sync.lsrecx";
         write_bytes(p, b);
@@ -872,7 +879,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
         RecoveryReport rep{};
         ASSERT_TRUE(rd_fast.audit_integrity(rep));
         EXPECT_EQ(rep.chunks_recovered, r_ok.index_entries().size() - 1);
-        EXPECT_EQ(rep.chunks_lost, 1u);
+        EXPECT_EQ(rep.chunks_lost, 1U);
 
         ArchEV2Reader rd_strict;
         ASSERT_TRUE(rd_strict.open(p, true));
@@ -912,7 +919,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
         if (fp == WriterFaultPoint::PartialWriteChunk || fp == WriterFaultPoint::WriteFooterError) {
             ArchEV2Reader rf;
             EXPECT_TRUE(rf.open(p));
-            EXPECT_GE(rf.index_entries().size(), 1u);
+            EXPECT_GE(rf.index_entries().size(), 1U);
         }
     }
 
@@ -936,7 +943,7 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
         ASSERT_TRUE(rw.write_batch(bt));
     }
     ASSERT_TRUE(rw.close());
-    EXPECT_GE(rw.segments().size(), 2u);
+    EXPECT_GE(rw.segments().size(), 2U);
     EXPECT_TRUE(std::filesystem::exists(rw.manifest_path()));
 }
 
@@ -966,7 +973,7 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
 
     ArchEV2Reader r_ok;
     ASSERT_TRUE(r_ok.open(base_p, true));
-    ASSERT_GE(r_ok.index_entries().size(), 2u);
+    ASSERT_GE(r_ok.index_entries().size(), 2U);
 
     auto write_tampered_index = [&](const std::filesystem::path& dst,
                                     std::vector<ArchEV2IndexEntry> entries,
@@ -1020,7 +1027,8 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
     // 3. Invalid header channel count mismatch
     {
         auto b = orig;
-        b[sizeof(ArchEV2FilePreamble) + 2] ^= 0xFFu; // Corrupt header -> rejected
+        b[sizeof(ArchEV2FilePreamble) + 2] ^=
+            0xFFU; // Corrupt header -> rejected
         const auto p = dir / "bad_hdr.lsrecx";
         write_bytes(p, b);
         ArchEV2Reader rd;
@@ -1034,9 +1042,9 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
         AsyncPostRotationCompressor comp(opts);
         comp.submit_closed_segment(src, dst_p);
         const auto pst = comp.wait_finish();
-        EXPECT_EQ(pst.segments_submitted, 1u);
-        EXPECT_EQ(pst.segments_verified, 1u); // reconstruction identical to src
-        EXPECT_EQ(pst.failures, 0u);
+        EXPECT_EQ(pst.segments_submitted, 1U);
+        EXPECT_EQ(pst.segments_verified, 1U); // reconstruction identical to src
+        EXPECT_EQ(pst.failures, 0U);
         EXPECT_TRUE(std::filesystem::exists(dst_p));
         EXPECT_TRUE(std::filesystem::exists(src)); // Original preserved!
         EXPECT_EQ(std::filesystem::file_size(src), src_size);
@@ -1059,11 +1067,11 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
         comp.submit_closed_segment(src, taken);
         comp.submit_closed_segment(broken_src, broken_dst);
         const auto pst = comp.wait_finish();
-        EXPECT_EQ(pst.segments_submitted, 2u);
-        EXPECT_EQ(pst.segments_verified, 0u);
-        EXPECT_EQ(pst.destination_exists, 1u);
-        EXPECT_EQ(pst.failures, 2u);
-        EXPECT_EQ(std::filesystem::file_size(taken), 3u);
+        EXPECT_EQ(pst.segments_submitted, 2U);
+        EXPECT_EQ(pst.segments_verified, 0U);
+        EXPECT_EQ(pst.destination_exists, 1U);
+        EXPECT_EQ(pst.failures, 2U);
+        EXPECT_EQ(std::filesystem::file_size(taken), 3U);
         EXPECT_FALSE(std::filesystem::exists(broken_dst));
         EXPECT_TRUE(std::filesystem::exists(src));
         EXPECT_TRUE(std::filesystem::exists(broken_src));
@@ -1096,14 +1104,14 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
         }
         EXPECT_FALSE(*ew.poll_deadline()); // The host clock plays no part.
         ASSERT_TRUE(ew.finalize());
-        EXPECT_EQ(ew.stats().chunks_written, 3u);
-        EXPECT_EQ(ew.stats().deadline_flushes, 2u);
-        EXPECT_EQ(ew.stats().max_chunk_span_ns, 1'000'000'000u);
+        EXPECT_EQ(ew.stats().chunks_written, 3U);
+        EXPECT_EQ(ew.stats().deadline_flushes, 2U);
+        EXPECT_EQ(ew.stats().max_chunk_span_ns, 1'000'000'000U);
         ArchEV2Reader rd;
         RecoveryReport rep{};
         ASSERT_TRUE(rd.open(p));
         ASSERT_TRUE(rd.audit_integrity(rep));
-        EXPECT_EQ(rep.blocks_recovered, 25u);
+        EXPECT_EQ(rep.blocks_recovered, 25U);
     }
 
     // Live: the open chunk reaches the file within deadline + flush interval although input stopped.
@@ -1141,7 +1149,7 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
             EXPECT_GT(visible_file_size(), size_after_open);
             q.finish();
         }
-        EXPECT_EQ(ew.stats().deadline_flushes, 1u);
+        EXPECT_EQ(ew.stats().deadline_flushes, 1U);
         ASSERT_TRUE(ew.finalize());
     }
 
@@ -1156,13 +1164,14 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
                             recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
         ASSERT_TRUE(ew.append_batch(make_block(0)));
         ASSERT_TRUE(ew.flush(true));
-        EXPECT_EQ(ew.stats().fsync_count, 0u); // Interval not yet elapsed (or disabled).
+        EXPECT_EQ(ew.stats().fsync_count,
+                  0U); // Interval not yet elapsed (or disabled).
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
         ASSERT_TRUE(ew.flush(false));
-        EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1u : 0u);
+        EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1U : 0U);
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
         ASSERT_TRUE(ew.flush(false)); // Nothing new since the last fsync.
-        EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1u : 0u);
+        EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1U : 0U);
         ASSERT_TRUE(ew.finalize());
     }
 }
@@ -1203,7 +1212,7 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
     const auto packed = dir / "split.lsrecx";
     WriterTimingBreakdown st{};
     ASSERT_TRUE(compress_file_arch_e_v2(src, packed, o, st));
-    ASSERT_GT(st.split_slices_written, 2u);
+    ASSERT_GT(st.split_slices_written, 2U);
 
     std::vector<ArchEV2IndexEntry> idx;
     {
@@ -1220,7 +1229,7 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
     ASSERT_LT(victim, idx.size());
     auto bytes = read_bytes(packed);
     const auto off = idx[victim].file_offset + idx[victim].chunk_total_bytes - 16; // inside the payload
-    bytes[off] ^= 0x5Au;
+    bytes[off] ^= 0x5AU;
     const auto damaged = dir / "split_damaged.lsrecx";
     write_bytes(damaged, bytes);
 
@@ -1229,7 +1238,7 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
     RecoveryReport rep{};
     const auto rebuilt = dir / "rebuilt.lsrec";
     (void)rd.reconstruct_lsrec(rebuilt, rep);
-    EXPECT_GE(rep.chunks_lost, 1u);
+    EXPECT_GE(rep.chunks_lost, 1U);
     EXPECT_TRUE(rep.truncated_incomplete_blocks_dropped);
     {
         recording::CaptureReader cr;
@@ -1288,7 +1297,7 @@ TEST(LsrecCompressionTest, CacheBudgetCountsPerBatchOverheadOfSmallBlocks) {
     for (const auto unit : {CacheUnit::DecompressedChunk, CacheUnit::SampleWindow}) {
         ArchEV2Reader rd;
         ASSERT_TRUE(rd.open(packed));
-        rd.set_cache_policy(unit, 256u << 20);
+        rd.set_cache_policy(unit, 256U << 20);
         size_t batches = 0;
         if (unit == CacheUnit::DecompressedChunk) {
             for (size_t i = 0; i < rd.index_entries().size(); ++i) {
@@ -1315,7 +1324,7 @@ ArchEV2BlockMeta slice(uint64_t seq, BlockSplitState state, uint32_t pts = 4, ui
     m.points_per_channel = pts;
     m.channel_mask = 0x03;
     m.trailing_adc_words = tw;
-    m.block_crc32 = 0xC0FFEE00u + static_cast<uint32_t>(seq);
+    m.block_crc32 = 0xC0FFEE00U + static_cast<uint32_t>(seq);
     m.split_state = state;
     return m;
 }
@@ -1354,18 +1363,18 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
                            slice(2, S::SplitEnd, 4, 2), slice(3, S::Whole)}),
                   (std::vector<uint64_t>{1, 2, 3}));
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 0u);
-        EXPECT_EQ(r.fragments(), 5u);
+        EXPECT_EQ(r.blocks_dropped(), 0U);
+        EXPECT_EQ(r.fragments(), 5U);
     }
     {
         // The joined block: points of all slices, trailing words of the last.
         SplitReassembler r(true);
         ASSERT_FALSE(r.push(slice(5, S::SplitStart, 3), slice_batch(slice(5, S::SplitStart, 3))));
         ASSERT_TRUE(r.push(slice(5, S::SplitEnd, 2, 1), slice_batch(slice(5, S::SplitEnd, 2, 1))));
-        EXPECT_EQ(r.meta().points_per_channel, 5u);
+        EXPECT_EQ(r.meta().points_per_channel, 5U);
         EXPECT_EQ(r.meta().split_state, S::Whole);
-        EXPECT_EQ(r.channel_bytes()[0].size(), 5u * sizeof(uint16_t));
-        EXPECT_EQ(r.trailing_words().size(), 1u);
+        EXPECT_EQ(r.channel_bytes()[0].size(), 5U * sizeof(uint16_t));
+        EXPECT_EQ(r.trailing_words().size(), 1U);
     }
     {
         // Orphan continuation: its start is missing. One loss, however many slices.
@@ -1373,7 +1382,7 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
         EXPECT_EQ(feed(r, {slice(1, S::SplitMid), slice(1, S::SplitMid), slice(1, S::SplitEnd), slice(2, S::Whole)}),
                   (std::vector<uint64_t>{2}));
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 1u);
+        EXPECT_EQ(r.blocks_dropped(), 1U);
     }
     {
         // A new start, or a whole block, while one is open abandons it.
@@ -1382,7 +1391,7 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
                            slice(3, S::SplitStart), slice(4, S::Whole)}),
                   (std::vector<uint64_t>{2, 4}));
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 2u);
+        EXPECT_EQ(r.blocks_dropped(), 2U);
     }
     {
         // Same sequence, other identity: the same logical block, counted once.
@@ -1391,14 +1400,14 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
         end.channel_mask = 0x01;
         EXPECT_TRUE(feed(r, {slice(1, S::SplitStart), end}).empty());
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 1u);
+        EXPECT_EQ(r.blocks_dropped(), 1U);
     }
     {
         // Trailing words belong to the last slice only.
         SplitReassembler r(true);
         EXPECT_TRUE(feed(r, {slice(1, S::SplitStart, 4, 1), slice(1, S::SplitEnd)}).empty());
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 1u);
+        EXPECT_EQ(r.blocks_dropped(), 1U);
     }
     {
         // A lost chunk drops the open block; its later slices are not a new loss.
@@ -1408,7 +1417,7 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
         EXPECT_EQ(feed(r, {slice(1, S::SplitMid), slice(1, S::SplitEnd), slice(2, S::Whole)}),
                   (std::vector<uint64_t>{2}));
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 1u);
+        EXPECT_EQ(r.blocks_dropped(), 1U);
     }
     {
         // An endless run of SplitMid cannot grow past the payload limit.
@@ -1419,16 +1428,16 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
         }
         run.push_back(slice(1, S::SplitEnd));
         EXPECT_TRUE(feed(r, run).empty());
-        EXPECT_LE(r.channel_bytes()[0].size(), 64u);
+        EXPECT_LE(r.channel_bytes()[0].size(), 64U);
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 1u);
+        EXPECT_EQ(r.blocks_dropped(), 1U);
     }
     {
         // Unfinished at the end of the container.
         SplitReassembler r(true);
         EXPECT_TRUE(feed(r, {slice(1, S::SplitStart), slice(1, S::SplitMid)}).empty());
         r.finish();
-        EXPECT_EQ(r.blocks_dropped(), 1u);
+        EXPECT_EQ(r.blocks_dropped(), 1U);
     }
 }
 
@@ -1490,18 +1499,19 @@ TEST(LsrecCompressionTest, MissingSplitStartKeepsTrailerOutAndClassification) {
 
         RecoveryReport audit{};
         ASSERT_TRUE(rd.audit_integrity(audit));
-        EXPECT_EQ(audit.chunks_lost, 0u) << "every chunk is valid on its own";
-        EXPECT_EQ(audit.blocks_dropped, 1u);
-        EXPECT_EQ(audit.blocks_recovered, 2u);
+        EXPECT_EQ(audit.chunks_lost, 0U) << "every chunk is valid on its own";
+        EXPECT_EQ(audit.blocks_dropped, 1U);
+        EXPECT_EQ(audit.blocks_recovered, 2U);
         EXPECT_GT(audit.fragments_read, audit.blocks_recovered);
-        EXPECT_EQ(audit.source_crc_mismatches, 0u) << "an orphan must not be checked as a block";
+        EXPECT_EQ(audit.source_crc_mismatches, 0U)
+            << "an orphan must not be checked as a block";
         EXPECT_FALSE(audit.original_crcs_verified);
         EXPECT_EQ(audit.classification, RecoveryClassification::ContainerCorruptedRecovered);
 
         RecoveryReport rep{};
         const auto rebuilt = dir / "rebuilt.lsrec";
         ASSERT_TRUE(rd.reconstruct_lsrec(rebuilt, rep));
-        EXPECT_EQ(rep.blocks_dropped, 1u);
+        EXPECT_EQ(rep.blocks_dropped, 1U);
         EXPECT_TRUE(rep.truncated_incomplete_blocks_dropped);
         EXPECT_FALSE(rep.lsrec_trailer_restored);
         EXPECT_EQ(rep.classification, RecoveryClassification::ContainerCorruptedRecovered);
@@ -1521,7 +1531,7 @@ TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     const auto file = dir / "expected.bin";
     std::vector<uint8_t> data(200'000);
     for (size_t i = 0; i < data.size(); ++i) {
-        data[i] = static_cast<uint8_t>(i * 31u);
+        data[i] = static_cast<uint8_t>(i * 31U);
     }
     write_bytes(file, data);
     const std::span<const uint8_t> all(data);
@@ -1547,7 +1557,7 @@ TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     }
     {
         auto changed = data;
-        changed[123'456] ^= 1u;
+        changed[123'456] ^= 1U;
         ComparingByteSink s(file);
         EXPECT_FALSE(s.write(changed));
         EXPECT_TRUE(s.mismatch());
@@ -1598,10 +1608,10 @@ TEST(LsrecCompressionTest, TerminalUsbGapRoundTripsByteForByte) {
     AsyncPostRotationCompressor compressor(options);
     compressor.submit_closed_segment(source, dir / "published.lsrecx");
     const auto conversion = compressor.wait_finish();
-    ASSERT_EQ(conversion.results.size(), 1u);
+    ASSERT_EQ(conversion.results.size(), 1U);
     EXPECT_TRUE(conversion.results.front().lossless);
     EXPECT_TRUE(conversion.results.front().published);
-    EXPECT_EQ(conversion.sources_incomplete, 1u);
+    EXPECT_EQ(conversion.sources_incomplete, 1U);
 }
 
 TEST(LsrecCompressionTest, CompletionTrailerWithWrongTotalsIsPreserved) {
@@ -1631,8 +1641,8 @@ TEST(LsrecCompressionTest, CompletionTrailerWithWrongTotalsIsPreserved) {
     AsyncPostRotationCompressor compressor(options);
     compressor.submit_closed_segment(source, compressed);
     const auto conversion = compressor.wait_finish();
-    ASSERT_EQ(conversion.results.size(), 1u);
-    EXPECT_EQ(conversion.sources_damaged, 1u);
+    ASSERT_EQ(conversion.results.size(), 1U);
+    EXPECT_EQ(conversion.sources_damaged, 1U);
     EXPECT_TRUE(conversion.results.front().lossless);
     ASSERT_TRUE(conversion.results.front().published);
 
@@ -1641,7 +1651,7 @@ TEST(LsrecCompressionTest, CompletionTrailerWithWrongTotalsIsPreserved) {
     RecoveryReport audit;
     ASSERT_TRUE(reader.audit_integrity(audit));
     EXPECT_EQ(audit.classification, RecoveryClassification::SourceTrailerTotalsMismatchPreserved);
-    EXPECT_EQ(audit.blocks_recovered, 1u);
+    EXPECT_EQ(audit.blocks_recovered, 1U);
     EXPECT_TRUE(audit.trailer_totals_mismatch);
     EXPECT_FALSE(audit.source_trailer_invalid);
 
@@ -1712,7 +1722,8 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
     }
     auto bytes = read_bytes(good);
-    bytes.back() ^= 0xFFu;  // trailer_crc32: every block valid, the trailer is not
+    bytes.back() ^=
+        0xFFU; // trailer_crc32: every block valid, the trailer is not
     const auto bad_trailer = dir / "bad_trailer.lsrec";
     write_bytes(bad_trailer, bytes);
     {
@@ -1729,9 +1740,9 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
     comp.submit_closed_segment(good, dir / "good.lsrecx");
     comp.submit_closed_segment(bad_trailer, dir / "bad_trailer.lsrecx");
     const auto pst = comp.wait_finish();
-    ASSERT_EQ(pst.results.size(), 2u);
-    EXPECT_EQ(pst.sources_complete, 1u);
-    EXPECT_EQ(pst.sources_damaged, 1u);
+    ASSERT_EQ(pst.results.size(), 2U);
+    EXPECT_EQ(pst.sources_complete, 1U);
+    EXPECT_EQ(pst.sources_damaged, 1U);
     for (const auto& r : pst.results) {
         SCOPED_TRACE(r.source.filename().string());
         EXPECT_TRUE(r.lossless);
@@ -1747,7 +1758,7 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
     ASSERT_TRUE(reader.audit_integrity(audit));
     EXPECT_EQ(audit.classification, RecoveryClassification::SourceCrcMismatchPreserved);
     EXPECT_TRUE(audit.source_trailer_invalid);
-    EXPECT_EQ(audit.source_crc_mismatches, 0u);
+    EXPECT_EQ(audit.source_crc_mismatches, 0U);
     EXPECT_FALSE(audit.trailer_totals_mismatch);
 
     RecoveryReport reconstruction;

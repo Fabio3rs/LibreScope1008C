@@ -64,7 +64,7 @@ struct AutomotivePreset {
     // Campos mantidos para retrocompatibilidade
     uint8_t recommended_channels{1};
     core::VoltageRange recommended_range{core::VoltageRange::Range_20V};
-    float recommended_attenuation{1.0f};
+    float recommended_attenuation{1.0F};
     core::SampleRateCode recommended_rate{core::SampleRateCode::Rate_200kSa};
     core::TriggerConfig recommended_trigger{};
 

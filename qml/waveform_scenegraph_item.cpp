@@ -157,7 +157,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
     float w = static_cast<float>(width());
     float h = static_cast<float>(height());
 
-    if (w <= 0.0f || h <= 0.0f) {
+    if (w <= 0.0F || h <= 0.0F) {
         delete oldNode;
         return nullptr;
     }
@@ -274,7 +274,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         }
         build_grid_geometry(gridNode, w, h);
     } else {
-        ensure_geometry(gridNode, 0, QSGGeometry::DrawLines, 1.0f);
+        ensure_geometry(gridNode, 0, QSGGeometry::DrawLines, 1.0F);
         gridNode->markDirty(QSGNode::DirtyGeometry);
     }
 
@@ -285,7 +285,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
     if (show_ground_markers_) {
         build_ground_markers_geometry(gndNode, w, h);
     } else {
-        ensure_geometry(gndNode, 0, QSGGeometry::DrawLines, 1.0f);
+        ensure_geometry(gndNode, 0, QSGGeometry::DrawLines, 1.0F);
         gndNode->markDirty(QSGNode::DirtyGeometry);
     }
 
@@ -293,12 +293,12 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         // Modo X-Y: oculta canais temporais e plota Lissajous
         for (int i = 0; i < 8; ++i) {
             auto* chNode = static_cast<QSGGeometryNode*>(root->childAtIndex(3 + i));
-            ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+            ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
             chNode->markDirty(QSGNode::DirtyGeometry);
         }
-        ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
         refNode->markDirty(QSGNode::DirtyGeometry);
-        ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
         mathNode->markDirty(QSGNode::DirtyGeometry);
 
         auto xy_pts = controller_->xy().points_copy();
@@ -311,7 +311,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         build_xy_geometry(xyNode, xy_pts, vd_x, vd_y, off_x, off_y, w, h);
     } else {
         // Modo convencional no domínio do tempo
-        ensure_geometry(xyNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        ensure_geometry(xyNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
         xyNode->markDirty(QSGNode::DirtyGeometry);
 
         // Atualiza curvas dos 8 canais analógicos
@@ -326,7 +326,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
                 double offset = controller_->getChannelOffset(i);
                 build_channel_geometry(chNode, samples, v_div, offset, w, h, positions);
             } else {
-                ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+                ensure_geometry(chNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
                 chNode->markDirty(QSGNode::DirtyGeometry);
             }
         }
@@ -338,7 +338,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
             double offset = controller_->reference().offset_volts();
             build_channel_geometry(refNode, ref_samples, v_div, offset, w, h);
         } else {
-            ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+            ensure_geometry(refNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
             refNode->markDirty(QSGNode::DirtyGeometry);
         }
 
@@ -350,7 +350,7 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
             double offset = 0.0;
             build_channel_geometry(mathNode, math_samples, v_div, offset, w, h);
         } else {
-            ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5f);
+            ensure_geometry(mathNode, 0, QSGGeometry::DrawLineStrip, 1.5F);
             mathNode->markDirty(QSGNode::DirtyGeometry);
         }
     }
@@ -362,23 +362,24 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
     const QString style = controller_ ? controller_->preferences().grid_style() : "solid";
     const int num_v_lines = 11;
     const int num_h_lines = 9;
-    const float dx = width / 10.0f;
-    const float dy = height / 8.0f;
+    const float dx = width / 10.0F;
+    const float dy = height / 8.0F;
 
     if (style == "crosshairs" || style == "cross") {
         const int total_vertices = 4 + (num_v_lines * num_h_lines * 4);
-        auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
+        auto *geom =
+            ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0F);
         auto* v = geom->vertexDataAsPoint2D();
         int idx = 0;
 
         // Eixos centrais contínuos
-        v[idx++].set(width * 0.5f, 0.0f);
-        v[idx++].set(width * 0.5f, height);
-        v[idx++].set(0.0f, height * 0.5f);
-        v[idx++].set(width, height * 0.5f);
+        v[idx++].set(width * 0.5F, 0.0F);
+        v[idx++].set(width * 0.5F, height);
+        v[idx++].set(0.0F, height * 0.5F);
+        v[idx++].set(width, height * 0.5F);
 
         // Ticks de mira nas interseções
-        const float tick = 4.0f;
+        const float tick = 4.0F;
         for (int i = 0; i < num_v_lines; ++i) {
             float x = i * dx;
             for (int j = 0; j < num_h_lines; ++j) {
@@ -396,7 +397,8 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
     if (style == "dashed") {
         const int segs = 16;
         const int total_vertices = (num_v_lines + num_h_lines) * segs * 2;
-        auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
+        auto *geom =
+            ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0F);
         auto* v = geom->vertexDataAsPoint2D();
         int idx = 0;
 
@@ -405,7 +407,7 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
             float seg_len = height / static_cast<float>(segs);
             for (int s = 0; s < segs; ++s) {
                 v[idx++].set(x, s * seg_len);
-                v[idx++].set(x, (s + 0.5f) * seg_len);
+                v[idx++].set(x, (s + 0.5F) * seg_len);
             }
         }
         for (int j = 0; j < num_h_lines; ++j) {
@@ -413,7 +415,7 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
             float seg_len = width / static_cast<float>(segs);
             for (int s = 0; s < segs; ++s) {
                 v[idx++].set(s * seg_len, y);
-                v[idx++].set((s + 0.5f) * seg_len, y);
+                v[idx++].set((s + 0.5F) * seg_len, y);
             }
         }
         node->markDirty(QSGNode::DirtyGeometry);
@@ -422,10 +424,11 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
 
     if (style == "dotted") {
         const int total_vertices = num_v_lines * num_h_lines * 4;
-        auto* geom = ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0f);
+        auto *geom =
+            ensure_geometry(node, total_vertices, QSGGeometry::DrawLines, 1.0F);
         auto* v = geom->vertexDataAsPoint2D();
         int idx = 0;
-        const float dot = 1.5f;
+        const float dot = 1.5F;
 
         for (int i = 0; i < num_v_lines; ++i) {
             float x = i * dx;
@@ -443,19 +446,20 @@ void WaveformSceneGraphItem::build_grid_geometry(QSGGeometryNode* node, float wi
 
     // Padrão: solid
     const int line_vertex_count = (num_v_lines + num_h_lines) * 2;
-    auto* geom = ensure_geometry(node, line_vertex_count, QSGGeometry::DrawLines, 1.0f);
+    auto *geom =
+        ensure_geometry(node, line_vertex_count, QSGGeometry::DrawLines, 1.0F);
     auto* v = geom->vertexDataAsPoint2D();
     int idx = 0;
 
     for (int i = 0; i < num_v_lines; ++i) {
         float x = i * dx;
-        v[idx++].set(x, 0.0f);
+        v[idx++].set(x, 0.0F);
         v[idx++].set(x, height);
     }
 
     for (int i = 0; i < num_h_lines; ++i) {
         float y = i * dy;
-        v[idx++].set(0.0f, y);
+        v[idx++].set(0.0F, y);
         v[idx++].set(width, y);
     }
 
@@ -466,13 +470,13 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
                                                    double volt_div, double offset_volts, float width, float height,
                                                    const std::vector<double>& positions) {
     if (samples.empty()) {
-        ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5F);
         node->markDirty(QSGNode::DirtyGeometry);
         return;
     }
 
-    float y_mid = height * 0.5f;
-    float pixels_per_volt = (height / 8.0f) / static_cast<float>(volt_div);
+    float y_mid = height * 0.5F;
+    float pixels_per_volt = (height / 8.0F) / static_cast<float>(volt_div);
 
     // pan is measured in viewport widths. Include the adjacent samples so a
     // line crossing either viewport edge is still drawn.
@@ -500,11 +504,12 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
                 vertices += 2;
             }
         }
-        auto* geom = ensure_geometry(node, static_cast<int>(vertices), QSGGeometry::DrawLines, 1.5f);
+        auto *geom = ensure_geometry(node, static_cast<int>(vertices),
+                                     QSGGeometry::DrawLines, 1.5F);
         auto* vertex = geom->vertexDataAsPoint2D();
         const auto append = [&](size_t i) {
             const auto y = y_mid - (samples[i] - static_cast<float>(offset_volts)) * pixels_per_volt;
-            (vertex++)->set(x_at(i), std::clamp(y, 0.0f, height));
+            (vertex++)->set(x_at(i), std::clamp(y, 0.0F, height));
         };
         for (size_t i = begin + 1; i < end; ++i) {
             if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) {
@@ -521,7 +526,8 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
     // Decimação Min/Max de alta performance (preserva picos e transientes estreitos)
     if (!positioned && n_samples > target_pixels * 2) {
         size_t vertex_count = target_pixels * 2;
-        auto* geom = ensure_geometry(node, static_cast<int>(vertex_count), QSGGeometry::DrawLineStrip, 1.5f);
+        auto *geom = ensure_geometry(node, static_cast<int>(vertex_count),
+                                     QSGGeometry::DrawLineStrip, 1.5F);
 
         auto* v = geom->vertexDataAsPoint2D();
 
@@ -548,8 +554,8 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
             float y1 = y_mid - (min_val - static_cast<float>(offset_volts)) * pixels_per_volt;
             float y2 = y_mid - (max_val - static_cast<float>(offset_volts)) * pixels_per_volt;
 
-            y1 = std::clamp(y1, 0.0f, height);
-            y2 = std::clamp(y2, 0.0f, height);
+            y1 = std::clamp(y1, 0.0F, height);
+            y2 = std::clamp(y2, 0.0F, height);
 
             if (min_idx <= max_idx) {
                 v[px * 2].set(x, y1);
@@ -563,14 +569,15 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
         node->markDirty(QSGNode::DirtyGeometry);
     } else {
         // Amostragem direta 1:1
-        auto* geom = ensure_geometry(node, static_cast<int>(n_samples), QSGGeometry::DrawLineStrip, 1.5f);
+        auto *geom = ensure_geometry(node, static_cast<int>(n_samples),
+                                     QSGGeometry::DrawLineStrip, 1.5F);
 
         auto* v = geom->vertexDataAsPoint2D();
 
         for (size_t i = 0; i < n_samples; ++i) {
             float x = x_at(begin + i);
             float y = y_mid - (samples[begin + i] - static_cast<float>(offset_volts)) * pixels_per_volt;
-            y = std::clamp(y, 0.0f, height);
+            y = std::clamp(y, 0.0F, height);
             v[i].set(x, y);
         }
 
@@ -585,7 +592,7 @@ void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node
 
     // Marcadores pentagonais pequenos na borda esquerda para cada canal ativo
     std::vector<QPointF> points;
-    float y_mid = height * 0.5f;
+    float y_mid = height * 0.5F;
 
     for (int i = 0; i < 8; ++i) {
         if (!controller_->isChannelActive(i)) {
@@ -593,17 +600,18 @@ void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node
         }
         double offset = controller_->getChannelOffset(i);
         double v_div = controller_->getChannelVoltDiv(i);
-        float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
+        float pixels_per_volt = (height / 8.0F) / static_cast<float>(v_div);
         float y = y_mid + static_cast<float>(offset) * pixels_per_volt;
 
         // Triângulo apontando para o grid
-        points.emplace_back(0.0f, y - 5.0f);
-        points.emplace_back(10.0f, y);
-        points.emplace_back(10.0f, y);
-        points.emplace_back(0.0f, y + 5.0f);
+        points.emplace_back(0.0F, y - 5.0F);
+        points.emplace_back(10.0F, y);
+        points.emplace_back(10.0F, y);
+        points.emplace_back(0.0F, y + 5.0F);
     }
 
-    auto* geom = ensure_geometry(node, static_cast<int>(points.size()), QSGGeometry::DrawLines, 2.0f);
+    auto *geom = ensure_geometry(node, static_cast<int>(points.size()),
+                                 QSGGeometry::DrawLines, 2.0F);
 
     auto* v = geom->vertexDataAsPoint2D();
     for (size_t i = 0; i < points.size(); ++i) {
@@ -623,8 +631,8 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
     double v_div = trig_ch >= 0 ? controller_->getChannelVoltDiv(trig_ch) : 1.0;
     double offset = controller_->getChannelOffset(trig_ch);
 
-    float y_mid = height * 0.5f;
-    float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
+    float y_mid = height * 0.5F;
+    float pixels_per_volt = (height / 8.0F) / static_cast<float>(v_div);
     float y = y_mid - static_cast<float>(trig_lvl - offset) * pixels_per_volt;
 
     const bool visible = trig_ch >= 0 && y >= 0 && y <= height;
@@ -632,7 +640,8 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
     // Keep the vertex count stable when a remote trigger disappears or moves offscreen.
     // D3D11 can omit the first visible frame after a zero-vertex line is expanded again.
     const int segments = 20;
-    auto* geom = ensure_geometry(node, segments * 2, QSGGeometry::DrawLines, 1.0f);
+    auto *geom =
+        ensure_geometry(node, segments * 2, QSGGeometry::DrawLines, 1.0F);
 
     auto* v = geom->vertexDataAsPoint2D();
     float seg_len = width / static_cast<float>(segments);
@@ -640,7 +649,7 @@ void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, 
         const float x1 = i * seg_len;
         if (visible) {
             v[i * 2].set(x1, y);
-            v[i * 2 + 1].set(x1 + seg_len * 0.5f, y);
+            v[i * 2 + 1].set(x1 + seg_len * 0.5F, y);
         } else {
             v[i * 2].set(-1, -1);
             v[i * 2 + 1].set(-1, -1);
@@ -656,7 +665,7 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
                                                double off_x, double off_y,
                                                float width, float height) {
     if (points.empty()) {
-        ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5f);
+        ensure_geometry(node, 0, QSGGeometry::DrawLineStrip, 1.5F);
         node->markDirty(QSGNode::DirtyGeometry);
         return;
     }
@@ -672,7 +681,7 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
         }
     }
     const auto mode = uninterrupted && vertices > 2 ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines;
-    auto* geom = ensure_geometry(node, static_cast<int>(vertices), mode, 1.5f);
+    auto *geom = ensure_geometry(node, static_cast<int>(vertices), mode, 1.5F);
     auto* v = geom->vertexDataAsPoint2D();
 
     const double x_mid = width * 0.5;

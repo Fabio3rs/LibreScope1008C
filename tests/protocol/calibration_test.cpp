@@ -41,15 +41,17 @@ TEST(CalibrationTest, DefaultNominalCalibration) {
         EXPECT_EQ(default_zero.zero_offset(ch, core::VoltageRange::Range_400mV), 2048);
         EXPECT_EQ(default_zero.zero_offset(ch, core::VoltageRange::Range_2V5), 2048);
         EXPECT_EQ(default_zero.zero_offset(ch, core::VoltageRange::Range_20V), 2048);
-        EXPECT_NEAR(default_zero.gain_correction(ch, core::VoltageRange::Range_20V), 1.0f, 1e-4f);
+        EXPECT_NEAR(
+            default_zero.gain_correction(ch, core::VoltageRange::Range_20V),
+            1.0F, 1e-4F);
     }
 }
 
 TEST(CalibrationTest, RealHardwareZeroCalibration) {
     auto b5 = hex_to_bytes(REAL_B5_HEX);
     auto b6 = hex_to_bytes(REAL_B6_HEX);
-    ASSERT_EQ(b5.size(), 64u);
-    ASSERT_EQ(b6.size(), 64u);
+    ASSERT_EQ(b5.size(), 64U);
+    ASSERT_EQ(b6.size(), 64U);
 
     std::array<uint8_t, 128> offset_bytes{};
     std::copy(b5.begin(), b5.end(), offset_bytes.begin());
@@ -82,8 +84,10 @@ TEST(CalibrationTest, RealHardwareZeroCalibration) {
     constexpr std::array<uint16_t, 8> exp_div_r3 = {505, 505, 505, 507, 506, 507, 504, 505};
     for (uint8_t ch = 0; ch < 8; ++ch) {
         EXPECT_EQ(zero_table.scale_divisor(ch, core::VoltageRange::Range_20V), exp_div_r3[ch]);
-        const float expected_gain = 513.0f / static_cast<float>(exp_div_r3[ch]);
-        EXPECT_NEAR(zero_table.gain_correction(ch, core::VoltageRange::Range_20V), expected_gain, 1e-4f);
+        const float expected_gain = 513.0F / static_cast<float>(exp_div_r3[ch]);
+        EXPECT_NEAR(
+            zero_table.gain_correction(ch, core::VoltageRange::Range_20V),
+            expected_gain, 1e-4F);
     }
 }
 
@@ -107,9 +111,9 @@ TEST(CalibrationTest, RealHardwareAmplitudeCalibration) {
     auto f7 = hex_to_bytes(REAL_F7_HEX);
     auto f8 = hex_to_bytes(REAL_F8_HEX);
     auto fa = hex_to_bytes(REAL_FA_HEX);
-    ASSERT_EQ(f7.size(), 64u);
-    ASSERT_EQ(f8.size(), 64u);
-    ASSERT_EQ(fa.size(), 56u);
+    ASSERT_EQ(f7.size(), 64U);
+    ASSERT_EQ(f8.size(), 64U);
+    ASSERT_EQ(fa.size(), 56U);
 
     std::array<uint8_t, 184> amp_bytes{};
     std::copy(f7.begin(), f7.end(), amp_bytes.begin());
@@ -117,13 +121,13 @@ TEST(CalibrationTest, RealHardwareAmplitudeCalibration) {
     std::copy(fa.begin(), fa.end(), amp_bytes.begin() + 128);
 
     AmplitudeCalibrationTable amp_table = decode_amplitude_calibration(amp_bytes);
-    EXPECT_EQ(amp_table.words.size(), 92u);
+    EXPECT_EQ(amp_table.words.size(), 92U);
 
     float gain_ch1 = amp_table.amplitude_gain(0, 0);
-    EXPECT_NEAR(gain_ch1, 1028.0f / 634.0f, 1e-3f);
+    EXPECT_NEAR(gain_ch1, 1028.0F / 634.0F, 1e-3F);
 
     AmplitudeCalibrationTable zero_delta_table{};
-    EXPECT_EQ(zero_delta_table.amplitude_gain(0, 0), 1.0f);
+    EXPECT_EQ(zero_delta_table.amplitude_gain(0, 0), 1.0F);
 }
 
 TEST(CalibrationTest, CalibratedVoltsPhysicalConversion) {
@@ -182,7 +186,7 @@ TEST(CalibrationTest, WriteCalibrationEncoders) {
     }
 
     auto b1 = encode_write_zero_cal_chunk(0, chunk);
-    EXPECT_EQ(b1.size(), 33u);
+    EXPECT_EQ(b1.size(), 33U);
     EXPECT_EQ(b1[0], 0xB1);
     EXPECT_EQ(b1[1], 1);
     EXPECT_EQ(b1[32], 32);
@@ -196,13 +200,13 @@ TEST(CalibrationTest, WriteCalibrationEncoders) {
     amp63[62] = 0x55;
 
     auto f1 = encode_write_amp_cal_chunk_1(amp63);
-    EXPECT_EQ(f1.size(), 64u);
+    EXPECT_EQ(f1.size(), 64U);
     EXPECT_EQ(f1[0], 0xF1);
     EXPECT_EQ(f1[1], 0xAA);
     EXPECT_EQ(f1[63], 0x55);
 
     auto f2 = encode_write_amp_cal_chunk_2(amp63);
-    EXPECT_EQ(f2.size(), 64u);
+    EXPECT_EQ(f2.size(), 64U);
     EXPECT_EQ(f2[0], 0xF2);
 
     std::array<uint8_t, 58> amp58{};
@@ -210,7 +214,7 @@ TEST(CalibrationTest, WriteCalibrationEncoders) {
     amp58[57] = 0x34;
 
     auto f9 = encode_write_amp_cal_chunk_3(amp58);
-    EXPECT_EQ(f9.size(), 59u);
+    EXPECT_EQ(f9.size(), 59U);
     EXPECT_EQ(f9[0], 0xF9);
     EXPECT_EQ(f9[1], 0x12);
     EXPECT_EQ(f9[58], 0x34);

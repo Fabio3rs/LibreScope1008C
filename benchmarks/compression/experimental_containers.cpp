@@ -13,17 +13,17 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-constexpr uint32_t kZstdSeekTableMagic = 0x184D2A5Eu;
-constexpr uint32_t kZstdSeekableFooterMagic = 0x8F92EAB1u;
-constexpr uint32_t kZstdFrameMagic = 0xFD2FB528u;
-constexpr uint32_t kArchDSkipMinMagic = 0x184D2A50u;
-constexpr uint32_t kArchDSkipMaxMagic = 0x184D2A5Fu;
+constexpr uint32_t kZstdSeekTableMagic = 0x184D2A5EU;
+constexpr uint32_t kZstdSeekableFooterMagic = 0x8F92EAB1U;
+constexpr uint32_t kZstdFrameMagic = 0xFD2FB528U;
+constexpr uint32_t kArchDSkipMinMagic = 0x184D2A50U;
+constexpr uint32_t kArchDSkipMaxMagic = 0x184D2A5FU;
 
 void write_le32(uint8_t* dst, uint32_t v) noexcept {
-    dst[0] = static_cast<uint8_t>(v & 0xFFu);
-    dst[1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
-    dst[2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
-    dst[3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    dst[0] = static_cast<uint8_t>(v & 0xFFU);
+    dst[1] = static_cast<uint8_t>((v >> 8) & 0xFFU);
+    dst[2] = static_cast<uint8_t>((v >> 16) & 0xFFU);
+    dst[3] = static_cast<uint8_t>((v >> 24) & 0xFFU);
 }
 
 uint32_t read_le32(const uint8_t* src) noexcept {
@@ -109,7 +109,7 @@ core::SampleBatch decode_block_to_batch(
     const size_t ch_bytes = static_cast<size_t>(bh.points_per_channel) * sample_bytes;
     size_t offset = 0;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!(bh.channel_mask & (1u << ch))) {
+        if (!(bh.channel_mask & (1U << ch))) {
             continue;
         }
         if (offset + ch_bytes > payload.size()) {
@@ -399,9 +399,9 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
         if (impl_->file && read_le32(footer + 5) == kZstdSeekableFooterMagic) {
             const uint32_t num_frames = read_le32(footer);
             const uint8_t desc = footer[4];
-            const bool has_entry_crc = (desc & 0x80u) != 0;
+            const bool has_entry_crc = (desc & 0x80U) != 0;
             const size_t entry_size = has_entry_crc ? 12 : 8;
-            if ((desc & 0x7Fu) == 0 && num_frames <= kMaxSafeIndexEntries) {
+            if ((desc & 0x7FU) == 0 && num_frames <= kMaxSafeIndexEntries) {
                 const uint64_t payload_sz = static_cast<uint64_t>(num_frames) * entry_size + 9;
                 if (payload_sz + 8 <= fsz) {
                     const uint64_t skip_off = fsz - payload_sz - 8;
@@ -2016,7 +2016,7 @@ bool ArchEReader::read_chunk_batches(
 
         size_t active_i = 0;
         for (size_t c = 0; c < 8; ++c) {
-            if (!(bm.channel_mask & (1u << c))) {
+            if (!(bm.channel_mask & (1U << c))) {
                 continue;
             }
             const size_t src_off = active_i * ch.total_samples_per_ch + sample_cursor;
@@ -2136,7 +2136,7 @@ bool ArchEReader::reconstruct_lsrec(
             payload_buf.resize(payload_bytes);
             uint8_t* dst = payload_buf.data();
             for (size_t c = 0; c < 8; ++c) {
-                if (!(bm.channel_mask & (1u << c))) {
+                if (!(bm.channel_mask & (1U << c))) {
                     continue;
                 }
                 const void* src = is_raw ? static_cast<const void*>(batch.raw_channels[c].data())

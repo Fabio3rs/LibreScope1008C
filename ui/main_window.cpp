@@ -493,7 +493,7 @@ void MainWindow::on_timer_tick() {
             std::vector<int16_t> adc_pts;
             adc_pts.reserve(batch.channels[0].size());
             for (float val : batch.channels[0]) {
-                adc_pts.push_back(static_cast<int16_t>(val * 100.0f));
+                adc_pts.push_back(static_cast<int16_t>(val * 100.0F));
             }
             double dt = (batch.sample_rate_hz > 0.0) ? (1.0 / batch.sample_rate_hz) : (1.0 / 100'000.0);
             auto ign_res = automotive::IgnitionAnalyzer::analyze_secondary(adc_pts, dt, 10.0);

@@ -485,8 +485,9 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
         }) && viewer.generator_output().state_origin() == "unknown",
                 "controller did not publish the readback rejection");
 
-        const auto long_interval = configure(3'000'000'000u, {255});
-        require(long_interval && long_interval->generator.period_us == 3'000'000'000u,
+        const auto long_interval = configure(3'000'000'000U, {255});
+        require(long_interval &&
+                    long_interval->generator.period_us == 3'000'000'000U,
                 "daemon did not preserve an unsigned generator interval");
 
         // 2. Configura gerador via IPC

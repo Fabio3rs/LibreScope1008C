@@ -170,13 +170,13 @@ TEST(AcqdArgumentsTest, SingleShotFlushIntervalAndInvert) {
         res = run_acqd(dir, std::move(args));
         ASSERT_TRUE(res.ok()) << res.stderr_bytes;
         const auto bytes = read_bytes(capture);
-        ASSERT_GE(bytes.size(), 64u + 36u + 16u * sizeof(float));
+        ASSERT_GE(bytes.size(), 64U + 36U + 16U * sizeof(float));
         std::memcpy(waveforms[idx].data(), bytes.data() + 64 + 36, 16 * sizeof(float));
         std::filesystem::remove(capture);
     }
     bool any_nonzero = false;
     for (int i = 0; i < 16; ++i) {
-        if (waveforms[0][i] != 0.0f) {
+        if (waveforms[0][i] != 0.0F) {
             any_nonzero = true;
         }
         EXPECT_FLOAT_EQ(waveforms[1][i], -waveforms[0][i]);
@@ -315,7 +315,7 @@ TEST(AcqdArgumentsTest, DescribeRateAndInvalidArguments) {
         args.insert(args.end(), invalid.begin(), invalid.end());
         auto res = run_acqd(dir, std::move(args));
         EXPECT_EQ(res.exit_code, 1);
-        EXPECT_EQ(res.stderr_bytes.rfind("Uso: --inspect-usb", 0), 0u);
+        EXPECT_EQ(res.stderr_bytes.rfind("Uso: --inspect-usb", 0), 0U);
         EXPECT_TRUE(res.stdout_bytes.empty());
         EXPECT_EQ(dir_filenames(dir), std::vector<std::string>{"protected.lsrec"});
     }
@@ -416,12 +416,12 @@ TEST(AcqdArgumentsTest, RotationCheckpointAndTimedManifest) {
     ASSERT_TRUE(res.ok()) << res.stderr_bytes;
     EXPECT_NE(res.stdout_bytes.find("Amostras por canal: 7"), std::string::npos);
     const auto sparse_bytes = read_bytes(sparse);
-    ASSERT_EQ(sparse_bytes.size(), 64u + 36u + 7u * 3u * 4u + 64u);
+    ASSERT_EQ(sparse_bytes.size(), 64U + 36U + 7U * 3U * 4U + 64U);
     EXPECT_EQ(sparse_bytes[32], 138);
     EXPECT_EQ(sparse_bytes[64 + 28], 138);
     EXPECT_EQ(sparse_bytes[34], 3);
-    EXPECT_EQ(read_u32_le(sparse_bytes, 64 + 20), 7u);
-    EXPECT_EQ(read_u32_le(sparse_bytes, 64 + 24), 7u * 3u * 4u);
+    EXPECT_EQ(read_u32_le(sparse_bytes, 64 + 20), 7U);
+    EXPECT_EQ(read_u32_le(sparse_bytes, 64 + 24), 7U * 3U * 4U);
     EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(sparse_bytes.data() + sparse_bytes.size() - 64), 8),
               std::string_view("LSEND01\0", 8));
 
@@ -446,7 +446,7 @@ TEST(AcqdArgumentsTest, RotationCheckpointAndTimedManifest) {
     EXPECT_EQ(manifest["total_samples_per_channel"].string_value(), "8001");
     EXPECT_FALSE(std::filesystem::exists(rotated));
     const auto& segs = manifest["segments"].array_items();
-    ASSERT_EQ(segs.size(), 3u);
+    ASSERT_EQ(segs.size(), 3U);
     for (std::size_t i = 0; i < segs.size(); ++i) {
         const auto seg_path = dir / std::filesystem::path(reinterpret_cast<const char8_t*>(
             segs[i]["file_name"].string_value().c_str()));
@@ -590,7 +590,7 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
         offsets.push_back(pos);
         pos += 36 + read_u32_le(multi, pos + 24);
     }
-    ASSERT_GE(offsets.size(), 3u);
+    ASSERT_GE(offsets.size(), 3U);
 
     auto scan = [&](const std::vector<uint8_t>& data) {
         write_bytes(damaged, data);
@@ -607,7 +607,7 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     };
 
     auto summary_only = scan(multi);
-    ASSERT_EQ(summary_only.size(), 1u);
+    ASSERT_EQ(summary_only.size(), 1U);
     EXPECT_EQ(summary_only[0]["event"].string_value(), "summary");
     EXPECT_EQ(summary_only[0]["readable_blocks"].string_value(), std::to_string(offsets.size()));
     EXPECT_EQ(summary_only[0]["gap_regions"].string_value(), "0");
@@ -623,7 +623,7 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     bad[offsets[1] + 36] ^= 1;
     bad[offsets.back() + 36] ^= 1;
     auto ev = scan(bad);
-    ASSERT_EQ(ev.size(), 3u);
+    ASSERT_EQ(ev.size(), 3U);
     EXPECT_EQ(ev[0]["expected_sequence"].string_value(), "0");
     EXPECT_EQ(ev[0]["resumed_sequence"].string_value(), "2");
     EXPECT_EQ(ev[1]["begin_offset"].string_value(), std::to_string(offsets.back()));

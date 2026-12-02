@@ -22,10 +22,10 @@ ServiceStatus sample_status() {
     s.config.probes[7] = calibration::ProbeType::SecondaryIgnition_HT25;
     s.config.invert_mask = 0x80;
     s.config.trigger = TriggerSettings{TriggerMode::Normal, TriggerEdge::Falling, 8, -0.25, 37};
-    s.config.sim_ch1_hz = 100.0f;
+    s.config.sim_ch1_hz = 100.0F;
     s.configured_channel_rate_hz = 802.4;
     s.file = "C:/capturas/capture-1.lsrec";
-    s.blocks = 1u << 20;
+    s.blocks = 1U << 20;
     s.history.generation = 7;
     s.history.first_sequence = 3;
     s.gaps.pending_sequence = 590;
@@ -46,14 +46,15 @@ TEST(RpcContractsTest, StatusRoundTrip) {
 }
 
 TEST(RpcContractsTest, PreviewViewMatchesOwningFrame) {
-    std::vector<float> display{1, 2, 3}, analysis(4000, 0.5f);
+    std::vector<float> display{1, 2, 3}, analysis(4000, 0.5F);
     std::vector<std::uint32_t> positions{0, 10, 20};
     PreviewFrame owning;
     PreviewFrameView view;
     owning.revision = view.revision = 11;
     owning.has_data = view.has_data = true;
     owning.sample_rate_hz = view.sample_rate_hz = 200000;
-    owning.analysis = view.analysis = AnalysisWindow{4, 2, 100, "s", 1, false, 0, core::TimeQuality::HostMonotonic, 5u, 1.0};
+    owning.analysis = view.analysis = AnalysisWindow{
+        4, 2, 100, "s", 1, false, 0, core::TimeQuality::HostMonotonic, 5U, 1.0};
     owning.channels[1].display = display;
     owning.channels[1].positions = positions;
     owning.channels[1].analysis = analysis;
@@ -80,22 +81,22 @@ TEST(RpcContractsTest, HistoryRangeRoundTrip) {
     range.page_points = 2;
     HistoryPage page;
     page.sequence = 9;
-    page.analysis = {1.5f, 2.5f};
+    page.analysis = {1.5F, 2.5F};
     page.raw16 = {0x0FFF, 1};
     page.session_id = "abc";
     page.trigger_sample_index = 12;
     range.spans = {HistorySpan{8, SpanAvailability::NotRetained, SpanBoundary::RangeStart, std::nullopt},
                    HistorySpan{9, SpanAvailability::Available, SpanBoundary::UnavailableBefore, page}};
     const auto decoded = rpc::decode<HistoryRange>(rpc::encode(range));
-    ASSERT_EQ(decoded.spans.size(), 2u);
+    ASSERT_EQ(decoded.spans.size(), 2U);
     EXPECT_FALSE(decoded.spans[0].page.has_value());
     ASSERT_TRUE(decoded.spans[1].page.has_value());
     EXPECT_EQ(decoded.spans[1].page->raw16, page.raw16);
-    EXPECT_EQ(decoded.spans[1].page->trigger_sample_index, 12u);
+    EXPECT_EQ(decoded.spans[1].page->trigger_sample_index, 12U);
 }
 
 TEST(RpcContractsTest, StableIdentifiers) {
     static_assert(GetStatus::id == rpc::name_id("service.status"));
-    EXPECT_EQ(rpc::name_id(""), 2166136261u);
-    EXPECT_EQ(rpc::name_id("a"), 0xe40c292cu);
+    EXPECT_EQ(rpc::name_id(""), 2166136261U);
+    EXPECT_EQ(rpc::name_id("a"), 0xe40c292cU);
 }

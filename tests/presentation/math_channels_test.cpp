@@ -67,9 +67,9 @@ void test_math_addition_subtraction_same_units() {
     TEST_ASSERT(add_res.status == MathStatus::Success);
     TEST_ASSERT(add_res.unit == PhysicalUnit::Volts);
     TEST_ASSERT(add_res.samples.size() == n);
-    TEST_ASSERT_NEAR(add_res.statistics.vpp_volts, 16.0f, 0.2f);
-    TEST_ASSERT_NEAR(add_res.statistics.max_volts, 8.0f, 0.1f);
-    TEST_ASSERT_NEAR(add_res.statistics.min_volts, -8.0f, 0.1f);
+    TEST_ASSERT_NEAR(add_res.statistics.vpp_volts, 16.0F, 0.2F);
+    TEST_ASSERT_NEAR(add_res.statistics.max_volts, 8.0F, 0.1F);
+    TEST_ASSERT_NEAR(add_res.statistics.min_volts, -8.0F, 0.1F);
 
     // Subtração: 5V - 3V = 2V de pico (4 Vpp)
     auto sub_res = MathProcessor::compute(MathOperator::Subtract, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
@@ -77,36 +77,36 @@ void test_math_addition_subtraction_same_units() {
     TEST_ASSERT(sub_res.status == MathStatus::Success);
     TEST_ASSERT(sub_res.unit == PhysicalUnit::Volts);
     TEST_ASSERT(sub_res.samples.size() == n);
-    TEST_ASSERT_NEAR(sub_res.statistics.vpp_volts, 4.0f, 0.1f);
-    TEST_ASSERT_NEAR(sub_res.statistics.max_volts, 2.0f, 0.1f);
-    TEST_ASSERT_NEAR(sub_res.statistics.min_volts, -2.0f, 0.1f);
+    TEST_ASSERT_NEAR(sub_res.statistics.vpp_volts, 4.0F, 0.1F);
+    TEST_ASSERT_NEAR(sub_res.statistics.max_volts, 2.0F, 0.1F);
+    TEST_ASSERT_NEAR(sub_res.statistics.min_volts, -2.0F, 0.1F);
 }
 
 // 2. Escalonamento automático de prefixos SI (Volts + Millivolts)
 void test_math_prefix_scaling() {
     constexpr double rate = 1'000.0;
     constexpr size_t n = 100;
-    std::vector<float> a(n, 2.0f);     // 2.0 V
-    std::vector<float> b(n, 500.0f);   // 500.0 mV = 0.5 V
+    std::vector<float> a(n, 2.0F);   // 2.0 V
+    std::vector<float> b(n, 500.0F); // 500.0 mV = 0.5 V
 
     // 2.0 V + 500 mV = 2.5 V
     auto res_add = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Millivolts);
     TEST_ASSERT(res_add.valid);
     TEST_ASSERT(res_add.unit == PhysicalUnit::Volts);
-    TEST_ASSERT_NEAR(res_add.statistics.mean_volts, 2.5f, 1e-4f);
+    TEST_ASSERT_NEAR(res_add.statistics.mean_volts, 2.5F, 1e-4F);
 
     // 2.0 V - 500 mV = 1.5 V
     auto res_sub = MathProcessor::compute(MathOperator::Subtract, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Millivolts);
     TEST_ASSERT(res_sub.valid);
     TEST_ASSERT(res_sub.unit == PhysicalUnit::Volts);
-    TEST_ASSERT_NEAR(res_sub.statistics.mean_volts, 1.5f, 1e-4f);
+    TEST_ASSERT_NEAR(res_sub.statistics.mean_volts, 1.5F, 1e-4F);
 }
 
 // 3. Rejeição semântica de unidades incompatíveis (V + A, V - bar)
 void test_math_incompatible_units() {
     constexpr double rate = 1'000.0;
-    std::vector<float> a(50, 1.0f);
-    std::vector<float> b(50, 2.0f);
+    std::vector<float> a(50, 1.0F);
+    std::vector<float> b(50, 2.0F);
 
     // Soma de Tensão com Corrente: proibida fisicamente
     auto res_va = MathProcessor::compute(MathOperator::Add, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Amperes);
@@ -141,17 +141,17 @@ void test_math_multiplication_power_watts() {
     TEST_ASSERT(core::to_string(p_res.unit) == "W");
 
     // Potência de pico = 20 W, potência média = 10 W, potência mínima = 0 W
-    TEST_ASSERT_NEAR(p_res.statistics.max_volts, 20.0f, 0.2f);
-    TEST_ASSERT_NEAR(p_res.statistics.min_volts, 0.0f, 0.1f);
-    TEST_ASSERT_NEAR(p_res.statistics.mean_volts, 10.0f, 0.2f);
+    TEST_ASSERT_NEAR(p_res.statistics.max_volts, 20.0F, 0.2F);
+    TEST_ASSERT_NEAR(p_res.statistics.min_volts, 0.0F, 0.1F);
+    TEST_ASSERT_NEAR(p_res.statistics.mean_volts, 10.0F, 0.2F);
 }
 
 // 5. Divisão e propagação de resistência (V / A -> Ohms)
 void test_math_division_resistance_ohms() {
     constexpr double rate = 1'000.0;
     constexpr size_t n = 100;
-    std::vector<float> v(n, 12.0f); // 12 V
-    std::vector<float> i_arr(n, 3.0f); // 3 A
+    std::vector<float> v(n, 12.0F);    // 12 V
+    std::vector<float> i_arr(n, 3.0F); // 3 A
 
     auto r_res = MathProcessor::compute(MathOperator::Divide, v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
     TEST_ASSERT(r_res.valid);
@@ -159,14 +159,15 @@ void test_math_division_resistance_ohms() {
     TEST_ASSERT(r_res.unit == PhysicalUnit::Ohms);
     TEST_ASSERT(core::to_string(r_res.unit) == "Ω");
     // 12 V / 3 A = 4 Ω
-    TEST_ASSERT_NEAR(r_res.statistics.mean_volts, 4.0f, 1e-4f);
+    TEST_ASSERT_NEAR(r_res.statistics.mean_volts, 4.0F, 1e-4F);
 }
 
 // 6. Tratamento robusto de divisão por zero
 void test_math_division_by_zero_handling() {
     constexpr double rate = 1'000.0;
-    std::vector<float> a = { 10.0f, 20.0f, 30.0f, 40.0f };
-    std::vector<float> b = {  2.0f,  0.0f,  5.0f, 0.00000001f }; // zeros e valores próximos de zero
+    std::vector<float> a = {10.0F, 20.0F, 30.0F, 40.0F};
+    std::vector<float> b = {2.0F, 0.0F, 5.0F,
+                            0.00000001F}; // zeros e valores próximos de zero
 
     auto res = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Amperes);
     TEST_ASSERT(res.valid);
@@ -175,20 +176,20 @@ void test_math_division_by_zero_handling() {
     TEST_ASSERT(res.unit == PhysicalUnit::Ohms);
 
     // Amostra 0 válida: 10 / 2 = 5
-    TEST_ASSERT_NEAR(res.samples[0], 5.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res.samples[0], 5.0F, 1e-4F);
     // Amostra 1: divisão por zero -> NaN
     TEST_ASSERT(std::isnan(res.samples[1]));
     // Amostra 2 válida: 30 / 5 = 6
-    TEST_ASSERT_NEAR(res.samples[2], 6.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res.samples[2], 6.0F, 1e-4F);
     // Amostra 3: denominador infinitesimal -> NaN
     TEST_ASSERT(std::isnan(res.samples[3]));
 
-    b = {2.0f, std::numeric_limits<float>::infinity(), 5.0f, 1.0f};
+    b = {2.0F, std::numeric_limits<float>::infinity(), 5.0F, 1.0F};
     const auto gapped = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts,
         b, rate, PhysicalUnit::Amperes);
     TEST_ASSERT(gapped.valid && !gapped.division_by_zero_occurred);
     TEST_ASSERT(std::isnan(gapped.samples[1]));
-    TEST_ASSERT_NEAR(gapped.samples[2], 6.0f, 1e-4f);
+    TEST_ASSERT_NEAR(gapped.samples[2], 6.0F, 1e-4F);
 }
 
 // 7. Operador de inversão (-A)
@@ -197,7 +198,7 @@ void test_math_invert_operator() {
     constexpr size_t n = 500;
     std::vector<float> a(n);
     for (size_t i = 0; i < n; ++i) {
-        a[i] = static_cast<float>(i) - 250.0f;
+        a[i] = static_cast<float>(i) - 250.0F;
     }
 
     auto res = MathProcessor::compute(MathOperator::Invert, a, rate, PhysicalUnit::Volts);
@@ -205,7 +206,7 @@ void test_math_invert_operator() {
     TEST_ASSERT(res.unit == PhysicalUnit::Volts);
     TEST_ASSERT(res.samples.size() == n);
     for (size_t i = 0; i < n; ++i) {
-        TEST_ASSERT_NEAR(res.samples[i], -a[i], 1e-5f);
+        TEST_ASSERT_NEAR(res.samples[i], -a[i], 1e-5F);
     }
 }
 
@@ -235,14 +236,16 @@ void test_math_temporal_resampling_and_alignment() {
     auto res = MathProcessor::compute(MathOperator::Subtract, a, rate_a, PhysicalUnit::Volts, b, rate_b, PhysicalUnit::Volts);
     TEST_ASSERT(res.valid);
     TEST_ASSERT(res.samples.size() == n_a);
-    TEST_ASSERT_NEAR(res.statistics.vpp_volts, 0.0f, 0.05f); // tolerância de interpolação linear
+    TEST_ASSERT_NEAR(res.statistics.vpp_volts, 0.0F,
+                     0.05F); // tolerância de interpolação linear
 
-    const std::vector<float> x(5, 1.0f);
-    const std::vector<float> y{2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f};
+    const std::vector<float> x(5, 1.0F);
+    const std::vector<float> y{2.0F, std::numeric_limits<float>::quiet_NaN(),
+                               4.0F};
     const auto gapped = MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
         y, 1000.0, PhysicalUnit::Volts);
     TEST_ASSERT(gapped.valid && gapped.samples.size() == 5);
-    TEST_ASSERT(gapped.samples[0] == 3.0f && gapped.samples[4] == 5.0f);
+    TEST_ASSERT(gapped.samples[0] == 3.0F && gapped.samples[4] == 5.0F);
     TEST_ASSERT(std::isnan(gapped.samples[1]) && std::isnan(gapped.samples[2]) && std::isnan(gapped.samples[3]));
     TEST_ASSERT(!MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
         y, 1000.0, PhysicalUnit::Volts, std::numeric_limits<double>::quiet_NaN()).valid);
@@ -250,7 +253,7 @@ void test_math_temporal_resampling_and_alignment() {
     const auto short_b = MathProcessor::compute(MathOperator::Add, x, 2000.0, PhysicalUnit::Volts,
         y, 2000.0, PhysicalUnit::Volts);
     TEST_ASSERT(short_b.valid && short_b.samples.size() == x.size());
-    TEST_ASSERT(short_b.samples[0] == 3.0f && short_b.samples[2] == 5.0f);
+    TEST_ASSERT(short_b.samples[0] == 3.0F && short_b.samples[2] == 5.0F);
     TEST_ASSERT(std::isnan(short_b.samples[3]) && std::isnan(short_b.samples[4]));
 }
 
@@ -264,8 +267,9 @@ void test_math_twenty_measurements_on_derived_series() {
     // Corrente constante de 2 A
     for (size_t k = 0; k < n; ++k) {
         const double t = k / rate;
-        v[k] = (std::sin(2.0 * std::numbers::pi * 100.0 * t) >= 0.0) ? 10.0f : 0.0f;
-        i_arr[k] = 2.0f;
+        v[k] = (std::sin(2.0 * std::numbers::pi * 100.0 * t) >= 0.0) ? 10.0F
+                                                                     : 0.0F;
+        i_arr[k] = 2.0F;
     }
 
     // P(t) = V(t) * I(t): pulso quadrado de potência de 0 a 20 W
@@ -279,18 +283,18 @@ void test_math_twenty_measurements_on_derived_series() {
     TEST_ASSERT(s.pulse_valid);
 
     // Medidas de nível do pulso em Watts
-    TEST_ASSERT_NEAR(s.vpp_volts, 20.0f, 0.2f);
-    TEST_ASSERT_NEAR(s.max_volts, 20.0f, 0.1f);
-    TEST_ASSERT_NEAR(s.min_volts, 0.0f, 0.1f);
-    TEST_ASSERT_NEAR(s.top_volts, 20.0f, 0.2f);
-    TEST_ASSERT_NEAR(s.base_volts, 0.0f, 0.2f);
-    TEST_ASSERT_NEAR(s.vamp_volts, 20.0f, 0.2f);
-    TEST_ASSERT_NEAR(s.mean_volts, 10.0f, 0.5f);
+    TEST_ASSERT_NEAR(s.vpp_volts, 20.0F, 0.2F);
+    TEST_ASSERT_NEAR(s.max_volts, 20.0F, 0.1F);
+    TEST_ASSERT_NEAR(s.min_volts, 0.0F, 0.1F);
+    TEST_ASSERT_NEAR(s.top_volts, 20.0F, 0.2F);
+    TEST_ASSERT_NEAR(s.base_volts, 0.0F, 0.2F);
+    TEST_ASSERT_NEAR(s.vamp_volts, 20.0F, 0.2F);
+    TEST_ASSERT_NEAR(s.mean_volts, 10.0F, 0.5F);
 
     // Medidas temporais
-    TEST_ASSERT_NEAR(s.estimated_freq_hz, 100.0f, 2.0f);
-    TEST_ASSERT_NEAR(s.period_sec, 0.010f, 0.001f);
-    TEST_ASSERT_NEAR(s.pos_duty_cycle, 50.0f, 2.0f);
+    TEST_ASSERT_NEAR(s.estimated_freq_hz, 100.0F, 2.0F);
+    TEST_ASSERT_NEAR(s.period_sec, 0.010F, 0.001F);
+    TEST_ASSERT_NEAR(s.pos_duty_cycle, 50.0F, 2.0F);
 }
 
 // 10. Integração completa do canal matemático com OscilloscopeController
@@ -317,8 +321,8 @@ void test_oscilloscope_controller_math_integration() {
     SampleBatch batch;
     batch.sample_rate_hz = 10'000.0;
     batch.time_quality = TimeQuality::HardwareClock;
-    batch.channels[0].assign(1000, 12.0f); // 12 V
-    batch.channels[1].assign(1000, 2.5f);  // 2.5 A
+    batch.channels[0].assign(1000, 12.0F); // 12 V
+    batch.channels[1].assign(1000, 2.5F);  // 2.5 A
     batch.transforms[0].unit = PhysicalUnit::Volts;
     batch.transforms[1].unit = PhysicalUnit::Amperes;
 
@@ -354,40 +358,41 @@ void test_math_derived_units_volts_squared_and_ratio() {
     TEST_ASSERT(to_string(MathOperator::Multiply) == "A * B");
 
     constexpr double rate = 1'000.0;
-    std::vector<float> a = { 3.0f, 4.0f, 5.0f };
-    std::vector<float> b = { 2.0f, 2.0f, 2.0f };
+    std::vector<float> a = {3.0F, 4.0F, 5.0F};
+    std::vector<float> b = {2.0F, 2.0F, 2.0F};
 
     // V * V -> V² (VoltsSquared)
     auto res_v2 = MathProcessor::compute(MathOperator::Multiply, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
     TEST_ASSERT(res_v2.valid);
     TEST_ASSERT(res_v2.unit == PhysicalUnit::VoltsSquared);
     TEST_ASSERT(core::to_string(res_v2.unit) == "V²");
-    TEST_ASSERT_NEAR(res_v2.samples[0], 6.0f, 1e-4f);
-    TEST_ASSERT_NEAR(res_v2.samples[1], 8.0f, 1e-4f);
-    TEST_ASSERT_NEAR(res_v2.samples[2], 10.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res_v2.samples[0], 6.0F, 1e-4F);
+    TEST_ASSERT_NEAR(res_v2.samples[1], 8.0F, 1e-4F);
+    TEST_ASSERT_NEAR(res_v2.samples[2], 10.0F, 1e-4F);
 
     // V / V -> Unitless (razão adimensional)
     auto res_ratio = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
     TEST_ASSERT(res_ratio.valid);
     TEST_ASSERT(res_ratio.unit == PhysicalUnit::Unitless);
-    TEST_ASSERT_NEAR(res_ratio.samples[0], 1.5f, 1e-4f);
-    TEST_ASSERT_NEAR(res_ratio.samples[1], 2.0f, 1e-4f);
-    TEST_ASSERT_NEAR(res_ratio.samples[2], 2.5f, 1e-4f);
+    TEST_ASSERT_NEAR(res_ratio.samples[0], 1.5F, 1e-4F);
+    TEST_ASSERT_NEAR(res_ratio.samples[1], 2.0F, 1e-4F);
+    TEST_ASSERT_NEAR(res_ratio.samples[2], 2.5F, 1e-4F);
 }
 
 // 12. Proteção matemática contra overflow, singularidades e propagação de Inf
 void test_math_nan_inf_protection() {
     constexpr double rate = 10'000.0;
-    std::vector<float> a = { 1e38f, std::numeric_limits<float>::infinity(), 5.0f, 10.0f };
-    std::vector<float> b = { 1e38f, 2.0f, 0.0f, -0.0f };
+    std::vector<float> a = {1e38F, std::numeric_limits<float>::infinity(), 5.0F,
+                            10.0F};
+    std::vector<float> b = {1e38F, 2.0F, 0.0F, -0.0F};
 
     // Multiplicação com overflow e Inf
     auto res_mul = MathProcessor::compute(MathOperator::Multiply, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
     TEST_ASSERT(res_mul.valid);
     TEST_ASSERT(std::isnan(res_mul.samples[0])); // 1e38 * 1e38 overflows float -> NaN protegido
     TEST_ASSERT(std::isnan(res_mul.samples[1])); // Inf * 2.0 -> NaN protegido
-    TEST_ASSERT_NEAR(res_mul.samples[2], 0.0f, 1e-4f);
-    TEST_ASSERT_NEAR(res_mul.samples[3], 0.0f, 1e-4f);
+    TEST_ASSERT_NEAR(res_mul.samples[2], 0.0F, 1e-4F);
+    TEST_ASSERT_NEAR(res_mul.samples[3], 0.0F, 1e-4F);
 
     // Divisão com singularidades e zeros
     auto res_div = MathProcessor::compute(MathOperator::Divide, a, rate, PhysicalUnit::Volts, b, rate, PhysicalUnit::Volts);
@@ -402,13 +407,14 @@ void test_math_nan_inf_protection() {
 }
 
 void test_division_overflow_status() {
-    const std::vector<float> input{std::numeric_limits<float>::max(), 1.0f};
-    const std::vector<float> denominator{0.5f, 0.5f};
+    const std::vector<float> input{std::numeric_limits<float>::max(), 1.0F};
+    const std::vector<float> denominator{0.5F, 0.5F};
     const auto aligned = MathProcessor::compute(MathOperator::Divide, input, 1000, PhysicalUnit::Volts,
                                                 denominator, 1000, PhysicalUnit::Volts);
     const auto interpolated = MathProcessor::compute(MathOperator::Divide, input, 2000, PhysicalUnit::Volts,
                                                      denominator, 1000, PhysicalUnit::Volts);
-    const auto scalar = MathProcessor::compute_scalar(MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.5f);
+    const auto scalar = MathProcessor::compute_scalar(
+        MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.5F);
     for (const auto* result : {&aligned, &interpolated, &scalar}) {
         TEST_ASSERT(result->valid && result->samples.size() == 2);
         TEST_ASSERT(result->division_overflow_occurred && !result->division_by_zero_occurred);
@@ -419,9 +425,10 @@ void test_division_overflow_status() {
 }
 
 void test_division_does_not_count_missing_numerator_as_zero_division() {
-    const std::vector<float> input{std::numeric_limits<float>::quiet_NaN(), 6.0f};
-    const std::vector<float> aligned_divisor{0.0f, 2.0f};
-    const std::vector<float> interpolated_divisor{0.0f, 4.0f};
+    const std::vector<float> input{std::numeric_limits<float>::quiet_NaN(),
+                                   6.0F};
+    const std::vector<float> aligned_divisor{0.0F, 2.0F};
+    const std::vector<float> interpolated_divisor{0.0F, 4.0F};
     const auto aligned = MathProcessor::compute(MathOperator::Divide, input, 1000, PhysicalUnit::Volts,
                                                 aligned_divisor, 1000, PhysicalUnit::Volts);
     const auto interpolated = MathProcessor::compute(MathOperator::Divide, input, 2000, PhysicalUnit::Volts,
@@ -429,16 +436,17 @@ void test_division_does_not_count_missing_numerator_as_zero_division() {
     for (const auto* result : {&aligned, &interpolated}) {
         TEST_ASSERT(result->valid && result->status == MathStatus::Success);
         TEST_ASSERT(!result->division_by_zero_occurred && !result->division_overflow_occurred);
-        TEST_ASSERT(std::isnan(result->samples[0]) && result->samples[1] == 3.0f);
+        TEST_ASSERT(std::isnan(result->samples[0]) &&
+                    result->samples[1] == 3.0F);
     }
 
     const std::span<const float> missing_only(input.data(), 1);
     const auto scalar_missing = MathProcessor::compute_scalar(
-        MathOperator::Divide, missing_only, 1000, PhysicalUnit::Volts, 0.0f);
+        MathOperator::Divide, missing_only, 1000, PhysicalUnit::Volts, 0.0F);
     TEST_ASSERT(scalar_missing.valid && scalar_missing.status == MathStatus::Success);
     TEST_ASSERT(std::isnan(scalar_missing.samples[0]) && !scalar_missing.statistics.valid);
     const auto scalar_mixed = MathProcessor::compute_scalar(
-        MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.0f);
+        MathOperator::Divide, input, 1000, PhysicalUnit::Volts, 0.0F);
     TEST_ASSERT(scalar_mixed.valid && scalar_mixed.status == MathStatus::ZeroDivisionWarning);
     TEST_ASSERT(std::isnan(scalar_mixed.samples[0]) && std::isnan(scalar_mixed.samples[1]));
 }
@@ -447,9 +455,10 @@ void test_math_extreme_finite_amplitude() {
     const float maximum = std::numeric_limits<float>::max();
     const std::vector<float> samples{maximum, -maximum, std::numeric_limits<float>::quiet_NaN()};
     const auto math = MathProcessor::compute_scalar(
-        MathOperator::Invert, samples, 1000, PhysicalUnit::Volts, 0.0f);
+        MathOperator::Invert, samples, 1000, PhysicalUnit::Volts, 0.0F);
     const auto& stats = math.statistics;
-    TEST_ASSERT(stats.valid && stats.rms_volts == maximum && stats.mean_volts == 0.0f);
+    TEST_ASSERT(stats.valid && stats.rms_volts == maximum &&
+                stats.mean_volts == 0.0F);
     TEST_ASSERT(stats.vpp_volts == 2.0 * maximum && stats.vamp_volts == stats.vpp_volts);
 }
 

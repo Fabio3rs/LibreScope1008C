@@ -51,7 +51,7 @@ void test_default_session() {
         assert(doc.channels[i].offset_volts == 0.0);
         assert(!doc.channels[i].inverted);
         assert(doc.channels[i].range == core::VoltageRange::Range_20V);
-        assert(doc.channels[i].probe.scale_factor == 1.0f);
+        assert(doc.channels[i].probe.scale_factor == 1.0F);
         assert(!doc.channel_measurements[i].empty());
     }
 
@@ -145,7 +145,7 @@ void test_roundtrip_serialization() {
     doc.reference.source_description = "CKP Sensor Hall 60-2 Dente Falhado";
     doc.reference.volt_div = 2.0;
     doc.reference.offset_volts = 0.0;
-    doc.reference.samples = {0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 0.0f};
+    doc.reference.samples = {0.0F, 1.0F, 2.0F, 3.0F, 4.0F, 5.0F, 0.0F};
     doc.reference.samples[2] = std::numeric_limits<float>::quiet_NaN();
     doc.reference.sample_rate_hz = 123456.0;
     doc.reference.unit = "kV";
@@ -227,22 +227,22 @@ void test_roundtrip_serialization() {
     assert(restored.reference.enabled);
     assert(restored.reference.name == "CURVA_PADRAO_CKP");
     assert(restored.reference.samples.size() == 7);
-    assert(restored.reference.samples[3] == 3.0f);
+    assert(restored.reference.samples[3] == 3.0F);
     if (restored.reference.sample_rate_hz != 123456.0 ||
         restored.reference.samples.size() != 7 ||
         restored.reference.unit != "kV" ||
         restored.reference.nominal_range != 2 ||
         restored.reference.probe_attenuation != 20.0 ||
         !std::isnan(restored.reference.samples[2]) ||
-        restored.reference.samples[3] != 3.0f) {
+        restored.reference.samples[3] != 3.0F) {
         throw std::runtime_error(
             "Reference session lost its sample grid or gap");
     }
-    doc.reference.samples.resize(40'000, 1.0f);
-    doc.reference.samples.back() = 5.0f;
+    doc.reference.samples.resize(40'000, 1.0F);
+    doc.reference.samples.back() = 5.0F;
     const auto [large, large_result] = storage::SessionDocument::from_json_string(doc.to_json_string(false));
     if (!large || large->reference.samples.size() != 40'000 ||
-        large->reference.samples.back() != 5.0f) {
+        large->reference.samples.back() != 5.0F) {
         throw std::runtime_error(
             "Reference session truncated the end of the trace");
     }
@@ -612,10 +612,10 @@ void test_controller_session_integration() {
     reference_session.reference.timing = dsp::ReferenceTiming{
         core::TimeQuality::InterpolatedOrInferred, 9'007'199'254'740'993ULL, true, 123'456ULL
     };
-    reference_session.reference.acquisition = dsp::ReferenceAcquisition{
-        1.25f, 2044.0f, 0.01f, -0.5f, true, 800.0
-    };
-    reference_session.reference.samples = {0.0f, 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f};
+    reference_session.reference.acquisition =
+        dsp::ReferenceAcquisition{1.25F, 2044.0F, 0.01F, -0.5F, true, 800.0};
+    reference_session.reference.samples = {
+        0.0F, 1.0F, 2.0F, std::numeric_limits<float>::quiet_NaN(), 4.0F};
     reference_session.cursors.mode = 4;
     reference_session.cursors.source = 9;
     reference_session.cursors.cursor1_time = 0.001;
@@ -682,10 +682,10 @@ void verify_restored_session(const QString& session_url, const QString& referenc
     assert(saved->reference.timing->host_timestamp_ns == 9'007'199'254'740'993ULL);
     assert(saved->reference.timing->gap_before && saved->reference.timing->gap_duration_ns == 123'456ULL);
     const auto& metadata = *saved->reference.acquisition;
-    assert(metadata.cal_gain == 1.25f);
-    assert(metadata.cal_zero == 2044.0f);
-    assert(metadata.v_per_lsb == 0.01f);
-    assert(metadata.cal_offset == -0.5f);
+    assert(metadata.cal_gain == 1.25F);
+    assert(metadata.cal_zero == 2044.0F);
+    assert(metadata.v_per_lsb == 0.01F);
+    assert(metadata.cal_offset == -0.5F);
     assert(metadata.inverted);
     assert(metadata.channel_skew_ns == 800.0);
 }

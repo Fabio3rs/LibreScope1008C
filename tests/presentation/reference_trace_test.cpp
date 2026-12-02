@@ -34,7 +34,7 @@ void test_capture_reference_from_channel() {
 
     core::ChannelTransform transform;
     transform.unit = core::PhysicalUnit::Volts;
-    transform.probe_attenuation = 1.0f;
+    transform.probe_attenuation = 1.0F;
 
     auto ref = dsp::ReferenceManager::capture_from_channel(0, batch, transform, "REF_CH1");
     assert(ref.name == "REF_CH1");
@@ -62,11 +62,11 @@ void test_capture_reference_from_channel() {
     }
 
     // Conferir medidas automáticas calculadas na captura
-    assert(std::abs(ref.statistics.vpp_volts - 4.0f) < 0.15f);
-    assert(std::abs(ref.statistics.max_volts - 2.0f) < 0.15f);
-    assert(std::abs(ref.statistics.min_volts - (-2.0f)) < 0.15f);
+    assert(std::abs(ref.statistics.vpp_volts - 4.0F) < 0.15F);
+    assert(std::abs(ref.statistics.max_volts - 2.0F) < 0.15F);
+    assert(std::abs(ref.statistics.min_volts - (-2.0F)) < 0.15F);
     assert(ref.statistics.freq_valid);
-    assert(std::abs(ref.statistics.estimated_freq_hz - 1000.0f) < 20.0f);
+    assert(std::abs(ref.statistics.estimated_freq_hz - 1000.0F) < 20.0F);
 
     // Modificar o lote original: ref deve permanecer completamente independente
     batch.channels[0].clear();
@@ -87,13 +87,13 @@ void test_rfc_file_round_trip() {
     original.name = "CH1_REF";
     original.unit = core::PhysicalUnit::Volts;
     original.nominal_range = core::VoltageRange::Range_20V;
-    original.probe_attenuation = 10.0f;
+    original.probe_attenuation = 10.0F;
     original.sample_rate_hz = 100'000.0;
     original.samples.resize(1000);
 
     for (size_t i = 0; i < 1000; ++i) {
         // Sinal de 5V DC com rampa
-        original.samples[i] = -5.0f + static_cast<float>(i) * (10.0f / 1000.0f);
+        original.samples[i] = -5.0F + static_cast<float>(i) * (10.0F / 1000.0F);
     }
 
     auto save_res = dsp::ReferenceManager::save_rfc_file(original, tmp_file);
@@ -127,14 +127,14 @@ void test_rfc_file_round_trip() {
 
     // Tolerância de quantização de 12 bits LSB: 20V / 2048 ~= 0.01V
     for (size_t i = 0; i < 1000; ++i) {
-        assert(std::abs(loaded.samples[i] - original.samples[i]) < 0.03f);
+        assert(std::abs(loaded.samples[i] - original.samples[i]) < 0.03F);
     }
-    if (std::abs(loaded.samples.front() - original.samples.front()) > 0.005f) {
+    if (std::abs(loaded.samples.front() - original.samples.front()) > 0.005F) {
         throw std::runtime_error(
             "RFC round trip changed physical voltage with an attenuated probe");
     }
     auto clipped = original;
-    clipped.samples[0] = 100.0f;
+    clipped.samples[0] = 100.0F;
     if (dsp::ReferenceManager::save_rfc_file(clipped, tmp_file)) {
         throw std::runtime_error("RFC silently clipped a reference");
     }
@@ -176,7 +176,7 @@ void test_load_amr_as_reference() {
         (void)ref;
         assert(!ref.empty());
         assert(ref.size() == 16); // triangle fixture tem 16 amostras
-        assert(ref.statistics.vpp_volts > 0.0f);
+        assert(ref.statistics.vpp_volts > 0.0F);
         assert(ref.sample_rate_hz == 100'000.0);
         const auto untimed = dsp::ReferenceManager::load_from_amr_file(amr_path, 0);
         assert(untimed && untimed->sample_rate_hz == 0.0);
@@ -216,9 +216,9 @@ void test_cursor_tracking_on_reference() {
     assert(readout.v2_valid);
     assert(readout.dv_valid);
 
-    assert(std::abs(readout.v1 - 5.0f) < 0.1f);
-    assert(std::abs(readout.v2 - (-5.0f)) < 0.1f);
-    assert(std::abs(readout.dv - (-10.0f)) < 0.2f);
+    assert(std::abs(readout.v1 - 5.0F) < 0.1F);
+    assert(std::abs(readout.v2 - (-5.0F)) < 0.1F);
+    assert(std::abs(readout.dv - (-10.0F)) < 0.2F);
     assert(std::abs(readout.dt_s - 0.0005) < 1e-6);
 
     std::cout << "  -> PASSED" << std::endl;
@@ -247,7 +247,7 @@ void test_oscilloscope_controller_reference_lifecycle() {
     batch.sample_rate_hz = 100'000.0;
     batch.channels[0].resize(1000);
     for (size_t i = 0; i < 1000; ++i) {
-        batch.channels[0][i] = 3.3f;
+        batch.channels[0][i] = 3.3F;
     }
     controller.update_channel_measurements(batch);
 

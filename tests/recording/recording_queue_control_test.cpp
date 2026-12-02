@@ -33,7 +33,7 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 100, uint8_t channel_
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HostMonotonic;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (channel_mask & (1u << ch)) {
+        if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             b.raw_channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
@@ -91,10 +91,10 @@ void check_failed_queue_wakes_blocked_producer(bool cancel, bool sink_succeeds) 
     EXPECT_TRUE(woke_promptly);
     EXPECT_FALSE(accepted);
     const auto stats = queue.statistics();
-    EXPECT_EQ(stats.rejected, 1u);
-    EXPECT_EQ(stats.abandoned, (sink_succeeds ? 1u : 2u));
-    EXPECT_EQ(stats.occupied_slots, 0u);
-    EXPECT_EQ(stats.in_flight_bytes, 0u);
+    EXPECT_EQ(stats.rejected, 1U);
+    EXPECT_EQ(stats.abandoned, (sink_succeeds ? 1U : 2U));
+    EXPECT_EQ(stats.occupied_slots, 0U);
+    EXPECT_EQ(stats.in_flight_bytes, 0U);
     EXPECT_EQ(queue.error(), (cancel ? core::DeviceError::OperationCancelled : core::DeviceError::IoError));
 }
 
@@ -131,19 +131,19 @@ void check_periodic_flush_stall(bool fail_flush) {
     flush_release.set_value();
     queue.finish();
     const auto final = queue.statistics();
-    EXPECT_EQ(stalled.occupied_slots, 3u);
-    EXPECT_EQ(stalled.peak_size, 3u);
-    EXPECT_EQ(final.occupied_slots, 0u);
-    EXPECT_EQ(final.in_flight_bytes, 0u);
-    EXPECT_EQ(final.rejected, 0u);
-    EXPECT_GT(final.max_flush_ns, 0u);
+    EXPECT_EQ(stalled.occupied_slots, 3U);
+    EXPECT_EQ(stalled.peak_size, 3U);
+    EXPECT_EQ(final.occupied_slots, 0U);
+    EXPECT_EQ(final.in_flight_bytes, 0U);
+    EXPECT_EQ(final.rejected, 0U);
+    EXPECT_GT(final.max_flush_ns, 0U);
     if (fail_flush) {
         EXPECT_EQ(queue.error(), core::DeviceError::IoError);
-        EXPECT_EQ(final.abandoned, 3u);
+        EXPECT_EQ(final.abandoned, 3U);
         EXPECT_EQ(received, (std::vector<uint64_t>{0}));
     } else {
         EXPECT_EQ(queue.error(), core::DeviceError::None);
-        EXPECT_EQ(final.abandoned, 0u);
+        EXPECT_EQ(final.abandoned, 0U);
         EXPECT_EQ(received, (std::vector<uint64_t>{0, 1, 2, 3}));
     }
 }
@@ -172,11 +172,11 @@ TEST(RecordingQueueControlTest, PolicyStopOnOverflow) {
     EXPECT_EQ(queue.size(), queue.capacity());
     const auto full_stats = queue.statistics();
     EXPECT_EQ(full_stats.occupied_slots, queue.capacity());
-    EXPECT_GT(full_stats.in_flight_bytes, 0u);
+    EXPECT_GT(full_stats.in_flight_bytes, 0U);
 
     EXPECT_FALSE(queue.submit(make_batch(100)));
     EXPECT_EQ(queue.error(), core::DeviceError::BufferOverflow);
-    EXPECT_GE(queue.statistics().rejected, 1u);
+    EXPECT_GE(queue.statistics().rejected, 1U);
     EXPECT_FALSE(queue.submit(make_batch(101)));
 
     hold_sink.store(false);
@@ -213,8 +213,8 @@ TEST(RecordingQueueControlTest, PolicyDropAndRecordGapWithCaptureFile) {
     for (uint64_t i = 8; i < 16; ++i) {
         EXPECT_FALSE(queue.submit(make_batch(i)));
     }
-    EXPECT_EQ(queue.statistics().rejected, 8u);
-    EXPECT_EQ(queue.statistics().gaps_detected, 8u);
+    EXPECT_EQ(queue.statistics().rejected, 8U);
+    EXPECT_EQ(queue.statistics().gaps_detected, 8U);
     EXPECT_EQ(queue.error(), core::DeviceError::None);
 
     hold_sink.store(false);
@@ -238,11 +238,11 @@ TEST(RecordingQueueControlTest, PolicyDropAndRecordGapWithCaptureFile) {
     ASSERT_TRUE(batches_res.has_value());
     const auto& batches = *batches_res;
 
-    ASSERT_EQ(batches.size(), 12u);
-    EXPECT_EQ(reader.gaps_detected(), 1u);
-    EXPECT_EQ(batches[8].sequence_id, 8u);
+    ASSERT_EQ(batches.size(), 12U);
+    EXPECT_EQ(reader.gaps_detected(), 1U);
+    EXPECT_EQ(batches[8].sequence_id, 8U);
     EXPECT_TRUE(batches[8].has_discontinuity);
-    EXPECT_EQ(queue.statistics().rejected, 8u);
+    EXPECT_EQ(queue.statistics().rejected, 8U);
     reader.close();
 }
 
@@ -289,7 +289,7 @@ TEST(RecordingQueueControlTest, PolicyBlockProducer) {
     EXPECT_TRUE(started);
     EXPECT_TRUE(blocked);
     EXPECT_TRUE(accepted);
-    EXPECT_EQ(queue.statistics().rejected, 0u);
+    EXPECT_EQ(queue.statistics().rejected, 0U);
     EXPECT_EQ(queue.error(), core::DeviceError::None);
     EXPECT_EQ(written_seqs, (std::vector<uint64_t>{0, 1, 2, 3}));
 }
@@ -330,7 +330,7 @@ TEST(RecordingQueueControlTest, PolicyBlockProducerTimeout) {
     EXPECT_FALSE(res);
     EXPECT_GE(elapsed, 35);
     EXPECT_EQ(queue.error(), core::DeviceError::BufferOverflow);
-    EXPECT_EQ(queue.statistics().rejected, 1u);
+    EXPECT_EQ(queue.statistics().rejected, 1U);
 }
 
 TEST(RecordingQueueControlTest, EmergencyAbortWakesBlockedProducer) {
@@ -361,12 +361,12 @@ TEST(RecordingQueueControlTest, EmergencyAbortDeterministicTime) {
         std::chrono::steady_clock::now() - t0).count();
 
     EXPECT_LT(elapsed_ms, 100);
-    EXPECT_EQ(queue.size(), 0u);
+    EXPECT_EQ(queue.size(), 0U);
     const auto drained_stats = queue.statistics();
-    EXPECT_EQ(drained_stats.occupied_slots, 0u);
-    EXPECT_EQ(drained_stats.in_flight_bytes, 0u);
-    EXPECT_EQ(queue.in_flight_bytes(), 0u);
-    EXPECT_GT(queue.statistics().abandoned, 0u);
+    EXPECT_EQ(drained_stats.occupied_slots, 0U);
+    EXPECT_EQ(drained_stats.in_flight_bytes, 0U);
+    EXPECT_EQ(queue.in_flight_bytes(), 0U);
+    EXPECT_GT(queue.statistics().abandoned, 0U);
     EXPECT_EQ(queue.error(), core::DeviceError::OperationCancelled);
     EXPECT_FALSE(queue.submit(make_batch(55)));
 }
@@ -393,14 +393,14 @@ TEST(RecordingQueueControlTest, MemoryAndInFlightAccounting) {
     queue.finish();
 
     constexpr size_t payload = 4 * 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
-    EXPECT_EQ(empty.in_flight_bytes, 0u);
-    EXPECT_EQ(empty.peak_in_flight_bytes, 0u);
-    EXPECT_EQ(full.occupied_slots, 4u);
+    EXPECT_EQ(empty.in_flight_bytes, 0U);
+    EXPECT_EQ(empty.peak_in_flight_bytes, 0U);
+    EXPECT_EQ(full.occupied_slots, 4U);
     EXPECT_GE(full.in_flight_bytes, payload);
     EXPECT_EQ(full.retained_bytes, allocated);
     EXPECT_GE(allocated, empty.retained_bytes + payload);
     const auto drained = queue.statistics();
-    EXPECT_EQ(drained.in_flight_bytes, 0u);
+    EXPECT_EQ(drained.in_flight_bytes, 0U);
     EXPECT_EQ(drained.retained_bytes, allocated);
     EXPECT_EQ(full.peak_in_flight_bytes, full.in_flight_bytes);
     EXPECT_EQ(drained.peak_in_flight_bytes, full.peak_in_flight_bytes);
@@ -418,12 +418,12 @@ TEST(RecordingQueueControlTest, LargeCapacityRetainsOnlyPeakBacklog) {
                std::chrono::steady_clock::now() < deadline) {
             std::this_thread::yield();
         }
-        ASSERT_EQ(queue.statistics().occupied_slots, 0u);
+        ASSERT_EQ(queue.statistics().occupied_slots, 0U);
     }
     const auto stats = queue.statistics();
     queue.finish();
     constexpr size_t block = 8 * pts * (sizeof(core::VoltageSample) + sizeof(core::RawSample));
-    EXPECT_LE(stats.peak_size, 2u);
+    EXPECT_LE(stats.peak_size, 2U);
     EXPECT_LE(stats.retained_bytes - empty, 2 * block + 4096);
 }
 
@@ -446,7 +446,7 @@ TEST(RecordingQueueControlTest, Raw16PreservationInQueue) {
     ASSERT_TRUE(queue.submit(source_batch));
     queue.finish();
 
-    EXPECT_EQ(received_batch.sequence_id, 42u);
+    EXPECT_EQ(received_batch.sequence_id, 42U);
     EXPECT_EQ(received_batch.raw_channels[0], (std::vector<core::RawSample>{0x0000, 0x0123, 0x0ABC, 0x0FFF}));
     EXPECT_EQ(received_batch.raw_channels[7], (std::vector<core::RawSample>{0x0001, 0x07FF, 0x0800, 0x0FFE}));
 }
@@ -479,10 +479,10 @@ TEST(RecordingQueueControlTest, PreviewDecouplingUnderHeavyLoad) {
     slow_ui.join();
     queue.finish();
 
-    EXPECT_EQ(recording_blocks_written, 30u);
-    EXPECT_EQ(queue.statistics().rejected, 0u);
+    EXPECT_EQ(recording_blocks_written, 30U);
+    EXPECT_EQ(queue.statistics().rejected, 0U);
     EXPECT_EQ(queue.error(), core::DeviceError::None);
-    EXPECT_GT(preview.preview_drops(), 0u);
+    EXPECT_GT(preview.preview_drops(), 0U);
 }
 
 TEST(RecordingQueueControlTest, RuntimeCapacity) {
@@ -507,7 +507,7 @@ TEST(RecordingQueueControlTest, RuntimeCapacity) {
             return {};
         },
         {}, QueueOverflowPolicy::StopOnOverflow, 3);
-    EXPECT_EQ(queue.capacity(), 3u);
+    EXPECT_EQ(queue.capacity(), 3U);
     for (uint64_t i = 0; i < 3; ++i) {
         EXPECT_TRUE(queue.submit(make_batch(i)));
     }
@@ -571,10 +571,10 @@ TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) 
         EXPECT_TRUE(queue.submit(block(1)));
         EXPECT_FALSE(queue.submit(block(2))); // Slots are free, the budget is not.
         auto stats = queue.statistics();
-        EXPECT_EQ(stats.memory_rejections, 1u);
-        EXPECT_EQ(stats.rejected, 1u);
-        EXPECT_EQ(stats.memory_budget_bytes, 64u * 1024u);
-        EXPECT_LE(stats.peak_in_flight_bytes, 64u * 1024u);
+        EXPECT_EQ(stats.memory_rejections, 1U);
+        EXPECT_EQ(stats.rejected, 1U);
+        EXPECT_EQ(stats.memory_budget_bytes, 64U * 1024U);
+        EXPECT_LE(stats.peak_in_flight_bytes, 64U * 1024U);
         release.set_value();
         queue.finish();
     }
@@ -584,7 +584,7 @@ TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) 
         queue.set_memory_budget(1024);
         EXPECT_TRUE(queue.submit(block(0)));
         queue.finish();
-        EXPECT_EQ(queue.statistics().rejected, 0u);
+        EXPECT_EQ(queue.statistics().rejected, 0U);
     }
     {
         // A 200-block backlog grows 200 slots; once drained, slots past the
@@ -595,7 +595,7 @@ TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) 
             gate.wait();
             return {};
         }, {}, QueueOverflowPolicy::StopOnOverflow, 512);
-        queue.set_memory_budget(8u << 20);
+        queue.set_memory_budget(8U << 20);
         for (uint64_t s = 0; s < 200; ++s) {
             ASSERT_TRUE(queue.submit(block(s)));
         }
@@ -607,9 +607,10 @@ TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) 
         ASSERT_TRUE(queue.empty());
         std::this_thread::sleep_for(20ms); // The trim runs when the last write returns.
         const auto stats = queue.statistics();
-        EXPECT_GT(stats.trimmed_bytes, 2u << 20);
+        EXPECT_GT(stats.trimmed_bytes, 2U << 20);
         EXPECT_LT(queue.allocated_memory_bytes() + stats.trimmed_bytes, grown + 1);
-        EXPECT_LE(queue.allocated_memory_bytes(), 3u << 20); // 64 warm slots + empty slot array
+        EXPECT_LE(queue.allocated_memory_bytes(),
+                  3U << 20); // 64 warm slots + empty slot array
         queue.finish();
     }
 }
@@ -656,7 +657,7 @@ TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
     Valve valve;
     RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
                          QueueOverflowPolicy::DropAndRecordGap, RecordingQueue::max_capacity_limit);
-    constexpr size_t budget = 2u << 20; // ~85 blocks of ~24 KB
+    constexpr size_t budget = 2U << 20; // ~85 blocks of ~24 KB
     queue.set_memory_budget(budget);
     const auto baseline = queue.allocated_memory_bytes();
     uint64_t seq = 0, accepted = 0, refused = 0;
@@ -692,7 +693,7 @@ TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
     EXPECT_EQ(stats.gaps_detected, refused);
     EXPECT_EQ(valve.sequences().size(), accepted);
     EXPECT_EQ(valve.discontinuities(), static_cast<size_t>(cycles));
-    EXPECT_GT(stats.trimmed_bytes, 0u);
+    EXPECT_GT(stats.trimmed_bytes, 0U);
     // No ratchet: the last cycle retains no more than the first, and stays
     // within a quarter of the budget plus the 64 warm slots and the slot array.
     EXPECT_LE(retained_after.back(), retained_after.front());
@@ -715,11 +716,11 @@ TEST(RecordingQueueControlTest, FinishDuringBacklogDrainsAcceptedBlocks) {
     queue.finish(); // returns only after the backlog is written
     opener.join();
     const auto written = valve.sequences();
-    ASSERT_EQ(written.size(), 200u);
+    ASSERT_EQ(written.size(), 200U);
     for (uint64_t s = 0; s < 200; ++s) {
         EXPECT_EQ(written[s], s);
     }
-    EXPECT_EQ(queue.statistics().abandoned, 0u);
+    EXPECT_EQ(queue.statistics().abandoned, 0U);
     EXPECT_EQ(queue.error(), core::DeviceError::None);
     EXPECT_FALSE(queue.submit(make_batch(200, 500))); // closed
 }
@@ -743,7 +744,7 @@ TEST(RecordingQueueControlTest, BlockProducerWaitsOnMemoryBudget) {
     EXPECT_GE(std::chrono::steady_clock::now() - t0, std::chrono::milliseconds(80));
     opener.join();
     queue.finish();
-    EXPECT_EQ(queue.statistics().rejected, 0u);
-    EXPECT_EQ(queue.statistics().memory_rejections, 0u);
-    EXPECT_EQ(valve.sequences().size(), 3u);
+    EXPECT_EQ(queue.statistics().rejected, 0U);
+    EXPECT_EQ(queue.statistics().memory_rejections, 0U);
+    EXPECT_EQ(valve.sequences().size(), 3U);
 }

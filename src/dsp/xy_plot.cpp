@@ -122,7 +122,7 @@ XyResult XyProcessor::compute(
             const double pos_y = static_cast<double>(i) * step_y + offset_y;
 
             if (!std::isfinite(pos_y) || pos_y < 0.0 || pos_y > max_idx_y || !std::isfinite(x)) {
-                result.points[i] = XyPoint{ x, 0.0f, false };
+                result.points[i] = XyPoint{x, 0.0F, false};
                 continue;
             }
 
@@ -134,7 +134,7 @@ XyResult XyProcessor::compute(
             const float y1 = samples_y[idx1];
 
             if (!std::isfinite(y0) || !std::isfinite(y1)) {
-                result.points[i] = XyPoint{ x, 0.0f, false };
+                result.points[i] = XyPoint{x, 0.0F, false};
                 continue;
             }
 
@@ -156,10 +156,10 @@ XyResult XyProcessor::compute(
         }
     }
 
-    result.min_x = (min_x <= max_x) ? min_x : 0.0f;
-    result.max_x = (min_x <= max_x) ? max_x : 0.0f;
-    result.min_y = (min_y <= max_y) ? min_y : 0.0f;
-    result.max_y = (min_y <= max_y) ? max_y : 0.0f;
+    result.min_x = (min_x <= max_x) ? min_x : 0.0F;
+    result.max_x = (min_x <= max_x) ? max_x : 0.0F;
+    result.min_y = (min_y <= max_y) ? min_y : 0.0F;
+    result.max_y = (min_y <= max_y) ? max_y : 0.0F;
     result.valid = min_x <= max_x && min_y <= max_y;
 
     auto [phase, p_valid] = estimate_phase_difference(result.points);

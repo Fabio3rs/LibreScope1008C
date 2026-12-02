@@ -1035,7 +1035,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     }
     if (mode == AcquisitionMode::Triggered) {
         const auto width = protocol::triggered_scan_width(rate, static_cast<uint8_t>(active.size()));
-        if (bytes.size() < 2u * width || bytes.size() % 2) {
+        if (bytes.size() < 2U * width || bytes.size() % 2) {
             return std::unexpected(DeviceError::CommunicationFailed);
         }
         // In peak-rate six-lane captures, stale bank contents can include

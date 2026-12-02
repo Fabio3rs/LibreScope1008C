@@ -36,7 +36,8 @@ public:
         sig.volts.assign(num_points, voltage);
         sig.raw_adc.resize(num_points);
         for (size_t i = 0; i < num_points; ++i) {
-            sig.raw_adc[i] = static_cast<int16_t>(std::clamp((voltage / 20.0f) * 2047.0f, -2048.0f, 2047.0f));
+            sig.raw_adc[i] = static_cast<int16_t>(
+                std::clamp((voltage / 20.0F) * 2047.0F, -2048.0F, 2047.0F));
         }
         sig.expected_vpp = 0.0;
         sig.expected_vmax = voltage;
@@ -83,7 +84,8 @@ public:
         for (size_t i = 0; i < num_points; ++i) {
             float v = v_start + step * static_cast<float>(i);
             sig.volts[i] = v;
-            sig.raw_adc[i] = static_cast<int16_t>(std::clamp((v / 20.0f) * 2047.0f, -2048.0f, 2047.0f));
+            sig.raw_adc[i] = static_cast<int16_t>(
+                std::clamp((v / 20.0F) * 2047.0F, -2048.0F, 2047.0F));
         }
         sig.expected_vpp = v_end - v_start;
         sig.expected_vmax = v_end;
@@ -106,7 +108,8 @@ public:
         for (size_t i = 0; i < num_points; ++i) {
             float v = v_start + step * static_cast<float>(i);
             sig.volts[i] = v;
-            sig.raw_adc[i] = static_cast<int16_t>(std::clamp((v / 20.0f) * 2047.0f, -2048.0f, 2047.0f));
+            sig.raw_adc[i] = static_cast<int16_t>(
+                std::clamp((v / 20.0F) * 2047.0F, -2048.0F, 2047.0F));
         }
         sig.expected_vpp = v_start - v_end;
         sig.expected_vmax = v_start;
@@ -133,7 +136,8 @@ public:
             for (size_t i = 0; i < samples_per_cycle; ++i) {
                 float v = (i < high_samples) ? static_cast<float>(v_high) : static_cast<float>(v_low);
                 sig.volts.push_back(v);
-                sig.raw_adc.push_back(static_cast<int16_t>(std::clamp((v / 20.0f) * 2047.0f, -2048.0f, 2047.0f)));
+                sig.raw_adc.push_back(static_cast<int16_t>(
+                    std::clamp((v / 20.0F) * 2047.0F, -2048.0F, 2047.0F)));
             }
         }
         sig.expected_vpp = v_high - v_low;
@@ -177,7 +181,7 @@ public:
         AnalyticalSignal sig;
         sig.name = "FEW_POINTS";
         sig.sample_rate_hz = 10000.0;
-        sig.volts = {1.0f, 3.0f, 2.0f};
+        sig.volts = {1.0F, 3.0F, 2.0F};
         sig.raw_adc = {100, 300, 200};
         sig.expected_vpp = 2.0;
         sig.expected_vmax = 3.0;

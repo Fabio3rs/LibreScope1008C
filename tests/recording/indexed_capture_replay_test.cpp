@@ -49,7 +49,7 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HardwareClock;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (channel_mask & (1u << ch)) {
+        if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
                 // Onda senoidal com amplitude diferente por canal
@@ -67,26 +67,29 @@ void test_overview_extrema_across_payload_chunks() {
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50'000, mask)));
     auto batch = make_batch(0, points, mask);
-    batch.channels[0].assign(points, 0.0f);
-    batch.channels[2].assign(points, 4.0f);
-    batch.channels[0][16'383] = -8.0f;
-    batch.channels[0][16'384] = 19.0f;
+    batch.channels[0].assign(points, 0.0F);
+    batch.channels[2].assign(points, 4.0F);
+    batch.channels[0][16'383] = -8.0F;
+    batch.channels[0][16'384] = 19.0F;
     batch.channels[0].back() = std::numeric_limits<float>::quiet_NaN();
-    batch.channels[2].front() = -3.0f;
-    batch.channels[2].back() = 27.0f;
+    batch.channels[2].front() = -3.0F;
+    batch.channels[2].back() = 27.0F;
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
     EXPECT_TRUE(static_cast<bool>(writer.close()));
 
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(path)));
     const auto entry = reader.index_entry(0);
-    EXPECT_TRUE(static_cast<bool>(entry.min_volts[0] == -8.0f && entry.max_volts[0] == 19.0f));
+    EXPECT_TRUE(static_cast<bool>(entry.min_volts[0] == -8.0F &&
+                                  entry.max_volts[0] == 19.0F));
     EXPECT_TRUE(static_cast<bool>(std::isnan(entry.min_volts[1]) && std::isnan(entry.max_volts[1])));
-    EXPECT_TRUE(static_cast<bool>(entry.min_volts[2] == -3.0f && entry.max_volts[2] == 27.0f));
+    EXPECT_TRUE(static_cast<bool>(entry.min_volts[2] == -3.0F &&
+                                  entry.max_volts[2] == 27.0F));
     reader.set_cache_memory_limit(4096);
     std::vector<CaptureWindowSpan> spans;
     const auto window = reader.read_window(16'383, 2, 0, &spans, 0x01);
-    EXPECT_TRUE(static_cast<bool>(window && (window->channels[0] == std::vector<float>{-8.0f, 19.0f})));
+    EXPECT_TRUE(static_cast<bool>(
+        window && (window->channels[0] == std::vector<float>{-8.0F, 19.0F})));
     EXPECT_TRUE(static_cast<bool>(window->channels[2].empty()));
     EXPECT_TRUE(static_cast<bool>(spans.size() == 1 && spans[0].block_offset == 16'383));
     EXPECT_TRUE(static_cast<bool>(reader.cache_memory_bytes() == 0));
@@ -122,15 +125,21 @@ void test_raw_ranges_in_index_and_window() {
     EXPECT_TRUE(static_cast<bool>(reader.open_file(path)));
     const auto window = reader.read_window(0, 2);
     EXPECT_TRUE(static_cast<bool>(window));
-    const std::array expected{0.1f, 0.625f, 5.0f};
+    const std::array expected{0.1F, 0.625F, 5.0F};
     const std::array channels{0, 2, 5};
     for (size_t i = 0; i < channels.size(); ++i) {
         const auto ch = channels[i];
         EXPECT_TRUE(static_cast<bool>(decoded->raw_channels[ch] == batch.raw_channels[ch]));
-        EXPECT_TRUE(static_cast<bool>(std::abs(decoded->transforms[ch].raw_to_physical(decoded->raw_channels[ch][1]) - expected[i]) < 1e-6f));
+        EXPECT_TRUE(
+            static_cast<bool>(std::abs(decoded->transforms[ch].raw_to_physical(
+                                           decoded->raw_channels[ch][1]) -
+                                       expected[i]) < 1e-6F));
         EXPECT_TRUE(static_cast<bool>(window->channels[ch].size() == 2));
-        EXPECT_TRUE(static_cast<bool>(std::abs(window->channels[ch][1] - expected[i]) < 1e-6f));
-        EXPECT_TRUE(static_cast<bool>(std::abs(reader.index_entry(0).max_volts[ch] - expected[i]) < 1e-6f));
+        EXPECT_TRUE(static_cast<bool>(
+            std::abs(window->channels[ch][1] - expected[i]) < 1e-6F));
+        EXPECT_TRUE(static_cast<bool>(
+            std::abs(reader.index_entry(0).max_volts[ch] - expected[i]) <
+            1e-6F));
     }
     EXPECT_TRUE(static_cast<bool>(window->channels[1].empty()));
 
@@ -186,10 +195,10 @@ void test_raw_transform_extension() {
     const auto path = IndexedCaptureReplayTest_temp_dir() / "v4_transform.lsrec";
     CaptureTransformExtension extension{};
     auto& channel = extension.channels[2];
-    channel.v_per_lsb = 0.00125f;
-    channel.cal_gain = 2.0f;
+    channel.v_per_lsb = 0.00125F;
+    channel.cal_gain = 2.0F;
     channel.cal_zero = 2048;
-    channel.cal_offset = 0.25f;
+    channel.cal_offset = 0.25F;
     channel.probe_attenuation = 10;
     channel.inverted = 1;
     channel.unit = static_cast<uint8_t>(core::PhysicalUnit::Amperes);
@@ -211,7 +220,9 @@ void test_raw_transform_extension() {
     EXPECT_TRUE(static_cast<bool>(decoded && decoded->raw_channels[2] == batch.raw_channels[2]));
     EXPECT_TRUE(static_cast<bool>(decoded->source == core::SignalSource::RecordingReplay));
     EXPECT_TRUE(static_cast<bool>(decoded->time_quality == batch.time_quality));
-    EXPECT_TRUE(static_cast<bool>(std::abs(decoded->transforms[2].raw_to_physical(2548) + 12.75f) < 1e-5f));
+    EXPECT_TRUE(static_cast<bool>(
+        std::abs(decoded->transforms[2].raw_to_physical(2548) + 12.75F) <
+        1e-5F));
     EXPECT_TRUE(static_cast<bool>(sequential.audit_integrity().status == CaptureIntegrityStatus::Complete));
     IndexedCaptureReader indexed;
     EXPECT_TRUE(static_cast<bool>(indexed.open_file(path)));
@@ -223,9 +234,12 @@ void test_raw_transform_extension() {
     EXPECT_TRUE(static_cast<bool>(window->transforms[2].unit == core::PhysicalUnit::Amperes));
     const auto envelope = indexed.read_window(0, 2, 1);
     EXPECT_TRUE(static_cast<bool>(envelope && envelope->transforms[2].unit == core::PhysicalUnit::Amperes));
-    EXPECT_TRUE(static_cast<bool>(std::abs(window->channels[2][1] + 12.75f) < 1e-5f));
-    EXPECT_TRUE(static_cast<bool>(std::abs(indexed.index_entry(0).min_volts[2] + 12.75f) < 1e-5f));
-    EXPECT_TRUE(static_cast<bool>(std::abs(indexed.index_entry(0).max_volts[2] + 0.25f) < 1e-5f));
+    EXPECT_TRUE(
+        static_cast<bool>(std::abs(window->channels[2][1] + 12.75F) < 1e-5F));
+    EXPECT_TRUE(static_cast<bool>(
+        std::abs(indexed.index_entry(0).min_volts[2] + 12.75F) < 1e-5F));
+    EXPECT_TRUE(static_cast<bool>(
+        std::abs(indexed.index_entry(0).max_volts[2] + 0.25F) < 1e-5F));
 
     const auto csv = IndexedCaptureReplayTest_temp_dir() / "v4_transform.csv";
     ExportOptions options;
@@ -277,7 +291,9 @@ void test_raw_transform_extension() {
     const auto recovered = IndexedCaptureReplayTest_temp_dir() / "v4_transform_recovered.lsrec";
     EXPECT_TRUE(static_cast<bool>(recover_capture(path, recovered)));
     EXPECT_TRUE(static_cast<bool>(sequential.open(recovered) && sequential.transform_extension()));
-    EXPECT_TRUE(static_cast<bool>(std::abs(sequential.raw_transform(2).raw_to_physical(2548) + 12.75f) < 1e-5f));
+    EXPECT_TRUE(static_cast<bool>(
+        std::abs(sequential.raw_transform(2).raw_to_physical(2548) + 12.75F) <
+        1e-5F));
 
     sequential.close();
     std::fstream corrupted(recovered, std::ios::binary | std::ios::in | std::ios::out);
@@ -698,7 +714,7 @@ void test_session_envelope_overview_zero_load() {
         for (uint64_t i = 0; i < 30; ++i) {
             auto batch = make_batch(i, 500, 0x01);
             if (i == 0) {
-                batch.channels[0].assign(500, 2.0f);
+                batch.channels[0].assign(500, 2.0F);
                 batch.channels[0][0] = std::numeric_limits<float>::infinity();
                 batch.channels[0][1] = -std::numeric_limits<float>::infinity();
             } else if (i == 1) {
@@ -721,7 +737,7 @@ void test_session_envelope_overview_zero_load() {
     EXPECT_TRUE(static_cast<bool>(reader.cache_misses() == 0));
     EXPECT_TRUE(static_cast<bool>(reader.cache_hits() == 0));
 
-    EXPECT_TRUE(static_cast<bool>(min_v[0] == 2.0f && max_v[0] == 2.0f));
+    EXPECT_TRUE(static_cast<bool>(min_v[0] == 2.0F && max_v[0] == 2.0F));
     EXPECT_TRUE(static_cast<bool>(std::isnan(min_v[1]) && std::isnan(max_v[1])));
     for (size_t i = 2; i < 30; ++i) {
         EXPECT_TRUE(static_cast<bool>(min_v[i] <= max_v[i]));
@@ -742,7 +758,7 @@ void test_overview_preserves_peaks_and_gaps_after_compaction() {
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50000, 0x01)));
     for (uint64_t i = 0; i < 1025; ++i) {
         auto batch = make_batch(i, 1, 0x01);
-        batch.channels[0][0] = i == 511 ? -12.0f : i == 1024 ? 23.0f : 0.0f;
+        batch.channels[0][0] = i == 511 ? -12.0F : i == 1024 ? 23.0F : 0.0F;
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch, i == 513 ? Flag_GapDetected : 0)));
     }
     EXPECT_TRUE(static_cast<bool>(writer.close()));
@@ -754,11 +770,13 @@ void test_overview_preserves_peaks_and_gaps_after_compaction() {
     std::vector<size_t> targets;
     reader.get_session_envelope(0, minimum, maximum, 0, &gaps, &targets);
     EXPECT_TRUE(static_cast<bool>(minimum.size() == 257 && maximum.size() == 257 && gaps.size() == 257));
-    EXPECT_TRUE(static_cast<bool>(minimum[127] == -12.0f && maximum.back() == 23.0f));
+    EXPECT_TRUE(
+        static_cast<bool>(minimum[127] == -12.0F && maximum.back() == 23.0F));
     EXPECT_TRUE(static_cast<bool>(gaps[128] && std::count(gaps.begin(), gaps.end(), true) == 1));
     EXPECT_TRUE(static_cast<bool>(targets.size() == 257 && targets[127] == 508 && targets[128] == 513 && targets.back() == 1024));
     const auto pulse = reader.read_window(1024, 1);
-    EXPECT_TRUE(static_cast<bool>(pulse && pulse->channels[0] == std::vector<float>{23.0f}));
+    EXPECT_TRUE(static_cast<bool>(pulse && pulse->channels[0] ==
+                                               std::vector<float>{23.0F}));
 }
 
 void test_dense_block_attributes_preserve_gap_locations() {
@@ -938,15 +956,15 @@ void test_multi_segment_session_navigation() {
     constexpr uint64_t total_blocks = 24;
     for (uint64_t i = 0; i < total_blocks; ++i) {
         auto batch = make_batch(i, 200, 0x01);
-        batch.channels[0].assign(200, 0.0f);
+        batch.channels[0].assign(200, 0.0F);
         if (i == 0) {
-            batch.channels[0][0] = 8.0f;
+            batch.channels[0][0] = 8.0F;
         }
         if (i == 11) {
-            batch.channels[0][199] = -9.0f;
+            batch.channels[0][199] = -9.0F;
         }
         if (i == 23) {
-            batch.channels[0][199] = 10.0f;
+            batch.channels[0][199] = 10.0F;
         }
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch).has_value()));
     }
@@ -966,11 +984,14 @@ void test_multi_segment_session_navigation() {
     EXPECT_TRUE(static_cast<bool>(reader.total_samples_per_channel() == total_blocks * 200));
     std::vector<float> lows, highs;
     reader.get_session_envelope(0, lows, highs, 3);
-    EXPECT_TRUE(static_cast<bool>((lows == std::vector<float>{0.0f, -9.0f, 0.0f})));
-    EXPECT_TRUE(static_cast<bool>((highs == std::vector<float>{8.0f, 0.0f, 10.0f})));
+    EXPECT_TRUE(
+        static_cast<bool>((lows == std::vector<float>{0.0F, -9.0F, 0.0F})));
+    EXPECT_TRUE(
+        static_cast<bool>((highs == std::vector<float>{8.0F, 0.0F, 10.0F})));
     EXPECT_TRUE(static_cast<bool>(reader.cache_misses() == 0));
     const auto zoom = reader.read_window(2398, 2);
-    EXPECT_TRUE(static_cast<bool>(zoom && (zoom->channels[0] == std::vector<float>{0.0f, -9.0f})));
+    EXPECT_TRUE(static_cast<bool>(
+        zoom && (zoom->channels[0] == std::vector<float>{0.0F, -9.0F})));
 
     // Busca e lê amostras no segmento 1, 2 e 3 de forma unificada
     auto b_first = reader.read_block(0);

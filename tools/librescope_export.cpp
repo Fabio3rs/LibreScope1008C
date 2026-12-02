@@ -139,7 +139,7 @@ static int run_export(int argc, char* argv[]) try {
                     if (!parse_nonnegative(token, ch) || ch < 1 || ch > 8) {
                         return bad_argument(arg);
                     }
-                    mask |= static_cast<uint8_t>(1u << (ch - 1));
+                    mask |= static_cast<uint8_t>(1U << (ch - 1));
                     if (comma == std::string::npos) {
                         break;
                     }

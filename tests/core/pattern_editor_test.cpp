@@ -14,25 +14,25 @@ TEST(PatternEditorTest, EditsAndValidation) {
     EXPECT_TRUE(editor.set_point_count(8));
     EXPECT_FALSE(editor.set_point_count(0));
     EXPECT_FALSE(editor.set_point_count(1441));
-    EXPECT_EQ(editor.read([](const auto& p) { return p.point_count(); }), 8u);
+    EXPECT_EQ(editor.read([](const auto &p) { return p.point_count(); }), 8U);
     EXPECT_TRUE(editor.set_bit(2, 3, true));
-    EXPECT_EQ(editor.snapshot().get_point_mask(2), (1u << 3));
+    EXPECT_EQ(editor.snapshot().get_point_mask(2), (1U << 3));
     EXPECT_FALSE(editor.set_bit(-1, 0, true));
     EXPECT_FALSE(editor.set_bit(0, -1, true));
     EXPECT_TRUE(editor.toggle_bit(2, 3));
-    EXPECT_EQ(editor.snapshot().get_point_mask(2), 0u);
+    EXPECT_EQ(editor.snapshot().get_point_mask(2), 0U);
     EXPECT_TRUE(editor.set_range(1, 4, 0, true));
     EXPECT_FALSE(editor.set_range(4, 1, 0, true));
     EXPECT_FALSE(editor.set_range(0, 8, 0, true));
     for (int point = 1; point <= 4; ++point) {
-        EXPECT_NE(editor.snapshot().get_point_mask(point) & 1u, 0u);
+        EXPECT_NE(editor.snapshot().get_point_mask(point) & 1U, 0U);
     }
     editor.invert_track(0);
-    EXPECT_EQ(editor.snapshot().get_point_mask(1) & 1u, 0u);
-    EXPECT_NE(editor.snapshot().get_point_mask(0) & 1u, 0u);
+    EXPECT_EQ(editor.snapshot().get_point_mask(1) & 1U, 0U);
+    EXPECT_NE(editor.snapshot().get_point_mask(0) & 1U, 0U);
     editor.clear();
     for (int point = 0; point < 8; ++point) {
-        EXPECT_EQ(editor.snapshot().get_point_mask(point), 0u);
+        EXPECT_EQ(editor.snapshot().get_point_mask(point), 0U);
     }
 }
 
@@ -41,17 +41,17 @@ TEST(PatternEditorTest, PresetsAndUpload) {
     EXPECT_FALSE(editor.apply_preset("unknown"));
     EXPECT_TRUE(editor.apply_preset("CKP_60_2"));
     const auto ckp = editor.snapshot();
-    EXPECT_GT(ckp.point_count(), 0u);
+    EXPECT_GT(ckp.point_count(), 0U);
     EXPECT_TRUE(ckp.is_valid());
     EXPECT_TRUE(editor.apply_preset("OndaQuadrada"));
-    EXPECT_EQ(editor.snapshot().point_count(), 40u);
+    EXPECT_EQ(editor.snapshot().point_count(), 40U);
     EXPECT_TRUE(editor.set_step_us(25.4));
     const auto upload = editor.upload();
-    EXPECT_EQ(upload.period_us, 25u);
-    EXPECT_EQ(upload.positions.size(), 40u);
+    EXPECT_EQ(upload.period_us, 25U);
+    EXPECT_EQ(upload.positions.size(), 40U);
     editor.assign_points({0xFF, 0x00, 0x81});
     const auto read_back = editor.snapshot();
-    EXPECT_EQ(read_back.point_count(), 3u);
+    EXPECT_EQ(read_back.point_count(), 3U);
     EXPECT_EQ(read_back.get_point_mask(0), 0xFF);
     EXPECT_EQ(read_back.get_point_mask(2), 0x81);
 }

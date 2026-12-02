@@ -105,7 +105,7 @@ enum class TriggerSlope : uint8_t {
 struct TriggerConfig {
     uint8_t channel{0}; // 0 a 7
     TriggerSlope slope{TriggerSlope::Rising};
-    float level_volts{0.0f};
+    float level_volts{0.0F};
     uint8_t pre_trigger_percent{50}; // Posição horizontal do trigger (0 a 100%)
     bool auto_trigger{true};         // Se verdadeiro, dispara por timeout
 };
@@ -114,8 +114,9 @@ struct TriggerConfig {
 struct ChannelConfig {
     bool enabled{false};
     VoltageRange range{VoltageRange::Range_20V};
-    float probe_attenuation{1.0f}; // 1.0 (1:1), 10.0 (10:1), 20.0 (atenuador 20:1 automotivo)
-    float offset_volts{0.0f};
+    float probe_attenuation{
+        1.0F}; // 1.0 (1:1), 10.0 (10:1), 20.0 (atenuador 20:1 automotivo)
+    float offset_volts{0.0F};
     std::string name{};
 };
 

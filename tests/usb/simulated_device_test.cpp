@@ -24,7 +24,7 @@ void verify_amr_replay_streaming(const std::filesystem::path& path) {
     ASSERT_TRUE(dev.load_amr_file(path.string()).has_value());
     const auto source = core::AmrParser::parse_file(path.string());
     ASSERT_TRUE(source.has_value());
-    ASSERT_GT(source->points_per_channel, 0u);
+    ASSERT_GT(source->points_per_channel, 0U);
     std::vector<core::SampleBatch> frames;
     std::promise<void> received;
     auto ready = received.get_future();
@@ -90,7 +90,7 @@ TEST(SimulatedDeviceTest, SyntheticStreaming) {
         ++batch_count;
         if (batch.is_channel_active(0)) {
             auto stats = batch.calculate_statistics(0);
-            if (stats.vpp_volts > 4.0f && stats.vpp_volts < 6.0f) {
+            if (stats.vpp_volts > 4.0F && stats.vpp_volts < 6.0F) {
                 stats_valid = true;
             }
         }
@@ -127,7 +127,7 @@ TEST(SimulatedDeviceTest, DirectReferenceToneFft) {
     const auto result = dsp::FftProcessor::compute(samples.channels[0], samples.sample_rate_hz,
         dsp::FftWindowType::Hanning, dsp::FftScaleType::Linear, 4096);
     EXPECT_EQ(samples.source, core::SignalSource::Simulated);
-    EXPECT_EQ(samples.channels[0].size(), 4000u);
+    EXPECT_EQ(samples.channels[0].size(), 4000U);
     ASSERT_FALSE(result.magnitudes.empty());
     EXPECT_LE(std::abs(result.peak_frequency - 1000.0), result.frequency_step);
 }

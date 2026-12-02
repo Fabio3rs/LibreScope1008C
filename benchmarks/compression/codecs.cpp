@@ -85,7 +85,7 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
             return false;
         }
         const uint32_t magic = read_le32(data.data() + pos);
-        if (magic >= 0x184D2A50u && magic <= 0x184D2A5Fu) {
+        if (magic >= 0x184D2A50U && magic <= 0x184D2A5FU) {
             if (pos + 8 > data.size()) {
                 return false;
             }
@@ -98,7 +98,7 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
             ++stats.skippable_frames;
             continue;
         }
-        if (magic != 0xFD2FB528u) {
+        if (magic != 0xFD2FB528U) {
             return false;
         }
         ++stats.frames;
@@ -114,10 +114,10 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
             return false;
         }
         const uint8_t fhd = data[cur++];
-        const uint8_t fcs_flag = (fhd >> 6) & 0x03u;
-        const bool single_segment = (fhd >> 5) & 0x01u;
-        const bool content_checksum = (fhd >> 2) & 0x01u;
-        const uint8_t dict_id_flag = fhd & 0x03u;
+        const uint8_t fcs_flag = (fhd >> 6) & 0x03U;
+        const bool single_segment = (fhd >> 5) & 0x01U;
+        const bool content_checksum = (fhd >> 2) & 0x01U;
+        const uint8_t dict_id_flag = fhd & 0x03U;
 
         if (!single_segment) {
             if (cur >= frame_end) {
@@ -154,8 +154,8 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
             }
             const uint32_t bh = static_cast<uint32_t>(read_le_n(data.data() + cur, 3));
             cur += 3;
-            const bool last_block = (bh & 0x01u) != 0;
-            const uint32_t block_type = (bh >> 1) & 0x03u;
+            const bool last_block = (bh & 0x01U) != 0;
+            const uint32_t block_type = (bh >> 1) & 0x03U;
             const uint32_t block_size = bh >> 3;
             size_t payload_in_stream = 0;
             switch (block_type) {

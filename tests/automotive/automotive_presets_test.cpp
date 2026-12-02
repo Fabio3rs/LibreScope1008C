@@ -15,7 +15,7 @@ using namespace hantek::automotive;
 TEST(AutomotivePresetsTest, AllPresetsAndCategories) {
     const auto& presets = PresetDatabase::get_all_presets();
     ASSERT_FALSE(presets.empty());
-    EXPECT_GE(presets.size(), 10u);
+    EXPECT_GE(presets.size(), 10U);
 
     auto ign = PresetDatabase::get_by_category(DiagnosticCategory::Ignition);
     ASSERT_FALSE(ign.empty());
@@ -54,12 +54,12 @@ TEST(AutomotivePresetsTest, ReferenceWaveformsExistAndParse) {
                 auto doc = core::AmrParser::parse_file(full_path.string());
                 ASSERT_TRUE(doc.has_value());
                 EXPECT_GE(doc->channel_count, 1);
-                EXPECT_GT(doc->points_per_channel, 0u);
+                EXPECT_GT(doc->points_per_channel, 0U);
                 ++verified_count;
             }
         }
     }
-    EXPECT_GE(verified_count, 4u);
+    EXPECT_GE(verified_count, 4U);
 }
 
 TEST(AutomotivePresetsTest, SecondaryIgnitionAnalysis) {
@@ -79,24 +79,26 @@ TEST(AutomotivePresetsTest, SecondaryIgnitionAnalysis) {
             volt_div = span / 8.0;
         }
     } else {
-        voltage_samples.resize(600, 0.0f);
+        voltage_samples.resize(600, 0.0F);
         size_t idx = 100;
         for (size_t i = 0; i < 10; ++i) {
-            voltage_samples[idx + i] = static_cast<float>(i) * 1500.0f;
+            voltage_samples[idx + i] = static_cast<float>(i) * 1500.0F;
         }
         idx += 10;
         for (size_t i = 0; i < 50; ++i) {
-            float decay = std::exp(-static_cast<float>(i) * 0.1f);
-            voltage_samples[idx + i] = 1500.0f + std::sin(static_cast<float>(i)) * 3000.0f * decay;
+            float decay = std::exp(-static_cast<float>(i) * 0.1F);
+            voltage_samples[idx + i] =
+                1500.0F + std::sin(static_cast<float>(i)) * 3000.0F * decay;
         }
         idx += 50;
         for (size_t i = 0; i < 150; ++i) {
-            voltage_samples[idx + i] = 1500.0f + (static_cast<float>(i) * 2.0f);
+            voltage_samples[idx + i] = 1500.0F + (static_cast<float>(i) * 2.0F);
         }
         idx += 150;
         for (size_t i = 0; i < 100; ++i) {
-            float decay = std::exp(-static_cast<float>(i) * 0.05f);
-            voltage_samples[idx + i] = std::sin(static_cast<float>(i) * 0.5f) * 2500.0f * decay;
+            float decay = std::exp(-static_cast<float>(i) * 0.05F);
+            voltage_samples[idx + i] =
+                std::sin(static_cast<float>(i) * 0.5F) * 2500.0F * decay;
         }
     }
 

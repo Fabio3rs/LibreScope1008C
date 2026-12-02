@@ -603,7 +603,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
 
     size_t batch_pts = 0;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (channel_mask_ & (1u << ch)) {
+        if (channel_mask_ & (1U << ch)) {
             batch_pts = batch.sample_count(ch);
             break;
         }

@@ -161,7 +161,7 @@ TEST(UsbReplayTest, StrictHandshakeAndConfig) {
     auto open_res = dev.open();
     ASSERT_TRUE(open_res.has_value()) << tr_ptr->last_divergence_error();
     EXPECT_TRUE(dev.is_connected());
-    EXPECT_EQ(tr_ptr->current_tx_index(), 6u);
+    EXPECT_EQ(tr_ptr->current_tx_index(), 6U);
     EXPECT_TRUE(tr_ptr->last_divergence_error().empty());
 
     dev.close();
@@ -294,7 +294,7 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
         (void)dev.configure_channel(c, cfg);
     }
     (void)dev.configure_sample_rate(core::SampleRateCode::Rate_800kSa);
-    ASSERT_TRUE(dev.configure_trigger({.level_volts = -0.4f}).has_value());
+    ASSERT_TRUE(dev.configure_trigger({.level_volts = -0.4F}).has_value());
     ASSERT_TRUE(dev.open().has_value());
 
     std::mutex mtx;
@@ -330,8 +330,8 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
     EXPECT_FALSE(received_batch.host_timestamp_ns.has_value());
     EXPECT_EQ(received_batch.time_quality, core::TimeQuality::HardwareClock);
     for (int c = 0; c < 8; ++c) {
-        ASSERT_EQ(received_batch.channels[c].size(), 500u);
-        ASSERT_EQ(received_batch.raw_channels[c].size(), 500u);
+        ASSERT_EQ(received_batch.channels[c].size(), 500U);
+        ASSERT_EQ(received_batch.raw_channels[c].size(), 500U);
         const auto& transform = received_batch.transforms[c];
         EXPECT_EQ(transform.v_per_lsb, static_cast<float>(core::volts_per_lsb(core::VoltageRange::Range_20V)));
         EXPECT_EQ(received_batch.channels[c].front(),
@@ -341,20 +341,20 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
     EXPECT_EQ(received_batch.sample_rate_hz, 100'000.0);
     const auto& ch1 = received_batch.channels[0];
     auto [min_it, max_it] = std::minmax_element(ch1.begin(), ch1.end());
-    EXPECT_GT(*max_it - *min_it, 1.0f);
+    EXPECT_GT(*max_it - *min_it, 1.0F);
 
-    float threshold = (*min_it + *max_it) * 0.5f;
+    float threshold = (*min_it + *max_it) * 0.5F;
     std::vector<size_t> rising_edges;
     for (size_t i = 1; i < ch1.size(); ++i) {
         if (ch1[i - 1] < threshold && ch1[i] >= threshold) {
             rising_edges.push_back(i);
         }
     }
-    ASSERT_GE(rising_edges.size(), 4u);
+    ASSERT_GE(rising_edges.size(), 4U);
     for (size_t e = 1; e < rising_edges.size(); ++e) {
         size_t period_samples = rising_edges[e] - rising_edges[e - 1];
-        EXPECT_GE(period_samples, 98u);
-        EXPECT_LE(period_samples, 102u);
+        EXPECT_GE(period_samples, 98U);
+        EXPECT_LE(period_samples, 102U);
         const double frequency = received_batch.sample_rate_hz / period_samples;
         EXPECT_GE(frequency, 980.0);
         EXPECT_LE(frequency, 1021.0);
@@ -363,7 +363,7 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
     for (int c = 1; c < 8; ++c) {
         const auto& ch = received_batch.channels[c];
         auto [mn, mx] = std::minmax_element(ch.begin(), ch.end());
-        EXPECT_LT(*mx - *mn, 0.2f);
+        EXPECT_LT(*mx - *mn, 0.2F);
     }
 }
 
@@ -481,33 +481,37 @@ TEST(UsbReplayTest, ContinuousModes) {
         EXPECT_FALSE(dev.is_acquiring());
         auto stopped = dev.stop_acquisition();
         ASSERT_TRUE(stopped.has_value()) << tr.last_divergence_error();
-        EXPECT_EQ(callbacks, (oversize ? 2u : 1u));
+        EXPECT_EQ(callbacks, (oversize ? 2U : 1U));
         EXPECT_EQ(received.time_quality, core::TimeQuality::HostMonotonic);
         EXPECT_TRUE(received.host_arrival_ns.has_value());
         EXPECT_FALSE(received.host_timestamp_ns.has_value());
         if (oversize) {
             std::vector<core::RawSample> expected(16, 0x101);
             expected.resize(24, 0x202);
-            EXPECT_EQ(second.sequence_id, 1u);
+            EXPECT_EQ(second.sequence_id, 1U);
             EXPECT_EQ(second.raw_channels[0], expected);
             EXPECT_EQ(second.raw_channels[1], expected);
             EXPECT_EQ(second.time_quality, core::TimeQuality::HostMonotonic);
             EXPECT_TRUE(second.host_arrival_ns.has_value());
             EXPECT_FALSE(second.host_timestamp_ns.has_value());
         }
-        EXPECT_EQ(dev.first_nonzero_scan_count(), (scan ? (oversize ? 2u : 2992u) : 0u));
-        EXPECT_EQ(dev.last_oversize_scan_count(), (oversize ? 96u : scan ? 2992u : 0u));
+        EXPECT_EQ(dev.first_nonzero_scan_count(),
+                  (scan ? (oversize ? 2U : 2992U) : 0U));
+        EXPECT_EQ(dev.last_oversize_scan_count(), (oversize ? 96U
+                                                   : scan   ? 2992U
+                                                            : 0U));
         EXPECT_EQ(received.raw_channels[0], (std::vector<core::RawSample>{0x123, 0x789}));
         EXPECT_EQ(received.raw_channels[1], (std::vector<core::RawSample>{0x456, 0xABC}));
         const double expected_rate = scan ? 800.0 / 2 : 802.0 / 3;
         EXPECT_LE(std::abs(received.sample_rate_hz - expected_rate),
                   std::numeric_limits<double>::epsilon() * expected_rate);
         const bool quarantined = scan && !oversize;
-        EXPECT_EQ(received.sequence_id, (quarantined ? 1u : 0u));
+        EXPECT_EQ(received.sequence_id, (quarantined ? 1U : 0U));
         EXPECT_EQ(dev.discarded_since(0), quarantined);
         EXPECT_FALSE(dev.discarded_since(1));
-        EXPECT_EQ(dev.quarantined_scan_packets(), (scan && !oversize ? 1u : 0u));
-        EXPECT_EQ(dev.unpublished_stream_bytes(), 0u);
+        EXPECT_EQ(dev.quarantined_scan_packets(),
+                  (scan && !oversize ? 1U : 0U));
+        EXPECT_EQ(dev.unpublished_stream_bytes(), 0U);
         if (oversize) {
             dev.set_data_callback([&](const auto&) {
                 ++callbacks;
@@ -521,9 +525,9 @@ TEST(UsbReplayTest, ContinuousModes) {
             }
             EXPECT_FALSE(dev.is_acquiring());
             EXPECT_TRUE(dev.stop_acquisition().has_value());
-            EXPECT_EQ(callbacks, 3u);
-            EXPECT_EQ(dev.first_nonzero_scan_count(), 4u);
-            EXPECT_EQ(dev.last_oversize_scan_count(), 0u);
+            EXPECT_EQ(callbacks, 3U);
+            EXPECT_EQ(dev.first_nonzero_scan_count(), 4U);
+            EXPECT_EQ(dev.last_oversize_scan_count(), 0U);
         }
         dev.close();
         EXPECT_TRUE(tr.complete());
@@ -553,7 +557,7 @@ TEST(UsbReplayTest, RollUnpublishedPartialRowOnError) {
     auto result = dev.stop_acquisition();
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), core::DeviceError::CommunicationFailed);
-    EXPECT_EQ(dev.unpublished_stream_bytes(), 2u);
+    EXPECT_EQ(dev.unpublished_stream_bytes(), 2U);
     dev.close();
     EXPECT_TRUE(tr.complete());
 }
@@ -598,7 +602,7 @@ void check_rows_before_failed_drain(core::AcquisitionMode mode) {
     const std::vector<core::RawSample> expected(scan ? 16 : 10, 0x101);
     EXPECT_EQ(last.raw_channels[0], expected);
     EXPECT_EQ(last.raw_channels[1], expected);
-    EXPECT_EQ(dev.unpublished_stream_bytes(), (scan ? 0u : 4u));
+    EXPECT_EQ(dev.unpublished_stream_bytes(), (scan ? 0U : 4U));
     const auto failed = dev.failed_usb_exchange();
     ASSERT_TRUE(failed.has_value());
     EXPECT_EQ(failed->opcode, drain);
@@ -683,10 +687,10 @@ void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Sampl
     });
     if (samples == backends::UsbDevice::Samples::RawOnly) {
         ASSERT_TRUE(dev.open_for_diagnostics().has_value());
-        EXPECT_EQ(tr.current_tx_index(), 2u);
+        EXPECT_EQ(tr.current_tx_index(), 2U);
     } else {
         ASSERT_TRUE(dev.open().has_value());
-        EXPECT_EQ(tr.current_tx_index(), 6u);
+        EXPECT_EQ(tr.current_tx_index(), 6U);
     }
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Triggered).has_value());
     wait_for_worker_exit(dev);
@@ -696,20 +700,22 @@ void check_six_lane_partial_final_scan(uint8_t count, backends::UsbDevice::Sampl
     for (uint8_t ch = 0; ch < count; ++ch) {
         const auto last = 663 * 6 + ch;
         if (samples == backends::UsbDevice::Samples::RawOnly) {
-            ASSERT_EQ(received.raw_channels[ch].size(), 664u);
+            ASSERT_EQ(received.raw_channels[ch].size(), 664U);
             EXPECT_TRUE(received.channels[ch].empty());
             for (size_t row = 0; row < 664; ++row) {
                 EXPECT_EQ(received.raw_channels[ch][row], row * 6 + ch);
             }
         } else {
-            ASSERT_EQ(received.channels[ch].size(), 664u);
+            ASSERT_EQ(received.channels[ch].size(), 664U);
             EXPECT_TRUE(received.raw_channels[ch].empty());
-            EXPECT_LT(std::abs(received.channels[ch].back() - (last - 2048) * 0.01f), 1e-5f);
+            EXPECT_LT(
+                std::abs(received.channels[ch].back() - (last - 2048) * 0.01F),
+                1e-5F);
         }
     }
     const std::vector<core::RawSample> tail{3996, 3997, 3998, 3999};
     EXPECT_EQ(received.trailing_adc_words, tail);
-    EXPECT_EQ(received.physical_scan_width, 6u);
+    EXPECT_EQ(received.physical_scan_width, 6U);
 }
 
 void check_final_scans(core::SampleRateCode rate, uint8_t lanes, size_t rows) {
@@ -760,7 +766,7 @@ void check_final_scans(core::SampleRateCode rate, uint8_t lanes, size_t rows) {
         EXPECT_EQ(received.raw_channels[ch].back(), (rows - 1) * lanes + ch);
     }
     EXPECT_TRUE(received.trailing_adc_words.empty());
-    EXPECT_EQ(received.physical_scan_width, 0u);
+    EXPECT_EQ(received.physical_scan_width, 0U);
 }
 
 } // namespace
@@ -787,13 +793,22 @@ TEST(UsbReplayTest, TriggerConfigurationDeltas) {
     auto replay = std::make_unique<protocol::CaptureReplayTransport>();
     auto& tr = *replay;
     queue_standard_handshake(tr);
-    const std::array<core::TriggerConfig, 7> configs{{
-        {}, {.slope = core::TriggerSlope::Falling}, {.slope = core::TriggerSlope::Falling},
-        {.channel = 1, .slope = core::TriggerSlope::Falling},
-        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f},
-        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f, .pre_trigger_percent = 25},
-        {.channel = 1, .slope = core::TriggerSlope::Falling, .level_volts = 1.0f, .pre_trigger_percent = 25}
-    }};
+    const std::array<core::TriggerConfig, 7> configs{
+        {{},
+         {.slope = core::TriggerSlope::Falling},
+         {.slope = core::TriggerSlope::Falling},
+         {.channel = 1, .slope = core::TriggerSlope::Falling},
+         {.channel = 1,
+          .slope = core::TriggerSlope::Falling,
+          .level_volts = 1.0F},
+         {.channel = 1,
+          .slope = core::TriggerSlope::Falling,
+          .level_volts = 1.0F,
+          .pre_trigger_percent = 25},
+         {.channel = 1,
+          .slope = core::TriggerSlope::Falling,
+          .level_volts = 1.0F,
+          .pre_trigger_percent = 25}}};
     for (size_t i = 0; i < configs.size(); ++i) {
         if (i == 0) {
             tr.add_transaction(0, {0xAC, 7, 0xD0, 0, 0x27, 0x11, 0, 0x27, 0x11},
@@ -890,13 +905,13 @@ TEST(UsbReplayTest, PeakRateInvalidAdcWindow) {
     wait_for_worker_exit(dev);
     auto stopped = dev.stop_acquisition();
     ASSERT_TRUE(stopped.has_value());
-    EXPECT_EQ(dev.discarded_windows(), 1u);
+    EXPECT_EQ(dev.discarded_windows(), 1U);
     EXPECT_TRUE(dev.discarded_since(1));
     EXPECT_FALSE(dev.discarded_since(2));
-    EXPECT_EQ(delivered, 2u);
-    EXPECT_EQ(last.sequence_id, 2u);
+    EXPECT_EQ(delivered, 2U);
+    EXPECT_EQ(last.sequence_id, 2U);
     EXPECT_EQ(last.trailing_adc_words, (std::vector<core::RawSample>{4095}));
-    EXPECT_EQ(dev.unpublished_stream_bytes(), 0u);
+    EXPECT_EQ(dev.unpublished_stream_bytes(), 0U);
     dev.close();
     ASSERT_TRUE(dev.open().has_value());
     dev.close();
@@ -971,8 +986,11 @@ TEST(UsbReplayTest, ShortBankFailsClosedAndReopens) {
     ASSERT_TRUE(dev.configure_channel(0, {.enabled = true, .range = core::VoltageRange::Range_2V5}).has_value());
     ASSERT_TRUE(dev.configure_channel(1, {.enabled = false}).has_value());
     ASSERT_TRUE(dev.configure_channel(7, {.enabled = true}).has_value());
-    ASSERT_TRUE(dev.configure_trigger({.channel = 7, .slope = core::TriggerSlope::Falling,
-                                       .level_volts = 1.0f, .pre_trigger_percent = 25}).has_value());
+    ASSERT_TRUE(dev.configure_trigger({.channel = 7,
+                                       .slope = core::TriggerSlope::Falling,
+                                       .level_volts = 1.0F,
+                                       .pre_trigger_percent = 25})
+                    .has_value());
     std::vector<core::SampleBatch> delivered;
     dev.set_data_callback([&](const auto& batch) { delivered.push_back(batch); (void)dev.stop_acquisition(); });
     ASSERT_TRUE(dev.open().has_value());
@@ -981,7 +999,7 @@ TEST(UsbReplayTest, ShortBankFailsClosedAndReopens) {
     auto failure = dev.stop_acquisition();
     ASSERT_FALSE(failure.has_value());
     EXPECT_EQ(failure.error(), core::DeviceError::CommunicationFailed);
-    EXPECT_EQ(dev.unpublished_stream_bytes(), 127u);
+    EXPECT_EQ(dev.unpublished_stream_bytes(), 127U);
     const auto failed = dev.failed_usb_exchange();
     ASSERT_TRUE(failed.has_value());
     EXPECT_EQ(failed->opcode, 0xA6);
@@ -996,8 +1014,8 @@ TEST(UsbReplayTest, ShortBankFailsClosedAndReopens) {
     EXPECT_TRUE(dev.stop_acquisition().has_value());
     EXPECT_TRUE(dev.stop_acquisition().has_value());
     EXPECT_FALSE(dev.failed_usb_exchange().has_value());
-    ASSERT_EQ(delivered.size(), 1u);
-    EXPECT_EQ(delivered.front().sequence_id, 1u);
+    ASSERT_EQ(delivered.size(), 1U);
+    EXPECT_EQ(delivered.front().sequence_id, 1U);
     EXPECT_EQ(delivered.front().raw_channels[0], (std::vector<core::RawSample>{0x811}));
     EXPECT_EQ(delivered.front().raw_channels[7], (std::vector<core::RawSample>{0x822}));
     dev.close();
@@ -1076,13 +1094,13 @@ TEST(UsbReplayTest, RangeTiming) {
     ASSERT_TRUE(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll).has_value());
     ASSERT_TRUE(dev.open().has_value());
     const auto range = dev.range_usb_timing();
-    EXPECT_EQ(range.attempts, 1u);
-    EXPECT_GE(range.max_out_ns, 3'000'000u);
-    EXPECT_GE(range.max_in_ns, 11'000'000u);
+    EXPECT_EQ(range.attempts, 1U);
+    EXPECT_GE(range.max_out_ns, 3'000'000U);
+    EXPECT_GE(range.max_in_ns, 11'000'000U);
     core::ChannelConfig channel{.enabled = true, .range = core::VoltageRange::Range_2V5};
     ASSERT_TRUE(dev.configure_channel(0, channel).has_value());
     const auto changed = dev.range_usb_timing();
-    EXPECT_EQ(changed.attempts, 2u);
+    EXPECT_EQ(changed.attempts, 2U);
     channel.name = "CH1 relabeled";
     ASSERT_TRUE(dev.configure_channel(0, channel).has_value());
     ASSERT_TRUE(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll).has_value());
@@ -1092,12 +1110,12 @@ TEST(UsbReplayTest, RangeTiming) {
     EXPECT_EQ(unchanged.max_out_ns, changed.max_out_ns);
     core::ChannelConfig inactive{.enabled = false, .range = core::VoltageRange::Range_400mV};
     ASSERT_TRUE(dev.configure_channel(2, inactive).has_value());
-    EXPECT_EQ(dev.range_usb_timing().attempts, 2u);
+    EXPECT_EQ(dev.range_usb_timing().attempts, 2U);
     ASSERT_TRUE(dev.configure_channel(1, channel).has_value());
-    EXPECT_EQ(dev.range_usb_timing().attempts, 3u);
+    EXPECT_EQ(dev.range_usb_timing().attempts, 3U);
     inactive.enabled = true;
     ASSERT_TRUE(dev.configure_channel(2, inactive).has_value());
-    EXPECT_EQ(dev.range_usb_timing().attempts, 4u);
+    EXPECT_EQ(dev.range_usb_timing().attempts, 4U);
     dev.close();
     EXPECT_TRUE(transport.complete());
 }
@@ -1138,11 +1156,11 @@ void check_stop_during_roll_read(uint8_t available) {
     EXPECT_EQ(final.raw_channels[1], expected);
     EXPECT_EQ(dev.unpublished_stream_bytes(), available % 6);
     const auto timing = dev.continuous_usb_timing();
-    EXPECT_EQ(timing.queries, 1u);
-    EXPECT_EQ(timing.drains, (available > 64 ? 2u : 1u));
-    EXPECT_GT(timing.max_query_ns, 0u);
-    EXPECT_GE(timing.max_drain_ns, 5'000'000u);
-    EXPECT_EQ(dev.range_usb_timing().attempts, 1u);
+    EXPECT_EQ(timing.queries, 1U);
+    EXPECT_EQ(timing.drains, (available > 64 ? 2U : 1U));
+    EXPECT_GT(timing.max_query_ns, 0U);
+    EXPECT_GE(timing.max_drain_ns, 5'000'000U);
+    EXPECT_EQ(dev.range_usb_timing().attempts, 1U);
     dev.close();
     EXPECT_TRUE(tr.complete());
 }
@@ -1169,9 +1187,9 @@ void check_stop_during_bank_transfer(bool final_packet) {
     tr.add_transaction(12, {0xF4}, {0xF4});
     backends::UsbDevice dev(std::move(replay));
     std::atomic<size_t> callbacks{0};
-    dev.set_data_callback([&](const auto& batch){
-        EXPECT_EQ(batch.sequence_id, 42u);
-        EXPECT_EQ(batch.raw_channels[0].size(), 16u);
+    dev.set_data_callback([&](const auto &batch) {
+        EXPECT_EQ(batch.sequence_id, 42U);
+        EXPECT_EQ(batch.raw_channels[0].size(), 16U);
         ++callbacks;
     });
     ASSERT_TRUE(dev.open().has_value());
@@ -1184,13 +1202,13 @@ void check_stop_during_bank_transfer(bool final_packet) {
     tr.release_chunk.set_value();
     EXPECT_TRUE(stopped.get().has_value());
     EXPECT_TRUE(dev.stop_acquisition().has_value());
-    EXPECT_EQ(dev.discarded_windows(), 1u);
+    EXPECT_EQ(dev.discarded_windows(), 1U);
     EXPECT_TRUE(dev.discarded_since(41));
     EXPECT_FALSE(dev.discarded_since(42));
-    EXPECT_EQ(dev.cancelled_window_bytes(), (final_packet ? 0u : 64u));
-    EXPECT_EQ(dev.unpublished_stream_bytes(), 0u);
+    EXPECT_EQ(dev.cancelled_window_bytes(), (final_packet ? 0U : 64U));
+    EXPECT_EQ(dev.unpublished_stream_bytes(), 0U);
     dev.close();
-    EXPECT_EQ(callbacks.load(), (final_packet ? 1u : 0u));
+    EXPECT_EQ(callbacks.load(), (final_packet ? 1U : 0U));
     EXPECT_TRUE(tr.complete());
 }
 
@@ -1233,7 +1251,7 @@ TEST(UsbReplayTest, StopDuringScanRead) {
     const std::vector<core::RawSample> expected(15, 0x101);
     EXPECT_EQ(final.raw_channels[0], expected);
     EXPECT_EQ(final.raw_channels[1], expected);
-    EXPECT_EQ(dev.unpublished_stream_bytes(), 2u);
+    EXPECT_EQ(dev.unpublished_stream_bytes(), 2U);
     dev.close();
     EXPECT_TRUE(tr.complete());
 }

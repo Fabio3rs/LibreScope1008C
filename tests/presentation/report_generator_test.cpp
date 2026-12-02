@@ -61,24 +61,24 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
         d.channels[0].samples[i] = static_cast<float>(2.5 * std::sin(2.0 * M_PI * 1000.0 * t));
     }
     d.channels[0].stats.valid = true;
-    d.channels[0].stats.vpp_volts = 5.0f;
-    d.channels[0].stats.rms_volts = 1.76f;
-    d.channels[0].stats.max_volts = 2.5f;
-    d.channels[0].stats.min_volts = -2.5f;
-    d.channels[0].stats.top_volts = 2.45f;
-    d.channels[0].stats.base_volts = -2.45f;
-    d.channels[0].stats.vamp_volts = 4.9f;
-    d.channels[0].stats.mean_volts = 0.0f;
-    d.channels[0].stats.estimated_freq_hz = 1000.0f;
-    d.channels[0].stats.period_sec = 0.001f;
-    d.channels[0].stats.rise_time_sec = 0.0002f;
-    d.channels[0].stats.fall_time_sec = 0.0002f;
-    d.channels[0].stats.pos_duty_cycle = 50.0f;
-    d.channels[0].stats.neg_duty_cycle = 50.0f;
-    d.channels[0].stats.pos_width_sec = 0.0005f;
-    d.channels[0].stats.neg_width_sec = 0.0005f;
-    d.channels[0].stats.overshoot_percent = 2.0f;
-    d.channels[0].stats.preshoot_percent = 1.0f;
+    d.channels[0].stats.vpp_volts = 5.0F;
+    d.channels[0].stats.rms_volts = 1.76F;
+    d.channels[0].stats.max_volts = 2.5F;
+    d.channels[0].stats.min_volts = -2.5F;
+    d.channels[0].stats.top_volts = 2.45F;
+    d.channels[0].stats.base_volts = -2.45F;
+    d.channels[0].stats.vamp_volts = 4.9F;
+    d.channels[0].stats.mean_volts = 0.0F;
+    d.channels[0].stats.estimated_freq_hz = 1000.0F;
+    d.channels[0].stats.period_sec = 0.001F;
+    d.channels[0].stats.rise_time_sec = 0.0002F;
+    d.channels[0].stats.fall_time_sec = 0.0002F;
+    d.channels[0].stats.pos_duty_cycle = 50.0F;
+    d.channels[0].stats.neg_duty_cycle = 50.0F;
+    d.channels[0].stats.pos_width_sec = 0.0005F;
+    d.channels[0].stats.neg_width_sec = 0.0005F;
+    d.channels[0].stats.overshoot_percent = 2.0F;
+    d.channels[0].stats.preshoot_percent = 1.0F;
 
     // CH2: Onda Quadrada 500 Hz 3.3V
     d.channels[1].channel_id = 2;
@@ -94,11 +94,11 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
     for (size_t i = 0; i < n_points; ++i) {
         double t = static_cast<double>(i) / sample_rate;
         double phase = std::fmod(t * 500.0, 1.0);
-        d.channels[1].samples[i] = (phase < 0.5) ? 3.3f : 0.0f;
+        d.channels[1].samples[i] = (phase < 0.5) ? 3.3F : 0.0F;
     }
     d.channels[1].stats.valid = true;
-    d.channels[1].stats.vpp_volts = 3.3f;
-    d.channels[1].stats.estimated_freq_hz = 500.0f;
+    d.channels[1].stats.vpp_volts = 3.3F;
+    d.channels[1].stats.estimated_freq_hz = 500.0F;
 
     // Demais canais inativos por padrão
     for (size_t ch = 2; ch < 8; ++ch) {
@@ -119,10 +119,10 @@ void test_report_measurements_follow_selection() {
     }
     auto& channel = data.channels[0];
     channel.unit.clear();
-    channel.samples.assign(100, 20.0f);
-    std::fill_n(channel.samples.begin(), 25, 2.0f);
+    channel.samples.assign(100, 20.0F);
+    std::fill_n(channel.samples.begin(), 25, 2.0F);
     channel.stats.valid = true;
-    channel.stats.max_volts = 20.0f;
+    channel.stats.max_volts = 20.0F;
     storage::ReportOptions options;
     options.start_time_s = 0.005;
     options.end_time_s = 0.020;
@@ -174,7 +174,7 @@ void test_report_plot_breaks_at_gap() {
     auto& channel = data.channels[0];
     channel.active = true;
     channel.color = "#FF0000";
-    channel.samples.assign(300, 1.0f);
+    channel.samples.assign(300, 1.0F);
     std::fill(channel.samples.begin() + 100, channel.samples.begin() + 200,
               std::numeric_limits<float>::quiet_NaN());
     storage::ReportOptions options;
@@ -313,7 +313,7 @@ void test_multiple_channels_and_reference() {
     ref.volt_div = 1.0;
     ref.offset_volts = 0.0;
     ref.unit = "V";
-    ref.samples.resize(2000, 1.25f);
+    ref.samples.resize(2000, 1.25F);
     data.reference_trace = ref;
     data.reference_sample_rate_hz = data.sample_rate_hz;
 
@@ -609,7 +609,7 @@ void test_controller_integration() {
 
     core::SampleBatch batch;
     batch.sample_rate_hz = 1000.0;
-    batch.channels[0] = {0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 2.0f, 2.0f, 2.0f};
+    batch.channels[0] = {0.0F, 0.0F, 0.0F, 0.0F, 2.0F, 2.0F, 2.0F, 2.0F};
     ctrl.update_channel_measurements(batch);
     const auto full_image_path = test_dir.filePath("full.png");
     const auto cropped_image_path = test_dir.filePath("cropped.png");

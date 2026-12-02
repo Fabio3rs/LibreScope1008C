@@ -20,17 +20,18 @@ using VoltageSample = float;     // Amostra convertida em Volts
 // fator de ponta/transdutor e parâmetros de exibição na interface visual.
 struct ChannelTransform {
     PhysicalUnit unit{PhysicalUnit::Volts};
-    float probe_attenuation{1.0f};  // Ponta de prova (1X, 10X, 20X) ou transdutor (ex. 100 A/V para CC-65)
-    float cal_gain{1.0f};           // Ganho da calibração EEPROM
-    float cal_zero{2048.0f};        // Ponto zero ADC da calibração EEPROM
-    float v_per_lsb{0.010f};        // Resolução nominal do estágio ADC (V/LSB)
-    float cal_offset{0.0f};         // Offset de calibração em Volts ou tara física
+    float probe_attenuation{1.0F}; // Ponta de prova (1X, 10X, 20X) ou
+                                   // transdutor (ex. 100 A/V para CC-65)
+    float cal_gain{1.0F};          // Ganho da calibração EEPROM
+    float cal_zero{2048.0F};       // Ponto zero ADC da calibração EEPROM
+    float v_per_lsb{0.010F};       // Resolução nominal do estágio ADC (V/LSB)
+    float cal_offset{0.0F}; // Offset de calibração em Volts ou tara física
     bool inverted{false};           // Inversão lógica de sinal (G13)
 
     // Parâmetros estritamente VISUAIS de exibição na interface (NUNCA alteram o valor físico dos dados):
-    float display_offset_div{0.0f}; // Posição vertical da grade em divisões
-    float display_v_per_div{1.0f};  // Escala visual da grade (V/div)
-    float display_time_offset_s{0.0f}; // Posição horizontal / pan
+    float display_offset_div{0.0F};    // Posição vertical da grade em divisões
+    float display_v_per_div{1.0F};     // Escala visual da grade (V/div)
+    float display_time_offset_s{0.0F}; // Posição horizontal / pan
 
     [[nodiscard]] static constexpr ChannelTransform from_config(const ChannelConfig& config) noexcept {
         ChannelTransform transform;
@@ -50,11 +51,11 @@ struct ChannelTransform {
     [[nodiscard]] constexpr RawSample physical_to_raw(float physical_value) const noexcept {
         const float val = inverted ? -physical_value : physical_value;
         const float denom = (v_per_lsb * cal_gain) * probe_attenuation;
-        if (denom == 0.0f) {
+        if (denom == 0.0F) {
             return static_cast<RawSample>(cal_zero);
         }
         const float raw = cal_zero + ((val - cal_offset) / denom);
-        return static_cast<RawSample>(std::clamp(raw, 0.0f, 4095.0f));
+        return static_cast<RawSample>(std::clamp(raw, 0.0F, 4095.0F));
     }
 };
 
@@ -70,27 +71,30 @@ inline void convert_adc_to_physical(std::span<const RawSample> counts, const Cha
 struct ChannelStatistics {
     // 12 Medidas de Nível / Tensão:
     double vpp_volts{0.0};            // 1. Vpp (Pico a pico)
-    float max_volts{0.0f};           // 2. Vmax (Máximo)
-    float min_volts{0.0f};           // 3. Vmin (Mínimo)
-    float mean_volts{0.0f};          // 4. Vmean (Média aritmética)
+    float max_volts{0.0F};            // 2. Vmax (Máximo)
+    float min_volts{0.0F};            // 3. Vmin (Mínimo)
+    float mean_volts{0.0F};           // 4. Vmean (Média aritmética)
     double vamp_volts{0.0};           // 5. Vamp (Amplitude = Vtop - Vbase)
-    float top_volts{0.0f};           // 6. Vtop (Nível superior / teto modal do pulso)
-    float base_volts{0.0f};          // 7. Vbase (Nível inferior / base modal do pulso)
-    float mid_volts{0.0f};           // 8. Vmid (Ponto intermediário 50%)
-    float rms_volts{0.0f};           // 9. Vrms (RMS em toda a janela)
-    float cycle_rms_volts{0.0f};     // 10. Vcrms (RMS de ciclo em número inteiro de períodos)
+    float top_volts{0.0F};  // 6. Vtop (Nível superior / teto modal do pulso)
+    float base_volts{0.0F}; // 7. Vbase (Nível inferior / base modal do pulso)
+    float mid_volts{0.0F};  // 8. Vmid (Ponto intermediário 50%)
+    float rms_volts{0.0F};  // 9. Vrms (RMS em toda a janela)
+    float cycle_rms_volts{
+        0.0F}; // 10. Vcrms (RMS de ciclo em número inteiro de períodos)
     double overshoot_percent{0.0};   // 11. Overshoot (% sobrelevação = (Vmax - Vtop)/Vamp * 100%)
     double preshoot_percent{0.0};    // 12. Preshoot (% pré-oscilação = (Vbase - Vmin)/Vamp * 100%)
 
     // 8 Medidas Temporais:
-    float estimated_freq_hz{0.0f};   // 13. Frequência (Hz)
-    float period_sec{0.0f};          // 14. Período (s)
-    float rise_time_sec{0.0f};       // 15. Tempo de Subida (10% a 90%)
-    float fall_time_sec{0.0f};       // 16. Tempo de Descida (90% a 10%)
-    float pos_width_sec{0.0f};       // 17. Largura Positiva (+Width, tempo em nível alto)
-    float neg_width_sec{0.0f};       // 18. Largura Negativa (-Width, tempo em nível baixo)
-    float pos_duty_cycle{0.0f};      // 19. +Duty Cycle (% razão cíclica positiva)
-    float neg_duty_cycle{0.0f};      // 20. -Duty Cycle (% razão cíclica negativa)
+    float estimated_freq_hz{0.0F}; // 13. Frequência (Hz)
+    float period_sec{0.0F};        // 14. Período (s)
+    float rise_time_sec{0.0F};     // 15. Tempo de Subida (10% a 90%)
+    float fall_time_sec{0.0F};     // 16. Tempo de Descida (90% a 10%)
+    float pos_width_sec{
+        0.0F}; // 17. Largura Positiva (+Width, tempo em nível alto)
+    float neg_width_sec{
+        0.0F}; // 18. Largura Negativa (-Width, tempo em nível baixo)
+    float pos_duty_cycle{0.0F}; // 19. +Duty Cycle (% razão cíclica positiva)
+    float neg_duty_cycle{0.0F}; // 20. -Duty Cycle (% razão cíclica negativa)
 
     // Sinalizadores de validade e saturação:
     bool valid{false};               // Se os dados básicos do canal são válidos
@@ -274,14 +278,14 @@ struct SampleBatch {
         stats.rms_volts = static_cast<float>(std::sqrt(sum_sq / finite_count));
 
         // 2. Vtop e Vbase (detecção modal por histograma de 100 bins conforme IEEE 181)
-        if (stats.vpp_volts < 0.02f || finite_count < 10) {
+        if (stats.vpp_volts < 0.02F || finite_count < 10) {
             stats.top_volts = max_v;
             stats.base_volts = min_v;
             stats.vamp_volts = stats.vpp_volts;
             stats.mid_volts = std::midpoint(min_v, max_v);
-            stats.overshoot_valid = (stats.vamp_volts > 0.005f);
-            stats.overshoot_percent = 0.0f;
-            stats.preshoot_percent = 0.0f;
+            stats.overshoot_valid = (stats.vamp_volts > 0.005F);
+            stats.overshoot_percent = 0.0F;
+            stats.preshoot_percent = 0.0F;
         } else {
             std::array<size_t, 100> hist{};
             std::array<double, 100> bin_sum{};
@@ -342,7 +346,7 @@ struct SampleBatch {
             stats.mid_volts = std::midpoint(vbase, vtop);
 
             // 3. Overshoot e Preshoot
-            if (stats.vamp_volts > 0.01f) {
+            if (stats.vamp_volts > 0.01F) {
                 stats.overshoot_valid = true;
                 stats.overshoot_percent = (max_v > stats.top_volts) ?
                     ((double(max_v) - stats.top_volts) / stats.vamp_volts * 100.0) : 0.0;
@@ -382,7 +386,8 @@ struct SampleBatch {
             const double dt = 1.0 / sample_rate_hz;
             const auto positive_float = [](double value) {
                 return value > 0.0 && value <= std::numeric_limits<float>::max()
-                    ? static_cast<float>(value) : 0.0f;
+                           ? static_cast<float>(value)
+                           : 0.0F;
             };
             const double thresh = std::midpoint(timing_base, timing_top);
             const double h = timing_amplitude * 0.05; // Histerese de 5% para rejeição de ruído
@@ -434,7 +439,7 @@ struct SampleBatch {
                     static_cast<double>(frequency_edges.size() - 1);
                 const auto period = positive_float(samples_per_period / sample_rate_hz);
                 const auto frequency = positive_float(sample_rate_hz / samples_per_period);
-                if (period > 0.0f && frequency > 0.0f) {
+                if (period > 0.0F && frequency > 0.0F) {
                     stats.period_sec = period;
                     stats.estimated_freq_hz = frequency;
                     stats.freq_valid = true;
@@ -468,8 +473,9 @@ struct SampleBatch {
                 stats.pos_width_sec = positive_float(sum_high * dt / cycles);
                 stats.neg_width_sec = positive_float(sum_low * dt / cycles);
                 stats.pos_duty_cycle = static_cast<float>(100.0 * sum_high / (sum_high + sum_low));
-                stats.neg_duty_cycle = 100.0f - stats.pos_duty_cycle;
-                stats.pulse_valid = stats.pos_width_sec > 0.0f && stats.neg_width_sec > 0.0f;
+                stats.neg_duty_cycle = 100.0F - stats.pos_duty_cycle;
+                stats.pulse_valid =
+                    stats.pos_width_sec > 0.0F && stats.neg_width_sec > 0.0F;
             }
 
             // 7. Vcrms (RMS de ciclo sobre número inteiro de períodos)
@@ -553,11 +559,11 @@ struct SampleBatch {
 
                 if (count_rise > 0) {
                     stats.rise_time_sec = positive_float(sum_rise / count_rise);
-                    stats.rise_valid = stats.rise_time_sec > 0.0f;
+                    stats.rise_valid = stats.rise_time_sec > 0.0F;
                 }
                 if (count_fall > 0) {
                     stats.fall_time_sec = positive_float(sum_fall / count_fall);
-                    stats.fall_valid = stats.fall_time_sec > 0.0f;
+                    stats.fall_valid = stats.fall_time_sec > 0.0F;
                 }
                 stats.transitions_valid = stats.rise_valid || stats.fall_valid;
             }

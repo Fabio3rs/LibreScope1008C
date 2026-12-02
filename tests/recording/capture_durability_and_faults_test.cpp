@@ -76,14 +76,14 @@ TEST(CaptureDurabilityAndFaultsTest, FaultTruncationMidBlockHeader) {
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
     EXPECT_TRUE(rec_res->success);
-    EXPECT_EQ(rec_res->valid_blocks_recovered, 4u);
+    EXPECT_EQ(rec_res->valid_blocks_recovered, 4U);
 
     CaptureReader reader;
     ASSERT_TRUE(reader.open(recovered).has_value());
     const auto verified = reader.verify_remaining();
     ASSERT_FALSE(verified.has_value());
     EXPECT_EQ(verified.error(), ReadError::SequenceGap);
-    EXPECT_EQ(reader.valid_blocks_read(), 4u);
+    EXPECT_EQ(reader.valid_blocks_read(), 4U);
     reader.close();
 }
 
@@ -100,8 +100,8 @@ TEST(CaptureDurabilityAndFaultsTest, FaultTruncationMidPayload) {
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
     EXPECT_TRUE(rec_res->success);
-    EXPECT_EQ(rec_res->valid_blocks_recovered, 5u);
-    EXPECT_EQ(rec_res->gaps_detected, 1u);
+    EXPECT_EQ(rec_res->valid_blocks_recovered, 5U);
+    EXPECT_EQ(rec_res->gaps_detected, 1U);
     EXPECT_EQ(read_file_bytes(original), bytes);
 
     CaptureReader buffered(CaptureReader::sequential_buffer_bytes);
@@ -114,8 +114,8 @@ TEST(CaptureDurabilityAndFaultsTest, FaultTruncationMidPayload) {
     EXPECT_TRUE(audit.has_terminal_gap);
     EXPECT_FALSE(audit.has_completion_trailer);
     EXPECT_FALSE(audit.is_truncated);
-    EXPECT_EQ(audit.total_blocks_found, 5u);
-    EXPECT_EQ(audit.gaps_detected, 1u);
+    EXPECT_EQ(audit.total_blocks_found, 5U);
+    EXPECT_EQ(audit.gaps_detected, 1U);
     reader.close();
 }
 
@@ -128,7 +128,7 @@ TEST(CaptureDurabilityAndFaultsTest, FaultTruncationExactBlockBoundary) {
 
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
-    EXPECT_EQ(rec_res->valid_blocks_recovered, 7u);
+    EXPECT_EQ(rec_res->valid_blocks_recovered, 7U);
     EXPECT_EQ(rec_res->original_status, CaptureIntegrityStatus::InterruptedRecoverable);
 
     CaptureReader reader;
@@ -154,9 +154,9 @@ TEST(CaptureDurabilityAndFaultsTest, FaultSingleBitFlipInPayload) {
 
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
-    EXPECT_EQ(rec_res->valid_blocks_recovered, 7u);
-    EXPECT_GE(rec_res->corrupted_blocks_discarded, 1u);
-    EXPECT_GE(rec_res->gaps_detected, 1u);
+    EXPECT_EQ(rec_res->valid_blocks_recovered, 7U);
+    EXPECT_GE(rec_res->corrupted_blocks_discarded, 1U);
+    EXPECT_GE(rec_res->gaps_detected, 1U);
 }
 
 TEST(CaptureDurabilityAndFaultsTest, FaultCorruptedSyncMarker) {
@@ -175,7 +175,7 @@ TEST(CaptureDurabilityAndFaultsTest, FaultCorruptedSyncMarker) {
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
     EXPECT_TRUE(rec_res->success);
-    EXPECT_GE(rec_res->valid_blocks_recovered, 1u);
+    EXPECT_GE(rec_res->valid_blocks_recovered, 1U);
 }
 
 TEST(CaptureDurabilityAndFaultsTest, FaultCorruptedCompletionTrailer) {
@@ -192,7 +192,7 @@ TEST(CaptureDurabilityAndFaultsTest, FaultCorruptedCompletionTrailer) {
 
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
-    EXPECT_EQ(rec_res->valid_blocks_recovered, 6u);
+    EXPECT_EQ(rec_res->valid_blocks_recovered, 6U);
 
     CaptureReader reader;
     ASSERT_TRUE(reader.open(recovered).has_value());
@@ -218,9 +218,9 @@ TEST(CaptureDurabilityAndFaultsTest, FaultMultipleCorruptedBlocksInterleaved) {
 
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
-    EXPECT_EQ(rec_res->valid_blocks_recovered, 7u);
-    EXPECT_GE(rec_res->corrupted_blocks_discarded, 3u);
-    EXPECT_EQ(rec_res->gaps_detected, 2u);
+    EXPECT_EQ(rec_res->valid_blocks_recovered, 7U);
+    EXPECT_GE(rec_res->corrupted_blocks_discarded, 3U);
+    EXPECT_EQ(rec_res->gaps_detected, 2U);
     EXPECT_EQ(read_file_bytes(original), bytes);
 
     CaptureReader reader;
@@ -251,7 +251,7 @@ TEST(CaptureDurabilityAndFaultsTest, FaultTimestampJitterAndTimeReversal) {
 
     auto rec_res = recover_capture(original, recovered);
     ASSERT_TRUE(rec_res.has_value());
-    EXPECT_GT(rec_res->valid_blocks_recovered, 0u);
+    EXPECT_GT(rec_res->valid_blocks_recovered, 0U);
 }
 
 TEST(CaptureDurabilityAndFaultsTest, DurabilityPostFlushResilience) {
@@ -275,7 +275,7 @@ TEST(CaptureDurabilityAndFaultsTest, DurabilityPostFlushResilience) {
     ASSERT_TRUE(reader.open(crash_file).has_value());
     auto batches = reader.read_all_batches();
     ASSERT_TRUE(batches.has_value());
-    ASSERT_EQ(batches->size(), 4u);
+    ASSERT_EQ(batches->size(), 4U);
     for (uint64_t i = 0; i < 4; ++i) {
         EXPECT_EQ((*batches)[i].sequence_id, i);
     }
@@ -308,9 +308,9 @@ TEST(CaptureDurabilityAndFaultsTest, RecoveryCliDiagnostics) {
     const auto& rep = *rec_res;
 
     EXPECT_TRUE(rep.success);
-    EXPECT_EQ(rep.valid_blocks_recovered, 10u);
-    EXPECT_EQ(rep.total_samples_per_channel, 10u * 100u);
-    EXPECT_GT(rep.start_timestamp_ns, 0u);
+    EXPECT_EQ(rep.valid_blocks_recovered, 10U);
+    EXPECT_EQ(rep.total_samples_per_channel, 10U * 100U);
+    EXPECT_GT(rep.start_timestamp_ns, 0U);
     EXPECT_GE(rep.end_timestamp_ns, rep.start_timestamp_ns);
     EXPECT_GT(rep.time_span_seconds, 0.0);
 }

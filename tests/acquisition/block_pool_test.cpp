@@ -26,29 +26,29 @@ hantek::core::SampleBatch history_block(uint64_t sequence, size_t channels, size
 
 TEST(BlockPoolTest, SampleBatchPoolBasic) {
     hantek::core::SampleBatchPool pool(16, 2000);
-    EXPECT_EQ(pool.spare_count(), 0u);
-    EXPECT_EQ(pool.recycled_hits(), 0u);
-    EXPECT_EQ(pool.fresh_allocations(), 0u);
+    EXPECT_EQ(pool.spare_count(), 0U);
+    EXPECT_EQ(pool.recycled_hits(), 0U);
+    EXPECT_EQ(pool.fresh_allocations(), 0U);
 
     auto batch1 = pool.acquire();
-    EXPECT_EQ(pool.fresh_allocations(), 1u);
+    EXPECT_EQ(pool.fresh_allocations(), 1U);
 
     batch1.sequence_id = 42;
     batch1.channels[0].reserve(2000);
-    batch1.channels[0].assign(1000, 1.23f);
+    batch1.channels[0].assign(1000, 1.23F);
     batch1.raw_channels[0].reserve(2000);
     batch1.raw_channels[0].assign(1000, 2048);
 
     pool.recycle(std::move(batch1));
-    EXPECT_EQ(pool.spare_count(), 1u);
+    EXPECT_EQ(pool.spare_count(), 1U);
 
     auto batch2 = pool.acquire();
-    EXPECT_EQ(pool.spare_count(), 0u);
-    EXPECT_EQ(pool.recycled_hits(), 1u);
-    EXPECT_EQ(pool.fresh_allocations(), 1u);
-    EXPECT_EQ(batch2.sequence_id, 0u);
+    EXPECT_EQ(pool.spare_count(), 0U);
+    EXPECT_EQ(pool.recycled_hits(), 1U);
+    EXPECT_EQ(pool.fresh_allocations(), 1U);
+    EXPECT_EQ(batch2.sequence_id, 0U);
     EXPECT_TRUE(batch2.channels[0].empty());
-    EXPECT_GE(batch2.channels[0].capacity(), 2000u);
+    EXPECT_GE(batch2.channels[0].capacity(), 2000U);
 }
 
 TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
@@ -59,10 +59,10 @@ TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
 
     auto status0 = history.status();
     EXPECT_EQ(status0.budget, test_budget);
-    EXPECT_EQ(status0.bytes, 0u);
-    EXPECT_EQ(status0.blocks, 0u);
-    EXPECT_EQ(status0.evicted, 0u);
-    EXPECT_EQ(status0.missed, 0u);
+    EXPECT_EQ(status0.bytes, 0U);
+    EXPECT_EQ(status0.blocks, 0U);
+    EXPECT_EQ(status0.evicted, 0U);
+    EXPECT_EQ(status0.missed, 0U);
 
     constexpr size_t num_blocks = 100;
     for (uint64_t seq = 0; seq < num_blocks; ++seq) {
@@ -81,12 +81,12 @@ TEST(BlockPoolTest, AcquisitionHistoryBudgetAndPool) {
     }
 
     auto final_status = history.status();
-    EXPECT_GT(final_status.evicted, 0u);
-    EXPECT_EQ(final_status.missed, 0u);
+    EXPECT_GT(final_status.evicted, 0U);
+    EXPECT_EQ(final_status.missed, 0U);
     ASSERT_TRUE(final_status.first.has_value());
     ASSERT_TRUE(final_status.last.has_value());
     EXPECT_EQ(*final_status.last, num_blocks - 1);
-    EXPECT_GT(*final_status.first, 0u);
+    EXPECT_GT(*final_status.first, 0U);
     EXPECT_GT(final_status.retained_duration_sec, 0.0);
 
     const uint64_t first_available = *final_status.first;
@@ -172,9 +172,9 @@ TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
     consumer2.join();
 
     auto final_status = history.status();
-    EXPECT_EQ(final_status.missed, 0u);
-    EXPECT_EQ(published_count.load(), 3000u);
-    EXPECT_GT(read_success_count.load(), 0u);
+    EXPECT_EQ(final_status.missed, 0U);
+    EXPECT_EQ(published_count.load(), 3000U);
+    EXPECT_GT(read_success_count.load(), 0U);
 }
 
 TEST(BlockPoolTest, HistorySpareCapacityDoesNotInflateBudget) {
@@ -185,7 +185,7 @@ TEST(BlockPoolTest, HistorySpareCapacityDoesNotInflateBudget) {
         history.publish(history_block(seq, 8, 4000));
     }
     const auto wide = history.status();
-    EXPECT_GT(wide.evicted, 0u);
+    EXPECT_GT(wide.evicted, 0U);
     EXPECT_LE(wide.retained_bytes, budget);
 
     for (uint64_t seq = 64; seq < 164; ++seq) {
@@ -198,7 +198,7 @@ TEST(BlockPoolTest, HistorySpareCapacityDoesNotInflateBudget) {
     EXPECT_GE(narrow.blocks, (budget / narrow_bytes) * 9 / 10);
     ASSERT_TRUE(narrow.last.has_value());
     ASSERT_TRUE(narrow.first.has_value());
-    EXPECT_EQ(*narrow.last, 163u);
+    EXPECT_EQ(*narrow.last, 163U);
     EXPECT_EQ(*narrow.last - *narrow.first + 1, narrow.blocks);
 }
 
@@ -212,11 +212,11 @@ TEST(BlockPoolTest, HistorySharedBlockSurvivesEviction) {
     for (uint64_t seq = 1; seq < 200; ++seq) {
         history.publish(history_block(seq, 1, 1000));
     }
-    EXPECT_GT(history.status().first, 0u);
+    EXPECT_GT(history.status().first, 0U);
     const auto& block = *(*held)[0];
-    EXPECT_EQ(block.sequence_id, 0u);
-    ASSERT_EQ(block.channels[0].size(), 1000u);
-    EXPECT_EQ(block.channels[0][999], 0.0f);
+    EXPECT_EQ(block.sequence_id, 0U);
+    ASSERT_EQ(block.channels[0].size(), 1000U);
+    EXPECT_EQ(block.channels[0][999], 0.0F);
     const auto stale = history.share_range(history.generation() - 1, 0, 1);
     EXPECT_FALSE(stale.has_value());
 }
@@ -231,10 +231,10 @@ TEST(BlockPoolTest, HistoryReaderOutlivesHistory) {
         return std::move((*held)[0]);
     }();
     std::thread reader([block = std::move(retained)]() mutable {
-        EXPECT_EQ(block->sequence_id, 7u);
-        ASSERT_EQ(block->channels[0].size(), 250'000u);
-        EXPECT_EQ(block->channels[0].front(), 7.0f);
-        EXPECT_EQ(block->channels[0].back(), 7.0f);
+        EXPECT_EQ(block->sequence_id, 7U);
+        ASSERT_EQ(block->channels[0].size(), 250'000U);
+        EXPECT_EQ(block->channels[0].front(), 7.0F);
+        EXPECT_EQ(block->channels[0].back(), 7.0F);
         block.reset();
     });
     reader.join();
@@ -247,7 +247,7 @@ TEST(BlockPoolTest, HistoryBudgetIncludesPinnedBlocks) {
     for (uint64_t seq = 0; seq < 3; ++seq) {
         history.publish(history_block(seq, 1, 250'000));
         const auto status = history.status();
-        EXPECT_EQ(status.blocks, 1u);
+        EXPECT_EQ(status.blocks, 1U);
         EXPECT_EQ(status.last, seq);
         EXPECT_EQ(status.retained_bytes, status.bytes + status.spare_bytes);
         EXPECT_LE(status.retained_bytes, budget);
@@ -257,18 +257,18 @@ TEST(BlockPoolTest, HistoryBudgetIncludesPinnedBlocks) {
     ASSERT_TRUE((*held)[0] != nullptr);
     history.reset(budget);
     const auto reset = history.status();
-    EXPECT_EQ(reset.bytes, 0u);
-    EXPECT_EQ(reset.spare_bytes, 0u);
+    EXPECT_EQ(reset.bytes, 0U);
+    EXPECT_EQ(reset.spare_bytes, 0U);
     EXPECT_EQ(reset.retained_bytes, reset.detached_bytes);
-    EXPECT_GE(reset.detached_bytes, 1'000'000u);
+    EXPECT_GE(reset.detached_bytes, 1'000'000U);
     history.publish(history_block(3, 1, 250'000));
-    EXPECT_EQ(history.status().blocks, 0u);
-    EXPECT_EQ(history.status().missed, 1u);
+    EXPECT_EQ(history.status().blocks, 0U);
+    EXPECT_EQ(history.status().missed, 1U);
     held.reset();
-    EXPECT_EQ(history.status().retained_bytes, 0u);
-    EXPECT_EQ(history.status().detached_bytes, 0u);
+    EXPECT_EQ(history.status().retained_bytes, 0U);
+    EXPECT_EQ(history.status().detached_bytes, 0U);
     history.publish(history_block(4, 1, 250'000));
-    EXPECT_EQ(history.status().last, 4u);
+    EXPECT_EQ(history.status().last, 4U);
     EXPECT_LE(history.status().retained_bytes, budget);
 }
 
@@ -279,19 +279,19 @@ TEST(BlockPoolTest, HistoryRejectsStaleSequences) {
     history.publish(history_block(12, 1, 20));
     history.publish(history_block(11, 1, 20));
     const auto status = history.status();
-    EXPECT_EQ(status.first, 10u);
-    EXPECT_EQ(status.last, 12u);
-    EXPECT_EQ(status.blocks, 2u);
-    EXPECT_EQ(status.missed, 2u);
+    EXPECT_EQ(status.first, 10U);
+    EXPECT_EQ(status.last, 12U);
+    EXPECT_EQ(status.blocks, 2U);
+    EXPECT_EQ(status.missed, 2U);
     const auto range = history.share_range(status.generation, 10, 3);
     ASSERT_TRUE(range.has_value());
     EXPECT_TRUE((*range)[0] != nullptr);
     EXPECT_TRUE((*range)[1] == nullptr);
     ASSERT_TRUE((*range)[2] != nullptr);
-    EXPECT_EQ((*range)[2]->channels[0].size(), 10u);
+    EXPECT_EQ((*range)[2]->channels[0].size(), 10U);
     history.reset(status.budget);
     history.publish(history_block(0, 1, 10));
-    EXPECT_EQ(history.status().last, 0u);
+    EXPECT_EQ(history.status().last, 0U);
 }
 
 TEST(BlockPoolTest, HistoryRejectedPublishPreservesExistingWindow) {
@@ -302,11 +302,11 @@ TEST(BlockPoolTest, HistoryRejectedPublishPreservesExistingWindow) {
     ASSERT_TRUE(pinned.has_value() && (*pinned)[0]);
     history.publish(history_block(1, 1, 50'000));
     const auto before = history.status();
-    EXPECT_EQ(before.blocks, 2u);
-    EXPECT_EQ(before.missed, 0u);
+    EXPECT_EQ(before.blocks, 2U);
+    EXPECT_EQ(before.missed, 0U);
     history.publish(history_block(2, 1, 200'000));
     const auto rejected = history.status();
-    EXPECT_EQ(rejected.missed, 1u);
+    EXPECT_EQ(rejected.missed, 1U);
     EXPECT_EQ(rejected.evicted, before.evicted);
     EXPECT_EQ(rejected.first, before.first);
     EXPECT_EQ(rejected.last, before.last);
@@ -314,8 +314,8 @@ TEST(BlockPoolTest, HistoryRejectedPublishPreservesExistingWindow) {
     pinned.reset();
     history.publish(history_block(3, 1, 200'000));
     const auto accepted = history.status();
-    EXPECT_EQ(accepted.last, 3u);
-    EXPECT_EQ(accepted.missed, 1u);
+    EXPECT_EQ(accepted.last, 3U);
+    EXPECT_EQ(accepted.missed, 1U);
     EXPECT_LE(accepted.retained_bytes, budget);
 }
 
@@ -337,9 +337,9 @@ TEST(BlockPoolTest, HistoryRequiresTemporalContinuity) {
     after.configuration_segment_id = 1;
     EXPECT_FALSE(service::contiguous_sample_batches(before, after, 0));
     after.configuration_segment_id = before.configuration_segment_id;
-    after.transforms[0].display_v_per_div = 2.0f;
+    after.transforms[0].display_v_per_div = 2.0F;
     EXPECT_TRUE(service::contiguous_sample_batches(before, after, 0));
-    after.transforms[0].probe_attenuation = 10.0f;
+    after.transforms[0].probe_attenuation = 10.0F;
     EXPECT_FALSE(service::contiguous_sample_batches(before, after, 0));
     after.transforms[0].probe_attenuation = before.transforms[0].probe_attenuation;
     for (const auto field : {&core::ChannelTransform::cal_gain, &core::ChannelTransform::cal_zero,
@@ -383,8 +383,8 @@ TEST(BlockPoolTest, HistoryIgnoresUnusedProducerSessionCapacity) {
     batch.session_id.reserve(8192);
     history.publish(batch);
     const auto status = history.status();
-    EXPECT_EQ(status.blocks, 1u);
-    EXPECT_EQ(status.missed, 0u);
+    EXPECT_EQ(status.blocks, 1U);
+    EXPECT_EQ(status.missed, 0U);
     EXPECT_LE(status.retained_bytes, status.budget);
 }
 
@@ -399,7 +399,7 @@ TEST(BlockPoolTest, HistoryDurationExcludesTimeBetweenBlocks) {
     second.timestamp_seconds = first.timestamp_seconds + 30;
     second.has_discontinuity = true;
     history.publish(second);
-    EXPECT_EQ(history.status().blocks, 2u);
+    EXPECT_EQ(history.status().blocks, 2U);
     EXPECT_LT(std::abs(history.status().retained_duration_sec - 0.02), 1e-9);
 
     auto raw = first;
@@ -410,16 +410,16 @@ TEST(BlockPoolTest, HistoryDurationExcludesTimeBetweenBlocks) {
         history.publish(raw);
     }
     const auto full = history.status();
-    EXPECT_GT(full.evicted, 0u);
+    EXPECT_GT(full.evicted, 0U);
     ASSERT_TRUE(full.first.has_value());
-    EXPECT_GE(*full.first, 2u);
+    EXPECT_GE(*full.first, 2U);
     EXPECT_LT(std::abs(full.retained_duration_sec - 0.01 * full.blocks), 1e-9);
 
     raw.sequence_id = 32;
     raw.time_quality = hantek::core::TimeQuality::Unknown;
     history.publish(raw);
     const auto untimed = history.status();
-    EXPECT_EQ(untimed.last, 32u);
+    EXPECT_EQ(untimed.last, 32U);
     EXPECT_LT(std::abs(untimed.retained_duration_sec - 0.01 * (untimed.blocks - 1)), 1e-9);
     history.reset(4096);
     EXPECT_EQ(history.status().retained_duration_sec, 0.0);
@@ -437,7 +437,10 @@ TEST(BlockPoolTest, HistoryDoesNotReturnFlattenedGap) {
     history.publish(third);
     bool continuous = false;
     const auto generation = history.generation();
-    EXPECT_EQ(history.read_continuous_channel_span(generation, 10, 2, 0, continuous).size(), 20u);
+    EXPECT_EQ(
+        history.read_continuous_channel_span(generation, 10, 2, 0, continuous)
+            .size(),
+        20U);
     EXPECT_TRUE(continuous);
     EXPECT_TRUE(history.read_continuous_channel_span(generation, 10, 3, 0, continuous).empty());
     EXPECT_FALSE(continuous);

@@ -219,7 +219,7 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
         const auto selected = segment.header.active_channels_mask & mask;
         const auto& segment_units = segment.channel_units;
         for (size_t ch = 0; ch < units.size(); ++ch) {
-            const auto bit = static_cast<uint8_t>(1u << ch);
+            const auto bit = static_cast<uint8_t>(1U << ch);
             if (!(selected & bit)) {
                 continue;
             }
@@ -547,7 +547,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             const size_t channel_bytes = block.points_per_channel * sample_bytes;
             size_t channel_start = 0;
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
-                if (!(header.active_channels_mask & (1u << ch))) {
+                if (!(header.active_channels_mask & (1U << ch))) {
                     continue;
                 }
                 const size_t begin = std::max(channel_start, offset);
@@ -1002,12 +1002,12 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
         const size_t channel_bytes = block.points_per_channel * sample_bytes;
         size_t channel_start = 0;
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-            if (!(block.channel_mask & (1u << ch))) {
+            if (!(block.channel_mask & (1U << ch))) {
                 continue;
             }
             const size_t start = channel_start;
             channel_start += channel_bytes;
-            if (!(slice->channel_mask & (1u << ch))) {
+            if (!(slice->channel_mask & (1U << ch))) {
                 continue;
             }
             const size_t begin = std::max(start + slice->begin * sample_bytes, offset);
@@ -1235,7 +1235,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             }
             result.has_discontinuity |= span.gap_before;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(channel_mask & (1u << ch))) {
+                if (!(channel_mask & (1U << ch))) {
                     continue;
                 }
                 auto& channel = result.channels[ch];

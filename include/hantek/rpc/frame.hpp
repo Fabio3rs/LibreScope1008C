@@ -31,7 +31,7 @@ inline constexpr std::size_t frame_header_size = 20;
 enum class MessageKind : std::uint8_t { Request = 0, Response = 1, Event = 2, Stream = 3 };
 
 namespace FrameFlags {
-inline constexpr std::uint16_t Error = 1u << 0;
+inline constexpr std::uint16_t Error = 1U << 0;
 }
 
 struct FrameHeader {

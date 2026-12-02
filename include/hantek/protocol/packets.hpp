@@ -222,15 +222,16 @@ namespace hantek::protocol {
     // A full first bank stalls these timed bases. The smallest working
     // adjustment is two points per lane. Give the remaining words time to fill.
     if (percent == 100 && tick > 0 && depth == 4000 && lanes) {
-        if (offset * lanes == 2u * depth) {
+        if (offset * lanes == 2U * depth) {
             offset -= 4;
         }
         const unsigned pre_words = offset / 2 * lanes;
-        return encode_set_h_trig_pos(offset, 1u + static_cast<uint32_t>(pre_words * tick),
-            1u + static_cast<uint32_t>((depth - pre_words) * tick));
+        return encode_set_h_trig_pos(
+            offset, 1U + static_cast<uint32_t>(pre_words * tick),
+            1U + static_cast<uint32_t>((depth - pre_words) * tick));
     }
     const auto duration = [=](unsigned share) {
-        return 1u + static_cast<uint32_t>((depth * share / 100.0) * tick);
+        return 1U + static_cast<uint32_t>((depth * share / 100.0) * tick);
     };
     return encode_set_h_trig_pos(offset, duration(percent), duration(100 - percent));
 }
@@ -251,11 +252,11 @@ namespace hantek::protocol {
 [[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelTransform& transform, float physical_level) {
     const float y_uninv = transform.inverted ? -physical_level : physical_level;
     const float denom = (transform.v_per_lsb * transform.cal_gain) * transform.probe_attenuation;
-    if (!(denom > 0.0f) || !std::isfinite(denom)) {
+    if (!(denom > 0.0F) || !std::isfinite(denom)) {
         return std::nullopt;
     }
     const float raw = transform.cal_zero + ((y_uninv - transform.cal_offset) / denom);
-    if (!(raw >= 0.0f && raw <= 4095.0f)) {
+    if (!(raw >= 0.0F && raw <= 4095.0F)) {
         return std::nullopt;
     }
     return static_cast<uint16_t>(std::lround(raw));
@@ -432,7 +433,7 @@ inline void deinterleave_triggered_samples(
         auto& samples = out_channels[channel];
         const size_t paired_words = word_count & ~size_t{1};
         for (size_t i = 0; i < word_count; ++i) {
-            const size_t offset = 2 * (i < paired_words ? (i ^ 1u) : i);
+            const size_t offset = 2 * (i < paired_words ? (i ^ 1U) : i);
             samples.push_back((raw_bytes[offset] | (raw_bytes[offset + 1] << 8)) & 0x0FFF);
         }
         return;

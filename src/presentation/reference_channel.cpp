@@ -134,24 +134,24 @@ QString ReferenceChannel::measurement(const QString& param) const {
     const QString p = param.trimmed().toLower();
 
     auto format_time = [](float t_sec) -> QString {
-        if (t_sec >= 1.0f) {
+        if (t_sec >= 1.0F) {
             return QString::number(t_sec, 'f', 3) + " s";
         }
-        if (t_sec >= 1e-3f) {
-            return QString::number(t_sec * 1e3f, 'f', 2) + " ms";
+        if (t_sec >= 1e-3F) {
+            return QString::number(t_sec * 1e3F, 'f', 2) + " ms";
         }
-        if (t_sec >= 1e-6f) {
-            return QString::number(t_sec * 1e6f, 'f', 1) + " µs";
+        if (t_sec >= 1e-6F) {
+            return QString::number(t_sec * 1e6F, 'f', 1) + " µs";
         }
-        return QString::number(t_sec * 1e9f, 'f', 0) + " ns";
+        return QString::number(t_sec * 1e9F, 'f', 0) + " ns";
     };
 
     auto format_freq = [](float f_hz) -> QString {
-        if (f_hz >= 1e6f) {
-            return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
+        if (f_hz >= 1e6F) {
+            return QString::number(f_hz / 1e6F, 'f', 3) + " MHz";
         }
-        if (f_hz >= 1e3f) {
-            return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
+        if (f_hz >= 1e3F) {
+            return QString::number(f_hz / 1e3F, 'f', 3) + " kHz";
         }
         return QString::number(f_hz, 'f', 1) + " Hz";
     };

@@ -79,7 +79,7 @@ TEST(LegacyFormatsTest, SquRoundTrip) {
     const auto& parsed = read_res.value();
     EXPECT_NEAR(parsed.speed_us, 125.5, 1e-9);
     EXPECT_EQ(parsed.num_tracks, 8);
-    EXPECT_EQ(parsed.num_points, 60u);
+    EXPECT_EQ(parsed.num_points, 60U);
     EXPECT_EQ(parsed.initial_levels, original.initial_levels);
     const auto model = hantek::generator::DigitalPatternModel::from_squ_pattern(parsed);
     EXPECT_EQ(model.to_squ_pattern().initial_levels, original.initial_levels);
@@ -138,7 +138,7 @@ TEST(LegacyFormatsTest, RfcRoundTrip) {
     ASSERT_TRUE(write_res.has_value());
 
     EXPECT_EQ(ss.str().size(), original.expected_file_size());
-    EXPECT_EQ(ss.str().size(), 8u + (512u * 2u));
+    EXPECT_EQ(ss.str().size(), 8U + (512U * 2U));
     EXPECT_EQ(ss.str().substr(0, 8), std::string("\x00\x02\x00\x00\x03\x00\x00\x08", 8));
     std::istringstream extra(ss.str() + "x");
     const auto oversized = RfcFormat::read(extra);
@@ -254,7 +254,7 @@ TEST(LegacyFormatsTest, ScopeCsvImport) {
     write("#CLOCK=0.000500000\r\n#SIZE=2\r\n#PROBE=0\r\n#VOLTDIV=6\r\n0.039865,0,0\r\n-0.063201,0,0");
     const auto capture = read_scope_csv(path);
     ASSERT_TRUE(capture.has_value());
-    EXPECT_EQ(capture->samples, (std::vector<float>{0.039865f, -0.063201f}));
+    EXPECT_EQ(capture->samples, (std::vector<float>{0.039865F, -0.063201F}));
     EXPECT_NEAR(capture->clock_setting_seconds, 0.0005, 1e-12);
     EXPECT_EQ(capture->probe_index, 0);
     EXPECT_EQ(capture->volt_div_index, 6);
@@ -310,8 +310,8 @@ TEST(LegacyFormatsTest, ScopeSetChannels) {
     EXPECT_EQ(input.peek(), 't');
 
     auto session = SessionDocument::create_default();
-    session.channels[0].profile.gain_correction = 1.25f;
-    session.channels[0].profile.user_zero_offset = 2.0f;
+    session.channels[0].profile.gain_correction = 1.25F;
+    session.channels[0].profile.user_zero_offset = 2.0F;
     session.channels[0].offset_volts = 3.0;
     session.channels[2].volt_div = 0.25;
     session.trigger.level_volts = 4.0;
@@ -329,10 +329,10 @@ TEST(LegacyFormatsTest, ScopeSetChannels) {
     EXPECT_TRUE(ch1.inverted);
     EXPECT_TRUE(ch1.profile.inverted);
     EXPECT_FALSE(restored->channels[1].inverted);
-    EXPECT_EQ(ch1.profile.probe.scale_factor, 1000.0f);
+    EXPECT_EQ(ch1.profile.probe.scale_factor, 1000.0F);
     EXPECT_EQ(ch1.probe.name, "CC1100(1100A)");
-    EXPECT_EQ(ch1.profile.gain_correction, 1.25f);
-    EXPECT_EQ(ch1.profile.user_zero_offset, 0.0f);
+    EXPECT_EQ(ch1.profile.gain_correction, 1.25F);
+    EXPECT_EQ(ch1.profile.user_zero_offset, 0.0F);
     EXPECT_EQ(ch1.offset_volts, 0.0);
     EXPECT_EQ(restored->trigger.level_volts, 0.0);
     EXPECT_EQ(restored->channels[1].volt_div, 10.0);
@@ -371,7 +371,7 @@ TEST(LegacyFormatsTest, ScopeSetChannels) {
 TEST(LegacyFormatsTest, ScopeDrcAcquisitionVariants) {
     test::TempDirectory temp;
     const auto path = temp.path() / "trigger-fft.drc";
-    for (unsigned mode : {0u, 1u, 2u, 3u}) {
+    for (unsigned mode : {0U, 1U, 2U, 3U}) {
         for (bool fft : {false, true}) {
             std::string data(0x14 + 30 + 7 * 4, '\0');
             data[0x14] = 1;
@@ -395,9 +395,9 @@ TEST(LegacyFormatsTest, ScopeDrcAcquisitionVariants) {
             std::istringstream input(data);
             const auto check_frame = [](const ScopeDrcWaveform& waveform) {
                 EXPECT_EQ(waveform.channel, 1);
-                EXPECT_EQ(waveform.frame, 0u);
-                EXPECT_EQ(waveform.samples.size(), 2u);
-                if (waveform.samples.size() == 2u) {
+                EXPECT_EQ(waveform.frame, 0U);
+                EXPECT_EQ(waveform.samples.size(), 2U);
+                if (waveform.samples.size() == 2U) {
                     EXPECT_EQ(waveform.samples[0], 42);
                     EXPECT_EQ(waveform.samples[1], -1);
                 }
@@ -405,7 +405,7 @@ TEST(LegacyFormatsTest, ScopeDrcAcquisitionVariants) {
             };
             const auto count = read_scope_drc(input, check_frame);
             ASSERT_TRUE(count.has_value());
-            EXPECT_EQ(*count, 1u);
+            EXPECT_EQ(*count, 1U);
 
             {
                 std::ofstream output(path, std::ios::binary);
@@ -414,7 +414,7 @@ TEST(LegacyFormatsTest, ScopeDrcAcquisitionVariants) {
             {
                 auto index = IndexedScopeDrc::open(path);
                 ASSERT_TRUE(index.has_value());
-                EXPECT_EQ(index->frame_count(), 1u);
+                EXPECT_EQ(index->frame_count(), 1U);
                 EXPECT_TRUE(index->read_frame(0, check_frame));
             }
             std::filesystem::resize_file(path, data.size() - sizeof(frame) - 1);
@@ -440,28 +440,29 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
 
     std::istringstream input(data);
     unsigned callbacks = 0;
-    const auto frames = read_scope_drc(input, [&](const ScopeDrcWaveform& waveform) {
-        EXPECT_EQ(waveform.frame, 0u);
-        if (callbacks < 2) {
-            EXPECT_EQ(waveform.channel, 1);
-            EXPECT_EQ(waveform.probe_index, 1);
-            EXPECT_EQ(waveform.vertical_scale_index, 6);
-            EXPECT_EQ(waveform.timebase_index, 17);
-            EXPECT_EQ(waveform.sample_count, 8193u);
-            EXPECT_EQ(waveform.sample_offset, callbacks * 8192);
-            EXPECT_EQ(waveform.samples.back(), (callbacks == 0 ? 0 : -1));
-        } else {
-            EXPECT_EQ(waveform.channel, 8);
-            EXPECT_EQ(waveform.samples.size(), 1u);
-            EXPECT_EQ(waveform.samples[0], 42);
-            EXPECT_EQ(waveform.timebase_index, 21);
-        }
-        ++callbacks;
-        return true;
-    });
+    const auto frames =
+        read_scope_drc(input, [&](const ScopeDrcWaveform &waveform) {
+            EXPECT_EQ(waveform.frame, 0U);
+            if (callbacks < 2) {
+                EXPECT_EQ(waveform.channel, 1);
+                EXPECT_EQ(waveform.probe_index, 1);
+                EXPECT_EQ(waveform.vertical_scale_index, 6);
+                EXPECT_EQ(waveform.timebase_index, 17);
+                EXPECT_EQ(waveform.sample_count, 8193U);
+                EXPECT_EQ(waveform.sample_offset, callbacks * 8192);
+                EXPECT_EQ(waveform.samples.back(), (callbacks == 0 ? 0 : -1));
+            } else {
+                EXPECT_EQ(waveform.channel, 8);
+                EXPECT_EQ(waveform.samples.size(), 1U);
+                EXPECT_EQ(waveform.samples[0], 42);
+                EXPECT_EQ(waveform.timebase_index, 21);
+            }
+            ++callbacks;
+            return true;
+        });
     ASSERT_TRUE(frames.has_value());
-    EXPECT_EQ(*frames, 1u);
-    EXPECT_EQ(callbacks, 3u);
+    EXPECT_EQ(*frames, 1U);
+    EXPECT_EQ(callbacks, 3U);
     std::istringstream truncated(data.substr(0, data.size() - 1));
     const auto broken = read_scope_drc(truncated, [](const ScopeDrcWaveform&) { return true; });
     ASSERT_FALSE(broken.has_value());
@@ -481,10 +482,10 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     }
     auto index = IndexedScopeDrc::open(path);
     ASSERT_TRUE(index.has_value());
-    EXPECT_EQ(index->frame_count(), 2u);
-    const auto check_second = [](const ScopeDrcWaveform& waveform) {
-        EXPECT_EQ(waveform.frame, 1u);
-        EXPECT_EQ(waveform.samples.size(), 1u);
+    EXPECT_EQ(index->frame_count(), 2U);
+    const auto check_second = [](const ScopeDrcWaveform &waveform) {
+        EXPECT_EQ(waveform.frame, 1U);
+        EXPECT_EQ(waveform.samples.size(), 1U);
         EXPECT_EQ(waveform.samples[0], 42);
         return true;
     };
@@ -493,9 +494,9 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     ASSERT_TRUE(display.has_value());
     EXPECT_EQ(display->source, hantek::core::SignalSource::RecordingReplay);
     EXPECT_FALSE(display->is_sample_rate_valid());
-    EXPECT_EQ(display->sequence_id, 1u);
-    EXPECT_EQ(display->channels[0].size(), 8193u);
-    EXPECT_EQ(display->channels[7].size(), 1u);
+    EXPECT_EQ(display->sequence_id, 1U);
+    EXPECT_EQ(display->channels[0].size(), 8193U);
+    EXPECT_EQ(display->channels[7].size(), 1U);
     EXPECT_EQ(display->channels[0].back(), *scope_export_raw_to_physical(-1, 1, 6));
     EXPECT_EQ(display->channels[7][0], *scope_export_raw_to_physical(42, 0, 4));
     const auto limited = index->read_display_frame(0, 8193);
@@ -534,7 +535,7 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     }
     auto series = IndexedScopeDrcSession::open(segment2);
     ASSERT_TRUE(series.has_value());
-    EXPECT_EQ(series->frame_count(), 6u);
+    EXPECT_EQ(series->frame_count(), 6U);
     const auto dfr_alias = IndexedScopeDrcSession::open(path.parent_path() / "series.DFR");
     ASSERT_TRUE(dfr_alias.has_value());
     EXPECT_EQ(dfr_alias->frame_count(), series->frame_count());
@@ -567,10 +568,10 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     ASSERT_TRUE(first_in_series.has_value());
     EXPECT_FALSE(first_in_series->has_gap_before());
     ASSERT_TRUE(after_missing.has_value());
-    EXPECT_EQ(after_missing->sequence_id, 3u);
+    EXPECT_EQ(after_missing->sequence_id, 3U);
     EXPECT_TRUE(after_missing->has_gap_before());
     ASSERT_TRUE(inside_segment.has_value());
-    EXPECT_EQ(inside_segment->sequence_id, 4u);
+    EXPECT_EQ(inside_segment->sequence_id, 4U);
     EXPECT_FALSE(inside_segment->has_gap_before());
     ASSERT_TRUE(last.has_value());
     EXPECT_EQ(last->channels[7][0], *scope_export_raw_to_physical(43, 0, 4));
@@ -597,8 +598,8 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     { std::ofstream output(unreadable, std::ios::binary); output << "short"; }
     auto recovered = IndexedScopeDrcSession::open(unreadable);
     ASSERT_TRUE(recovered.has_value());
-    EXPECT_EQ(recovered->frame_count(), 6u);
-    EXPECT_EQ(recovered->damaged_segment_count(), 3u);
+    EXPECT_EQ(recovered->frame_count(), 6U);
+    EXPECT_EQ(recovered->damaged_segment_count(), 3U);
     EXPECT_TRUE(recovered->has_terminal_gap());
     const auto before_damage = recovered->read_display_frame(2, 8194);
     const auto resumed = recovered->read_display_frame(3, 8194);
@@ -607,7 +608,7 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     EXPECT_FALSE(before_damage->has_gap_before());
     ASSERT_TRUE(resumed.has_value());
     EXPECT_TRUE(resumed->has_gap_before());
-    EXPECT_EQ(resumed->gap_duration_ns, 0u);
+    EXPECT_EQ(resumed->gap_duration_ns, 0U);
     ASSERT_TRUE(last_complete.has_value());
     EXPECT_FALSE(last_complete->has_gap_before());
     std::array<unsigned, 6> visited{};
@@ -623,9 +624,9 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     const auto csv = path.parent_path() / "recover.csv";
     const auto exported = export_scope_drc_csv(unreadable, csv, true);
     ASSERT_TRUE(exported.has_value());
-    EXPECT_EQ(exported->frames, 6u);
-    EXPECT_EQ(exported->damaged_segments, 3u);
-    EXPECT_EQ(exported->gaps, 2u);
+    EXPECT_EQ(exported->frames, 6U);
+    EXPECT_EQ(exported->damaged_segments, 3U);
+    EXPECT_EQ(exported->gaps, 2U);
     const auto size = std::filesystem::file_size(csv);
     const auto duplicate = export_scope_drc_csv(unreadable, csv, true);
     ASSERT_FALSE(duplicate.has_value());
@@ -639,14 +640,15 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     EXPECT_EQ(cancelled_export.error(), ScopeDrcError::Cancelled);
     cancel_export = false;
     std::vector<std::size_t> progress;
-    const auto mid_export = export_scope_drc_csv(unreadable, new_csv, true, &cancel_export,
-        [&](std::size_t written, std::size_t total) {
-            EXPECT_EQ(total, 6u);
-            progress.push_back(written);
-            if (written == 1) {
-                cancel_export = true;
-            }
-        });
+    const auto mid_export =
+        export_scope_drc_csv(unreadable, new_csv, true, &cancel_export,
+                             [&](std::size_t written, std::size_t total) {
+                                 EXPECT_EQ(total, 6U);
+                                 progress.push_back(written);
+                                 if (written == 1) {
+                                     cancel_export = true;
+                                 }
+                             });
     ASSERT_FALSE(mid_export.has_value());
     EXPECT_EQ(mid_export.error(), ScopeDrcError::Cancelled);
     EXPECT_EQ(progress, (std::vector<std::size_t>{0, 1}));

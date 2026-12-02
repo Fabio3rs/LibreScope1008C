@@ -183,7 +183,7 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
                 } else {
                     valid = false;
                 }
-                ranges_specified |= 1u << ch;
+                ranges_specified |= 1U << ch;
             }
         } else if (arg == "--probe") {
             valid = value.size() > 2 && value[1] == '=' && value[0] >= '1' && value[0] <= '8';
@@ -202,7 +202,7 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
             valid = value.size() == 1 && value[0] >= '1' && value[0] <= '8';
             if (valid) {
                 const unsigned ch = value[0] - '1';
-                inverted_channels_mask |= (1u << ch);
+                inverted_channels_mask |= (1U << ch);
             }
         } else if (arg == "--output") {
             output_path = value;
@@ -332,7 +332,7 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         return std::nullopt;
     }
     if (!o.channel_mask) {
-        o.channel_mask = static_cast<uint8_t>((1u << o.channel_count) - 1);
+        o.channel_mask = static_cast<uint8_t>((1U << o.channel_count) - 1);
     }
     o.channel_count = std::popcount(o.channel_mask);
     if (o.ranges_specified && (o.device_type != "usb" || (o.ranges_specified & ~o.channel_mask))) {
@@ -348,7 +348,8 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         errors << "Opcoes de disparo requerem --device usb e --mode triggered\n";
         return std::nullopt;
     }
-    if (o.trigger_channel && !(o.channel_mask & (1u << (*o.trigger_channel - 1)))) {
+    if (o.trigger_channel &&
+        !(o.channel_mask & (1U << (*o.trigger_channel - 1)))) {
         errors << "--trigger-channel requer um canal ativo\n";
         return std::nullopt;
     }
@@ -357,7 +358,8 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         return std::nullopt;
     }
     plan.trigger_source = static_cast<uint8_t>(o.trigger_channel.value_or(plan.first_channel + 1) - 1);
-    plan.trigger_inverted = (o.inverted_channels_mask & (1u << plan.trigger_source)) != 0;
+    plan.trigger_inverted =
+        (o.inverted_channels_mask & (1U << plan.trigger_source)) != 0;
     if (o.trigger_level) {
         const float check_level = plan.trigger_inverted ? -(*o.trigger_level) : *o.trigger_level;
         if (!hantek::protocol::trigger_level_code(o.channel_settings[plan.trigger_source], check_level)) {

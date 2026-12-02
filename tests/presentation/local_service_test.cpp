@@ -288,7 +288,8 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return gui.history_budget_bytes() == budget; }), "GUI did not confirm remote history budget");
             const auto budgeted = history();
             require(budgeted.configured_budget_bytes == budget, "service did not apply the history budget");
-            require(!client.call_sync<api::ConfigureHistory>(api::HistoryBudget{513u * 1024 * 1024}),
+            require(!client.call_sync<api::ConfigureHistory>(
+                        api::HistoryBudget{513U * 1024 * 1024}),
                     "service accepted a history budget above 512 MiB");
             const auto duplicate = client.call_sync<api::ConfigureHistory>(api::HistoryBudget{budget});
             require(duplicate && duplicate->history.generation == budgeted.generation, "unchanged budget reset the history");
@@ -551,12 +552,16 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                 reader.has_completion_trailer(), "recording failed verification or lacks completion trailer");
         const auto final_recording = recording();
         require(final_recording.status.blocks == reader.valid_blocks_read() &&
-                final_recording.writer_accepted_blocks == final_recording.status.blocks &&
-                final_recording.unconfirmed_blocks == 0u &&
-                final_recording.rejected_blocks == 0 && final_recording.abandoned_blocks == 0 &&
-                final_recording.sequence_gaps == 0 && final_recording.flagged_overruns == 0 &&
-                final_recording.unpublished_usb_bytes == 0 &&
-                final_recording.cancelled_window_bytes == 0u, "wrong final recording diagnostics");
+                    final_recording.writer_accepted_blocks ==
+                        final_recording.status.blocks &&
+                    final_recording.unconfirmed_blocks == 0U &&
+                    final_recording.rejected_blocks == 0 &&
+                    final_recording.abandoned_blocks == 0 &&
+                    final_recording.sequence_gaps == 0 &&
+                    final_recording.flagged_overruns == 0 &&
+                    final_recording.unpublished_usb_bytes == 0 &&
+                    final_recording.cancelled_window_bytes == 0U,
+                "wrong final recording diagnostics");
         reader.close();
         {
             constexpr double rate = 10'000.0;
@@ -683,7 +688,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                     "opening resumed terminal segment failed");
             hantek::core::SampleBatch resumedBatch;
             resumedBatch.sequence_id = 1;
-            resumedBatch.channels[0] = {2.0f, 3.0f};
+            resumedBatch.channels[0] = {2.0F, 3.0F};
             require(resumed.write_batch(resumedBatch).has_value() && resumed.close().has_value(),
                     "writing resumed terminal segment failed");
             const QByteArray resumedJson =
@@ -719,7 +724,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             }), "replay did not resume with the restored segment");
         }
         auto tone = sim(1, 3, Mode::Roll);
-        tone.sim_ch1_hz = 1000.0f;
+        tone.sim_ch1_hz = 1000.0F;
         auto triggeredSingle = tone;
         triggeredSingle.mode = Mode::Triggered;
         triggeredSingle.single = true;
@@ -933,7 +938,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             const auto settled = status();
             const auto singleFile = QString::fromStdString(settled.file);
             require(!singleFile.isEmpty() && settled.blocks == 1, "Single produced more or fewer than one block");
-            require(recording().flush_ms == (round == 0 ? 250u : 175u),
+            require(recording().flush_ms == (round == 0 ? 250U : 175U),
                     "Single recording did not use the expected flush interval");
             hantek::recording::CaptureReader singleReader;
             require(singleReader.open(QFileInfo(singleFile).filesystemFilePath()).has_value() &&
@@ -956,7 +961,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             r.record = record;
             return r;
         };
-        for (const std::uint32_t bad : {0u, 60'001u}) {
+        for (const std::uint32_t bad : {0U, 60'001U}) {
             require(!start(with_flush(bad)),
                     "invalid flush interval was accepted");
         }
@@ -1033,7 +1038,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             }
         }
         api::StartRequest reserve;
-        reserve.recording.disk_reserve_bytes = 9007199254740991ull;
+        reserve.recording.disk_reserve_bytes = 9007199254740991ULL;
         const auto reserved = start(reserve);
         require(reserved.has_value(), "valid free-space reserve was rejected synchronously");
         require(poll([&] { return status().error.find("Espaco livre abaixo da reserva") != std::string::npos; }),
@@ -1093,7 +1098,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                     "viewer requested duplicate measurements alongside analysis samples");
             service->reply(*subscribe, fake_status(mask));
             if (mask == 1) {
-                service->preview(trace_frame(1, {1.0f, 2.0f}));
+                service->preview(trace_frame(1, {1.0F, 2.0F}));
             }
             require(poll([&] { return waiting.service_channel_mask() == mask; }), "viewer did not refresh remote settings");
             return service;
@@ -1138,7 +1143,10 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         waiting.start(); // Reconnect for status; never replay the abandoned commands.
         auto recovery = connectPeer(1);
         require(waiting.current_preset_name() == prior, "reconnect unexpectedly confirmed the abandoned preset");
-        require(poll([&] { return waiting.get_channel_data_copy(0) == std::vector<float>{1.0f, 2.0f}; }),
+        require(poll([&] {
+                    return waiting.get_channel_data_copy(0) ==
+                           std::vector<float>{1.0F, 2.0F};
+                }),
                 "recovery peer did not publish its initial waveform");
         waiting.start();
         request = recovery->next();
@@ -1150,7 +1158,7 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         recovering.gaps.pending_sequence = 2;
         recovering.gaps.usb_cause = api::UsbGapCause{hantek::core::DeviceError::Timeout, 0xc7, true};
         recovery->reply(*request, recovering);
-        recovery->preview(trace_frame(2, {1.0f, 2.0f}));
+        recovery->preview(trace_frame(2, {1.0F, 2.0F}));
         require(poll([&] { return waiting.replay().position_text().contains("Aguardando dados do USB") &&
                                   waiting.replay().position_text().contains("0xC7 IN") &&
                                   waiting.get_channel_data_copy(0).empty(); }),
@@ -1163,16 +1171,22 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         resumed.gaps.usb_cause = recovering.gaps.usb_cause;
         recovery->status(resumed);
         const auto nan = std::numeric_limits<double>::quiet_NaN();
-        auto resumedFrame = trace_frame(3, {3.0f, 4.0f});
+        auto resumedFrame = trace_frame(3, {3.0F, 4.0F});
         resumedFrame.sequence = 3;
         resumedFrame.channels[0].measurement = api::ChannelMeasurement{2, hantek::core::PhysicalUnit::Volts,
                                                                        0.0, nan, nan, 3.5, nan, nan};
         recovery->preview(resumedFrame);
         const auto expectedRecoveryTime = QLocale().toString(125.0, 'f', 1) + " ms (host)";
-        require(poll([&] { return waiting.replay().position_text().contains("retomada em 3") &&
-                                  waiting.replay().position_text().contains("0xC7 IN") &&
-                                  waiting.replay().position_text().contains(expectedRecoveryTime) &&
-                                  waiting.get_channel_data_copy(0) == std::vector<float>{3.0f, 4.0f}; }),
+        require(poll([&] {
+                    return waiting.replay().position_text().contains(
+                               "retomada em 3") &&
+                           waiting.replay().position_text().contains(
+                               "0xC7 IN") &&
+                           waiting.replay().position_text().contains(
+                               expectedRecoveryTime) &&
+                           waiting.get_channel_data_copy(0) ==
+                               std::vector<float>{3.0F, 4.0F};
+                }),
                 "USB recovery did not restore the waveform with a gap notice");
         require(waiting.getMeasurement(0, "vpp") == "---" && waiting.getMeasurement(0, "vtop") == "---" &&
                 waiting.getMeasurement(0, "vmin") == "0,00 V" && waiting.getMeasurement(0, "vrms") == "3,50 V",

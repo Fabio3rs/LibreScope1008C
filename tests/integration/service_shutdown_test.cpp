@@ -133,7 +133,7 @@ void run_daemon_shutdown_case(bool fail) {
     });
     EXPECT_FALSE(err_status.error.empty());
     EXPECT_FALSE(std::filesystem::exists(failed_file));
-    EXPECT_EQ(err_status.blocks, 0u);
+    EXPECT_EQ(err_status.blocks, 0U);
 
     std::filesystem::path recorded;
     if (!fail) {
@@ -156,12 +156,12 @@ void run_daemon_shutdown_case(bool fail) {
         auto blk = peer.call<api::GetHistoryBlock>(
             api::HistoryBlockRequest{hist->generation, *hist->first_sequence, 1, 0});
         ASSERT_TRUE(blk.has_value());
-        EXPECT_GT(blk->voltage_points, 0u);
+        EXPECT_GT(blk->voltage_points, 0U);
 
         auto region = peer.call<api::GetHistoryRange>(
             api::HistoryRangeRequest{hist->generation, *hist->first_sequence, 1, 128, 4000});
         ASSERT_TRUE(region.has_value());
-        EXPECT_EQ(region->spans.size(), 128u);
+        EXPECT_EQ(region->spans.size(), 128U);
 
         auto stalled = hantek::test::RpcClient::connect(sb.ipc(), name);
         ASSERT_TRUE(stalled.has_value());
@@ -180,8 +180,8 @@ void run_daemon_shutdown_case(bool fail) {
         });
         auto diag = peer.call<api::GetRecording>();
         ASSERT_TRUE(diag.has_value());
-        EXPECT_EQ(diag->in_flight_bytes, 0u);
-        EXPECT_GT(diag->peak_in_flight_bytes, 0u);
+        EXPECT_EQ(diag->in_flight_bytes, 0U);
+        EXPECT_GT(diag->peak_in_flight_bytes, 0U);
         EXPECT_LE(diag->peak_in_flight_bytes, diag->last_retained_queue_bytes);
 
         EXPECT_TRUE(hantek::test::run_process({
@@ -209,7 +209,7 @@ void run_daemon_shutdown_case(bool fail) {
     if (fail) {
         EXPECT_NE(log_text.find(err_status.error), std::string::npos);
     } else {
-        EXPECT_GT(std::filesystem::file_size(recorded), 64u);
+        EXPECT_GT(std::filesystem::file_size(recorded), 64U);
         EXPECT_NE(log_text.find("[VALIDACAO OK]"), std::string::npos);
         EXPECT_TRUE(hantek::test::run_process({
             .args = {LIBRESCOPE_TEST_ACQD_PATH, "--verify-file", recorded.string()},

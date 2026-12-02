@@ -142,7 +142,7 @@ std::optional<api::AcquisitionConfig> config_from(const QString& device, const Q
             return std::nullopt;
         }
         if (it.value().toBool()) {
-            c.invert_mask |= static_cast<std::uint8_t>(1u << (ch - 1));
+            c.invert_mask |= static_cast<std::uint8_t>(1U << (ch - 1));
         }
     }
     if (c.device == api::Device::Usb && c.mode == core::AcquisitionMode::Triggered &&
@@ -309,7 +309,8 @@ std::optional<RemoteFrame> describe_frame(api::PreviewFrame&& frame) {
             s.rms_volts = static_cast<float>(m->rms);
             s.estimated_freq_hz = static_cast<float>(m->frequency);
             s.valid = true;
-            s.freq_valid = std::isfinite(s.estimated_freq_hz) && s.estimated_freq_hz > 0.0f;
+            s.freq_valid = std::isfinite(s.estimated_freq_hz) &&
+                           s.estimated_freq_hz > 0.0F;
         } else {
             s.min_volts = s.max_volts = s.mean_volts = s.rms_volts = s.estimated_freq_hz = unavailable;
             s.vpp_volts = unavailable;

@@ -129,7 +129,7 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
     }
     for (int ch = 0; ch < 8; ++ch) {
         auto& cfg = o.channel_settings[ch];
-        cfg.enabled = (o.channel_mask & (1u << ch)) != 0;
+        cfg.enabled = (o.channel_mask & (1U << ch)) != 0;
         if (ranges && cfg.enabled) {
             (*ranges)[ch] = static_cast<uint8_t>(cfg.range);
         }
@@ -140,7 +140,7 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
             saved.cal_offset = nominal.cal_offset;
             saved.probe_attenuation = nominal.probe_attenuation;
             saved.unit = static_cast<uint8_t>(o.probe_units[ch]);
-            saved.inverted = (o.inverted_channels_mask & (1u << ch)) != 0;
+            saved.inverted = (o.inverted_channels_mask & (1U << ch)) != 0;
         }
         cfg.name = "CH" + std::to_string(ch + 1);
         if (auto configured = device->configure_channel(static_cast<uint8_t>(ch), cfg); !configured) {
@@ -187,7 +187,7 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
     if (sim_dev && o.sim_ch1_hz) {
         hantek::backends::SyntheticChannelParams params;
         params.frequency_hz = *o.sim_ch1_hz;
-        params.amplitude_volts = 2.5f;
+        params.amplitude_volts = 2.5F;
         sim_dev->set_synthetic_channel(0, params);
     }
     if (sim_dev && o.single_mode) {
@@ -549,20 +549,33 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
             return;
         }
         const auto stats = queue.statistics();
-        preview->set_recording_diagnostics({stats.peak_size, stats.rejected, stats.abandoned,
-            record ? telemetry.gap_count() : 0,
-            record ? telemetry.overrun_count() : 0,
-            unpublished_bytes,
-            record ? telemetry.total_blocks() : 0,
-            cancelled_bytes,
-            preview->preview_drops(),
-            stats.in_flight_bytes,
-            queue.max_capacity(),
-            queue_policy == hantek::recording::QueueOverflowPolicy::DropAndRecordGap ? "drop" :
-            (queue_policy == hantek::recording::QueueOverflowPolicy::BlockProducer ? "block" : "stop"),
-            stats.max_write_ns, stats.max_flush_ns, stats.max_queue_wait_ns,
-            rotating ? rotated.max_rotation_ns() : 0, stats.occupied_slots, stats.retained_bytes,
-            stats.peak_in_flight_bytes, record ? static_cast<unsigned>(flush_ms) : 0u});
+        preview->set_recording_diagnostics(
+            {stats.peak_size,
+             stats.rejected,
+             stats.abandoned,
+             record ? telemetry.gap_count() : 0,
+             record ? telemetry.overrun_count() : 0,
+             unpublished_bytes,
+             record ? telemetry.total_blocks() : 0,
+             cancelled_bytes,
+             preview->preview_drops(),
+             stats.in_flight_bytes,
+             queue.max_capacity(),
+             queue_policy ==
+                     hantek::recording::QueueOverflowPolicy::DropAndRecordGap
+                 ? "drop"
+                 : (queue_policy == hantek::recording::QueueOverflowPolicy::
+                                        BlockProducer
+                        ? "block"
+                        : "stop"),
+             stats.max_write_ns,
+             stats.max_flush_ns,
+             stats.max_queue_wait_ns,
+             rotating ? rotated.max_rotation_ns() : 0,
+             stats.occupied_slots,
+             stats.retained_bytes,
+             stats.peak_in_flight_bytes,
+             record ? static_cast<unsigned>(flush_ms) : 0U});
     };
     uint64_t samples_submitted = 0;
     uint64_t next_sequence = 0;
@@ -591,7 +604,7 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         if (inverted_channels_mask && (preview || storage == hantek::recording::SampleStorageFormat::Float32_Volts)) {
             inverted.emplace(input);
             for (size_t ch = 0; ch < inverted->channels.size(); ++ch) {
-                if (!(inverted_channels_mask & (1u << ch))) {
+                if (!(inverted_channels_mask & (1U << ch))) {
                     continue;
                 }
                 inverted->transforms[ch].inverted = true;

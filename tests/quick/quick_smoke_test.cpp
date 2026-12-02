@@ -227,7 +227,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
             const auto expected = (73 * i + 19 * (i / 256)) & 255;
             for (size_t bit = 0; bit < 8; ++bit) {
                 if (gen_ctrl.pattern().get_bit(i, bit) !=
-                    ((expected >> bit) & 1u)) {
+                    ((expected >> bit) & 1U)) {
                     return smoke_failure(__LINE__);
                 }
             }
@@ -1512,7 +1512,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         }
         core::SampleBatch exportBatch;
         exportBatch.sample_rate_hz = 1000.0;
-        exportBatch.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+        exportBatch.channels[0] = {1.0F, 2.0F, 3.0F, 4.0F, 5.0F};
         scope_ctrl.update_channel_measurements(exportBatch);
         scope_ctrl.cursors().set_mode(1);
         scope_ctrl.cursors().set_time1(0.0015);
@@ -2129,7 +2129,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     {
         recording::CaptureTransformExtension transform{};
         transform.channels[0].unit = static_cast<uint8_t>(core::PhysicalUnit::Amperes);
-        transform.channels[0].v_per_lsb = 0.01f;
+        transform.channels[0].v_per_lsb = 0.01F;
         core::SampleBatch current;
         current.sample_rate_hz = 1000;
         current.raw_channels[0] = {2048, 2148, 2048, 2148};
@@ -2245,16 +2245,16 @@ static int run_quick_smoke(int argc, char* argv[]) {
         for (size_t i = 0; i < block.channels[0].size(); ++i) {
             block.channels[0][i] =
                 baseline +
-                10.0f * static_cast<float>(std::sin(tau * bin * i / 256));
+                10.0F * static_cast<float>(std::sin(tau * bin * i / 256));
         }
     };
-    make_tone(1.0f, 16);
+    make_tone(1.0F, 16);
     if (!writer.open(QFileInfo(gapFile).filesystemFilePath(), 1000, 1) ||
         !writer.write_batch(block)) {
         return smoke_failure(__LINE__);
     }
     block.sequence_id = 2;
-    make_tone(3.0f, 32);
+    make_tone(3.0F, 32);
     if (!writer.write_batch(block) || !writer.close() ||
         !scope_ctrl.replay().loadLsrec(gapFile)) {
         return smoke_failure(__LINE__);
@@ -2766,7 +2766,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         const auto name = QStringLiteral("segmento%1.lsrec").arg(sequence);
         block.sequence_id = sequence;
         block.host_timestamp_ns = 1'000'000'000 + sequence * 50'000'000;
-        block.channels[0].assign(256, 1.0f + sequence);
+        block.channels[0].assign(256, 1.0F + sequence);
         const double segmentRate = sequence == 0 ? 1000 : 2000;
         if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(),
                          segmentRate, 1,
@@ -2844,14 +2844,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
         scope_ctrl.replay().block_number() != 1 ||
         !scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
         scope_ctrl.history_blocks_count() != 1 ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f)) {
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0F)) {
         return smoke_failure(__LINE__);
     }
     auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
     const auto overviewBins = scope_ctrl.replay().overview_bins();
     if (overviewBins.size() != 2 ||
         scope_ctrl.replay().overview_source() != 1 ||
-        overviewBins[1].toList().value(1).toFloat() != 3.0f || !overview ||
+        overviewBins[1].toList().value(1).toFloat() != 3.0F || !overview ||
         !QTest::qWaitFor(
             [&] { return overview->isVisible() && overview->width() > 0; })) {
         return smoke_failure(__LINE__);
@@ -3032,14 +3032,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     // With 257 blocks the first overview bin contains two blocks.
     block.sequence_id = 0;
-    block.channels[0].assign(256, 1.0f);
+    block.channels[0].assign(256, 1.0F);
     const auto groupedPath = gapDir.filePath(QStringLiteral("grouped.lsrec"));
     if (!writer.open(QFileInfo(groupedPath).filesystemFilePath(), 1000, 1,
                      recording::SampleStorageFormat::Float32_Volts) ||
         !writer.write_batch(block)) {
         return smoke_failure(__LINE__);
     }
-    block.channels[0].assign(256, 3.0f);
+    block.channels[0].assign(256, 3.0F);
     for (uint64_t sequence = 2; sequence <= 257; ++sequence) {
         block.sequence_id = sequence;
         if (!writer.write_batch(block)) {
@@ -3097,7 +3097,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     };
     if (!replayAnalysisMatches(3.0) ||
         scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0F) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) {
         return smoke_failure(__LINE__);
     }
@@ -3106,7 +3106,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         !scope_ctrl.replay().position_text().startsWith("Bloco 0") ||
         scope_ctrl.replay().block_number() != 1 ||
         blockSelector->property("value").toInt() != 1 ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0F) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) {
         return smoke_failure(__LINE__);
     }
@@ -3152,7 +3152,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         !scope_ctrl.replay().position_text().startsWith("Bloco 2") ||
         scope_ctrl.replay().block_number() != 2 ||
         blockSelector->property("value").toInt() != 2 ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0F) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) {
         return smoke_failure(__LINE__);
     }
@@ -3182,7 +3182,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     const auto terminalPath = gapDir.filePath(QStringLiteral("captura com lacuna terminal.lsrec"));
     block.sequence_id = 0;
-    block.channels[0].assign(256, 3.0f);
+    block.channels[0].assign(256, 3.0F);
     if (!writer.open(QFileInfo(terminalPath).filesystemFilePath(), 1000, 1) ||
         !writer.write_batch(block) ||
         !writer.close(true, recording::ClosureReason::Recovered, true, true) ||
@@ -3196,7 +3196,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return captureStatus->isVisible() &&
                    captureStatus->property("text").toString().contains("Lacuna no fim da sessão");
         }) ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0F) ||
         scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) {
         return smoke_failure(__LINE__);
     }
@@ -3212,8 +3212,12 @@ static int run_quick_smoke(int argc, char* argv[]) {
     recoveredManifest.close();
     auto* captureDialog = window->findChild<QObject*>("captureFileDialog");
     if (!captureStatus || !captureDialog ||
-        !captureDialog->property("nameFilters").toStringList().value(0).contains("*.JSON") ||
-        !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(recoveredPath)) ||
+        !captureDialog->property("nameFilters")
+             .toStringList()
+             .value(0)
+             .contains("*.JSON") ||
+        !captureDialog->setProperty("selectedFile",
+                                    QUrl::fromLocalFile(recoveredPath)) ||
         !QMetaObject::invokeMethod(captureDialog, "accepted") ||
         !QTest::qWaitFor([&] {
             const auto position = captureStatus->property("text").toString();
@@ -3221,7 +3225,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
                    scope_ctrl.replay().block_count() == 1 &&
                    position.contains("Lacuna antes da sequência 2") && position.contains("Lacuna no fim") &&
                    position.contains("Duração da lacuna desconhecida");
-        }) || scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
+        }) ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0F)) {
         std::cerr << "Recovered session did not show both gaps and the intact waveform\n";
         return smoke_failure(__LINE__);
     }
@@ -3283,14 +3288,15 @@ static int run_quick_smoke(int argc, char* argv[]) {
     brokenReplayManifest.close();
     const auto* playbackButton = window->findChild<QQuickItem*>("runButton");
     if (!scope_ctrl.replay().loadManifest(brokenReplayManifest.fileName()) ||
-        !scope_ctrl.replay().indexing() || !playbackButton || playbackButton->isEnabled() ||
-        blockSelector->isEnabled() ||
+        !scope_ctrl.replay().indexing() || !playbackButton ||
+        playbackButton->isEnabled() || blockSelector->isEnabled() ||
         !QTest::qWaitFor([&] {
             const auto status = captureStatus->property("text").toString();
             return status.startsWith("Falha ao abrir sessão") && status.contains("Ferramentas da captura");
-        }) || scope_ctrl.replay().indexing() || !playbackButton->isEnabled() ||
+        }) ||
+        scope_ctrl.replay().indexing() || !playbackButton->isEnabled() ||
         !blockSelector->isEnabled() || scope_ctrl.replay().block_count() != 1 ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0F)) {
         std::cerr << "Invalid manifest did not leave the previous replay available with recovery guidance\n";
         return smoke_failure(__LINE__);
     }
@@ -3406,8 +3412,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
             !scope_ctrl.replay().position_text().contains(
                 "Segmentos com erro de leitura: 1") ||
             scope_ctrl.get_channel_data_copy(0) !=
-                std::vector<float>({std::bit_cast<float>(0x3db535b4u),
-                                    std::bit_cast<float>(0x3df0f303u)})) {
+                std::vector<float>({std::bit_cast<float>(0x3db535b4U),
+                                    std::bit_cast<float>(0x3df0f303U)})) {
             return smoke_failure(__LINE__);
         }
         scope_ctrl.start();
@@ -3466,8 +3472,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         core::SampleBatch unknownClock;
         unknownClock.sample_rate_hz = 50'000;
         unknownClock.time_quality = core::TimeQuality::Unknown;
-        unknownClock.channels[0].assign(256, 1.0f);
-        unknownClock.channels[1].assign(256, 2.0f);
+        unknownClock.channels[0].assign(256, 1.0F);
+        unknownClock.channels[1].assign(256, 2.0F);
         auto hostClock = unknownClock;
         hostClock.sample_rate_hz = 2000;
         hostClock.time_quality = core::TimeQuality::HostMonotonic;
@@ -3491,7 +3497,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         auto timedBlock = unknownClock;
         timedBlock.sequence_id = 1;
         timedBlock.time_quality = core::TimeQuality::HardwareClock;
-        timedBlock.channels[0].assign(256, 3.0f);
+        timedBlock.channels[0].assign(256, 3.0F);
         if (!writer.open(QFileInfo(unknownPath).filesystemFilePath(), 50'000,
                          3) ||
             !writer.write_batch(unknownClock) ||

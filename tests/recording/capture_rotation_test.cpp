@@ -41,7 +41,7 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 200, uint8_t channel_
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HostMonotonic;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (channel_mask & (1u << ch)) {
+        if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             b.raw_channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
@@ -65,7 +65,7 @@ TEST(CaptureRotationTest, RotationBySize) {
 
     RotatingCaptureWriter writer;
     ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0, CaptureCreation::Replace, std::nullopt, policy).has_value());
-    EXPECT_EQ(writer.max_rotation_ns(), 0u);
+    EXPECT_EQ(writer.max_rotation_ns(), 0U);
 
     for (uint64_t i = 0; i < 15; ++i) {
         ASSERT_TRUE(writer.write_batch(make_batch(i, 200, 0xFF)).has_value());
@@ -74,14 +74,14 @@ TEST(CaptureRotationTest, RotationBySize) {
     ASSERT_TRUE(writer.close(ClosureReason::Normal).has_value());
 
     auto segs = writer.segments();
-    EXPECT_GT(segs.size(), 1u);
-    EXPECT_GT(writer.max_rotation_ns(), 0u);
-    EXPECT_EQ(writer.total_blocks(), 15u);
-    EXPECT_EQ(writer.total_samples_per_channel(), 15u * 200u);
+    EXPECT_GT(segs.size(), 1U);
+    EXPECT_GT(writer.max_rotation_ns(), 0U);
+    EXPECT_EQ(writer.total_blocks(), 15U);
+    EXPECT_EQ(writer.total_samples_per_channel(), 15U * 200U);
 
     for (size_t i = 0; i + 1 < segs.size(); ++i) {
         EXPECT_EQ(segs[i].last_sequence + 1, segs[i + 1].first_sequence);
-        EXPECT_GT(segs[i].file_size_bytes, 0u);
+        EXPECT_GT(segs[i].file_size_bytes, 0U);
         EXPECT_TRUE(std::filesystem::exists(segs[i].file_path));
     }
 }
@@ -102,19 +102,21 @@ TEST(CaptureRotationTest, RotationPreservesRawTransforms) {
     }
     ASSERT_TRUE(writer.close().has_value());
     const auto segments = writer.segments();
-    ASSERT_EQ(segments.size(), 3u);
+    ASSERT_EQ(segments.size(), 3U);
     for (const auto& segment : segments) {
         CaptureReader reader;
         ASSERT_TRUE(reader.open(segment.file_path).has_value());
         EXPECT_EQ(reader.header().version, CAPTURE_FORMAT_VERSION_5);
         ASSERT_TRUE(reader.segment_identity().has_value());
         EXPECT_EQ(reader.segment_identity()->index, segment.index);
-        EXPECT_LT(std::abs(reader.raw_transform(0).raw_to_physical(2548) + 50.0f), 1e-5f);
+        EXPECT_LT(
+            std::abs(reader.raw_transform(0).raw_to_physical(2548) + 50.0F),
+            1e-5F);
         EXPECT_EQ(reader.audit_integrity().status, CaptureIntegrityStatus::Complete);
     }
     IndexedCaptureReader indexed;
     ASSERT_TRUE(indexed.open_session(writer.manifest_path()).has_value());
-    EXPECT_EQ(indexed.total_samples_per_channel(), 600u);
+    EXPECT_EQ(indexed.total_samples_per_channel(), 600U);
 
     std::ifstream input(writer.manifest_path());
     const std::string manifest_text((std::istreambuf_iterator<char>(input)), {});
@@ -123,7 +125,7 @@ TEST(CaptureRotationTest, RotationPreservesRawTransforms) {
     ASSERT_TRUE(error.empty());
     const auto across_rotation = indexed.read_window(195, 10);
     ASSERT_TRUE(across_rotation.has_value());
-    EXPECT_EQ(across_rotation->sample_count(0), 10u);
+    EXPECT_EQ(across_rotation->sample_count(0), 10U);
     EXPECT_EQ(across_rotation->session_id, manifest.at("session_uuid").string_value());
     EXPECT_FALSE(across_rotation->is_sample_rate_valid());
     indexed.set_cache_memory_limit(0);
@@ -194,11 +196,11 @@ TEST(CaptureRotationTest, RotationByDuration) {
     EXPECT_TRUE(writer.close(ClosureReason::Normal).has_value());
 
     auto segs = writer.segments();
-    ASSERT_EQ(segs.size(), 2u);
-    EXPECT_EQ(segs[0].total_blocks, 1u);
-    EXPECT_EQ(segs[1].total_blocks, 1u);
-    EXPECT_EQ(segs[0].last_sequence, 0u);
-    EXPECT_EQ(segs[1].first_sequence, 1u);
+    ASSERT_EQ(segs.size(), 2U);
+    EXPECT_EQ(segs[0].total_blocks, 1U);
+    EXPECT_EQ(segs[1].total_blocks, 1U);
+    EXPECT_EQ(segs[0].last_sequence, 0U);
+    EXPECT_EQ(segs[1].first_sequence, 1U);
 }
 
 TEST(CaptureRotationTest, ManifestGenerationAndValidation) {
@@ -233,13 +235,13 @@ TEST(CaptureRotationTest, ManifestGenerationAndValidation) {
     ASSERT_TRUE(err.empty());
 
     EXPECT_EQ(json["manifest_version"].int_value(), 2);
-    EXPECT_EQ(json["session_uuid"].string_value().size(), 36u);
+    EXPECT_EQ(json["session_uuid"].string_value().size(), 36U);
     EXPECT_EQ(json["total_blocks"].string_value(), "12");
     EXPECT_EQ(json["total_samples_per_channel"].string_value(), std::to_string(12 * 200));
     EXPECT_EQ(json["closure_reason"].string_value(), "Normal");
 
     auto segs_array = json["segments"].array_items();
-    ASSERT_GE(segs_array.size(), 2u);
+    ASSERT_GE(segs_array.size(), 2U);
 
     for (size_t i = 0; i < segs_array.size(); ++i) {
         const auto& seg_json = segs_array[i];
@@ -303,7 +305,7 @@ TEST(CaptureRotationTest, LowDiskSpaceCleanStop) {
     EXPECT_FALSE(writer.is_open());
 
     auto segs = writer.segments();
-    ASSERT_EQ(segs.size(), 1u);
+    ASSERT_EQ(segs.size(), 1U);
     EXPECT_EQ(segs[0].closure_reason, ClosureReason::DiskSpaceLow);
 
     CaptureReader reader;
@@ -339,7 +341,7 @@ TEST(CaptureRotationTest, AdjacentSegmentsDataContinuity) {
     EXPECT_TRUE(writer.close(ClosureReason::Normal).has_value());
 
     auto segs = writer.segments();
-    ASSERT_GE(segs.size(), 3u);
+    ASSERT_GE(segs.size(), 3U);
 
     uint64_t expected_seq = 0;
     uint64_t total_samples_verified = 0;
@@ -389,7 +391,7 @@ TEST(CaptureRotationTest, SessionManifestCheckpointsDoNotCollide) {
     const auto checkpoint = manifest(a);
     EXPECT_FALSE(checkpoint["final"].bool_value());
     EXPECT_EQ(checkpoint["total_blocks"].string_value(), "1");
-    EXPECT_EQ(checkpoint["segments"].array_items().size(), 1u);
+    EXPECT_EQ(checkpoint["segments"].array_items().size(), 1U);
     ASSERT_TRUE(b.close().has_value());
     EXPECT_TRUE(manifest(b)["final"].bool_value());
     EXPECT_EQ(manifest(a), checkpoint);
@@ -453,7 +455,8 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     policy.min_disk_free_bytes = 100;
     RotatingCaptureWriter writer;
     unsigned checks = 0;
-    writer.set_disk_space_provider([&](const auto&) { return ++checks < 4 ? 200u : 50u; });
+    writer.set_disk_space_provider(
+        [&](const auto &) { return ++checks < 4 ? 200U : 50U; });
     const auto open = [&](const char* name) {
         return writer.open(directory / name, 50'000, 1, SampleStorageFormat::Float32_Volts, 50'000,
                            0, CaptureCreation::Exclusive, std::nullopt, policy);
@@ -463,7 +466,7 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     const auto stopped = writer.write_batch(make_batch(1, 4, 1));
     ASSERT_FALSE(stopped.has_value());
     EXPECT_EQ(stopped.error(), core::DeviceError::DiskSpaceLow);
-    EXPECT_EQ(checks, 4u);
+    EXPECT_EQ(checks, 4U);
     EXPECT_FALSE(std::filesystem::exists(directory / "reserve_part0002.lsrec"));
     std::ifstream stream(writer.manifest_path(), std::ios::binary);
     const std::string data(std::istreambuf_iterator<char>(stream), {});
@@ -479,7 +482,7 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     ASSERT_TRUE(writer.write_batch(make_batch(0, 4, 1)).has_value());
     ASSERT_TRUE(writer.write_batch(make_batch(1, 4, 1)).has_value());
     EXPECT_TRUE(writer.close().has_value());
-    EXPECT_EQ(checks, 4u);
+    EXPECT_EQ(checks, 4U);
 
     policy.min_disk_free_bytes = 100;
     bool probe_failed = false;
@@ -497,7 +500,7 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     ASSERT_FALSE(failed.has_value());
     EXPECT_EQ(failed.error(), core::DeviceError::IoError);
     EXPECT_FALSE(writer.is_open());
-    ASSERT_EQ(writer.segments().size(), 1u);
+    ASSERT_EQ(writer.segments().size(), 1U);
     EXPECT_EQ(writer.segments().front().closure_reason, ClosureReason::IoError);
 }
 
@@ -515,27 +518,27 @@ TEST(CaptureRotationTest, RotationCountsAcquisitionErrorAsOneGap) {
     marked.has_discontinuity = true;
     ASSERT_TRUE(writer.write_batch(marked, Flag_HardwareError).has_value());
     ASSERT_TRUE(writer.close(ClosureReason::Normal).has_value());
-    EXPECT_EQ(writer.telemetry().gap_count(), 2u);
+    EXPECT_EQ(writer.telemetry().gap_count(), 2U);
     const auto segments = writer.segments();
-    ASSERT_EQ(segments.size(), 2u);
+    ASSERT_EQ(segments.size(), 2U);
     IndexedCaptureReader indexed;
     ASSERT_TRUE(indexed.open_session(writer.manifest_path()).has_value());
     for (size_t i = 0; i < segments.size(); ++i) {
-        EXPECT_EQ(segments[i].gaps, 1u);
+        EXPECT_EQ(segments[i].gaps, 1U);
         CaptureReader reader;
         ASSERT_TRUE(reader.open(segments[i].file_path).has_value());
         const auto batch = reader.read_next_block();
         ASSERT_TRUE(batch.has_value());
         EXPECT_TRUE(batch->has_gap_before());
-        EXPECT_EQ(batch->sample_count(0), 4u);
+        EXPECT_EQ(batch->sample_count(0), 4U);
         const auto indexed_batch = indexed.read_block(i);
         ASSERT_TRUE(indexed_batch.has_value());
         EXPECT_TRUE(indexed_batch->has_gap_before());
         EXPECT_EQ(indexed_batch->channels[0], batch->channels[0]);
         const auto report = reader.audit_integrity();
         EXPECT_EQ(report.status, CaptureIntegrityStatus::RecordedGaps);
-        EXPECT_EQ(report.gaps_detected, 1u);
-        EXPECT_EQ(report.trailer_overruns, (i == 0 ? 1u : 0u));
+        EXPECT_EQ(report.gaps_detected, 1U);
+        EXPECT_EQ(report.trailer_overruns, (i == 0 ? 1U : 0U));
     }
 }
 
@@ -571,7 +574,7 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         ASSERT_TRUE(moved.close(ClosureReason::Normal).has_value());
 
         const auto segs = moved.segments();
-        ASSERT_GT(segs.size(), 2u);
+        ASSERT_GT(segs.size(), 2U);
         const auto manifest = read_manifest(moved.manifest_path());
         EXPECT_TRUE(manifest["final"].bool_value());
         EXPECT_EQ(manifest["total_segments"].int_value(), static_cast<int>(segs.size()));
@@ -617,7 +620,8 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         for (uint64_t i = 0; i < 3; ++i) {
             ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
         }
-        ASSERT_GE(writer.segments().size(), 1u) << "the third batch must have rotated a segment";
+        ASSERT_GE(writer.segments().size(), 1U)
+            << "the third batch must have rotated a segment";
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
         const auto manifest = read_manifest(writer.manifest_path());
         EXPECT_TRUE(manifest["foreign"].bool_value()) << "the foreign file was replaced";
@@ -647,13 +651,13 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         ASSERT_TRUE(failed);
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
         const auto segs = writer.segments();
-        ASSERT_GE(segs.size(), 3u);
+        ASSERT_GE(segs.size(), 3U);
 
         const auto manifest = read_manifest(writer.manifest_path());
         EXPECT_FALSE(manifest["final"].bool_value());
         EXPECT_EQ(manifest["closure_reason"].string_value(), to_string(ClosureReason::IoError));
         const auto& listed = manifest["segments"].array_items();
-        ASSERT_EQ(listed.size(), 1u);
+        ASSERT_EQ(listed.size(), 1U);
         EXPECT_EQ(listed[0]["index"].int_value(), 1);
         EXPECT_EQ(manifest["total_segments"].int_value(), 1);
         EXPECT_EQ(manifest["total_blocks"].string_value(), std::to_string(segs[0].total_blocks));
@@ -689,7 +693,7 @@ TEST(CaptureRotationTest, PublishedCheckpointCanBeReplacedAfterDirectorySyncFail
     const auto closed = writer.close();
     ASSERT_FALSE(closed);
     EXPECT_EQ(closed.error(), core::DeviceError::IoError);
-    EXPECT_EQ(directory_syncs, 2u);
+    EXPECT_EQ(directory_syncs, 2U);
 
     std::ifstream file(writer.manifest_path());
     ASSERT_TRUE(file);
@@ -701,8 +705,8 @@ TEST(CaptureRotationTest, PublishedCheckpointCanBeReplacedAfterDirectorySyncFail
     EXPECT_FALSE(manifest["final"].bool_value());
     EXPECT_EQ(manifest["closure_reason"].string_value(), to_string(ClosureReason::IoError));
     EXPECT_EQ(manifest["total_blocks"].string_value(), "1");
-    EXPECT_EQ(manifest["segments"].array_items().size(), 1u);
-    EXPECT_EQ(manifest["unconfirmed_segments"].array_items().size(), 1u);
+    EXPECT_EQ(manifest["segments"].array_items().size(), 1U);
+    EXPECT_EQ(manifest["unconfirmed_segments"].array_items().size(), 1U);
 }
 
 TEST(CaptureRotationTest, FinalManifestRemainsVisibleAfterDirectorySyncFailure) {
@@ -755,13 +759,13 @@ TEST(CaptureRotationTest, FirstBackgroundSyncFailureOpensAsEmptySessionWithTermi
     ASSERT_FALSE(closed);
     EXPECT_EQ(closed.error(), core::DeviceError::IoError);
     const auto segments = writer.segments();
-    ASSERT_EQ(segments.size(), 2u);
+    ASSERT_EQ(segments.size(), 2U);
 
     IndexedCaptureReader reader;
     ASSERT_TRUE(reader.open_session(writer.manifest_path()));
     EXPECT_TRUE(reader.is_open());
-    EXPECT_EQ(reader.total_blocks(), 0u);
-    EXPECT_EQ(reader.total_samples_per_channel(), 0u);
+    EXPECT_EQ(reader.total_blocks(), 0U);
+    EXPECT_EQ(reader.total_samples_per_channel(), 0U);
     EXPECT_TRUE(reader.has_terminal_gap_at_end());
     EXPECT_EQ(reader.terminal_gap_offsets(), (std::vector<uint64_t>{0}));
 
@@ -777,7 +781,7 @@ TEST(CaptureRotationTest, FirstBackgroundSyncFailureOpensAsEmptySessionWithTermi
     // The files remain available for separate recovery. Opening one resets the
     // manifest gap state.
     ASSERT_TRUE(reader.open_file(segments.front().file_path));
-    EXPECT_EQ(reader.total_blocks(), 1u);
+    EXPECT_EQ(reader.total_blocks(), 1U);
     EXPECT_FALSE(reader.has_terminal_gap_at_end());
     EXPECT_TRUE(reader.terminal_gap_offsets().empty());
 
@@ -807,7 +811,7 @@ TEST(CaptureRotationTest, MoveAssignmentClosesOpenDestinationAndContinuesSource)
 
     IndexedCaptureReader reader;
     ASSERT_TRUE(reader.open_session(destination_manifest));
-    EXPECT_EQ(reader.total_blocks(), 1u);
+    EXPECT_EQ(reader.total_blocks(), 1U);
     ASSERT_TRUE(reader.open_session(source_manifest));
-    EXPECT_EQ(reader.total_blocks(), 2u);
+    EXPECT_EQ(reader.total_blocks(), 2U);
 }

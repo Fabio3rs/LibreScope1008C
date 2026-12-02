@@ -93,27 +93,27 @@ struct ZeroCalibrationTable {
     /// - Range 1 (+/- 400mV) ou Range 3 (+/- 20V): 513.0f / divisor
     [[nodiscard]] float gain_correction(uint8_t channel, core::VoltageRange range) const noexcept {
         if (channel >= 8) {
-            return 1.0f;
+            return 1.0F;
         }
         const uint8_t r_idx = range_to_index(range);
         const uint16_t div = words[32 + channel + r_idx * 8];
         if (div == 0) {
-            return 1.0f;
+            return 1.0F;
         }
 
-        float num = 513.0f;
+        float num = 513.0F;
         if (r_idx == 0) {
-            num = 1028.0f;
+            num = 1028.0F;
         } else if (r_idx == 2) {
-            num = 205.2f;
+            num = 205.2F;
         } else {
-            num = 513.0f;
+            num = 513.0F;
         }
 
         const float gain = num / static_cast<float>(div);
         // Salvaguarda para ganhos anômalos (deve estar tipicamente em 0.5 .. 2.0 para range 3)
-        if (r_idx == 3 && (gain < 0.8f || gain > 1.25f)) {
-            return 1.0f;
+        if (r_idx == 3 && (gain < 0.8F || gain > 1.25F)) {
+            return 1.0F;
         }
         return gain;
     }
@@ -130,12 +130,12 @@ struct AmplitudeCalibrationTable {
 
     [[nodiscard]] float amplitude_gain(uint8_t channel, uint8_t group) const noexcept {
         if (channel >= 8 || group >= 4) {
-            return 1.0f;
+            return 1.0F;
         }
         const size_t low_idx = channel + group * 8;
         const size_t high_idx = low_idx + 32;
         if (high_idx >= words.size()) {
-            return 1.0f;
+            return 1.0F;
         }
 
         const int32_t high_val = static_cast<int32_t>(words[high_idx]);
@@ -143,12 +143,12 @@ struct AmplitudeCalibrationTable {
         const int32_t delta = high_val - low_val;
 
         if (delta == 0) {
-            return 1.0f;
+            return 1.0F;
         }
 
-        const float num = (group == 0) ? 1028.0f : 513.0f;
+        const float num = (group == 0) ? 1028.0F : 513.0F;
         const float gain = num / static_cast<float>(delta);
-        return (gain > 0.0f && std::isfinite(gain)) ? gain : 1.0f;
+        return (gain > 0.0F && std::isfinite(gain)) ? gain : 1.0F;
     }
 };
 

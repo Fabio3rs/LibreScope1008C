@@ -149,8 +149,8 @@ std::string render_sparkline(std::span<const float> samples, size_t width = 24) 
     float min_v = *std::min_element(samples.begin(), samples.end());
     float max_v = *std::max_element(samples.begin(), samples.end());
     float span = max_v - min_v;
-    if (span <= 1e-6f) {
-        span = 1.0f;
+    if (span <= 1e-6F) {
+        span = 1.0F;
     }
 
     std::string spark;

@@ -30,9 +30,9 @@ TEST(AmrParserTest, Real1ChFile) {
     const auto& doc = *res;
     EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
     EXPECT_EQ(doc.channel_count, 1);
-    EXPECT_EQ(doc.points_per_channel, 1467u);
-    ASSERT_EQ(doc.channels.size(), 1u);
-    EXPECT_EQ(doc.channels[0].samples.size(), 1467u);
+    EXPECT_EQ(doc.points_per_channel, 1467U);
+    ASSERT_EQ(doc.channels.size(), 1U);
+    EXPECT_EQ(doc.channels[0].samples.size(), 1467U);
     EXPECT_NE(doc.channels[0].calibration.max_voltage, 0.0);
     EXPECT_GT(doc.duration_seconds(10000.0), 0.0);
 }
@@ -47,10 +47,10 @@ TEST(AmrParserTest, Real2ChFile) {
     const auto& doc = *res;
     EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
     EXPECT_EQ(doc.channel_count, 2);
-    EXPECT_EQ(doc.points_per_channel, 50006u);
-    ASSERT_EQ(doc.channels.size(), 2u);
-    EXPECT_EQ(doc.channels[0].samples.size(), 50006u);
-    EXPECT_EQ(doc.channels[1].samples.size(), 50006u);
+    EXPECT_EQ(doc.points_per_channel, 50006U);
+    ASSERT_EQ(doc.channels.size(), 2U);
+    EXPECT_EQ(doc.channels[0].samples.size(), 50006U);
+    EXPECT_EQ(doc.channels[1].samples.size(), 50006U);
 }
 
 TEST(AmrParserTest, Real4ChFile) {
@@ -63,10 +63,10 @@ TEST(AmrParserTest, Real4ChFile) {
     const auto& doc = *res;
     EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
     EXPECT_EQ(doc.channel_count, 4);
-    EXPECT_EQ(doc.points_per_channel, 62502u);
-    ASSERT_EQ(doc.channels.size(), 4u);
+    EXPECT_EQ(doc.points_per_channel, 62502U);
+    ASSERT_EQ(doc.channels.size(), 4U);
     for (size_t ch = 0; ch < 4; ++ch) {
-        EXPECT_EQ(doc.channels[ch].samples.size(), 62502u);
+        EXPECT_EQ(doc.channels[ch].samples.size(), 62502U);
     }
 }
 
@@ -150,10 +150,10 @@ TEST(AmrParserTest, SyntheticStandardFloat) {
     std::memcpy(buf.data() + 42, &ch1_max, 8);
     std::memcpy(buf.data() + 50, &ch1_min, 8);
 
-    float ch0_samples[3] = {1.0f, 2.0f, 3.0f};
+    float ch0_samples[3] = {1.0F, 2.0F, 3.0F};
     std::memcpy(buf.data() + 58, ch0_samples, 12);
 
-    float ch1_samples[3] = {0.5f, 1.5f, 2.5f};
+    float ch1_samples[3] = {0.5F, 1.5F, 2.5F};
     std::memcpy(buf.data() + 70, ch1_samples, 12);
 
     auto res = AmrParser::parse_bytes(buf);
@@ -161,19 +161,19 @@ TEST(AmrParserTest, SyntheticStandardFloat) {
     const auto& doc = *res;
     EXPECT_EQ(doc.format_type, AmrFormatType::StandardFloat);
     EXPECT_EQ(doc.channel_count, 2);
-    EXPECT_EQ(doc.points_per_channel, 3u);
+    EXPECT_EQ(doc.points_per_channel, 3U);
 
     EXPECT_NEAR(doc.channels[0].calibration.max_voltage, 15.0, 1e-6);
     EXPECT_NEAR(doc.channels[0].calibration.min_voltage, -5.0, 1e-6);
-    EXPECT_NEAR(doc.channels[0].samples[0], 1.0f, 1e-6f);
-    EXPECT_NEAR(doc.channels[0].samples[1], 2.0f, 1e-6f);
-    EXPECT_NEAR(doc.channels[0].samples[2], 3.0f, 1e-6f);
+    EXPECT_NEAR(doc.channels[0].samples[0], 1.0F, 1e-6F);
+    EXPECT_NEAR(doc.channels[0].samples[1], 2.0F, 1e-6F);
+    EXPECT_NEAR(doc.channels[0].samples[2], 3.0F, 1e-6F);
 
     EXPECT_NEAR(doc.channels[1].calibration.max_voltage, 3.3, 1e-6);
     EXPECT_NEAR(doc.channels[1].calibration.min_voltage, 0.0, 1e-6);
-    EXPECT_NEAR(doc.channels[1].samples[0], 0.5f, 1e-6f);
-    EXPECT_NEAR(doc.channels[1].samples[1], 1.5f, 1e-6f);
-    EXPECT_NEAR(doc.channels[1].samples[2], 2.5f, 1e-6f);
+    EXPECT_NEAR(doc.channels[1].samples[0], 0.5F, 1e-6F);
+    EXPECT_NEAR(doc.channels[1].samples[1], 1.5F, 1e-6F);
+    EXPECT_NEAR(doc.channels[1].samples[2], 2.5F, 1e-6F);
 }
 
 TEST(AmrParserTest, SyntheticRawAdc) {
@@ -201,11 +201,11 @@ TEST(AmrParserTest, SyntheticRawAdc) {
     const auto& doc = *res;
     EXPECT_EQ(doc.format_type, AmrFormatType::RawAdc);
     EXPECT_EQ(doc.channel_count, 1);
-    EXPECT_EQ(doc.points_per_channel, 3u);
+    EXPECT_EQ(doc.points_per_channel, 3U);
 
-    EXPECT_NEAR(doc.channels[0].samples[0], 0.0f, 1e-3f);
-    EXPECT_NEAR(doc.channels[0].samples[1], 4.9987f, 1e-2f);
-    EXPECT_NEAR(doc.channels[0].samples[2], 10.0f, 1e-3f);
+    EXPECT_NEAR(doc.channels[0].samples[0], 0.0F, 1e-3F);
+    EXPECT_NEAR(doc.channels[0].samples[1], 4.9987F, 1e-2F);
+    EXPECT_NEAR(doc.channels[0].samples[2], 10.0F, 1e-3F);
 }
 
 TEST(AmrParserTest, SyntheticRoundTripSerializationAndFileWrite) {
@@ -220,8 +220,9 @@ TEST(AmrParserTest, SyntheticRoundTripSerializationAndFileWrite) {
         channel.calibration.min_voltage = -10.0 * (ch + 1);
         channel.samples.resize(1000);
         for (size_t i = 0; i < 1000; ++i) {
-            float phase = static_cast<float>(i) * 0.05f;
-            channel.samples[i] = (ch == 0) ? std::sin(phase) * 5.0f : std::cos(phase) * 3.0f;
+            float phase = static_cast<float>(i) * 0.05F;
+            channel.samples[i] =
+                (ch == 0) ? std::sin(phase) * 5.0F : std::cos(phase) * 3.0F;
         }
         orig_doc.channels.push_back(channel);
     }
@@ -240,7 +241,8 @@ TEST(AmrParserTest, SyntheticRoundTripSerializationAndFileWrite) {
         EXPECT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
         ASSERT_EQ(rt_doc.channels[ch].samples.size(), orig_doc.channels[ch].samples.size());
         for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
-            EXPECT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-6f);
+            EXPECT_NEAR(rt_doc.channels[ch].samples[i],
+                        orig_doc.channels[ch].samples[i], 1e-6F);
         }
     }
 
@@ -277,7 +279,8 @@ TEST(AmrParserTest, ProprietaryRoundTripSerialization) {
         EXPECT_NEAR(rt_doc.channels[ch].calibration.max_voltage, orig_doc.channels[ch].calibration.max_voltage, 1e-9);
         EXPECT_NEAR(rt_doc.channels[ch].calibration.min_voltage, orig_doc.channels[ch].calibration.min_voltage, 1e-9);
         for (size_t i = 0; i < orig_doc.points_per_channel; ++i) {
-            EXPECT_NEAR(rt_doc.channels[ch].samples[i], orig_doc.channels[ch].samples[i], 1e-6f);
+            EXPECT_NEAR(rt_doc.channels[ch].samples[i],
+                        orig_doc.channels[ch].samples[i], 1e-6F);
         }
     }
 }

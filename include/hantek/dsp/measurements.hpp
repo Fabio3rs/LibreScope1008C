@@ -13,10 +13,10 @@
 namespace hantek::dsp {
 
 struct PulseMeasurements {
-    float duty_cycle_percent{0.0f}; // 0.0 a 100.0%
-    float positive_width_sec{0.0f}; // Largura do pulso em nível alto
-    float negative_width_sec{0.0f}; // Largura do pulso em nível baixo
-    float period_sec{0.0f};         // Período total (t_high + t_low)
+    float duty_cycle_percent{0.0F}; // 0.0 a 100.0%
+    float positive_width_sec{0.0F}; // Largura do pulso em nível alto
+    float negative_width_sec{0.0F}; // Largura do pulso em nível baixo
+    float period_sec{0.0F};         // Período total (t_high + t_low)
 };
 
 /// Estrutura para os 5 maiores picos e 5 menores vales (algoritmo PreMeas de MeasDll.dll)
@@ -354,8 +354,9 @@ public:
         m.positive_width_sec = static_cast<float>((fall_idx - start_idx) * dt);
         m.negative_width_sec = static_cast<float>((next_rise_idx - fall_idx) * dt);
         m.period_sec = m.positive_width_sec + m.negative_width_sec;
-        if (m.period_sec > 0.0f) {
-            m.duty_cycle_percent = (m.positive_width_sec / m.period_sec) * 100.0f;
+        if (m.period_sec > 0.0F) {
+            m.duty_cycle_percent =
+                (m.positive_width_sec / m.period_sec) * 100.0F;
         }
 
         return m;

@@ -104,7 +104,7 @@ void test_xy_anti_phase_line() {
 void test_xy_quadrature_circle() {
     constexpr double rate = 10'000.0;
     constexpr size_t n = 1000;
-    constexpr float radius = 4.0f;
+    constexpr float radius = 4.0F;
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
@@ -129,8 +129,8 @@ void test_xy_quadrature_circle() {
 void test_xy_quadrature_ellipse_different_amplitudes() {
     constexpr double rate = 10'000.0;
     constexpr size_t n = 1000;
-    constexpr float a = 3.0f;
-    constexpr float b = 7.0f;
+    constexpr float a = 3.0F;
+    constexpr float b = 7.0F;
     std::vector<float> x(n), y(n);
     for (size_t i = 0; i < n; ++i) {
         const double t = i / rate;
@@ -166,8 +166,9 @@ void test_xy_intermediate_phase_lissajous() {
 // 6. Tratamento de gaps e descontinuidades (interrupção do traço sem linhas cruzadas)
 void test_xy_gap_and_discontinuity_handling() {
     constexpr double rate = 1'000.0;
-    std::vector<float> x = { 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f, 5.0f };
-    std::vector<float> y = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f };
+    std::vector<float> x = {1.0F, 2.0F, std::numeric_limits<float>::quiet_NaN(),
+                            4.0F, 5.0F};
+    std::vector<float> y = {1.0F, 2.0F, 3.0F, 4.0F, 5.0F};
 
     auto res = XyProcessor::compute(x, rate, PhysicalUnit::Volts, y, rate, PhysicalUnit::Volts);
     TEST_ASSERT(res.valid);
@@ -184,7 +185,7 @@ void test_xy_phase_uses_one_contiguous_run() {
     constexpr auto unit = PhysicalUnit::Volts;
     std::vector<float> x(49), y(49);
     for (size_t i = 0; i < x.size(); ++i) {
-        x[i] = i % 2 ? 1.0f : -1.0f;
+        x[i] = i % 2 ? 1.0F : -1.0F;
         y[i] = i < 32 ? x[i] : -x[i];
     }
     y[32] = std::numeric_limits<float>::quiet_NaN();
@@ -203,14 +204,15 @@ void test_xy_phase_uses_one_contiguous_run() {
 // 7. Compensação de atraso de multiplexação ADC (Deskew)
 void test_xy_interpolation_at_gap_boundary() {
     using core::PhysicalUnit;
-    const std::vector<float> x(5, 1.0f);
-    const std::vector<float> y{2.0f, std::numeric_limits<float>::quiet_NaN(), 4.0f};
+    const std::vector<float> x(5, 1.0F);
+    const std::vector<float> y{2.0F, std::numeric_limits<float>::quiet_NaN(),
+                               4.0F};
     const auto result = dsp::XyProcessor::compute(
         x, 2000.0, PhysicalUnit::Volts, y, 1000.0, PhysicalUnit::Volts, 0.0);
     TEST_ASSERT(result.points.size() == 5);
-    TEST_ASSERT(result.points[0].valid && result.points[0].y == 2.0f);
+    TEST_ASSERT(result.points[0].valid && result.points[0].y == 2.0F);
     TEST_ASSERT(!result.points[1].valid && !result.points[2].valid && !result.points[3].valid);
-    TEST_ASSERT(result.points[4].valid && result.points[4].y == 4.0f);
+    TEST_ASSERT(result.points[4].valid && result.points[4].y == 4.0F);
 }
 
 void test_xy_multiplexing_deskew_compensation() {
@@ -242,8 +244,8 @@ void test_xy_multiplexing_deskew_compensation() {
 // 8. Preservação de unidades físicas heterogêneas (Curva V-I: Volts vs Amperes)
 void test_xy_heterogeneous_physical_units() {
     constexpr double rate = 1'000.0;
-    std::vector<float> v = { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f };
-    std::vector<float> i_arr = { 0.0f, 0.2f, 0.4f, 0.6f, 0.8f };
+    std::vector<float> v = {0.0F, 1.0F, 2.0F, 3.0F, 4.0F};
+    std::vector<float> i_arr = {0.0F, 0.2F, 0.4F, 0.6F, 0.8F};
 
     auto res = XyProcessor::compute(v, rate, PhysicalUnit::Volts, i_arr, rate, PhysicalUnit::Amperes);
     TEST_ASSERT(res.valid);
@@ -309,7 +311,7 @@ void test_oscilloscope_controller_xy_integration() {
 }
 
 void test_xy_rejects_unusable_alignment() {
-    const std::vector<float> samples{1.0f, 2.0f, 3.0f};
+    const std::vector<float> samples{1.0F, 2.0F, 3.0F};
     const auto nan = std::numeric_limits<double>::quiet_NaN();
     const auto unit = core::PhysicalUnit::Volts;
     TEST_ASSERT(!dsp::XyProcessor::compute(samples, nan, unit, samples, 1000, unit, 0).valid);
@@ -318,7 +320,8 @@ void test_xy_rejects_unusable_alignment() {
     const float limit = std::numeric_limits<float>::max();
     const std::vector<float> extremes{-limit, limit};
     const auto aligned = dsp::XyProcessor::compute(samples, 2000, unit, extremes, 1000, unit, 0);
-    TEST_ASSERT(aligned.valid && aligned.points[1].valid && aligned.points[1].y == 0.0f);
+    TEST_ASSERT(aligned.valid && aligned.points[1].valid &&
+                aligned.points[1].y == 0.0F);
 }
 
 } // namespace

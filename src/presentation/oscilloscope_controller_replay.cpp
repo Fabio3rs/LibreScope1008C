@@ -74,7 +74,7 @@ void OscilloscopeController::wire_replay() {
     };
     display.show_channels = [this](uint8_t mask) {
         for (int ch = 0; ch < 8; ++ch) {
-            channels_[ch].active = (mask & (1u << ch)) != 0;
+            channels_[ch].active = (mask & (1U << ch)) != 0;
             emit channelConfigChanged(ch);
         }
     };

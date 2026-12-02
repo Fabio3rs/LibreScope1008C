@@ -377,7 +377,7 @@ void ReplaySession::show_drc_frame(core::SampleBatch batch) {
     uint8_t mask = 0;
     for (std::size_t ch = 0; ch < statistics.size(); ++ch) {
         if (!batch.channels[ch].empty()) {
-            mask |= static_cast<uint8_t>(1u << ch);
+            mask |= static_cast<uint8_t>(1U << ch);
         }
         statistics[ch] = batch.calculate_statistics(ch);
     }

@@ -201,7 +201,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     os << "# ActiveChannels: ";
     bool first_ch = true;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (effective_mask & (1u << ch)) {
+        if (effective_mask & (1U << ch)) {
             if (!first_ch) {
                 os << ",";
             }
@@ -218,7 +218,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         case TimeReference::SampleIndex: os << "SampleIndex"; break;
     }
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (effective_mask & (1u << ch)) {
+        if (effective_mask & (1U << ch)) {
             os << ",CH" << (ch + 1);
             const auto symbol = core::to_string(units[ch]);
             if (!symbol.empty()) {
@@ -307,11 +307,11 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 }
 
                 for (size_t ch = 0; ch < 8; ++ch) {
-                    if (!(effective_mask & (1u << ch))) {
+                    if (!(effective_mask & (1U << ch))) {
                         continue;
                     }
                     os << ',';
-                    if ((span.channel_mask & (1u << ch)) &&
+                    if ((span.channel_mask & (1U << ch)) &&
                         std::isfinite(batch.channels[ch][i])) {
                         write_fixed_decimal(os, batch.channels[ch][i],
                                             options.float_precision);
@@ -358,7 +358,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
 
     size_t active_ch_count = 0;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (effective_mask & (1u << ch)) {
+        if (effective_mask & (1U << ch)) {
             ++active_ch_count;
         }
     }
@@ -477,7 +477,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
     size_t active_ch_count = 0;
     int single_ch_idx = -1;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (effective_mask & (1u << ch)) {
+        if (effective_mask & (1U << ch)) {
             ++active_ch_count;
             single_ch_idx = static_cast<int>(ch);
         }
@@ -498,7 +498,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         // Formato multicanal tab-separated (.tsv)
         bool first = true;
         for (size_t ch = 0; ch < 8; ++ch) {
-            if (effective_mask & (1u << ch)) {
+            if (effective_mask & (1U << ch)) {
                 if (!first) {
                     os << "\t";
                 }
@@ -537,7 +537,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         const auto& batch = *batch_res;
 
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-            if (!(effective_mask & (1u << ch))) {
+            if (!(effective_mask & (1U << ch))) {
                 continue;
             }
             const auto& samples = batch.channels[ch];
@@ -554,7 +554,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
             } else {
                 bool first = true;
                 for (size_t ch = 0; ch < 8; ++ch) {
-                    if (!(effective_mask & (1u << ch))) {
+                    if (!(effective_mask & (1U << ch))) {
                         continue;
                     }
                     if (!first) {
@@ -635,7 +635,7 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
 
     std::vector<size_t> active_channels;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (effective_mask & (1u << ch)) {
+        if (effective_mask & (1U << ch)) {
             active_channels.push_back(ch);
         }
     }
@@ -689,7 +689,8 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_amr(
             const uint64_t current_sample = start_sample + samples_written_this_ch;
             const uint64_t take = std::min<uint64_t>(chunk_limit, total_samples - samples_written_this_ch);
 
-            auto batch_res = reader.read_window(current_sample, take, 0, &spans, static_cast<uint8_t>(1u << ch));
+            auto batch_res = reader.read_window(current_sample, take, 0, &spans,
+                                                static_cast<uint8_t>(1U << ch));
             if (!batch_res) {
                 cleanup_on_abort();
                 return std::unexpected(batch_res.error());

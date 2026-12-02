@@ -68,7 +68,7 @@ void test_archived_ch1_frequency_axis() {
         const auto& bank = i < 250 ? hantek::test::kBatch47Bank2 : hantek::test::kBatch47Bank3;
         const auto offset = (i % 250) * 16;
         const int adc = (bank[offset] | (bank[offset + 1] << 8)) & 0x0FFF;
-        samples[i] = (adc - 2048) / 2048.0f;
+        samples[i] = (adc - 2048) / 2048.0F;
     }
     const auto result = FftProcessor::compute(samples, rate, FftWindowType::Rectangular,
                                               FftScaleType::Linear, n);
@@ -184,7 +184,8 @@ void test_fft_harmonics_detection_square_wave() {
     for (size_t i = 0; i < n; ++i) {
         const double t = static_cast<double>(i) / rate;
         // Onda quadrada 50% duty cycle: fundamental + harmônicos ímpares
-        sq[i] = (std::sin(2.0 * std::numbers::pi * f0 * t) >= 0.0) ? 1.0f : -1.0f;
+        sq[i] =
+            (std::sin(2.0 * std::numbers::pi * f0 * t) >= 0.0) ? 1.0F : -1.0F;
     }
 
     auto res = FftProcessor::compute(sq, rate, FftWindowType::Hanning, FftScaleType::Linear, 2048);
@@ -243,7 +244,7 @@ void test_fft_region_selection() {
     constexpr double rate = 100'000.0;
     constexpr size_t total_n = 4000;
 
-    std::vector<float> signal(total_n, 0.0f);
+    std::vector<float> signal(total_n, 0.0F);
     // Preenche intervalo [1500..3000] com senoide de 4000 Hz
     for (size_t i = 1500; i < 3000; ++i) {
         double t = static_cast<double>(i) / rate;
@@ -259,12 +260,12 @@ void test_fft_region_selection() {
 
 // 7. Amostras insuficientes ou taxa inválida
 void test_fft_insufficient_samples_and_unknown_rate() {
-    std::vector<float> few_samples = { 1.0f, 2.0f, 3.0f };
+    std::vector<float> few_samples = {1.0F, 2.0F, 3.0F};
     auto res_few = FftProcessor::compute(few_samples, 50'000.0);
     TEST_ASSERT(!res_few.valid);
     TEST_ASSERT(res_few.magnitudes.empty());
 
-    std::vector<float> normal_samples(500, 1.0f);
+    std::vector<float> normal_samples(500, 1.0F);
     auto res_no_rate = FftProcessor::compute(normal_samples, 0.0);
     TEST_ASSERT(!res_no_rate.valid);
     TEST_ASSERT(res_no_rate.magnitudes.empty());
@@ -399,7 +400,7 @@ void test_fft_unavailable_status() {
     controller.spectrum().set_channel(0);
     controller.spectrum().set_enabled(true);
     hantek::core::SampleBatch batch;
-    batch.channels[0] = {0.0f, 1.0f, -1.0f};
+    batch.channels[0] = {0.0F, 1.0F, -1.0F};
     batch.sample_rate_hz = 1000.0;
     controller.update_channel_measurements(batch);
     TEST_ASSERT(!controller.spectrum().valid());
@@ -456,7 +457,7 @@ void test_fft_untransformable_samples_while_pending() {
 void test_fft_padding_nyquist_and_gaps() {
     std::vector<float> samples(256);
     for (size_t i = 0; i < samples.size(); ++i) {
-        samples[i] = (i % 2 == 0) ? 1.0f : -1.0f;
+        samples[i] = (i % 2 == 0) ? 1.0F : -1.0F;
     }
     const auto nyquist = FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
         FftScaleType::DecibelsRms, 512);
@@ -467,9 +468,9 @@ void test_fft_padding_nyquist_and_gaps() {
     TEST_ASSERT_NEAR(nyquist.window_duration, 256.0 / 2000.0, 1e-9);
 
     constexpr size_t start = 11, count = 257, impulse_index = 31, transform_size = 1024;
-    std::vector<float> impulse(start + count + 1, 0.0f);
-    impulse.front() = impulse.back() = 100.0f;
-    impulse[start + impulse_index] = 1.0f;
+    std::vector<float> impulse(start + count + 1, 0.0F);
+    impulse.front() = impulse.back() = 100.0F;
+    impulse[start + impulse_index] = 1.0F;
     const auto padded = FftProcessor::compute(impulse, 2000.0, FftWindowType::Hanning,
         FftScaleType::Linear, transform_size, start, count);
     TEST_ASSERT(padded.valid && padded.magnitudes.size() == transform_size / 2 + 1);
@@ -495,7 +496,7 @@ void test_fft_padding_nyquist_and_gaps() {
     TEST_ASSERT(FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
         FftScaleType::Linear, 128, 0, 128).valid);
     TEST_ASSERT(!FftProcessor::compute(samples, std::numeric_limits<double>::infinity()).valid);
-    const std::vector<float> finite_samples(256, 1.0f);
+    const std::vector<float> finite_samples(256, 1.0F);
     TEST_ASSERT(!FftProcessor::compute(finite_samples, std::numeric_limits<double>::denorm_min()).valid);
     TEST_ASSERT(!FftProcessor::compute(finite_samples, 2000.0, FftWindowType::Rectangular,
         FftScaleType::Linear, 1024, finite_samples.size(), 16).valid);

@@ -65,7 +65,8 @@ core::SampleBatch make_test_batch(uint64_t seq, uint64_t timestamp_ns, size_t po
     for (size_t ch = 0; ch < 4; ++ch) {
         batch.channels[ch].resize(points);
         for (size_t i = 0; i < points; ++i) {
-            batch.channels[ch][i] = static_cast<float>(seq * 1000 + ch * 100 + i) * 0.01f;
+            batch.channels[ch][i] =
+                static_cast<float>(seq * 1000 + ch * 100 + i) * 0.01F;
         }
     }
     return batch;
@@ -405,7 +406,7 @@ void test_legacy_v1_file_guarantees() {
     bh.payload_bytes = 10 * 2 * sizeof(float);
     bh.channel_mask = 0x03;
     bh.flags = 0;
-    std::vector<float> samples(20, 1.23f);
+    std::vector<float> samples(20, 1.23F);
     bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
 
     data.resize(sizeof(CaptureFileHeader) + sizeof(BlockHeader) + bh.payload_bytes);
@@ -424,7 +425,7 @@ void test_legacy_v1_file_guarantees() {
     IndexedCaptureReader index;
     EXPECT_TRUE(static_cast<bool>(index.open_file(path) && index.total_blocks() == 1));
     const auto indexed = index.read_block(0);
-    const std::vector<float> expected(10, 1.23f);
+    const std::vector<float> expected(10, 1.23F);
     EXPECT_TRUE(static_cast<bool>(indexed && indexed->sequence_id == 0 && indexed->channels[0] == expected &&
                 indexed->channels[1] == expected));
     index.close();
@@ -466,7 +467,7 @@ void test_legacy_v1_file_guarantees() {
     data[second_offset + sizeof(bh)] ^= 1;
     bh.seq_id = 2;
     bh.timestamp_ns += 100'000;
-    std::fill(samples.begin(), samples.end(), 2.5f);
+    std::fill(samples.begin(), samples.end(), 2.5F);
     bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
     auto decoy = bh;
@@ -483,7 +484,7 @@ void test_legacy_v1_file_guarantees() {
     EXPECT_TRUE(static_cast<bool>(read_entire_file(path) == data));
     EXPECT_TRUE(static_cast<bool>(index.open_file(recovered) && index.total_blocks() == 2 && !index.has_terminal_gap_at_end()));
     const auto final = index.read_block(1);
-    const std::vector<float> final_expected(10, 2.5f);
+    const std::vector<float> final_expected(10, 2.5F);
     const auto bh_ts = bh.timestamp_ns;
     EXPECT_TRUE(static_cast<bool>(final && final->sequence_id == 2 && final->has_gap_before() &&
                 final->host_timestamp_ns == bh_ts &&
@@ -651,14 +652,14 @@ void test_crc32_unaligned_and_incremental() {
     std::array<uint8_t, 128> bytes{};
     uint32_t random = 1;
     for (auto& byte : bytes) {
-        random = random * 1664525u + 1013904223u;
+        random = random * 1664525U + 1013904223U;
         byte = static_cast<uint8_t>(random >> 24);
     }
     const auto reference = [](std::span<const uint8_t> data, uint32_t crc) {
         for (uint8_t byte : data) {
             crc ^= byte;
             for (int bit = 0; bit < 8; ++bit) {
-                crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0u);
+                crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320U : 0U);
             }
         }
         return ~crc;
@@ -666,7 +667,7 @@ void test_crc32_unaligned_and_incremental() {
     for (size_t offset = 0; offset < 8; ++offset) {
         for (size_t size = 0; size <= 64; ++size) {
             const auto data = std::span(bytes).subspan(offset, size);
-            constexpr uint32_t seed = 0x12345678u;
+            constexpr uint32_t seed = 0x12345678U;
             const auto expected = reference(data, seed);
             EXPECT_TRUE(static_cast<bool>(Crc32::calculate(data, seed) == expected));
             const auto split = size / 2;
@@ -876,13 +877,13 @@ void check_integrity_across_byte_boundaries(bool raw,
     if (raw) {
         constexpr float largest = std::numeric_limits<float>::max();
         const std::array invalid_channels{
-            CaptureChannelTransform{.v_per_lsb = largest, .cal_gain = 2.0f},
-            CaptureChannelTransform{.cal_zero = std::numeric_limits<float>::quiet_NaN()},
-            CaptureChannelTransform{.probe_attenuation = 0.0f},
+            CaptureChannelTransform{.v_per_lsb = largest, .cal_gain = 2.0F},
+            CaptureChannelTransform{
+                .cal_zero = std::numeric_limits<float>::quiet_NaN()},
+            CaptureChannelTransform{.probe_attenuation = 0.0F},
             CaptureChannelTransform{.unit = 255},
             CaptureChannelTransform{.inverted = 2},
-            CaptureChannelTransform{.reserved = 1}
-        };
+            CaptureChannelTransform{.reserved = 1}};
         for (size_t i = 0; i < invalid_channels.size(); ++i) {
             extension->channels[0] = invalid_channels[i];
             const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*extension),

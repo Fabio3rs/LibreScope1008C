@@ -32,7 +32,7 @@ namespace hantek::experimental {
 
 inline constexpr std::array<uint8_t, 8> kArchEV2FileMagic{'L', 'S', 'E', 'X', 'P', 'C', '2', '\0'};
 inline constexpr std::array<uint8_t, 8> kArchEV2FooterMagic{'L', 'S', 'E', 'X', 'E', 'N', 'D', '2'};
-inline constexpr uint32_t kArchEV2ChunkSync = 0x4C534332u; // "LSC2"
+inline constexpr uint32_t kArchEV2ChunkSync = 0x4C534332U; // "LSC2"
 inline constexpr size_t kMaxSafeV2FrameBytes = 64ULL * 1024 * 1024;
 inline constexpr size_t kMaxSafeV2IndexEntries = 4'000'000;
 
@@ -126,8 +126,8 @@ struct ArchEV2GroupDesc {
 static_assert(sizeof(ArchEV2GroupDesc) == 16);
 
 struct ArchEV2Envelope {
-    float min_val{0.0f};
-    float max_val{0.0f};
+    float min_val{0.0F};
+    float max_val{0.0F};
 };
 static_assert(sizeof(ArchEV2Envelope) == 8);
 

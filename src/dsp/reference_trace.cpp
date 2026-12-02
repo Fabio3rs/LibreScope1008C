@@ -73,7 +73,7 @@ std::expected<ReferenceTrace, std::string> ReferenceManager::load_rfc_file(
     ref.name = utf8_path(filepath.stem());
     ref.source_description = "RFC: " + utf8_path(filepath.filename());
     ref.nominal_range = (rfc.volt_div >= 1 && rfc.volt_div <= 3) ? static_cast<core::VoltageRange>(rfc.volt_div) : fallback_range;
-    ref.probe_attenuation = 1.0f;
+    ref.probe_attenuation = 1.0F;
     ref.unit = core::PhysicalUnit::Volts;
     ref.sample_rate_hz = std::isfinite(fallback_sample_rate) && fallback_sample_rate > 0.0
         ? fallback_sample_rate : 0.0;

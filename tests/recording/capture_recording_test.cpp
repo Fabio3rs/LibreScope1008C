@@ -30,7 +30,7 @@ using namespace hantek::recording;
 TEST(CaptureRecordingTest, Crc32Calculation) {
     std::string test_data = "123456789";
     auto span = std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(test_data.data()), test_data.size());
-    EXPECT_EQ(Crc32::calculate(span), 0xCBF43926u);
+    EXPECT_EQ(Crc32::calculate(span), 0xCBF43926U);
 }
 
 TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
@@ -44,10 +44,10 @@ TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
         CaptureReader observer;
         ASSERT_TRUE(observer.open(test_path).has_value());
         EXPECT_TRUE(observer.verify_remaining().has_value());
-        EXPECT_EQ(observer.valid_blocks_read(), 0u);
+        EXPECT_EQ(observer.valid_blocks_read(), 0U);
     }
 
-    constexpr std::array block_sizes{200u, 7u, 180u, 1u, 300u};
+    constexpr std::array block_sizes{200U, 7U, 180U, 1U, 300U};
     const size_t num_blocks = block_sizes.size();
 
     for (size_t b = 0; b < num_blocks; ++b) {
@@ -67,14 +67,14 @@ TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
 
         ASSERT_TRUE(writer.write_batch(batch).has_value());
         if (b == 0) {
-            EXPECT_EQ(writer.flushed_blocks(), 0u);
+            EXPECT_EQ(writer.flushed_blocks(), 0U);
             EXPECT_TRUE(writer.flush().has_value());
             CaptureWriter moved(std::move(writer));
             EXPECT_TRUE(moved.is_open());
             // NOLINTNEXTLINE(bugprone-use-after-move): moving leaves the source writer closed.
             EXPECT_FALSE(writer.is_open());
             writer = std::move(moved);
-            EXPECT_EQ(writer.flushed_blocks(), 1u);
+            EXPECT_EQ(writer.flushed_blocks(), 1U);
         }
     }
 
@@ -92,8 +92,8 @@ TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
     ASSERT_TRUE(all_batches.has_value());
     ASSERT_EQ(all_batches->size(), num_blocks);
     EXPECT_EQ(reader.valid_blocks_read(), num_blocks);
-    EXPECT_EQ(reader.corrupted_blocks_count(), 0u);
-    EXPECT_EQ(reader.gaps_detected(), 0u);
+    EXPECT_EQ(reader.corrupted_blocks_count(), 0U);
+    EXPECT_EQ(reader.gaps_detected(), 0U);
     EXPECT_FALSE(reader.is_truncated());
 
     for (size_t b = 0; b < num_blocks; ++b) {
@@ -120,18 +120,18 @@ TEST(CaptureRecordingTest, SequenceGapDetection) {
 
     core::SampleBatch b0{};
     b0.sequence_id = 0;
-    b0.channels[0] = {1.0f, 2.0f};
+    b0.channels[0] = {1.0F, 2.0F};
     ASSERT_TRUE(writer.write_batch(b0).has_value());
 
     core::SampleBatch b1{};
     b1.sequence_id = 1;
-    b1.channels[0] = {3.0f, 4.0f};
+    b1.channels[0] = {3.0F, 4.0F};
     b1.gap_duration_ns = 1'000;
     ASSERT_TRUE(writer.write_batch(b1).has_value());
 
     core::SampleBatch b10{};
     b10.sequence_id = 10;
-    b10.channels[0] = {5.0f, 6.0f};
+    b10.channels[0] = {5.0F, 6.0F};
     ASSERT_TRUE(writer.write_batch(b10).has_value());
     EXPECT_TRUE(writer.close().has_value());
 
@@ -139,11 +139,11 @@ TEST(CaptureRecordingTest, SequenceGapDetection) {
     ASSERT_TRUE(reader.open(test_path).has_value());
     auto batches = reader.read_all_batches();
     ASSERT_TRUE(batches.has_value());
-    ASSERT_EQ(batches->size(), 3u);
+    ASSERT_EQ(batches->size(), 3U);
     EXPECT_FALSE((*batches)[0].has_discontinuity);
     EXPECT_TRUE((*batches)[1].has_discontinuity);
     EXPECT_TRUE((*batches)[2].has_discontinuity);
-    EXPECT_EQ(reader.gaps_detected(), 2u);
+    EXPECT_EQ(reader.gaps_detected(), 2U);
     reader.close();
 }
 
@@ -156,7 +156,7 @@ TEST(CaptureRecordingTest, CorruptedCrcDetection) {
 
     core::SampleBatch b{};
     b.sequence_id = 0;
-    b.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f};
+    b.channels[0] = {1.0F, 2.0F, 3.0F, 4.0F};
     ASSERT_TRUE(writer.write_batch(b).has_value());
     EXPECT_TRUE(writer.close().has_value());
 
@@ -171,7 +171,7 @@ TEST(CaptureRecordingTest, CorruptedCrcDetection) {
     auto next = reader.read_next_block();
     ASSERT_FALSE(next.has_value());
     EXPECT_EQ(next.error(), ReadError::ChecksumMismatch);
-    EXPECT_EQ(reader.corrupted_blocks_count(), 1u);
+    EXPECT_EQ(reader.corrupted_blocks_count(), 1U);
     reader.close();
 }
 
@@ -184,7 +184,7 @@ TEST(CaptureRecordingTest, TruncatedRecoverySimulatingCrash) {
     for (int i = 0; i < 4; ++i) {
         core::SampleBatch b{};
         b.sequence_id = i;
-        b.channels[0] = {10.0f, 20.0f, 30.0f};
+        b.channels[0] = {10.0F, 20.0F, 30.0F};
         ASSERT_TRUE(writer.write_batch(b).has_value());
     }
     EXPECT_TRUE(writer.close().has_value());
@@ -196,7 +196,7 @@ TEST(CaptureRecordingTest, TruncatedRecoverySimulatingCrash) {
     ASSERT_TRUE(reader.open(test_path).has_value());
     auto batches = reader.read_all_batches();
     ASSERT_TRUE(batches.has_value());
-    EXPECT_EQ(batches->size(), 3u);
+    EXPECT_EQ(batches->size(), 3U);
     EXPECT_TRUE(reader.is_truncated());
     reader.close();
 }
@@ -230,8 +230,8 @@ TEST(CaptureRecordingTest, SimulatedStreamingToWriter) {
     ASSERT_TRUE(reader.open(test_path).has_value());
     auto batches = reader.read_all_batches();
     ASSERT_TRUE(batches.has_value());
-    EXPECT_GE(batches->size(), 2u);
-    EXPECT_EQ(reader.corrupted_blocks_count(), 0u);
+    EXPECT_GE(batches->size(), 2U);
+    EXPECT_EQ(reader.corrupted_blocks_count(), 0U);
     reader.close();
 }
 
@@ -264,20 +264,20 @@ TEST(CaptureRecordingTest, CheckedWriterAndRawRoundtrip) {
     EXPECT_EQ(reader.header().sample_rate_hz, 1000.0);
     EXPECT_EQ(decoded->sample_rate_hz, 500.0);
     EXPECT_TRUE(decoded->channels[0].empty());
-    EXPECT_EQ(decoded->sample_count(0), 2u);
+    EXPECT_EQ(decoded->sample_count(0), 2U);
     EXPECT_TRUE(decoded->is_channel_active(0));
-    EXPECT_EQ(decoded->sample_count(7), 2u);
+    EXPECT_EQ(decoded->sample_count(7), 2U);
     EXPECT_TRUE(decoded->is_channel_active(7));
-    EXPECT_EQ(decoded->sample_count(1), 0u);
+    EXPECT_EQ(decoded->sample_count(1), 0U);
     EXPECT_FALSE(decoded->is_channel_active(1));
     EXPECT_FALSE(decoded->has_voltage_samples(0));
     EXPECT_FALSE(decoded->calculate_statistics(0).valid);
-    EXPECT_EQ(decoded->max_voltage_sample_count(), 0u);
-    EXPECT_EQ(decoded->sample_count(8), 0u);
+    EXPECT_EQ(decoded->max_voltage_sample_count(), 0U);
+    EXPECT_EQ(decoded->sample_count(8), 0U);
     EXPECT_FALSE(decoded->is_channel_active(8));
-    decoded->channels[7] = {0.0f, 0.0f};
-    EXPECT_EQ(decoded->sample_count(7), 2u);
-    EXPECT_EQ(decoded->max_voltage_sample_count(), 2u);
+    decoded->channels[7] = {0.0F, 0.0F};
+    EXPECT_EQ(decoded->sample_count(7), 2U);
+    EXPECT_EQ(decoded->max_voltage_sample_count(), 2U);
     EXPECT_TRUE(decoded->calculate_statistics(7).valid);
     EXPECT_EQ(decoded->calculate_statistics(7).vpp_volts, 0.0);
     EXPECT_TRUE(reader.verify_remaining().has_value());
@@ -333,8 +333,8 @@ TEST(CaptureRecordingTest, StrictStreamingVerification) {
             auto remaining = reader.read_all_batches();
             ASSERT_FALSE(remaining.has_value());
             EXPECT_EQ(remaining.error(), expected);
-            EXPECT_EQ(reader.valid_blocks_read(), 1u);
-            EXPECT_EQ(reader.corrupted_blocks_count(), 1u);
+            EXPECT_EQ(reader.valid_blocks_read(), 1U);
+            EXPECT_EQ(reader.corrupted_blocks_count(), 1U);
             CaptureReader moved(std::move(reader));
             result = moved.verify_remaining();
             ASSERT_FALSE(result.has_value());
@@ -381,7 +381,7 @@ TEST(CaptureRecordingTest, StrictStreamingVerification) {
         auto result = reader.verify_remaining();
         ASSERT_FALSE(result.has_value());
         EXPECT_EQ(result.error(), ReadError::PayloadTruncated);
-        EXPECT_EQ(reader.valid_blocks_read(), 1u);
+        EXPECT_EQ(reader.valid_blocks_read(), 1U);
         reader.close();
     }
 }
@@ -392,13 +392,13 @@ TEST(CaptureRecordingTest, ReplayExaggeratedPayload) {
     CaptureWriter writer;
     ASSERT_TRUE(writer.open(path, 1000, 1).has_value());
     core::SampleBatch batch{};
-    batch.channels[0] = {1.0f};
+    batch.channels[0] = {1.0F};
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     const auto second = sizeof(CaptureFileHeader) + sizeof(BlockHeader) + sizeof(float);
     batch.sequence_id = 1;
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     batch.sequence_id = 2;
-    batch.channels[0].assign(20000, 2.5f);
+    batch.channels[0].assign(20000, 2.5F);
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     ASSERT_TRUE(writer.close().has_value());
     {
@@ -414,12 +414,12 @@ TEST(CaptureRecordingTest, ReplayExaggeratedPayload) {
     auto collect = [&](const CaptureGap& gap) { gaps.push_back(gap); };
     auto resumed = reader.read_next_recovering(collect);
     ASSERT_TRUE(resumed.has_value());
-    EXPECT_EQ(resumed->sequence_id, 2u);
+    EXPECT_EQ(resumed->sequence_id, 2U);
     EXPECT_EQ(resumed->channels[0], batch.channels[0]);
-    ASSERT_EQ(gaps.size(), 1u);
+    ASSERT_EQ(gaps.size(), 1U);
     EXPECT_EQ(gaps.front().reason, ReadError::PayloadTruncated);
     EXPECT_EQ(gaps.front().begin_offset, second);
-    EXPECT_EQ(gaps.front().expected_sequence, 1u);
+    EXPECT_EQ(gaps.front().expected_sequence, 1U);
     EXPECT_EQ(reader.read_next_recovering(collect).error(), ReadError::EndOfFile);
     reader.close();
 }
@@ -430,7 +430,7 @@ TEST(CaptureRecordingTest, LegacyRawLabelAndInvalidFileHeaders) {
     CaptureWriter writer;
     ASSERT_TRUE(writer.open(path, 1000, 1).has_value());
     core::SampleBatch batch{};
-    batch.channels[0] = {0.25f, -1.75f};
+    batch.channels[0] = {0.25F, -1.75F};
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     ASSERT_TRUE(writer.close().has_value());
 
@@ -501,7 +501,7 @@ TEST(CaptureRecordingTest, LegacyRawLabelAndInvalidFileHeaders) {
         options.include_gap_column = false;
         const auto exported = StreamingExporter{}.export_to_file(indexed, csv, options);
         ASSERT_TRUE(exported.has_value());
-        EXPECT_EQ(exported->samples_written_per_channel, 2u);
+        EXPECT_EQ(exported->samples_written_per_channel, 2U);
         std::ifstream input(csv);
         std::string row;
         while (std::getline(input, row) && row.starts_with('#')) {}
@@ -544,7 +544,7 @@ TEST(CaptureRecordingTest, PartialPhysicalScans) {
         batch.physical_scan_width = 6;
         ASSERT_TRUE(writer.write_batch(batch).has_value());
         EXPECT_TRUE(writer.close().has_value());
-        EXPECT_EQ(writer.telemetry().trailing_adc_words(), 4u);
+        EXPECT_EQ(writer.telemetry().trailing_adc_words(), 4U);
         EXPECT_EQ(writer.telemetry().total_samples(), 6 * points);
         CaptureReader reader;
         ASSERT_TRUE(reader.open(path).has_value());
@@ -552,7 +552,7 @@ TEST(CaptureRecordingTest, PartialPhysicalScans) {
         ASSERT_TRUE(reader.open(path).has_value());
         auto decoded = reader.read_next_block();
         ASSERT_TRUE(decoded.has_value());
-        EXPECT_EQ(decoded->physical_scan_width, 6u);
+        EXPECT_EQ(decoded->physical_scan_width, 6U);
         EXPECT_EQ(decoded->trailing_adc_words, batch.trailing_adc_words);
         EXPECT_TRUE(reader.verify_remaining().has_value());
         reader.close();
@@ -574,7 +574,7 @@ TEST(CaptureRecordingTest, PartialPhysicalScans) {
         auto verified = reader.verify_remaining();
         ASSERT_FALSE(verified.has_value());
         EXPECT_EQ(verified.error(), ReadError::InvalidBlock);
-        EXPECT_EQ(reader.valid_blocks_read(), 0u);
+        EXPECT_EQ(reader.valid_blocks_read(), 0U);
         reader.close();
         ASSERT_TRUE(reader.open(path).has_value());
         auto rejected = reader.read_next_block();
@@ -611,9 +611,9 @@ TEST(CaptureRecordingTest, BoundedQueuePreservesAcceptedBlocks) {
     EXPECT_TRUE(accepted);
     EXPECT_FALSE(overflow_accepted);
     EXPECT_EQ(queue.peak_size(), queue.capacity());
-    EXPECT_EQ(queue.dropped(), 1u);
-    EXPECT_EQ(queue.statistics().rejected, 1u);
-    EXPECT_EQ(queue.statistics().abandoned, 0u);
+    EXPECT_EQ(queue.dropped(), 1U);
+    EXPECT_EQ(queue.statistics().rejected, 1U);
+    EXPECT_EQ(queue.statistics().abandoned, 0U);
     EXPECT_EQ(queue.error(), core::DeviceError::BufferOverflow);
     ASSERT_EQ(written.size(), queue.capacity());
     for (size_t i = 0; i < written.size(); ++i) {
@@ -639,10 +639,10 @@ TEST(CaptureRecordingTest, QueuePropagatesDiskFailure) {
     EXPECT_TRUE(third);
     EXPECT_FALSE(queue.submit({}));
     EXPECT_EQ(queue.error(), core::DeviceError::IoError);
-    EXPECT_EQ(queue.statistics().rejected, 1u);
-    EXPECT_EQ(queue.statistics().abandoned, 3u);
-    EXPECT_EQ(queue.dropped(), 4u);
-    EXPECT_EQ(queue.in_flight_bytes(), 0u);
+    EXPECT_EQ(queue.statistics().rejected, 1U);
+    EXPECT_EQ(queue.statistics().abandoned, 3U);
+    EXPECT_EQ(queue.dropped(), 4U);
+    EXPECT_EQ(queue.in_flight_bytes(), 0U);
 }
 
 TEST(CaptureRecordingTest, IdleQueueFlush) {
@@ -676,7 +676,7 @@ TEST(CaptureRecordingTest, IdleQueueFlush) {
     EXPECT_TRUE(second);
     EXPECT_EQ(flushed.get_future().wait_for(std::chrono::seconds(3)), std::future_status::ready);
     queue.finish();
-    EXPECT_EQ(flushes, 1u);
+    EXPECT_EQ(flushes, 1U);
     const auto timings = queue.statistics();
     const auto expected_ns = static_cast<uint64_t>(std::chrono::nanoseconds(delay).count());
     EXPECT_GE(timings.max_write_ns, expected_ns);
@@ -691,7 +691,7 @@ TEST(CaptureRecordingTest, IdleQueueFlush) {
     EXPECT_TRUE(failing.submit({}));
     failing.finish();
     EXPECT_EQ(failing.error(), core::DeviceError::IoError);
-    EXPECT_EQ(failing.dropped(), 0u);
+    EXPECT_EQ(failing.dropped(), 0U);
 }
 
 TEST(CaptureRecordingTest, QueuedHostTimestamp) {
@@ -736,7 +736,7 @@ TEST(CaptureRecordingTest, QueuedHostTimestamp) {
     EXPECT_TRUE(submitted_prefix);
     EXPECT_TRUE(writer.close().has_value());
     EXPECT_EQ(saved_prefix.session_id, batch.session_id);
-    EXPECT_EQ(saved_prefix.configuration_segment_id, 3u);
+    EXPECT_EQ(saved_prefix.configuration_segment_id, 3U);
     EXPECT_EQ(saved_prefix.host_arrival_ns, batch.host_arrival_ns);
     EXPECT_EQ(saved_prefix.utc_anchor_ns, batch.utc_anchor_ns);
     EXPECT_FALSE(saved_prefix.trigger_sample_index.has_value());
@@ -753,7 +753,7 @@ TEST(CaptureRecordingTest, QueuedHostTimestamp) {
     const auto second = reader.read_next_block();
     ASSERT_TRUE(second.has_value());
     EXPECT_EQ(second->host_timestamp_ns, batch.host_timestamp_ns);
-    EXPECT_EQ(second->sample_count(0), 1u);
+    EXPECT_EQ(second->sample_count(0), 1U);
     EXPECT_TRUE(second->has_discontinuity);
     reader.close();
 }
@@ -765,24 +765,24 @@ TEST(CaptureRecordingTest, TerminalUsbGap) {
     ASSERT_TRUE(writer.open(path, 1000, 1).has_value());
     core::SampleBatch batch{};
     batch.sequence_id = 41;
-    batch.channels[0] = {1.5f};
+    batch.channels[0] = {1.5F};
     ASSERT_TRUE(writer.write_batch(batch).has_value());
     ASSERT_TRUE(writer.close(true).has_value());
     CaptureReader reader;
     ASSERT_TRUE(reader.open(path).has_value());
     EXPECT_EQ(reader.verify_remaining().error(), ReadError::SequenceGap);
-    EXPECT_EQ(reader.valid_blocks_read(), 1u);
-    EXPECT_EQ(reader.gaps_detected(), 1u);
+    EXPECT_EQ(reader.valid_blocks_read(), 1U);
+    EXPECT_EQ(reader.gaps_detected(), 1U);
     ASSERT_TRUE(reader.open(path).has_value());
     std::vector<CaptureGap> gaps;
     auto collect = [&](const CaptureGap& gap) { gaps.push_back(gap); };
     auto blk = reader.read_next_recovering(collect);
     ASSERT_TRUE(blk.has_value());
-    EXPECT_EQ(blk->sequence_id, 41u);
+    EXPECT_EQ(blk->sequence_id, 41U);
     EXPECT_EQ(reader.read_next_recovering(collect).error(), ReadError::EndOfFile);
     EXPECT_EQ(reader.read_next_recovering(collect).error(), ReadError::EndOfFile);
-    ASSERT_EQ(gaps.size(), 1u);
-    EXPECT_EQ(gaps[0].expected_sequence, 42u);
+    ASSERT_EQ(gaps.size(), 1U);
+    EXPECT_EQ(gaps[0].expected_sequence, 42U);
     EXPECT_FALSE(gaps[0].resumed_sequence.has_value());
     reader.close();
     std::ofstream(path, std::ios::binary | std::ios::app).put('x');
@@ -795,7 +795,7 @@ TEST(CaptureRecordingTest, RawPreview) {
     service::Preview preview;
     std::array<core::ChannelConfig, 8> config{};
     config[7].range = core::VoltageRange::Range_2V5;
-    config[7].offset_volts = 0.5f;
+    config[7].offset_volts = 0.5F;
     config[7].probe_attenuation = 10;
     core::SampleBatch batch{};
     batch.transforms[7] = core::ChannelTransform::from_config(config[7]);
@@ -806,8 +806,8 @@ TEST(CaptureRecordingTest, RawPreview) {
     ASSERT_TRUE(snapshot.has_value());
     EXPECT_TRUE(snapshot->channels[0].empty());
     EXPECT_EQ(snapshot->channels[7].size(), service::Preview::measurement_points);
-    EXPECT_NEAR(snapshot->channels[7].front(), -0.5f, 1e-6f);
-    EXPECT_NEAR(snapshot->channels[7].back(), 1.5f, 1e-6f);
+    EXPECT_NEAR(snapshot->channels[7].front(), -0.5F, 1e-6F);
+    EXPECT_NEAR(snapshot->channels[7].back(), 1.5F, 1e-6F);
 }
 
 TEST(CaptureRecordingTest, PreviewUsbRecovery) {
@@ -818,15 +818,15 @@ TEST(CaptureRecordingTest, PreviewUsbRecovery) {
     preview.publish(batch);
     const auto [previous_revision, previous] = preview.read(2, {});
     ASSERT_TRUE(previous.has_value());
-    EXPECT_EQ(previous->sequence_id, 5u);
+    EXPECT_EQ(previous->sequence_id, 5U);
 
     preview.begin_usb_recovery(6, service::Preview::UsbGapCause{core::DeviceError::Timeout, 0xC7, true});
     preview.begin_usb_recovery(6);
     const auto [gap_revision, gap] = preview.read(2, previous_revision);
     ASSERT_TRUE(gap.has_value());
-    EXPECT_EQ(gap->max_voltage_sample_count(), 0u);
+    EXPECT_EQ(gap->max_voltage_sample_count(), 0U);
     const auto pending = preview.gap_status();
-    EXPECT_EQ(pending.pending, 6u);
+    EXPECT_EQ(pending.pending, 6U);
     ASSERT_TRUE(pending.pending_usb_cause.has_value());
     EXPECT_EQ(pending.pending_usb_cause->opcode, 0xC7);
     EXPECT_TRUE(pending.pending_usb_cause->inbound);
@@ -842,19 +842,19 @@ TEST(CaptureRecordingTest, PreviewUsbRecovery) {
     preview.publish(batch);
     const auto resumed = preview.read(2, gap_revision).second;
     ASSERT_TRUE(resumed.has_value());
-    EXPECT_EQ(resumed->sequence_id, 7u);
+    EXPECT_EQ(resumed->sequence_id, 7U);
     EXPECT_EQ(resumed->channels[0], batch.channels[0]);
     EXPECT_EQ(resumed->session_id, batch.session_id);
-    EXPECT_EQ(resumed->configuration_segment_id, 12u);
+    EXPECT_EQ(resumed->configuration_segment_id, 12U);
     EXPECT_EQ(resumed->host_timestamp_ns, batch.host_timestamp_ns);
-    EXPECT_EQ(resumed->host_arrival_ns, 2000u);
+    EXPECT_EQ(resumed->host_arrival_ns, 2000U);
     EXPECT_TRUE(resumed->has_discontinuity);
-    EXPECT_EQ(resumed->gap_duration_ns, 150u);
+    EXPECT_EQ(resumed->gap_duration_ns, 150U);
     const auto status = preview.gap_status();
     EXPECT_FALSE(status.pending.has_value());
     ASSERT_TRUE(status.last.has_value());
-    EXPECT_EQ(status.last->first, 6u);
-    EXPECT_EQ(status.last->second, 7u);
+    EXPECT_EQ(status.last->first, 6U);
+    EXPECT_EQ(status.last->second, 7U);
     EXPECT_TRUE(status.last_host_recovery_ns.has_value());
     EXPECT_FALSE(status.pending_usb_cause.has_value());
     ASSERT_TRUE(status.last_usb_cause.has_value());

@@ -121,9 +121,9 @@ struct ProbeSpec;
 struct ProbeSpec {
     ProbeType type{ProbeType::Voltage1X};
     std::string name{"1X (Direta)"};
-    float scale_factor{1.0f};           // Fator multiplicador em relação à tensão no BNC
+    float scale_factor{1.0F}; // Fator multiplicador em relação à tensão no BNC
     core::PhysicalUnit unit{core::PhysicalUnit::Volts};
-    float max_physical_range{20.0f};    // Limite superior típico do sensor
+    float max_physical_range{20.0F}; // Limite superior típico do sensor
     bool is_current_clamp{false};
     bool is_high_voltage{false};
 
@@ -193,18 +193,28 @@ struct ProbeSpec {
 /// Catálogo de pontas padrão confirmadas
 inline const std::vector<ProbeSpec>& standard_probes() {
     static const std::vector<ProbeSpec> catalog = {
-        {ProbeType::Voltage1X, "1X (Direta)", 1.0f, core::PhysicalUnit::Volts, 20.0f, false, false},
-        {ProbeType::Voltage10X, "10X", 10.0f, core::PhysicalUnit::Volts, 200.0f, false, false},
-        {ProbeType::Voltage20X, "20:1 Automotiva (HT-201)", 20.0f, core::PhysicalUnit::Volts, 400.0f, false, false},
-        {ProbeType::Voltage100X, "100X", 100.0f, core::PhysicalUnit::Volts, 2000.0f, false, false},
-        {ProbeType::Voltage1000X, "1000X", 1000.0f, core::PhysicalUnit::Volts, 20000.0f, false, true},
-        {ProbeType::CurrentClamp_CC65_10mA, "Pinça CC-65 (10 mA/mV)", 10.0f, core::PhysicalUnit::Amperes, 20.0f, true, false},
-        {ProbeType::CurrentClamp_CC65_100mA, "Pinça CC-65 (100 mA/mV)", 100.0f, core::PhysicalUnit::Amperes, 65.0f, true, false},
-        {ProbeType::CurrentClamp_CC650_100mA, "Pinça CC-650 (100 mA/mV)", 100.0f, core::PhysicalUnit::Amperes, 100.0f, true, false},
-        {ProbeType::CurrentClamp_CC650_1A, "Pinça CC-650 (1 A/mV)", 1000.0f, core::PhysicalUnit::Amperes, 650.0f, true, false},
-        {ProbeType::SecondaryIgnition_HT25, "Secundária HT-25 (10.000:1)", 10000.0f, core::PhysicalUnit::Kilovolts, 50.0f, false, true},
-        {ProbeType::Custom, "Personalizada", 1.0f, core::PhysicalUnit::Volts, 1000.0f, false, false}
-    };
+        {ProbeType::Voltage1X, "1X (Direta)", 1.0F, core::PhysicalUnit::Volts,
+         20.0F, false, false},
+        {ProbeType::Voltage10X, "10X", 10.0F, core::PhysicalUnit::Volts, 200.0F,
+         false, false},
+        {ProbeType::Voltage20X, "20:1 Automotiva (HT-201)", 20.0F,
+         core::PhysicalUnit::Volts, 400.0F, false, false},
+        {ProbeType::Voltage100X, "100X", 100.0F, core::PhysicalUnit::Volts,
+         2000.0F, false, false},
+        {ProbeType::Voltage1000X, "1000X", 1000.0F, core::PhysicalUnit::Volts,
+         20000.0F, false, true},
+        {ProbeType::CurrentClamp_CC65_10mA, "Pinça CC-65 (10 mA/mV)", 10.0F,
+         core::PhysicalUnit::Amperes, 20.0F, true, false},
+        {ProbeType::CurrentClamp_CC65_100mA, "Pinça CC-65 (100 mA/mV)", 100.0F,
+         core::PhysicalUnit::Amperes, 65.0F, true, false},
+        {ProbeType::CurrentClamp_CC650_100mA, "Pinça CC-650 (100 mA/mV)",
+         100.0F, core::PhysicalUnit::Amperes, 100.0F, true, false},
+        {ProbeType::CurrentClamp_CC650_1A, "Pinça CC-650 (1 A/mV)", 1000.0F,
+         core::PhysicalUnit::Amperes, 650.0F, true, false},
+        {ProbeType::SecondaryIgnition_HT25, "Secundária HT-25 (10.000:1)",
+         10000.0F, core::PhysicalUnit::Kilovolts, 50.0F, false, true},
+        {ProbeType::Custom, "Personalizada", 1.0F, core::PhysicalUnit::Volts,
+         1000.0F, false, false}};
     return catalog;
 }
 
@@ -222,7 +232,8 @@ struct TriggerTransformResult {
     uint16_t adc_code{2048};                           // Código DAC/ADC para comando 0xAB (0..4095)
     core::TriggerSlope effective_slope{core::TriggerSlope::Rising}; // Borda efetiva ajustada pela inversão
     bool clamped{false};                               // Verdadeiro se o valor solicitado extrapolou a faixa ADC
-    float effective_physical_level{0.0f};              // Nível físico efetivo alcançado após quantização e clamping
+    float effective_physical_level{
+        0.0F}; // Nível físico efetivo alcançado após quantização e clamping
 };
 
 /// Perfil de Calibração e Rastreabilidade Completo por Canal e Faixa (G13)
@@ -236,10 +247,12 @@ struct CalibrationProfile {
     bool inverted{false};                              // Inversão de polaridade (afeta sinal e borda de trigger)
 
     // Coeficientes do estágio analógico e conversor ADC
-    float zero_offset_adc{2048.0f};                    // Ponto zero em contagens ADC (0..4095)
-    float gain_correction{1.0f};                       // Ganho de calibração relativo (fator multiplicador)
-    float v_per_lsb{0.010f};                           // Resolução nominal da faixa em V/LSB
-    float user_zero_offset{0.0f};                      // Offset de tara do usuário na unidade física (ex: zero da pinça)
+    float zero_offset_adc{2048.0F}; // Ponto zero em contagens ADC (0..4095)
+    float gain_correction{
+        1.0F}; // Ganho de calibração relativo (fator multiplicador)
+    float v_per_lsb{0.010F};      // Resolução nominal da faixa em V/LSB
+    float user_zero_offset{0.0F}; // Offset de tara do usuário na unidade física
+                                  // (ex: zero da pinça)
 
     /// Gera o ChannelTransform de execução do pipeline comum
     [[nodiscard]] core::ChannelTransform to_transform() const noexcept {
@@ -278,12 +291,12 @@ struct CalibrationProfile {
         const float y_uninv = inverted ? -physical_value : physical_value;
         const float y_untared = y_uninv - user_zero_offset;
         const float denom = (v_per_lsb * gain_correction) * probe.scale_factor;
-        if (denom == 0.0f) {
+        if (denom == 0.0F) {
             return static_cast<core::RawSample>(
-                std::clamp(zero_offset_adc, 0.0f, 4095.0f));
+                std::clamp(zero_offset_adc, 0.0F, 4095.0F));
         }
         const float raw = zero_offset_adc + (y_untared / denom);
-        return static_cast<core::RawSample>(std::clamp(raw, 0.0f, 4095.0f));
+        return static_cast<core::RawSample>(std::clamp(raw, 0.0F, 4095.0F));
     }
 
     /// Mapeamento bidirecional de Trigger com preservação física (G13):
@@ -309,8 +322,9 @@ struct CalibrationProfile {
         const float y_untared = y_uninv - user_zero_offset;
         const float denom = (v_per_lsb * gain_correction) * probe.scale_factor;
 
-        if (denom == 0.0f) {
-            result.adc_code = static_cast<uint16_t>(std::clamp(zero_offset_adc, 0.0f, 4095.0f));
+        if (denom == 0.0F) {
+            result.adc_code = static_cast<uint16_t>(
+                std::clamp(zero_offset_adc, 0.0F, 4095.0F));
             result.effective_physical_level = raw_to_physical(result.adc_code);
             result.clamped = true;
             return result;
@@ -318,7 +332,7 @@ struct CalibrationProfile {
 
         const float raw_f = zero_offset_adc + (y_untared / denom);
 
-        if (raw_f < 0.0f || raw_f > 4095.0f) {
+        if (raw_f < 0.0F || raw_f > 4095.0F) {
             result.clamped = true;
         }
 
@@ -412,10 +426,10 @@ struct CalibrationProfile {
         p.source = CalibrationSource::Nominal;
         p.probe = get_standard_probe(probe_type);
         p.inverted = inverted;
-        p.zero_offset_adc = 2048.0f;
-        p.gain_correction = 1.0f;
+        p.zero_offset_adc = 2048.0F;
+        p.gain_correction = 1.0F;
         p.v_per_lsb = static_cast<float>(core::volts_per_lsb(range));
-        p.user_zero_offset = 0.0f;
+        p.user_zero_offset = 0.0F;
         return p;
     }
 
@@ -438,21 +452,16 @@ struct CalibrationProfile {
         p.zero_offset_adc = static_cast<float>(cal.zero_table.zero_offset(channel, range));
         p.gain_correction = cal.zero_table.gain_correction(channel, range);
         p.v_per_lsb = static_cast<float>(core::volts_per_lsb(range));
-        p.user_zero_offset = 0.0f;
+        p.user_zero_offset = 0.0F;
         return p;
     }
 
     /// Cria perfil customizado pelo usuário (e.g. tara de corrente, sensor de pressão customizado)
-    [[nodiscard]] static CalibrationProfile make_user_custom(
-        const std::string& id,
-        uint8_t channel,
-        core::VoltageRange range,
-        const ProbeSpec& probe,
-        float zero_adc,
-        float gain_corr,
-        float user_zero_offset = 0.0f,
-        bool inverted = false
-    ) {
+    [[nodiscard]] static CalibrationProfile
+    make_user_custom(const std::string &id, uint8_t channel,
+                     core::VoltageRange range, const ProbeSpec &probe,
+                     float zero_adc, float gain_corr,
+                     float user_zero_offset = 0.0F, bool inverted = false) {
         CalibrationProfile p;
         p.profile_id = id;
         p.version = 1;

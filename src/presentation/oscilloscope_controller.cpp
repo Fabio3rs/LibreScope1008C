@@ -395,7 +395,7 @@ void OscilloscopeController::sync_synthetic_channels() {
     uint8_t mask = 0;
     for (size_t ch = 0; ch < channels_.size(); ++ch) {
         if (channels_[ch].active) {
-            mask |= 1u << ch;
+            mask |= 1U << ch;
         }
     }
     sim_device_->set_enabled_channels(mask);
@@ -569,7 +569,7 @@ void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, 
     spec.scale_factor = static_cast<float>(scale);
     spec.unit = (unit == "A" || unit == "mA") ? core::PhysicalUnit::Amperes : core::PhysicalUnit::Volts;
     spec.is_current_clamp = (unit == "A" || unit == "mA");
-    spec.max_physical_range = 1000.0f;
+    spec.max_physical_range = 1000.0F;
 
     channels_[ch].profile.probe = spec;
     channels_[ch].profile.user_zero_offset = static_cast<float>(userOffset);
@@ -625,27 +625,27 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
                                                                        : QLocale(QLocale::Portuguese, QLocale::Brazil));
 
     auto format_time = [&loc](float t_sec) -> QString {
-        if (t_sec <= 0.0f) {
+        if (t_sec <= 0.0F) {
             return loc.toString(0.0, 'f', 1) + " s";
         }
-        if (t_sec >= 1.0f) {
+        if (t_sec >= 1.0F) {
             return loc.toString(t_sec, 'f', 3) + " s";
         }
-        if (t_sec >= 1e-3f) {
-            return loc.toString(t_sec * 1e3f, 'f', 3) + " ms";
+        if (t_sec >= 1e-3F) {
+            return loc.toString(t_sec * 1e3F, 'f', 3) + " ms";
         }
-        if (t_sec >= 1e-6f) {
-            return loc.toString(t_sec * 1e6f, 'f', 3) + " us";
+        if (t_sec >= 1e-6F) {
+            return loc.toString(t_sec * 1e6F, 'f', 3) + " us";
         }
-        return loc.toString(t_sec * 1e9f, 'f', 1) + " ns";
+        return loc.toString(t_sec * 1e9F, 'f', 1) + " ns";
     };
 
     auto format_freq = [&loc](float f_hz) -> QString {
-        if (f_hz >= 1e6f) {
-            return loc.toString(f_hz / 1e6f, 'f', 3) + " MHz";
+        if (f_hz >= 1e6F) {
+            return loc.toString(f_hz / 1e6F, 'f', 3) + " MHz";
         }
-        if (f_hz >= 1e3f) {
-            return loc.toString(f_hz / 1e3f, 'f', 3) + " kHz";
+        if (f_hz >= 1e3F) {
+            return loc.toString(f_hz / 1e3F, 'f', 3) + " kHz";
         }
         return loc.toString(f_hz, 'f', 1) + " Hz";
     };

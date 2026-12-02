@@ -64,7 +64,7 @@ SecondaryIgnitionResult IgnitionAnalyzer::analyze_secondary(
     size_t idx_end_burn = idx_base;
 
     if (scan_start < count) {
-        float max_osc = 0.0f;
+        float max_osc = 0.0F;
         for (size_t i = scan_start; i < count; ++i) {
             float abs_v = std::abs(voltage_samples[i]);
             if (abs_v > max_osc) {

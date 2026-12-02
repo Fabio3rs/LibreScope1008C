@@ -17,11 +17,11 @@ using namespace hantek::protocol;
 
 TEST(ProtocolTest, PacketEncoders) {
     auto init = encode_init();
-    ASSERT_EQ(init.size(), 1u);
+    ASSERT_EQ(init.size(), 1U);
     EXPECT_EQ(init[0], 0xB0);
 
     auto ping = encode_watchdog_ping();
-    ASSERT_EQ(ping.size(), 1u);
+    ASSERT_EQ(ping.size(), 1U);
     EXPECT_EQ(ping[0], 0xF3);
 
     EXPECT_EQ(encode_set_gnd()[0], 0xF5);
@@ -80,7 +80,7 @@ TEST(ProtocolTest, ChannelCountAndOddRounding) {
 TEST(ProtocolTest, ChannelOpenMask) {
     std::array<bool, 8> mask = {true, false, true, false, false, false, false, true};
     auto pkt = encode_set_channel_open(mask);
-    ASSERT_EQ(pkt.size(), 9u);
+    ASSERT_EQ(pkt.size(), 9U);
     EXPECT_EQ(pkt[0], 0xAA);
     EXPECT_EQ(pkt[1], 1);
     EXPECT_EQ(pkt[2], 0);
@@ -104,7 +104,7 @@ TEST(ProtocolTest, ChannelVoltageRanges) {
         core::VoltageRange::Range_20V
     };
     auto pkt = encode_set_channel_volt(ranges);
-    ASSERT_EQ(pkt.size(), 9u);
+    ASSERT_EQ(pkt.size(), 9U);
     EXPECT_EQ(pkt[0], 0xA2);
     EXPECT_EQ(pkt[1], 1);
     EXPECT_EQ(pkt[2], 2);
@@ -122,7 +122,7 @@ TEST(ProtocolTest, HorizontalTriggerPositionBigEndian) {
     uint32_t v3 = 0x00D4E5F6;
 
     auto pkt = encode_set_h_trig_pos(v1, v2, v3);
-    ASSERT_EQ(pkt.size(), 9u);
+    ASSERT_EQ(pkt.size(), 9U);
     EXPECT_EQ(pkt[0], 0xAC);
     EXPECT_EQ(pkt[1], 0x12);
     EXPECT_EQ(pkt[2], 0x34);
@@ -182,15 +182,15 @@ TEST(ProtocolTest, DeinterleaveTriggeredWithDummyLanes) {
     std::array<std::vector<core::RawSample>, 8> out_channels;
     deinterleave_triggered_samples(raw_bytes, active_ch, out_channels);
 
-    ASSERT_EQ(out_channels[0].size(), 2u);
+    ASSERT_EQ(out_channels[0].size(), 2U);
     EXPECT_EQ(out_channels[0][0], 100);
     EXPECT_EQ(out_channels[0][1], 101);
 
-    ASSERT_EQ(out_channels[1].size(), 2u);
+    ASSERT_EQ(out_channels[1].size(), 2U);
     EXPECT_EQ(out_channels[1][0], 200);
     EXPECT_EQ(out_channels[1][1], 201);
 
-    ASSERT_EQ(out_channels[2].size(), 2u);
+    ASSERT_EQ(out_channels[2].size(), 2U);
     EXPECT_EQ(out_channels[2][0], 300);
     EXPECT_EQ(out_channels[2][1], 301);
 
@@ -236,11 +236,11 @@ TEST(ProtocolTest, DeinterleaveRollWithAuxWord) {
     std::array<std::vector<core::RawSample>, 8> out_channels;
     deinterleave_roll_samples(raw_bytes, active_ch, out_channels);
 
-    ASSERT_EQ(out_channels[0].size(), 2u);
+    ASSERT_EQ(out_channels[0].size(), 2U);
     EXPECT_EQ(out_channels[0][0], 50);
     EXPECT_EQ(out_channels[0][1], 51);
 
-    ASSERT_EQ(out_channels[1].size(), 2u);
+    ASSERT_EQ(out_channels[1].size(), 2U);
     EXPECT_EQ(out_channels[1][0], 75);
     EXPECT_EQ(out_channels[1][1], 76);
 }
@@ -283,10 +283,10 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
             channel.clear();
         }
         deinterleave_continuous_samples(mode, bytes, active, out);
-        ASSERT_EQ(out[active.front()].size(), 3u);
+        ASSERT_EQ(out[active.front()].size(), 3U);
         EXPECT_EQ(out[active.front()].back(), 0x234);
         for (size_t col = 1; col < active.size(); ++col) {
-            EXPECT_EQ(out[active[col]].size(), 2u);
+            EXPECT_EQ(out[active[col]].size(), 2U);
         }
         const auto rate = roll ? core::SampleRateCode::Rate_4kSa : core::SampleRateCode::Rate_Roll;
         const double expected = roll ? 4012.0 / (count + 2) : 800.0 / (count + 1);
@@ -316,7 +316,7 @@ TEST(ProtocolTest, MockTransportHandshakeFlow) {
     std::array<uint8_t, 64> rx_buf{};
     auto r1 = mock.read_bulk(rx_buf);
     ASSERT_TRUE(r1.has_value());
-    EXPECT_EQ(*r1, 1u);
+    EXPECT_EQ(*r1, 1U);
     EXPECT_EQ(rx_buf[0], 0xB0);
 
     auto ch_pkt = encode_set_channel_count(2);
@@ -324,7 +324,7 @@ TEST(ProtocolTest, MockTransportHandshakeFlow) {
 
     auto r2 = mock.read_bulk(rx_buf);
     ASSERT_TRUE(r2.has_value());
-    EXPECT_EQ(*r2, 1u);
+    EXPECT_EQ(*r2, 1U);
     EXPECT_EQ(rx_buf[0], 0xA0);
 
     auto poll_pkt = encode_poll_capture();
@@ -332,10 +332,10 @@ TEST(ProtocolTest, MockTransportHandshakeFlow) {
 
     auto r3 = mock.read_bulk(rx_buf);
     ASSERT_TRUE(r3.has_value());
-    EXPECT_EQ(*r3, 2u);
+    EXPECT_EQ(*r3, 2U);
     EXPECT_TRUE(decode_poll_capture_response(std::span(rx_buf.data(), *r3)));
 
-    ASSERT_EQ(mock.recorded_writes.size(), 3u);
+    ASSERT_EQ(mock.recorded_writes.size(), 3U);
     EXPECT_EQ(mock.recorded_writes[0], (std::vector<uint8_t>{0xB0}));
     EXPECT_EQ(mock.recorded_writes[1], (std::vector<uint8_t>{0xA0, 0x02}));
     EXPECT_EQ(mock.recorded_writes[2], (std::vector<uint8_t>{0xA5, 0x5A}));
@@ -343,22 +343,22 @@ TEST(ProtocolTest, MockTransportHandshakeFlow) {
 
 TEST(ProtocolTest, RollScanPacketEncodersAndDecoders) {
     auto roll_q = encode_query_roll_count();
-    ASSERT_EQ(roll_q.size(), 1u);
+    ASSERT_EQ(roll_q.size(), 1U);
     EXPECT_EQ(roll_q[0], 0xC7);
 
     auto roll_drain = encode_drain_roll_chunk();
-    ASSERT_EQ(roll_drain.size(), 1u);
+    ASSERT_EQ(roll_drain.size(), 1U);
     EXPECT_EQ(roll_drain[0], 0xC8);
 
     std::array<uint8_t, 2> roll_resp = {0x0F, 0xA0};
     EXPECT_EQ(decode_roll_count_response(roll_resp), 4000);
 
     auto scan_q = encode_query_scan_count();
-    ASSERT_EQ(scan_q.size(), 1u);
+    ASSERT_EQ(scan_q.size(), 1U);
     EXPECT_EQ(scan_q[0], 0xC9);
 
     auto scan_drain = encode_drain_scan_chunk();
-    ASSERT_EQ(scan_drain.size(), 1u);
+    ASSERT_EQ(scan_drain.size(), 1U);
     EXPECT_EQ(scan_drain[0], 0xCA);
 
     std::array<uint8_t, 2> scan_resp = {0x00, 0x40};
@@ -369,7 +369,7 @@ TEST(ProtocolTest, DigitalPatternPackets) {
     for (const size_t count : {1, 62, 63, 64, 1440}) {
         std::vector<uint8_t> positions(count);
         for (size_t i = 0; i < count; ++i) {
-            positions[i] = static_cast<uint8_t>(0x80u + i);
+            positions[i] = static_cast<uint8_t>(0x80U + i);
         }
         const auto packets = encode_digital_pattern({positions});
         ASSERT_TRUE(packets.has_value());
@@ -385,7 +385,7 @@ TEST(ProtocolTest, DigitalPatternPackets) {
         ASSERT_EQ(mock.recorded_writes.size(), packets->chunks.size() + 1);
         for (size_t index = 1; index < mock.recorded_writes.size(); ++index) {
             const auto& chunk = mock.recorded_writes[index];
-            ASSERT_EQ(chunk.size(), 64u);
+            ASSERT_EQ(chunk.size(), 64U);
             EXPECT_EQ(chunk[0], 0xB8);
             EXPECT_EQ(chunk[1], index);
             for (size_t i = 0; i < 62; ++i) {
@@ -413,13 +413,13 @@ TEST(ProtocolTest, GeneratorNominalTiming) {
     const std::array<uint8_t, 40> positions{};
     const auto timing = calculate_digital_pattern_timing({positions}, 6000);
     ASSERT_TRUE(timing.has_value());
-    EXPECT_EQ(timing->position_us, 500u);
-    EXPECT_EQ(timing->pattern_us, 20000u);
+    EXPECT_EQ(timing->position_us, 500U);
+    EXPECT_EQ(timing->pattern_us, 20000U);
     EXPECT_EQ(timing->position_rate_hz, 2000.0);
     EXPECT_EQ(timing->pattern_rate_hz, 50.0);
     const auto slow = calculate_digital_pattern_timing({positions}, 0.01);
     ASSERT_TRUE(slow.has_value());
-    EXPECT_EQ(slow->position_us, 30'000'000u);
+    EXPECT_EQ(slow->position_us, 30'000'000U);
     EXPECT_FALSE(calculate_digital_pattern_timing({positions}, 0));
     EXPECT_FALSE(calculate_digital_pattern_timing({}, 6000));
 }
@@ -507,7 +507,7 @@ TEST(ProtocolTest, GeneratorFrequencyAndAsymmetricPattern) {
     const auto packets = encode_digital_pattern({asym_positions});
     ASSERT_TRUE(packets.has_value());
     EXPECT_EQ(packets->length, (std::array<uint8_t, 3>{0xBF, 3, 0}));
-    ASSERT_EQ(packets->chunks.size(), 1u);
+    ASSERT_EQ(packets->chunks.size(), 1U);
     EXPECT_EQ(packets->chunks[0][0], 0xB8);
     EXPECT_EQ(packets->chunks[0][1], 1);
     EXPECT_EQ(packets->chunks[0][2], 0x01);
@@ -526,7 +526,7 @@ TEST(ProtocolTest, GeneratorFrequencyAndAsymmetricPattern) {
     replies[0][4] = 0x80;
     const auto decoded = decode_digital_pattern(replies);
     ASSERT_TRUE(decoded.has_value());
-    ASSERT_EQ(decoded->size(), 3u);
+    ASSERT_EQ(decoded->size(), 3U);
     EXPECT_EQ((*decoded)[0], 0x01);
     EXPECT_EQ((*decoded)[1], 0x02);
     EXPECT_EQ((*decoded)[2], 0x80);

@@ -122,12 +122,12 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     auto manifest = json11::Json::parse(read_str(st->manifest), err);
     ASSERT_TRUE(err.empty());
     EXPECT_TRUE(manifest["final"].bool_value());
-    EXPECT_GE(manifest["segments"].array_items().size(), 2u);
+    EXPECT_GE(manifest["segments"].array_items().size(), 2U);
 
     const auto interrupted = sb.recordings().parent_path() / "interrupted";
     ASSERT_TRUE(std::filesystem::create_directory(interrupted));
     const auto& segments = manifest["segments"].array_items();
-    ASSERT_GE(segments.size(), 2u);
+    ASSERT_GE(segments.size(), 2U);
     for (const auto& segment : segments) {
         const auto name = std::filesystem::u8path(segment["file_name"].string_value());
         ASSERT_TRUE(std::filesystem::copy_file(chosen / name, interrupted / name));
@@ -144,7 +144,7 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
         .timeout = std::chrono::seconds(20),
     });
     ASSERT_TRUE(recovered.ok()) << recovered.stdout_bytes << "\n" << recovered.stderr_bytes;
-    EXPECT_EQ(std::filesystem::file_size(tail), 32u);
+    EXPECT_EQ(std::filesystem::file_size(tail), 32U);
     EXPECT_NE(read_str(csv).find("TerminalGapAtSampleIndex"), std::string::npos);
 
     // Visualizar: the GUI observes the signal and stops; nothing is written, and
@@ -180,7 +180,7 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     auto single = peer.call<api::GetStatus>();
     ASSERT_TRUE(single.has_value());
     EXPECT_EQ(single->state, api::State::Finished);
-    EXPECT_EQ(single->blocks, 1u);
+    EXPECT_EQ(single->blocks, 1U);
     EXPECT_NE(single->file, st->file);
 
     peer.close();
@@ -256,7 +256,7 @@ TEST(QuickServiceIntegrationTest, RecoveredReplayTerminalGap) {
             {reinterpret_cast<const uint8_t*>(&hdr), 60});
         os.write(reinterpret_cast<const char*>(&hdr), sizeof(hdr));
 
-        std::vector<float> samples(4000, 1.0f);
+        std::vector<float> samples(4000, 1.0F);
         std::vector<uint8_t> payload(samples.size() * sizeof(float));
         std::memcpy(payload.data(), samples.data(), payload.size());
         for (uint64_t seq = 0; seq < 2; ++seq) {

@@ -18,23 +18,23 @@ TEST(PreviewEnvelopeTest, ImpulsePreservationAcrossAllPositions) {
     };
 
     for (size_t idx : test_indices) {
-        std::vector<float> buffer(buffer_size, 0.0f);
-        buffer[idx] = 8.5f;
+        std::vector<float> buffer(buffer_size, 0.0F);
+        buffer[idx] = 8.5F;
 
         std::vector<float> output;
         hantek::dsp::decimate_min_max_envelope(buffer, target_display_points, output);
 
         ASSERT_EQ(output.size(), target_display_points);
         const float max_val = *std::max_element(output.begin(), output.end());
-        EXPECT_NEAR(max_val, 8.5f, 1e-5f);
+        EXPECT_NEAR(max_val, 8.5F, 1e-5F);
 
-        std::fill(buffer.begin(), buffer.end(), 2.0f);
-        buffer[idx] = -4.2f;
+        std::fill(buffer.begin(), buffer.end(), 2.0F);
+        buffer[idx] = -4.2F;
 
         hantek::dsp::decimate_min_max_envelope(buffer, target_display_points, output);
         ASSERT_EQ(output.size(), target_display_points);
         const float min_val = *std::min_element(output.begin(), output.end());
-        EXPECT_NEAR(min_val, -4.2f, 1e-5f);
+        EXPECT_NEAR(min_val, -4.2F, 1e-5F);
     }
 }
 
@@ -94,34 +94,36 @@ TEST(PreviewEnvelopeTest, ChronologicalOrderingNoPhaseJumps) {
 }
 
 TEST(PreviewEnvelopeTest, OneToOneSmoothTransition) {
-    std::vector<float> small_buffer = {1.0f, 2.5f, -1.2f, 3.4f, 0.0f};
+    std::vector<float> small_buffer = {1.0F, 2.5F, -1.2F, 3.4F, 0.0F};
     std::vector<float> output;
     hantek::dsp::decimate_min_max_envelope(small_buffer, 512, output);
 
     ASSERT_EQ(output.size(), small_buffer.size());
     for (size_t i = 0; i < small_buffer.size(); ++i) {
-        EXPECT_NEAR(output[i], small_buffer[i], 1e-6f);
+        EXPECT_NEAR(output[i], small_buffer[i], 1e-6F);
     }
 
-    std::vector<float> exact_buffer(512, 1.23f);
+    std::vector<float> exact_buffer(512, 1.23F);
     hantek::dsp::decimate_min_max_envelope(exact_buffer, 512, output);
-    ASSERT_EQ(output.size(), 512u);
-    EXPECT_NEAR(output[0], 1.23f, 1e-6f);
+    ASSERT_EQ(output.size(), 512U);
+    EXPECT_NEAR(output[0], 1.23F, 1e-6F);
 }
 
 TEST(PreviewEnvelopeTest, DecimateSampleBatch) {
     hantek::core::SampleBatch batch{};
     batch.sample_rate_hz = 100000.0;
     batch.trigger_sample_index = 2000;
-    batch.channels[0].assign(4000, 0.0f);
-    batch.channels[0][3999] = 12.0f;
-    batch.channels[1].assign(4000, 1.0f);
+    batch.channels[0].assign(4000, 0.0F);
+    batch.channels[0][3999] = 12.0F;
+    batch.channels[1].assign(4000, 1.0F);
 
     auto decimated = hantek::dsp::decimate_sample_batch(batch, 512);
 
-    ASSERT_EQ(decimated.channels[0].size(), 512u);
-    ASSERT_EQ(decimated.channels[1].size(), 512u);
-    EXPECT_NEAR(*std::max_element(decimated.channels[0].begin(), decimated.channels[0].end()), 12.0f, 1e-5f);
+    ASSERT_EQ(decimated.channels[0].size(), 512U);
+    ASSERT_EQ(decimated.channels[1].size(), 512U);
+    EXPECT_NEAR(*std::max_element(decimated.channels[0].begin(),
+                                  decimated.channels[0].end()),
+                12.0F, 1e-5F);
 
     const double orig_span = 3999.0 / batch.sample_rate_hz;
     const double dec_rate = hantek::dsp::decimated_sample_rate(4000, batch.sample_rate_hz, decimated.channels[0].size());
@@ -138,15 +140,17 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
     batch.sequence_id = 42;
     batch.timestamp_seconds = 10.5;
     batch.sample_rate_hz = 50000.0;
-    batch.channels[0].assign(4000, 0.0f);
-    batch.channels[0][3999] = 7.7f;
+    batch.channels[0].assign(4000, 0.0F);
+    batch.channels[0][3999] = 7.7F;
 
     preview.publish(batch);
 
     auto [rev1, snap_display] = preview.read(512, "");
     ASSERT_TRUE(snap_display.has_value());
-    ASSERT_EQ(snap_display->channels[0].size(), 512u);
-    EXPECT_NEAR(*std::max_element(snap_display->channels[0].begin(), snap_display->channels[0].end()), 7.7f, 1e-5f);
+    ASSERT_EQ(snap_display->channels[0].size(), 512U);
+    EXPECT_NEAR(*std::max_element(snap_display->channels[0].begin(),
+                                  snap_display->channels[0].end()),
+                7.7F, 1e-5F);
 
     const double expected_span = 3999.0 / 50000.0;
     const double dec_rate = hantek::dsp::decimated_sample_rate(4000, 50000.0, snap_display->channels[0].size());
@@ -155,8 +159,8 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
 
     auto [rev2, snap_full] = preview.read(0, "");
     ASSERT_TRUE(snap_full.has_value());
-    ASSERT_EQ(snap_full->channels[0].size(), 4000u);
-    EXPECT_NEAR(snap_full->channels[0][3999], 7.7f, 1e-5f);
+    ASSERT_EQ(snap_full->channels[0].size(), 4000U);
+    EXPECT_NEAR(snap_full->channels[0][3999], 7.7F, 1e-5F);
     EXPECT_NEAR(snap_full->sample_rate_hz, 50000.0, 1e-9);
 
     hantek::service::Preview::GapStatus retained_gaps;
@@ -167,7 +171,7 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
     EXPECT_EQ(preview.share(shared_rev).second, nullptr);
 
     batch.sequence_id = 43;
-    batch.channels[0].assign(2, -1.0f);
+    batch.channels[0].assign(2, -1.0F);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     auto next = preview.share(shared_rev).second;
     while (!next && std::chrono::steady_clock::now() < deadline) {
@@ -178,45 +182,45 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
         }
     }
     ASSERT_TRUE(next != nullptr);
-    EXPECT_EQ(next->sequence_id, 43u);
+    EXPECT_EQ(next->sequence_id, 43U);
     EXPECT_EQ(next->channels[0], batch.channels[0]);
-    EXPECT_EQ(retained->sequence_id, 42u);
-    EXPECT_EQ(retained->channels[0].size(), 4000u);
-    EXPECT_NEAR(retained->channels[0].back(), 7.7f, 1e-5f);
+    EXPECT_EQ(retained->sequence_id, 42U);
+    EXPECT_EQ(retained->channels[0].size(), 4000U);
+    EXPECT_NEAR(retained->channels[0].back(), 7.7F, 1e-5F);
 
     preview.begin_usb_recovery(44);
     hantek::service::Preview::GapStatus pending_gaps;
     const auto [pending_rev, emptied] = preview.share("", &pending_gaps);
     ASSERT_TRUE(emptied != nullptr);
-    EXPECT_EQ(emptied->max_voltage_sample_count(), 0u);
+    EXPECT_EQ(emptied->max_voltage_sample_count(), 0U);
     EXPECT_FALSE(retained_gaps.pending.has_value());
-    EXPECT_EQ(pending_gaps.pending, 44u);
+    EXPECT_EQ(pending_gaps.pending, 44U);
     EXPECT_EQ(preview.share(pending_rev, &pending_gaps).second, nullptr);
-    EXPECT_EQ(pending_gaps.pending, 44u);
-    EXPECT_EQ(next->sequence_id, 43u);
+    EXPECT_EQ(pending_gaps.pending, 44U);
+    EXPECT_EQ(next->sequence_id, 43U);
     EXPECT_EQ(next->channels[0], batch.channels[0]);
 }
 
 TEST(PreviewEnvelopeTest, MissingSamplesBreakReducedTrace) {
-    std::vector<float> input(24, 1.0f);
+    std::vector<float> input(24, 1.0F);
     input[10] = std::numeric_limits<float>::quiet_NaN();
     input[17] = std::numeric_limits<float>::infinity();
-    input[22] = 5.0f;
+    input[22] = 5.0F;
     std::vector<float> output;
     std::vector<size_t> positions;
     hantek::dsp::decimate_min_max_envelope(input, 8, output, &positions);
 
-    ASSERT_EQ(output.size(), 8u);
+    ASSERT_EQ(output.size(), 8U);
     ASSERT_EQ(positions.size(), output.size());
-    EXPECT_EQ(output[0], 1.0f);
-    EXPECT_EQ(output[1], 1.0f);
+    EXPECT_EQ(output[0], 1.0F);
+    EXPECT_EQ(output[1], 1.0F);
     for (size_t i = 2; i < 6; ++i) {
         EXPECT_TRUE(std::isnan(output[i]));
     }
-    EXPECT_EQ(positions[2], 6u);
-    EXPECT_EQ(positions[5], 17u);
-    EXPECT_EQ(output[7], 5.0f);
-    EXPECT_EQ(positions[7], 22u);
+    EXPECT_EQ(positions[2], 6U);
+    EXPECT_EQ(positions[5], 17U);
+    EXPECT_EQ(output[7], 5.0F);
+    EXPECT_EQ(positions[7], 22U);
 }
 
 TEST(PreviewEnvelopeTest, RawPreviewAppliesInversionAfterConversion) {
@@ -225,17 +229,17 @@ TEST(PreviewEnvelopeTest, RawPreviewAppliesInversionAfterConversion) {
     batch.raw_channels[2] = {2048, 2548};
     batch.transforms[2].inverted = true;
     batch.transforms[2].unit = hantek::core::PhysicalUnit::Amperes;
-    batch.transforms[2].v_per_lsb = 0.00125f;
-    batch.transforms[2].cal_gain = 2.0f;
-    batch.transforms[2].cal_zero = 2040.0f;
-    batch.transforms[2].cal_offset = 0.5f;
-    batch.transforms[2].probe_attenuation = 10.0f;
+    batch.transforms[2].v_per_lsb = 0.00125F;
+    batch.transforms[2].cal_gain = 2.0F;
+    batch.transforms[2].cal_zero = 2040.0F;
+    batch.transforms[2].cal_offset = 0.5F;
+    batch.transforms[2].probe_attenuation = 10.0F;
     preview.publish(batch);
     auto [revision, result] = preview.read(0, "");
     ASSERT_TRUE(result.has_value());
-    ASSERT_EQ(result->channels[2].size(), 2u);
+    ASSERT_EQ(result->channels[2].size(), 2U);
     EXPECT_EQ(result->transforms[2].unit, hantek::core::PhysicalUnit::Amperes);
-    EXPECT_NEAR(result->channels[2][0], -0.7f, 1e-6f);
-    EXPECT_NEAR(result->channels[2][1], -13.2f, 1e-6f);
-    EXPECT_EQ(batch.raw_channels[2][1], 2548u);
+    EXPECT_NEAR(result->channels[2][0], -0.7F, 1e-6F);
+    EXPECT_NEAR(result->channels[2][1], -13.2F, 1e-6F);
+    EXPECT_EQ(batch.raw_channels[2][1], 2548U);
 }

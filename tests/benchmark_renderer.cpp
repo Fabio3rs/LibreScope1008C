@@ -25,15 +25,16 @@ struct SceneGraphSimStats {
     size_t memory_bytes{0};
 };
 
-static std::vector<float> generate_synthetic_samples(size_t count, float freq = 1000.0f) {
+static std::vector<float> generate_synthetic_samples(size_t count,
+                                                     float freq = 1000.0F) {
     std::vector<float> data(count);
-    float dt = 1.0f / 200000.0f;
+    float dt = 1.0F / 200000.0F;
     for (size_t i = 0; i < count; ++i) {
         float t = i * dt;
         // Senoide com transiente estreito de ignição periódica a cada 2000 amostras
-        float val = 2.0f * std::sin(2.0f * 3.14159265f * freq * t);
+        float val = 2.0F * std::sin(2.0F * 3.14159265F * freq * t);
         if (i % 2000 < 5) {
-            val += 8.5f; // Pico estreito de centelha
+            val += 8.5F; // Pico estreito de centelha
         }
         data[i] = val;
     }
@@ -45,8 +46,8 @@ static QPainterSimStats benchmark_qpainter_path(const std::vector<float>& sample
     std::vector<double> frame_times_us;
     frame_times_us.reserve(iterations);
 
-    float y_mid = height * 0.5f;
-    float pixels_per_volt = (height / 8.0f) / 1.0f;
+    float y_mid = height * 0.5F;
+    float pixels_per_volt = (height / 8.0F) / 1.0F;
 
     for (int it = 0; it < iterations; ++it) {
         auto t0 = std::chrono::high_resolution_clock::now();
@@ -55,14 +56,14 @@ static QPainterSimStats benchmark_qpainter_path(const std::vector<float>& sample
         for (size_t ch = 0; ch < channels; ++ch) {
             // Em QPainter, traçar polylines de milhões de pontos gera objetos QPointF na heap/stack
             float dx = width / static_cast<float>(samples.size() > 1 ? samples.size() - 1 : 1);
-            float accum = 0.0f;
+            float accum = 0.0F;
             for (size_t i = 0; i < samples.size(); ++i) {
                 float x = i * dx;
                 float y = y_mid - samples[i] * pixels_per_volt;
                 accum += x + y;
                 total_points++;
             }
-            if (accum == 0.12345f) {
+            if (accum == 0.12345F) {
                 std::cout << " "; // Evita eliminação por otimizador
             }
         }
@@ -91,8 +92,8 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
     std::vector<double> frame_times_us;
     frame_times_us.reserve(iterations);
 
-    float y_mid = height * 0.5f;
-    float pixels_per_volt = (height / 8.0f) / 1.0f;
+    float y_mid = height * 0.5F;
+    float pixels_per_volt = (height / 8.0F) / 1.0F;
     size_t target_pixels = static_cast<size_t>(width);
 
     size_t total_vertices_per_frame = 0;
@@ -107,7 +108,7 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
             if (n_samples > target_pixels * 2) {
                 // Min/Max decimation
                 double samples_per_pixel = static_cast<double>(n_samples) / static_cast<double>(target_pixels);
-                float accum = 0.0f;
+                float accum = 0.0F;
 
                 for (size_t px = 0; px < target_pixels; ++px) {
                     size_t start_idx = static_cast<size_t>(px * samples_per_pixel);
@@ -130,7 +131,7 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
                     accum += x + y1 + y2;
                     total_vertices_per_frame += 2;
                 }
-                if (accum == 0.12345f) {
+                if (accum == 0.12345F) {
                     std::cout << " ";
                 }
             } else {
@@ -169,8 +170,8 @@ int main() {
               << " livre para o processamento de sinal em tempo real e a gravacao headless.\n"
               << "========================================================================================\n\n";
 
-    const float screen_width = 1920.0f; // 1080p
-    const float screen_height = 1080.0f;
+    const float screen_width = 1920.0F; // 1080p
+    const float screen_height = 1080.0F;
 
     std::vector<size_t> sample_sizes = {10'000, 100'000, 1'000'000};
     std::vector<size_t> channel_counts = {1, 4, 8};

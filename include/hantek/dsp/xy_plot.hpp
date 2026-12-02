@@ -9,8 +9,8 @@
 namespace hantek::dsp {
 
 struct XyPoint {
-    float x{0.0f};
-    float y{0.0f};
+    float x{0.0F};
+    float y{0.0F};
     bool valid{true}; // Se false, indica gap ou descontinuidade de traço
 };
 
@@ -20,10 +20,10 @@ struct XyResult {
     core::PhysicalUnit unit_y{core::PhysicalUnit::Volts};
     double estimated_phase_deg{0.0}; // Defasagem angular estimada em graus (0° a 180°)
     bool phase_valid{false};
-    float min_x{0.0f};
-    float max_x{0.0f};
-    float min_y{0.0f};
-    float max_y{0.0f};
+    float min_x{0.0F};
+    float max_x{0.0F};
+    float min_y{0.0F};
+    float max_y{0.0F};
     bool valid{false};
 };
 

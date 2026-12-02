@@ -121,9 +121,9 @@ private:
 // ============================================================================
 // Architecture D: Independent Zstd Frames + Skippable Metadata & Checkpoints
 // ============================================================================
-inline constexpr uint32_t kArchDSessionMagic = 0x184D2A50u;
-inline constexpr uint32_t kArchDChunkMagic = 0x184D2A51u;
-inline constexpr uint32_t kArchDCheckpointMagic = 0x184D2A52u;
+inline constexpr uint32_t kArchDSessionMagic = 0x184D2A50U;
+inline constexpr uint32_t kArchDChunkMagic = 0x184D2A51U;
+inline constexpr uint32_t kArchDCheckpointMagic = 0x184D2A52U;
 
 #pragma pack(push, 1)
 struct ArchDSessionMeta {
@@ -221,7 +221,7 @@ private:
 // ============================================================================
 inline constexpr std::array<uint8_t, 8> kArchEFileMagic{'L', 'S', 'E', 'X', 'P', 'C', '1', '\0'};
 inline constexpr std::array<uint8_t, 8> kArchEFooterMagic{'L', 'S', 'E', 'X', 'E', 'N', 'D', '\0'};
-inline constexpr uint32_t kArchEChunkSync = 0x4C534348u; // "LSCH"
+inline constexpr uint32_t kArchEChunkSync = 0x4C534348U; // "LSCH"
 
 enum ArchEFlags : uint8_t {
     ArchE_UncompressedFallback = 0x01,

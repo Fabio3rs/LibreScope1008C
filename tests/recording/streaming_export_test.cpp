@@ -50,10 +50,11 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 500, uint8_t channel_
     b.source = core::SignalSource::UsbHardware;
     b.time_quality = core::TimeQuality::HardwareClock;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (channel_mask & (1u << ch)) {
+        if (channel_mask & (1U << ch)) {
             b.channels[ch].resize(points);
             for (size_t i = 0; i < points; ++i) {
-                b.channels[ch][i] = static_cast<float>((ch + 1) * 0.5f + std::sin((i + seq * points) * 0.01f));
+                b.channels[ch][i] = static_cast<float>(
+                    (ch + 1) * 0.5F + std::sin((i + seq * points) * 0.01F));
             }
         }
     }
@@ -382,7 +383,7 @@ void test_scope_csv_export_selection() {
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(input, 1000.0, 1)));
     auto first = make_batch(0, 4, 1);
-    first.channels[0] = {-0.8f, -0.6f, 0.6f, 0.8f};
+    first.channels[0] = {-0.8F, -0.6F, 0.6F, 0.8F};
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(first)));
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(2, 2, 1))));
     EXPECT_TRUE(static_cast<bool>(writer.close()));
@@ -458,7 +459,7 @@ void test_export_mixed_segment_layout() {
                                 rate, mask, SampleStorageFormat::Float32_Volts, 0, segment)));
         auto batch = make_batch(segment, 2, mask);
         batch.host_timestamp_ns = segment == 0 ? 2'000'000'000ULL : 1'000'000'000ULL;
-        batch.channels[segment].assign(2, 1.0f + segment);
+        batch.channels[segment].assign(2, 1.0F + segment);
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
         EXPECT_TRUE(static_cast<bool>(writer.close()));
     }
@@ -584,8 +585,8 @@ void test_export_nonfinite_samples() {
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 1000, 1)));
     auto batch = make_batch(0, 4, 1);
-    batch.channels[0] = {1.0f, std::numeric_limits<float>::infinity(),
-                         std::numeric_limits<float>::quiet_NaN(), 4.0f};
+    batch.channels[0] = {1.0F, std::numeric_limits<float>::infinity(),
+                         std::numeric_limits<float>::quiet_NaN(), 4.0F};
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch) && writer.close()));
     IndexedCaptureReader reader;
     EXPECT_TRUE(static_cast<bool>(reader.open_file(source)));

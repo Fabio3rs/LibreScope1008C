@@ -9,32 +9,48 @@ namespace hantek::dsp {
 static std::pair<std::string_view, float> base_unit_factor(core::PhysicalUnit unit) {
     using core::PhysicalUnit;
     switch (unit) {
-        case PhysicalUnit::Volts:        return {"V", 1.0f};
-        case PhysicalUnit::Millivolts:   return {"V", 1e-3f};
-        case PhysicalUnit::Kilovolts:    return {"V", 1e3f};
-        case PhysicalUnit::Amperes:      return {"A", 1.0f};
-        case PhysicalUnit::Milliamperes: return {"A", 1e-3f};
-        case PhysicalUnit::Celsius:      return {"°C", 1.0f};
-        case PhysicalUnit::Hertz:        return {"Hz", 1.0f};
-        case PhysicalUnit::Seconds:      return {"s", 1.0f};
-        case PhysicalUnit::Bar:          return {"bar", 1.0f};
-        case PhysicalUnit::Psi:          return {"psi", 1.0f};
-        case PhysicalUnit::KPa:          return {"kPa", 1.0f};
-        case PhysicalUnit::Watts:        return {"W", 1.0f};
-        case PhysicalUnit::Ohms:         return {"Ω", 1.0f};
-        case PhysicalUnit::VoltsSquared: return {"V²", 1.0f};
-        case PhysicalUnit::Unitless:     return {"", 1.0f};
-        case PhysicalUnit::RawCounts:    return {"counts", 1.0f};
+        case PhysicalUnit::Volts:
+            return {"V", 1.0F};
+        case PhysicalUnit::Millivolts:
+            return {"V", 1e-3F};
+        case PhysicalUnit::Kilovolts:
+            return {"V", 1e3F};
+        case PhysicalUnit::Amperes:
+            return {"A", 1.0F};
+        case PhysicalUnit::Milliamperes:
+            return {"A", 1e-3F};
+        case PhysicalUnit::Celsius:
+            return {"°C", 1.0F};
+        case PhysicalUnit::Hertz:
+            return {"Hz", 1.0F};
+        case PhysicalUnit::Seconds:
+            return {"s", 1.0F};
+        case PhysicalUnit::Bar:
+            return {"bar", 1.0F};
+        case PhysicalUnit::Psi:
+            return {"psi", 1.0F};
+        case PhysicalUnit::KPa:
+            return {"kPa", 1.0F};
+        case PhysicalUnit::Watts:
+            return {"W", 1.0F};
+        case PhysicalUnit::Ohms:
+            return {"Ω", 1.0F};
+        case PhysicalUnit::VoltsSquared:
+            return {"V²", 1.0F};
+        case PhysicalUnit::Unitless:
+            return {"", 1.0F};
+        case PhysicalUnit::RawCounts:
+            return {"counts", 1.0F};
     }
-    return {"", 1.0f};
+    return {"", 1.0F};
 }
 
 std::pair<core::PhysicalUnit, std::string>
 MathProcessor::derive_unit(MathOperator op, core::PhysicalUnit unit_a, core::PhysicalUnit unit_b,
                            float& scale_a, float& scale_b) {
     using core::PhysicalUnit;
-    scale_a = 1.0f;
-    scale_b = 1.0f;
+    scale_a = 1.0F;
+    scale_b = 1.0F;
 
     if (op == MathOperator::Invert) {
         return {unit_a, ""};
@@ -127,7 +143,7 @@ float divide_sample(float numerator, float denominator, MathResult& result) {
     if (!std::isfinite(numerator) || !std::isfinite(denominator)) {
         return invalid;
     }
-    if (std::abs(denominator) < 1e-7f) {
+    if (std::abs(denominator) < 1e-7F) {
         result.division_by_zero_occurred = true;
         return invalid;
     }
@@ -179,8 +195,8 @@ MathResult MathProcessor::compute(
         return result;
     }
 
-    float scale_a = 1.0f;
-    float scale_b = 1.0f;
+    float scale_a = 1.0F;
+    float scale_b = 1.0F;
     auto [derived_unit, err_msg] = derive_unit(op, unit_a, unit_b, scale_a, scale_b);
 
     if (!err_msg.empty()) {
@@ -214,7 +230,7 @@ MathResult MathProcessor::compute(
         const float* a = samples_a.data();
         const float* b = samples_b.data();
 
-        if (scale_a == 1.0f && scale_b == 1.0f) {
+        if (scale_a == 1.0F && scale_b == 1.0F) {
             switch (op) {
                 case MathOperator::Add:
                     for (size_t i = 0; i < len; ++i) {
@@ -285,7 +301,7 @@ MathResult MathProcessor::compute(
         for (size_t i = 0; i < len; ++i) {
             const double pos_b = static_cast<double>(i) * step_b + offset_b;
 
-            float vb = 0.0f;
+            float vb = 0.0F;
             if (!std::isfinite(pos_b) || pos_b < 0.0 || pos_b > b_max_idx) {
                 // Fora do intervalo temporal de B
                 result.samples[i] = std::numeric_limits<float>::quiet_NaN();
@@ -307,7 +323,7 @@ MathResult MathProcessor::compute(
             vb *= scale_b;
 
             const float va = samples_a[i] * scale_a;
-            float vr = 0.0f;
+            float vr = 0.0F;
 
             switch (op) {
                 case MathOperator::Add:

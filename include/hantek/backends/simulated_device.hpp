@@ -22,10 +22,10 @@ enum class SyntheticWaveform {
 
 struct SyntheticChannelParams {
     SyntheticWaveform waveform{SyntheticWaveform::Sine};
-    float frequency_hz{100.0f};
-    float amplitude_volts{5.0f};
-    float offset_volts{0.0f};
-    float phase_rad{0.0f};
+    float frequency_hz{100.0F};
+    float amplitude_volts{5.0F};
+    float offset_volts{0.0F};
+    float phase_rad{0.0F};
 };
 
 class SimulatedDevice : public core::IDevice {

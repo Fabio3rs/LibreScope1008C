@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         std::cerr << "Expected --sync-on-close\n";
         return 2;
     }
-    const auto channel_mask = static_cast<uint8_t>((1u << channels) - 1u);
+    const auto channel_mask = static_cast<uint8_t>((1U << channels) - 1U);
     constexpr double hz = 200000;
     backends::SimulatedDevice sim;
     if (!sim.open() ||

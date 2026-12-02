@@ -17,33 +17,33 @@ TEST(DspTest, DutyCycleMeasurement50Percent) {
     samples.reserve(300);
     for (int cycle = 0; cycle < 3; ++cycle) {
         for (int i = 0; i < 50; ++i) {
-            samples.push_back(5.0f);
+            samples.push_back(5.0F);
         }
         for (int i = 0; i < 50; ++i) {
-            samples.push_back(0.0f);
+            samples.push_back(0.0F);
         }
     }
 
     auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
     ASSERT_TRUE(meas.has_value());
-    EXPECT_NEAR(meas->duty_cycle_percent, 50.0f, 1.0f);
-    EXPECT_NEAR(meas->period_sec, 0.001f, 1e-4f);
+    EXPECT_NEAR(meas->duty_cycle_percent, 50.0F, 1.0F);
+    EXPECT_NEAR(meas->period_sec, 0.001F, 1e-4F);
 }
 
 TEST(DspTest, DutyCycleMeasurement60Percent) {
     std::vector<float> samples;
     for (int cycle = 0; cycle < 3; ++cycle) {
         for (int i = 0; i < 60; ++i) {
-            samples.push_back(5.0f);
+            samples.push_back(5.0F);
         }
         for (int i = 0; i < 40; ++i) {
-            samples.push_back(0.0f);
+            samples.push_back(0.0F);
         }
     }
 
     auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
     ASSERT_TRUE(meas.has_value());
-    EXPECT_NEAR(meas->duty_cycle_percent, 60.0f, 1.5f);
+    EXPECT_NEAR(meas->duty_cycle_percent, 60.0F, 1.5F);
 }
 
 TEST(DspTest, PulseWidth25Percent) {
@@ -51,16 +51,16 @@ TEST(DspTest, PulseWidth25Percent) {
     samples.reserve(300);
     for (int cycle = 0; cycle < 3; ++cycle) {
         for (int i = 0; i < 25; ++i) {
-            samples.push_back(12.0f);
+            samples.push_back(12.0F);
         }
         for (int i = 0; i < 75; ++i) {
-            samples.push_back(0.0f);
+            samples.push_back(0.0F);
         }
     }
 
     auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
     ASSERT_TRUE(meas.has_value());
-    EXPECT_NEAR(meas->duty_cycle_percent, 25.0f, 1.0f);
+    EXPECT_NEAR(meas->duty_cycle_percent, 25.0F, 1.0F);
 }
 
 TEST(DspTest, PulseDoesNotCrossInvalidSamples) {
@@ -76,32 +76,35 @@ TEST(DspTest, PulseDoesNotCrossInvalidSamples) {
 }
 
 TEST(DspTest, SoftTriggerDetection) {
-    std::vector<float> sine = {-2.0f, -1.0f, 0.1f, 1.5f, 2.0f, 1.5f, -0.5f, -2.0f};
+    std::vector<float> sine = {-2.0F, -1.0F, 0.1F,  1.5F,
+                               2.0F,  1.5F,  -0.5F, -2.0F};
 
-    auto trig_rise = SignalProcessor::find_trigger_point(sine, core::TriggerSlope::Rising, 0.0f);
+    auto trig_rise = SignalProcessor::find_trigger_point(
+        sine, core::TriggerSlope::Rising, 0.0F);
     ASSERT_TRUE(trig_rise.has_value());
-    EXPECT_EQ(*trig_rise, 2u);
+    EXPECT_EQ(*trig_rise, 2U);
 
-    auto trig_fall = SignalProcessor::find_trigger_point(sine, core::TriggerSlope::Falling, 0.0f);
+    auto trig_fall = SignalProcessor::find_trigger_point(
+        sine, core::TriggerSlope::Falling, 0.0F);
     ASSERT_TRUE(trig_fall.has_value());
-    EXPECT_EQ(*trig_fall, 6u);
+    EXPECT_EQ(*trig_fall, 6U);
 }
 
 TEST(DspTest, DecimationAndInterpolation) {
-    std::vector<float> in = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
+    std::vector<float> in = {1.0F, 2.0F, 3.0F, 4.0F, 5.0F};
 
     auto dec = SignalProcessor::decimate(in, 3);
-    ASSERT_EQ(dec.size(), 3u);
-    EXPECT_NEAR(dec[0], 1.0f, 0.1f);
-    EXPECT_NEAR(dec[1], 2.5f, 0.1f);
-    EXPECT_NEAR(dec[2], 4.5f, 0.1f);
+    ASSERT_EQ(dec.size(), 3U);
+    EXPECT_NEAR(dec[0], 1.0F, 0.1F);
+    EXPECT_NEAR(dec[1], 2.5F, 0.1F);
+    EXPECT_NEAR(dec[2], 4.5F, 0.1F);
 
-    std::vector<float> pair = {0.0f, 10.0f};
+    std::vector<float> pair = {0.0F, 10.0F};
     auto interp = SignalProcessor::interpolate_linear_2x(pair);
-    ASSERT_EQ(interp.size(), 3u);
-    EXPECT_NEAR(interp[0], 0.0f, 1e-6f);
-    EXPECT_NEAR(interp[1], 5.0f, 1e-6f);
-    EXPECT_NEAR(interp[2], 10.0f, 1e-6f);
+    ASSERT_EQ(interp.size(), 3U);
+    EXPECT_NEAR(interp[0], 0.0F, 1e-6F);
+    EXPECT_NEAR(interp[1], 5.0F, 1e-6F);
+    EXPECT_NEAR(interp[2], 10.0F, 1e-6F);
 }
 
 TEST(DspTest, PreMeasAndCalibratedVpp) {
@@ -116,7 +119,7 @@ TEST(DspTest, PreMeasAndCalibratedVpp) {
     EXPECT_GT(vpp, 0.0);
     EXPECT_NEAR(vpp, (8.0 / 4095.0) * 4096.0, 0.1);
 
-    std::vector<float> step = {0.0f, 0.0f, 0.1f, 0.5f, 0.9f, 1.0f, 1.0f};
+    std::vector<float> step = {0.0F, 0.0F, 0.1F, 0.5F, 0.9F, 1.0F, 1.0F};
     auto rise = SignalProcessor::calculate_rise_time(step, 1e-6);
     ASSERT_TRUE(rise.has_value());
     EXPECT_GT(*rise, 0.0);
@@ -158,7 +161,7 @@ TEST(DspTest, FftDbvScalingAndWindows) {
     double delta_db = res_flattop_peak.peak_magnitude - res_flattop_rms.peak_magnitude;
     EXPECT_NEAR(delta_db, 3.0103, 0.05);
 
-    std::vector<float> dc_signal(n, 2.0f);
+    std::vector<float> dc_signal(n, 2.0F);
     auto res_dc = FftProcessor::compute(dc_signal, fs, FftWindowType::Rectangular, FftScaleType::Linear, n);
     EXPECT_NEAR(res_dc.magnitudes[0], 2.0, 1e-4);
 }
@@ -194,7 +197,7 @@ TEST(DspTest, FftNyquistBinScaling) {
     constexpr double fs = 16'000.0;
     std::vector<float> samples(n);
     for (size_t i = 0; i < n; ++i) {
-        samples[i] = i % 2 == 0 ? 1.0f : -1.0f;
+        samples[i] = i % 2 == 0 ? 1.0F : -1.0F;
     }
 
     for (const auto scale : {FftScaleType::Linear, FftScaleType::Decibels, FftScaleType::DecibelsRms}) {
@@ -218,15 +221,15 @@ TEST(DspTest, BatchFrequencyPartialPeriods) {
         auto& samples = batch.channels[0];
         samples.clear();
         for (size_t i = 0; i < 348; ++i) {
-            samples.push_back((i + phase) % 100 < 50 ? 1.8f : -0.2f);
+            samples.push_back((i + phase) % 100 < 50 ? 1.8F : -0.2F);
         }
         EXPECT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 1000.0, 0.01);
     }
-    batch.channels[0] = {-0.2f, 1.8f, 1.8f, -0.2f};
+    batch.channels[0] = {-0.2F, 1.8F, 1.8F, -0.2F};
     EXPECT_EQ(batch.calculate_statistics(0).estimated_freq_hz, 0.0);
     batch.channels[0] = {1, 0, 0, 0, 1, 0, 0};
     EXPECT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 25000.0, 0.01);
-    batch.channels[0] = {0.5f, 1, 0, 0, 1};
+    batch.channels[0] = {0.5F, 1, 0, 0, 1};
     EXPECT_EQ(batch.calculate_statistics(0).estimated_freq_hz, 0.0);
 }
 
@@ -239,27 +242,31 @@ TEST(DspTest, EdgeMeasurementsRejectNonfiniteInput) {
     }
     const auto inf = std::numeric_limits<float>::infinity();
     const std::array<float, 5> signal{-1, inf, -1, 1, -1};
-    EXPECT_EQ(SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Rising, 0), 3u);
-    EXPECT_EQ(SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Falling, 0), 4u);
+    EXPECT_EQ(SignalProcessor::find_trigger_point(
+                  signal, core::TriggerSlope::Rising, 0),
+              3U);
+    EXPECT_EQ(SignalProcessor::find_trigger_point(
+                  signal, core::TriggerSlope::Falling, 0),
+              4U);
     EXPECT_FALSE(SignalProcessor::find_trigger_point(signal, core::TriggerSlope::Falling, inf));
 }
 
 TEST(DspTest, ResamplingPreservesGapsAndFiniteValues) {
     const auto high = std::numeric_limits<float>::max();
     const auto gap = std::numeric_limits<float>::quiet_NaN();
-    const std::array<float, 4> samples{high, high, 1.0f, gap};
+    const std::array<float, 4> samples{high, high, 1.0F, gap};
     const auto reduced = SignalProcessor::decimate(samples, 2);
-    ASSERT_EQ(reduced.size(), 2u);
+    ASSERT_EQ(reduced.size(), 2U);
     EXPECT_EQ(reduced[0], high);
     EXPECT_TRUE(std::isnan(reduced[1]));
 
-    const std::array<float, 4> trace{1.0f, gap, 3.0f, 5.0f};
+    const std::array<float, 4> trace{1.0F, gap, 3.0F, 5.0F};
     const auto expanded = SignalProcessor::interpolate_linear_2x(trace);
-    ASSERT_EQ(expanded.size(), 7u);
-    EXPECT_EQ(expanded[0], 1.0f);
-    EXPECT_EQ(expanded[4], 3.0f);
-    EXPECT_EQ(expanded[5], 4.0f);
-    EXPECT_EQ(expanded[6], 5.0f);
+    ASSERT_EQ(expanded.size(), 7U);
+    EXPECT_EQ(expanded[0], 1.0F);
+    EXPECT_EQ(expanded[4], 3.0F);
+    EXPECT_EQ(expanded[5], 4.0F);
+    EXPECT_EQ(expanded[6], 5.0F);
     EXPECT_TRUE(std::isnan(expanded[1]));
     EXPECT_TRUE(std::isnan(expanded[2]));
     EXPECT_TRUE(std::isnan(expanded[3]));
