@@ -420,6 +420,8 @@ enum class RecoveryClassification : uint8_t {
     // The container is intact, but a stored source block CRC or completion
     // trailer is invalid. Reconstruction preserves those bytes.
     SourceCrcMismatchPreserved = 4,
+    // The container held all blocks, but the source completion totals were wrong.
+    SourceTrailerTotalsMismatchPreserved = 5,
 };
 
 struct RecoveryReport {
@@ -437,9 +439,8 @@ struct RecoveryReport {
     bool lsrec_trailer_restored{false};
     uint64_t fragments_read{0};       // stored slices; blocks_recovered counts logical LSREC blocks
     uint64_t blocks_dropped{0};       // logical blocks abandoned by SplitReassembler
-    // The source's LSEND01 trailer counts other totals than the blocks rebuilt:
-    // a slice is missing (undetectable when block CRCs are omitted) or the source
-    // trailer is inconsistent. The trailer is then not restored.
+    // LSEND01 totals differ from the rebuilt blocks. The trailer is preserved
+    // when the container independently accounts for every recovered block.
     bool trailer_totals_mismatch{false};
 };
 

@@ -125,6 +125,8 @@ Registrada no CTest como `TestCaptureRotation`, com 5 baterias de testes:
 
 O gravador gera `<nome-base>.manifest.json` ao lado dos segmentos. Após fechar cada segmento intermediário, publica atomicamente um checkpoint com `final: false` e os segmentos fechados. Ao fechar a sessão, publica a versão com `final: true` e a causa de encerramento. Falha na publicação retorna erro. O checkpoint anterior permanece disponível quando a nova versão não pode ser publicada.
 
+O campo `final: true` descreve o encerramento da sessão. Quando a sincronização do diretório é solicitada e falha depois da publicação da versão final, o manifesto pode permanecer visível com `final: true` e a causa original do encerramento. Nesse caso, `close()` retorna `IoError` e a durabilidade do manifesto após uma queda de energia fica sem confirmação.
+
 A abertura exclusiva recusa manifesto já existente, e a sessão só substitui o manifesto depois de ter publicado um com sucesso: um arquivo que surja no destino durante a gravação é preservado e a publicação reporta erro. Com `--sync-on-close`, `segments` lista apenas segmentos sincronizados; depois de uma falha de `fsync`, os demais segmentos fechados aparecem em `unconfirmed_segments` (ver `capture-durability-and-recovery.md`). Sessões com nomes-base distintos podem compartilhar um diretório. Um segmento ainda aberto no instante de uma interrupção pode estar ausente do último checkpoint. A descoberta desse segmento e a sincronização durável continuam em validação.
 
 ## Identidade de sessão no LSREC v5 e no manifesto v2 (C07)

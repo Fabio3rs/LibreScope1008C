@@ -1648,10 +1648,13 @@ bool ArchEV2Reader::load_chunk_disk_header(
         if (!impl_->file) return false;
     }
 
-    if (out_bytes_read) {
-        *out_bytes_read += sizeof(out_hdr) + out_groups.size() * sizeof(ArchEV2GroupDesc) +
-                           out_envs.size() * sizeof(ArchEV2Envelope);
+    const uint64_t header_bytes = sizeof(out_hdr) + out_groups.size() * sizeof(ArchEV2GroupDesc) +
+                                  out_envs.size() * sizeof(ArchEV2Envelope);
+    if (header_bytes + out_hdr.block_dir_stored_bytes + out_hdr.payload_total_stored_bytes !=
+        entry.chunk_total_bytes) {
+        return false;
     }
+    if (out_bytes_read) *out_bytes_read += header_bytes;
 
     if (group_table_crc(out_groups, out_envs) != out_hdr.group_table_crc32) return false;
     uint64_t expected_pay = 0;
@@ -2420,8 +2423,22 @@ bool ArchEV2Reader::inspect_source_trailer(RecoveryReport& report) const noexcep
 }
 
 bool ArchEV2Reader::recovered_all_blocks(const RecoveryReport& report) const noexcept {
-    return used_footer_ && report.chunks_lost == 0 && report.blocks_dropped == 0 &&
-           !report.trailer_totals_mismatch;
+    if (!used_footer_ || report.chunks_lost != 0 || report.blocks_dropped != 0 ||
+        report.fragments_read != total_blocks() ||
+        report.samples_recovered_per_ch != total_samples_per_channel()) {
+        return false;
+    }
+    if (report.trailer_totals_mismatch) {
+        // Require full coverage of the data region before attributing the
+        // mismatch to the source. A valid index can allow holes between chunks.
+        uint64_t offset = data_start_;
+        for (const auto& entry : index_) {
+            if (entry.file_offset != offset) return false;
+            offset += entry.chunk_total_bytes;
+        }
+        return offset == data_end_;
+    }
+    return true;
 }
 
 void ArchEV2Reader::classify_recovery(RecoveryReport& report, bool terminal_gap) const noexcept {
@@ -2431,13 +2448,27 @@ void ArchEV2Reader::classify_recovery(RecoveryReport& report, bool terminal_gap)
                                     report.source_crc_mismatches == 0;
     if (!all_blocks_recovered) {
         report.classification = RecoveryClassification::ContainerCorruptedRecovered;
+    } else if (report.trailer_totals_mismatch) {
+        report.classification = RecoveryClassification::SourceTrailerTotalsMismatchPreserved;
     } else if (report.source_crc_mismatches > 0 || report.source_trailer_invalid) {
         report.classification = RecoveryClassification::SourceCrcMismatchPreserved;
-    } else if (terminal_gap || lsrec_trailer_.empty()) {
+    } else if (report.gaps_preserved || lsrec_trailer_.empty()) {
         report.classification = RecoveryClassification::ValidIncompleteOrGaps;
     } else {
         report.classification = RecoveryClassification::ByteExactComplete;
     }
+}
+
+static void record_recovered_block(RecoveryReport& report, std::optional<uint64_t>& expected_sequence,
+                                   const ArchEV2BlockMeta& block) {
+    if (expected_sequence && block.seq_id != *expected_sequence) {
+        report.sequences_continuous = false;
+        report.gaps_preserved = true;
+    }
+    expected_sequence = block.seq_id + 1;
+    report.gaps_preserved |= (block.flags & recording::Flag_GapDetected) != 0;
+    ++report.blocks_recovered;
+    report.samples_recovered_per_ch += block.points_per_channel;
 }
 
 bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
@@ -2452,8 +2483,7 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
                         lsrec_header_.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
 
     size_t chunks_bad = corrupted_chunks_skipped_;
-    bool prev_seq_valid = false;
-    uint64_t expected_seq = 0;
+    std::optional<uint64_t> expected_sequence;
 
     // Stored block CRCs are checked against the payload they cover, so a source
     // that was already damaged is reported instead of passing as verified.
@@ -2479,15 +2509,7 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
                                                  bm.points_per_channel, payload_buf) != bm.block_crc32) {
                 ++out_report.source_crc_mismatches;
             }
-            if (bm.flags & recording::Flag_GapDetected) out_report.gaps_preserved = true;
-            if (prev_seq_valid && bm.seq_id != expected_seq) {
-                out_report.sequences_continuous = false;
-                out_report.gaps_preserved = true;
-            }
-            prev_seq_valid = true;
-            expected_seq = bm.seq_id + 1;
-            ++out_report.blocks_recovered;
-            out_report.samples_recovered_per_ch += bm.points_per_channel;
+            record_recovered_block(out_report, expected_sequence, bm);
         }
     }
     blocks.finish();
@@ -2532,6 +2554,7 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
     std::vector<uint8_t> payload_buf;
     size_t chunks_lost = corrupted_chunks_skipped_;
     SplitReassembler blocks(is_raw);
+    std::optional<uint64_t> expected_sequence;
 
     auto emit_lsrec_block = [&](ArchEV2BlockMeta bm,
                                 const std::array<std::vector<uint8_t>, 8>& ch_data,
@@ -2571,9 +2594,7 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
 
         if (!write(&bh, sizeof(bh)) || !write(payload_buf.data(), payload_buf.size())) return false;
 
-        ++out_report.blocks_recovered;
-        out_report.samples_recovered_per_ch += pts_total;
-        if (bm.flags & recording::Flag_GapDetected) out_report.gaps_preserved = true;
+        record_recovered_block(out_report, expected_sequence, bm);
         return true;
     };
 

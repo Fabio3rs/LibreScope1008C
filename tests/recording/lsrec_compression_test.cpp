@@ -1534,6 +1534,91 @@ TEST(LsrecCompressionTest, TerminalUsbGapRoundTripsByteForByte) {
     EXPECT_EQ(conversion.sources_incomplete, 1u);
 }
 
+TEST(LsrecCompressionTest, CompletionTrailerWithWrongTotalsIsPreserved) {
+    const auto dir = make_temp_subdir("wrong_trailer_totals");
+    const auto source = dir / "source.lsrec";
+    const auto compressed = dir / "source.lsrecx";
+    recording::CaptureWriter writer;
+    ASSERT_TRUE(writer.open(source, 1'000.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 1'000.0));
+    core::SampleBatch batch{};
+    batch.sample_rate_hz = 1'000.0;
+    batch.raw_channels[0] = {1000, 1001, 1002};
+    ASSERT_TRUE(writer.write_batch(batch));
+    ASSERT_TRUE(writer.close(false, recording::ClosureReason::Normal, true));
+    auto bytes = read_bytes(source);
+    recording::CaptureCompletionTrailer trailer{};
+    ASSERT_GE(bytes.size(), sizeof(trailer));
+    auto* trailer_bytes = bytes.data() + bytes.size() - sizeof(trailer);
+    std::memcpy(&trailer, trailer_bytes, sizeof(trailer));
+    ASSERT_TRUE(recording::is_valid_trailer(trailer));
+    ++trailer.total_blocks;
+    trailer.trailer_crc32 = recording::calculate_trailer_crc32(trailer);
+    std::memcpy(trailer_bytes, &trailer, sizeof(trailer));
+    write_bytes(source, bytes);
+
+    ArchEV2Options options;
+    options.sync_on_close = false;
+    AsyncPostRotationCompressor compressor(options);
+    compressor.submit_closed_segment(source, compressed);
+    const auto conversion = compressor.wait_finish();
+    ASSERT_EQ(conversion.results.size(), 1u);
+    EXPECT_EQ(conversion.sources_damaged, 1u);
+    EXPECT_TRUE(conversion.results.front().lossless);
+    ASSERT_TRUE(conversion.results.front().published);
+
+    ArchEV2Reader reader;
+    ASSERT_TRUE(reader.open(compressed, true));
+    RecoveryReport audit;
+    ASSERT_TRUE(reader.audit_integrity(audit));
+    EXPECT_EQ(audit.classification, RecoveryClassification::SourceTrailerTotalsMismatchPreserved);
+    EXPECT_EQ(audit.blocks_recovered, 1u);
+    EXPECT_TRUE(audit.trailer_totals_mismatch);
+    EXPECT_FALSE(audit.source_trailer_invalid);
+
+    ComparingByteSink comparison(source);
+    RecoveryReport reconstruction;
+    ASSERT_TRUE(reader.reconstruct_lsrec(comparison, reconstruction));
+    EXPECT_EQ(reconstruction.classification, audit.classification);
+    EXPECT_TRUE(reconstruction.trailer_totals_mismatch);
+    EXPECT_TRUE(reconstruction.lsrec_trailer_restored);
+}
+
+TEST(LsrecCompressionTest, RecordedIntermediateGapIsPreservedWithCompletionTrailer) {
+    const auto dir = make_temp_subdir("intermediate_gap");
+    const auto source = dir / "source.lsrec";
+    const auto compressed = dir / "source.lsrecx";
+    recording::CaptureWriter writer;
+    ASSERT_TRUE(writer.open(source, 1'000.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 1'000.0));
+    core::SampleBatch batch{};
+    batch.sample_rate_hz = 1'000.0;
+    batch.raw_channels[0] = {1000, 1001, 1002};
+    for (const uint64_t sequence : {0, 2, 3}) {
+        batch.sequence_id = sequence;
+        ASSERT_TRUE(writer.write_batch(batch, sequence == 2 ? recording::Flag_GapDetected : 0));
+    }
+    ASSERT_TRUE(writer.close(false, recording::ClosureReason::Normal, true));
+
+    ArchEV2Options options;
+    options.sync_on_close = false;
+    WriterTimingBreakdown stats;
+    ASSERT_TRUE(compress_file_arch_e_v2(source, compressed, options, stats));
+    ArchEV2Reader reader;
+    ASSERT_TRUE(reader.open(compressed, true));
+    RecoveryReport audit;
+    ASSERT_TRUE(reader.audit_integrity(audit));
+    EXPECT_EQ(audit.classification, RecoveryClassification::ValidIncompleteOrGaps);
+    EXPECT_TRUE(audit.gaps_preserved);
+    EXPECT_FALSE(audit.sequences_continuous);
+
+    ComparingByteSink comparison(source);
+    RecoveryReport reconstruction;
+    ASSERT_TRUE(reader.reconstruct_lsrec(comparison, reconstruction));
+    EXPECT_EQ(reconstruction.classification, audit.classification);
+    EXPECT_TRUE(reconstruction.gaps_preserved);
+    EXPECT_FALSE(reconstruction.sequences_continuous);
+    EXPECT_TRUE(reconstruction.lsrec_trailer_restored);
+}
+
 // Arch P keeps apart what the production audit says about the source and what
 // the conversion proves: a damaged LSEND01 trailer survives a lossless
 // conversion, and the result says the source is damaged.
