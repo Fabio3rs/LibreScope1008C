@@ -84,18 +84,24 @@ ServiceLink::Configure ServiceLink::configure(const QString& device, const QJson
         if (configuring_ == 0) {
             auto queued = std::move(deferred_);
             deferred_.clear();
-            for (auto& entry : queued) send_start(entry.request, std::move(entry.done));
+            for (auto& entry : queued) send_start(entry.request, entry.directory, std::move(entry.done));
         }
     });
     return Configure::Sent;
 }
 
-void ServiceLink::send_start(const api::StartRequest& request, RawDone done) {
+void ServiceLink::send_start(const api::StartRequest& request, const QString& directory, RawDone done) {
     if (configuring_ > 0) {
-        deferred_.push_back({request, std::move(done)});
+        deferred_.push_back({request, directory, std::move(done)});
         return;
     }
-    client_.call<api::Start>(request, std::move(done));
+    if (directory.isEmpty()) client_.call<api::Start>(request, std::move(done));
+    else client_.call<api::StartInDirectory>({request, directory.toStdString()},
+        [done = std::move(done)](rpc::Result<api::ServiceStatus> reply) {
+            if (!reply && reply.error().code == rpc::ErrorCode::UnknownMethod)
+                reply.error().message = "O serviço instalado não aceita escolher a pasta. Atualize o LibreScope ou use a pasta padrão.";
+            done(std::move(reply));
+        });
 }
 
 void ServiceLink::start(const RecordingOptions& options, bool single, bool record, Done done) {
@@ -103,7 +109,7 @@ void ServiceLink::start(const RecordingOptions& options, bool single, bool recor
     if (single) request.single = true;
     request.record = record;
     if (!record) {
-        send_start(request, outcome(std::move(done)));
+        send_start(request, {}, outcome(std::move(done)));
         return;
     }
     request.recording.rotate_bytes = options.rotate_bytes;
@@ -111,7 +117,7 @@ void ServiceLink::start(const RecordingOptions& options, bool single, bool recor
     request.recording.disk_reserve_bytes = options.disk_reserve_bytes;
     request.recording.sync_on_close = options.sync_on_close;
     request.recording.flush_ms = options.flush_ms;
-    send_start(request, outcome(std::move(done)));
+    send_start(request, options.directory, outcome(std::move(done)));
 }
 
 void ServiceLink::stop(bool cancel, Done done) {

@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include "capture_maintenance.hpp"
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -118,6 +119,7 @@ int main(int argc, char* argv[]) {
                                      : std::make_unique<QSettings>();
     qml::bind_interface_preferences(scope_ctrl, *preferences);
 
+    qml::CaptureMaintenance capture_maintenance;
     QQmlApplicationEngine engine;
 
     // Registra caminhos de importação do QML
@@ -125,6 +127,7 @@ int main(int argc, char* argv[]) {
 
     // Injeta os controladores no contexto raiz do QML
     engine.rootContext()->setContextProperty("scopeController", &scope_ctrl);
+    engine.rootContext()->setContextProperty("captureMaintenance", &capture_maintenance);
     engine.rootContext()->setContextProperty("generatorController", &gen_ctrl);
 
     const QUrl url("qrc:/qml/MainWindow.qml");

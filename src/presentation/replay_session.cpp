@@ -109,7 +109,7 @@ void ReplaySession::index_manifest(const QString& local, IndexReady ready) {
         if (overview.error != core::DeviceError::None) {
             position = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(overview.error).data()));
             if (overview.error != core::DeviceError::OperationCancelled) {
-                position += " | " + tr("Para reconstruir o manifesto, use librescope_recovery --rebuild-manifest.");
+                position += " | " + tr("Abra Funções → Ferramentas da captura para tentar recuperar a sessão.");
             }
             emit positionChanged();
             return;

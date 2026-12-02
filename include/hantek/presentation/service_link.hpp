@@ -33,6 +33,7 @@ public:
         std::optional<std::uint64_t> disk_reserve_bytes;
         bool sync_on_close{false};
         std::optional<std::uint32_t> flush_ms;
+        QString directory;
     };
     struct GeneratorPattern {
         RemoteStatus status;
@@ -86,10 +87,11 @@ private:
     using RawDone = std::function<void(rpc::Result<service::api::ServiceStatus>)>;
     struct DeferredStart {
         service::api::StartRequest request;
+        QString directory;
         RawDone done;
     };
     RawDone outcome(Done done);
-    void send_start(const service::api::StartRequest& request, RawDone done);
+    void send_start(const service::api::StartRequest& request, const QString& directory, RawDone done);
     void remember(const service::api::ServiceStatus& status) { confirmed_config_ = status.config; }
 
     AcquisitionClient client_;

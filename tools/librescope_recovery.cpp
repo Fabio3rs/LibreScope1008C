@@ -1,4 +1,7 @@
+#include <algorithm>
 #include <iostream>
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 #include <string_view>
 #include <charconv>
@@ -170,9 +173,61 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
     return 0;
 }
 
+static int inspect_capture(const std::filesystem::path& path) {
+    using json11::Json;
+    Json::object result;
+    const bool manifest_path = std::ranges::equal(path.extension().u8string(), std::u8string_view(u8".json"),
+        [](char8_t actual, char8_t expected) {
+            return actual == expected || (actual >= u8'A' && actual <= u8'Z' &&
+                                          actual - u8'A' + u8'a' == expected);
+        });
+    if (manifest_path) {
+        IndexedCaptureReader reader(IndexedCaptureReader::EnvelopeMode::Skip);
+        if (const auto opened = reader.open_session(path); !opened) {
+            std::cerr << "Falha ao verificar a sessão: " << hantek::core::to_string(opened.error()) << '\n';
+            return 1;
+        }
+        std::ifstream manifest(path);
+        const std::string contents((std::istreambuf_iterator<char>(manifest)), {});
+        std::string error;
+        const auto json = Json::parse(contents, error);
+        if (!manifest.is_open() || manifest.bad() || !error.empty() || !json.is_object()) return 1;
+        auto gaps = reader.terminal_gap_offsets().size();
+        for (size_t i = 0; i < reader.total_blocks(); ++i) {
+            if (reader.index_entry(i).gap_before) ++gaps;
+        }
+        const auto& segments = json["segments"].array_items();
+        const bool checksums_present = !segments.empty() && std::ranges::all_of(segments, [](const Json& segment) {
+            return segment["file_crc32"].is_string() && segment["file_size_bytes"].is_string();
+        });
+        const bool final = json["final"].bool_value();
+        const bool totals_match = json["total_blocks"].string_value() == std::to_string(reader.total_blocks()) &&
+            json["total_samples_per_channel"].string_value() == std::to_string(reader.total_samples_per_channel());
+        if (final && checksums_present && !totals_match) result["status"] = "Corrupted";
+        else if (gaps) result["status"] = "RecordedGaps";
+        else result["status"] = final && checksums_present ? "Complete" : "InterruptedRecoverable";
+        result["blocks"] = std::to_string(reader.total_blocks());
+        result["gaps"] = std::to_string(gaps);
+    } else {
+        CaptureReader reader(CaptureReader::sequential_buffer_bytes);
+        if (const auto opened = reader.open(path); !opened) {
+            std::cerr << "Falha ao verificar a captura: " << to_string(opened.error()) << '\n';
+            return 1;
+        }
+        const auto report = reader.audit_integrity();
+        result["status"] = std::string(to_string(report.status));
+        result["blocks"] = std::to_string(report.total_blocks_found);
+        result["gaps"] = std::to_string(report.gaps_detected);
+        result["diagnostic"] = report.diagnostic_message;
+    }
+    std::cout << Json(std::move(result)).dump() << '\n';
+    return 0;
+}
+
 void print_help(const char* prog) {
     std::cout << "LibreScope 1008C - Utilitario de Diagnostico e Recuperacao de Gravacoes LSREC (G17)\n"
               << "Uso:\n"
+              << "  " << prog << " --inspect <captura>               Emite auditoria de LSREC ou manifesto em JSON\n"
               << "  " << prog << " --audit <arquivo.lsrec>           Audita integridade e relata estado\n"
               << "  " << prog << " --rebuild-manifest <base.lsrec> [--skip-damaged]  Reconstrui manifesto parcial em JSON\n"
               << "  " << prog << " <origem.lsrec> <destino.lsrec>   Recupera blocos validos de forma nao-destrutiva\n"
@@ -210,6 +265,8 @@ int main(int argc, char** argv) {
         print_help(program.c_str());
         return 0;
     }
+
+    if (arg1 == "--inspect" && argc == 3) return inspect_capture(argv[2]);
 
     if (arg1 == "--audit") {
         if (argc < 3) {

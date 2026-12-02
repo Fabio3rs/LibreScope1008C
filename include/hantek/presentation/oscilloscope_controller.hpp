@@ -98,6 +98,9 @@ class OscilloscopeController : public QObject {
     Q_PROPERTY(bool serviceReady READ service_ready NOTIFY serviceChanged)
     // Recording options for the next service start.
     Q_PROPERTY(hantek::presentation::RecordingSettings* recording READ recording_object CONSTANT)
+    Q_PROPERTY(QString lastRecording READ last_recording WRITE set_last_recording NOTIFY lastRecordingChanged)
+    Q_PROPERTY(bool serviceStarting READ service_starting NOTIFY serviceChanged)
+    Q_PROPERTY(QString serviceError READ service_error NOTIFY serviceChanged)
     Q_PROPERTY(QString recordingManifest READ recording_manifest NOTIFY serviceChanged)
     Q_PROPERTY(double channelSampleRate READ get_sample_rate NOTIFY dataUpdated)
     Q_PROPERTY(bool sampleTimingAvailable READ sample_timing_available NOTIFY cursorReadoutsChanged)
@@ -159,6 +162,11 @@ public:
     int service_rate() const { return service_config_.value("rate").toInt(3); }
     QString service_mode() const { return service_config_.value("mode").toString("triggered"); }
     QJsonObject service_settings() const { return service_config_; }
+    QString last_recording() const { return last_recording_; }
+    void set_last_recording(const QString& path);
+    bool service_starting() const { return service_starting_; }
+    QString service_error() const { return service_error_; }
+    Q_INVOKABLE void startLocalService();
     QString recording_manifest() const { return recording_manifest_; }
     [[nodiscard]] RecordingSettings& recording() noexcept { return recording_; }
     [[nodiscard]] RecordingSettings* recording_object() noexcept { return &recording_; }
@@ -344,6 +352,7 @@ signals:
     void replayPositionChanged();
     void runningChanged(bool running);
     void serviceChanged();
+    void lastRecordingChanged();
     void modeChanged(int mode);
     void timebaseIndexChanged(int index);
     void triggerConfigChanged();
@@ -400,7 +409,8 @@ private:
     QString service_endpoint_;
     bool service_gap_pending_{false};
     QString service_status_, service_device_, service_error_;
-    QString recording_manifest_;
+    QString recording_manifest_, last_recording_;
+    bool service_starting_{false};
     RecordingSettings recording_{this};
     std::optional<std::uint64_t> service_capture_generation_;
     QJsonObject service_config_;

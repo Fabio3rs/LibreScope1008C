@@ -103,7 +103,7 @@ private:
             if (r.min_version > rpc::protocol_version || r.max_version < rpc::protocol_version)
                 return std::unexpected(rpc::RpcError{rpc::ErrorCode::UnsupportedVersion, "unsupported protocol version"});
             return a::HelloReply{rpc::protocol_version, "librescope_acqd",
-                {a::Hello::id, a::GetStatus::id, a::Configure::id, a::Start::id, a::Stop::id, a::Cancel::id,
+                {a::Hello::id, a::GetStatus::id, a::Configure::id, a::Start::id, a::StartInDirectory::id, a::Stop::id, a::Cancel::id,
                  a::Reconnect::id, a::GetRecording::id, a::GetPreview::id, a::Subscribe::id, a::Unsubscribe::id,
                  a::ConfigureHistory::id, a::GetHistory::id, a::GetHistoryBlock::id, a::GetHistoryRange::id,
                  a::ConfigureGenerator::id, a::StartGenerator::id, a::StopGenerator::id, a::ReadGenerator::id},
@@ -112,6 +112,9 @@ private:
         on<a::GetStatus>([this](const rpc::Empty&) -> rpc::Result<a::ServiceStatus> { return session_.status(); });
         on<a::Configure>([this](const a::AcquisitionConfig& c) { return session_.configure(c); });
         on<a::Start>([this](const a::StartRequest& r) { return session_.start(r); });
+        on<a::StartInDirectory>([this](const a::StartInDirectoryRequest& r) {
+            return session_.start(r.start, r.directory);
+        });
         on<a::Stop>([this](const rpc::Empty&) -> rpc::Result<a::ServiceStatus> { return session_.stop(); });
         on<a::Cancel>([this](const rpc::Empty&) -> rpc::Result<a::ServiceStatus> { return session_.cancel(); });
         on<a::Reconnect>([this](const rpc::Empty&) { return session_.reconnect(); });
@@ -216,7 +219,7 @@ private:
 } // namespace
 
 std::string rpc_schema() {
-    return rpc::contract_schema<a::Hello, a::GetStatus, a::Configure, a::Start, a::Stop, a::Cancel, a::Reconnect,
+    return rpc::contract_schema<a::Hello, a::GetStatus, a::Configure, a::Start, a::StartInDirectory, a::Stop, a::Cancel, a::Reconnect,
                                 a::GetRecording, a::GetPreview, a::Subscribe, a::Unsubscribe, a::ConfigureHistory,
                                 a::GetHistory, a::GetHistoryBlock, a::GetHistoryRange, a::ConfigureGenerator,
                                 a::StartGenerator, a::StopGenerator, a::ReadGenerator, a::StatusChanged,

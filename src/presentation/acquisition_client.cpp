@@ -18,7 +18,7 @@ AcquisitionClient::AcquisitionClient(QObject* parent) : QObject(parent) {
         emit disconnected(QStringLiteral("service disconnected"));
     });
     connect(&socket_, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
-        if (socket_.state() == QLocalSocket::UnconnectedState) emit disconnected(socket_.errorString());
+        if (socket_.state() != QLocalSocket::ConnectedState) emit disconnected(socket_.errorString());
     });
 }
 

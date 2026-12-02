@@ -1,3 +1,4 @@
+#include "qml/capture_maintenance.hpp"
 #include <gtest/gtest.h>
 #include <functional>
 #include <cmath>
@@ -108,6 +109,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
     presentation::OscilloscopeController scope_ctrl;
     presentation::GeneratorController gen_ctrl(scope_ctrl);
 
+    qml::CaptureMaintenance maintenance;
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::warnings, [](const QList<QQmlError>& warnings) {
         for (const auto& w : warnings) {
@@ -115,6 +117,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         }
     });
     engine.rootContext()->setContextProperty("scopeController", &scope_ctrl);
+    engine.rootContext()->setContextProperty("captureMaintenance", &maintenance);
     engine.rootContext()->setContextProperty("generatorController", &gen_ctrl);
 
     std::cout << "[RUN ] Loading QML Tree ... " << std::flush;
@@ -134,6 +137,50 @@ static int run_quick_smoke(int argc, char* argv[]) {
     window->show();
 
     const auto args = app.arguments();
+    if (args.contains("--compact-workflow")) {
+        window->resize(1024, 600);
+        if (!settle(window)) return smoke_failure(__LINE__);
+    }
+    if (args.contains("--exercise-start-local-service")) {
+        scope_ctrl.set_mode(2);
+        auto* button = window->findChild<QQuickItem*>("startLocalServiceButton");
+        if (!button || !QTest::qWaitFor([&] { return !scope_ctrl.service_error().isEmpty(); }, 5000) ||
+            !button->isVisible() || !QMetaObject::invokeMethod(button, "clicked") ||
+            !QTest::qWaitFor([&] { return scope_ctrl.service_ready(); }, 12000)) {
+            std::cerr << scope_ctrl.service_status().toStdString() << '\n';
+            return smoke_failure(__LINE__);
+        }
+        return window->close() ? 0 : 1;
+    }
+    const auto maintenanceArg = args.indexOf("--exercise-capture-maintenance");
+    if (maintenanceArg >= 0) {
+        if (maintenanceArg + 3 >= args.size()) return smoke_failure(__LINE__);
+        const auto source = QUrl::fromLocalFile(args[maintenanceArg + 1]);
+        const auto destination = QUrl::fromLocalFile(args[maintenanceArg + 2]);
+        const auto csv = QUrl::fromLocalFile(args[maintenanceArg + 3]);
+        auto* dialog = window->findChild<QObject*>("captureMaintenanceDialog");
+        if (!dialog || !QMetaObject::invokeMethod(dialog, "open") || !dialog->setProperty("source", source))
+            return smoke_failure(__LINE__);
+        const auto activate = [&](const char* name) {
+            auto* button = dialog->findChild<QQuickItem*>(name);
+            return button && button->isVisible() && button->isEnabled() &&
+                   QMetaObject::invokeMethod(button, "clicked");
+        };
+        if (!activate("inspectCaptureButton") ||
+            !QTest::qWaitFor([&] { return !maintenance.busy(); }, 5000) ||
+            !maintenance.message().contains("Blocos validados:") ||
+            !activate(args.contains("--rebuild-session") ? "prepareSessionButton" : "prepareCopyButton") ||
+            !QTest::qWaitFor([&] { return maintenance.canSave(); }, 5000))
+            return smoke_failure(__LINE__);
+        maintenance.save(destination);
+        if (!QTest::qWaitFor([&] { return maintenance.savedFile() == destination; }, 5000) ||
+            !activate("openRecoveredCaptureButton") ||
+            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }, 5000) ||
+            !scope_ctrl.replay().exportCsv(csv.toString(), "sample") ||
+            !QTest::qWaitFor([&] { return QFile::exists(csv.toLocalFile()); }, 5000))
+            return smoke_failure(__LINE__);
+        return window->close() ? 0 : 1;
+    }
     if (args.contains("--exercise-service-generator-readback")) {
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("generatorDialog");
@@ -248,6 +295,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     if (args.contains("--exercise-service-recording")) {
         const bool retryWriteFailure = args.contains("--retry-recording-write-failure");
+        const auto directoryArg = args.indexOf("--recording-directory");
+        if (directoryArg >= 0 && directoryArg + 1 >= args.size()) return smoke_failure(__LINE__);
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("serviceConfig");
         auto* run = window->findChild<QQuickItem*>("runButton");
@@ -259,6 +308,8 @@ static int run_quick_smoke(int argc, char* argv[]) {
         auto* seconds = dialog->findChild<QObject*>("recordingSegmentTime");
         auto* segment = dialog->findChild<QObject*>("recordingSegment");
         auto* flush = dialog->findChild<QObject*>("recordingFlush");
+        if (directoryArg >= 0 && !dialog->setProperty("recordingDirectory", args[directoryArg + 1]))
+            return smoke_failure(__LINE__);
         if (!seconds || !seconds->setProperty("value", retryWriteFailure ? 0 : 1) ||
             (retryWriteFailure && (!segment || !segment->setProperty("value", 0))) ||
             !flush || !flush->setProperty("value", 175) ||
@@ -317,6 +368,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 return scope_ctrl.service_status() == "finished" && read_manifest().value("final").toBool();
             }, 8000))
             return smoke_failure(__LINE__);
+        if (directoryArg >= 0) {
+            auto* last = window->findChild<QQuickItem*>("openLastRecordingButton");
+            const auto path = QFileInfo(QUrl(scope_ctrl.last_recording()).toLocalFile());
+            if (path.absolutePath() != QDir::cleanPath(QDir::fromNativeSeparators(args[directoryArg + 1])) || !last || !last->isVisible() ||
+                !QMetaObject::invokeMethod(last, "clicked") ||
+                !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text().startsWith("Bloco "); }, 5000))
+                return smoke_failure(__LINE__);
+        }
         return window->close() ? 0 : 1;
     }
     const auto replayBench = args.indexOf("--benchmark-replay");
@@ -2467,7 +2526,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         blockSelector->isEnabled() ||
         !QTest::qWaitFor([&] {
             const auto status = captureStatus->property("text").toString();
-            return status.startsWith("Falha ao abrir sessão") && status.contains("--rebuild-manifest");
+            return status.startsWith("Falha ao abrir sessão") && status.contains("Ferramentas da captura");
         }) || scope_ctrl.replay().indexing() || !playbackButton->isEnabled() ||
         !blockSelector->isEnabled() || scope_ctrl.replay().block_count() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f)) {

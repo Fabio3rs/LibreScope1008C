@@ -12,6 +12,7 @@ namespace hantek::presentation {
 
 class RecordingSettings : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QString directory MEMBER directory_ NOTIFY directoryChanged)
     Q_PROPERTY(int segmentMiB MEMBER segment_mib_)            // 0: no size rotation
     Q_PROPERTY(int segmentSeconds MEMBER segment_seconds_)    // 0: no time rotation
     Q_PROPERTY(int diskReserveMiB MEMBER disk_reserve_mib_)   // negative: service default
@@ -27,10 +28,15 @@ public:
         if (disk_reserve_mib_ >= 0) options.disk_reserve_bytes = std::uint64_t(disk_reserve_mib_) * 1024 * 1024;
         options.sync_on_close = sync_on_close_;
         if (flush_ms_ > 0) options.flush_ms = static_cast<std::uint32_t>(flush_ms_);
+        options.directory = directory_;
         return options;
     }
 
+signals:
+    void directoryChanged();
+
 private:
+    QString directory_;
     int segment_mib_{0};
     int segment_seconds_{0};
     int disk_reserve_mib_{-1};

@@ -45,6 +45,7 @@ struct RemoteStatus {
     std::uint64_t capture_generation{0};
     QString device;              // "sim" or "usb"
     QString manifest;
+    QString file;
     QJsonObject settings;        // confirmed configuration as QML reads it
     int channel_mask{0};
     RemoteGenerator generator;

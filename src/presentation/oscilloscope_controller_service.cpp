@@ -11,7 +11,12 @@
 #include "hantek/service/socket_name.hpp"
 #include "hantek/presentation/remote_view.hpp"
 
+#include <QElapsedTimer>
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QProcess>
+#include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <bit>
@@ -24,6 +29,7 @@ namespace hantek::presentation {
 
 void OscilloscopeController::setup_service() {
     connect(&service_link_, &ServiceLink::connected, this, [this] {
+        service_error_.clear();
         service_status_ = tr("Conectado ao serviço");
         update_service_subscription(true);
         emit serviceChanged();
@@ -70,17 +76,76 @@ void OscilloscopeController::update_service_subscription(bool force) {
     service_link_.subscribe_preview(roll, points, service_outcome(), force);
 }
 
+void OscilloscopeController::set_last_recording(const QString& path) {
+    if (last_recording_ == path) return;
+    last_recording_ = path;
+    emit lastRecordingChanged();
+}
+
+void OscilloscopeController::startLocalService() {
+#ifdef Q_OS_LINUX
+    if (mode_ != 2 || service_starting_ || service_link_.ready()) return;
+    service_starting_ = true;
+    service_error_.clear();
+    service_status_ = tr("Iniciando serviço local");
+    emit serviceChanged();
+    auto* startup = new QProcess(this);
+    startup->setProgram(QStringLiteral("/usr/bin/systemctl"));
+    const auto unit = qEnvironmentVariable("LIBRESCOPE_SYSTEMD_UNIT", "librescope-serve.service");
+    startup->setArguments({QStringLiteral("--user"), QStringLiteral("start"), QStringLiteral("--"), unit});
+    connect(startup, &QProcess::errorOccurred, this, [this, startup](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        service_starting_ = false;
+        if (mode_ == 2) service_failed(tr("Não foi possível iniciar o serviço local: %1").arg(startup->errorString()));
+        startup->deleteLater();
+    });
+    connect(startup, &QProcess::finished, this, [this, startup](int code, QProcess::ExitStatus status) {
+        const auto details = QString::fromLocal8Bit(startup->readAllStandardError()).trimmed();
+        startup->deleteLater();
+        if (mode_ != 2 || status != QProcess::NormalExit || code != 0) {
+            service_starting_ = false;
+            if (mode_ == 2) service_failed(tr("Não foi possível iniciar o serviço local: %1").arg(details));
+            else emit serviceChanged();
+            return;
+        }
+        // Type=exec acknowledges launch before the daemon has opened its socket.
+        const auto endpoint = service::socket_name(service_endpoint_);
+        auto* poll = new QTimer(this);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        connect(poll, &QTimer::timeout, this, [this, poll, elapsed, endpoint] {
+            const bool socket_exists = !endpoint.isEmpty() && QFileInfo::exists(endpoint);
+            if (mode_ == 2 && !socket_exists && elapsed.elapsed() < 5000) return;
+            poll->stop();
+            poll->deleteLater();
+            service_starting_ = false;
+            if (mode_ == 2 && socket_exists) attach_service();
+            else if (mode_ == 2) service_failed(tr("O serviço iniciou, mas não abriu a conexão local."));
+            emit serviceChanged();
+        });
+        poll->start(100);
+    });
+    startup->start();
+#endif
+}
+
 void OscilloscopeController::attach_service() {
     if (service_link_.ready()) return;
     if (service_link_.connecting()) return;
+    service_error_.clear();
     service_status_ = tr("Conectando ao serviço");
     emit serviceChanged();
     const auto endpoint = service::socket_name(service_endpoint_);
     if (endpoint.isEmpty()) {
-        service_status_ = tr("Private local socket directory or endpoint name unavailable");
-        emit serviceChanged();
+        service_failed(tr("A pasta privada do serviço ou o nome da conexão está indisponível."));
         return;
     }
+#ifndef Q_OS_WIN
+    if (!QFileInfo::exists(endpoint)) {
+        service_failed(tr("Serviço local indisponível. Inicie o serviço ou tente conectar novamente."));
+        return;
+    }
+#endif
     service_link_.open(endpoint);
 }
 
@@ -226,7 +291,14 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
         if (service_capture_generation_) clear_service_samples();
         service_capture_generation_ = status.capture_generation;
     }
-    service_status_ = !status.error.isEmpty() ? status.error : (service_error_.isEmpty() ? status.state : service_error_);
+    if (!status.error.isEmpty()) {
+        service_error_ = status.error;
+        if (status.error.contains("Access denied", Qt::CaseInsensitive))
+            service_error_ = tr("Acesso USB negado. Confira a instalação da regra USB do LibreScope.");
+        else if (status.error.contains("Device not found", Qt::CaseInsensitive))
+            service_error_ = tr("Hantek não encontrado. Conecte o cabo USB e tente novamente.");
+    }
+    service_status_ = service_error_.isEmpty() ? status.state : service_error_;
     service_gap_pending_ = status.gap_pending;
     if (status.gap_text != replay_.position) {
         if (status.gap_pending) clear_service_samples();
@@ -242,6 +314,12 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
     }
     service_device_ = status.device;
     recording_manifest_ = status.manifest;
+    if (!status.active && !status.file.isEmpty()) {
+        QFileInfo completed(status.manifest);
+        if (!completed.isFile()) completed.setFile(status.file);
+        if (completed.isFile())
+            set_last_recording(QUrl::fromLocalFile(completed.absoluteFilePath()).toString());
+    }
     const int old_mask = service_channel_mask();
     const auto old_trigger = std::tuple{trigger_channel(), trigger_level(), trigger_slope()};
     service_config_ = status.settings;

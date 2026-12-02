@@ -126,6 +126,11 @@ struct StartRequest {
     std::optional<bool> record;
 };
 
+struct StartInDirectoryRequest {
+    StartRequest start;
+    std::string directory;
+};
+
 struct HistoryStatus {
     std::uint64_t generation{};
     std::uint64_t bytes{};
@@ -401,6 +406,7 @@ using Hello = rpc::Method<"service.hello", HelloRequest, HelloReply>;
 using GetStatus = rpc::Method<"service.status", Empty, ServiceStatus>;
 using Configure = rpc::Method<"acquisition.configure", AcquisitionConfig, ServiceStatus>;
 using Start = rpc::Method<"acquisition.start", StartRequest, ServiceStatus>;
+using StartInDirectory = rpc::Method<"recording.start_in_directory", StartInDirectoryRequest, ServiceStatus>;
 using Stop = rpc::Method<"acquisition.stop", Empty, ServiceStatus>;
 using Cancel = rpc::Method<"acquisition.cancel", Empty, ServiceStatus>;
 using Reconnect = rpc::Method<"device.reconnect", Empty, ServiceStatus>;
@@ -420,7 +426,7 @@ using ReadGenerator = rpc::Method<"generator.readback", Empty, GeneratorReadback
 using StatusChanged = rpc::Event<"service.status_changed", ServiceStatus>;
 using PreviewEvent = rpc::Event<"preview.frame", PreviewFrame>;
 
-static_assert(rpc::unique_ids<Hello, GetStatus, Configure, Start, Stop, Cancel, Reconnect, GetRecording, GetPreview,
+static_assert(rpc::unique_ids<Hello, GetStatus, Configure, Start, StartInDirectory, Stop, Cancel, Reconnect, GetRecording, GetPreview,
                               Subscribe, Unsubscribe, ConfigureHistory, GetHistory, GetHistoryBlock, GetHistoryRange,
                               ConfigureGenerator, StartGenerator, StopGenerator, ReadGenerator, StatusChanged,
                               PreviewEvent>(),
@@ -482,6 +488,7 @@ LIBRESCOPE_WIRE(AcquisitionConfig, F(device), F(storage), F(mode), F(rate), F(ch
 LIBRESCOPE_WIRE(RecordingOptions, F(rotate_bytes), F(rotate_seconds), F(disk_reserve_bytes), F(sync_on_close),
                 F(queue_blocks), F(flush_ms), F(queue_policy));
 LIBRESCOPE_WIRE(StartRequest, F(recording), F(single), F(record));
+LIBRESCOPE_WIRE(StartInDirectoryRequest, F(start), F(directory));
 LIBRESCOPE_WIRE(HistoryStatus, F(generation), F(bytes), F(retained_bytes), F(spare_bytes), F(detached_bytes),
                 F(peak_bytes), F(budget_bytes), F(configured_budget_bytes), F(blocks), F(spare_pool_blocks),
                 F(evicted), F(missed), F(duration_sec), F(first_sequence), F(last_sequence));

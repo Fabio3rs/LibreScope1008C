@@ -152,6 +152,7 @@ RemoteStatus describe_status(const api::ServiceStatus& status) {
     view.history_duration_sec = status.history.duration_sec;
     view.capture_generation = status.history.generation;
     view.device = to_qstring(api::to_string(status.config.device));
+    view.file = QString::fromStdString(status.file);
     view.manifest = QString::fromStdString(status.manifest);
     view.settings = settings_from(status.config);
     view.channel_mask = status.config.channel_mask;

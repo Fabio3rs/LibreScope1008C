@@ -2,6 +2,7 @@
 
 #include "hantek/backends/simulated_device.hpp"
 #include "hantek/backends/usb_device.hpp"
+#include "hantek/core/staged_output.hpp"
 #include "hantek/protocol/digital_pattern.hpp"
 #include "hantek/protocol/packets.hpp"
 #include "hantek/service/acquisition_options.hpp"
@@ -170,7 +171,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
     return status_locked();
 }
 
-rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartRequest& request) {
+rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartRequest& request, std::string_view directory) {
     std::lock_guard lock(mutex_);
     refresh();
     if (worker_.joinable()) return reject("acquisition in progress");
@@ -193,12 +194,29 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartReques
         config_.trigger && config_.trigger->mode == api::TriggerMode::Single);
     if (requested_single && config_.mode != core::AcquisitionMode::Triggered)
         return reject("Single requires Triggered acquisition");
+    auto destination = directory_;
+    if (!directory.empty()) {
+        if (!recording || directory.find('\0') != std::string_view::npos)
+            return reject("Pasta de gravação inválida");
+        try {
+            destination = std::filesystem::path(std::u8string(directory.begin(), directory.end()));
+            std::error_code error;
+            if (!destination.is_absolute() || !std::filesystem::is_directory(destination, error))
+                return reject("A pasta de gravação não existe ou está inacessível");
+            core::StagedOutput probe;
+            if (!probe.prepare(destination / ".librescope-write-test", true))
+                return reject("Sem permissão para gravar na pasta escolhida");
+        } catch (const std::exception&) {
+            return reject("Não foi possível acessar a pasta de gravação");
+        }
+    }
     single_mode_ = requested_single;
     record_enabled_ = recording;
-    return start_worker(o);
+    return start_worker(o, destination);
 }
 
-rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(const api::RecordingOptions& o) {
+rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
+    const api::RecordingOptions& o, const std::filesystem::path& directory) {
     release_generator_device();
     std::string output;
     sync_on_close_ = o.sync_on_close;
@@ -207,7 +225,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(const api::Reco
         std::random_device random;
         std::ostringstream name;
         name << "capture-" << std::hex << random() << '-' << random() << '-' << random() << ".lsrec";
-        const auto path = (directory_ / name.str()).u8string();
+        const auto path = (directory / name.str()).u8string();
         output.assign(path.begin(), path.end());
         file_ = output;
         if (o.rotate_bytes || o.rotate_seconds || o.disk_reserve_bytes) manifest_ = output + ".manifest.json";

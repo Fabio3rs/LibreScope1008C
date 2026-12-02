@@ -54,6 +54,16 @@ Dialog {
     signal selectVehicleDiagnosis()
     signal selectGenerator()
     signal selectOpenFile()
+    signal selectCaptureMaintenance()
+    property bool captureMaintenanceAvailable: false
+
+    footer: DialogButtonBox {
+        visible: root.captureMaintenanceAvailable
+        TouchButton {
+            text: "Ferramentas da captura"
+            onClicked: { root.selectCaptureMaintenance(); root.close(); }
+        }
+    }
     signal selectExportCsv()
     signal selectExportReport()
     signal selectSession()

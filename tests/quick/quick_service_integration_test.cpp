@@ -98,8 +98,12 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     ASSERT_TRUE(peer.call<api::Stop>().has_value());
     wait_status(peer, [](const api::ServiceStatus& s) { return s.state == api::State::Finished; });
 
+    const auto chosen = sb.recordings() / "Captures with spaces";
+    ASSERT_TRUE(std::filesystem::create_directory(chosen));
+    api::StartInDirectoryRequest bad_directory{{}, (chosen / "missing").string()};
+    ASSERT_FALSE(peer.call<api::StartInDirectory>(bad_directory));
     auto gui_rec = hantek::test::run_process({
-        .args = {self_exe, "--exercise-service-recording"},
+        .args = {self_exe, "--exercise-service-recording", "--recording-directory", chosen.string()},
         .env = gui_env,
         .timeout = std::chrono::seconds(25),
     });
@@ -109,11 +113,35 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     ASSERT_TRUE(st.has_value());
     EXPECT_EQ(st->state, api::State::Finished);
     ASSERT_FALSE(st->manifest.empty());
+    EXPECT_EQ(std::filesystem::path(st->manifest).parent_path(), chosen);
     std::string err;
     auto manifest = json11::Json::parse(read_str(st->manifest), err);
     ASSERT_TRUE(err.empty());
     EXPECT_TRUE(manifest["final"].bool_value());
     EXPECT_GE(manifest["segments"].array_items().size(), 2u);
+
+    const auto interrupted = sb.recordings().parent_path() / "interrupted";
+    ASSERT_TRUE(std::filesystem::create_directory(interrupted));
+    const auto& segments = manifest["segments"].array_items();
+    ASSERT_GE(segments.size(), 2u);
+    for (const auto& segment : segments) {
+        const auto name = std::filesystem::u8path(segment["file_name"].string_value());
+        ASSERT_TRUE(std::filesystem::copy_file(chosen / name, interrupted / name));
+    }
+    const auto first = interrupted / std::filesystem::u8path(segments.front()["file_name"].string_value());
+    const auto tail = interrupted / std::filesystem::u8path(segments.back()["file_name"].string_value());
+    std::filesystem::resize_file(tail, 32);
+    const auto rebuilt = interrupted / "recovered.manifest.json";
+    const auto csv = interrupted / "recovered.csv";
+    auto recovered = hantek::test::run_process({
+        .args = {self_exe, "--exercise-capture-maintenance", first.string(), rebuilt.string(), csv.string(),
+                 "--rebuild-session", "--compact-workflow"},
+        .env = gui_env,
+        .timeout = std::chrono::seconds(20),
+    });
+    ASSERT_TRUE(recovered.ok()) << recovered.stdout_bytes << "\n" << recovered.stderr_bytes;
+    EXPECT_EQ(std::filesystem::file_size(tail), 32u);
+    EXPECT_NE(read_str(csv).find("TerminalGapAtSampleIndex"), std::string::npos);
 
     // Visualizar: the GUI observes the signal and stops; nothing is written, and
     // the next recording (Single below) still creates a file.
@@ -242,10 +270,14 @@ TEST(QuickServiceIntegrationTest, RecoveredReplayTerminalGap) {
         os.write(bad_tail, sizeof(bad_tail) - 1);
     }
 
-    ASSERT_TRUE(hantek::test::run_process({
-        .args = {LIBRESCOPE_TEST_RECOVERY_PATH, raw_capture.string(), recovered.string()},
-        .timeout = std::chrono::seconds(10),
-    }).ok());
+    auto maintenance = hantek::test::run_process({
+        .args = {self_exe, "--exercise-capture-maintenance", raw_capture.string(), recovered.string(),
+                 (raw_capture.parent_path() / "recovered.csv").string()},
+        .env = {{"QT_QPA_PLATFORM", "offscreen"}, {"QT_QUICK_BACKEND", "software"}},
+        .timeout = std::chrono::seconds(20),
+    });
+    ASSERT_TRUE(maintenance.ok()) << maintenance.stdout_bytes << "\n" << maintenance.stderr_bytes;
+    EXPECT_TRUE(read_str(raw_capture).ends_with("truncated"));
 
     auto res = hantek::test::run_process({
         .args = {self_exe, "--exercise-recovered-replay", recovered.string()},

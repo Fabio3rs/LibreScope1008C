@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import HantekQml 1.0
 
 Dialog {
@@ -11,6 +12,7 @@ Dialog {
     property int selectedMask: 0
     property int triggerChannel: 0
     property var ranges: ({})
+    property string recordingDirectory: ""
     // Service device ids sent to the daemon; the combo shows Portuguese labels.
     readonly property var deviceIds: ["sim", "usb"]
     readonly property string deviceId: deviceIds[Math.max(0, remoteDevice.currentIndex)]
@@ -53,6 +55,7 @@ Dialog {
         remoteDevice.currentIndex = scopeController.serviceDevice === "usb" ? 1 : 0
         selectMode(scopeController.serviceMode)
         preTrigger.value = scopeController.serviceSettings.pre_trigger_percent ?? 50
+        recordingDirectory = scopeController.recording.directory
         recordingSegment.value = scopeController.recording.segmentMiB
         recordingSegmentTime.value = scopeController.recording.segmentSeconds
         recordingDiskReserve.value = scopeController.recording.diskReserveMiB
@@ -318,6 +321,25 @@ Dialog {
             Layout.minimumHeight: 44
             text: "Sincronizar arquivo ao fechar"
         }
+        Label { text: "Pasta de gravação" }
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
+                Layout.fillWidth: true
+                text: serviceConfig.recordingDirectory || "Pasta padrão do serviço"
+                elide: Text.ElideMiddle
+            }
+            TouchButton {
+                text: "Escolher…"
+                visible: typeof captureMaintenance !== "undefined"
+                onClicked: folderDialog.open()
+            }
+            TouchButton {
+                text: "Usar padrão"
+                visible: serviceConfig.recordingDirectory.length > 0
+                onClicked: serviceConfig.recordingDirectory = ""
+            }
+        }
     }
     }
 
@@ -340,7 +362,16 @@ Dialog {
             onCanceled: keypadPopup.close()
         }
     }
+    FolderDialog {
+        id: folderDialog
+        title: "Escolher pasta de gravação"
+        onVisibleChanged: if (visible && serviceConfig.recordingDirectory.length > 0)
+                           currentFolder = captureMaintenance.folderUrl(serviceConfig.recordingDirectory)
+        onAccepted: serviceConfig.recordingDirectory = captureMaintenance.localFolder(selectedFolder)
+    }
+
     onAccepted: {
+        scopeController.recording.directory = serviceConfig.recordingDirectory
         scopeController.recording.segmentMiB = recordingSegment.value
         scopeController.recording.segmentSeconds = recordingSegmentTime.value
         scopeController.recording.diskReserveMiB = recordingDiskReserve.value

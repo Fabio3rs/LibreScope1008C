@@ -24,7 +24,7 @@ public:
 
     [[nodiscard]] api::ServiceStatus status();
     rpc::Result<api::ServiceStatus> configure(const api::AcquisitionConfig& config);
-    rpc::Result<api::ServiceStatus> start(const api::StartRequest& request);
+    rpc::Result<api::ServiceStatus> start(const api::StartRequest& request, std::string_view directory = {});
     api::ServiceStatus stop();
     api::ServiceStatus cancel();
     rpc::Result<api::ServiceStatus> reconnect();
@@ -59,7 +59,7 @@ private:
     core::IDevice* generator_device(std::string& error);
     bool generator_may_be_active() const { return generator_.running || generator_.output_uncertain; }
     void release_generator_device();
-    rpc::Result<api::ServiceStatus> start_worker(const api::RecordingOptions& options);
+    rpc::Result<api::ServiceStatus> start_worker(const api::RecordingOptions& options, const std::filesystem::path& directory);
     rpc::Result<api::ServiceStatus> generator_failure(std::string message);
 
     std::mutex mutex_;

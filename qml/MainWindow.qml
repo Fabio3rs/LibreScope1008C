@@ -20,6 +20,19 @@ ApplicationWindow {
         (scopeController.mode !== 2 || (scopeController.serviceReady && !scopeController.running))
     property bool showCursorsToggle: false
     property bool channelPanelCollapsed: false
+    property url selectedCapture
+    readonly property var maintenance: typeof captureMaintenance === "undefined" ? null : captureMaintenance
+
+    function openCapture(url) {
+        selectedCapture = url
+        const file = url.toString()
+        if (file.toLowerCase().endsWith(".lsrec")) scopeController.replay.loadLsrec(file)
+        else if (file.toLowerCase().endsWith(".json")) scopeController.replay.loadManifest(file)
+        else if (file.toLowerCase().endsWith(".csv")) scopeController.replay.loadScopeCsv(file)
+        else if (file.toLowerCase().endsWith(".drc") || file.toLowerCase().endsWith(".dfr"))
+            scopeController.replay.loadScopeDrc(file)
+        else scopeController.loadAmrFile(file)
+    }
     title: "Hantek 1008C Native - Qt Quick Scene Graph Oscilloscope (Linux/RPi)"
     color: ScopeTheme.backgroundDark
 
@@ -174,6 +187,46 @@ ApplicationWindow {
             anchors.rightMargin: channelPanelContainer.visible ? 6 : 0
             spacing: 6
 
+            RowLayout {
+                Layout.fillWidth: true
+                visible: scopeController && scopeController.mode === 2
+                TouchButton {
+                    objectName: "startLocalServiceButton"
+                    text: scopeController && scopeController.serviceStarting ? "Iniciando serviço…" : "Iniciar serviço"
+                    visible: Qt.platform.os === "linux" && scopeController && scopeController.mode === 2 &&
+                             !scopeController.serviceReady
+                    enabled: scopeController && !scopeController.serviceStarting
+                    onClicked: scopeController.startLocalService()
+                }
+                TouchButton {
+                    objectName: "openLastRecordingButton"
+                    text: "Abrir última gravação"
+                    visible: scopeController && scopeController.mode === 2 && scopeController.lastRecording.length > 0
+                    onClicked: appWindow.openCapture(scopeController.lastRecording)
+                }
+                TouchButton {
+                    text: "Mostrar na pasta"
+                    visible: appWindow.maintenance && scopeController && scopeController.mode === 2 &&
+                             scopeController.lastRecording.length > 0
+                    onClicked: Qt.openUrlExternally(appWindow.maintenance.parentFolder(scopeController.lastRecording))
+                }
+                TouchButton {
+                    objectName: "captureMaintenanceButton"
+                    text: "Ferramentas da captura"
+                    visible: appWindow.maintenance !== null
+                    onClicked: maintenanceDialog.open()
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: scopeController && scopeController.mode === 2 && scopeController.serviceError.length > 0
+                text: visible ? scopeController.serviceError : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: ScopeTheme.textPrimary
+            }
+
             // Canvas Principal do Osciloscópio (Scene Graph Acelerado)
             WaveformView {
                 id: waveformView
@@ -216,6 +269,8 @@ ApplicationWindow {
         onSelectVehicleDiagnosis: vehicleDiagDialog.open()
         onSelectGenerator: generatorDialog.open()
         onSelectOpenFile: fileDialog.open()
+        captureMaintenanceAvailable: appWindow.maintenance !== null
+        onSelectCaptureMaintenance: Qt.callLater(maintenanceDialog.open)
         onSelectExportCsv: exportFileDialog.open()
         onSelectExportReport: reportExportDialog.open()
         onSelectSession: sessionDialog.open()
@@ -264,20 +319,23 @@ ApplicationWindow {
         id: fileDialog
         objectName: "captureFileDialog"
         title: "Abrir captura"
-        currentFolder: "file:Hantek1008C/Auto/wfm"
+        onVisibleChanged: {
+            if (!visible || !appWindow.maintenance || !scopeController) return
+            const folder = appWindow.maintenance.folderUrl(scopeController.recording.directory)
+            if (folder.toString().length) currentFolder = folder
+            else if (scopeController.lastRecording.length)
+                currentFolder = appWindow.maintenance.parentFolder(scopeController.lastRecording)
+        }
         nameFilters: ["Capturas e sessões (*.lsrec *.LSREC *.amr *.AMR *.json *.JSON *.csv *.CSV *.drc *.DRC *.dfr *.DFR)",
                       "CSV nativo do Scope.exe (*.csv *.CSV)", "Todos os Arquivos (*.*)"]
-        onAccepted: {
-            if (scopeController) {
-                var file = selectedFile.toString()
-                if (file.toLowerCase().endsWith(".lsrec")) scopeController.replay.loadLsrec(file)
-                else if (file.toLowerCase().endsWith(".json")) scopeController.replay.loadManifest(file)
-                else if (file.toLowerCase().endsWith(".csv")) scopeController.replay.loadScopeCsv(file)
-                else if (file.toLowerCase().endsWith(".drc") || file.toLowerCase().endsWith(".dfr"))
-                    scopeController.replay.loadScopeDrc(file)
-                else scopeController.loadAmrFile(file)
-            }
-        }
+        onAccepted: if (scopeController) appWindow.openCapture(selectedFile)
+    }
+
+    CaptureMaintenanceDialog {
+        id: maintenanceDialog
+        tools: appWindow.maintenance
+        currentCapture: appWindow.selectedCapture
+        onOpenRequested: (file) => appWindow.openCapture(file)
     }
 
     FileDialog {
