@@ -5,8 +5,10 @@
 #include <QCoreApplication>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace hantek::presentation {
 
@@ -138,14 +140,15 @@ RemoteStatus describe_status(const api::ServiceStatus& status) {
     if (gaps.recovering_usb) gap = tr("Leitura interrompida. Aguardando dados do USB…");
     else if (gaps.pending_sequence)
         gap = tr("Leitura interrompida na sequência %1, sem retomada.").arg(*gaps.pending_sequence);
-    else if (gaps.expected_sequence)
-        gap = tr("Lacuna: esperada sequência %1, retomada em %2").arg(*gaps.expected_sequence).arg(*gaps.resumed_sequence);
+    else if (gaps.expected_sequence && gaps.resumed_sequence)
+        gap = tr("Lacuna: esperada sequência %1, retomada em %2")
+                  .arg(*gaps.expected_sequence).arg(*gaps.resumed_sequence);
     if (!gap.isEmpty() && gaps.usb_cause && gaps.usb_cause->opcode)
         gap += tr(" · USB 0x%1 %2").arg(QString::number(*gaps.usb_cause->opcode, 16).toUpper(),
                                         gaps.usb_cause->inbound ? "IN" : "OUT");
     if (!gap.isEmpty() && !gaps.pending_sequence && gaps.host_recovery_ns)
         gap += tr(" · retomada USB em %L1 ms (host)").arg(*gaps.host_recovery_ns / 1'000'000.0, 0, 'f', 1);
-    view.gap_text = gap;
+    view.gap_text = std::move(gap);
     view.history_retained_bytes = static_cast<qint64>(status.history.retained_bytes);
     view.history_budget_bytes = static_cast<qint64>(status.history.configured_budget_bytes);
     view.history_blocks = static_cast<int>(status.history.blocks);

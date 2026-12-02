@@ -295,11 +295,6 @@ void test_math_twenty_measurements_on_derived_series() {
 
 // 10. Integração completa do canal matemático com OscilloscopeController
 void test_oscilloscope_controller_math_integration() {
-    int argc = 1;
-    char arg0[] = "test_math";
-    char* argv[] = { arg0, nullptr };
-    (void)0;
-
     presentation::OscilloscopeController controller;
     controller.stop(); // Isola canal simulado de fundo
 

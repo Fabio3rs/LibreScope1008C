@@ -400,7 +400,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     format_ = format;
     creation_ = creation;
     ranges_ = ranges;
-    transforms_ = std::move(transforms);
+    transforms_ = transforms;
     policy_ = policy;
 #ifndef _WIN32
     if (!manifest_directory_sync_function_) manifest_directory_sync_function_ = sync_parent_directory;

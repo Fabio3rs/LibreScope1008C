@@ -1467,7 +1467,6 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                                 tr_ok = false;
                             } else {
                                 lsrec_trailer_.assign(raw_idx.begin() + pos, raw_idx.end());
-                                pos += tr_sz;
                             }
                         }
                     } else if (pos != raw_idx.size()) {

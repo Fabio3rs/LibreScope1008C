@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -153,6 +154,28 @@ TEST(LsrecCompressionTest, AllCodecsRoundTrip) {
         ASSERT_TRUE(ctx.decompress_flac_raw16(comp, 2, 5, dec16));
         EXPECT_EQ(dec16, tiny16);
     }
+}
+
+TEST(LsrecCompressionTest, ExclusiveOpenPreservesExistingUnicodePath) {
+    const test::TempDirectory temp;
+    const auto path = temp.path() / std::filesystem::path{u8"captura-\u00e1.lsrecx"};
+    const auto open_exclusive = [&](ExperimentalChunkWriter& writer) {
+        constexpr auto sample_rate = 50'000.0;
+        return writer.open(path, sample_rate, 0x01, recording::SampleStorageFormat::RawAdc12_Int16,
+                           sample_rate, std::nullopt, recording::CaptureCreation::Exclusive);
+    };
+
+    ExperimentalChunkWriter writer;
+    ASSERT_TRUE(open_exclusive(writer));
+    ASSERT_TRUE(writer.finalize(recording::ClosureReason::Normal, false));
+    const auto original = read_bytes(path);
+    ASSERT_FALSE(original.empty());
+
+    ExperimentalChunkWriter second_writer;
+    const auto collision = open_exclusive(second_writer);
+    ASSERT_FALSE(collision);
+    EXPECT_EQ(collision.error(), core::DeviceError::IoError);
+    EXPECT_EQ(read_bytes(path), original);
 }
 
 TEST(LsrecCompressionTest, ArchitecturesLosslessRoundTripAndSeek) {

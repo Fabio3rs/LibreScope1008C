@@ -750,9 +750,11 @@ TEST(CaptureRotationTest, FirstBackgroundSyncFailureOpensAsEmptySessionWithTermi
     EXPECT_EQ(reader.terminal_gap_offsets(), (std::vector<uint64_t>{0}));
 
     IndexedCaptureReader moved(std::move(reader));
+    // NOLINTNEXTLINE(bugprone-use-after-move): moving clears the source reader's gap state.
     EXPECT_FALSE(reader.has_terminal_gap_at_end());
     EXPECT_TRUE(moved.has_terminal_gap_at_end());
     reader = std::move(moved);
+    // NOLINTNEXTLINE(bugprone-use-after-move): move assignment also clears the source gap state.
     EXPECT_FALSE(moved.has_terminal_gap_at_end());
     EXPECT_TRUE(reader.has_terminal_gap_at_end());
 
@@ -781,6 +783,7 @@ TEST(CaptureRotationTest, MoveAssignmentClosesOpenDestinationAndContinuesSource)
     ASSERT_TRUE(source.write_batch(make_batch(0)));
 
     destination = std::move(source);
+    // NOLINTNEXTLINE(bugprone-use-after-move): moving leaves the source writer closed.
     EXPECT_FALSE(source.is_open());
     EXPECT_EQ(destination.manifest_path(), source_manifest);
     ASSERT_TRUE(destination.write_batch(make_batch(1)));

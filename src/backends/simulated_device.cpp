@@ -1,8 +1,11 @@
 #include "hantek/backends/simulated_device.hpp"
+#include <array>
 #include <numbers>
 #include <random>
 #include <chrono>
 #include <condition_variable>
+#include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -62,7 +65,7 @@ SimulatedDevice::SimulatedDevice() {
 }
 
 SimulatedDevice::~SimulatedDevice() {
-    close();
+    SimulatedDevice::close();
 }
 
 std::expected<void, core::DeviceError> SimulatedDevice::open() {

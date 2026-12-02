@@ -1,8 +1,6 @@
 #include <algorithm>
 #include <iostream>
 #include <array>
-#include <bit>
-#include <charconv>
 #include <cmath>
 #include <string_view>
 #include <string>
@@ -19,6 +17,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <utility>
 
 #include "hantek/core/device.hpp"
 #include "hantek/service/acquisition.hpp"
@@ -535,7 +534,7 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
             }
         }
         if (preview) {
-            auto processed_batch = inverted ? std::move(*inverted) : input;
+            auto processed_batch = std::move(inverted).value_or(input);
             if (processed_batch.session_id.empty()) processed_batch.session_id = preview_session_id;
             processed_batch.has_discontinuity |= sequence_gap;
             if (device_type == "usb") {

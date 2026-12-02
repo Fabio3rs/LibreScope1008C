@@ -273,11 +273,6 @@ void test_quality_and_edge_cases() {
 void test_oscilloscope_controller_automotive_integration() {
     std::cout << "[TEST] test_oscilloscope_controller_automotive_integration..." << std::endl;
 
-    int argc = 1;
-    char arg0[] = "test_automotive_analyzer";
-    char* argv[] = { arg0, nullptr };
-    (void)0;
-
     presentation::OscilloscopeController controller;
 
     // Aplicar procedimento de catálogo

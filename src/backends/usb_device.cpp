@@ -52,7 +52,7 @@ UsbDevice::UsbDevice(std::unique_ptr<protocol::ITransport> transport, Samples sa
     }
 }
 
-UsbDevice::~UsbDevice() { close(); }
+UsbDevice::~UsbDevice() { UsbDevice::close(); }
 
 void UsbDevice::note_error(DeviceError error) {
     auto expected = DeviceError::None;

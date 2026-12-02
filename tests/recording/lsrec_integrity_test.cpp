@@ -989,6 +989,7 @@ void test_segment_identity_encoding() {
         file.put(0);
         EXPECT_TRUE(static_cast<bool>(file.good()));
     }
+    // NOLINTNEXTLINE(bugprone-use-after-move): open() reinitializes the moved-from reader.
     EXPECT_TRUE(static_cast<bool>(!reader.open(path)));
 }
 

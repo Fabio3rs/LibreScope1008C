@@ -214,11 +214,6 @@ void test_cursor_tracking_gap_and_out_of_bounds() {
 
 // 7. Integração dos cursores com OscilloscopeController
 void test_oscilloscope_controller_cursor_integration() {
-    int argc = 1;
-    char arg0[] = "test_cursor";
-    char* argv[] = { arg0, nullptr };
-    (void)0;
-
     presentation::OscilloscopeController controller;
     controller.stop(); // Isola canal simulado de fundo
 

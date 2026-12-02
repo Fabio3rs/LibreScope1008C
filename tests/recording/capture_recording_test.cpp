@@ -71,6 +71,7 @@ TEST(CaptureRecordingTest, BasicWriteReadRoundtrip) {
             EXPECT_TRUE(writer.flush().has_value());
             CaptureWriter moved(std::move(writer));
             EXPECT_TRUE(moved.is_open());
+            // NOLINTNEXTLINE(bugprone-use-after-move): moving leaves the source writer closed.
             EXPECT_FALSE(writer.is_open());
             writer = std::move(moved);
             EXPECT_EQ(writer.flushed_blocks(), 1u);

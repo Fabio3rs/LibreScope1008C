@@ -442,7 +442,7 @@ public:
         std::lock_guard lock(mutex_);
         if (gap_snapshot) *gap_snapshot = gaps_;
         auto revision = std::to_string(revision_);
-        if (revision == known) return {std::move(revision), {}};
+        if (revision == known) return {std::move(revision), nullptr};
         return {std::move(revision), latest_};
     }
 

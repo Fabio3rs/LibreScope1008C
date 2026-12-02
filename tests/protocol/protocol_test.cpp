@@ -263,8 +263,11 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
         deinterleave_continuous_samples(mode, bytes, active, out);
         for (auto ch : active)
             EXPECT_EQ(out[ch], (std::vector<core::RawSample>{ch, core::RawSample(10 + ch)}));
-        if (count == 3)
-            for (const uint8_t inactive : {1, 2, 3, 5, 6}) EXPECT_TRUE(out[inactive].empty());
+        if (count == 3) {
+            for (const uint8_t inactive : {1, 2, 3, 5, 6}) {
+                EXPECT_TRUE(out[inactive].empty());
+            }
+        }
         bytes.insert(bytes.end(), {0x34, 0x02, 0xff});
         for (auto& channel : out) channel.clear();
         deinterleave_continuous_samples(mode, bytes, active, out);

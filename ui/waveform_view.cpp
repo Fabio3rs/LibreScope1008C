@@ -160,6 +160,8 @@ void WaveformView::draw_ground_markers(QPainter& painter) {
 
 void WaveformView::draw_waveforms(QPainter& painter) {
     const int w = width();
+    if (w <= 0) return;
+    const auto pixel_width = static_cast<size_t>(w);
     const int h = height();
     const double dy_per_div = static_cast<double>(h) / kVerticalDivs;
     const double center_y = h * 0.5;
@@ -176,8 +178,7 @@ void WaveformView::draw_waveforms(QPainter& painter) {
 
         // Decimação visual adaptativa: se houver mais amostras que pixels de largura,
         // plota com passo regular para manter alta performance a 60 FPS
-        size_t step = (count > static_cast<size_t>(w * 2)) ? (count / static_cast<size_t>(w)) : 1;
-        if (step < 1) step = 1;
+        const size_t step = count > pixel_width * 2 ? count / pixel_width : 1;
 
         QPolygonF poly;
         poly.reserve(static_cast<int>(count / step) + 2);

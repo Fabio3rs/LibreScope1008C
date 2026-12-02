@@ -253,11 +253,6 @@ void test_xy_heterogeneous_physical_units() {
 
 // 9. Integração completa do Modo X-Y com OscilloscopeController
 void test_oscilloscope_controller_xy_integration() {
-    int argc = 1;
-    char arg0[] = "test_xy";
-    char* argv[] = { arg0, nullptr };
-    (void)0;
-
     presentation::OscilloscopeController controller;
     controller.stop(); // Isola canal simulado de fundo
 

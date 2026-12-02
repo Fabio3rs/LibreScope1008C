@@ -171,8 +171,9 @@ TEST(DspTest, FftTwoCoherentTones) {
     EXPECT_NEAR(result.magnitudes[first_bin], 1.0, 1e-6);
     EXPECT_NEAR(result.magnitudes[second_bin], 0.4, 1e-6);
     for (size_t bin = 1; bin < result.magnitudes.size(); ++bin) {
-        if (bin != first_bin && bin != second_bin)
+        if (bin != first_bin && bin != second_bin) {
             EXPECT_NEAR(result.magnitudes[bin], 0.0, 1e-6);
+        }
     }
 }
 
