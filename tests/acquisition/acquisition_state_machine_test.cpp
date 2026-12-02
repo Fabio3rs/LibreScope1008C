@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stop_token>
 #include <string>
@@ -23,6 +24,34 @@
 #include "vendor/json11/json11.hpp"
 
 namespace {
+
+// std::cout is redirected here while the acquisition thread also prints to it
+// ("[LACUNA] ..."). A stringbuf is not thread-safe; the real std::cout (synced
+// with stdio) is, so the capture buffer must be too.
+class LockedStringBuf final : public std::streambuf {
+public:
+    std::string str() {
+        std::lock_guard lock(mutex_);
+        return text_;
+    }
+
+protected:
+    int_type overflow(int_type ch) override {
+        if (traits_type::eq_int_type(ch, traits_type::eof())) return traits_type::not_eof(ch);
+        std::lock_guard lock(mutex_);
+        text_.push_back(traits_type::to_char_type(ch));
+        return ch;
+    }
+    std::streamsize xsputn(const char* data, std::streamsize n) override {
+        std::lock_guard lock(mutex_);
+        text_.append(data, static_cast<size_t>(n));
+        return n;
+    }
+
+private:
+    std::mutex mutex_;
+    std::string text_;
+};
 
 template <class Condition> void wait_until(Condition ready) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -123,13 +152,13 @@ void check_stream_read_interruption(
     std::atomic_bool running{true};
     std::ostringstream errors;
     hantek::service::Preview preview;
-    std::ostringstream output;
+    LockedStringBuf output;
     std::stop_source stop;
     const auto result = [&] {
         struct RestoreOutput {
             std::streambuf* previous;
             ~RestoreOutput() { std::cout.rdbuf(previous); }
-        } restore{std::cout.rdbuf(output.rdbuf())};
+        } restore{std::cout.rdbuf(&output)};
         return hantek::service::run_acquisition(
             static_cast<int>(argv.size()), argv.data(), running, &preview, errors, stop.get_token(),
             std::make_unique<InterruptedStreamTransport>(allow_reopen || stop_during_reopen,
