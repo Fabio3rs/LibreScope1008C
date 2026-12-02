@@ -209,6 +209,8 @@ Rodada de validação para produção ([relatório](../goal/raspberry-pi4-produc
 | Fragmento central de bloco dividido corrompido | Sem teste | O bloco nunca volta como válido: a reconstrução o descarta e marca `truncated_incomplete_blocks_dropped`, e a janela de amostras não o devolve inteiro |
 | `deadline_policy` com capturas físicas desta revisão (segmento do soak Roll 8ch, Roll r8, Scan 1ch, Triggered 8ch e máscara 0x55, reconfiguração e simulador Float32) | — | 196/196 reconstruções idênticas byte a byte; Roll 8ch com prazo de 1 s: 2,12×, 30 s: 4,93× (CRC omitido); Triggered 8ch: 2,08× |
 
+A razão de compressão mede o tamanho lógico dos arquivos. Ela não equivale à redução de escritas físicas na memória flash: o controlador do pendrive grava em páginas e blocos de apagamento próprios, e chunks pequenos fechados por prazo, `fsync` frequente e metadados do ext4 podem gravar bem mais bytes físicos do que o arquivo cresce. A redução de desgaste não foi medida.
+
 Testes novos: `CorruptedSplitFragmentIsNeverReassembledAsValid`, `CacheBudgetCountsPerBatchOverheadOfSmallBlocks` (falha nas unidades 2 e 5 com a contagem antiga), e o caso `KeepInline` em `ColumnarMetadataNonMonotonicTsAndCrcReconstruct` (três expectativas falhavam antes). As razões vêm de CH1/CH8 na quadrada de calibração e CH2–CH7 com cabos soltos, e não estimam sinais automotivos.
 
 ---

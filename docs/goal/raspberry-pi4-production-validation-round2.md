@@ -50,9 +50,14 @@ Builds: headless Release em 1.120 s; bancada (`-DLIBRESCOPE_REQUIRE_COMPRESSION_
 | Quick após as mudanças de QML | 5/5 |
 | `test_lsrec_compression` | 14/14 (12 no início, mais 2 casos novos) |
 | GCC 12 ASan + UBSan (`build-pi-asan-gcc`, headless, `detect_leaks=1`, `halt_on_error=1`) | 316/318 no CTest, 0 relatórios de ASan, UBSan ou LSan. Os dois restantes (`AcqdArgumentsTest.DescribeRateAndInvalidArguments`, `TestDoctorPassive`) estouram o limite de tempo porque o LSan gasta ~3,8 s na saída de cada processo neste Pi (`--help`: 3,82 s com LSan, 0,03 s sem). Sem o limite, com LSan, passam em 346 s e 15 s, sem relatórios |
-| TSan | Leitura concorrente do container experimental (§9.4); a rodada 3 já cobriu `RecordingQueue*`, `CaptureRotation*` e `CaptureRecording*` |
+| Clang 22 TSan (`build-pi-tsan`) | `librescope_tests` completo: 308/308 (15 ignorados), `test_lsrec_compression` 14/14, 0 avisos, depois de corrigir uma corrida no arnês de um teste (abaixo). Três testes que usam `RLIMIT_FSIZE` ficaram de fora: com esse limite, o runtime do TSan recebe SIGBUS ao escrever na própria memória de sombra, já na inicialização do iostream (até em `--help`); eles passam no Release e no ASan. Leitura concorrente do container: §9.4 |
+| libFuzzer + UBSan (`tests/fuzz/fuzz_lsrec_compression.cpp`, compilado à mão) | 300 s, 537.829 execuções, 0 falhas, 0 UB, 0 estouro de memória; sementes: seis capturas físicas desta rodada e suas versões `.lsrecx` (`32-fuzz/`) |
 
 Os testes continuam independentes do hardware: nenhum caso da suíte exige o Hantek ligado.
+
+O TSan achou uma corrida em `AcquisitionStateMachineTest`: o teste redireciona `std::cout` para o buffer de um `ostringstream`, e a thread de aquisição (mensagem `[LACUNA]`) e a principal escrevem nele ao mesmo tempo. O `std::cout` real, sincronizado com stdio, é seguro a cada operação, então o produto não muda; o teste passou a usar um buffer protegido por mutex.
+
+O CI não executava os testes de compressão: o job `headless-linux` liga os benchmarks, mas não instalava zstd nem lz4, e o CMake só avisava e pulava `test_lsrec_compression`. O job agora instala `pkg-config libzstd-dev liblz4-dev` e configura com `-DLIBRESCOPE_REQUIRE_COMPRESSION_EXP=ON`, que falha se as dependências faltarem.
 
 Um teste novo desta rodada, `RepeatedBudgetSaturationAndDrainCycles`, falhou uma vez na suíte paralela. A falha estava no teste: logo após abrir a válvula, o escritor ainda retinha o backlog dentro do teto de RAM, e o envio seguinte podia ser recusado com razão. O teste passou a esperar a drenagem antes desse envio, com as mesmas asserções; depois disso, 30 repetições sob carga de CPU e duas suítes completas passaram.
 
@@ -62,7 +67,7 @@ Um teste novo desta rodada, `RepeatedBudgetSaturationAndDrainCycles`, falhou uma
 
 ### 3.2 Falha do CI no Windows
 
-`QuickServiceIntegrationTest.ObserveServiceRecordingAndSingleShot` falha no Windows. No Pi passou 15/15 sem carga e 10/10 sob pressão de disco (`07-observe-*.log`), então a causa não é compartilhada com o Linux. O log do Windows não pôde ser lido daqui (`gh` não está instalado): **indisponível**.
+`QuickServiceIntegrationTest.ObserveServiceRecordingAndSingleShot` falha no Windows. No Pi passou 15/15 sem carga e 10/10 sob pressão de disco (`07-observe-*.log`), então a causa não é compartilhada com o Linux. O log do Windows não pôde ser lido daqui: `gh` não está instalado, o checkout não tem remote e a API pública do GitHub responde 404 para o repositório (não público). **Indisponível**.
 
 ## 4. USB físico
 
@@ -124,7 +129,15 @@ Soak físico de 1 h (`10-soak-1h/`, `tools/run_manual_soak.py capture --seconds 
 
 `run_manual_soak.py validate --min-span-seconds 3600`: aceito, `final: true`, 13 segmentos, 3.609,94 s entre o primeiro e o último bloco, maior intervalo entre blocos de 56 ms (31 ms entre segmentos), 0 regressões de carimbo de bloco. O auditor também conta 445 sobreposições da estimativa de tempo de host (até 22,9 ms), comportamento documentado do Roll USB ([`recording-format.md`](../architecture/recording-format.md)). Os 13 segmentos estão `Complete` e passam em `--verify-file`.
 
-O soak de oito horas continua pendente.
+O soak de oito horas continua pendente; o plano o trata como ensaio manual posterior.
+
+Etapa com o simulador (`stage-a.sh`, `31-stage-a/`): quatro canais (1,5 MB/s), rotação a cada 60 s, `--sync-on-close`, um `dd` de 64 MB com `conv=fsync` a cada 10 s no mesmo pendrive e, ao mesmo tempo, o build TSan (cenário de estresse).
+
+| Duração | Auditoria | Segmentos / blocos | Gaps / recusas | Pico da fila | Maior espera | CPU / RSS |
+|---|---|---|---|---|---|---|
+| 1 min | aceita, `final: true` | 2 / 5.999 | 0 / 0 | 95/4096 | 0,93 s | 4% / 9,8 MB |
+| 5 min | aceita, `final: true` | 5 / 29.998 | 0 / 0 | 230/4096 | 2,28 s | 4% / 11,9 MB |
+| 15 min | aceita, `final: true` | 15 / 89.994 | 0 / 0 | 288/4096 | 2,87 s | 4% / 13,0 MB |
 
 ### 6.1 Parada por SIGINT e `TimeoutStopSec`
 
@@ -250,7 +263,8 @@ Toque com o dedo (incluindo pinça) fica com o **operador**: o toque sintético 
 - Toque real no painel, incluindo pinça.
 - Reconexão por retirada do cabo USB.
 - Calibração absoluta contra referência externa e ensaio com o gerador.
-- Log do CI do Windows (`ObserveServiceRecordingAndSingleShot`).
+- Log do CI do Windows (`ObserveServiceRecordingAndSingleShot`): exige acesso ao repositório no GitHub.
+- Soak físico de oito horas (manual, fora do critério de conclusão do plano).
 - Assinar e publicar os commits.
 
 ## 12. Comandos

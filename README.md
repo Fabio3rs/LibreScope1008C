@@ -12,20 +12,21 @@ Essa necessidade define as prioridades:
 2. **Análise posterior** das gravações: verificação, localização de lacunas, replay e exportação para CSV/TSV.
 3. **Interface gráfica opcional** (`hantek_quick`, Qt Quick) para visualizar ao vivo ou em replay, com medições, FFT, MATH, X–Y, cursores, presets automotivos e editor do gerador digital.
 
-O Raspberry Pi é o alvo prioritário, mas ainda **não há ensaio registrado em um Pi físico** (seção 1). Windows e Linux x86-64 também são suportados, porque o desenvolvimento e os ensaios com o aparelho aconteceram neles.
+O Raspberry Pi é o alvo prioritário. O **Pi 4** já foi ensaiado fisicamente com o Hantek e a tela de toque (seção 1); o Pi 3B+ ainda não. Windows e Linux x86-64 também são suportados, porque o desenvolvimento e boa parte dos ensaios com o aparelho aconteceram neles.
 
 O projeto não tem vínculo com a Hantek. Ele foi escrito a partir de capturas USB, da análise do software original e de ensaios com um exemplar do aparelho. O software é fornecido sem garantia, nos termos da [licença MIT](LICENSE).
 
 ## 1. Estado atual
 
-Resumo em 28/11/2026 (revisão `7c7c2805`). O detalhamento por funcionalidade está na [matriz de funcionalidades](docs/parity/feature-matrix.md) e os ensaios em [`consolidation-evidence.md`](docs/goal/consolidation-evidence.md). Esses ensaios foram registrados durante o desenvolvimento; suas revisões de trabalho e seus artefatos não estão disponíveis no repositório, então servem como registro e não podem ser reproduzidos a partir do checkout.
+Resumo em 28/11/2026 (revisão `7c7c2805`), com a linha do Raspberry Pi 4 atualizada em 02/12/2026. O detalhamento por funcionalidade está na [matriz de funcionalidades](docs/parity/feature-matrix.md) e os ensaios em [`consolidation-evidence.md`](docs/goal/consolidation-evidence.md). Esses ensaios foram registrados durante o desenvolvimento; suas revisões de trabalho e seus artefatos não estão disponíveis no repositório, então servem como registro e não podem ser reproduzidos a partir do checkout.
 
 | Ambiente | Compilação | Testes automatizados | Com o Hantek físico |
 |---|---|---|---|
 | Windows x64 / x86 (MinGW, Qt 6.7) | Sim | Suíte completa, offscreen | Aquisição, gravação e retomada após falha USB injetada, com WinUSB |
 | Linux x86-64 via WSL2 (Ubuntu 24.04, Qt 6.4.2) | Sim | Suíte completa, inclusive ASan/UBSan | Aquisição e gravação com o aparelho encaminhado por USB/IP, incluindo uma captura Roll de cerca de 5 h 25 min |
 | Linux x86-64 nativo | Sim (CI e esta revisão) | Suíte completa | Ensaio curto nesta revisão: Triggered, Roll e Scan de 5 s em CH1 com `scripts/linux/check-hantek-usb.sh` (seção 8). Sem gravação longa |
-| Raspberry Pi 3B+ / 4 (ARM32 e ARM64) | Cruzada, GCC 13.3 | Suítes headless e com GUI sob QEMU | **Nenhum ensaio** |
+| Raspberry Pi 4 (ARM64, Bookworm) | Nativa, Clang 22 | Suítes headless, de compressão e com GUI no próprio Pi; ASan/UBSan (GCC 12) | Matriz Triggered/Roll/Scan/Single, captura Roll de oito canais por 1 h, GUI na tela de 1024×600 conectada ao serviço ([rodada 1](docs/goal/raspberry-pi4-validation.md), [rodada 2](docs/goal/raspberry-pi4-production-validation-round2.md), 02/12/2026). Toque real e soak de 8 h pendentes |
+| Raspberry Pi 3B+ (ARM32) | Cruzada, GCC 13.3 | Suítes headless e com GUI sob QEMU | **Nenhum ensaio** |
 
 Limitações principais:
 
@@ -101,6 +102,8 @@ Condições: aparelho conectado, permissão USB e nenhum outro programa usando o
 ```
 
 `--duration 0` grava até **Ctrl+C** (ou `SIGTERM`), que drena a fila, fecha o segmento com trailer e publica o manifesto final. Outras opções úteis: `--range CH=400mV|2.5V|20V`, `--probe CH=10X`, `--invert CH`, `--mode triggered|scan`, `--single`, `--trigger-level`, `--queue-blocks`, `--queue-policy stop|drop|block`. `--describe-rate` mostra a taxa efetiva sem gravar. Em Roll com oito canais, o índice de taxa padrão (10) entrega cerca de 89 Sa/s por canal (`--describe-rate`). A lista completa está em `librescope_acqd --help`.
+
+Com `--sync-on-close`, o `fsync` de cada segmento rotacionado roda numa thread própria, para que um pendrive lento não trave a gravação. A garantia vale só para segmentos já sincronizados: o manifesto só sai `final: true` se todas as sincronizações deram certo, e uma queda de energia ainda pode levar o que estava no cache do kernel. A fila padrão tem 4.096 blocos com teto de RAM automático ([fila e memória](docs/architecture/queue-and-memory-budget.md)).
 
 `--storage raw` exige `--device usb` e preserva as contagens de 0 a 4095 junto com a faixa de cada canal, permitindo reconverter depois. Se a USB falhar durante a gravação, o daemon tenta reabrir o aparelho e retoma no mesmo arquivo, marcando uma lacuna auditável. Isso foi exercitado com desconexão e reconexão USB/IP no WSL2; retirar o cabo ou cortar a alimentação ainda não foi testado.
 
