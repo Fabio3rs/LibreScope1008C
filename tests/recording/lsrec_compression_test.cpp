@@ -544,6 +544,28 @@ TEST(LsrecCompressionTest, ColumnarMetadataNonMonotonicTsAndCrcReconstruct) {
     WriterTimingBreakdown wst{};
     EXPECT_FALSE(compress_file_arch_e_v2(corrupt_in, dir / "should_fail.lsrecx", omit_opts, wst));
 
+    // KeepInline stores the stale block CRC as it was. The container is then
+    // internally consistent, but the audit must still report that the original
+    // block CRCs do not hold, and the rebuild must give back the damaged bytes
+    // unchanged instead of a "repaired" file.
+    ArchEV2Options keep_opts = omit_opts;
+    keep_opts.crc_strategy = CrcStrategy::KeepInline;
+    const auto keep_out = dir / "keep_bad.lsrecx";
+    ASSERT_TRUE(compress_file_arch_e_v2(corrupt_in, keep_out, keep_opts, wst));
+    {
+        ArchEV2Reader kr;
+        ASSERT_TRUE(kr.open(keep_out, true));
+        RecoveryReport audit{};
+        (void)kr.audit_integrity(audit);
+        EXPECT_FALSE(audit.original_crcs_verified);
+        EXPECT_NE(audit.classification, RecoveryClassification::ByteExactComplete);
+        const auto keep_rec = dir / "keep_bad.lsrec";
+        RecoveryReport rebuilt{};
+        (void)kr.reconstruct_lsrec(keep_rec, rebuilt);
+        EXPECT_EQ(read_bytes(keep_rec), bad_bytes);
+        EXPECT_NE(rebuilt.classification, RecoveryClassification::ByteExactComplete);
+    }
+
     // Valid source reconstructs EXACT original CRC32 bytes byte-for-byte
     const auto valid_out = dir / "omit_ok.lsrecx";
     const auto valid_rec = dir / "omit_ok.lsrec";
@@ -708,6 +730,13 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     RecoveryReport rep{};
     ASSERT_TRUE(rd.reconstruct_lsrec(split_rec, rep));
     EXPECT_EQ(read_bytes(split_rec), read_bytes(big_src));
+    // Stored CRCs are checked over the joined fragments, in rebuild and in audit.
+    EXPECT_EQ(rep.source_crc_mismatches, 0u);
+    EXPECT_EQ(rep.classification, RecoveryClassification::ByteExactComplete);
+    RecoveryReport split_audit{};
+    ASSERT_TRUE(rd.audit_integrity(split_audit));
+    EXPECT_EQ(split_audit.source_crc_mismatches, 0u);
+    EXPECT_TRUE(split_audit.original_crcs_verified);
 
     // Real monotonic host deadline test while idle (no new blocks arriving)
     ArchEV2Options dl_opts;
@@ -963,14 +992,39 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
     // 4. AsyncPostRotationCompressor (Arch P) verified background conversion
     {
         const auto dst_p = dir / "post_rot.lsrecx";
-        AsyncPostRotationCompressor comp(opts, /*remove_original_after_verify=*/false);
+        const auto src_size = std::filesystem::file_size(src);
+        AsyncPostRotationCompressor comp(opts);
         comp.submit_closed_segment(src, dst_p);
         const auto pst = comp.wait_finish();
         EXPECT_EQ(pst.segments_submitted, 1u);
-        EXPECT_EQ(pst.segments_verified, 1u);
+        EXPECT_EQ(pst.segments_verified, 1u); // reconstruction identical to src
         EXPECT_EQ(pst.failures, 0u);
         EXPECT_TRUE(std::filesystem::exists(dst_p));
         EXPECT_TRUE(std::filesystem::exists(src)); // Original preserved!
+        EXPECT_EQ(std::filesystem::file_size(src), src_size);
+        // No staging or reconstruction leftovers next to the output.
+        for (const auto& e : std::filesystem::directory_iterator(dir))
+            EXPECT_EQ(e.path().filename().string().rfind(".librescope-output-", 0), std::string::npos) << e.path();
+    }
+    // 5. An existing destination is never replaced, and a broken source publishes nothing.
+    {
+        const auto taken = dir / "taken.lsrecx";
+        write_bytes(taken, std::vector<uint8_t>{1, 2, 3});
+        const auto broken_src = dir / "broken.lsrec";
+        write_bytes(broken_src, std::vector<uint8_t>(100, 0xAB));
+        const auto broken_dst = dir / "broken.lsrecx";
+        AsyncPostRotationCompressor comp(opts);
+        comp.submit_closed_segment(src, taken);
+        comp.submit_closed_segment(broken_src, broken_dst);
+        const auto pst = comp.wait_finish();
+        EXPECT_EQ(pst.segments_submitted, 2u);
+        EXPECT_EQ(pst.segments_verified, 0u);
+        EXPECT_EQ(pst.destination_exists, 1u);
+        EXPECT_EQ(pst.failures, 2u);
+        EXPECT_EQ(std::filesystem::file_size(taken), 3u);
+        EXPECT_FALSE(std::filesystem::exists(broken_dst));
+        EXPECT_TRUE(std::filesystem::exists(src));
+        EXPECT_TRUE(std::filesystem::exists(broken_src));
     }
 }
 
@@ -1055,5 +1109,136 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
         ASSERT_TRUE(ew.flush(false)); // Nothing new since the last fsync.
         EXPECT_EQ(ew.stats().fsync_count, interval_ms ? 1u : 0u);
         ASSERT_TRUE(ew.finalize());
+    }
+}
+
+// A split logical block whose middle fragment is corrupted must never come back
+// as a complete, valid block: reconstruction drops it and says so, and a sample
+// window across it must not silently return the block with a hole closed up.
+TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
+    const auto dir = make_temp_subdir("split_corrupt_mid");
+    const auto src = dir / "two_big.lsrec";
+    constexpr size_t pts = 16384;
+    {
+        recording::CaptureWriter w;
+        ASSERT_TRUE(w.open(src, 800'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16, 200'000.0));
+        w.enable_completion_trailer(true);
+        std::vector<uint16_t> tmp;
+        for (size_t b = 0; b < 2; ++b) {
+            core::SampleBatch batch{};
+            batch.sequence_id = b;
+            batch.sample_rate_hz = 200'000.0;
+            generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, pts, b * pts, 77, tmp);
+            for (size_t c = 0; c < 4; ++c)
+                batch.raw_channels[c].assign(tmp.data() + c * pts, tmp.data() + (c + 1) * pts);
+            ASSERT_TRUE(w.write_batch(batch));
+        }
+        ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
+    }
+    ArchEV2Options o;
+    o.codec = CodecId::Zstd;
+    o.level = 1;
+    o.raw_filter = RawFilter::Delta1ByteShuffle;
+    o.dir_layout = DirLayout::SoAConstHoisted;
+    o.target_chunk_bytes = 16 * 1024;
+    o.oversized_policy = OversizedPolicy::SplitLogicalBlock;
+    o.sync_on_close = false;
+    const auto packed = dir / "split.lsrecx";
+    WriterTimingBreakdown st{};
+    ASSERT_TRUE(compress_file_arch_e_v2(src, packed, o, st));
+    ASSERT_GT(st.split_slices_written, 2u);
+
+    std::vector<ArchEV2IndexEntry> idx;
+    {
+        ArchEV2Reader rd;
+        ASSERT_TRUE(rd.open(packed));
+        idx = rd.index_entries();
+    }
+    // A middle fragment of block 0: its chunk starts after sample 0 and ends before the block end.
+    size_t victim = idx.size();
+    for (size_t i = 0; i < idx.size(); ++i)
+        if (idx[i].first_sample_offset > 0 && idx[i].first_sample_offset + idx[i].total_samples_per_ch < pts) { victim = i; break; }
+    ASSERT_LT(victim, idx.size());
+    auto bytes = read_bytes(packed);
+    const auto off = idx[victim].file_offset + idx[victim].chunk_total_bytes - 16; // inside the payload
+    bytes[off] ^= 0x5Au;
+    const auto damaged = dir / "split_damaged.lsrecx";
+    write_bytes(damaged, bytes);
+
+    ArchEV2Reader rd;
+    ASSERT_TRUE(rd.open(damaged));
+    RecoveryReport rep{};
+    const auto rebuilt = dir / "rebuilt.lsrec";
+    (void)rd.reconstruct_lsrec(rebuilt, rep);
+    EXPECT_GE(rep.chunks_lost, 1u);
+    EXPECT_TRUE(rep.truncated_incomplete_blocks_dropped);
+    {
+        recording::CaptureReader cr;
+        ASSERT_TRUE(cr.open(rebuilt).has_value());
+        std::vector<uint64_t> seqs;
+        auto all = cr.read_all_batches();
+        ASSERT_TRUE(all.has_value());
+        for (const auto& b : *all) {
+            seqs.push_back(b.sequence_id);
+            EXPECT_EQ(b.raw_channels[0].size(), pts) << "seq " << b.sequence_id;
+        }
+        EXPECT_EQ(seqs, std::vector<uint64_t>{1}); // block 0 dropped, block 1 intact
+    }
+
+    std::vector<core::SampleBatch> win;
+    const bool ok = rd.read_sample_window(0, pts, win);
+    size_t returned = 0;
+    for (const auto& b : win) returned += b.raw_channels[0].size();
+    EXPECT_FALSE(ok && returned == pts) << "a damaged block came back as " << returned << " contiguous samples";
+}
+
+// Roll chunks hold thousands of tiny blocks: the cache budget must count each
+// cached batch's struct and allocations, not only its sample bytes, or a
+// "32 MiB" cache can hold several times that in heap.
+TEST(LsrecCompressionTest, CacheBudgetCountsPerBatchOverheadOfSmallBlocks) {
+    const auto dir = make_temp_subdir("cache_small_blocks");
+    const auto src = dir / "roll_like.lsrec";
+    constexpr size_t blocks = 3000;
+    {
+        recording::CaptureWriter w;
+        ASSERT_TRUE(w.open(src, 800.0, 0xFF, recording::SampleStorageFormat::RawAdc12_Int16, 100.0));
+        for (size_t b = 0; b < blocks; ++b) {
+            core::SampleBatch batch{};
+            batch.sequence_id = b;
+            batch.sample_rate_hz = 100.0;
+            for (size_t c = 0; c < 8; ++c) batch.raw_channels[c].assign(2, static_cast<uint16_t>(2048 + b % 7 + c));
+            ASSERT_TRUE(w.write_batch(batch));
+        }
+        ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
+    }
+    ArchEV2Options o;
+    o.codec = CodecId::Zstd;
+    o.level = 1;
+    o.raw_filter = RawFilter::Delta1ByteShuffle;
+    o.dir_layout = DirLayout::SoAConstHoisted;
+    o.sync_on_close = false;
+    const auto packed = dir / "roll_like.lsrecx";
+    WriterTimingBreakdown st{};
+    ASSERT_TRUE(compress_file_arch_e_v2(src, packed, o, st));
+
+    for (const auto unit : {CacheUnit::DecompressedChunk, CacheUnit::SampleWindow}) {
+        ArchEV2Reader rd;
+        ASSERT_TRUE(rd.open(packed));
+        rd.set_cache_policy(unit, 256u << 20);
+        size_t batches = 0;
+        if (unit == CacheUnit::DecompressedChunk) {
+            for (size_t i = 0; i < rd.index_entries().size(); ++i) {
+                std::vector<core::SampleBatch> b;
+                ASSERT_TRUE(rd.read_chunk_batches(i, b));
+                batches += b.size();
+            }
+        } else {
+            std::vector<core::SampleBatch> b;
+            ASSERT_TRUE(rd.read_sample_window(0, rd.total_samples_per_channel(), b));
+            batches = b.size();
+        }
+        ASSERT_EQ(batches, blocks);
+        EXPECT_GE(rd.cache_bytes_used(), batches * sizeof(core::SampleBatch))
+            << "cache unit " << static_cast<int>(unit) << " undercounts retained batches";
     }
 }

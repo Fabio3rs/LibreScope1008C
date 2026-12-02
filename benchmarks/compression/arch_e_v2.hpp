@@ -413,6 +413,10 @@ enum class RecoveryClassification : uint8_t {
     ByteExactComplete = 1,
     ValidIncompleteOrGaps = 2,
     ContainerCorruptedRecovered = 3,
+    // The container is intact and gives back the original bytes, but block CRCs
+    // stored from the source (KeepInline/SeparateColumn) do not match their
+    // payload: the .lsrec was already damaged when compressed. Never repaired.
+    SourceCrcMismatchPreserved = 4,
 };
 
 struct RecoveryReport {
@@ -425,6 +429,7 @@ struct RecoveryReport {
     bool gaps_preserved{false};
     bool truncated_incomplete_blocks_dropped{false};
     bool original_crcs_verified{false};
+    size_t source_crc_mismatches{0};  // stored block CRCs that do not match their payload
     bool lsrec_trailer_restored{false};
 };
 
@@ -502,7 +507,7 @@ public:
 private:
     struct CachedBlob {
         uint64_t key{0};
-        size_t approx_bytes{0};
+        size_t approx_bytes{0};  // set by put_cache from cached_blob_bytes()
         std::vector<uint8_t> raw_bytes;
         std::vector<ArchEV2BlockMeta> metas;
         std::vector<uint16_t> trailing;
@@ -518,6 +523,9 @@ private:
         uint64_t* out_bytes_read);
 
     void evict_cache_if_needed(size_t needed_bytes);
+    // Counted from the entry itself (capacities, batch structs, nodes), not
+    // from each caller's estimate, so the byte budget bounds real heap.
+    [[nodiscard]] static size_t cached_blob_bytes(const CachedBlob& blob) noexcept;
     void put_cache(uint64_t key, CachedBlob&& blob);
     CachedBlob* get_cache(uint64_t key);
 
@@ -619,12 +627,19 @@ private:
     std::vector<recording::SegmentRecord> completed_segments_;
 };
 
-// Post-rotation async worker (Arch P): compresses closed .lsrec segments in background,
-// verifies lossless reconstruction before staging & replacing (or keeping) output.
+// Post-rotation async worker (Arch P): compresses closed .lsrec segments in background.
+// Each job: compress to a staged file (synced when sync_on_close), audit it,
+// reconstruct the LSREC from it and compare byte for byte with the source, then
+// publish without replacing an existing destination and sync the directory.
+// Any failed step counts as a failure and publishes nothing. The source segment
+// is never removed: nothing here rewrites the session manifest, so deleting it
+// would leave the manifest pointing at a missing file.
 struct PostRotationStats {
     size_t segments_submitted{0};
     size_t segments_compressed{0};
-    size_t segments_verified{0};
+    size_t segments_verified{0};        ///< Reconstruction identical to the source, byte for byte
+    size_t destination_exists{0};       ///< Refused: the target already existed (left untouched)
+    size_t reconstruction_mismatches{0};
     size_t failures{0};
     uint64_t orig_bytes{0};
     uint64_t compressed_bytes{0};
@@ -634,7 +649,7 @@ struct PostRotationStats {
 
 class AsyncPostRotationCompressor {
 public:
-    AsyncPostRotationCompressor(ArchEV2Options opts, bool remove_original_after_verify = false);
+    explicit AsyncPostRotationCompressor(ArchEV2Options opts);
     ~AsyncPostRotationCompressor();
 
     void submit_closed_segment(const std::filesystem::path& lsrec_path,
@@ -650,7 +665,6 @@ private:
     };
 
     ArchEV2Options opts_;
-    bool remove_original_;
     std::mutex mu_;
     std::condition_variable cv_;
     std::vector<Job> queue_;

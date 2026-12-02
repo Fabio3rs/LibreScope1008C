@@ -1201,7 +1201,7 @@ int run_durability_recovery_rotated_suite(const BenchConfig& cfg) {
     {
         const auto base_p = cfg.work_dir / "rot_arch_p";
         recording::RotatingCaptureWriter prod_rw;
-        AsyncPostRotationCompressor post_worker(opts, /*remove_original_after_verify=*/false);
+        AsyncPostRotationCompressor post_worker(opts);
         const auto t0 = Clock::now();
         if (!prod_rw.open(base_p, 200'000.0 * 8, 0xFF, recording::SampleStorageFormat::RawAdc12_Int16,
                           200'000.0, 0, recording::CaptureCreation::Replace, std::nullopt, pol)) return 1;

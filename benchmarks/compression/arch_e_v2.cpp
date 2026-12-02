@@ -183,6 +183,33 @@ bool reconstruct_block_crc_if_omitted(
     return true;
 }
 
+// CRC a block would carry in the source .lsrec, from its metadata and the
+// per-channel payload bytes (split fragments already joined).
+uint32_t source_block_crc32(const RawLsrecHeaderInfo& hdr_info,
+                            const ArchEV2BlockMeta& bm,
+                            const std::array<std::vector<uint8_t>, 8>& ch_bytes,
+                            std::span<const uint16_t> trailing,
+                            uint32_t pts_total,
+                            std::vector<uint8_t>& payload) {
+    payload.clear();
+    for (size_t c = 0; c < 8; ++c) {
+        if (bm.channel_mask & (1u << c)) payload.insert(payload.end(), ch_bytes[c].begin(), ch_bytes[c].end());
+    }
+    const auto* tw = reinterpret_cast<const uint8_t*>(trailing.data());
+    payload.insert(payload.end(), tw, tw + trailing.size() * sizeof(uint16_t));
+    recording::BlockHeader bh{};
+    bh.sync_marker = recording::BLOCK_SYNC_MARKER;
+    bh.seq_id = bm.seq_id;
+    bh.timestamp_ns = bm.timestamp_ns;
+    bh.points_per_channel = pts_total;
+    bh.payload_bytes = static_cast<uint32_t>(payload.size());
+    bh.channel_mask = bm.channel_mask;
+    bh.flags = bm.flags;
+    bh.trailing_adc_words = static_cast<uint8_t>(trailing.size());
+    bh.physical_scan_width = bm.physical_scan_width;
+    return compute_lsrec_block_crc32(hdr_info.fixed.version, bh, payload);
+}
+
 } // namespace
 
 // ============================================================================
@@ -1672,7 +1699,35 @@ void ArchEV2Reader::evict_cache_if_needed(size_t needed_bytes) {
     }
 }
 
+namespace {
+// Heap a cached entry really holds. Roll chunks carry thousands of small blocks,
+// so the per-batch struct and per-allocation overhead dominate the sample bytes
+// themselves (measured on a Pi 4 Roll 8ch segment: 14x more heap than counted
+// when only sample bytes were summed).
+constexpr size_t kAllocOverhead = 16;  // malloc chunk header and rounding, glibc 64-bit
+template <class V> size_t vector_heap_bytes(const V& v) {
+    return v.capacity() == 0 ? 0 : v.capacity() * sizeof(typename V::value_type) + kAllocOverhead;
+}
+size_t batch_heap_bytes(const core::SampleBatch& b) {
+    size_t bytes = vector_heap_bytes(b.trailing_adc_words);
+    for (const auto& c : b.channels) bytes += vector_heap_bytes(c);
+    for (const auto& r : b.raw_channels) bytes += vector_heap_bytes(r);
+    if (b.session_id.capacity() > 15) bytes += b.session_id.capacity() + 1 + kAllocOverhead;
+    return bytes;
+}
+}  // namespace
+
+size_t ArchEV2Reader::cached_blob_bytes(const CachedBlob& blob) noexcept {
+    // The LRU list node and the map node holding this entry.
+    size_t bytes = sizeof(CachedBlob) + 2 * kAllocOverhead + 4 * sizeof(void*) + sizeof(uint64_t);
+    bytes += vector_heap_bytes(blob.raw_bytes) + vector_heap_bytes(blob.metas) + vector_heap_bytes(blob.trailing);
+    bytes += vector_heap_bytes(blob.batches);
+    for (const auto& b : blob.batches) bytes += batch_heap_bytes(b);
+    return bytes;
+}
+
 void ArchEV2Reader::put_cache(uint64_t key, CachedBlob&& blob) {
+    blob.approx_bytes = cached_blob_bytes(blob);
     if (cache_unit_ == CacheUnit::None || cache_limit_bytes_ == 0 || blob.approx_bytes > cache_limit_bytes_) {
         return;
     }
@@ -1783,7 +1838,6 @@ bool ArchEV2Reader::read_chunk_batches(
             if (out_summary) ++out_summary->cache_misses;
             CachedBlob cb;
             cb.key = chunk_cmp_key;
-            cb.approx_bytes = csz + 64;
             cb.raw_bytes = mem_chunk_blob;
             put_cache(chunk_cmp_key, std::move(cb));
         }
@@ -1853,7 +1907,6 @@ bool ArchEV2Reader::read_chunk_batches(
             cb.key = dir_cache_key;
             cb.metas = metas;
             cb.trailing = trailing_flat;
-            cb.approx_bytes = metas.capacity() * sizeof(ArchEV2BlockMeta) + trailing_flat.capacity() * 2 + 64;
             put_cache(dir_cache_key, std::move(cb));
         }
     }
@@ -1966,7 +2019,6 @@ bool ArchEV2Reader::read_chunk_batches(
             if (cache_unit_ == CacheUnit::ChannelGroupFrames) {
                 CachedBlob cb;
                 cb.key = grp_key;
-                cb.approx_bytes = raw_group_bytes.capacity() + 64;
                 cb.raw_bytes = raw_group_bytes;
                 put_cache(grp_key, std::move(cb));
             }
@@ -2055,9 +2107,6 @@ bool ArchEV2Reader::read_chunk_batches(
         cb.batches = out_batches;
         cb.metas = metas;
         cb.trailing = std::move(trailing_for_cache);
-        cb.approx_bytes = static_cast<size_t>(ch.total_samples_per_ch) * ch_cnt * sample_sz +
-                          metas.capacity() * sizeof(ArchEV2BlockMeta) +
-                          cb.trailing.capacity() * sizeof(uint16_t) + 256;
         put_cache(chunk_dec_key, std::move(cb));
     }
 
@@ -2173,12 +2222,6 @@ bool ArchEV2Reader::read_sample_window(
         CachedBlob cb;
         cb.key = win_key;
         cb.batches = out_batches;
-        size_t bytes = 128;
-        for (const auto& b : out_batches) {
-            for (const auto& r : b.raw_channels) bytes += r.size() * 2;
-            for (const auto& f : b.channels) bytes += f.size() * 4;
-        }
-        cb.approx_bytes = bytes;
         put_cache(win_key, std::move(cb));
     }
     return !out_batches.empty();
@@ -2200,16 +2243,58 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
     bool prev_seq_valid = false;
     uint64_t expected_seq = 0;
 
+    // Stored block CRCs are checked against the payload they cover, so a source
+    // that was already damaged is reported instead of passing as verified.
+    std::array<std::vector<uint8_t>, 8> split_bytes;
+    std::optional<uint64_t> split_seq;
+    ArchEV2BlockMeta block_meta{};  // a split block's header comes from its first fragment
+    auto append_slice = [&](const ArchEV2BlockMeta& bm, const core::SampleBatch& b) {
+        const size_t n = static_cast<size_t>(bm.points_per_channel) * sample_sz;
+        for (size_t c = 0; c < 8; ++c) {
+            if (!(bm.channel_mask & (1u << c))) continue;
+            const auto* ptr = is_raw ? reinterpret_cast<const uint8_t*>(b.raw_channels[c].data())
+                                     : reinterpret_cast<const uint8_t*>(b.channels[c].data());
+            split_bytes[c].insert(split_bytes[c].end(), ptr, ptr + n);
+        }
+    };
+    auto reset_slices = [&] { for (auto& v : split_bytes) v.clear(); split_seq.reset(); };
+
     for (size_t ci = 0; ci < index_.size(); ++ci) {
         ChunkReadSummary sum{};
-        if (!read_chunk_batches(ci, batches, 0xFF, &metas, nullptr, &sum) || !sum.verification.all_channels_crc_ok) {
+        ArchEV2ChunkHeader ch{};
+        std::vector<ArchEV2GroupDesc> groups;
+        std::vector<ArchEV2Envelope> envs;
+        if (!load_chunk_disk_header(ci, ch, groups, envs, nullptr) ||
+            !read_chunk_batches(ci, batches, 0xFF, &metas, nullptr, &sum) || !sum.verification.all_channels_crc_ok) {
             ++chunks_bad;
+            reset_slices();
             continue;
         }
+        const bool crc_stored = static_cast<CrcStrategy>(ch.crc_strategy) != CrcStrategy::OmitVerifiedReconstruct;
         ++out_report.chunks_recovered;
         for (size_t bi = 0; bi < metas.size(); ++bi) {
             const auto& bm = metas[bi];
             const auto& b = batches[bi];
+            if (crc_stored) {
+                if (bm.split_state == BlockSplitState::Whole || bm.split_state == BlockSplitState::SplitStart ||
+                    split_seq != bm.seq_id) {
+                    reset_slices();
+                    block_meta = bm;
+                }
+                split_seq = bm.seq_id;
+                append_slice(bm, b);
+                if (bm.split_state == BlockSplitState::Whole || bm.split_state == BlockSplitState::SplitEnd) {
+                    block_meta.physical_scan_width = bm.physical_scan_width;
+                    block_meta.block_crc32 = bm.block_crc32;
+                    const auto first = std::countr_zero(static_cast<unsigned>(bm.channel_mask));
+                    const auto pts = static_cast<uint32_t>(bm.channel_mask ? split_bytes[first].size() / sample_sz : 0);
+                    if (source_block_crc32(lsrec_header_, block_meta, split_bytes, b.trailing_adc_words, pts,
+                                           payload_buf) != bm.block_crc32) {
+                        ++out_report.source_crc_mismatches;
+                    }
+                    reset_slices();
+                }
+            }
             if (bm.flags & recording::Flag_GapDetected) out_report.gaps_preserved = true;
             if (prev_seq_valid && bm.split_state == BlockSplitState::Whole && bm.seq_id != expected_seq) {
                 out_report.sequences_continuous = false;
@@ -2221,18 +2306,17 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
             }
             ++out_report.blocks_recovered;
             out_report.samples_recovered_per_ch += bm.points_per_channel;
-            (void)b;
-            (void)payload_buf;
-            (void)sample_sz;
         }
     }
     out_report.chunks_lost = chunks_bad;
-    out_report.original_crcs_verified = (chunks_bad == 0);
+    out_report.original_crcs_verified = chunks_bad == 0 && out_report.source_crc_mismatches == 0;
     if (out_report.chunks_recovered == 0) {
         out_report.classification = RecoveryClassification::Failed;
         return false;
     }
-    if (out_report.chunks_lost > 0 || !used_footer_) {
+    if (out_report.source_crc_mismatches > 0) {
+        out_report.classification = RecoveryClassification::SourceCrcMismatchPreserved;
+    } else if (out_report.chunks_lost > 0 || !used_footer_) {
         out_report.classification = RecoveryClassification::ContainerCorruptedRecovered;
     } else if ((footer_flags_ & V2Footer_IsTerminalGap) || lsrec_trailer_.empty()) {
         out_report.classification = RecoveryClassification::ValidIncompleteOrGaps;
@@ -2304,6 +2388,9 @@ bool ArchEV2Reader::reconstruct_lsrec(
         bh.physical_scan_width = bm.physical_scan_width;
         if (reconstruct_crc) {
             reconstruct_block_crc_if_omitted(lsrec_header_, bm, payload_buf);
+        } else if (compute_lsrec_block_crc32(lsrec_header_.fixed.version, bh, payload_buf) != bm.block_crc32) {
+            // Written back as stored: the damage came from the source and is not repaired.
+            ++out_report.source_crc_mismatches;
         }
         bh.block_crc32 = bm.block_crc32;
 
@@ -2410,12 +2497,14 @@ bool ArchEV2Reader::reconstruct_lsrec(
     os.flush();
 
     out_report.chunks_lost = chunks_lost;
-    out_report.original_crcs_verified = true;
+    out_report.original_crcs_verified = out_report.source_crc_mismatches == 0;
     if (out_report.chunks_recovered == 0 || !static_cast<bool>(os)) {
         out_report.classification = RecoveryClassification::Failed;
         return false;
     }
-    if (chunks_lost > 0 || !used_footer_) {
+    if (out_report.source_crc_mismatches > 0) {
+        out_report.classification = RecoveryClassification::SourceCrcMismatchPreserved;
+    } else if (chunks_lost > 0 || !used_footer_) {
         out_report.classification = RecoveryClassification::ContainerCorruptedRecovered;
     } else if ((footer_flags_ & V2Footer_IsTerminalGap) || lsrec_trailer_.empty()) {
         out_report.classification = RecoveryClassification::ValidIncompleteOrGaps;
@@ -2731,8 +2820,30 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_manifes
 // ============================================================================
 // AsyncPostRotationCompressor (Arch P)
 // ============================================================================
-AsyncPostRotationCompressor::AsyncPostRotationCompressor(ArchEV2Options opts, bool remove_original_after_verify)
-    : opts_(opts), remove_original_(remove_original_after_verify), worker_([this] { worker_loop(); }) {}
+namespace {
+bool same_file_bytes(const std::filesystem::path& a, const std::filesystem::path& b) {
+    std::error_code ea, eb;
+    const auto size_a = std::filesystem::file_size(a, ea);
+    const auto size_b = std::filesystem::file_size(b, eb);
+    if (ea || eb || size_a != size_b) return false;
+    std::FILE* fa = std::fopen(a.c_str(), "rb");
+    std::FILE* fb = std::fopen(b.c_str(), "rb");
+    bool same = fa && fb;
+    std::vector<unsigned char> ba(1 << 16), bb(1 << 16);
+    while (same) {
+        const size_t na = std::fread(ba.data(), 1, ba.size(), fa);
+        const size_t nb = std::fread(bb.data(), 1, bb.size(), fb);
+        if (na != nb || std::memcmp(ba.data(), bb.data(), na) != 0) same = false;
+        else if (na == 0) break;
+    }
+    if (fa) std::fclose(fa);
+    if (fb) std::fclose(fb);
+    return same;
+}
+} // namespace
+
+AsyncPostRotationCompressor::AsyncPostRotationCompressor(ArchEV2Options opts)
+    : opts_(opts), worker_([this] { worker_loop(); }) {}
 
 AsyncPostRotationCompressor::~AsyncPostRotationCompressor() {
     (void)wait_finish();
@@ -2771,7 +2882,16 @@ void AsyncPostRotationCompressor::worker_loop() {
         }
 
         core::StagedOutput staged;
-        if (!staged.prepare(job.dst, true)) {
+        // Never replace: an existing target may be the only verified copy of an
+        // earlier conversion, or another session's file.
+        std::error_code exists_error;
+        if (std::filesystem::exists(job.dst, exists_error) || exists_error) {
+            std::lock_guard lock(mu_);
+            ++stats_.destination_exists;
+            ++stats_.failures;
+            continue;
+        }
+        if (!staged.prepare(job.dst, false)) {
             std::lock_guard lock(mu_);
             ++stats_.failures;
             continue;
@@ -2779,14 +2899,29 @@ void AsyncPostRotationCompressor::worker_loop() {
         WriterTimingBreakdown st{};
         const auto c_start = Clock::now();
         bool ok = compress_file_arch_e_v2(job.src, staged.file(), opts_, st);
+        bool mismatch = false;
         if (ok) {
             ArchEV2Reader reader;
             RecoveryReport rep{};
             ok = reader.open(staged.file(), true) && reader.audit_integrity(rep) &&
                  rep.chunks_lost == 0 && rep.original_crcs_verified;
             if (ok) {
-                ok = staged.publish(job.dst, true);
-                if (ok && opts_.sync_on_close) (void)recording::sync_parent_directory(job.dst);
+                // The internal audit proves the container is self-consistent; only a
+                // reconstruction compared with the source proves it holds the same file.
+                core::StagedOutput rebuilt;
+                RecoveryReport rebuild_rep{};
+                ok = rebuilt.prepare(staged.file().parent_path() / "reconstructed.lsrec", false) &&
+                     reader.reconstruct_lsrec(rebuilt.file(), rebuild_rep);
+                if (ok && !same_file_bytes(job.src, rebuilt.file())) {
+                    ok = false;
+                    mismatch = true;
+                }
+            }
+            if (ok) {
+                ok = staged.publish(job.dst, false);
+#ifndef _WIN32
+                if (ok && opts_.sync_on_close) ok = recording::sync_parent_directory(job.dst);
+#endif
             }
         }
         const double worker_sec = std::chrono::duration<double>(Clock::now() - c_start).count();
@@ -2797,12 +2932,9 @@ void AsyncPostRotationCompressor::worker_loop() {
             ++stats_.segments_verified;
             stats_.orig_bytes += st.logical_lsrec_bytes;
             stats_.compressed_bytes += st.file_bytes_written;
-            if (remove_original_) {
-                std::error_code ec;
-                std::filesystem::remove(job.src, ec);
-            }
         } else {
             ++stats_.failures;
+            stats_.reconstruction_mismatches += mismatch;
         }
     }
     std::lock_guard lock(mu_);

@@ -191,10 +191,25 @@ L1 escala quase linearmente (3,5× com 4 threads). L3 satura a partir de 2 threa
 
 **Pendências (não resolvidas nesta rodada):**
 
-- Arch P: verificar a saída contra o `.lsrec` de origem (reconstrução + comparação, como faz a suíte `deadline_policy`) antes de remover o original; rodar o compressor com `nice`/`ioprio` baixos e medir a interferência com uma gravação ao vivo no mesmo pendrive.
-- Modelo de leitura concorrente: `ArchEV2Reader` é de uma thread só. Definir índice imutável compartilhado + `pread` + leitor/cache por consumidor e cobrir com TSan.
+- ~~Arch P: verificar a saída contra o `.lsrec` de origem antes de publicar~~ (feito na validação de 02/12/2026, §8.1). Falta rodar o compressor com `nice`/`ioprio` baixos e medir a interferência com uma gravação ao vivo no mesmo pendrive.
+- ~~Modelo de leitura concorrente~~: um `ArchEV2Reader` por consumidor foi validado com TSan (§8.1). Uma mesma instância continua não sendo thread-safe.
 - Visualização ao vivo durante a gravação não vê o chunk aberto (até 30 s); a UI precisaria ler esse chunk da memória.
 - Corpus: Float32 só do simulador; mais sessões Triggered reais.
+
+### 8.1 Validação no Pi 4 em 02/12/2026
+
+Rodada de validação para produção ([relatório](../goal/raspberry-pi4-production-validation-round2.md)). O formato `.lsrecx` v2 continua experimental.
+
+| Item | Antes | Agora |
+|---|---|---|
+| Arch P (`AsyncPostRotationCompressor`) | Podia substituir um destino existente; publicava após a auditoria interna; tinha opção de remover o original | Recusa destino existente; reconstrói o `.lsrec` a partir da saída preparada e compara byte a byte com a origem antes de publicar; falha no sync do diretório conta como falha; a remoção do original saiu do código |
+| CRC de bloco guardado (`KeepInline`) de uma origem já corrompida | `audit_integrity` não conferia o CRC com o payload e `reconstruct_lsrec` marcava `original_crcs_verified = true` sempre: a origem danificada aparecia como `ByteExactComplete` (os bytes voltavam danificados, sem reparo, mas o rótulo dizia "verificado") | As duas funções conferem cada CRC guardado (fragmentos divididos reunidos, cabeçalho do primeiro fragmento), contam `source_crc_mismatches` e classificam como `SourceCrcMismatchPreserved`; a Arch P recusa essa origem |
+| Orçamento do cache do leitor | Contava só bytes de amostra. Em Roll 8ch real (9.767 blocos em 7 chunks) o heap retido foi 14,4× o contado em `DecompressedChunk` e 21,7× em `SampleWindow` | `put_cache` mede a entrada (capacidades, `sizeof(SampleBatch)` = 944 B, overhead por alocação, nós da LRU): 0,8–1,3× em todas as unidades, Roll e Triggered |
+| Leitura concorrente | Não validada | 4 threads, cada uma com seu `ArchEV2Reader` sobre o mesmo arquivo (cache por chunk e por janela, 3 passagens em ordem permutada e auditoria): 0 divergências em relação à leitura sequencial e 0 avisos do TSan, em Roll e Triggered |
+| Fragmento central de bloco dividido corrompido | Sem teste | O bloco nunca volta como válido: a reconstrução o descarta e marca `truncated_incomplete_blocks_dropped`, e a janela de amostras não o devolve inteiro |
+| `deadline_policy` com capturas físicas desta revisão (segmento do soak Roll 8ch, Roll r8, Scan 1ch, Triggered 8ch e máscara 0x55, reconfiguração e simulador Float32) | — | 196/196 reconstruções idênticas byte a byte; Roll 8ch com prazo de 1 s: 2,12×, 30 s: 4,93× (CRC omitido); Triggered 8ch: 2,08× |
+
+Testes novos: `CorruptedSplitFragmentIsNeverReassembledAsValid`, `CacheBudgetCountsPerBatchOverheadOfSmallBlocks` (falha nas unidades 2 e 5 com a contagem antiga), e o caso `KeepInline` em `ColumnarMetadataNonMonotonicTsAndCrcReconstruct` (três expectativas falhavam antes). As razões vêm de CH1/CH8 na quadrada de calibração e CH2–CH7 com cabos soltos, e não estimam sinais automotivos.
 
 ---
 
@@ -222,7 +237,7 @@ Evidências: `/home/pi/librescope-pi4-evidence/r4/` (`baseline*`, `new*`, `repea
 
 | Verificação | Resultado |
 |---|---|
-| `test_lsrec_compression` (Release, inclui `ChunkDeadlinePolicyAndFsyncCadence`) | 12/12 PASS |
+| `test_lsrec_compression` (Release, inclui `ChunkDeadlinePolicyAndFsyncCadence`) | 12/12 PASS; 14/14 após a validação de 02/12/2026 (§8.1) |
 | `librescope_tests` (produção; inclui `PendingProbeKeepsFlushingWhileSinkHoldsData`, `MemoryBudgetCapsBacklogAndReleasesItAfterDrain`, `BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure`) | 308 PASS, 7 SKIP (arquivos AMR / locale ausentes, sem relação) |
 | CTest `TestDoctorPassive`, `TestLinuxInstalledHeadless` | 2/2 PASS |
 | Clang 22 TSan (`halt_on_error=1`), código final: `RecordingQueue*`, `CaptureRotation*`, `CaptureRecording*` + `test_lsrec_compression` | 45/45 + 12/12 PASS, 0 races |
