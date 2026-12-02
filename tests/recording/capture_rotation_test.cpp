@@ -590,4 +590,24 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         EXPECT_TRUE(failed);
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
     }
+
+    // Stopping while a background checkpoint is still pending: the pending job
+    // fails, but the final manifest (published with replace) succeeds. That
+    // manifest must not describe a normal, final session.
+    {
+        test::TempDirectory temp;
+        const auto base = temp.path() / "bg_fail_on_close.lsrec";
+        policy.background_sync = true;
+        RotatingCaptureWriter writer;
+        ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
+                                CaptureCreation::Exclusive, std::nullopt, policy).has_value());
+        // A regular file blocks only the first, exclusive checkpoint publish.
+        std::ofstream(writer.manifest_path()) << "{}";
+        for (uint64_t i = 0; i < 3; ++i) ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
+        ASSERT_GE(writer.segments().size(), 1u) << "the third batch must have rotated a segment";
+        EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
+        const auto manifest = read_manifest(writer.manifest_path());
+        EXPECT_FALSE(manifest["final"].bool_value());
+        EXPECT_EQ(manifest["closure_reason"].string_value(), to_string(ClosureReason::IoError));
+    }
 }

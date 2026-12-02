@@ -624,6 +624,12 @@ std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool fina
 std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(ClosureReason reason, bool final) {
     // Queued checkpoints go first, so the manifests on disk never go back in time.
     const auto drained = drain_background_sync();
+    if (!drained) {
+        // A segment or checkpoint failed to sync: the session is not durable,
+        // so the published manifest must not describe a normal, final close.
+        reason = ClosureReason::IoError;
+        final = false;
+    }
     const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
     if (auto published = publish_manifest(manifest_path_, manifest_json(reason, final), replace,
                                           policy_.sync_segments); !published) {

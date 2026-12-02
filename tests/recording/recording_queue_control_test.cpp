@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <filesystem>
 #include <future>
@@ -570,4 +571,129 @@ TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) 
         EXPECT_LE(queue.allocated_memory_bytes(), 3u << 20); // 64 warm slots + empty slot array
         queue.finish();
     }
+}
+
+namespace {
+// A sink that holds every write until opened; reopenable for repeated stalls.
+class Valve {
+public:
+    std::expected<void, core::DeviceError> write(const core::SampleBatch& b) {
+        std::unique_lock lock(m_);
+        cv_.wait(lock, [this] { return open_; });
+        sequences_.push_back(b.sequence_id);
+        discontinuities_ += b.has_discontinuity;
+        return {};
+    }
+    void set(bool open) {
+        { std::lock_guard lock(m_); open_ = open; }
+        cv_.notify_all();
+    }
+    std::vector<uint64_t> sequences() { std::lock_guard lock(m_); return sequences_; }
+    size_t discontinuities() { std::lock_guard lock(m_); return discontinuities_; }
+private:
+    std::mutex m_;
+    std::condition_variable cv_;
+    bool open_{false};
+    std::vector<uint64_t> sequences_;
+    size_t discontinuities_{0};
+};
+
+bool wait_empty(RecordingQueue& queue, std::chrono::milliseconds limit = std::chrono::seconds(5)) {
+    const auto deadline = std::chrono::steady_clock::now() + limit;
+    while (!queue.empty() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    std::this_thread::sleep_for(std::chrono::milliseconds(20)); // trim runs after the last write returns
+    return queue.empty();
+}
+} // namespace
+
+// Saturating the byte budget, draining and repeating must not ratchet memory
+// up, lose accepted blocks or hide the drops: every cycle drops, marks one gap
+// on the next accepted block and returns retained memory to the same level.
+TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
+    Valve valve;
+    RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
+                         QueueOverflowPolicy::DropAndRecordGap, RecordingQueue::max_capacity_limit);
+    constexpr size_t budget = 2u << 20; // ~85 blocks of ~24 KB
+    queue.set_memory_budget(budget);
+    const auto baseline = queue.allocated_memory_bytes();
+    uint64_t seq = 0, accepted = 0, refused = 0;
+    std::vector<size_t> retained_after;
+    constexpr int cycles = 5;
+    for (int c = 0; c < cycles; ++c) {
+        valve.set(false);
+        size_t refused_this_cycle = 0;
+        while (refused_this_cycle < 10) {
+            if (queue.submit(make_batch(seq++, 4000))) ++accepted;
+            else { ++refused; ++refused_this_cycle; }
+        }
+        const auto stats = queue.statistics();
+        EXPECT_LE(stats.in_flight_bytes, budget + 64 * 1024) << "cycle " << c;
+        EXPECT_EQ(stats.occupied_slots < queue.capacity(), true);
+        valve.set(true);
+        // The backlog still holds the budget until the writer drains it.
+        ASSERT_TRUE(wait_empty(queue));
+        ASSERT_TRUE(queue.submit(make_batch(seq++, 4000))); // carries the gap mark
+        ++accepted;
+        ASSERT_TRUE(wait_empty(queue));
+        retained_after.push_back(queue.allocated_memory_bytes());
+    }
+    queue.finish();
+    const auto stats = queue.statistics();
+    EXPECT_EQ(queue.error(), core::DeviceError::None);
+    EXPECT_EQ(stats.rejected, refused);
+    EXPECT_EQ(stats.memory_rejections, refused); // slots never ran out
+    EXPECT_EQ(stats.gaps_detected, refused);
+    EXPECT_EQ(valve.sequences().size(), accepted);
+    EXPECT_EQ(valve.discontinuities(), static_cast<size_t>(cycles));
+    EXPECT_GT(stats.trimmed_bytes, 0u);
+    // No ratchet: the last cycle retains no more than the first, and stays
+    // within a quarter of the budget plus the 64 warm slots and the slot array.
+    EXPECT_LE(retained_after.back(), retained_after.front());
+    EXPECT_LE(retained_after.back(), baseline + budget / 4 + 64 * 64 * 1024);
+}
+
+// Stopping while a backlog is queued writes every accepted block, in order,
+// and abandons none.
+TEST(RecordingQueueControlTest, FinishDuringBacklogDrainsAcceptedBlocks) {
+    Valve valve;
+    RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
+                         QueueOverflowPolicy::StopOnOverflow, 256);
+    for (uint64_t s = 0; s < 200; ++s) ASSERT_TRUE(queue.submit(make_batch(s, 500)));
+    std::thread opener([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        valve.set(true);
+    });
+    queue.finish(); // returns only after the backlog is written
+    opener.join();
+    const auto written = valve.sequences();
+    ASSERT_EQ(written.size(), 200u);
+    for (uint64_t s = 0; s < 200; ++s) EXPECT_EQ(written[s], s);
+    EXPECT_EQ(queue.statistics().abandoned, 0u);
+    EXPECT_EQ(queue.error(), core::DeviceError::None);
+    EXPECT_FALSE(queue.submit(make_batch(200, 500))); // closed
+}
+
+// Under BlockProducer the byte budget also applies backpressure: the producer
+// waits for the writer and then succeeds, with no memory rejection.
+TEST(RecordingQueueControlTest, BlockProducerWaitsOnMemoryBudget) {
+    Valve valve;
+    RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
+                         QueueOverflowPolicy::BlockProducer, 256);
+    queue.set_memory_budget(64 * 1024);
+    queue.set_block_timeout(std::chrono::seconds(5));
+    ASSERT_TRUE(queue.submit(make_batch(0, 4000)));
+    ASSERT_TRUE(queue.submit(make_batch(1, 4000)));
+    std::thread opener([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        valve.set(true);
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_TRUE(queue.submit(make_batch(2, 4000)));
+    EXPECT_GE(std::chrono::steady_clock::now() - t0, std::chrono::milliseconds(80));
+    opener.join();
+    queue.finish();
+    EXPECT_EQ(queue.statistics().rejected, 0u);
+    EXPECT_EQ(queue.statistics().memory_rejections, 0u);
+    EXPECT_EQ(valve.sequences().size(), 3u);
 }

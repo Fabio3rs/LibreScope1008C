@@ -15,11 +15,16 @@ A tarefa **G17** estabelece garantias estritas de durabilidade para os dados já
 ## 2. Garantias Demonstráveis de Durabilidade
 
 1. **Persistência Pós-Flush:**
-   - Todo bloco que recebe confirmação de `CaptureWriter::flush()` é fisicamente sincronizado com o sistema operacional e sobrevive integralmente mesmo se o processo for imediatamente abortado sem executar a rotina de encerramento (`close()`).
+   - Todo bloco que recebe confirmação de `CaptureWriter::flush()` foi entregue ao sistema operacional (`fflush`, page cache) e sobrevive integralmente se o processo for abortado sem executar `close()`. Isso não é `fsync`: numa queda de energia, só o que foi sincronizado (`--sync-on-close`, na rotação e no fechamento) tem persistência garantida pelo dispositivo, e mesmo assim depende do controlador de armazenamento respeitar o flush.
    - O arquivo resultante termina na borda exata do último bloco sincronizado e é classificado pelo auditor como `CaptureIntegrityStatus::InterruptedRecoverable`, permitindo leitura direta de 100% dos dados prévios sem perda de uma única amostra.
 2. **Isolamento de Corrupção por Bloco:**
    - Como cada bloco append-only possui seu próprio sincronizador `0xAA55BEEF` e checksum CRC32 independente cobrindo o cabeçalho e o payload, a corrupção pontual de um bloco (bit flip ou dados corrompidos no disco) não inviabiliza a leitura dos blocos anteriores nem dos blocos posteriores.
    - O leitor resiliente descarta apenas o bloco defeituoso, registra a descontinuidade (`CaptureGap`) e continua decodificando o restante do arquivo.
+
+3. **Sincronização em segundo plano na rotação (`--sync-on-close`):**
+   - Ao rotacionar, o segmento fechado vai para uma thread própria, em ordem: `fsync` do segmento → manifesto temporário → `fsync` → publicação (`rename`) → `fsync` do diretório. No máximo dois segmentos aguardam; além disso, a rotação espera.
+   - Uma falha nessa thread não é engolida: o próximo `write_batch`/`flush` retorna `IoError`, e o `close()` também. Desde a rodada 2 (02/12/2026), o manifesto publicado depois de uma falha pendente registra `closure_reason: IoError` e `final: false`. Antes, parar a gravação enquanto um sync falhava publicava `final: true` / `Normal`, embora o processo reportasse erro (regressão em `CaptureRotationTest.BackgroundSegmentSyncKeepsManifestOrderAndReportsFailure`).
+   - CRC32 detecta corrupção acidental; não autentica o conteúdo.
 
 ---
 

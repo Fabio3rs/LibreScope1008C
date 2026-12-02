@@ -64,8 +64,8 @@ def main():
     capture.add_argument("--rotate-seconds", type=int, default=300)
     capture.add_argument("--usb-timing", action="store_true",
                          help="Record USB timing and rearm diagnostics in capture.log")
-    capture.add_argument("--queue-blocks", type=int, default=1024, choices=range(2, 4097),
-                         metavar="2..4096")
+    capture.add_argument("--queue-blocks", type=int, choices=range(2, 4097), metavar="2..4096",
+                         help="Queue slots (default: the daemon's, 4096 with a RAM cap)")
     capture.add_argument("--flush-ms", type=int, metavar="1..60000",
                          help="Override the daemon's periodic C buffer flush interval")
     validate.add_argument("--min-span-seconds", type=int, default=28800)
@@ -120,8 +120,9 @@ def main():
     storage = "raw" if args.device == "usb" else "volts"
     command = [daemon, "--device", args.device, "--mode", "roll", "--rate", str(rate),
                "--channels", "8", "--storage", storage, "--duration", str(args.seconds),
-               "--rotate-seconds", str(args.rotate_seconds), "--queue-blocks", str(args.queue_blocks),
-               "--sync-on-close", "--output", str(output)]
+               "--rotate-seconds", str(args.rotate_seconds), "--sync-on-close", "--output", str(output)]
+    if args.queue_blocks is not None:
+        command.extend(["--queue-blocks", str(args.queue_blocks)])
     if args.usb_timing:
         command.append("--usb-timing")
     if args.flush_ms is not None:

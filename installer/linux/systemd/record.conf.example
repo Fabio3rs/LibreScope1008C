@@ -2,4 +2,6 @@
 # Diretorio existente e gravavel pela conta do servico.
 LIBRESCOPE_RECORD_DIR=/home/pi/gravacoes
 # Opcoes de librescope_acqd (o servico acrescenta --device usb --duration 0 --output).
-LIBRESCOPE_RECORD_ARGS=--mode roll --rate 10 --channel-mask 255 --storage raw --rotate-seconds 300 --disk-reserve-bytes 1073741824 --queue-blocks 4096 --sync-on-close
+# Esta linha SUBSTITUI todos os argumentos padrao da unit: mantenha --queue-policy drop
+# para que um overflow numa sessao sem operador vire lacuna marcada, nao o fim da gravacao.
+LIBRESCOPE_RECORD_ARGS=--mode roll --rate 10 --channel-mask 255 --storage raw --rotate-seconds 300 --disk-reserve-bytes 1073741824 --queue-blocks 4096 --queue-policy drop --sync-on-close
