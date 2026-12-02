@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=LibreScope 1008C
+GenericName=Osciloscópio
+Comment=Osciloscópio e gravador para o Hantek 1008C
+Exec=hantek_quick
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Science;Electronics;Engineering;
+Keywords=osciloscópio;hantek;oscilloscope;automotivo;
+Actions=service;kiosk;
+
+[Desktop Action service]
+Name=Conectar ao serviço local
+Exec=hantek_quick --service
+
+[Desktop Action kiosk]
+Name=Tela cheia (toque)
+Exec=hantek_quick --kiosk

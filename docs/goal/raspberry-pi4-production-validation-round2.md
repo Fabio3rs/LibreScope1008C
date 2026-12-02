@@ -21,7 +21,7 @@ Defeitos encontrados e corrigidos:
 
 O que continua em aberto: soak de oito horas, toque real e pinça, reconexão por retirada do cabo, calibração absoluta e o log do CI do Windows (§11). A compressão pós-rotação pode avançar para conversão isolada; a compressão ao vivo ainda não deve ser adotada (§9.6).
 
-Respostas aos critérios do plano: hardware e modos (§4); orçamento de memória e devolução após drenagem (§5.2); sincronização em segundo plano e propagação de falhas (§5.1, §6); manifesto consistente e sessão longa auditada (§6, §7); GUI fechada e reconexão (§8.1); 1024×600 e responsividade (§10); gargalo real no Pi: travamentos de escrita do pendrive sob disputa, de 2,5 s a 11 s, absorvidos pela fila (§3.1, §6); compressão (§9); instalação (§8.2); testes independentes do hardware (§3).
+Respostas aos critérios do plano: hardware e modos (§4); orçamento de memória e devolução após drenagem (§5.2); sincronização em segundo plano e propagação de falhas (§5.1, §6); manifesto consistente e sessão longa auditada (§6, §7); GUI fechada e reconexão (§8.1); 1024×600 e responsividade (§10); gargalo real no Pi: travamentos de escrita do pendrive sob disputa, de 2,5 s a 11 s, absorvidos pela fila (§3.1, §6); compressão (§9); instalação, pacote DEB e percurso de uso (§8.2, §8.3); testes independentes do hardware (§3).
 
 ## 2. Ambiente
 
@@ -194,6 +194,14 @@ Um assinante de prévia que se inscreve a 20 Hz e nunca lê o socket (`17-slow-c
 Instalação em estágio (`DESTDIR=/var/tmp/r2-stage.LpO6`, `11-install-stage.log`): os binários headless não dependem de Qt; `systemd-analyze verify` aceita as duas units; `systemd-analyze security` dá exposição 5,6 (MEDIUM). Nenhuma unit foi instalada nem habilitada no sistema.
 
 Emulação com `systemd-run --user` (mesmos `KillSignal=SIGINT`, `Restart=on-failure` e `TimeoutStopSec=60` da unit): linhas de status no journald a cada 5 s; reinício após SIGKILL; parada limpa em 0,72 s sem pressão de disco.
+
+### 8.3 Pacote e percurso de instalação
+
+O build GUI instalado em estágio (`DESTDIR`, `34-gui-install.log`) e o DEB gerado no próprio Pi com `cpack -G DEB` (`35-cpack*.log`) contêm os seis binários, as units, a regra udev, as licenças e as ferramentas de soak. O DEB (arm64, 1,7 MB) declara os módulos QML, `qt6-qpa-plugins`, `fonts-symbola` e recomenda `qt6-wayland`; `apt-get install --simulate` o aceita no Bookworm sem dependências faltando (`35-apt-simulate.log`), e os binários exigem no máximo `GLIBC_2.34` e `GLIBCXX_3.4.30` (o sistema tem glibc 2.36). Nada foi instalado no sistema.
+
+Faltava um atalho de menu: num Pi só com toque, abrir a GUI exigia um terminal, e lançada do shell ela mostra a barra de título dupla (§8.1). O pacote agora instala `librescope-quick.desktop` (aceito por `desktop-file-validate`) com as ações **Conectar ao serviço local** e **Tela cheia (toque)**. Os processos da sessão (`wayfire`, `wf-panel-pi`) têm `DESKTOP_SESSION=LXDE-pi-wayfire`, que os aplicativos abertos pelo menu herdam. Abrir o atalho pelo menu exige um toque do operador e não foi feito.
+
+Os binários extraídos do DEB executaram o percurso documentado no [guia do Pi §4.1](../architecture/raspberry-pi-compatibility.md#41-percurso-completo-no-pi-4) com o simulador (`36-install-path.log`): gravação com rotação → auditoria do manifesto (`final: true`, 3 segmentos, 0 gaps) → exportação atravessando segmentos → sessão interrompida (manifesto final apagado, último segmento truncado) → manifesto reconstruído com o segmento rompido em `omitted_segments` → blocos válidos recuperados (`RecordedGaps`) → exportação do manifesto reconstruído. O `librescope_doctor` do pacote relatou 0 erros. `hantek_quick` do pacote abriu em `offscreen` sem erro de módulo QML.
 
 ## 9. Compressão experimental
 

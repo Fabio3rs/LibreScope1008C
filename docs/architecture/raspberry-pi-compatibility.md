@@ -23,7 +23,7 @@ No Pi 4, compilar, acessar o Hantek pela libusb nativa, gravar com rotação, ve
 
 O código exige C++23. Builds completos foram registrados com GCC 13.1 (MinGW), 13.3 e 14.2 e, nesta revisão, Clang 23.1.2. O GCC 16.2 e o Clang 23 também compilaram o núcleo RPC no Windows. Nenhum GCC anterior ao 13 foi testado.
 
-- **Raspberry Pi OS baseado em Debian 12 (Bookworm):** o GCC padrão é o 12, abaixo do que foi exercitado. Os binários do DEB cruzado registrado exigem glibc 2.38, e o Bookworm fornece a 2.36. Não use esses pacotes nele.
+- **Raspberry Pi OS baseado em Debian 12 (Bookworm):** o GCC padrão é o 12. No Pi 4, o build nativo com Clang 22 e a libstdc++ 12 do sistema compilou e passou em todas as suítes, e o GCC 12 compilou a árvore headless com ASan/UBSan ([rodada 2](../goal/raspberry-pi4-production-validation-round2.md)). Um DEB gerado no próprio Pi com `cpack -G DEB` exige glibc 2.34 e `GLIBCXX_3.4.30`, atendidos pelo Bookworm (glibc 2.36). Os binários do DEB **cruzado** registrado exigem glibc 2.38; não use esses pacotes no Bookworm.
 - **Distribuições com GCC ≥ 13** (por exemplo, Raspberry Pi OS baseado em Debian 13 ou Ubuntu 24.04 para Pi): compatíveis com os compiladores exercitados, mas sem execução registrada no Pi.
 - **Pi 3B+:** aceita sistema de 32 bits (ARM32) ou 64 bits (ARM64). As duas arquiteturas têm build e testes sob QEMU. A RAM de 1 GB não foi perfilada com o projeto.
 
@@ -53,7 +53,7 @@ Permissão USB:
 sudo bash udev/install_udev.sh
 ```
 
-O script instala `udev/99-hantek1008c.rules` (VID `0783`, PID `5725`; a regra também aceita `1008`, cuja procedência não foi confirmada), cria o grupo `plugdev` se necessário e inclui nele o usuário que chamou o `sudo`. Inicie uma nova sessão e reconecte o aparelho. Depois confira com `./build/librescope_doctor`. A regra foi verificada no WSL2 com `udevadm test` e com uma conta sem e com `plugdev` (C15), e em Linux x86-64 nativo em 28/11/2026. Ainda não foi verificada em um Pi.
+O script instala `udev/99-hantek1008c.rules` (VID `0783`, PID `5725`; a regra também aceita `1008`, cuja procedência não foi confirmada), cria o grupo `plugdev` se necessário e inclui nele o usuário que chamou o `sudo`. Inicie uma nova sessão e reconecte o aparelho. Depois confira com `./build/librescope_doctor`. A regra foi verificada no WSL2 com `udevadm test` e com uma conta sem e com `plugdev` (C15), e em Linux x86-64 nativo em 28/11/2026. No Pi 4 com Bookworm, o `librescope_doctor` sem root reivindicou a interface e leu o firmware com o usuário no grupo `plugdev`.
 
 O fluxo de gravação, verificação e exportação é o mesmo do [README](../../README.md#2-uso-headless). Grave em um cartão SD ou SSD com espaço suficiente e use `--disk-reserve-bytes` para encerrar a gravação antes de esgotar o volume.
 
@@ -75,7 +75,7 @@ cmake --build build-gui
 ./build-gui/hantek_quick
 ```
 
-Opções relevantes para o Pi, conferidas em `qml/main.cpp`: `--kiosk` (tela cheia), `--no-cursor`, `--software` (Scene Graph por software), `--endpoint NOME` (serviço local) e `--settings ARQUIVO` (preferências em INI). As plataformas e backends gráficos possíveis são os do Qt: `-platform eglfs` ou `xcb`/`wayland`, e `QSG_RHI_BACKEND=opengl` ou `vulkan`. Nenhuma dessas combinações foi executada em um Pi. A escolha deve ser medida no aparelho:
+Opções relevantes para o Pi, conferidas em `qml/main.cpp`: `--kiosk` (tela cheia), `--no-cursor`, `--software` (Scene Graph por software), `--endpoint NOME` (serviço local) e `--settings ARQUIVO` (preferências em INI). As plataformas e backends gráficos possíveis são os do Qt: `-platform eglfs` ou `xcb`/`wayland`, e `QSG_RHI_BACKEND=opengl` ou `vulkan`. No Pi 4 com Wayland (wayfire), OpenGL, Vulkan e o renderizador por software rodaram a cerca de 31 quadros/s úteis, com 37–46% de um núcleo ([medições](../goal/raspberry-pi4-production-validation-round2.md#10-interface-na-tela-de-1024600)); `eglfs` e o Pi 3B+ não foram executados. Pontos de partida:
 
 | Modelo | GPU | Ponto de partida a testar |
 |---|---|---|
@@ -83,6 +83,19 @@ Opções relevantes para o Pi, conferidas em `qml/main.cpp`: `--kiosk` (tela che
 | Pi 4 | VideoCore VI (Mesa `v3d`, OpenGL ES 3.1; Vulkan via `v3dv`) | `QSG_RHI_BACKEND=opengl` ou `vulkan` |
 
 Para gravar no Pi e visualizar na GUI, inicie o daemon com `librescope_acqd --serve librescope DIRETORIO` e selecione **Serviço local** na GUI ([serviço local](local-service.md)). A gravação continua se a GUI for fechada.
+
+## 4.1 Percurso completo no Pi 4
+
+Validado no Pi 4 com Bookworm em 02/12/2026 com os binários do pacote gerado no próprio Pi (passos 3, 5, 6 e 7 com o simulador; o passo 1 com `apt-get install --simulate`, sem instalar):
+
+1. **Instalar.** `cmake --build build-gui && (cd build-gui && cpack -G DEB)` e `sudo apt install ./build-gui/LibreScope1008C-*-Linux.deb`. O pacote declara as dependências de QML, `fonts-symbola` e recomenda `qt6-wayland`; instala os binários em `/usr/bin`, o atalho **LibreScope 1008C** no menu, as units systemd (sem habilitá-las) e a regra udev em `/usr/share/librescope/udev`.
+2. **Conectar o Hantek.** `sudo bash /usr/share/librescope/udev/install_udev.sh`, nova sessão, reconectar o aparelho e conferir com `librescope_doctor` (0 erros).
+3. **Gravar sem interface.** `librescope_acqd --device usb --mode roll --channels 8 --storage raw --duration 0 --rotate-seconds 300 --sync-on-close --queue-policy drop --output ~/gravacoes/sessao.lsrec`; Ctrl+C encerra e publica o manifesto final. Para gravar no boot, veja `librescope-record@` em [serviço headless](../../installer/linux/systemd/record.conf.example).
+4. **Abrir a interface.** Pelo menu (assim a decoração dupla do wayfire é desligada) ou, para acompanhar uma gravação do serviço, `librescope_acqd --serve librescope ~/gravacoes` e a ação **Conectar ao serviço local** do atalho. Fechar a GUI não interrompe a gravação.
+5. **Auditar.** `python3 /usr/share/librescope/soak/audit_soak_manifest.py /usr/bin/librescope_acqd ~/gravacoes/sessao.lsrec.manifest.json --min-span-seconds 0`; por segmento, `librescope_recovery --audit sessao_part0001.lsrec`.
+6. **Recuperar uma gravação interrompida.** `librescope_recovery --rebuild-manifest ~/gravacoes/sessao.lsrec --skip-damaged > ~/gravacoes/sessao.rebuilt.manifest.json`; o segmento rompido sai em `omitted_segments` e seus blocos válidos são recuperados com `librescope_recovery SEGMENTO NOVO.lsrec` ([manual](../goal/manual-usb-soak.md)).
+7. **Exportar.** `librescope_export ~/gravacoes/sessao.lsrec.manifest.json -o sinais.csv --channels 1,8` (também `-f tsv|amr`, `--start`, `--count`, `--time-ref absolute|sample`), atravessando os segmentos.
+8. **Compressão.** Ainda experimental e fora do pacote: só existe na árvore de benchmarks (`-DLIBRESCOPE_BUILD_BENCHMARKS=ON`). Não substitui os `.lsrec` originais ([estado](../benchmarks/lsrec-compression-realtime-policy.md#81-validação-no-pi-4-em-02122026)).
 
 ## 5. Outros modelos
 

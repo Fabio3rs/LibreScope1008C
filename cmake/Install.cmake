@@ -70,4 +70,9 @@ if(UNIX AND NOT APPLE)
             FILES \"${CMAKE_BINARY_DIR}/systemd/librescope-serve.service\")
     ")
     install(FILES installer/linux/systemd/record.conf.example DESTINATION ${CMAKE_INSTALL_DATADIR}/librescope/systemd)
+    if(TARGET hantek_quick)
+        # Menu launcher: without it a touch-only Pi needs a terminal to open the
+        # GUI, and only a session launch carries DESKTOP_SESSION for wayfire.
+        install(FILES installer/linux/librescope-quick.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    endif()
 endif()
