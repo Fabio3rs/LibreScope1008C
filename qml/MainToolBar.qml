@@ -191,7 +191,9 @@ ToolBar {
             onClicked: toolBar.serviceRequested()
         }
 
-        Item { Layout.fillWidth: true }
+        // Without a status label (replay) this spacer keeps the badge and the
+        // kiosk button on the right; otherwise the label takes the free width.
+        Item { Layout.fillWidth: true; visible: !sourceStatusText.visible }
 
         StatusBadge {
             visible: scopeController && scopeController.mode === 2
@@ -207,15 +209,18 @@ ToolBar {
         }
 
         Text {
+            id: sourceStatusText
             objectName: "sourceStatus"
             visible: scopeController && scopeController.mode !== 1
-            text: scopeController ? (scopeController.mode === 2 ? scopeController.serviceDevice + " · " + scopeController.serviceStatus : scopeController.currentPresetName) : ""
+            text: scopeController ? (scopeController.mode === 2 ? (scopeController.serviceDevice === "sim" ? "simulado" : scopeController.serviceDevice) + " · " + scopeController.serviceStatus : scopeController.currentPresetName) : ""
             color: "#58A6FF"
             font.bold: true
             font.pixelSize: 12
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            elide: Text.ElideLeft
+            // Keep the device ("simulado"/"usb") visible at 1024 px while the
+            // recording badge is shown: the device tells a simulated session apart.
+            elide: Text.ElideRight
         }
 
         TouchButton {

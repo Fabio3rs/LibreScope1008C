@@ -11,9 +11,12 @@ Dialog {
     property int selectedMask: 0
     property int triggerChannel: 0
     property var ranges: ({})
-    readonly property bool showRanges: remoteDevice.currentText === "usb" && scopeController
+    // Service device ids sent to the daemon; the combo shows Portuguese labels.
+    readonly property var deviceIds: ["sim", "usb"]
+    readonly property string deviceId: deviceIds[Math.max(0, remoteDevice.currentIndex)]
+    readonly property bool showRanges: serviceConfig.deviceId === "usb" && scopeController
         && scopeController.serviceSettings.channel_ranges !== undefined
-    readonly property bool usbTrigger: remoteDevice.currentText === "usb" && remoteMode.currentText === "triggered"
+    readonly property bool usbTrigger: serviceConfig.deviceId === "usb" && remoteMode.currentText === "triggered"
     readonly property bool canApply: selectedMask !== 0 && (!usbTrigger || (triggerLevel.acceptableInput && Number.isFinite(triggerLevel.volts)))
     onCanApplyChanged: {
         const ok = standardButton(Dialog.Ok)
@@ -37,12 +40,12 @@ Dialog {
     palette.dark: ScopeTheme.borderLight
     standardButtons: Dialog.Ok | Dialog.Cancel
     function selectRates(preferred) {
-        remoteRate.model = scopeController.serviceRateOptions(remoteDevice.currentText, remoteMode.currentText, preTrigger.value)
+        remoteRate.model = scopeController.serviceRateOptions(serviceConfig.deviceId, remoteMode.currentText, preTrigger.value)
         const row = remoteRate.indexOfValue(preferred)
         remoteRate.currentIndex = row >= 0 ? row : 0
     }
     function selectMode(preferred) {
-        remoteMode.model = remoteDevice.currentText === "usb" ? ["triggered", "roll", "scan"] : ["triggered", "roll"]
+        remoteMode.model = serviceConfig.deviceId === "usb" ? ["triggered", "roll", "scan"] : ["triggered", "roll"]
         remoteMode.currentIndex = Math.max(0, remoteMode.find(preferred))
     }
     onAboutToShow: {
@@ -85,17 +88,17 @@ Dialog {
             TouchComboBox {
                 id: remoteDevice
                 objectName: "serviceAcquisitionDevice"
-                model: ["sim", "usb"]
+                model: ["simulado", "usb"]
                 onActivated: {
                     const rate = remoteRate.currentValue
-                    serviceConfig.selectMode(currentText === scopeController.serviceDevice ? scopeController.serviceMode : "triggered")
+                    serviceConfig.selectMode(serviceConfig.deviceId === scopeController.serviceDevice ? scopeController.serviceMode : "triggered")
                     serviceConfig.selectRates(rate)
                 }
             }
             CheckBox {
                 id: rawStorage
                 objectName: "serviceRawStorage"
-                visible: remoteDevice.currentText === "usb"
+                visible: serviceConfig.deviceId === "usb"
                 text: "Gravar ADC bruto"
                 Layout.minimumHeight: 44
             }
@@ -169,7 +172,7 @@ Dialog {
                 }
             }
         }
-        Label { text: remoteDevice.currentText === "sim" ? "Taxa por canal" : "Taxa agregada" }
+        Label { text: serviceConfig.deviceId === "sim" ? "Taxa por canal" : "Taxa agregada" }
         RowLayout {
             TouchComboBox {
                 id: remoteRate
@@ -179,7 +182,7 @@ Dialog {
             }
             Label {
                 objectName: "serviceDraftChannelRate"
-                visible: remoteDevice.currentText === "usb"
+                visible: serviceConfig.deviceId === "usb"
                 readonly property real hz: visible && scopeController && remoteRate.currentIndex >= 0
                     ? scopeController.usbChannelRate(remoteMode.currentText, remoteRate.currentValue,
                                                      serviceConfig.selectedMask) : 0
@@ -345,7 +348,7 @@ Dialog {
         scopeController.recording.flushMs = recordingFlush.value
         let settings = {}
         if (showRanges) settings.channel_ranges = ranges
-        if (remoteDevice.currentText === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"
+        if (serviceConfig.deviceId === "usb") settings.storage = rawStorage.checked ? "raw" : "volts"
         if (usbTrigger) {
             settings.trigger = triggerMode.currentIndex === 1 ? "normal" : "auto"
             settings.trigger_edge = triggerEdge.currentIndex === 1 ? "falling" : "rising"
@@ -353,7 +356,7 @@ Dialog {
             settings.trigger_level_volts = triggerLevel.volts
             settings.pre_trigger_percent = preTrigger.value
         }
-        scopeController.configureServiceMask(remoteDevice.currentText, selectedMask,
+        scopeController.configureServiceMask(serviceConfig.deviceId, selectedMask,
             remoteRate.currentValue, remoteMode.currentText, settings)
     }
 }
