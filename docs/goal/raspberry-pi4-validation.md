@@ -1,6 +1,6 @@
 # Validação física no Raspberry Pi 4
 
-Registro incremental dos ensaios no Raspberry Pi 4 com o Hantek 1008C e a tela de 1024×600 ligados ao próprio Pi. O resumo para quem vai instalar está no [guia do Raspberry Pi](../architecture/raspberry-pi-compatibility.md). Capturas, logs e CSVs ficam fora do Git, em `~/librescope-pi4-evidence/` e `~/gravacoes/` no Pi.
+Registro incremental dos ensaios no Raspberry Pi 4 com o Hantek 1008C e a tela de 1024×600 ligados ao próprio Pi. O resumo para quem vai instalar está no [guia do Raspberry Pi](../architecture/raspberry-pi-compatibility.md). A rodada 2 (fila com teto de RAM, sync em segundo plano, soak físico de 1 h, GUI ↔ serviço e compressão experimental) está em [`raspberry-pi4-production-validation-round2.md`](raspberry-pi4-production-validation-round2.md). Capturas, logs e CSVs ficam fora do Git, em `~/librescope-pi4-evidence/` e `~/gravacoes/` no Pi.
 
 Classificação usada nas tabelas: **físico** (Hantek real no Pi), **simulador** (`--device sim` no Pi), **automatizado** (CTest no Pi), **parcial**, **operador** (depende de intervenção física) e **instrumento** (depende de referência externa).
 

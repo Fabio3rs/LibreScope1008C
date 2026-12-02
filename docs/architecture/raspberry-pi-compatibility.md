@@ -14,9 +14,10 @@ O Raspberry Pi 3B+ e o Raspberry Pi 4 são os alvos prioritários do projeto. O 
 | O DEB headless ARM64 grava, verifica, recupera e exporta | Execução emulada do pacote extraído | Ubuntu 24.04 como sysroot; binários exigem glibc 2.38 e `GLIBCXX_3.4.32`; dispositivo simulado | [`consolidation-evidence.md`](../goal/consolidation-evidence.md) (C20) |
 | O exportador e o auditor ARM64 leem capturas físicas | Execução emulada sobre arquivos gravados no x86-64 | CSVs e JSONs idênticos aos do x86-64 | `consolidation-evidence.md` (C04/C09/C20) |
 | Aquisição USB com o Hantek | Ensaio físico apenas em x86-64 | Windows com WinUSB, WSL2 com USB/IP e um ensaio curto em Linux nativo (28/11/2026) | `consolidation-evidence.md` |
-| Desempenho no Pi | Nenhuma | Os tempos sob QEMU incluem a tradução do emulador e não estimam o Pi | Seção 6 |
+| Build nativo, testes, USB, gravação, recuperação e GUI no **Pi 4** | Ensaio físico no Pi 4 (8 GB, Bookworm ARM64, Hantek 1008C, tela de 1024×600) | Build nativo com Clang 22; CTest 320/336/462; matriz USB de 15 casos sem perda; soak físico de 1 h em Roll de oito canais com 13 segmentos, 0 gaps, pico de fila 82/4096; GUI ↔ serviço com o Hantek físico; ~31 quadros/s na tela | [`raspberry-pi4-validation.md`](../goal/raspberry-pi4-validation.md), [`raspberry-pi4-production-validation-round2.md`](../goal/raspberry-pi4-production-validation-round2.md) |
+| Desempenho no Pi 3B+ | Nenhuma | Os tempos sob QEMU incluem a tradução do emulador e não estimam o Pi | Seção 6 |
 
-O que falta para afirmar compatibilidade: compilar ou instalar no Raspberry Pi OS, acessar o Hantek pela libusb nativa, gravar com rotação, verificar e exportar no próprio Pi, e medir CPU, memória e perdas de fila. Para a GUI, também medir renderização e toque em tela física.
+No Pi 4, compilar, acessar o Hantek pela libusb nativa, gravar com rotação, verificar, recuperar e exportar foram ensaiados fisicamente (ver os dois relatórios acima). O Pi 3B+ continua sem ensaio.
 
 ## 2. Sistema operacional e compilador
 
@@ -93,8 +94,7 @@ Sob QEMU user mode no WSL2 (GCC 13.3 Release, ARM64), o benchmark sintético reg
 
 ## 7. Pendências
 
-- Primeiro ensaio no Pi 3B+ e no Pi 4: build nativo ou instalação de pacote, `librescope_doctor`, gravação USB com rotação, verificação e exportação.
-- Medir CPU, memória, pico de fila e perdas em Roll de oito canais por pelo menos uma hora em cada modelo.
+- Primeiro ensaio no Pi 3B+: build nativo ou instalação de pacote, `librescope_doctor`, gravação USB com rotação, verificação e exportação.
+- Pi 4: soak físico de oito horas (o de 1 h passou), toque real no painel (inclusive pinça) e reconexão por retirada do cabo.
 - Gerar pacotes ARM com o sysroot da distribuição alvo, em vez do Ubuntu 24.04.
-- Documentar a execução do daemon como serviço do sistema; não há unidade systemd testada para `librescope_acqd`.
-- Medir a GUI em tela física (backend gráfico, cadência, toque).
+- As units `librescope-record@` e `librescope-serve` passaram em `systemd-analyze verify` no Pi 4, e a de gravação também numa emulação com `systemd-run --user` (reinício após SIGKILL e parada por SIGINT), mas ainda não foram instaladas e habilitadas no boot de um sistema real.
