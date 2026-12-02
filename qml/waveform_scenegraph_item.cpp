@@ -490,7 +490,7 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
     size_t begin = static_cast<size_t>(std::floor(std::clamp(left, 0.0, 1.0) * last));
     size_t end = static_cast<size_t>(std::ceil(std::clamp(left + 1.0 / zoom_, 0.0, 1.0) * last)) + 1;
     if (positioned) {
-        const auto first = std::lower_bound(positions.begin(), positions.end(), left);
+        const auto first = std::ranges::lower_bound(positions, left);
         const auto after = std::upper_bound(first, positions.end(), left + 1.0 / zoom_);
         begin = first == positions.begin() ? 0 : static_cast<size_t>(first - positions.begin() - 1);
         end = std::min(positions.size(), static_cast<size_t>(after - positions.begin()) + 1);

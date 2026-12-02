@@ -194,7 +194,7 @@ FftResult FftProcessor::compute(
     thread_local std::vector<std::complex<double>> buffer;
     buffer.resize(n);
     if (copy_len < n) {
-        std::fill(buffer.begin(), buffer.end(), std::complex<double>{});
+        std::ranges::fill(buffer, std::complex<double>{});
     }
     for (size_t i = 0; i < copy_len; ++i) {
         if (!std::isfinite(slice[i])) {

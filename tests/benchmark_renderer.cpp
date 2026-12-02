@@ -73,7 +73,7 @@ static QPainterSimStats benchmark_qpainter_path(const std::vector<float>& sample
         frame_times_us.push_back(elapsed_us);
     }
 
-    std::sort(frame_times_us.begin(), frame_times_us.end());
+    std::ranges::sort(frame_times_us);
     double sum = std::accumulate(frame_times_us.begin(), frame_times_us.end(), 0.0);
     double avg = sum / frame_times_us.size();
     double p95 = frame_times_us[static_cast<size_t>(std::ceil(frame_times_us.size() * 0.95)) - 1];
@@ -144,7 +144,7 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
         frame_times_us.push_back(elapsed_us);
     }
 
-    std::sort(frame_times_us.begin(), frame_times_us.end());
+    std::ranges::sort(frame_times_us);
     double sum = std::accumulate(frame_times_us.begin(), frame_times_us.end(), 0.0);
     double avg = sum / frame_times_us.size();
     double p95 = frame_times_us[static_cast<size_t>(std::ceil(frame_times_us.size() * 0.95)) - 1];

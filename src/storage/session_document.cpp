@@ -42,9 +42,7 @@ std::string pretty_print_json(const std::string& compact_json) {
     bool in_string = false;
     bool escape = false;
 
-    for (size_t i = 0; i < compact_json.size(); ++i) {
-        char c = compact_json[i];
-
+    for (char c : compact_json) {
         if (escape) {
             result += c;
             escape = false;

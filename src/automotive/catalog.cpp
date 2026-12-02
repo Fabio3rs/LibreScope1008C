@@ -875,9 +875,8 @@ std::vector<DiagnosticProcedure> AutomotiveCatalog::search(std::string_view quer
 
 std::optional<DiagnosticProcedure> AutomotiveCatalog::find_by_id(std::string_view id) {
     const auto& all = get_all_procedures();
-    auto it = std::find_if(all.begin(), all.end(), [&](const DiagnosticProcedure& proc) {
-        return proc.id == id;
-    });
+    auto it = std::ranges::find_if(
+        all, [&](const DiagnosticProcedure &proc) { return proc.id == id; });
     if (it != all.end()) {
         return *it;
     }

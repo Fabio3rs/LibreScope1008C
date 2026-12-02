@@ -629,8 +629,7 @@ bool ArchCReader::build_lsrec_block_index() {
         return static_cast<uint32_t>(std::distance(frames_.begin(), it));
     };
 
-    for (size_t fi = 0; fi < frames_.size(); ++fi) {
-        const auto& f = frames_[fi];
+    for (const auto &f : frames_) {
         comp_buf.resize(f.compressed_size);
         impl_->file.clear();
         impl_->file.seekg(static_cast<std::streamoff>(f.compressed_offset), std::ios::beg);

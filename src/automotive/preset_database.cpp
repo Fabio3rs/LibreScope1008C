@@ -548,9 +548,8 @@ std::vector<AutomotivePreset> PresetDatabase::get_by_category(DiagnosticCategory
 }
 
 std::optional<AutomotivePreset> PresetDatabase::find_by_id(std::string_view id) {
-    auto it = std::find_if(PRESET_CATALOG.begin(), PRESET_CATALOG.end(), [&](const AutomotivePreset& p) {
-        return p.id == id;
-    });
+    auto it = std::ranges::find_if(
+        PRESET_CATALOG, [&](const AutomotivePreset &p) { return p.id == id; });
     if (it != PRESET_CATALOG.end()) {
         return *it;
     }

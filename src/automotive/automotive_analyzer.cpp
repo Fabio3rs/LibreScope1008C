@@ -256,8 +256,8 @@ CrankshaftDiagnostic AutomotiveAnalyzer::analyze_crankshaft(
     }
 
     // Identificar tipo de sensor: Hall vs Indutivo
-    float v_min = *std::min_element(samples.begin(), samples.end());
-    float v_max = *std::max_element(samples.begin(), samples.end());
+    float v_min = *std::ranges::min_element(samples);
+    float v_max = *std::ranges::max_element(samples);
     diag.vpp_volts = v_max - v_min;
 
     if (v_min >= -0.5F && v_max >= 3.5F) {
@@ -313,7 +313,7 @@ CrankshaftDiagnostic AutomotiveAnalyzer::analyze_crankshaft(
 
     // Calcular período mediano
     std::vector<double> sorted_intervals = intervals;
-    std::sort(sorted_intervals.begin(), sorted_intervals.end());
+    std::ranges::sort(sorted_intervals);
     const double median_interval = sorted_intervals[sorted_intervals.size() / 2];
 
     if (median_interval <= 0.0) {
@@ -383,8 +383,8 @@ CkpCmpCorrelation AutomotiveAnalyzer::correlate_ckp_cmp(
     corr.engine_rpm = ckp_diag.engine_rpm;
 
     // Detectar borda principal no sinal CMP (Hall ou indutivo)
-    float cmp_min = *std::min_element(cmp_samples.begin(), cmp_samples.end());
-    float cmp_max = *std::max_element(cmp_samples.begin(), cmp_samples.end());
+    float cmp_min = *std::ranges::min_element(cmp_samples);
+    float cmp_max = *std::ranges::max_element(cmp_samples);
     float cmp_mid = (cmp_min + cmp_max) * 0.5F;
 
     size_t cmp_edge_idx = 0;

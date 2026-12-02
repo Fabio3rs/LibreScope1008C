@@ -467,7 +467,7 @@ void test_legacy_v1_file_guarantees() {
     data[second_offset + sizeof(bh)] ^= 1;
     bh.seq_id = 2;
     bh.timestamp_ns += 100'000;
-    std::fill(samples.begin(), samples.end(), 2.5F);
+    std::ranges::fill(samples, 2.5F);
     bh.block_crc32 = Crc32::calculate(std::span<const uint8_t>(
         reinterpret_cast<const uint8_t*>(samples.data()), bh.payload_bytes));
     auto decoy = bh;

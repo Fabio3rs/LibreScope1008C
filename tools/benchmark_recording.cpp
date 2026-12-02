@@ -197,8 +197,8 @@ int main(int argc, char** argv) {
         latency_ms.empty()) {
         return 1;
     }
-    std::sort(latency_ms.begin(), latency_ms.end());
-    std::sort(submit_us.begin(), submit_us.end());
+    std::ranges::sort(latency_ms);
+    std::ranges::sort(submit_us);
     auto percentile = [](const auto& values, double fraction) {
         return values[static_cast<size_t>(std::ceil(fraction * values.size())) - 1];
     };

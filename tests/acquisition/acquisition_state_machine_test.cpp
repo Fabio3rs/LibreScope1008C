@@ -119,7 +119,7 @@ public:
                 interrupted_command_ == command_) {
                 return std::unexpected(read_error_);
             }
-            std::fill(buffer.begin(), buffer.end(), uint8_t{0});
+            std::ranges::fill(buffer, uint8_t{0});
             const size_t row_bytes = command_ == 0xC8 ? 6 : 4;
             for (size_t row = 0; row + row_bytes <= buffer.size(); row += row_bytes) {
                 buffer[row] = static_cast<uint8_t>(sessions_);

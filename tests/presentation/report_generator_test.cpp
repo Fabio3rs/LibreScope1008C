@@ -2,6 +2,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include <algorithm>
 #include <cassert>
 #include <charconv>
 #include <iostream>
@@ -143,7 +144,7 @@ void test_report_measurements_follow_selection() {
     auto extreme_data = data;
     auto& extreme = extreme_data.channels[0].samples;
     const auto limit = std::numeric_limits<float>::max();
-    std::fill(extreme.begin(), extreme.end(), limit);
+    std::ranges::fill(extreme, limit);
     extreme[10] = -limit;
     const auto extreme_path = directory.filePath("extreme.html").toStdString();
     assert(storage::ReportGenerator::generate_html_report(extreme_path, extreme_data, options));

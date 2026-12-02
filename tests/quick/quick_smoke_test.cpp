@@ -27,6 +27,7 @@
 #include <iostream>
 #include <bit>
 #include <filesystem>
+#include <ranges>
 #include <thread>
 #include <chrono>
 #include <random>
@@ -581,7 +582,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (timings.empty()) {
             return smoke_failure(__LINE__);
         }
-        std::sort(timings.begin(), timings.end());
+        std::ranges::sort(timings);
         std::cout << "Replay random seek p50/p95 (ms): " << timings[timings.size() / 2] << " / "
                   << timings[timings.size() * 95 / 100] << "; queries=" << timings.size()
                   << "; blocks=" << count << '\n';
@@ -846,7 +847,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                                     .count());
         }
         const auto seconds = std::chrono::duration<double>(swaps.back() - swaps.front()).count();
-        std::sort(intervals.begin(), intervals.end());
+        std::ranges::sort(intervals);
         const auto percentile = [&](double rank) {
             return intervals[static_cast<size_t>(std::ceil(intervals.size() * rank)) - 1];
         };
@@ -893,7 +894,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 }
                 latency.push_back(std::chrono::duration<double, std::milli>(Clock::now() - started).count());
             }
-            std::sort(latency.begin(), latency.end());
+            std::ranges::sort(latency);
             std::cout << "Touch release to waveform layout, samples: " << latency.size()
                       << ", P50/P95 (ms): " << latency[(latency.size() - 1) / 2]
                       << " / " << latency[static_cast<size_t>(std::ceil(latency.size() * 0.95)) - 1] << '\n';
@@ -2345,8 +2346,7 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (!QTest::qWaitFor([&]{ return scope_ctrl.replay().position_text().startsWith(QString("Bloco %1").arg(sequence)); })) {
             std::function<QQuickItem*(QQuickItem*, QPointF)> top = [&](QQuickItem* item, QPointF scene) -> QQuickItem* {
                 const auto children = item->childItems();
-                for (auto it = children.rbegin(); it != children.rend(); ++it) {
-                    auto* child = *it;
+                for (auto child : std::views::reverse(children)) {
                     if (!child->isVisible() ||
                         !child->contains(child->mapFromScene(scene))) {
                         continue;

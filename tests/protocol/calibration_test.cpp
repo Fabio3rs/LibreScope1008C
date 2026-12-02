@@ -54,8 +54,8 @@ TEST(CalibrationTest, RealHardwareZeroCalibration) {
     ASSERT_EQ(b6.size(), 64U);
 
     std::array<uint8_t, 128> offset_bytes{};
-    std::copy(b5.begin(), b5.end(), offset_bytes.begin());
-    std::copy(b6.begin(), b6.end(), offset_bytes.begin() + 64);
+    std::ranges::copy(b5, offset_bytes.begin());
+    std::ranges::copy(b6, offset_bytes.begin() + 64);
 
     ZeroCalibrationTable zero_table = decode_zero_calibration(offset_bytes);
 
@@ -116,9 +116,9 @@ TEST(CalibrationTest, RealHardwareAmplitudeCalibration) {
     ASSERT_EQ(fa.size(), 56U);
 
     std::array<uint8_t, 184> amp_bytes{};
-    std::copy(f7.begin(), f7.end(), amp_bytes.begin());
-    std::copy(f8.begin(), f8.end(), amp_bytes.begin() + 64);
-    std::copy(fa.begin(), fa.end(), amp_bytes.begin() + 128);
+    std::ranges::copy(f7, amp_bytes.begin());
+    std::ranges::copy(f8, amp_bytes.begin() + 64);
+    std::ranges::copy(fa, amp_bytes.begin() + 128);
 
     AmplitudeCalibrationTable amp_table = decode_amplitude_calibration(amp_bytes);
     EXPECT_EQ(amp_table.words.size(), 92U);
@@ -138,13 +138,13 @@ TEST(CalibrationTest, CalibratedVoltsPhysicalConversion) {
     auto fa = hex_to_bytes(REAL_FA_HEX);
 
     std::array<uint8_t, 128> offset_bytes{};
-    std::copy(b5.begin(), b5.end(), offset_bytes.begin());
-    std::copy(b6.begin(), b6.end(), offset_bytes.begin() + 64);
+    std::ranges::copy(b5, offset_bytes.begin());
+    std::ranges::copy(b6, offset_bytes.begin() + 64);
 
     std::array<uint8_t, 184> amp_bytes{};
-    std::copy(f7.begin(), f7.end(), amp_bytes.begin());
-    std::copy(f8.begin(), f8.end(), amp_bytes.begin() + 64);
-    std::copy(fa.begin(), fa.end(), amp_bytes.begin() + 128);
+    std::ranges::copy(f7, amp_bytes.begin());
+    std::ranges::copy(f8, amp_bytes.begin() + 64);
+    std::ranges::copy(fa, amp_bytes.begin() + 128);
 
     ParsedCalibration cal = parse_factory_calibration(offset_bytes, amp_bytes);
 

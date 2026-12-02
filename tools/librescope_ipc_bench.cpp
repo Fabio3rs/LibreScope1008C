@@ -96,14 +96,16 @@ double percentile(std::vector<double> values, double fraction) {
     if (values.empty()) {
         return 0;
     }
-    std::sort(values.begin(), values.end());
+    std::ranges::sort(values);
     const auto index = static_cast<size_t>(fraction * static_cast<double>(values.size() - 1) + 0.5);
     return values[std::min(index, values.size() - 1)];
 }
 
 void print_latency(const char* name, const std::vector<double>& ms) {
-    std::printf("%-26s n=%zu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms\n", name, ms.size(), percentile(ms, 0.5),
-                percentile(ms, 0.95), percentile(ms, 0.99), ms.empty() ? 0.0 : *std::max_element(ms.begin(), ms.end()));
+    std::printf("%-26s n=%zu p50=%.3f p95=%.3f p99=%.3f max=%.3f ms\n", name,
+                ms.size(), percentile(ms, 0.5), percentile(ms, 0.95),
+                percentile(ms, 0.99),
+                ms.empty() ? 0.0 : *std::ranges::max_element(ms));
 }
 
 } // namespace

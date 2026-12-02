@@ -546,7 +546,7 @@ TEST(AcqdArgumentsTest, VerificationContentionAndGapScanning) {
     auto r2 = p2->wait(std::chrono::seconds(5));
     std::vector<int> codes = {r1.exit_code, r2.exit_code};
     std::vector<int> sorted = codes;
-    std::sort(sorted.begin(), sorted.end());
+    std::ranges::sort(sorted);
     EXPECT_EQ(sorted, (std::vector<int>{0, 1}));
     const int winner = (codes[0] == 0) ? 1 : 2;
     EXPECT_EQ(read_bytes(contested)[34], static_cast<uint8_t>(winner));

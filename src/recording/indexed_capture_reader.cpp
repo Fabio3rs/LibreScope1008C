@@ -261,11 +261,11 @@ bool IndexedCaptureReader::has_terminal_gap_at_end_locked() const noexcept {
     if (empty_session_terminal_gap_) {
         return true;
     }
-    for (auto segment = segments_.rbegin(); segment != segments_.rend(); ++segment) {
-        if (segment->terminal_gap) {
+    for (const auto &segment : std::views::reverse(segments_)) {
+        if (segment.terminal_gap) {
             return true;
         }
-        if (segment->total_samples_per_channel != 0) {
+        if (segment.total_samples_per_channel != 0) {
             break;
         }
     }

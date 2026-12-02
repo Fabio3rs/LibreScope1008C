@@ -25,15 +25,15 @@ TEST(PreviewEnvelopeTest, ImpulsePreservationAcrossAllPositions) {
         hantek::dsp::decimate_min_max_envelope(buffer, target_display_points, output);
 
         ASSERT_EQ(output.size(), target_display_points);
-        const float max_val = *std::max_element(output.begin(), output.end());
+        const float max_val = *std::ranges::max_element(output);
         EXPECT_NEAR(max_val, 8.5F, 1e-5F);
 
-        std::fill(buffer.begin(), buffer.end(), 2.0F);
+        std::ranges::fill(buffer, 2.0F);
         buffer[idx] = -4.2F;
 
         hantek::dsp::decimate_min_max_envelope(buffer, target_display_points, output);
         ASSERT_EQ(output.size(), target_display_points);
-        const float min_val = *std::min_element(output.begin(), output.end());
+        const float min_val = *std::ranges::min_element(output);
         EXPECT_NEAR(min_val, -4.2F, 1e-5F);
     }
 }

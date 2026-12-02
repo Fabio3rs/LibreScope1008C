@@ -374,9 +374,9 @@ struct SampleBatch {
         double timing_base = stats.base_volts;
         double timing_top = stats.top_volts;
         if (finite_count != n && timing_samples.size() >= 4) {
-            const auto extremes = std::minmax_element(timing_samples.begin(), timing_samples.end());
-            timing_base = *extremes.first;
-            timing_top = *extremes.second;
+            const auto extremes = std::ranges::minmax_element(timing_samples);
+            timing_base = *extremes.min;
+            timing_top = *extremes.max;
         }
         const double timing_amplitude = timing_top - timing_base;
         if (std::isfinite(sample_rate_hz) && sample_rate_hz > 0.0 && time_quality != TimeQuality::Unknown &&

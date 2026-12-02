@@ -340,7 +340,7 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
 
     EXPECT_EQ(received_batch.sample_rate_hz, 100'000.0);
     const auto& ch1 = received_batch.channels[0];
-    auto [min_it, max_it] = std::minmax_element(ch1.begin(), ch1.end());
+    auto [min_it, max_it] = std::ranges::minmax_element(ch1);
     EXPECT_GT(*max_it - *min_it, 1.0F);
 
     float threshold = (*min_it + *max_it) * 0.5F;
@@ -362,7 +362,7 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
 
     for (int c = 1; c < 8; ++c) {
         const auto& ch = received_batch.channels[c];
-        auto [mn, mx] = std::minmax_element(ch.begin(), ch.end());
+        auto [mn, mx] = std::ranges::minmax_element(ch);
         EXPECT_LT(*mx - *mn, 0.2F);
     }
 }

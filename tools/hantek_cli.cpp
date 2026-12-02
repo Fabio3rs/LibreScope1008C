@@ -146,8 +146,8 @@ std::string render_sparkline(std::span<const float> samples, size_t width = 24) 
     static const char levels[] = " _.-~*";
     const size_t num_levels = sizeof(levels) - 1;
 
-    float min_v = *std::min_element(samples.begin(), samples.end());
-    float max_v = *std::max_element(samples.begin(), samples.end());
+    float min_v = *std::ranges::min_element(samples);
+    float max_v = *std::ranges::max_element(samples);
     float span = max_v - min_v;
     if (span <= 1e-6F) {
         span = 1.0F;

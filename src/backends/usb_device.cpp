@@ -398,8 +398,8 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     if (!protocol::supports_usb_rate(mode, sample_rate_)) {
         return std::unexpected(DeviceError::NotSupported);
     }
-    if (std::none_of(channels_config_.begin(), channels_config_.end(),
-                     [](const auto &ch) { return ch.enabled; })) {
+    if (std::ranges::none_of(channels_config_,
+                             [](const auto &ch) { return ch.enabled; })) {
         return std::unexpected(DeviceError::InvalidParameter);
     }
     if (mode == AcquisitionMode::Triggered &&

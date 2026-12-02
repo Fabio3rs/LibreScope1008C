@@ -1512,8 +1512,7 @@ size_t ArchEV2Reader::index_memory_bytes() const noexcept {
 bool ArchEV2Reader::validate_index_consistency(uint64_t max_data_end) const noexcept {
     uint64_t expected_min_off = data_start_;
     uint64_t expected_sample = 0;
-    for (size_t i = 0; i < index_.size(); ++i) {
-        const auto& e = index_[i];
+    for (const auto &e : index_) {
         if (e.file_offset < expected_min_off) {
             return false;
         }
@@ -2375,8 +2374,7 @@ bool ArchEV2Reader::read_chunk_batches(
 
     size_t sample_cursor = 0;
     size_t trail_cursor = 0;
-    for (size_t bi = 0; bi < metas.size(); ++bi) {
-        auto& bm = metas[bi];
+    for (auto &bm : metas) {
         core::SampleBatch batch{};
         batch.sequence_id = bm.seq_id;
         batch.host_timestamp_ns = bm.timestamp_ns;

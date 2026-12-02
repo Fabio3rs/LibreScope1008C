@@ -186,7 +186,7 @@ DistributionStats compute_distribution(std::vector<double>& values) {
     if (values.empty()) {
         return {};
     }
-    std::sort(values.begin(), values.end());
+    std::ranges::sort(values);
     const double sum = std::accumulate(values.begin(), values.end(), 0.0);
     auto pct = [&](double f) {
         const size_t idx = std::min(values.size() - 1, static_cast<size_t>(std::ceil(f * values.size())) - 1);

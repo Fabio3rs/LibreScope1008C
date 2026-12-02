@@ -77,7 +77,7 @@ struct BenchmarkStats {
             return BenchmarkStats{name};
         }
 
-        std::sort(times_us.begin(), times_us.end());
+        std::ranges::sort(times_us);
         double sum = std::accumulate(times_us.begin(), times_us.end(), 0.0);
         double mean = sum / times_us.size();
 

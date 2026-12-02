@@ -6,6 +6,7 @@
 #include "support/temp_directory.hpp"
 #include "vendor/json11/json11.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -243,7 +244,7 @@ TEST(RecoveryInterruptionTest, ManifestRebuildRelocationAndSkipDamaged) {
         .timeout = std::chrono::seconds(10),
     }).ok());
     const auto exp_lines = split_lines(read_str(exported));
-    auto it = std::find(exp_lines.begin(), exp_lines.end(), "SampleIndex,CH1_V,CH8_V,Gap");
+    auto it = std::ranges::find(exp_lines, "SampleIndex,CH1_V,CH8_V,Gap");
     ASSERT_NE(it, exp_lines.end());
     ASSERT_GE(std::distance(it, exp_lines.end()), 4);
     EXPECT_TRUE(it[1].rfind("3998,", 0) == 0 && it[1].ends_with(",0"));
