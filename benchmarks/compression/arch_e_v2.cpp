@@ -18,6 +18,12 @@
 #include <sstream>
 #include <utility>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#endif
+
 namespace hantek::experimental {
 
 namespace {
@@ -322,7 +328,17 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open_from_lsrec_
         stdio_buf_.reset();
     }
 
+#ifdef _WIN32
+    const int disposition = creation == recording::CaptureCreation::Exclusive ? _O_EXCL : _O_TRUNC;
+    const int fd = _wopen(file_path.c_str(), _O_WRONLY | _O_CREAT | _O_BINARY | _O_NOINHERIT | disposition,
+                         _S_IREAD | _S_IWRITE);
+    if (fd >= 0) {
+        fp_ = _fdopen(fd, "wb");
+        if (!fp_) _close(fd);
+    }
+#else
     fp_ = std::fopen(file_path.c_str(), creation == recording::CaptureCreation::Exclusive ? "wbx" : "wb");
+#endif
     if (!fp_) return std::unexpected(core::DeviceError::IoError);
 
     if (stdio_buf_) {
@@ -2931,7 +2947,11 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_manifes
     const std::string text = Json(root).dump();
     core::StagedOutput st;
     if (!st.prepare(manifest_path_, true)) return std::unexpected(core::DeviceError::IoError);
+#ifdef _WIN32
+    FILE* fp = _wfopen(st.file().c_str(), L"wb");
+#else
     FILE* fp = std::fopen(st.file().c_str(), "wb");
+#endif
     if (!fp) return std::unexpected(core::DeviceError::IoError);
     const bool ok = std::fwrite(text.data(), 1, text.size(), fp) == text.size() &&
                     std::fflush(fp) == 0 &&

@@ -64,9 +64,6 @@ if(TARGET PkgConfig::EXP_ZSTD AND TARGET PkgConfig::EXP_LZ4)
         ${CMAKE_CURRENT_SOURCE_DIR}/compression/columnar_meta.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/compression/experimental_containers.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/compression/arch_e_v2.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites_v2.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites_rt.cpp
     )
     target_include_directories(librescope_compression_exp PUBLIC ${PROJECT_SOURCE_DIR})
     target_link_libraries(librescope_compression_exp PUBLIC
@@ -95,8 +92,17 @@ if(TARGET PkgConfig::EXP_ZSTD AND TARGET PkgConfig::EXP_LZ4)
     endif()
     target_compile_definitions(librescope_compression_exp PUBLIC ${exp_opt_defs})
 
-    add_executable(benchmark_lsrec_compression ${CMAKE_CURRENT_SOURCE_DIR}/benchmark_lsrec_compression.cpp)
-    target_link_libraries(benchmark_lsrec_compression PRIVATE librescope_compression_exp)
+    if(WIN32)
+        message(STATUS "Skipping benchmark_lsrec_compression on Windows (requires Linux process and storage APIs)")
+    else()
+        target_sources(librescope_compression_exp PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites_v2.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/compression/bench_suites_rt.cpp
+        )
+        add_executable(benchmark_lsrec_compression ${CMAKE_CURRENT_SOURCE_DIR}/benchmark_lsrec_compression.cpp)
+        target_link_libraries(benchmark_lsrec_compression PRIVATE librescope_compression_exp)
+    endif()
     message(STATUS "Experimental LSREC compression enabled (zstd=${EXP_ZSTD_VERSION}, lz4=${EXP_LZ4_VERSION}, zlib=${EXP_ZLIB_FOUND}, lzma=${EXP_LZMA_FOUND}, flac=${EXP_FLAC_FOUND})")
 elseif(LIBRESCOPE_REQUIRE_COMPRESSION_EXP)
     message(FATAL_ERROR "LIBRESCOPE_REQUIRE_COMPRESSION_EXP=ON requires PkgConfig + libzstd and liblz4 (found zstd=${EXP_ZSTD_FOUND}, lz4=${EXP_LZ4_FOUND})")
