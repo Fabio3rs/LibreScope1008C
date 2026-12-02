@@ -71,10 +71,13 @@ public:
         std::filesystem::path segment;
         std::filesystem::path manifest;
         std::string manifest_json;
-        bool replace{false};
+        bool replace{false};      // Replace mode, or a manifest this session already published.
+        size_t segment_count{0};  // Closed segments the checkpoint lists, this one included.
     };
+    using SyncFunction = std::function<bool(const std::filesystem::path&)>;
 
-    DurabilityWorker() : thread_([this] { run(); }) {}
+    explicit DurabilityWorker(SyncFunction sync)
+        : sync_(sync ? std::move(sync) : SyncFunction(sync_closed_file)), thread_([this] { run(); }) {}
     ~DurabilityWorker() {
         {
             std::lock_guard lock(mutex_);
@@ -109,6 +112,20 @@ public:
 
     [[nodiscard]] uint64_t max_sync_ns() const noexcept { return max_sync_ns_.load(std::memory_order_relaxed); }
 
+    // Jobs run in order and stop at the first failure, so the confirmed
+    // segments are always a prefix of the session's closed segments.
+    [[nodiscard]] size_t confirmed_segments() const {
+        std::lock_guard lock(mutex_);
+        return confirmed_segments_;
+    }
+
+    // True once a checkpoint publish has succeeded: from then on the manifest
+    // path holds this session's manifest, never a file that was there before.
+    [[nodiscard]] bool published() const {
+        std::lock_guard lock(mutex_);
+        return published_;
+    }
+
 private:
     static constexpr size_t kMaxPending = 2;
 
@@ -124,17 +141,20 @@ private:
             // After a failure, later checkpoints would describe data that may not be
             // durable; the final manifest written by close() replaces them.
             const bool skip = failed_;
+            const bool replace = job.replace || published_;
             lock.unlock();
 
+            bool synced = false;
             bool ok = true;
             const auto started = std::chrono::steady_clock::now();
             if (!skip) {
-                ok = sync_closed_file(job.segment);
+                synced = sync_(job.segment);
+                ok = synced;
                 if (!ok)
                     std::fprintf(stderr, "[LSREC] Falha ao sincronizar segmento (errno=%d): %s\n",
                                  errno, utf8_path(job.segment).c_str());
                 else
-                    ok = publish_manifest(job.manifest, job.manifest_json, job.replace, true).has_value();
+                    ok = publish_manifest(job.manifest, job.manifest_json, replace, true).has_value();
             }
             const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - started).count());
@@ -144,6 +164,9 @@ private:
             lock.lock();
             busy_ = false;
             if (!ok) failed_ = true;
+            // A synced segment whose checkpoint failed to publish is still durable.
+            if (synced && !skip) confirmed_segments_ = job.segment_count;
+            if (ok && !skip) published_ = true;
             if (jobs_.empty()) idle_.notify_all();
         }
     }
@@ -156,6 +179,9 @@ private:
     bool busy_{false};
     bool stop_{false};
     bool failed_{false};
+    bool published_{false};
+    size_t confirmed_segments_{0};
+    SyncFunction sync_;
     std::atomic_uint64_t max_sync_ns_{0};
     std::thread thread_; // Last: starts after the state above exists.
 };
@@ -200,6 +226,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     completed_segments_ = std::move(other.completed_segments_);
     is_open_ = other.is_open_;
     disk_space_provider_ = std::move(other.disk_space_provider_);
+    background_sync_function_ = std::move(other.background_sync_function_);
     durability_ = std::move(other.durability_);
     other.is_open_ = false;
 }
@@ -240,6 +267,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     completed_segments_ = std::move(other.completed_segments_);
     is_open_ = other.is_open_;
     disk_space_provider_ = std::move(other.disk_space_provider_);
+    background_sync_function_ = std::move(other.background_sync_function_);
     durability_ = std::move(other.durability_);
     other.is_open_ = false;
     return *this;
@@ -394,7 +422,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     durability_.reset();
     if (policy_.sync_segments && policy_.background_sync) {
         try {
-            durability_ = std::make_unique<DurabilityWorker>();
+            durability_ = std::make_unique<DurabilityWorker>(background_sync_function_);
         } catch (const std::exception&) {
             return std::unexpected(core::DeviceError::IoError);
         }
@@ -458,10 +486,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
             return close_res;
         }
         if (background) {
+            // Ownership of the manifest path is decided by the worker, once a publish
+            // has actually succeeded; a queued checkpoint proves nothing.
             durability_->submit({completed_segments_.back().file_path, manifest_path_,
                                  manifest_json(ClosureReason::Interrupted, false),
-                                 manifest_published_ || creation_ == CaptureCreation::Replace});
-            manifest_published_ = true;
+                                 manifest_published_ || creation_ == CaptureCreation::Replace,
+                                 completed_segments_.size()});
         } else if (auto checkpoint = write_manifest(ClosureReason::Interrupted, false); !checkpoint) {
             is_open_ = false;
             return checkpoint;
@@ -578,11 +608,17 @@ size_t RotatingCaptureWriter::current_segment_index() const noexcept {
     return current_segment_index_;
 }
 
-std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool final) const {
+std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool final,
+                                                 std::optional<size_t> confirmed) const {
     using namespace json11;
 
+    const size_t listed = std::min(confirmed.value_or(completed_segments_.size()), completed_segments_.size());
     Json::array segments_arr;
-    for (const auto& seg : completed_segments_) {
+    Json::array unconfirmed_arr;
+    uint64_t listed_blocks = 0;
+    uint64_t listed_samples = 0;
+    for (size_t i = 0; i < completed_segments_.size(); ++i) {
+        const auto& seg = completed_segments_[i];
         std::ostringstream crc_hex;
         crc_hex << "0x" << std::hex << std::setfill('0') << std::setw(8) << seg.file_crc32;
 
@@ -600,7 +636,18 @@ std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool fina
         obj["start_timestamp_ns"] = std::to_string(seg.start_timestamp_ns);
         obj["end_timestamp_ns"] = std::to_string(seg.end_timestamp_ns);
         obj["closure_reason"] = std::string(to_string(seg.closure_reason));
-        segments_arr.push_back(obj);
+        if (i < listed) {
+            listed_blocks += seg.total_blocks;
+            listed_samples += seg.total_samples_per_channel;
+            segments_arr.push_back(obj);
+        } else {
+            unconfirmed_arr.push_back(obj);
+        }
+    }
+    if (!confirmed) {
+        // Every closed segment is listed, and the open one, if any, counts too.
+        listed_blocks = global_total_blocks_;
+        listed_samples = global_total_samples_per_channel_;
     }
 
     Json::object root;
@@ -613,10 +660,17 @@ std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool fina
     root["sample_format"] = (format_ == SampleStorageFormat::RawAdc12_Int16 ? "RawAdc12_Int16" : "Float32_Volts");
     root["closure_reason"] = std::string(to_string(reason));
     root["final"] = final;
-    root["total_segments"] = static_cast<int>(completed_segments_.size());
-    root["total_blocks"] = std::to_string(global_total_blocks_);
-    root["total_samples_per_channel"] = std::to_string(global_total_samples_per_channel_);
+    root["total_segments"] = static_cast<int>(segments_arr.size());
+    root["total_blocks"] = std::to_string(listed_blocks);
+    root["total_samples_per_channel"] = std::to_string(listed_samples);
     root["segments"] = segments_arr;
+    if (!unconfirmed_arr.empty()) {
+        // Closed segments whose sync was not confirmed (or that follow one that
+        // failed): kept out of "segments", which lists only durable data, but
+        // named so that a recovery can still look at the files.
+        root["trailing_omitted_segments"] = static_cast<int>(unconfirmed_arr.size());
+        root["unconfirmed_segments"] = unconfirmed_arr;
+    }
 
     return Json(root).dump();
 }
@@ -624,14 +678,18 @@ std::string RotatingCaptureWriter::manifest_json(ClosureReason reason, bool fina
 std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(ClosureReason reason, bool final) {
     // Queued checkpoints go first, so the manifests on disk never go back in time.
     const auto drained = drain_background_sync();
+    std::optional<size_t> confirmed;
     if (!drained) {
         // A segment or checkpoint failed to sync: the session is not durable,
-        // so the published manifest must not describe a normal, final close.
+        // so the published manifest must not describe a normal, final close,
+        // and it lists only the segments whose sync was confirmed.
         reason = ClosureReason::IoError;
         final = false;
+        confirmed = durability_->confirmed_segments();
     }
-    const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace;
-    if (auto published = publish_manifest(manifest_path_, manifest_json(reason, final), replace,
+    const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace ||
+                         (durability_ && durability_->published());
+    if (auto published = publish_manifest(manifest_path_, manifest_json(reason, final, confirmed), replace,
                                           policy_.sync_segments); !published) {
         return published;
     }

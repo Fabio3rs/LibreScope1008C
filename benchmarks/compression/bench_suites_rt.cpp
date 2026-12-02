@@ -44,13 +44,6 @@ std::string fmt_seconds(double s) {
     return buf;
 }
 
-bool files_identical(const std::filesystem::path& a, const std::filesystem::path& b) {
-    std::error_code ec;
-    if (std::filesystem::file_size(a, ec) != std::filesystem::file_size(b, ec) || ec) return false;
-    std::ifstream fa(a, std::ios::binary), fb(b, std::ios::binary);
-    return std::equal(std::istreambuf_iterator<char>(fa), {}, std::istreambuf_iterator<char>(fb));
-}
-
 // A real capture loaded in memory and replayed at its own block cadence.
 struct ReplaySource {
     std::string name;
@@ -311,7 +304,6 @@ int run_deadline_policy_suite(const BenchConfig& cfg) {
                     o.max_chunk_duration = to_ms(dl);
                     o.sync_on_close = false;
                     const auto out = cfg.work_dir / "r3_policy.lsrecx";
-                    const auto rec = cfg.work_dir / "r3_policy_rec.lsrec";
                     WriterTimingBreakdown st{};
                     if (!compress_file_arch_e_v2(input, out, o, st)) {
                         std::printf("  | %s | %zu KiB | FAIL compress |\n", fmt_seconds(dl).c_str(), target_kib);
@@ -320,7 +312,8 @@ int run_deadline_policy_suite(const BenchConfig& cfg) {
                     }
                     ArchEV2Reader rd;
                     RecoveryReport rep{};
-                    const bool exact = rd.open(out) && rd.reconstruct_lsrec(rec, rep) && files_identical(input, rec);
+                    ComparingByteSink compare(input);
+                    const bool exact = rd.open(out) && rd.reconstruct_lsrec(compare, rep);
                     if (!exact) rc = 1;
                     const auto sz = std::filesystem::file_size(out);
                     std::printf("  | %s | %zu KiB | %s | %llu | %.2fx | %llu | %llu | %.1f | %.1f | %s |\n",

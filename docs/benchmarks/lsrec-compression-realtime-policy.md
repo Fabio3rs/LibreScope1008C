@@ -213,6 +213,19 @@ A razão de compressão mede o tamanho lógico dos arquivos. Ela não equivale �
 
 Testes novos: `CorruptedSplitFragmentIsNeverReassembledAsValid`, `CacheBudgetCountsPerBatchOverheadOfSmallBlocks` (falha nas unidades 2 e 5 com a contagem antiga), e o caso `KeepInline` em `ColumnarMetadataNonMonotonicTsAndCrcReconstruct` (três expectativas falhavam antes). As razões vêm de CH1/CH8 na quadrada de calibração e CH2–CH7 com cabos soltos, e não estimam sinais automotivos.
 
+### 8.2 Contratos de remontagem e da Arch P (revisão de 02/12/2026)
+
+| Item | Antes | Agora |
+|---|---|---|
+| Remontagem de blocos divididos | Duas implementações. A auditoria abria um acumulador sempre que a sequência mudava, mesmo num `SplitMid`/`SplitEnd` sem início; a reconstrução seguia `SplitStart`/`Mid`/`End`. Nenhuma limitava o tamanho acumulado | `SplitReassembler`, uma máquina de estados usada pelas duas. Uma continuação exige bloco aberto com a mesma identidade (sequência, timestamp, máscara, flags e CRC guardado); só a última fatia leva trailing words; o payload acumulado é limitado a `MAX_BLOCK_PAYLOAD_BYTES` (50 MiB). Transição inválida, chunk perdido ou limite excedido descartam o bloco e contam a perda uma vez por bloco lógico (`blocks_dropped`). `blocks_recovered` passou a contar blocos lógicos, e `fragments_read` conta as fatias |
+| Trailer `LSEND01` na reconstrução | Restaurado com `chunks_lost == 0`, mesmo com blocos incompletos descartados | Só é restaurado sem chunk perdido, sem bloco descartado e com `total_blocks`/`total_samples_per_channel` do trailer iguais ao que foi remontado (`trailer_totals_mismatch`). A conferência dos totais também pega uma fatia ausente quando o CRC é omitido, caso que a identidade não distingue. Nesses casos a classificação é `ContainerCorruptedRecovered`, salvo quando há CRC de origem divergente, que tem precedência (`SourceCrcMismatchPreserved`) |
+| Comparação lossless da Arch P | Reconstruía um `.lsrec` temporário completo e comparava com `fread`, sem checar erro de leitura (dois `fread` com falha terminavam como "iguais"). Pico de disco: original + comprimido + cópia descomprimida | `reconstruct_lsrec(LsrecByteSink&)` e `ComparingByteSink`: a reconstrução é comparada com a origem enquanto é produzida, em blocos de 64 KiB, com `std::ifstream` (caminho largo no Windows). Erro de leitura (`read_error`) e diferença de bytes ou de tamanho (`mismatch`) são distintos. Não há segunda cópia em disco. `bench_suites_rt` usa o mesmo sink |
+| Classificação da origem na Arch P | A comparação provava fidelidade à origem, inclusive a uma origem com trailer danificado | `CaptureReader::audit_integrity()` de produção classifica a origem antes da conversão. `PostRotationResult` mantém separados: estado da origem, container íntegro, conversão lossless, publicação e publicação durável. `PostRotationStats` conta `sources_complete`, `sources_incomplete` e `sources_damaged`. Uma origem com o CRC do trailer corrompido é convertida sem perdas e registrada como danificada |
+
+Testes novos: `SplitReassemblerStateMachine`, `MissingSplitStartKeepsTrailerOutAndClassification` (com o ponto de falha `SkipSplitStartSlice`, que omite o primeiro `SplitStart` e mantém todos os chunks válidos e o footer coerente; roda com CRC guardado e omitido), `ComparingByteSinkChecksBytesAndLength` e `PostRotationClassifiesSourceWithProductionAudit`.
+
+A leitura por janela (`read_sample_window`) mantém uma montagem própria e tolerante, porque uma janela pode começar no meio de um bloco.
+
 ---
 
 ## 9. Produção: fsync da rotação fora da thread de escrita

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <list>
 #include <memory>
@@ -245,6 +246,9 @@ enum class WriterFaultPoint : uint8_t {
     SyncError = 5,
     WriteIndexError = 6,
     WriteFooterError = 7,
+    // Leaves out the first SplitStart slice: every chunk stays valid, but the
+    // block's remaining slices arrive with no start (a malformed container).
+    SkipSplitStartSlice = 8,
 };
 
 struct WriterFaultInjection {
@@ -431,6 +435,106 @@ struct RecoveryReport {
     bool original_crcs_verified{false};
     size_t source_crc_mismatches{0};  // stored block CRCs that do not match their payload
     bool lsrec_trailer_restored{false};
+    uint64_t fragments_read{0};       // stored slices; blocks_recovered counts logical LSREC blocks
+    uint64_t blocks_dropped{0};       // logical blocks abandoned by SplitReassembler
+    // The source's LSEND01 trailer counts other totals than the blocks rebuilt:
+    // a slice is missing (undetectable when block CRCs are omitted) or the source
+    // trailer is inconsistent. The trailer is then not restored.
+    bool trailer_totals_mismatch{false};
+};
+
+// Rebuilds logical LSREC blocks from the slices a container stores, for both the
+// audit and the reconstruction, so the two cannot disagree on what is a block.
+//
+//   Whole                       -> block ready
+//   SplitStart                  -> open a block (abandons one already open)
+//   SplitMid  (same identity)   -> append
+//   SplitEnd  (same identity)   -> append, block ready
+//
+// A Mid/End with no open block, or with another identity (sequence, timestamp,
+// mask, flags, stored CRC), a non-final slice with trailing words, an
+// unknown state, or a block whose payload would pass max_payload_bytes drops the
+// block; interrupt() drops an open block when a chunk is lost. Every drop is
+// counted once per logical block, and a dropped block must keep a container from
+// being classified as complete.
+class SplitReassembler {
+public:
+    explicit SplitReassembler(bool raw_samples,
+                              uint64_t max_payload_bytes = recording::MAX_BLOCK_PAYLOAD_BYTES) noexcept
+        : sample_size_(raw_samples ? sizeof(uint16_t) : sizeof(float)), max_payload_bytes_(max_payload_bytes) {}
+
+    // Feeds one stored slice. Returns true when a logical block is ready; it stays
+    // readable through meta()/channel_bytes()/trailing_words() until the next push.
+    [[nodiscard]] bool push(const ArchEV2BlockMeta& meta, const core::SampleBatch& batch);
+    void interrupt();  // A chunk was lost: the open block, if any, cannot be completed.
+    void finish();     // End of the container.
+
+    // Header of the ready block, from its first slice; points, trailing words and
+    // scan width describe the whole block.
+    [[nodiscard]] const ArchEV2BlockMeta& meta() const noexcept { return meta_; }
+    [[nodiscard]] const std::array<std::vector<uint8_t>, 8>& channel_bytes() const noexcept { return bytes_; }
+    [[nodiscard]] std::span<const uint16_t> trailing_words() const noexcept { return trailing_; }
+    [[nodiscard]] uint64_t blocks_dropped() const noexcept { return dropped_; }
+    [[nodiscard]] uint64_t fragments() const noexcept { return fragments_; }
+
+private:
+    enum class State : uint8_t { Idle, Open, Orphan };
+    void drop();
+    void release();
+    [[nodiscard]] bool append(const ArchEV2BlockMeta& meta, const core::SampleBatch& batch);
+    [[nodiscard]] bool same_block(const ArchEV2BlockMeta& meta) const noexcept;
+
+    size_t sample_size_;
+    uint64_t max_payload_bytes_;
+    State state_{State::Idle};
+    bool ready_{false};
+    ArchEV2BlockMeta meta_{};
+    std::optional<uint64_t> orphan_seq_;
+    uint64_t payload_bytes_{0};
+    std::array<std::vector<uint8_t>, 8> bytes_;
+    std::vector<uint16_t> trailing_;
+    uint64_t dropped_{0};
+    uint64_t fragments_{0};
+};
+
+// Receives a reconstructed LSREC in order. write() returning false stops the
+// reconstruction.
+class LsrecByteSink {
+public:
+    virtual ~LsrecByteSink() = default;
+    [[nodiscard]] virtual bool write(std::span<const uint8_t> bytes) = 0;
+    [[nodiscard]] virtual bool finish() = 0;
+};
+
+class FileByteSink final : public LsrecByteSink {
+public:
+    explicit FileByteSink(const std::filesystem::path& path);
+    [[nodiscard]] bool is_open() const { return static_cast<bool>(os_); }
+    [[nodiscard]] bool write(std::span<const uint8_t> bytes) override;
+    [[nodiscard]] bool finish() override;
+
+private:
+    std::ofstream os_;
+};
+
+// Compares the reconstruction with a file as it is produced, so a lossless check
+// needs no second, uncompressed copy on disk. Memory is one 64 KiB buffer.
+class ComparingByteSink final : public LsrecByteSink {
+public:
+    explicit ComparingByteSink(const std::filesystem::path& expected);
+    [[nodiscard]] bool write(std::span<const uint8_t> bytes) override;
+    // True only if every byte matched and the expected file ended exactly there.
+    [[nodiscard]] bool finish() override;
+    [[nodiscard]] bool mismatch() const noexcept { return mismatch_; }      // Bytes or length differ.
+    [[nodiscard]] bool read_error() const noexcept { return read_error_; }  // The expected file could not be read.
+    [[nodiscard]] uint64_t bytes_compared() const noexcept { return compared_; }
+
+private:
+    std::ifstream is_;
+    std::vector<uint8_t> buffer_;
+    uint64_t compared_{0};
+    bool mismatch_{false};
+    bool read_error_{false};
 };
 
 struct ChunkReadSummary {
@@ -496,6 +600,13 @@ public:
     [[nodiscard]] bool reconstruct_lsrec(
         const std::filesystem::path& output_lsrec,
         RecoveryReport& out_report);
+    [[nodiscard]] bool reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_report);
+
+private:
+    // True when the preserved LSREC trailer counts exactly these blocks and samples.
+    [[nodiscard]] bool trailer_totals_match(uint64_t blocks, uint64_t samples_per_channel) const noexcept;
+
+public:
 
     // Overview envelope extraction (uses O(1) footer session envelopes when present, else computes).
     [[nodiscard]] bool get_overview_envelope(
@@ -634,13 +745,30 @@ private:
 // Any failed step counts as a failure and publishes nothing. The source segment
 // is never removed: nothing here rewrites the session manifest, so deleting it
 // would leave the manifest pointing at a missing file.
+// One converted segment. The checks answer separate questions: a lossless
+// container of a damaged source is still a damaged recording.
+struct PostRotationResult {
+    std::filesystem::path source;
+    std::filesystem::path target;
+    std::optional<recording::CaptureIntegrityStatus> source_status;  ///< Production audit; empty if unreadable
+    bool container_ok{false};   ///< The container's own audit found no damage or dropped blocks
+    bool lossless{false};       ///< Streaming reconstruction matched the source, byte for byte
+    bool published{false};      ///< Target published (never over an existing file)
+    bool durable{false};        ///< Published and its directory synced (sync_on_close)
+};
+
 struct PostRotationStats {
     size_t segments_submitted{0};
     size_t segments_compressed{0};
     size_t segments_verified{0};        ///< Reconstruction identical to the source, byte for byte
     size_t destination_exists{0};       ///< Refused: the target already existed (left untouched)
     size_t reconstruction_mismatches{0};
+    size_t source_read_errors{0};       ///< The source could not be read back for the comparison
+    size_t sources_complete{0};         ///< Production audit: Complete
+    size_t sources_incomplete{0};       ///< InterruptedRecoverable or RecordedGaps: intact, but not a whole session
+    size_t sources_damaged{0};          ///< Corrupted, unsupported or unreadable
     size_t failures{0};
+    std::vector<PostRotationResult> results;
     uint64_t orig_bytes{0};
     uint64_t compressed_bytes{0};
     double total_worker_cpu_s{0.0};

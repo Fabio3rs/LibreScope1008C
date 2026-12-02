@@ -591,9 +591,9 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
     }
 
-    // Stopping while a background checkpoint is still pending: the pending job
-    // fails, but the final manifest (published with replace) succeeds. That
-    // manifest must not describe a normal, final session.
+    // A file that appears at the manifest path after open() is not the session's:
+    // the exclusive checkpoint publish fails, and close() must not replace it
+    // either, even though a checkpoint had already been queued.
     {
         test::TempDirectory temp;
         const auto base = temp.path() / "bg_fail_on_close.lsrec";
@@ -601,13 +601,55 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         RotatingCaptureWriter writer;
         ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
                                 CaptureCreation::Exclusive, std::nullopt, policy).has_value());
-        // A regular file blocks only the first, exclusive checkpoint publish.
-        std::ofstream(writer.manifest_path()) << "{}";
+        std::ofstream(writer.manifest_path()) << "{\"foreign\":true}";
         for (uint64_t i = 0; i < 3; ++i) ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
         ASSERT_GE(writer.segments().size(), 1u) << "the third batch must have rotated a segment";
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
         const auto manifest = read_manifest(writer.manifest_path());
+        EXPECT_TRUE(manifest["foreign"].bool_value()) << "the foreign file was replaced";
+    }
+
+    // A segment sync that fails after an earlier one succeeded: the manifest
+    // published on close lists only the confirmed prefix in "segments" and
+    // names the rest in "unconfirmed_segments". It replaces the session's own
+    // earlier checkpoint, which the worker did publish.
+    {
+        test::TempDirectory temp;
+        const auto base = temp.path() / "bg_partial.lsrec";
+        policy.background_sync = true;
+        RotatingCaptureWriter writer;
+        writer.set_background_sync_function([](const std::filesystem::path& path) {
+            return path.filename().string().find("_part0002") == std::string::npos;
+        });
+        ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
+                                CaptureCreation::Exclusive, std::nullopt, policy).has_value());
+        bool failed = false;
+        for (uint64_t i = 0; i < 400 && !failed; ++i) {
+            failed = !writer.write_batch(make_batch(i)).has_value();
+            if (!failed) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        ASSERT_TRUE(failed);
+        EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
+        const auto segs = writer.segments();
+        ASSERT_GE(segs.size(), 3u);
+
+        const auto manifest = read_manifest(writer.manifest_path());
         EXPECT_FALSE(manifest["final"].bool_value());
         EXPECT_EQ(manifest["closure_reason"].string_value(), to_string(ClosureReason::IoError));
+        const auto& listed = manifest["segments"].array_items();
+        ASSERT_EQ(listed.size(), 1u);
+        EXPECT_EQ(listed[0]["index"].int_value(), 1);
+        EXPECT_EQ(manifest["total_segments"].int_value(), 1);
+        EXPECT_EQ(manifest["total_blocks"].string_value(), std::to_string(segs[0].total_blocks));
+        const auto& unconfirmed = manifest["unconfirmed_segments"].array_items();
+        ASSERT_EQ(unconfirmed.size(), segs.size() - 1);
+        EXPECT_EQ(unconfirmed[0]["index"].int_value(), 2);
+        EXPECT_EQ(manifest["trailing_omitted_segments"].int_value(), static_cast<int>(segs.size() - 1));
+
+        // The reader accepts it and ends the session at a terminal gap.
+        IndexedCaptureReader reader;
+        ASSERT_TRUE(reader.open_session(writer.manifest_path()).has_value());
+        EXPECT_EQ(reader.total_blocks(), segs[0].total_blocks);
+        EXPECT_TRUE(reader.has_terminal_gap_at_end());
     }
 }

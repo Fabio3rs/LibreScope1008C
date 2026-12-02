@@ -1242,3 +1242,298 @@ TEST(LsrecCompressionTest, CacheBudgetCountsPerBatchOverheadOfSmallBlocks) {
             << "cache unit " << static_cast<int>(unit) << " undercounts retained batches";
     }
 }
+
+namespace {
+ArchEV2BlockMeta slice(uint64_t seq, BlockSplitState state, uint32_t pts = 4, uint8_t tw = 0) {
+    ArchEV2BlockMeta m{};
+    m.seq_id = seq;
+    m.timestamp_ns = 1000 + seq;
+    m.points_per_channel = pts;
+    m.channel_mask = 0x03;
+    m.trailing_adc_words = tw;
+    m.block_crc32 = 0xC0FFEE00u + static_cast<uint32_t>(seq);
+    m.split_state = state;
+    return m;
+}
+
+core::SampleBatch slice_batch(const ArchEV2BlockMeta& m) {
+    core::SampleBatch b{};
+    b.sequence_id = m.seq_id;
+    for (size_t c = 0; c < 2; ++c) b.raw_channels[c].assign(m.points_per_channel, static_cast<uint16_t>(c + 1));
+    b.trailing_adc_words.assign(m.trailing_adc_words, 7);
+    return b;
+}
+
+// Feeds slices; returns the sequences of the blocks delivered.
+std::vector<uint64_t> feed(SplitReassembler& r, const std::vector<ArchEV2BlockMeta>& slices) {
+    std::vector<uint64_t> out;
+    for (const auto& m : slices)
+        if (r.push(m, slice_batch(m))) out.push_back(r.meta().seq_id);
+    return out;
+}
+} // namespace
+
+// Audit and reconstruction share one state machine for split blocks: any
+// invalid transition drops the block, counts it once, and keeps the container
+// from being called complete.
+TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
+    using S = BlockSplitState;
+    {
+        SplitReassembler r(true);
+        EXPECT_EQ(feed(r, {slice(1, S::Whole), slice(2, S::SplitStart), slice(2, S::SplitMid),
+                           slice(2, S::SplitEnd, 4, 2), slice(3, S::Whole)}),
+                  (std::vector<uint64_t>{1, 2, 3}));
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 0u);
+        EXPECT_EQ(r.fragments(), 5u);
+    }
+    {
+        // The joined block: points of all slices, trailing words of the last.
+        SplitReassembler r(true);
+        ASSERT_FALSE(r.push(slice(5, S::SplitStart, 3), slice_batch(slice(5, S::SplitStart, 3))));
+        ASSERT_TRUE(r.push(slice(5, S::SplitEnd, 2, 1), slice_batch(slice(5, S::SplitEnd, 2, 1))));
+        EXPECT_EQ(r.meta().points_per_channel, 5u);
+        EXPECT_EQ(r.meta().split_state, S::Whole);
+        EXPECT_EQ(r.channel_bytes()[0].size(), 5u * sizeof(uint16_t));
+        EXPECT_EQ(r.trailing_words().size(), 1u);
+    }
+    {
+        // Orphan continuation: its start is missing. One loss, however many slices.
+        SplitReassembler r(true);
+        EXPECT_EQ(feed(r, {slice(1, S::SplitMid), slice(1, S::SplitMid), slice(1, S::SplitEnd), slice(2, S::Whole)}),
+                  (std::vector<uint64_t>{2}));
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 1u);
+    }
+    {
+        // A new start, or a whole block, while one is open abandons it.
+        SplitReassembler r(true);
+        EXPECT_EQ(feed(r, {slice(1, S::SplitStart), slice(2, S::SplitStart), slice(2, S::SplitEnd),
+                           slice(3, S::SplitStart), slice(4, S::Whole)}),
+                  (std::vector<uint64_t>{2, 4}));
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 2u);
+    }
+    {
+        // Same sequence, other identity: the same logical block, counted once.
+        SplitReassembler r(true);
+        auto end = slice(1, S::SplitEnd);
+        end.channel_mask = 0x01;
+        EXPECT_TRUE(feed(r, {slice(1, S::SplitStart), end}).empty());
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 1u);
+    }
+    {
+        // Trailing words belong to the last slice only.
+        SplitReassembler r(true);
+        EXPECT_TRUE(feed(r, {slice(1, S::SplitStart, 4, 1), slice(1, S::SplitEnd)}).empty());
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 1u);
+    }
+    {
+        // A lost chunk drops the open block; its later slices are not a new loss.
+        SplitReassembler r(true);
+        EXPECT_TRUE(feed(r, {slice(1, S::SplitStart)}).empty());
+        r.interrupt();
+        EXPECT_EQ(feed(r, {slice(1, S::SplitMid), slice(1, S::SplitEnd), slice(2, S::Whole)}),
+                  (std::vector<uint64_t>{2}));
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 1u);
+    }
+    {
+        // An endless run of SplitMid cannot grow past the payload limit.
+        SplitReassembler r(true, 64);  // 2 channels * 4 points * 2 bytes = 16 bytes per slice
+        std::vector<ArchEV2BlockMeta> run{slice(1, S::SplitStart)};
+        for (int i = 0; i < 100; ++i) run.push_back(slice(1, S::SplitMid));
+        run.push_back(slice(1, S::SplitEnd));
+        EXPECT_TRUE(feed(r, run).empty());
+        EXPECT_LE(r.channel_bytes()[0].size(), 64u);
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 1u);
+    }
+    {
+        // Unfinished at the end of the container.
+        SplitReassembler r(true);
+        EXPECT_TRUE(feed(r, {slice(1, S::SplitStart), slice(1, S::SplitMid)}).empty());
+        r.finish();
+        EXPECT_EQ(r.blocks_dropped(), 1u);
+    }
+}
+
+// Chunks that are each valid but carry a block without its SplitStart: the
+// audit and the reconstruction both drop it, neither restores the source's
+// LSEND01 trailer, and nothing is classified as complete.
+TEST(LsrecCompressionTest, MissingSplitStartKeepsTrailerOutAndClassification) {
+    const auto dir = make_temp_subdir("split_missing_start");
+    const auto src = dir / "big.lsrec";
+    constexpr size_t pts = 16384;
+    {
+        recording::CaptureWriter w;
+        ASSERT_TRUE(w.open(src, 800'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16, 200'000.0));
+        w.enable_completion_trailer(true);
+        std::vector<uint16_t> tmp;
+        for (size_t b = 0; b < 3; ++b) {
+            core::SampleBatch batch{};
+            batch.sequence_id = b;
+            batch.sample_rate_hz = 200'000.0;
+            generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, pts, b * pts, 77, tmp);
+            for (size_t c = 0; c < 4; ++c)
+                batch.raw_channels[c].assign(tmp.data() + c * pts, tmp.data() + (c + 1) * pts);
+            ASSERT_TRUE(w.write_batch(batch));
+        }
+        ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
+    }
+    for (const auto crc : {CrcStrategy::KeepInline, CrcStrategy::OmitVerifiedReconstruct}) {
+        ArchEV2Options o;
+        o.codec = CodecId::Zstd;
+        o.level = 1;
+        o.raw_filter = RawFilter::Delta1ByteShuffle;
+        o.dir_layout = DirLayout::SoAConstHoisted;
+        o.target_chunk_bytes = 16 * 1024;
+        o.oversized_policy = OversizedPolicy::SplitLogicalBlock;
+        o.crc_strategy = crc;
+        o.sync_on_close = false;
+        const auto packed = dir / ("malformed_" + std::to_string(static_cast<int>(crc)) + ".lsrecx");
+        {
+            RawLsrecHeaderInfo hdr;
+            std::vector<uint8_t> trailer;
+            ExperimentalChunkWriter w;
+            bool opened = false;
+            ASSERT_TRUE(stream_lsrec_raw_blocks(src, hdr, [&](const recording::BlockHeader& bh, std::span<const uint8_t> p) {
+                if (!opened) {
+                    if (!w.open_from_lsrec_header(packed, hdr, o, true)) return false;
+                    w.set_fault_injection({WriterFaultPoint::SkipSplitStartSlice, 0});
+                    opened = true;
+                }
+                return w.append_raw_block(bh, p, crc != CrcStrategy::OmitVerifiedReconstruct).has_value();
+            }, &trailer));
+            ASSERT_FALSE(trailer.empty());
+            ASSERT_TRUE(w.finalize(recording::ClosureReason::Normal, true, false, trailer));
+        }
+        SCOPED_TRACE(static_cast<int>(crc));
+        ArchEV2Reader rd;
+        ASSERT_TRUE(rd.open(packed, true));
+
+        RecoveryReport audit{};
+        ASSERT_TRUE(rd.audit_integrity(audit));
+        EXPECT_EQ(audit.chunks_lost, 0u) << "every chunk is valid on its own";
+        EXPECT_EQ(audit.blocks_dropped, 1u);
+        EXPECT_EQ(audit.blocks_recovered, 2u);
+        EXPECT_GT(audit.fragments_read, audit.blocks_recovered);
+        EXPECT_EQ(audit.source_crc_mismatches, 0u) << "an orphan must not be checked as a block";
+        EXPECT_FALSE(audit.original_crcs_verified);
+        EXPECT_EQ(audit.classification, RecoveryClassification::ContainerCorruptedRecovered);
+
+        RecoveryReport rep{};
+        const auto rebuilt = dir / "rebuilt.lsrec";
+        ASSERT_TRUE(rd.reconstruct_lsrec(rebuilt, rep));
+        EXPECT_EQ(rep.blocks_dropped, 1u);
+        EXPECT_TRUE(rep.truncated_incomplete_blocks_dropped);
+        EXPECT_FALSE(rep.lsrec_trailer_restored);
+        EXPECT_EQ(rep.classification, RecoveryClassification::ContainerCorruptedRecovered);
+        recording::CaptureReader cr;
+        ASSERT_TRUE(cr.open(rebuilt).has_value());
+        EXPECT_EQ(cr.audit_integrity().status, recording::CaptureIntegrityStatus::InterruptedRecoverable);
+
+        ComparingByteSink compare(src);
+        RecoveryReport cmp_rep{};
+        EXPECT_FALSE(rd.reconstruct_lsrec(compare, cmp_rep));
+        EXPECT_TRUE(compare.mismatch());
+    }
+}
+
+TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
+    const auto dir = make_temp_subdir("comparing_sink");
+    const auto file = dir / "expected.bin";
+    std::vector<uint8_t> data(200'000);
+    for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<uint8_t>(i * 31u);
+    write_bytes(file, data);
+    const std::span<const uint8_t> all(data);
+    {
+        ComparingByteSink s(file);
+        EXPECT_TRUE(s.write(all.first(100'000)));
+        EXPECT_TRUE(s.write(all.subspan(100'000)));
+        EXPECT_TRUE(s.finish());
+        EXPECT_EQ(s.bytes_compared(), data.size());
+    }
+    {
+        ComparingByteSink s(file);  // The reconstruction is shorter.
+        EXPECT_TRUE(s.write(all.first(150'000)));
+        EXPECT_FALSE(s.finish());
+        EXPECT_TRUE(s.mismatch());
+    }
+    {
+        ComparingByteSink s(file);  // The reconstruction is longer.
+        EXPECT_TRUE(s.write(all));
+        const uint8_t extra = 0;
+        EXPECT_FALSE(s.write({&extra, 1}));
+        EXPECT_TRUE(s.mismatch());
+    }
+    {
+        auto changed = data;
+        changed[123'456] ^= 1u;
+        ComparingByteSink s(file);
+        EXPECT_FALSE(s.write(changed));
+        EXPECT_TRUE(s.mismatch());
+    }
+    {
+        ComparingByteSink s(dir / "missing.bin");
+        EXPECT_FALSE(s.write(all.first(1)));
+        EXPECT_TRUE(s.read_error());
+        EXPECT_FALSE(s.mismatch());
+    }
+}
+
+// Arch P keeps apart what the production audit says about the source and what
+// the conversion proves: a damaged LSEND01 trailer survives a lossless
+// conversion, and the result says the source is damaged.
+TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
+    const auto dir = make_temp_subdir("archp_source_audit");
+    const auto good = dir / "good.lsrec";
+    {
+        recording::CaptureWriter w;
+        ASSERT_TRUE(w.open(good, 400'000.0, 0x0F, recording::SampleStorageFormat::RawAdc12_Int16, 100'000.0));
+        w.enable_completion_trailer(true);
+        for (uint64_t seq = 0; seq < 20; ++seq) {
+            core::SampleBatch b{};
+            b.sequence_id = seq;
+            b.sample_rate_hz = 100'000.0;
+            for (size_t c = 0; c < 4; ++c) b.raw_channels[c].assign(500, static_cast<uint16_t>(1000 + seq + c));
+            ASSERT_TRUE(w.write_batch(b));
+        }
+        ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
+    }
+    auto bytes = read_bytes(good);
+    bytes.back() ^= 0xFFu;  // trailer_crc32: every block valid, the trailer is not
+    const auto bad_trailer = dir / "bad_trailer.lsrec";
+    write_bytes(bad_trailer, bytes);
+    {
+        recording::CaptureReader cr;
+        ASSERT_TRUE(cr.open(bad_trailer).has_value());
+        ASSERT_NE(cr.audit_integrity().status, recording::CaptureIntegrityStatus::Complete);
+    }
+
+    ArchEV2Options o;
+    o.codec = CodecId::Zstd;
+    o.level = 1;
+    o.sync_on_close = false;
+    AsyncPostRotationCompressor comp(o);
+    comp.submit_closed_segment(good, dir / "good.lsrecx");
+    comp.submit_closed_segment(bad_trailer, dir / "bad_trailer.lsrecx");
+    const auto pst = comp.wait_finish();
+    ASSERT_EQ(pst.results.size(), 2u);
+    EXPECT_EQ(pst.sources_complete, 1u);
+    EXPECT_EQ(pst.sources_damaged, 1u);
+    for (const auto& r : pst.results) {
+        SCOPED_TRACE(r.source.filename().string());
+        EXPECT_TRUE(r.lossless);
+        EXPECT_TRUE(r.published);
+        EXPECT_FALSE(r.durable);  // sync_on_close is off
+        ASSERT_TRUE(r.source_status.has_value());
+    }
+    EXPECT_EQ(pst.results[0].source_status, recording::CaptureIntegrityStatus::Complete);
+    EXPECT_NE(pst.results[1].source_status, recording::CaptureIntegrityStatus::Complete);
+    // No uncompressed reconstruction is left, or was needed, next to the output.
+    for (const auto& e : std::filesystem::directory_iterator(dir))
+        EXPECT_EQ(e.path().extension() == ".lsrec" && e.path().stem() == "reconstructed", false) << e.path();
+}

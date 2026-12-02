@@ -124,6 +124,12 @@ public:
         disk_space_provider_ = std::move(provider);
     }
 
+    /// Para testes: substitui o fsync de segmento feito em segundo plano. Vale a partir do próximo open().
+    using SegmentSyncFunction = std::function<bool(const std::filesystem::path&)>;
+    void set_background_sync_function(SegmentSyncFunction sync) {
+        background_sync_function_ = std::move(sync);
+    }
+
 private:
     class DurabilityWorker;
 
@@ -133,10 +139,13 @@ private:
         bool terminal_gap = false, bool complete = true, bool defer_sync = false);
     [[nodiscard]] std::expected<void, core::DeviceError> check_disk_reserve() const;
     [[nodiscard]] std::expected<void, core::DeviceError> write_manifest(ClosureReason reason, bool final);
-    [[nodiscard]] std::string manifest_json(ClosureReason reason, bool final) const;
+    // With confirmed, only that many leading segments are listed in "segments";
+    // the rest go to "unconfirmed_segments".
+    [[nodiscard]] std::string manifest_json(ClosureReason reason, bool final,
+                                            std::optional<size_t> confirmed = std::nullopt) const;
     // Waits for background segment syncs and reports the first failure.
     [[nodiscard]] std::expected<void, core::DeviceError> drain_background_sync();
-    bool manifest_published_{false};
+    bool manifest_published_{false}; // Published in line; background publishes are tracked by the worker.
 
     std::filesystem::path base_path_;
     std::filesystem::path manifest_path_;
@@ -171,6 +180,7 @@ private:
     mutable std::mutex mutex_;
     bool is_open_{false};
     DiskSpaceProvider disk_space_provider_;
+    SegmentSyncFunction background_sync_function_;
     std::unique_ptr<DurabilityWorker> durability_;
 };
 
