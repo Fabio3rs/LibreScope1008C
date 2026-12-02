@@ -113,7 +113,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
 }
 
 void IndexedCaptureReader::close() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     is_open_ = false;
     empty_session_terminal_gap_ = false;
     segments_.clear();
@@ -134,17 +134,17 @@ void IndexedCaptureReader::close() {
 }
 
 bool IndexedCaptureReader::is_open() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return is_open_;
 }
 
 size_t IndexedCaptureReader::total_blocks() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return entries_.size();
 }
 
 uint64_t IndexedCaptureReader::total_samples_per_channel() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (entries_.empty()) {
         return 0;
     }
@@ -156,7 +156,7 @@ double IndexedCaptureReader::sample_rate_hz() const noexcept {
 }
 
 double IndexedCaptureReader::sample_rate_hz_at(uint64_t sample_index) const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     const auto block = seek_by_sample_index(sample_index);
     if (!block) {
         return 0.0;
@@ -165,7 +165,7 @@ double IndexedCaptureReader::sample_rate_hz_at(uint64_t sample_index) const noex
 }
 
 uint8_t IndexedCaptureReader::channel_mask() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     uint8_t mask = 0;
     for (const auto& segment : segments_) {
         if (segment.total_samples_per_channel) {
@@ -176,7 +176,7 @@ uint8_t IndexedCaptureReader::channel_mask() const noexcept {
 }
 
 uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     const auto first = seek_by_sample_index(start);
     if (!first || count == 0) {
         return 0;
@@ -198,7 +198,7 @@ uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const
 
 std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_units(
     uint64_t start, uint64_t count, uint8_t mask) const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     std::array<core::PhysicalUnit, 8> units{};
     const auto first = seek_by_sample_index(start);
     if (!first || count == 0) {
@@ -234,7 +234,7 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
 }
 
 std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (empty_session_terminal_gap_) {
         return {0};
     }
@@ -253,7 +253,7 @@ std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
 }
 
 bool IndexedCaptureReader::has_terminal_gap_at_end() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return has_terminal_gap_at_end_locked();
 }
 
@@ -273,7 +273,7 @@ bool IndexedCaptureReader::has_terminal_gap_at_end_locked() const noexcept {
 }
 
 uint64_t IndexedCaptureReader::start_timestamp_ns() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (entries_.empty()) {
         return 0;
     }
@@ -281,7 +281,7 @@ uint64_t IndexedCaptureReader::start_timestamp_ns() const noexcept {
 }
 
 uint64_t IndexedCaptureReader::end_timestamp_ns() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (entries_.empty()) {
         return 0;
     }
@@ -289,13 +289,13 @@ uint64_t IndexedCaptureReader::end_timestamp_ns() const noexcept {
 }
 
 double IndexedCaptureReader::total_duration_seconds() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return segments_.empty() || !elapsed_timing_known_ ? 0.0 : segments_.back().elapsed_end_seconds;
 }
 
 std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(
     const std::filesystem::path& file_path, const std::atomic<bool>* cancel) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     close();
 
     uint64_t running_sample_offset = 0;
@@ -313,7 +313,7 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_file(
 
 std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     const std::filesystem::path& manifest_path, const std::atomic<bool>* cancel) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     close();
     if (cancel && cancel->load(std::memory_order_relaxed)) {
         return std::unexpected(core::DeviceError::OperationCancelled);
@@ -716,7 +716,7 @@ void IndexedCaptureReader::index_timestamp_order() {
 }
 
 std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp_ns) const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (entries_.empty()) {
         return std::nullopt;
     }
@@ -739,7 +739,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp
 }
 
 std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample_index) const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (entries_.empty()) {
         return std::nullopt;
     }
@@ -755,7 +755,7 @@ std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample
 }
 
 std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double seconds) const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (!elapsed_timing_known_ || !std::isfinite(seconds) || seconds < 0) {
         return std::nullopt;
     }
@@ -863,7 +863,7 @@ BlockIndexMetadata IndexedCaptureReader::block_metadata(size_t block) const {
 }
 
 BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     const auto entry = block_metadata(block_index);
     const auto& header = segments_[entry.segment_index].header;
     const bool raw = has_extended_capture_header(header.version) &&
@@ -878,7 +878,7 @@ BlockIndexEntry IndexedCaptureReader::index_entry(size_t block_index) const {
 void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<float>& out_min,
                                                 std::vector<float>& out_max, size_t max_bins,
                                                 std::vector<bool>* gaps, std::vector<size_t>* seek_targets) const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     out_min.clear();
     out_max.clear();
     if (seek_targets) {
@@ -1070,7 +1070,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 }
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block(size_t block_index) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (block_index >= entries_.size()) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
@@ -1124,7 +1124,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     std::vector<CaptureWindowSpan>* spans,
     uint8_t channel_mask
 ) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (spans) {
         spans->clear();
     }
@@ -1293,7 +1293,7 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 }
 
 void IndexedCaptureReader::set_cache_memory_limit(size_t max_bytes) noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     cache_limit_bytes_ = max_bytes;
     while (current_cache_bytes_ > cache_limit_bytes_ && !lru_list_.empty()) {
         auto last = --lru_list_.end();
@@ -1304,7 +1304,7 @@ void IndexedCaptureReader::set_cache_memory_limit(size_t max_bytes) noexcept {
 }
 
 size_t IndexedCaptureReader::cache_memory_bytes() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return current_cache_bytes_;
 }
 

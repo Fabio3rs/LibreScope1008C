@@ -31,7 +31,7 @@ namespace {
 class LockedStringBuf final : public std::streambuf {
 public:
     std::string str() {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return text_;
     }
 
@@ -40,12 +40,12 @@ protected:
         if (traits_type::eq_int_type(ch, traits_type::eof())) {
             return traits_type::not_eof(ch);
         }
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         text_.push_back(traits_type::to_char_type(ch));
         return ch;
     }
     std::streamsize xsputn(const char* data, std::streamsize n) override {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         text_.append(data, static_cast<size_t>(n));
         return n;
     }

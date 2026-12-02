@@ -38,17 +38,17 @@ using Clock = std::chrono::steady_clock;
 class Outbox {
 public:
     void wake() {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         stream_ = true;
         ready_.notify_all();
     }
     void close() {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         closed_ = true;
         ready_.notify_all();
     }
     [[nodiscard]] bool closed() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return closed_;
     }
     // Writer side: waits for a wake-up or the deadline. Returns false when closed.
@@ -115,8 +115,8 @@ public:
                 peer.handler->on_close();
             }
         };
-        const auto send = [&peer, shared](rpc::Bytes& bytes) {
-            std::lock_guard lock(peer.write_mutex);
+        const auto send = [&peer, shared](rpc::Bytes &bytes) {
+            std::scoped_lock lock(peer.write_mutex);
             const bool sent = shared->write(bytes);
             bytes.clear();
             // Return large one-off buffers instead of keeping their peak.

@@ -87,7 +87,7 @@ public:
     // its Outbox was destroyed, so the Outbox is touched only under mutex_ while
     // the connection is open; on_close() runs before the Outbox is destroyed.
     void observe(const a::ServiceStatus& status, bool preview_changed) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (closed_ || !subscription_) {
             return;
         }
@@ -103,7 +103,7 @@ public:
     }
 
     void on_close() override {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         closed_ = true;
         subscription_.reset();
         pending_status_.reset();
@@ -157,7 +157,7 @@ private:
                 return std::unexpected(*invalid);
             }
             auto status = session_.status();
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             subscription_ = r;
             ++generation_;
             sent_revision_ = r.shape.if_revision ? std::optional{r.shape.if_revision} : std::nullopt;
@@ -165,13 +165,14 @@ private:
             next_frame_ = {};
             return status;
         });
-        on<a::Unsubscribe>([this](const rpc::Empty&) -> rpc::Result<rpc::Empty> {
-            std::lock_guard lock(mutex_);
-            subscription_.reset();
-            ++generation_;
-            pending_status_.reset();
-            return rpc::Empty{};
-        });
+        on<a::Unsubscribe>(
+            [this](const rpc::Empty &) -> rpc::Result<rpc::Empty> {
+                std::scoped_lock lock(mutex_);
+                subscription_.reset();
+                ++generation_;
+                pending_status_.reset();
+                return rpc::Empty{};
+            });
     }
 
     static std::optional<rpc::RpcError> validate(const a::PreviewRequest& r) {
@@ -231,14 +232,14 @@ private:
 class PeerRegistry {
 public:
     void add(const std::shared_ptr<RpcPeer>& peer) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         std::erase_if(peers_, [](const auto& weak) { return weak.expired(); });
         peers_.push_back(peer);
     }
     void observe(const a::ServiceStatus& status, bool preview_changed) {
         std::vector<std::shared_ptr<RpcPeer>> alive;
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             for (const auto &weak : peers_) {
                 if (auto peer = weak.lock()) {
                     alive.push_back(std::move(peer));

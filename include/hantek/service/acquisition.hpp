@@ -155,7 +155,7 @@ public:
     void reset(size_t budget) {
         std::deque<std::shared_ptr<RetainedBlock>> released;
         decltype(spares_) spares;
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         released.swap(blocks_);
         spares.swap(spares_);
         spare_count_ = 0;
@@ -176,7 +176,7 @@ public:
         std::shared_ptr<RetainedBlock> slot;
         uint64_t publish_generation{};
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             if (!budget_) {
                 return;
             }
@@ -252,7 +252,7 @@ public:
     }
 
     [[nodiscard]] Status status() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         Status result{budget_, bytes_, peak_bytes_, blocks_.size(), spare_count_, retained_bytes_->load(std::memory_order_relaxed),
                       evicted_, missed_.load(std::memory_order_relaxed), generation(), 0.0, {}, {}};
         for (size_t i = 0; i < spare_count_; ++i) {
@@ -280,7 +280,7 @@ public:
             return std::nullopt;
         }
         SharedBlocks result(count);
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (generation != this->generation()) {
             return std::nullopt;
         }
@@ -497,7 +497,7 @@ public:
 
     std::pair<std::string, std::shared_ptr<const core::SampleBatch>> share(
         std::string_view known, GapStatus* gap_snapshot = nullptr) const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (gap_snapshot) {
             *gap_snapshot = gaps_;
         }
@@ -519,7 +519,7 @@ public:
     // Wakes observers for a change outside the preview itself (worker exit).
     void notify_observers() { notify_change(); }
     [[nodiscard]] uint64_t changes() const {
-        std::lock_guard lock(change_mutex_);
+        std::scoped_lock lock(change_mutex_);
         return changes_;
     }
 
@@ -557,7 +557,7 @@ public:
     }
 
     void reset() {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         latest_ = std::make_shared<core::SampleBatch>();
         diagnostics_ = {};
         gaps_ = {};
@@ -600,7 +600,7 @@ public:
 
     // Called after joining the producer, before starting a new USB session.
     void begin_usb_recovery(uint64_t expected, std::optional<UsbGapCause> cause = std::nullopt) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (gaps_.pending != expected) {
             recovery_started_ = std::chrono::steady_clock::now();
             gaps_.pending_usb_cause.reset();
@@ -617,7 +617,7 @@ public:
     }
 
     void mark_gap(uint64_t expected, uint64_t resumed) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         gaps_.last = std::pair{expected, resumed};
         gaps_.last_host_recovery_ns.reset();
         gaps_.last_usb_cause = gaps_.pending == expected ? gaps_.pending_usb_cause : std::nullopt;
@@ -632,24 +632,24 @@ public:
         notify_change();
     }
     GapStatus gap_status() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return gaps_;
     }
 
     void set_recording_diagnostics(RecordingDiagnostics diagnostics) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         diagnostics_ = diagnostics;
     }
 
     RecordingDiagnostics recording_diagnostics() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return diagnostics_;
     }
 
 private:
     void notify_change() {
         {
-            std::lock_guard lock(change_mutex_);
+            std::scoped_lock lock(change_mutex_);
             ++changes_;
         }
         change_cv_.notify_all();
@@ -669,7 +669,7 @@ private:
 };
 
 inline Preview::Snapshot Preview::snapshot() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return {revision_, latest_, gaps_};
 }
 

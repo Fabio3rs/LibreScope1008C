@@ -36,8 +36,9 @@ namespace hantek::presentation {
 // The spectrum is computed by SpectrumEngine from the channel window this
 // controller currently displays.
 void OscilloscopeController::setup_spectrum() {
-    spectrum_.set_source([this](int channel, std::size_t points) -> std::expected<SpectrumEngine::Input, QString> {
-        std::lock_guard lock(data_mutex_);
+    spectrum_.set_source([this](int channel, std::size_t points)
+                             -> std::expected<SpectrumEngine::Input, QString> {
+        std::scoped_lock lock(data_mutex_);
         if (channel < 0 || channel >= 8 ||
             !latest_batch_.has_voltage_samples(channel)) {
             return std::unexpected(
@@ -64,7 +65,7 @@ void OscilloscopeController::setup_spectrum() {
 void OscilloscopeController::refresh_replay_analysis() {
     int points;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         points = static_cast<int>(latest_batch_.max_voltage_sample_count());
     }
     if (analysis_window_points_ != points) {
@@ -84,7 +85,7 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
 
 // The displayed window of a channel, for MATH and X-Y.
 std::optional<ChannelWindow> OscilloscopeController::channel_window(int channel) const {
-    std::lock_guard lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= 8 ||
         !latest_batch_.has_voltage_samples(channel)) {
         return std::nullopt;
@@ -121,7 +122,7 @@ void OscilloscopeController::trigger_xy_calculation() { xy_.compute(); }
 void OscilloscopeController::setup_cursors() {
     cursors_.set_input([this](int source) -> std::optional<CursorEngine::Input> {
         if (source >= 0 && source < 8) {
-            std::lock_guard lock(data_mutex_);
+            std::scoped_lock lock(data_mutex_);
             if (!latest_batch_.has_voltage_samples(source)) {
                 return std::nullopt;
             }
@@ -173,7 +174,7 @@ std::expected<dsp::ReferenceTrace, QString> OscilloscopeController::capture_refe
     core::SampleBatch batch_copy;
     bool has_acquisition_metadata;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch_copy.copy_metadata_from(latest_batch_);
         batch_copy.channels[source_channel] = latest_batch_.channels[source_channel];
         has_acquisition_metadata = mode_ != 2 || service_analysis_has_transforms_;

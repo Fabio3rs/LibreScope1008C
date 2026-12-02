@@ -159,7 +159,7 @@ TEST(RecordingQueueControlTest, PolicyStopOnOverflow) {
         while (hold_sink.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        std::lock_guard lock(rec_mutex);
+        std::scoped_lock lock(rec_mutex);
         received_seqs.push_back(b.sequence_id);
         return {};
     }, {}, QueueOverflowPolicy::StopOnOverflow);
@@ -431,11 +431,14 @@ TEST(RecordingQueueControlTest, Raw16PreservationInQueue) {
     core::SampleBatch received_batch;
     std::mutex mtx;
 
-    RecordingQueue queue([&](const core::SampleBatch& b) -> std::expected<void, core::DeviceError> {
-        std::lock_guard lock(mtx);
-        received_batch = b;
-        return {};
-    }, {});
+    RecordingQueue queue(
+        [&](const core::SampleBatch &b)
+            -> std::expected<void, core::DeviceError> {
+            std::scoped_lock lock(mtx);
+            received_batch = b;
+            return {};
+        },
+        {});
 
     core::SampleBatch source_batch;
     source_batch.sequence_id = 42;
@@ -627,11 +630,21 @@ public:
         return {};
     }
     void set(bool open) {
-        { std::lock_guard lock(m_); open_ = open; }
+        {
+            std::scoped_lock lock(m_);
+            open_ = open;
+        }
         cv_.notify_all();
     }
-    std::vector<uint64_t> sequences() { std::lock_guard lock(m_); return sequences_; }
-    size_t discontinuities() { std::lock_guard lock(m_); return discontinuities_; }
+    std::vector<uint64_t> sequences() {
+        std::scoped_lock lock(m_);
+        return sequences_;
+    }
+    size_t discontinuities() {
+        std::scoped_lock lock(m_);
+        return discontinuities_;
+    }
+
 private:
     std::mutex m_;
     std::condition_variable cv_;

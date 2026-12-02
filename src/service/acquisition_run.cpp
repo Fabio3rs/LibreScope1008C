@@ -584,7 +584,7 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     std::condition_variable stop_event;
     auto request_stop = [&] {
         {
-            std::lock_guard lock(stop_mutex);
+            std::scoped_lock lock(stop_mutex);
             running = false;
         }
         stop_event.notify_one();

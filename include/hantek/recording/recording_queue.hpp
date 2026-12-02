@@ -69,11 +69,11 @@ public:
     ~RecordingQueue() { finish(); }
 
     void set_overflow_policy(QueueOverflowPolicy policy) noexcept {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         policy_ = policy;
     }
     [[nodiscard]] QueueOverflowPolicy overflow_policy() const noexcept {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return policy_;
     }
 
@@ -83,20 +83,20 @@ public:
     // never stalls the session. After a backlog drains, slot memory above a
     // quarter of the budget goes back to the system.
     void set_memory_budget(size_t bytes) noexcept {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         memory_budget_ = bytes;
     }
     [[nodiscard]] size_t memory_budget() const noexcept {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return memory_budget_;
     }
 
     void set_block_timeout(std::chrono::milliseconds timeout) noexcept {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         block_timeout_ = timeout;
     }
     [[nodiscard]] std::chrono::milliseconds block_timeout() const noexcept {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return block_timeout_;
     }
 
@@ -201,7 +201,7 @@ public:
     // even when a later submission failed due to a full queue.
     void finish() {
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             closing_ = true;
         }
         available_.notify_one();
@@ -214,7 +214,7 @@ public:
     // Aborta imediatamente a fila de gravacao descartando backlog sem aguardar esvaziamento.
     void emergency_abort(std::optional<core::DeviceError> err = std::nullopt) {
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             emergency_aborted_ = true;
             if (err) {
                 error_ = *err;
@@ -230,11 +230,11 @@ public:
     }
 
     [[nodiscard]] core::DeviceError error() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return error_;
     }
     [[nodiscard]] Statistics statistics() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         auto snapshot = statistics_;
         snapshot.memory_budget_bytes = memory_budget_;
         snapshot.occupied_slots = size_;
@@ -250,23 +250,23 @@ public:
         return stats.rejected + stats.abandoned;
     }
     [[nodiscard]] size_t size() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return size_;
     }
     [[nodiscard]] size_t capacity() const noexcept { return slots_.size(); }
     [[nodiscard]] size_t max_capacity() const noexcept { return slots_.size(); }
     [[nodiscard]] bool empty() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return size_ == 0;
     }
 
     [[nodiscard]] size_t in_flight_bytes() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return in_flight_bytes_;
     }
 
     [[nodiscard]] size_t allocated_memory_bytes() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return retained_bytes_;
     }
 

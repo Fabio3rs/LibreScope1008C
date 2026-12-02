@@ -66,8 +66,8 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
     generator_.set_simulator(sim_device_.get());
     (void)sim_device_->open();
 
-    sim_device_->set_data_callback([this](const core::SampleBatch& batch) {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+    sim_device_->set_data_callback([this](const core::SampleBatch &batch) {
+        std::scoped_lock lock(data_mutex_);
         latest_batch_ = batch;
     });
 
@@ -251,7 +251,7 @@ void OscilloscopeController::set_mode(int mode) {
         stop();
     }
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         latest_batch_ = {}; local_history_last_.reset();
         service_display_ = {};
         service_analysis_has_transforms_ = false;
@@ -448,7 +448,7 @@ void OscilloscopeController::setChannelProbe(int ch, const QString& probeName) {
     channels_[ch].probe_type = *ptype;
     channels_[ch].profile.probe = spec;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
             latest_batch_.transforms[ch].unit = spec.unit;
@@ -472,7 +472,7 @@ void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
     channels_[ch].inverted = inverted;
     channels_[ch].profile.inverted = inverted;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].inverted = inverted;
         }
@@ -483,7 +483,7 @@ void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
 
 QString OscilloscopeController::getChannelUnit(int ch) const {
     if (ch >= 0 && ch < 8) {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         const bool use_batch_unit = (mode_ == 2 && stats_[ch].valid) ||
             (latest_batch_.source == core::SignalSource::RecordingReplay && latest_batch_.has_voltage_samples(ch));
         const auto unit = use_batch_unit
@@ -515,7 +515,7 @@ void OscilloscopeController::tareChannel(int ch) {
     const float current_mean = stats_[ch].mean_volts;
     channels_[ch].profile.user_zero_offset -= current_mean;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].cal_offset -= current_mean;
         }
@@ -549,7 +549,7 @@ bool OscilloscopeController::applyChannelCalibrationProfile(int ch, const QJsonO
     channels_[ch].inverted = parsed->inverted;
     channels_[ch].probe_type = parsed->probe.type;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch] = parsed->to_transform();
         }
@@ -575,7 +575,7 @@ void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, 
     channels_[ch].profile.user_zero_offset = static_cast<float>(userOffset);
     channels_[ch].probe_type = calibration::ProbeType::Custom;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (mode_ != 2 && latest_batch_.source != core::SignalSource::RecordingReplay) {
             latest_batch_.transforms[ch].probe_attenuation = spec.scale_factor;
             latest_batch_.transforms[ch].unit = spec.unit;
@@ -757,7 +757,7 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
 
                     // Atualizar escala e unidade do canal no lote sob mutex
                     {
-                        std::lock_guard<std::mutex> lock(data_mutex_);
+                        std::scoped_lock lock(data_mutex_);
                         if (latest_batch_.source != core::SignalSource::RecordingReplay) {
                             latest_batch_.transforms[i].probe_attenuation = channels_[i].profile.probe.scale_factor;
                             latest_batch_.transforms[i].unit = channels_[i].profile.probe.unit;
@@ -841,7 +841,7 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
 
 
 std::pair<std::vector<float>, std::vector<double>> OscilloscopeController::get_channel_trace_copy(size_t ch) const {
-    std::lock_guard lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     if (ch >= 8) {
         return {};
     }
@@ -852,7 +852,7 @@ std::pair<std::vector<float>, std::vector<double>> OscilloscopeController::get_c
 }
 
 std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     if (ch < 8 && ch < latest_batch_.channels.size()) {
         return mode_ == 2 ? service_display_[ch] : latest_batch_.channels[ch];
     }
@@ -863,23 +863,23 @@ std::vector<float> OscilloscopeController::get_channel_data_copy(size_t ch) cons
 
 
 double OscilloscopeController::get_sample_rate() const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     return latest_batch_.sample_rate_hz;
 }
 
 bool OscilloscopeController::sample_timing_available() const {
-    std::lock_guard lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     return latest_batch_.is_sample_rate_valid();
 }
 
 bool OscilloscopeController::sample_timing_inferred() const {
-    std::lock_guard lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     return latest_batch_.time_quality == core::TimeQuality::InterpolatedOrInferred ||
            latest_batch_.time_quality == core::TimeQuality::HostMonotonic;
 }
 
 int OscilloscopeController::sample_count() const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     for (size_t ch = 0; ch < 8; ++ch) {
         if ((mode_ == 2 ? !service_display_[ch].empty() : latest_batch_.is_channel_active(ch))) {
             return static_cast<int>((mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(ch)));
@@ -889,7 +889,7 @@ int OscilloscopeController::sample_count() const {
 }
 
 double OscilloscopeController::time_span_seconds() const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     for (size_t ch = 0; ch < 8; ++ch) {
         if ((mode_ == 2 ? !service_display_[ch].empty() : latest_batch_.is_channel_active(ch))) {
             return channel_time_span_locked(ch);
@@ -899,7 +899,7 @@ double OscilloscopeController::time_span_seconds() const {
 }
 
 int OscilloscopeController::getChannelSampleCount(int ch) const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     if (ch >= 0 && ch < 8) {
         return static_cast<int>((mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(static_cast<size_t>(ch))));
     }
@@ -907,7 +907,7 @@ int OscilloscopeController::getChannelSampleCount(int ch) const {
 }
 
 double OscilloscopeController::getChannelTimeSpan(int ch) const {
-    std::lock_guard<std::mutex> lock(data_mutex_);
+    std::scoped_lock lock(data_mutex_);
     return ch >= 0 && ch < 8 ? channel_time_span_locked(static_cast<size_t>(ch)) : 0.0;
 }
 
@@ -935,7 +935,7 @@ void OscilloscopeController::on_timer_tick() {
     }
     core::SampleBatch batch;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch = latest_batch_;
     }
 
@@ -994,7 +994,7 @@ void OscilloscopeController::show_replay_frame_in_history(const core::SampleBatc
 
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         latest_batch_ = batch;
     }
     analyze_batch(batch);
@@ -1139,7 +1139,7 @@ bool OscilloscopeController::applyProcedure(const QString& procedureId) {
 void OscilloscopeController::wire_automotive() {
     automotive_.set_traces([this](int first, int second) {
         AutomotiveDiagnostics::Traces traces;
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (first >= 0 && first < static_cast<int>(latest_batch_.channels.size())) {
             traces.first = latest_batch_.channels[first];
             traces.first_unit = first < static_cast<int>(latest_batch_.transforms.size())

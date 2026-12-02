@@ -119,19 +119,19 @@ std::expected<void, core::DeviceError> SimulatedDevice::configure_channel(uint8_
     if (ch >= 8) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     channels_config_[ch] = config;
     return {};
 }
 
 std::expected<void, core::DeviceError> SimulatedDevice::configure_sample_rate(core::SampleRateCode rate) {
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     sample_rate_code_ = rate;
     return {};
 }
 
 void SimulatedDevice::set_enabled_channels(uint8_t mask) {
-    std::lock_guard lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     for (size_t ch = 0; ch < channels_config_.size(); ++ch) {
         channels_config_[ch].enabled = (mask & (1U << ch)) != 0;
     }
@@ -141,13 +141,13 @@ std::expected<void, core::DeviceError> SimulatedDevice::configure_trigger(const 
     if (trigger.channel >= 8) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     trigger_config_ = trigger;
     return {};
 }
 
 void SimulatedDevice::set_data_callback(DataCallback callback) {
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     data_callback_ = std::move(callback);
 }
 
@@ -161,7 +161,7 @@ std::expected<void, core::DeviceError> SimulatedDevice::start_acquisition(core::
 
     mode_ = mode;
     {
-        std::lock_guard<std::mutex> lock(config_mutex_);
+        std::scoped_lock lock(config_mutex_);
         if (replay_cursor_ == replay_doc_.points_per_channel) {
             replay_cursor_ = 0;
         }
@@ -236,7 +236,7 @@ std::expected<void, core::ParseError> SimulatedDevice::load_amr_file(const std::
         return std::unexpected(parsed.error());
     }
 
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     replay_doc_ = std::move(*parsed);
     replay_cursor_ = 0;
     synthetic_mode_ = false;
@@ -253,7 +253,7 @@ void SimulatedDevice::set_synthetic_channel(uint8_t ch, const SyntheticChannelPa
     if (ch >= 8) {
         return;
     }
-    std::lock_guard<std::mutex> lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     synthetic_params_[ch] = params;
 }
 
@@ -321,7 +321,7 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
     DataCallback local_callback = nullptr;
 
     {
-        std::lock_guard<std::mutex> lock(config_mutex_);
+        std::scoped_lock lock(config_mutex_);
         local_cfg = channels_config_;
         local_params = synthetic_params_;
         local_callback = data_callback_;
@@ -398,7 +398,7 @@ size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t
     size_t count = 0;
 
     {
-        std::lock_guard<std::mutex> lock(config_mutex_);
+        std::scoped_lock lock(config_mutex_);
         local_callback = data_callback_;
         const auto total_points = replay_doc_.points_per_channel;
         const auto num_ch = replay_doc_.channel_count;

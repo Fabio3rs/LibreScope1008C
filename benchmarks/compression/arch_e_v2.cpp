@@ -3429,7 +3429,7 @@ AsyncPostRotationCompressor::~AsyncPostRotationCompressor() {
 void AsyncPostRotationCompressor::submit_closed_segment(
     const std::filesystem::path& lsrec_path,
     const std::filesystem::path& target_lsrecx_path) {
-    std::lock_guard lock(mu_);
+    std::scoped_lock lock(mu_);
     queue_.push_back({lsrec_path, target_lsrecx_path});
     ++stats_.segments_submitted;
     cv_.notify_one();
@@ -3437,14 +3437,14 @@ void AsyncPostRotationCompressor::submit_closed_segment(
 
 PostRotationStats AsyncPostRotationCompressor::wait_finish() {
     {
-        std::lock_guard lock(mu_);
+        std::scoped_lock lock(mu_);
         stop_ = true;
     }
     cv_.notify_all();
     if (worker_.joinable()) {
         worker_.join();
     }
-    std::lock_guard lock(mu_);
+    std::scoped_lock lock(mu_);
     return stats_;
 }
 
@@ -3473,8 +3473,8 @@ void AsyncPostRotationCompressor::worker_loop() {
                 result.source_status = source.audit_integrity().status;
             }
         }
-        const auto record = [&](auto&& update) {
-            std::lock_guard lock(mu_);
+        const auto record = [&](auto &&update) {
+            std::scoped_lock lock(mu_);
             using S = recording::CaptureIntegrityStatus;
             if (result.source_status == S::Complete) {
                 ++stats_.sources_complete;
@@ -3550,7 +3550,7 @@ void AsyncPostRotationCompressor::worker_loop() {
             }
         });
     }
-    std::lock_guard lock(mu_);
+    std::scoped_lock lock(mu_);
     stats_.total_wall_ms = elapsed_ns(t0) / 1e6;
 }
 

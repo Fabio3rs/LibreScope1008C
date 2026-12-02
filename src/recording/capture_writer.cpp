@@ -28,7 +28,7 @@ bool CaptureWriter::write_bytes(const void* data, size_t size) {
 }
 
 CaptureWriter::CaptureWriter(CaptureWriter&& other) noexcept {
-    std::lock_guard<std::mutex> lock(other.write_mutex_);
+    std::scoped_lock lock(other.write_mutex_);
     file_ = std::exchange(other.file_, nullptr);
     track_file_checksum_ = other.track_file_checksum_;
     file_crc32_ = other.file_crc32_;
@@ -80,7 +80,7 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
     std::optional<CaptureTransformExtension> transforms,
     std::optional<CaptureSegmentIdentity> identity
 ) {
-    std::lock_guard<std::mutex> lock(write_mutex_);
+    std::scoped_lock lock(write_mutex_);
     if (is_open_) {
         return std::unexpected(core::DeviceError::DeviceBusy);
     }
@@ -198,7 +198,7 @@ std::expected<void, core::DeviceError> CaptureWriter::close(
     std::optional<bool> write_trailer,
     bool sync_file
 ) {
-    std::lock_guard<std::mutex> lock(write_mutex_);
+    std::scoped_lock lock(write_mutex_);
     if (is_open_) {
         bool trailer_written = true;
         const bool should_write_trailer = write_trailer.value_or(enable_trailer_);
@@ -239,12 +239,12 @@ std::expected<void, core::DeviceError> CaptureWriter::close(
 }
 
 bool CaptureWriter::is_open() const noexcept {
-    std::lock_guard lock(write_mutex_);
+    std::scoped_lock lock(write_mutex_);
     return is_open_;
 }
 
 uint64_t CaptureWriter::flushed_blocks() const {
-    std::lock_guard lock(write_mutex_);
+    std::scoped_lock lock(write_mutex_);
     return flushed_blocks_;
 }
 
@@ -253,7 +253,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     uint8_t extra_flags,
     uint64_t* written_timestamp_ns
 ) {
-    std::lock_guard<std::mutex> lock(write_mutex_);
+    std::scoped_lock lock(write_mutex_);
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
@@ -370,7 +370,7 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
 }
 
 std::expected<void, core::DeviceError> CaptureWriter::flush() {
-    std::lock_guard<std::mutex> lock(write_mutex_);
+    std::scoped_lock lock(write_mutex_);
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }

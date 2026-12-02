@@ -302,8 +302,8 @@ TEST(UsbReplayTest, Batch47TriggeredWaveformReplay) {
     core::SampleBatch received_batch{};
     bool batch_received = false;
 
-    dev.set_data_callback([&](const core::SampleBatch& b) {
-        std::lock_guard<std::mutex> lock(mtx);
+    dev.set_data_callback([&](const core::SampleBatch &b) {
+        std::scoped_lock lock(mtx);
         if (!batch_received) {
             (void)dev.stop_acquisition();
             received_batch = b;

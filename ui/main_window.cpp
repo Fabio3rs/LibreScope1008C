@@ -28,8 +28,8 @@ MainWindow::MainWindow(QWidget* parent)
     (void)sim_device_->open();
 
     // Registra o callback para receber amostras da thread de aquisição
-    sim_device_->set_data_callback([this](const core::SampleBatch& batch) {
-        std::lock_guard<std::mutex> lock(batch_mutex_);
+    sim_device_->set_data_callback([this](const core::SampleBatch &batch) {
+        std::scoped_lock lock(batch_mutex_);
         latest_batch_ = batch;
     });
 
@@ -341,7 +341,7 @@ void MainWindow::on_export_csv_clicked() {
 
     core::SampleBatch batch;
     {
-        std::lock_guard<std::mutex> lock(batch_mutex_);
+        std::scoped_lock lock(batch_mutex_);
         batch = latest_batch_;
     }
 
@@ -477,7 +477,7 @@ void MainWindow::on_load_reference_clicked() {
 void MainWindow::on_timer_tick() {
     core::SampleBatch batch;
     {
-        std::lock_guard<std::mutex> lock(batch_mutex_);
+        std::scoped_lock lock(batch_mutex_);
         batch = latest_batch_;
     }
 

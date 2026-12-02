@@ -98,7 +98,7 @@ public:
           sync_directory_(std::move(sync_directory)), thread_([this] { run(); }) {}
     ~DurabilityWorker() {
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             stop_ = true;
         }
         work_.notify_one();
@@ -126,7 +126,7 @@ public:
     }
 
     [[nodiscard]] bool failed() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return failed_;
     }
 
@@ -135,14 +135,14 @@ public:
     // Jobs run in order and stop at the first failure, so the confirmed
     // segments are always a prefix of the session's closed segments.
     [[nodiscard]] size_t confirmed_segments() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return confirmed_segments_;
     }
 
     // True once a checkpoint publish has succeeded: from then on the manifest
     // path holds this session's manifest, never a file that was there before.
     [[nodiscard]] bool published() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return published_;
     }
 
@@ -227,7 +227,7 @@ RotatingCaptureWriter::~RotatingCaptureWriter() {
 }
 
 RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noexcept {
-    std::lock_guard lock(other.mutex_);
+    std::scoped_lock lock(other.mutex_);
     base_path_ = std::move(other.base_path_);
     manifest_path_ = std::move(other.manifest_path_);
     manifest_published_ = other.manifest_published_;
@@ -438,7 +438,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     RotationPolicy policy,
     std::optional<CaptureTransformExtension> transforms
 ) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
@@ -506,7 +506,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     const core::SampleBatch& batch,
     uint8_t extra_flags
 ) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
@@ -618,7 +618,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
@@ -629,7 +629,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReason reason, bool terminal_gap, bool complete) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return close_locked(reason, terminal_gap, complete);
 }
 
@@ -652,7 +652,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close_locked(
 }
 
 uint64_t RotatingCaptureWriter::max_segment_sync_ns() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return durability_ ? durability_->max_sync_ns() : 0;
 }
 
@@ -661,37 +661,37 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::drain_background_s
 }
 
 bool RotatingCaptureWriter::is_open() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return is_open_;
 }
 
 uint64_t RotatingCaptureWriter::flushed_blocks() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return global_total_blocks_ - current_segment_blocks_ + current_writer_.flushed_blocks();
 }
 
 std::vector<SegmentRecord> RotatingCaptureWriter::segments() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return completed_segments_;
 }
 
 std::filesystem::path RotatingCaptureWriter::manifest_path() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return manifest_path_;
 }
 
 uint64_t RotatingCaptureWriter::total_blocks() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return global_total_blocks_;
 }
 
 uint64_t RotatingCaptureWriter::total_samples_per_channel() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return global_total_samples_per_channel_;
 }
 
 size_t RotatingCaptureWriter::current_segment_index() const noexcept {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return current_segment_index_;
 }
 

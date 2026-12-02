@@ -826,14 +826,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
         times->swaps.reserve(static_cast<size_t>(benchmarkSeconds) * 120);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
             const auto swap = Clock::now();
-            std::lock_guard lock(times->mutex);
+            std::scoped_lock lock(times->mutex);
             times->swaps.push_back(swap);
         }, Qt::DirectConnection);
         QTest::qWait(benchmarkSeconds * 1000);
         QObject::disconnect(connection);
         std::vector<Clock::time_point> swaps;
         {
-            std::lock_guard lock(times->mutex);
+            std::scoped_lock lock(times->mutex);
             swaps = std::move(times->swaps);
         }
         if (swaps.size() < 2) {

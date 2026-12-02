@@ -14,32 +14,32 @@ namespace hantek::presentation {
 class ReferenceStore {
 public:
     [[nodiscard]] dsp::ReferenceTrace snapshot() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return trace_;
     }
     template <class F> decltype(auto) read(F&& f) const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return std::forward<F>(f)(std::as_const(trace_));
     }
     template <class F> decltype(auto) update(F&& f) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return std::forward<F>(f)(trace_);
     }
     // Replaces the trace and shows it.
     void set(dsp::ReferenceTrace trace, bool enabled = true) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         trace_ = std::move(trace);
         enabled_ = enabled;
     }
     void clear() { set({}, false); }
 
     [[nodiscard]] bool enabled() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return enabled_;
     }
     // Returns whether the flag changed.
     bool set_enabled(bool enabled) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return std::exchange(enabled_, enabled) != enabled;
     }
 

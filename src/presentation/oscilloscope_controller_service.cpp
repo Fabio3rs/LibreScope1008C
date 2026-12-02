@@ -183,7 +183,7 @@ void OscilloscopeController::fail_service_connection(const QString& reason) {
 void OscilloscopeController::clear_service_samples() {
     display_sample_rate_hz_ = 0.0;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         latest_batch_ = {}; local_history_last_.reset();
         service_display_ = {};
         service_analysis_has_transforms_ = false;
@@ -432,7 +432,7 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
 void OscilloscopeController::apply_remote_frame(RemoteFrame&& frame) {
     display_sample_rate_hz_ = frame.display_sample_rate_hz;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         service_display_ = std::move(frame.display);
         service_analysis_has_transforms_ = frame.has_analysis;
         service_display_positions_ = std::move(frame.positions);
@@ -447,7 +447,10 @@ void OscilloscopeController::apply_remote_frame(RemoteFrame&& frame) {
         } else {
             stats_ = {};
         }
-        { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(frame.batch); }
+        {
+            std::scoped_lock lock(data_mutex_);
+            latest_batch_ = std::move(frame.batch);
+        }
         refresh_replay_analysis();
     }
     emit dataUpdated();

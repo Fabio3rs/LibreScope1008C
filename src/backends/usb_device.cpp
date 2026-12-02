@@ -133,7 +133,7 @@ UsbDevice::Result UsbDevice::open_session(bool apply_configuration) {
     if (delivering_device == this) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
-    std::lock_guard lifecycle(lifecycle_mutex_);
+    std::scoped_lock lifecycle(lifecycle_mutex_);
     if (connected_) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
@@ -143,7 +143,7 @@ UsbDevice::Result UsbDevice::open_session(bool apply_configuration) {
         watchdog_.join();
     }
     join_acquisition();
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
 
     auto* usb = dynamic_cast<UsbTransport*>(transport_.get());
     if (usb) {
@@ -181,7 +181,7 @@ void UsbDevice::watchdog_loop(std::stop_token stop) {
     while (!stop.stop_requested()) {
         std::chrono::steady_clock::duration remaining;
         {
-            std::lock_guard io(io_mutex_);
+            std::scoped_lock io(io_mutex_);
             if (!connected_ || stop.stop_requested() || !keepalive_if_due()) {
                 return;
             }
@@ -229,7 +229,7 @@ void UsbDevice::close() {
     if (delivering_device == this) {
         acquiring_ = false;
         // Allow the active callback to close without joining itself.
-        std::lock_guard io(io_mutex_);
+        std::scoped_lock io(io_mutex_);
         if (connected_.exchange(false)) {
             (void)acknowledge(protocol::encode_end_watch());
             if (auto *usb = dynamic_cast<UsbTransport *>(transport_.get())) {
@@ -238,14 +238,14 @@ void UsbDevice::close() {
         }
         return;
     }
-    std::lock_guard lifecycle(lifecycle_mutex_);
+    std::scoped_lock lifecycle(lifecycle_mutex_);
     watchdog_.request_stop();
     wake_.notify_all();
     join_acquisition();
     if (watchdog_.joinable()) {
         watchdog_.join();
     }
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!connected_.exchange(false)) {
         return;
     }
@@ -258,7 +258,7 @@ void UsbDevice::close() {
 bool UsbDevice::is_connected() const noexcept { return connected_ && session_error_ == DeviceError::None; }
 
 std::expected<core::DeviceInfo, DeviceError> UsbDevice::get_device_info() const {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -278,7 +278,7 @@ UsbDevice::Result UsbDevice::configure_channel(uint8_t ch, const core::ChannelCo
         config.range > core::VoltageRange::Range_20V) {
         return std::unexpected(DeviceError::InvalidParameter);
     }
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (acquiring_) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
@@ -294,7 +294,7 @@ UsbDevice::Result UsbDevice::configure_sample_rate(core::SampleRateCode rate) {
         core::selectable_sample_rates.end()) {
         return std::unexpected(DeviceError::InvalidParameter);
     }
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (acquiring_) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
@@ -311,7 +311,7 @@ UsbDevice::Result UsbDevice::configure_trigger(const core::TriggerConfig& trigge
          trigger.slope != core::TriggerSlope::Falling)) {
         return std::unexpected(DeviceError::InvalidParameter);
     }
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (acquiring_) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
@@ -320,7 +320,7 @@ UsbDevice::Result UsbDevice::configure_trigger(const core::TriggerConfig& trigge
 }
 
 void UsbDevice::set_data_callback(DataCallback callback) {
-    std::lock_guard lock(config_mutex_);
+    std::scoped_lock lock(config_mutex_);
     data_callback_ = std::move(callback);
 }
 
@@ -379,7 +379,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     if (delivering_device == this) {
         return std::unexpected(DeviceError::DeviceBusy);
     }
-    std::lock_guard lifecycle(lifecycle_mutex_);
+    std::scoped_lock lifecycle(lifecycle_mutex_);
     if (!connected_) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -391,7 +391,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
     }
 
     join_acquisition();
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -462,7 +462,7 @@ UsbDevice::Result UsbDevice::start_acquisition(AcquisitionMode mode, uint64_t fi
         if (!result) {
             // Let any in-flight diagnostic or keepalive record a transport
             // failure before deciding whether the session is synchronized.
-            std::lock_guard io(io_mutex_);
+            std::scoped_lock io(io_mutex_);
             note_error(result.error());
         }
         acquiring_ = false;
@@ -475,7 +475,7 @@ UsbDevice::Result UsbDevice::stop_acquisition() {
         acquiring_ = false;
         return {};
     }
-    std::lock_guard lifecycle(lifecycle_mutex_);
+    std::scoped_lock lifecycle(lifecycle_mutex_);
     join_acquisition();
     if (auto error = session_error_.load(); error != DeviceError::None) {
         return std::unexpected(error);
@@ -489,7 +489,7 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
     if (period_us == 0 || pattern.empty() || pattern.size() > protocol::DigitalPattern::editor_position_limit) {
         return std::unexpected(DeviceError::InvalidParameter);
     }
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -553,7 +553,7 @@ UsbDevice::Result UsbDevice::configure_generator(uint32_t period_us, std::span<c
 }
 
 UsbDevice::Result UsbDevice::start_generator() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -575,7 +575,7 @@ UsbDevice::Result UsbDevice::start_generator() {
 }
 
 UsbDevice::Result UsbDevice::stop_generator() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!connected_) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -601,7 +601,7 @@ bool UsbDevice::is_generator_running() const noexcept {
 }
 
 std::expected<std::vector<uint8_t>, core::DeviceError> UsbDevice::readback_generator_pattern() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -707,7 +707,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
     const auto start = std::chrono::steady_clock::now();
     while (!stop.stop_requested() && acquiring_) {
         {
-            std::lock_guard io(io_mutex_);
+            std::scoped_lock io(io_mutex_);
             auto result = acknowledge(protocol::encode_start_capture(AcquisitionMode::Triggered));
             if (result) {
                 result = acknowledge(protocol::encode_trigger_enable());
@@ -724,7 +724,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
         while (!stop.stop_requested() && acquiring_) {
             std::array<uint8_t, 64> reply{};
             {
-                std::lock_guard io(io_mutex_);
+                std::scoped_lock io(io_mutex_);
                 if (auto ping = keepalive_if_due(); !ping) {
                     return ping;
                 }
@@ -764,7 +764,7 @@ UsbDevice::Result UsbDevice::triggered_acquisition_loop(std::stop_token stop, ui
         unsigned complete_banks = 0;
         {
             // The physical trace drains both bank cursors without intervening commands.
-            std::lock_guard io(io_mutex_);
+            std::scoped_lock io(io_mutex_);
             for (uint8_t bank : {2, 3}) {
                 if (stop.stop_requested()) {
                     break;
@@ -819,7 +819,7 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
     const bool scan = mode == AcquisitionMode::Scan;
     std::array<uint8_t, 64> reply{};
     {
-        std::lock_guard io(io_mutex_);
+        std::scoped_lock io(io_mutex_);
         Result result{};
         if (scan) {
             result = apply_position(protocol::encode_set_h_trig_pos(0, 1, 1));
@@ -858,7 +858,7 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
         const auto deadline = std::chrono::steady_clock::now() + 1870ms;
         while (!stop.stop_requested() && std::chrono::steady_clock::now() < deadline) {
             {
-                std::lock_guard io(io_mutex_);
+                std::scoped_lock io(io_mutex_);
                 if (auto result = ping(); !result) {
                     return result;
                 }
@@ -876,7 +876,7 @@ UsbDevice::Result UsbDevice::start_continuous(AcquisitionMode mode, std::stop_to
     if (stop.stop_requested()) {
         return {};
     }
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     return acknowledge(protocol::encode_force_trigger());
 }
 
@@ -907,7 +907,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
     };
     size_t row_width;
     {
-        std::lock_guard io(io_mutex_);
+        std::scoped_lock io(io_mutex_);
         const auto lanes = std::count_if(channels_config_.begin(), channels_config_.end(),
                                          [](const auto& ch) { return ch.enabled; });
         row_width = 2 * protocol::continuous_row_words(mode, lanes);
@@ -922,7 +922,7 @@ UsbDevice::Result UsbDevice::continuous_acquisition_loop(AcquisitionMode mode, s
         size_t announced = 0;
         constexpr size_t reply_packet_bytes = 64;
         {
-            std::lock_guard io(io_mutex_);
+            std::scoped_lock io(io_mutex_);
             std::array<uint8_t, 64> reply{};
             if (auto result = ping(); !result) {
                 return result;
@@ -1020,7 +1020,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     std::array<core::ChannelConfig, 8> config;
     core::SampleRateCode rate;
     {
-        std::lock_guard io(io_mutex_);
+        std::scoped_lock io(io_mutex_);
         config = channels_config_;
         rate = sample_rate_;
     }
@@ -1083,7 +1083,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
     }
     DataCallback callback;
     {
-        std::lock_guard lock(config_mutex_);
+        std::scoped_lock lock(config_mutex_);
         callback = data_callback_;
     }
     if (callback) {
@@ -1099,7 +1099,7 @@ UsbDevice::Result UsbDevice::publish(std::span<const uint8_t> bytes, uint64_t se
 }
 
 std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factory_calibration() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -1125,7 +1125,7 @@ std::expected<UsbDevice::FactoryCalibration, DeviceError> UsbDevice::read_factor
 }
 
 std::expected<double, DeviceError> UsbDevice::read_temperature() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -1142,7 +1142,7 @@ std::expected<double, DeviceError> UsbDevice::read_temperature() {
 }
 
 std::expected<protocol::ArmVersion, DeviceError> UsbDevice::read_arm_version() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }
@@ -1163,7 +1163,7 @@ std::expected<protocol::ArmVersion, DeviceError> UsbDevice::read_arm_version() {
 }
 
 std::expected<uint16_t, DeviceError> UsbDevice::read_cal_temperature() {
-    std::lock_guard io(io_mutex_);
+    std::scoped_lock io(io_mutex_);
     if (!is_connected()) {
         return std::unexpected(DeviceError::InvalidState);
     }

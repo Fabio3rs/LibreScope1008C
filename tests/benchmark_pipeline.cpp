@@ -249,7 +249,7 @@ int main(int argc, char** argv) {
 
         sim.set_data_callback([&](const hantek::core::SampleBatch& batch) {
             auto now = std::chrono::steady_clock::now();
-            std::lock_guard<std::mutex> lock(cb_mutex);
+            std::scoped_lock lock(cb_mutex);
             if (last_time) {
                 times_us.push_back(std::chrono::duration<double, std::micro>(now - *last_time).count());
                 for (const auto &channel : batch.channels) {

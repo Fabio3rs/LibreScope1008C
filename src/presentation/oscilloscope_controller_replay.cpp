@@ -80,7 +80,7 @@ void OscilloscopeController::wire_replay() {
     };
     display.clear = [this] {
         {
-            std::lock_guard lock(data_mutex_);
+            std::scoped_lock lock(data_mutex_);
             latest_batch_ = {};
             local_history_last_.reset();
         }
@@ -89,11 +89,11 @@ void OscilloscopeController::wire_replay() {
     display.show = [this](core::SampleBatch batch, const ReplaySession::Display::Statistics& statistics) {
         stats_ = statistics;
         show_replay_frame_in_history(batch);
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         latest_batch_ = std::move(batch);
     };
     display.take = [this]() -> std::optional<ReplayNeighbor> {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         if (!latest_batch_.max_voltage_sample_count()) {
             return std::nullopt;
         }
@@ -101,7 +101,7 @@ void OscilloscopeController::wire_replay() {
     };
     display.swap = [this](ReplayNeighbor& other) {
         {
-            std::lock_guard lock(data_mutex_);
+            std::scoped_lock lock(data_mutex_);
             std::swap(latest_batch_, other.batch);
         }
         std::swap(stats_, other.stats);
@@ -182,7 +182,7 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
 bool OscilloscopeController::exportCsv(const QString& filePath) {
     core::SampleBatch batch;
     {
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch = latest_batch_;
     }
 

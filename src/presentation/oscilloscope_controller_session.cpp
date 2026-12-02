@@ -137,7 +137,7 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
         std::array<bool, 8> activation_changed{};
         {
-            std::lock_guard lock(data_mutex_);
+            std::scoped_lock lock(data_mutex_);
             for (size_t ch = 0; ch < channels_.size(); ++ch) {
                 activation_changed[ch] = channels_[ch].active != doc.channels[ch].active;
                 channels_[ch].active = doc.channels[ch].active;
@@ -468,7 +468,7 @@ bool OscilloscopeController::exportImage(const QString& filePath, int width, int
     core::SampleBatch batch;
     double rate;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch = latest_batch_;
         rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
@@ -498,7 +498,7 @@ bool OscilloscopeController::exportPdfReport(const QString& filePath, const QVar
     core::SampleBatch batch;
     double rate;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch = latest_batch_;
         rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
@@ -523,7 +523,7 @@ bool OscilloscopeController::exportHtmlReport(const QString& filePath, const QVa
     core::SampleBatch batch;
     double rate;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch = latest_batch_;
         rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }
@@ -548,7 +548,7 @@ bool OscilloscopeController::exportData(const QString& filePath, const QString& 
     core::SampleBatch batch;
     double rate;
     {
-        std::lock_guard lock(data_mutex_);
+        std::scoped_lock lock(data_mutex_);
         batch = latest_batch_;
         rate = batch.is_sample_rate_valid() ? batch.sample_rate_hz : 0.0;
     }

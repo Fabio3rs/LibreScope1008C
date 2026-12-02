@@ -67,7 +67,7 @@ api::HistoryPage history_page(const core::SampleBatch& batch, std::size_t ch, st
 } // namespace
 
 api::HistoryStatus AcquisitionSession::history_status() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return status_locked().history;
 }
 
@@ -102,7 +102,7 @@ rpc::Result<api::HistoryRange> AcquisitionSession::history_range(const api::Hist
     }
     bool triggered;
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         triggered = history_triggered_;
     }
     const auto ch = static_cast<std::size_t>(r.channel - 1);

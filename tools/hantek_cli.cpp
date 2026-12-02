@@ -433,7 +433,7 @@ static int run_cli(int argc, char* argv[]) {
 
     device->set_data_callback([&](const core::SampleBatch& batch) {
         total_batches++;
-        std::lock_guard<std::mutex> lock(batch_mutex);
+        std::scoped_lock lock(batch_mutex);
         last_batch = batch;
 
         for (size_t ch = 0; ch < 8; ++ch) {
@@ -483,7 +483,7 @@ static int run_cli(int argc, char* argv[]) {
     std::cout << std::string(show_sparkline ? 94 : 68, '-') << "\n";
 
     {
-        std::lock_guard<std::mutex> lock(batch_mutex);
+        std::scoped_lock lock(batch_mutex);
         for (size_t ch = 0; ch < 8; ++ch) {
             if (!last_batch.is_channel_active(ch)) {
                 continue;

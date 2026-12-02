@@ -31,7 +31,7 @@ public:
     /// Acquires a clean SampleBatch, reusing a recycled instance when available
     [[nodiscard]] SampleBatch acquire() {
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             if (!pool_.empty()) {
                 auto batch = std::move(pool_.back());
                 pool_.pop_back();
@@ -46,7 +46,7 @@ public:
 
     /// Recycles a batch back into the pool, retaining its allocated vector memory
     void recycle(SampleBatch&& batch) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (pool_.size() < max_spare_) {
             reset_batch(batch);
             pool_.push_back(std::move(batch));
@@ -55,13 +55,13 @@ public:
 
     /// Number of pre-allocated batches currently standing by in the pool
     [[nodiscard]] size_t spare_count() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return pool_.size();
     }
 
     /// Sets maximum number of retained spare batches
     void set_max_spare(size_t max_spare) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         max_spare_ = max_spare;
         if (pool_.size() > max_spare_) {
             pool_.resize(max_spare_);
@@ -77,7 +77,7 @@ public:
     }
 
     void clear() {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         pool_.clear();
     }
 

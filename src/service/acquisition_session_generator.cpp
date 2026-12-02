@@ -66,7 +66,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::generator_failure(std::strin
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure_generator(const api::GeneratorConfig& c) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (generator_.output_uncertain) {
         return reject("confirm generator stop before configuring");
@@ -94,7 +94,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure_generator(const ap
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::start_generator() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (generator_.output_uncertain) {
         return reject("confirm generator stop before starting");
@@ -118,7 +118,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_generator() {
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::stop_generator() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (idle_device_ && !idle_device_->is_connected()) {
         release_generator_device();
@@ -140,7 +140,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::stop_generator() {
 }
 
 rpc::Result<api::GeneratorReadback> AcquisitionSession::readback_generator() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (generator_.output_uncertain) {
         return reject("confirm generator stop before readback");

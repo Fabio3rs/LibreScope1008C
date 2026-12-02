@@ -121,13 +121,13 @@ api::ServiceStatus AcquisitionSession::status_locked(const Preview::GapStatus* g
 }
 
 api::ServiceStatus AcquisitionSession::status() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     return status_locked();
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::AcquisitionConfig& c) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (worker_.joinable()) {
         return reject("acquisition in progress");
@@ -231,7 +231,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartRequest& request, std::string_view directory) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (worker_.joinable()) {
         return reject("acquisition in progress");
@@ -414,7 +414,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
 }
 
 api::ServiceStatus AcquisitionSession::stop() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (worker_.joinable()) {
         worker_.request_stop();
@@ -426,7 +426,7 @@ api::ServiceStatus AcquisitionSession::stop() {
 }
 
 api::ServiceStatus AcquisitionSession::cancel() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (worker_.joinable()) {
         cancel_pending_ = true;
@@ -440,7 +440,7 @@ api::ServiceStatus AcquisitionSession::cancel() {
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (worker_.joinable()) {
         return reject("stop acquisition before reconnecting");
@@ -453,7 +453,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure_history(std::uint64_t bytes) {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     if (bytes > 512U * 1024 * 1024) {
         return reject("history_bytes requires bytes from 0 to 512 MiB");
@@ -466,7 +466,7 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure_history(std::uint6
 }
 
 api::RecordingReport AcquisitionSession::recording_report() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     refresh();
     api::RecordingReport r;
     r.status = status_locked();
@@ -502,12 +502,12 @@ api::RecordingReport AcquisitionSession::recording_report() {
 // ---- generator ---------------------------------------------------------------
 
 AcquisitionSession::PreviewSource AcquisitionSession::preview_source() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return {preview_.snapshot(), history_triggered_};
 }
 
 std::string AcquisitionSession::shutdown() {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (worker_.joinable()) {
         worker_.request_stop();
         worker_.join();
