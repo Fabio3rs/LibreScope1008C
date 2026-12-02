@@ -1306,7 +1306,6 @@ void ArchEV2Reader::close() {
     used_expanded_index_ = false;
     has_session_envelopes_ = false;
     preverified_crcs_ = false;
-    footer_flags_ = 0;
     open_io_ms_ = 0.0;
     data_start_ = 0;
     data_end_ = 0;
@@ -1486,7 +1485,6 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                             used_footer_ = true;
                             used_expanded_index_ = true;
                             has_session_envelopes_ = expect_env;
-                            footer_flags_ = ft.footer_flags;
                             data_end_ = ft.index_offset;
                             is_open_ = true;
                             open_io_ms_ = elapsed_ns(t0) / 1e6;
@@ -2405,11 +2403,41 @@ bool ComparingByteSink::finish() {
     return true;
 }
 
-bool ArchEV2Reader::trailer_totals_match(uint64_t blocks, uint64_t samples_per_channel) const noexcept {
+bool ArchEV2Reader::inspect_source_trailer(RecoveryReport& report) const noexcept {
+    if (lsrec_trailer_.empty()) return false;
+    if (std::ranges::equal(lsrec_trailer_, recording::USB_GAP_TRAILER)) return true;
+
     recording::CaptureCompletionTrailer trailer{};
-    if (lsrec_trailer_.size() != sizeof(trailer)) return false;
+    if (lsrec_trailer_.size() != sizeof(trailer)) {
+        report.source_trailer_invalid = true;
+        return false;
+    }
     std::memcpy(&trailer, lsrec_trailer_.data(), sizeof(trailer));
-    return trailer.total_blocks == blocks && trailer.total_samples_per_channel == samples_per_channel;
+    report.source_trailer_invalid = !recording::is_valid_trailer(trailer);
+    report.trailer_totals_mismatch = trailer.total_blocks != report.blocks_recovered ||
+                                     trailer.total_samples_per_channel != report.samples_recovered_per_ch;
+    return false;
+}
+
+bool ArchEV2Reader::recovered_all_blocks(const RecoveryReport& report) const noexcept {
+    return used_footer_ && report.chunks_lost == 0 && report.blocks_dropped == 0 &&
+           !report.trailer_totals_mismatch;
+}
+
+void ArchEV2Reader::classify_recovery(RecoveryReport& report, bool terminal_gap) const noexcept {
+    const bool all_blocks_recovered = recovered_all_blocks(report);
+    report.gaps_preserved |= all_blocks_recovered && terminal_gap;
+    report.original_crcs_verified = report.chunks_lost == 0 && report.blocks_dropped == 0 &&
+                                    report.source_crc_mismatches == 0;
+    if (!all_blocks_recovered) {
+        report.classification = RecoveryClassification::ContainerCorruptedRecovered;
+    } else if (report.source_crc_mismatches > 0 || report.source_trailer_invalid) {
+        report.classification = RecoveryClassification::SourceCrcMismatchPreserved;
+    } else if (terminal_gap || lsrec_trailer_.empty()) {
+        report.classification = RecoveryClassification::ValidIncompleteOrGaps;
+    } else {
+        report.classification = RecoveryClassification::ByteExactComplete;
+    }
 }
 
 bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
@@ -2469,25 +2497,10 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
         out_report.truncated_incomplete_blocks_dropped = true;
         out_report.sequences_continuous = false;
     }
-    out_report.trailer_totals_mismatch = !lsrec_trailer_.empty() &&
-        !trailer_totals_match(out_report.blocks_recovered, out_report.samples_recovered_per_ch);
     out_report.chunks_lost = chunks_bad;
-    out_report.original_crcs_verified = chunks_bad == 0 && out_report.blocks_dropped == 0 &&
-                                        out_report.source_crc_mismatches == 0;
-    if (out_report.chunks_recovered == 0) {
-        out_report.classification = RecoveryClassification::Failed;
-        return false;
-    }
-    if (out_report.source_crc_mismatches > 0) {
-        out_report.classification = RecoveryClassification::SourceCrcMismatchPreserved;
-    } else if (out_report.chunks_lost > 0 || out_report.blocks_dropped > 0 || out_report.trailer_totals_mismatch ||
-               !used_footer_) {
-        out_report.classification = RecoveryClassification::ContainerCorruptedRecovered;
-    } else if ((footer_flags_ & V2Footer_IsTerminalGap) || lsrec_trailer_.empty()) {
-        out_report.classification = RecoveryClassification::ValidIncompleteOrGaps;
-    } else {
-        out_report.classification = RecoveryClassification::ByteExactComplete;
-    }
+    const bool terminal_gap = inspect_source_trailer(out_report);
+    if (out_report.chunks_recovered == 0) return false;
+    classify_recovery(out_report, terminal_gap);
     return true;
 }
 
@@ -2591,34 +2604,19 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
         out_report.sequences_continuous = false;
     }
 
-    // Strict recovery rule §17: NEVER write LSEND01 when anything was lost or the
-    // original did not have it. The trailer's totals describe the whole source.
-    out_report.trailer_totals_mismatch = !lsrec_trailer_.empty() &&
-        !trailer_totals_match(out_report.blocks_recovered, out_report.samples_recovered_per_ch);
+    // A source ending applies to the whole capture. Restore it only when all
+    // blocks were recovered, preserving the bytes even if its CRC is invalid.
+    out_report.chunks_lost = chunks_lost;
+    const bool terminal_gap = inspect_source_trailer(out_report);
     bool written = true;
-    if (chunks_lost == 0 && out_report.blocks_dropped == 0 && !out_report.trailer_totals_mismatch &&
-        used_footer_ && !lsrec_trailer_.empty()) {
+    if (recovered_all_blocks(out_report) && !lsrec_trailer_.empty()) {
         written = write(lsrec_trailer_.data(), lsrec_trailer_.size());
         out_report.lsrec_trailer_restored = written;
     }
     written = written && sink.finish();
 
-    out_report.chunks_lost = chunks_lost;
-    out_report.original_crcs_verified = out_report.source_crc_mismatches == 0;
-    if (out_report.chunks_recovered == 0 || !written) {
-        out_report.classification = RecoveryClassification::Failed;
-        return false;
-    }
-    if (out_report.source_crc_mismatches > 0) {
-        out_report.classification = RecoveryClassification::SourceCrcMismatchPreserved;
-    } else if (chunks_lost > 0 || out_report.blocks_dropped > 0 || out_report.trailer_totals_mismatch ||
-               !used_footer_) {
-        out_report.classification = RecoveryClassification::ContainerCorruptedRecovered;
-    } else if ((footer_flags_ & V2Footer_IsTerminalGap) || lsrec_trailer_.empty()) {
-        out_report.classification = RecoveryClassification::ValidIncompleteOrGaps;
-    } else {
-        out_report.classification = RecoveryClassification::ByteExactComplete;
-    }
+    if (out_report.chunks_recovered == 0 || !written) return false;
+    classify_recovery(out_report, terminal_gap);
     return true;
 }
 
@@ -3024,14 +3022,15 @@ void AsyncPostRotationCompressor::worker_loop() {
                 read_error = compare.read_error();
                 result.lossless = ok;
             }
-            if (ok) {
-                ok = staged.publish(job.dst, false);
-                result.published = ok;
+        }
+        // Release the staged file's read handle before moving it into place.
+        if (ok) {
+            ok = staged.publish(job.dst, false);
+            result.published = ok;
 #ifndef _WIN32
-                if (ok && opts_.sync_on_close) ok = recording::sync_parent_directory(job.dst);
+            if (ok && opts_.sync_on_close) ok = recording::sync_parent_directory(job.dst);
 #endif
-                result.durable = ok && opts_.sync_on_close;
-            }
+            result.durable = ok && opts_.sync_on_close;
         }
         const double worker_sec = std::chrono::duration<double>(Clock::now() - c_start).count();
         record([&] {

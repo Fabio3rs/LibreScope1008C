@@ -1071,7 +1071,13 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
         const auto p = dir / "idle.lsrecx";
         ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
                             recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
-        const auto size_after_open = std::filesystem::file_size(p);
+        // Query the open file itself. Windows path metadata can lag until the
+        // writer closes, even when another stream can already read the bytes.
+        const auto visible_file_size = [&] {
+            return std::ifstream(p, std::ios::binary | std::ios::ate).tellg();
+        };
+        const auto size_after_open = visible_file_size();
+        ASSERT_GE(size_after_open, std::streampos{0});
         {
             recording::RecordingQueue q(
                 [&](const core::SampleBatch& b) { return ew.append_batch(b); },
@@ -1083,7 +1089,7 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
                 [&] { return ew.pending_blocks() > 0; });
             for (uint64_t s = 0; s < 3; ++s) ASSERT_TRUE(q.submit(make_block(s)));
             std::this_thread::sleep_for(std::chrono::milliseconds(600));
-            EXPECT_GT(std::filesystem::file_size(p), size_after_open);
+            EXPECT_GT(visible_file_size(), size_after_open);
             q.finish();
         }
         EXPECT_EQ(ew.stats().deadline_flushes, 1u);
@@ -1484,6 +1490,50 @@ TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     }
 }
 
+TEST(LsrecCompressionTest, TerminalUsbGapRoundTripsByteForByte) {
+    const auto dir = make_temp_subdir("terminal_usb_gap");
+    const auto source = dir / "gap.lsrec";
+    const auto compressed = dir / "gap.lsrecx";
+    recording::CaptureWriter writer;
+    ASSERT_TRUE(writer.open(source, 1'000.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 1'000.0));
+    core::SampleBatch batch{};
+    batch.sample_rate_hz = 1'000.0;
+    batch.raw_channels[0] = {1000, 1001, 1002};
+    ASSERT_TRUE(writer.write_batch(batch));
+    ASSERT_TRUE(writer.close(true, recording::ClosureReason::DeviceDisconnected, false));
+    recording::CaptureReader original;
+    ASSERT_TRUE(original.open(source));
+    ASSERT_TRUE(original.audit_integrity().has_terminal_gap);
+
+    ArchEV2Options options;
+    options.sync_on_close = false;
+    WriterTimingBreakdown stats;
+    ASSERT_TRUE(compress_file_arch_e_v2(source, compressed, options, stats));
+    ArchEV2Reader reader;
+    ASSERT_TRUE(reader.open(compressed));
+    RecoveryReport audit;
+    ASSERT_TRUE(reader.audit_integrity(audit));
+    EXPECT_EQ(audit.classification, RecoveryClassification::ValidIncompleteOrGaps);
+    EXPECT_TRUE(audit.gaps_preserved);
+    EXPECT_FALSE(audit.trailer_totals_mismatch);
+    EXPECT_FALSE(audit.source_trailer_invalid);
+
+    RecoveryReport reconstruction;
+    ComparingByteSink comparison(source);
+    ASSERT_TRUE(reader.reconstruct_lsrec(comparison, reconstruction));
+    EXPECT_EQ(reconstruction.classification, audit.classification);
+    EXPECT_TRUE(reconstruction.gaps_preserved);
+    EXPECT_TRUE(reconstruction.lsrec_trailer_restored);
+
+    AsyncPostRotationCompressor compressor(options);
+    compressor.submit_closed_segment(source, dir / "published.lsrecx");
+    const auto conversion = compressor.wait_finish();
+    ASSERT_EQ(conversion.results.size(), 1u);
+    EXPECT_TRUE(conversion.results.front().lossless);
+    EXPECT_TRUE(conversion.results.front().published);
+    EXPECT_EQ(conversion.sources_incomplete, 1u);
+}
+
 // Arch P keeps apart what the production audit says about the source and what
 // the conversion proves: a damaged LSEND01 trailer survives a lossless
 // conversion, and the result says the source is damaged.
@@ -1533,6 +1583,21 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
     }
     EXPECT_EQ(pst.results[0].source_status, recording::CaptureIntegrityStatus::Complete);
     EXPECT_NE(pst.results[1].source_status, recording::CaptureIntegrityStatus::Complete);
+    ArchEV2Reader reader;
+    ASSERT_TRUE(reader.open(dir / "bad_trailer.lsrecx"));
+    RecoveryReport audit;
+    ASSERT_TRUE(reader.audit_integrity(audit));
+    EXPECT_EQ(audit.classification, RecoveryClassification::SourceCrcMismatchPreserved);
+    EXPECT_TRUE(audit.source_trailer_invalid);
+    EXPECT_EQ(audit.source_crc_mismatches, 0u);
+    EXPECT_FALSE(audit.trailer_totals_mismatch);
+
+    RecoveryReport reconstruction;
+    ComparingByteSink comparison(bad_trailer);
+    ASSERT_TRUE(reader.reconstruct_lsrec(comparison, reconstruction));
+    EXPECT_EQ(reconstruction.classification, audit.classification);
+    EXPECT_TRUE(reconstruction.source_trailer_invalid);
+    EXPECT_TRUE(reconstruction.lsrec_trailer_restored);
     // No uncompressed reconstruction is left, or was needed, next to the output.
     for (const auto& e : std::filesystem::directory_iterator(dir))
         EXPECT_EQ(e.path().extension() == ".lsrec" && e.path().stem() == "reconstructed", false) << e.path();

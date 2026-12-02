@@ -130,6 +130,12 @@ public:
         background_sync_function_ = std::move(sync);
     }
 
+    // For tests: overrides the sync after a manifest has been published.
+    using ManifestDirectorySyncFunction = std::function<bool(const std::filesystem::path&)>;
+    void set_manifest_directory_sync_function(ManifestDirectorySyncFunction sync) {
+        manifest_directory_sync_function_ = std::move(sync);
+    }
+
 private:
     class DurabilityWorker;
 
@@ -182,6 +188,7 @@ private:
     bool is_open_{false};
     DiskSpaceProvider disk_space_provider_;
     SegmentSyncFunction background_sync_function_;
+    ManifestDirectorySyncFunction manifest_directory_sync_function_;
     std::unique_ptr<DurabilityWorker> durability_;
 };
 

@@ -654,6 +654,41 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
     }
 }
 
+TEST(CaptureRotationTest, PublishedCheckpointCanBeReplacedAfterDirectorySyncFailure) {
+    test::TempDirectory temp;
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    policy.sync_segments = true;
+    policy.background_sync = true;
+    unsigned directory_syncs = 0;
+    RotatingCaptureWriter writer;
+    writer.set_manifest_directory_sync_function([&](const std::filesystem::path&) {
+        return ++directory_syncs > 1;
+    });
+    ASSERT_TRUE(writer.open(temp.path() / "directory_sync_failure.lsrec", 50'000.0, 0xFF,
+                            SampleStorageFormat::Float32_Volts, 50'000.0, 0,
+                            CaptureCreation::Exclusive, std::nullopt, policy));
+    ASSERT_TRUE(writer.write_batch(make_batch(0)));
+    ASSERT_TRUE(writer.write_batch(make_batch(1)));
+    const auto closed = writer.close();
+    ASSERT_FALSE(closed);
+    EXPECT_EQ(closed.error(), core::DeviceError::IoError);
+    EXPECT_EQ(directory_syncs, 2u);
+
+    std::ifstream file(writer.manifest_path());
+    ASSERT_TRUE(file);
+    std::stringstream bytes;
+    bytes << file.rdbuf();
+    std::string error;
+    const auto manifest = json11::Json::parse(bytes.str(), error);
+    ASSERT_TRUE(error.empty()) << error;
+    EXPECT_FALSE(manifest["final"].bool_value());
+    EXPECT_EQ(manifest["closure_reason"].string_value(), to_string(ClosureReason::IoError));
+    EXPECT_EQ(manifest["total_blocks"].string_value(), "1");
+    EXPECT_EQ(manifest["segments"].array_items().size(), 1u);
+    EXPECT_EQ(manifest["unconfirmed_segments"].array_items().size(), 1u);
+}
+
 TEST(CaptureRotationTest, FirstBackgroundSyncFailureOpensAsEmptySessionWithTerminalGap) {
     test::TempDirectory temp;
     RotationPolicy policy;

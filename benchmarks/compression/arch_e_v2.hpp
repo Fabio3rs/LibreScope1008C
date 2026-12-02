@@ -417,9 +417,8 @@ enum class RecoveryClassification : uint8_t {
     ByteExactComplete = 1,
     ValidIncompleteOrGaps = 2,
     ContainerCorruptedRecovered = 3,
-    // The container is intact and gives back the original bytes, but block CRCs
-    // stored from the source (KeepInline/SeparateColumn) do not match their
-    // payload: the .lsrec was already damaged when compressed. Never repaired.
+    // The container is intact, but a stored source block CRC or completion
+    // trailer is invalid. Reconstruction preserves those bytes.
     SourceCrcMismatchPreserved = 4,
 };
 
@@ -432,8 +431,9 @@ struct RecoveryReport {
     bool sequences_continuous{true};
     bool gaps_preserved{false};
     bool truncated_incomplete_blocks_dropped{false};
-    bool original_crcs_verified{false};
+    bool original_crcs_verified{false}; // Block CRCs only.
     size_t source_crc_mismatches{0};  // stored block CRCs that do not match their payload
+    bool source_trailer_invalid{false}; // Source trailer format or CRC is invalid.
     bool lsrec_trailer_restored{false};
     uint64_t fragments_read{0};       // stored slices; blocks_recovered counts logical LSREC blocks
     uint64_t blocks_dropped{0};       // logical blocks abandoned by SplitReassembler
@@ -604,7 +604,9 @@ public:
 
 private:
     // True when the preserved LSREC trailer counts exactly these blocks and samples.
-    [[nodiscard]] bool trailer_totals_match(uint64_t blocks, uint64_t samples_per_channel) const noexcept;
+    [[nodiscard]] bool inspect_source_trailer(RecoveryReport& report) const noexcept;
+    [[nodiscard]] bool recovered_all_blocks(const RecoveryReport& report) const noexcept;
+    void classify_recovery(RecoveryReport& report, bool terminal_gap) const noexcept;
 
 public:
 
@@ -647,7 +649,6 @@ private:
     bool used_expanded_index_{false};
     bool has_session_envelopes_{false};
     bool preverified_crcs_{false};
-    uint32_t footer_flags_{0};
     double open_io_ms_{0.0};
     uint64_t data_start_{0};
     uint64_t data_end_{0};

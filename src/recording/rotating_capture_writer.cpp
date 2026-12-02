@@ -22,19 +22,23 @@ static std::string utf8_path(const std::filesystem::path& path) {
     return {utf8.begin(), utf8.end()};
 }
 
-// Writes the manifest to a staged file and publishes it; with sync, the file and
-// then its directory are synced, so a published manifest survives a power loss.
-static std::expected<void, core::DeviceError> publish_manifest(
-    const std::filesystem::path& manifest_path, const std::string& json_text, bool replace, bool sync) {
+struct ManifestPublication {
+    bool published{false};
+    bool success{false}; // All requested operations, including sync, succeeded.
+};
+
+static ManifestPublication publish_manifest(
+    const std::filesystem::path& manifest_path, const std::string& json_text, bool replace, bool sync,
+    const RotatingCaptureWriter::ManifestDirectorySyncFunction& sync_directory) {
     core::StagedOutput staging;
-    const auto failure = [&](const char* operation, int error = 0) {
+    const auto failure = [&](const char* operation, int error = 0, bool published = false) {
         const auto path = utf8_path(manifest_path);
         if (error)
             std::fprintf(stderr, "[LSREC] Falha no manifesto (%s, errno=%d): %s\n",
                          operation, error, path.c_str());
         else
             std::fprintf(stderr, "[LSREC] Falha no manifesto (%s): %s\n", operation, path.c_str());
-        return std::unexpected(core::DeviceError::IoError);
+        return ManifestPublication{.published = published};
     };
     if (!staging.prepare(manifest_path, replace)) return failure("preparar");
 #ifdef _WIN32
@@ -55,11 +59,9 @@ static std::expected<void, core::DeviceError> publish_manifest(
     if (failed_operation) return failure(failed_operation, stream_error);
     if (close_status != 0) return failure("fechar temporario", errno);
     if (!staging.publish(manifest_path, replace)) return failure("publicar");
-#ifndef _WIN32
-    if (sync && !sync_parent_directory(manifest_path))
-        return failure("sincronizar diretorio", errno);
-#endif
-    return {};
+    if (sync && sync_directory && !sync_directory(manifest_path))
+        return failure("sincronizar diretorio", errno, true);
+    return {.published = true, .success = true};
 }
 
 // Syncs closed segments and publishes the manifest checkpoint that lists them,
@@ -76,8 +78,9 @@ public:
     };
     using SyncFunction = std::function<bool(const std::filesystem::path&)>;
 
-    explicit DurabilityWorker(SyncFunction sync)
-        : sync_(sync ? std::move(sync) : SyncFunction(sync_closed_file)), thread_([this] { run(); }) {}
+    explicit DurabilityWorker(SyncFunction sync, ManifestDirectorySyncFunction sync_directory)
+        : sync_(sync ? std::move(sync) : SyncFunction(sync_closed_file)),
+          sync_directory_(std::move(sync_directory)), thread_([this] { run(); }) {}
     ~DurabilityWorker() {
         {
             std::lock_guard lock(mutex_);
@@ -145,16 +148,15 @@ private:
             lock.unlock();
 
             bool synced = false;
-            bool ok = true;
+            ManifestPublication publication;
             const auto started = std::chrono::steady_clock::now();
             if (!skip) {
                 synced = sync_(job.segment);
-                ok = synced;
-                if (!ok)
+                if (!synced)
                     std::fprintf(stderr, "[LSREC] Falha ao sincronizar segmento (errno=%d): %s\n",
                                  errno, utf8_path(job.segment).c_str());
                 else
-                    ok = publish_manifest(job.manifest, job.manifest_json, replace, true).has_value();
+                    publication = publish_manifest(job.manifest, job.manifest_json, replace, true, sync_directory_);
             }
             const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - started).count());
@@ -163,10 +165,10 @@ private:
 
             lock.lock();
             busy_ = false;
-            if (!ok) failed_ = true;
+            if (!skip && !publication.success) failed_ = true;
             // A synced segment whose checkpoint failed to publish is still durable.
             if (synced && !skip) confirmed_segments_ = job.segment_count;
-            if (ok && !skip) published_ = true;
+            published_ |= publication.published;
             if (jobs_.empty()) idle_.notify_all();
         }
     }
@@ -182,6 +184,7 @@ private:
     bool published_{false};
     size_t confirmed_segments_{0};
     SyncFunction sync_;
+    ManifestDirectorySyncFunction sync_directory_;
     std::atomic_uint64_t max_sync_ns_{0};
     std::thread thread_; // Last: starts after the state above exists.
 };
@@ -227,6 +230,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
     is_open_ = other.is_open_;
     disk_space_provider_ = std::move(other.disk_space_provider_);
     background_sync_function_ = std::move(other.background_sync_function_);
+    manifest_directory_sync_function_ = std::move(other.manifest_directory_sync_function_);
     durability_ = std::move(other.durability_);
     other.is_open_ = false;
 }
@@ -266,6 +270,7 @@ RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& 
     is_open_ = other.is_open_;
     disk_space_provider_ = std::move(other.disk_space_provider_);
     background_sync_function_ = std::move(other.background_sync_function_);
+    manifest_directory_sync_function_ = std::move(other.manifest_directory_sync_function_);
     durability_ = std::move(other.durability_);
     other.is_open_ = false;
     return *this;
@@ -397,6 +402,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     ranges_ = ranges;
     transforms_ = std::move(transforms);
     policy_ = policy;
+#ifndef _WIN32
+    if (!manifest_directory_sync_function_) manifest_directory_sync_function_ = sync_parent_directory;
+#endif
 
     manifest_path_ = base_path_;
     manifest_path_ += ".manifest.json";
@@ -420,7 +428,7 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     durability_.reset();
     if (policy_.sync_segments && policy_.background_sync) {
         try {
-            durability_ = std::make_unique<DurabilityWorker>(background_sync_function_);
+            durability_ = std::make_unique<DurabilityWorker>(background_sync_function_, manifest_directory_sync_function_);
         } catch (const std::exception&) {
             return std::unexpected(core::DeviceError::IoError);
         }
@@ -692,11 +700,10 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     }
     const bool replace = manifest_published_ || creation_ == CaptureCreation::Replace ||
                          (durability_ && durability_->published());
-    if (auto published = publish_manifest(manifest_path_, manifest_json(reason, final, confirmed), replace,
-                                          policy_.sync_segments); !published) {
-        return published;
-    }
-    manifest_published_ = true;
+    const auto publication = publish_manifest(manifest_path_, manifest_json(reason, final, confirmed), replace,
+                                              policy_.sync_segments, manifest_directory_sync_function_);
+    manifest_published_ |= publication.published;
+    if (!publication.success) return std::unexpected(core::DeviceError::IoError);
     return drained;
 }
 
