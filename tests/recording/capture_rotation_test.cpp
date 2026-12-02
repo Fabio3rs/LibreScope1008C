@@ -653,3 +653,74 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         EXPECT_TRUE(reader.has_terminal_gap_at_end());
     }
 }
+
+TEST(CaptureRotationTest, FirstBackgroundSyncFailureOpensAsEmptySessionWithTerminalGap) {
+    test::TempDirectory temp;
+    RotationPolicy policy;
+    policy.max_segment_bytes = 1;
+    policy.sync_segments = true;
+    policy.background_sync = true;
+    RotatingCaptureWriter writer;
+    writer.set_background_sync_function([](const std::filesystem::path&) { return false; });
+    ASSERT_TRUE(writer.open(temp.path() / "failed_sync.lsrec", 50'000.0, 0xFF,
+                            SampleStorageFormat::Float32_Volts, 50'000.0, 0,
+                            CaptureCreation::Exclusive, std::nullopt, policy));
+    ASSERT_TRUE(writer.write_batch(make_batch(0)));
+    ASSERT_TRUE(writer.write_batch(make_batch(1)));
+    const auto closed = writer.close();
+    ASSERT_FALSE(closed);
+    EXPECT_EQ(closed.error(), core::DeviceError::IoError);
+    const auto segments = writer.segments();
+    ASSERT_EQ(segments.size(), 2u);
+
+    IndexedCaptureReader reader;
+    ASSERT_TRUE(reader.open_session(writer.manifest_path()));
+    EXPECT_TRUE(reader.is_open());
+    EXPECT_EQ(reader.total_blocks(), 0u);
+    EXPECT_EQ(reader.total_samples_per_channel(), 0u);
+    EXPECT_TRUE(reader.has_terminal_gap_at_end());
+    EXPECT_EQ(reader.terminal_gap_offsets(), (std::vector<uint64_t>{0}));
+
+    IndexedCaptureReader moved(std::move(reader));
+    EXPECT_FALSE(reader.has_terminal_gap_at_end());
+    EXPECT_TRUE(moved.has_terminal_gap_at_end());
+    reader = std::move(moved);
+    EXPECT_FALSE(moved.has_terminal_gap_at_end());
+    EXPECT_TRUE(reader.has_terminal_gap_at_end());
+
+    // The files remain available for separate recovery. Opening one resets the
+    // manifest gap state.
+    ASSERT_TRUE(reader.open_file(segments.front().file_path));
+    EXPECT_EQ(reader.total_blocks(), 1u);
+    EXPECT_FALSE(reader.has_terminal_gap_at_end());
+    EXPECT_TRUE(reader.terminal_gap_offsets().empty());
+
+    const auto invalid = temp.path() / "invalid.manifest.json";
+    std::ofstream(invalid) << R"({"manifest_version":2,"session_uuid":"00000000-0000-0000-0000-000000000000","segments":[],"final":true,"trailing_omitted_segments":2})";
+    EXPECT_FALSE(reader.open_session(invalid));
+    EXPECT_FALSE(reader.is_open());
+}
+
+TEST(CaptureRotationTest, MoveAssignmentClosesOpenDestinationAndContinuesSource) {
+    test::TempDirectory temp;
+    RotatingCaptureWriter destination;
+    RotatingCaptureWriter source;
+    ASSERT_TRUE(destination.open(temp.path() / "destination.lsrec", 50'000.0, 0xFF));
+    ASSERT_TRUE(source.open(temp.path() / "source.lsrec", 50'000.0, 0xFF));
+    const auto destination_manifest = destination.manifest_path();
+    const auto source_manifest = source.manifest_path();
+    ASSERT_TRUE(destination.write_batch(make_batch(0)));
+    ASSERT_TRUE(source.write_batch(make_batch(0)));
+
+    destination = std::move(source);
+    EXPECT_FALSE(source.is_open());
+    EXPECT_EQ(destination.manifest_path(), source_manifest);
+    ASSERT_TRUE(destination.write_batch(make_batch(1)));
+    ASSERT_TRUE(destination.close());
+
+    IndexedCaptureReader reader;
+    ASSERT_TRUE(reader.open_session(destination_manifest));
+    EXPECT_EQ(reader.total_blocks(), 1u);
+    ASSERT_TRUE(reader.open_session(source_manifest));
+    EXPECT_EQ(reader.total_blocks(), 2u);
+}

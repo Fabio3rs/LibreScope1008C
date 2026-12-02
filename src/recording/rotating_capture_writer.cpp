@@ -234,9 +234,7 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
 RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& other) noexcept {
     if (this == &other) return *this;
     std::scoped_lock lock(mutex_, other.mutex_);
-    if (is_open_) {
-        close(ClosureReason::Normal);
-    }
+    close_locked(ClosureReason::Normal, false, true);
     base_path_ = std::move(other.base_path_);
     manifest_path_ = std::move(other.manifest_path_);
     manifest_published_ = other.manifest_published_;
@@ -550,6 +548,11 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReason reason, bool terminal_gap, bool complete) {
     std::lock_guard lock(mutex_);
+    return close_locked(reason, terminal_gap, complete);
+}
+
+std::expected<void, core::DeviceError> RotatingCaptureWriter::close_locked(
+    ClosureReason reason, bool terminal_gap, bool complete) {
     if (!is_open_) return {};
 
     auto close_res = close_current_segment(reason, terminal_gap, complete);

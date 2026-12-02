@@ -137,6 +137,7 @@ private:
     [[nodiscard]] std::expected<void, core::DeviceError> start_new_segment(uint64_t next_seq);
     [[nodiscard]] std::expected<void, core::DeviceError> close_current_segment(ClosureReason reason,
         bool terminal_gap = false, bool complete = true, bool defer_sync = false);
+    std::expected<void, core::DeviceError> close_locked(ClosureReason reason, bool terminal_gap, bool complete);
     [[nodiscard]] std::expected<void, core::DeviceError> check_disk_reserve() const;
     [[nodiscard]] std::expected<void, core::DeviceError> write_manifest(ClosureReason reason, bool final);
     // With confirmed, only that many leading segments are listed in "segments";

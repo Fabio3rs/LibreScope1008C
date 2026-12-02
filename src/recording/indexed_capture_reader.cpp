@@ -9,6 +9,7 @@
 #include <cmath>
 #include <numeric>
 #include <ranges>
+#include <utility>
 
 namespace hantek::recording {
 
@@ -55,6 +56,7 @@ IndexedCaptureReader::~IndexedCaptureReader() {
 IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcept {
     std::scoped_lock lock(mutex_, other.mutex_);
     is_open_ = other.is_open_;
+    empty_session_terminal_gap_ = std::exchange(other.empty_session_terminal_gap_, false);
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
     elapsed_timing_known_ = other.elapsed_timing_known_;
@@ -80,6 +82,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
     std::scoped_lock lock(mutex_, other.mutex_);
     close();
     is_open_ = other.is_open_;
+    empty_session_terminal_gap_ = std::exchange(other.empty_session_terminal_gap_, false);
     segments_ = std::move(other.segments_);
     entries_ = std::move(other.entries_);
     elapsed_timing_known_ = other.elapsed_timing_known_;
@@ -104,6 +107,7 @@ IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& oth
 void IndexedCaptureReader::close() {
     std::lock_guard lock(mutex_);
     is_open_ = false;
+    empty_session_terminal_gap_ = false;
     segments_.clear();
     entries_.clear();
     elapsed_timing_known_ = true;
@@ -201,6 +205,7 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
 
 std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
     std::lock_guard lock(mutex_);
+    if (empty_session_terminal_gap_) return {0};
     std::vector<uint64_t> offsets;
     for (const auto& segment : segments_) {
         if (!segment.terminal_gap) continue;
@@ -218,6 +223,7 @@ bool IndexedCaptureReader::has_terminal_gap_at_end() const {
 }
 
 bool IndexedCaptureReader::has_terminal_gap_at_end_locked() const noexcept {
+    if (empty_session_terminal_gap_) return true;
     for (auto segment = segments_.rbegin(); segment != segments_.rend(); ++segment) {
         if (segment->terminal_gap) return true;
         if (segment->total_samples_per_channel != 0) break;
@@ -285,8 +291,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     if (identified && session_uuid.size() != 36)
         return std::unexpected(core::DeviceError::InvalidParameter);
 
-    const auto& segs_array = json["segments"].array_items();
-    if (segs_array.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+    const auto& segments = json["segments"];
+    if (!segments.is_array()) return std::unexpected(core::DeviceError::InvalidParameter);
+    const auto& segs_array = segments.array_items();
     const auto valid_segment_count = [](const json11::Json& value) {
         const auto count = value.number_value();
         return value.is_number() && count >= 0 && count <= std::numeric_limits<uint32_t>::max() &&
@@ -295,6 +302,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     const auto& trailing_omitted = json["trailing_omitted_segments"];
     if (json.object_items().contains("trailing_omitted_segments") &&
         !valid_segment_count(trailing_omitted))
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    const bool has_omissions = trailing_omitted.number_value() > 0;
+    if (segs_array.empty() &&
+        (!identified || !has_omissions || !json["final"].is_bool() || json["final"].bool_value()))
         return std::unexpected(core::DeviceError::InvalidParameter);
 
     uint64_t running_sample_offset = 0;
@@ -394,8 +405,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
             (indexed.total_samples_per_channel == 0 && pending_terminal_gap);
     }
 
-    if (trailing_omitted.number_value() > 0)
-        segments_.back().terminal_gap = true;
+    if (has_omissions) {
+        if (segments_.empty()) empty_session_terminal_gap_ = true;
+        else segments_.back().terminal_gap = true;
+    }
     index_timestamp_order();
     is_open_ = true;
     return {};

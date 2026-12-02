@@ -232,6 +232,7 @@ private:
 
     mutable std::recursive_mutex mutex_;
     bool is_open_{false};
+    bool empty_session_terminal_gap_{false};
     std::vector<IndexedSegment> segments_;
     // Grow in chunks to avoid retaining two large index arrays during a scan.
     struct StoredBlock {
