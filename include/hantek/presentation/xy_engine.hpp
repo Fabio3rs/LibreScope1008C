@@ -33,7 +33,7 @@ public:
     explicit XyEngine(QObject* parent = nullptr) : QObject(parent) {}
     void set_source(Source source) { source_ = std::move(source); }
     template <class F> decltype(auto) read(F&& f) const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return std::forward<F>(f)(result_);
     }
 

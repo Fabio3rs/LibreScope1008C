@@ -77,14 +77,14 @@ void CursorEngine::compute() {
                                             in.time_available ? in.sample_rate_hz : 0.0);
     }
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         readout_ = std::move(readout);
     }
     emit readoutsChanged();
 }
 
 bool CursorEngine::valid() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     switch (readout_.mode) {
     case dsp::CursorMode::Vertical: return readout_.dt_valid;
     case dsp::CursorMode::Horizontal: return readout_.dv_valid;

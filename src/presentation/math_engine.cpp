@@ -147,7 +147,7 @@ void MathEngine::compute() {
                                              rhs.sample_rate_hz, rhs.unit);
     }
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         result_ = std::move(result);
     }
     emit resultUpdated();

@@ -201,7 +201,7 @@ void test_export_starting_at_gap_boundary() {
 }
 
 void test_export_resumed_terminal_gap_after_empty_segment() {
-    const auto directory = StreamingExportTest_temp_dir();
+    const auto &directory = StreamingExportTest_temp_dir();
     const auto manifest = directory / "resume_empty_segment.json";
     {
         std::ofstream output(manifest);
@@ -363,7 +363,7 @@ void test_csv_host_time_regression_without_sample_gap() {
 }
 
 void test_scope_csv_export_selection() {
-    const auto directory = StreamingExportTest_temp_dir();
+    const auto &directory = StreamingExportTest_temp_dir();
     const auto input = directory / "scope-selection.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(input, 1000.0, 1)));
@@ -421,7 +421,7 @@ void test_scope_csv_export_selection() {
 }
 
 void test_export_mixed_segment_layout() {
-    const auto directory = StreamingExportTest_temp_dir();
+    const auto &directory = StreamingExportTest_temp_dir();
     const auto manifest = directory / "mixed_layout.json";
     const auto first_name = u8"mixed_\u6ce2.lsrec";
     {
@@ -522,7 +522,7 @@ void test_export_mixed_segment_layout() {
 }
 
 void test_export_preserves_existing_paths() {
-    const auto directory = StreamingExportTest_temp_dir();
+    const auto &directory = StreamingExportTest_temp_dir();
     const auto source = directory / "protected_export_source.lsrec";
     const auto destination = directory / "protected_export_destination";
     CaptureWriter writer;
@@ -561,7 +561,7 @@ void test_export_preserves_existing_paths() {
 }
 
 void test_export_nonfinite_samples() {
-    const auto directory = StreamingExportTest_temp_dir();
+    const auto &directory = StreamingExportTest_temp_dir();
     const auto source = directory / "nonfinite.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 1000, 1)));

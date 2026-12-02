@@ -40,7 +40,7 @@ void SpectrumEngine::set_size(int size) {
 }
 
 dsp::FftResult SpectrumEngine::result() const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     return result_;
 }
 
@@ -75,7 +75,7 @@ QVariantList SpectrumEngine::frequencies() const {
 
 void SpectrumEngine::clear() {
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         result_ = {};
         envelope_cache_.clear();
     }
@@ -89,7 +89,7 @@ void SpectrumEngine::request(bool new_samples) {
         ++configuration_;
         bool invalidated = false;
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             invalidated = result_.valid;
             result_ = {};
             envelope_cache_.clear();
@@ -110,7 +110,7 @@ void SpectrumEngine::request(bool new_samples) {
     if (!transformable) {
         ++configuration_;
         {
-            std::lock_guard lock(mutex_);
+            std::scoped_lock lock(mutex_);
             result_ = {};
             envelope_cache_.clear();
         }
@@ -128,7 +128,7 @@ void SpectrumEngine::request(bool new_samples) {
         pending_ = false;
         if (enabled_ && configuration == configuration_) {
             {
-                std::lock_guard lock(mutex_);
+                std::scoped_lock lock(mutex_);
                 result_ = watcher->result();
                 envelope_cache_.clear();
             }
@@ -144,7 +144,7 @@ void SpectrumEngine::request(bool new_samples) {
 }
 
 QVariantList SpectrumEngine::envelope(int columns) const {
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     const auto& bins = result_.magnitudes;
     if (columns <= 0 || bins.size() < 2) return {};
     const auto buckets = std::min(bins.size(), static_cast<std::size_t>(std::min(columns, 4096)));

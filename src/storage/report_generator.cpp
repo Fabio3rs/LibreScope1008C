@@ -751,7 +751,7 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         return std::unexpected("Não foi possível abrir o arquivo para escrita: " + path_text(filepath).toStdString());
     }
 
-    const std::string fmt = format;
+    const std::string &fmt = format;
     const bool is_csv = (fmt == "csv");
     const char sep = is_csv ? ',' : '\t';
 

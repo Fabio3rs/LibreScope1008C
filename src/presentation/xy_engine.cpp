@@ -57,7 +57,7 @@ void XyEngine::compute() {
     auto result = dsp::XyProcessor::compute(wx.samples, wx.sample_rate_hz, wx.unit, wy.samples, wy.sample_rate_hz,
                                             wy.unit, deskew_seconds_);
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         result_ = std::move(result);
     }
     emit dataUpdated();
@@ -65,7 +65,7 @@ void XyEngine::compute() {
 
 void XyEngine::reset() {
     {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         result_ = {};
     }
     emit dataUpdated();

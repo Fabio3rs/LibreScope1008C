@@ -576,7 +576,7 @@ void test_recovery_conserves_origin_and_produces_complete_output() {
 }
 
 void test_recovery_refuses_aliases_and_existing_destinations() {
-    const auto directory = LsrecIntegrityTest_temp_dir();
+    const auto &directory = LsrecIntegrityTest_temp_dir();
     const auto source = directory / "protected_source.lsrec";
     const auto destination = directory / "protected_destination.lsrec";
     CaptureWriter writer;
@@ -625,7 +625,7 @@ void test_recovery_refuses_aliases_and_existing_destinations() {
 }
 
 void test_recovery_does_not_publish_empty_output() {
-    const auto directory = LsrecIntegrityTest_temp_dir();
+    const auto &directory = LsrecIntegrityTest_temp_dir();
     const auto source = directory / "empty_recovery_source.lsrec";
     const auto destination = directory / "empty_recovery_output.lsrec";
     CaptureWriter writer;
@@ -892,7 +892,7 @@ void test_v5_integrity_across_byte_boundaries() {
 
 void check_recovery_with_intact_final_block_and_trailer(bool raw,
         std::optional<CaptureSegmentIdentity> identity) {
-    const auto directory = LsrecIntegrityTest_temp_dir();
+    const auto &directory = LsrecIntegrityTest_temp_dir();
     const std::string suffix = identity ? (raw ? "-v5-raw.lsrec" : "-v5-volts.lsrec")
                                         : (raw ? "-v4.lsrec" : "-v3.lsrec");
     const auto source = directory / ("damaged-middle" + suffix);

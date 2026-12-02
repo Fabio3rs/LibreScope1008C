@@ -20,20 +20,20 @@ class PatternEditor {
 public:
     // A copy of the current pattern.
     [[nodiscard]] DigitalPatternModel snapshot() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return pattern_;
     }
     template <class F> decltype(auto) read(F&& f) const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return std::forward<F>(f)(std::as_const(pattern_));
     }
     template <class F> decltype(auto) update(F&& f) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return std::forward<F>(f)(pattern_);
     }
 
     void replace(DigitalPatternModel pattern) {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         pattern_ = std::move(pattern);
     }
     // Replaces the positions with bytes read back from a device.

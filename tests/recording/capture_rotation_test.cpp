@@ -147,7 +147,7 @@ TEST(CaptureRotationTest, RotationPreservesRawTransforms) {
 
 TEST(CaptureRotationTest, ManifestRejectsSegmentFromAnotherSession) {
     test::TempDirectory temp;
-    const auto directory = temp.path();
+    const auto &directory = temp.path();
     const auto record = [&](const char* filename) {
         RotatingCaptureWriter writer;
         EXPECT_TRUE(writer.open(directory / filename, 50'000, 1).has_value());
@@ -362,7 +362,7 @@ TEST(CaptureRotationTest, AdjacentSegmentsDataContinuity) {
 
 TEST(CaptureRotationTest, SessionManifestCheckpointsDoNotCollide) {
     test::TempDirectory temp;
-    const auto directory = temp.path();
+    const auto &directory = temp.path();
     RotationPolicy policy;
     policy.max_segment_bytes = 1;
     policy.min_disk_free_bytes = 0;
@@ -404,7 +404,7 @@ TEST(CaptureRotationTest, SessionManifestCheckpointsDoNotCollide) {
 #ifdef _WIN32
 TEST(CaptureRotationTest, ManifestReplacementFailureKeepsCheckpoint) {
     test::TempDirectory temp;
-    const auto directory = temp.path();
+    const auto &directory = temp.path();
     RotationPolicy policy;
     policy.max_segment_bytes = 1;
     policy.min_disk_free_bytes = 0;
@@ -444,7 +444,7 @@ TEST(CaptureRotationTest, ManifestReplacementFailureKeepsCheckpoint) {
 
 TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
     test::TempDirectory temp;
-    const auto directory = temp.path();
+    const auto &directory = temp.path();
     RotationPolicy policy;
     policy.max_segment_bytes = 1;
     policy.min_disk_free_bytes = 100;
@@ -497,7 +497,7 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
 
 TEST(CaptureRotationTest, RotationCountsAcquisitionErrorAsOneGap) {
     test::TempDirectory temp;
-    const auto directory = temp.path();
+    const auto &directory = temp.path();
     RotationPolicy policy;
     policy.max_segment_bytes = 1;
     RotatingCaptureWriter writer;
