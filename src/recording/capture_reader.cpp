@@ -5,8 +5,10 @@
 namespace hantek::recording {
 
 core::ChannelTransform CaptureReader::raw_transform(size_t channel) const noexcept {
-    if (transform_extension_ && channel < transform_extension_->channels.size())
+    if (transform_extension_ &&
+        channel < transform_extension_->channels.size()) {
         return transform_extension_->channels[channel].to_transform();
+    }
     core::ChannelTransform transform;
     if (channel < header_.channel_ranges.size() && has_extended_capture_header(header_.version) &&
         (header_.reserved_flags & HAS_CHANNEL_RANGES)) {
@@ -98,8 +100,9 @@ std::expected<void, ReadError> CaptureReader::open(const std::filesystem::path& 
     session_id_.clear();
     path_ = file_path;
 
-    if (!read_buffer_.empty())
+    if (!read_buffer_.empty()) {
         file_.rdbuf()->pubsetbuf(read_buffer_.data(), read_buffer_.size());
+    }
     file_.open(path_, std::ios::binary | std::ios::in);
     if (!file_.is_open()) {
         return std::unexpected(ReadError::FileNotFound);
@@ -196,7 +199,9 @@ bool CaptureReader::is_open() const noexcept {
 
 std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_block() {
     core::SampleBatch batch;
-    if (auto result = process_next_block(&batch); !result) return std::unexpected(result.error());
+    if (auto result = process_next_block(&batch); !result) {
+        return std::unexpected(result.error());
+    }
     return batch;
 }
 
@@ -204,10 +209,13 @@ std::expected<void, ReadError> CaptureReader::process_next_block(core::SampleBat
     if (!is_open_) {
         return std::unexpected(ReadError::FileNotFound);
     }
-    if (first_read_error_) return std::unexpected(*first_read_error_);
+    if (first_read_error_) {
+        return std::unexpected(*first_read_error_);
+    }
     auto result = decode_next_block(output);
-    if (!result && result.error() != ReadError::EndOfFile)
+    if (!result && result.error() != ReadError::EndOfFile) {
         first_read_error_ = result.error();
+    }
     return result;
 }
 
@@ -219,7 +227,9 @@ bool CaptureReader::find_next_marker(std::streamoff start, std::stop_token stop)
     while (file_ && !stop.stop_requested()) {
         file_.read(buffer.data(), buffer.size());
         const auto size = file_.gcount();
-        if (file_.bad()) return false;
+        if (file_.bad()) {
+            return false;
+        }
         for (std::streamoff i = 0; i + sizeof(marker) <= static_cast<size_t>(size); ++i) {
             if (std::memcmp(buffer.data() + i, &marker, sizeof(marker)) == 0) {
                 file_.clear();
@@ -227,7 +237,9 @@ bool CaptureReader::find_next_marker(std::streamoff start, std::stop_token stop)
                 return file_.good();
             }
         }
-        if (size < static_cast<std::streamsize>(buffer.size())) break;
+        if (size < static_cast<std::streamsize>(buffer.size())) {
+            break;
+        }
         start += size - static_cast<std::streamoff>(sizeof(marker) - 1);
         file_.seekg(start);
     }
@@ -237,8 +249,11 @@ bool CaptureReader::find_next_marker(std::streamoff start, std::stop_token stop)
 std::expected<core::SampleBatch, ReadError> CaptureReader::read_next_recovering(
         const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop, bool include_samples) {
     core::SampleBatch batch;
-    if (const auto result = recover_next_block(on_gap, stop, &batch, include_samples); !result)
+    if (const auto result =
+            recover_next_block(on_gap, stop, &batch, include_samples);
+        !result) {
         return std::unexpected(result.error());
+    }
     return batch;
 }
 
@@ -250,59 +265,93 @@ std::expected<BlockHeader, ReadError> CaptureReader::read_next_header_recovering
 std::expected<BlockHeader, ReadError> CaptureReader::recover_next_block(
         const std::function<void(const CaptureGap&)>& on_gap, std::stop_token stop,
         core::SampleBatch* output, bool include_samples) {
-    if (!is_open_) return std::unexpected(ReadError::FileNotFound);
-    if (file_.bad()) return std::unexpected(ReadError::IoError);
-    if (file_.eof()) return std::unexpected(ReadError::EndOfFile);
+    if (!is_open_) {
+        return std::unexpected(ReadError::FileNotFound);
+    }
+    if (file_.bad()) {
+        return std::unexpected(ReadError::IoError);
+    }
+    if (file_.eof()) {
+        return std::unexpected(ReadError::EndOfFile);
+    }
     const auto begin = file_.tellg();
-    if (begin < 0) return std::unexpected(ReadError::IoError);
+    if (begin < 0) {
+        return std::unexpected(ReadError::IoError);
+    }
     const bool known = valid_blocks_read_ || (has_extended_capture_header(header_.version) &&
                                                (header_.reserved_flags & HAS_FIRST_SEQUENCE));
     const auto expected = known ? std::optional(expected_seq_) : std::nullopt;
     std::optional<ReadError> reason;
     auto offset = begin;
     for (;;) {
-        if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
+        if (stop.stop_requested()) {
+            return std::unexpected(ReadError::Cancelled);
+        }
         BlockHeader block{};
         auto result = decode_next_block(output, nullptr, include_samples, &block, nullptr, {}, true, true);
         if (result && !(block.flags & acquisition_error_flags)) {
             const uint64_t sequence = block.seq_id;
-            if (!reason && ((expected && *expected != sequence) || (block.flags & Flag_GapDetected)))
+            if (!reason && ((expected && *expected != sequence) ||
+                            (block.flags & Flag_GapDetected))) {
                 reason = ReadError::SequenceGap;
+            }
             if (reason) {
-                if (output) output->has_discontinuity = true;
+                if (output) {
+                    output->has_discontinuity = true;
+                }
                 on_gap({uint64_t(begin), uint64_t(offset), expected, sequence, *reason});
             }
             return block;
         }
         if (result) {
-            if (!reason) reason = ReadError::AcquisitionError;
-            if (output) *output = {};
+            if (!reason) {
+                reason = ReadError::AcquisitionError;
+            }
+            if (output) {
+                *output = {};
+            }
             offset = file_.tellg();
-            if (offset < 0) return std::unexpected(ReadError::IoError);
+            if (offset < 0) {
+                return std::unexpected(ReadError::IoError);
+            }
             continue;
         }
-        if (result.error() == ReadError::IoError) return std::unexpected(result.error());
+        if (result.error() == ReadError::IoError) {
+            return std::unexpected(result.error());
+        }
         if (result.error() == ReadError::SequenceGap) {
             on_gap({uint64_t(begin), uint64_t(offset) + USB_GAP_TRAILER.size(), expected,
                     std::nullopt, reason.value_or(ReadError::AcquisitionError)});
             return std::unexpected(ReadError::EndOfFile);
         }
         if (result.error() != ReadError::EndOfFile) {
-            if (!reason) reason = result.error();
-            if (!first_read_error_) first_read_error_ = result.error();
+            if (!reason) {
+                reason = result.error();
+            }
+            if (!first_read_error_) {
+                first_read_error_ = result.error();
+            }
             if (find_next_marker(static_cast<std::streamoff>(offset) + 1, stop)) {
                 offset = file_.tellg();
-                if (offset < 0) return std::unexpected(ReadError::IoError);
+                if (offset < 0) {
+                    return std::unexpected(ReadError::IoError);
+                }
                 continue;
             }
-            if (stop.stop_requested()) return std::unexpected(ReadError::Cancelled);
-            if (file_.bad() || !file_.eof()) return std::unexpected(ReadError::IoError);
+            if (stop.stop_requested()) {
+                return std::unexpected(ReadError::Cancelled);
+            }
+            if (file_.bad() || !file_.eof()) {
+                return std::unexpected(ReadError::IoError);
+            }
         }
         if (reason) {
             file_.clear();
             file_.seekg(0, std::ios::end);
             const auto end = file_.tellg();
-            if (end < 0) return std::unexpected(ReadError::IoError);
+            if (end < 0) {
+                return std::unexpected(ReadError::IoError);
+            }
             on_gap({uint64_t(begin), uint64_t(end), expected, std::nullopt, *reason});
         }
         return std::unexpected(ReadError::EndOfFile);
@@ -316,9 +365,13 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     BlockHeader b_hdr{};
 
     file_.read(reinterpret_cast<char*>(&b_hdr), sizeof(b_hdr));
-    if (file_.bad()) return std::unexpected(ReadError::IoError);
+    if (file_.bad()) {
+        return std::unexpected(ReadError::IoError);
+    }
     const auto count = file_.gcount();
-    if (count == 0 && file_.eof()) return std::unexpected(ReadError::EndOfFile);
+    if (count == 0 && file_.eof()) {
+        return std::unexpected(ReadError::EndOfFile);
+    }
     if (has_extended_capture_header(header_.version) &&
         count == static_cast<std::streamsize>(USB_GAP_TRAILER.size()) &&
         file_.eof() && std::memcmp(&b_hdr, USB_GAP_TRAILER.data(), USB_GAP_TRAILER.size()) == 0) {
@@ -359,7 +412,9 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
             }
         }
         const auto next = file_.peek();
-        if (file_.bad()) return std::unexpected(ReadError::IoError);
+        if (file_.bad()) {
+            return std::unexpected(ReadError::IoError);
+        }
         if (next != std::ifstream::traits_type::eof()) {
             ++corrupted_blocks_;
             return std::unexpected(ReadError::ExtraData);
@@ -405,15 +460,21 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         const auto payload_start = file_.tellg();
         file_.seekg(0, std::ios::end);
         const auto end = file_.tellg();
-        if (payload_start < 0 || end < 0) return std::unexpected(ReadError::IoError);
+        if (payload_start < 0 || end < 0) {
+            return std::unexpected(ReadError::IoError);
+        }
         if (end - payload_start < static_cast<std::streamoff>(payload_size)) {
             is_truncated_ = true;
             ++corrupted_blocks_;
             return std::unexpected(ReadError::PayloadTruncated);
         }
-        if (!file_.seekg(payload_start)) return std::unexpected(ReadError::IoError);
+        if (!file_.seekg(payload_start)) {
+            return std::unexpected(ReadError::IoError);
+        }
     }
-    if (payload_buffer_.size() < buffer_size) payload_buffer_.resize(buffer_size);
+    if (payload_buffer_.size() < buffer_size) {
+        payload_buffer_.resize(buffer_size);
+    }
     const size_t adc_offset = raw ? 0 : payload_size - tail_bytes;
     bool invalid_adc = false;
     uint32_t actual_crc = ~block_crc_seed(header_.version, b_hdr);
@@ -427,18 +488,26 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
         const size_t length = std::min(buffer_size, payload_size - offset);
         auto chunk = std::span(payload_buffer_).first(length);
         file_.read(reinterpret_cast<char*>(chunk.data()), length);
-        if (file_.bad()) return std::unexpected(ReadError::IoError);
+        if (file_.bad()) {
+            return std::unexpected(ReadError::IoError);
+        }
         if (!file_.good()) {
             is_truncated_ = true;
             ++corrupted_blocks_;
             return std::unexpected(ReadError::PayloadTruncated);
         }
         actual_crc = Crc32::calculate(chunk, ~actual_crc);
-        if (file_crc) block_file_crc = Crc32::calculate(chunk, ~block_file_crc);
+        if (file_crc) {
+            block_file_crc = Crc32::calculate(chunk, ~block_file_crc);
+        }
         // Chunk boundaries and the start of the ADC tail are both word aligned.
-        for (size_t high = std::max(adc_offset, offset) - offset + 1; high < length; high += 2)
+        for (size_t high = std::max(adc_offset, offset) - offset + 1;
+             high < length; high += 2) {
             invalid_adc |= chunk[high] > 0x0f;
-        if (visit_payload) visit_payload(b_hdr, offset, chunk);
+        }
+        if (visit_payload) {
+            visit_payload(b_hdr, offset, chunk);
+        }
         offset += length;
     }
     if (actual_crc != b_hdr.block_crc32) {
@@ -453,7 +522,9 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (output) {
         output->sequence_id = b_hdr.seq_id;
         output->source = core::SignalSource::RecordingReplay;
-        if (include_session_id) output->session_id = session_id_;
+        if (include_session_id) {
+            output->session_id = session_id_;
+        }
         output->host_timestamp_ns = static_cast<uint64_t>(b_hdr.timestamp_ns);
         output->timestamp_seconds = static_cast<double>(b_hdr.timestamp_ns) / 1e9;
         output->sample_rate_hz = extended && (header_.reserved_flags & HAS_CHANNEL_RATE)
@@ -465,7 +536,9 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     if (copy_samples) {
         const uint8_t* src = payload_buffer_.data();
         for (size_t ch = 0; ch < 8; ++ch) {
-            if (!(b_hdr.channel_mask & (1 << ch))) continue;
+            if (!(b_hdr.channel_mask & (1 << ch))) {
+                continue;
+            }
             const size_t copy_bytes = static_cast<size_t>(b_hdr.points_per_channel) * sample_bytes;
             if (raw) {
                 auto& samples = output->raw_channels[ch];
@@ -487,20 +560,32 @@ std::expected<void, ReadError> CaptureReader::decode_next_block(core::SampleBatc
     const bool known_start = has_extended_capture_header(header_.version) && (header_.reserved_flags & HAS_FIRST_SEQUENCE);
     if (((valid_blocks_read_ || known_start) && b_hdr.seq_id != expected_seq_) || (b_hdr.flags & Flag_GapDetected)) {
         ++gaps_detected_;
-        if (output) output->has_discontinuity = true;
+        if (output) {
+            output->has_discontinuity = true;
+        }
     }
     if (b_hdr.flags & acquisition_error_flags) {
-        if (output) output->has_discontinuity = true;
-        if (!acquisition_errors_.first_sequence)
-            acquisition_errors_.first_sequence.emplace(static_cast<uint64_t>(b_hdr.seq_id));
+        if (output) {
+            output->has_discontinuity = true;
+        }
+        if (!acquisition_errors_.first_sequence) {
+            acquisition_errors_.first_sequence.emplace(
+                static_cast<uint64_t>(b_hdr.seq_id));
+        }
         acquisition_errors_.overruns += (b_hdr.flags & Flag_BufferOverrun) != 0;
         acquisition_errors_.truncated_blocks += (b_hdr.flags & Flag_Truncated) != 0;
         acquisition_errors_.hardware_errors += (b_hdr.flags & Flag_HardwareError) != 0;
     }
     expected_seq_ = b_hdr.seq_id + 1;
-    if (flags) *flags = b_hdr.flags;
-    if (decoded_header) *decoded_header = b_hdr;
-    if (file_crc) *file_crc = block_file_crc;
+    if (flags) {
+        *flags = b_hdr.flags;
+    }
+    if (decoded_header) {
+        *decoded_header = b_hdr;
+    }
+    if (file_crc) {
+        *file_crc = block_file_crc;
+    }
     total_samples_per_channel_ += b_hdr.points_per_channel;
     ++valid_blocks_read_;
     return {};
@@ -529,10 +614,18 @@ std::expected<std::vector<core::SampleBatch>, ReadError> CaptureReader::read_all
 std::expected<void, ReadError> CaptureReader::verify_remaining() {
     for (;;) {
         auto next = process_next_block(nullptr);
-        if (next) continue;
-        if (next.error() != ReadError::EndOfFile) return std::unexpected(next.error());
-        if (gaps_detected_) return std::unexpected(ReadError::SequenceGap);
-        if (acquisition_errors_.first_sequence) return std::unexpected(ReadError::AcquisitionError);
+        if (next) {
+            continue;
+        }
+        if (next.error() != ReadError::EndOfFile) {
+            return std::unexpected(next.error());
+        }
+        if (gaps_detected_) {
+            return std::unexpected(ReadError::SequenceGap);
+        }
+        if (acquisition_errors_.first_sequence) {
+            return std::unexpected(ReadError::AcquisitionError);
+        }
         return {};
     }
 }
@@ -683,8 +776,12 @@ CaptureIntegrityReport CaptureReader::audit_integrity() {
     if (report.gaps_detected > 0) {
         report.status = CaptureIntegrityStatus::RecordedGaps;
         report.diagnostic_message = "Blocos verificados com lacunas registradas";
-        if (report.has_terminal_gap) report.diagnostic_message += ", incluindo lacuna terminal";
-        if (!report.has_completion_trailer) report.diagnostic_message += " e sem trailer de conclusao";
+        if (report.has_terminal_gap) {
+            report.diagnostic_message += ", incluindo lacuna terminal";
+        }
+        if (!report.has_completion_trailer) {
+            report.diagnostic_message += " e sem trailer de conclusao";
+        }
         return report;
     }
 

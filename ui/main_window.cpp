@@ -237,7 +237,9 @@ void MainWindow::setup_measurements_dock() {
 }
 
 void MainWindow::on_start_clicked() {
-    if (!sim_device_) return;
+    if (!sim_device_) {
+        return;
+    }
     if (!sim_device_->is_acquiring()) {
         (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
     }
@@ -333,7 +335,9 @@ void MainWindow::on_export_csv_clicked() {
         "captura_hantek.csv",
         "Arquivos CSV (*.csv);;Todos os Arquivos (*.*)"
     );
-    if (path.isEmpty()) return;
+    if (path.isEmpty()) {
+        return;
+    }
 
     core::SampleBatch batch;
     {
@@ -366,7 +370,9 @@ void MainWindow::on_export_csv_clicked() {
         for (size_t ch = 0; ch < 8; ++ch) {
             if (batch.has_voltage_samples(ch)) {
                 out << ",";
-                if (i < batch.channels[ch].size()) out << batch.channels[ch][i];
+                if (i < batch.channels[ch].size()) {
+                    out << batch.channels[ch][i];
+                }
             }
         }
         out << "\n";
@@ -412,11 +418,26 @@ void MainWindow::on_automotive_category_changed(int index) {
 
     for (const auto& p : presets) {
         bool match = (index == 0);
-        if (index == 1 && p.category == automotive::DiagnosticCategory::Ignition) match = true;
-        if (index == 2 && p.category == automotive::DiagnosticCategory::Actuators) match = true;
-        if (index == 3 && p.category == automotive::DiagnosticCategory::Sensors) match = true;
-        if (index == 4 && p.category == automotive::DiagnosticCategory::CommunicationBus) match = true;
-        if (index == 5 && p.category == automotive::DiagnosticCategory::ChargingStarting) match = true;
+        if (index == 1 &&
+            p.category == automotive::DiagnosticCategory::Ignition) {
+            match = true;
+        }
+        if (index == 2 &&
+            p.category == automotive::DiagnosticCategory::Actuators) {
+            match = true;
+        }
+        if (index == 3 &&
+            p.category == automotive::DiagnosticCategory::Sensors) {
+            match = true;
+        }
+        if (index == 4 &&
+            p.category == automotive::DiagnosticCategory::CommunicationBus) {
+            match = true;
+        }
+        if (index == 5 &&
+            p.category == automotive::DiagnosticCategory::ChargingStarting) {
+            match = true;
+        }
 
         if (match) {
             auto* item = new QListWidgetItem(QString::fromStdString(p.name), preset_list_);
@@ -426,13 +447,17 @@ void MainWindow::on_automotive_category_changed(int index) {
 }
 
 void MainWindow::on_preset_selected(QListWidgetItem* current, QListWidgetItem* /*previous*/) {
-    if (!current) return;
+    if (!current) {
+        return;
+    }
     current_preset_id_ = current->data(Qt::UserRole).toString().toStdString();
 }
 
 bool MainWindow::apply_automotive_preset(const std::string& preset_id) {
     auto p = automotive::PresetDatabase::find_by_id(preset_id);
-    if (!p.has_value()) return false;
+    if (!p.has_value()) {
+        return false;
+    }
 
     current_preset_id_ = preset_id;
     if (!p->reference_wfm_path.empty()) {
@@ -456,7 +481,9 @@ void MainWindow::on_timer_tick() {
         batch = latest_batch_;
     }
 
-    if (batch.empty()) return;
+    if (batch.empty()) {
+        return;
+    }
 
     // Atualiza waveforms no visualizador gráfico
     for (size_t ch = 0; ch < 8; ++ch) {

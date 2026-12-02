@@ -129,7 +129,9 @@ RpcClient& RpcClient::operator=(RpcClient&& other) noexcept {
 }
 
 void RpcClient::close() noexcept {
-    if (!impl_) return;
+    if (!impl_) {
+        return;
+    }
 #ifdef _WIN32
     if (impl_->handle != INVALID_HANDLE_VALUE) {
         CloseHandle(impl_->handle);
@@ -148,7 +150,9 @@ bool RpcClient::is_open() const noexcept {
 }
 
 bool RpcClient::write_raw(std::span<const std::uint8_t> bytes) {
-    if (!impl_) return false;
+    if (!impl_) {
+        return false;
+    }
     std::size_t written = 0;
     while (written < bytes.size()) {
 #ifdef _WIN32
@@ -172,7 +176,9 @@ bool RpcClient::write_raw(std::span<const std::uint8_t> bytes) {
 }
 
 std::expected<RpcClient::RawFrame, std::string> RpcClient::read_next_frame() {
-    if (!impl_) return std::unexpected("RPC client not connected");
+    if (!impl_) {
+        return std::unexpected("RPC client not connected");
+    }
     std::array<std::uint8_t, 16384> buf{};
     while (true) {
         if (auto next = impl_->assembler.next()) {

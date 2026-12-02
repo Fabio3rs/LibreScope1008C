@@ -79,13 +79,17 @@ public:
             revision_ = reply->revision;
             if (reply->has_data) {
                 result.fresh = true;
-                for (const auto& channel : reply->channels) result.samples += channel.analysis.size();
+                for (const auto &channel : reply->channels) {
+                    result.samples += channel.analysis.size();
+                }
             }
             result.decode_ms = std::chrono::duration<double, std::milli>(client_.last_decode()).count();
         });
         QElapsedTimer clock;
         clock.start();
-        while (!done && client_.is_connected() && clock.elapsed() < 5000) client_.wait_for_frames(5);
+        while (!done && client_.is_connected() && clock.elapsed() < 5000) {
+            client_.wait_for_frames(5);
+        }
         result.bytes = client_.bytes_received() - before;
         return done && !failed;
     }
@@ -97,7 +101,9 @@ public:
             result.fresh = frame.has_data;
             result.bytes = client_.bytes_received() - received_;
             received_ = client_.bytes_received();
-            for (const auto& channel : frame.channels) result.samples += channel.analysis.size();
+            for (const auto &channel : frame.channels) {
+                result.samples += channel.analysis.size();
+            }
             result.decode_ms = std::chrono::duration<double, std::milli>(client_.last_decode()).count();
             double age_ms = 0;
             if (frame.host_arrival_ns) {
@@ -116,7 +122,9 @@ public:
 private:
     std::uint64_t received_{0};
     bool ok(const auto& reply) {
-        if (reply) return true;
+        if (reply) {
+            return true;
+        }
         error_ = reply.error().message;
         return false;
     }

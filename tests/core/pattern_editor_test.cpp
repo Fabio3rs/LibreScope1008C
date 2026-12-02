@@ -68,7 +68,9 @@ TEST(PatternEditorTest, ConcurrentReaders) {
                 const auto copy = editor.snapshot();
                 const auto first = copy.get_point_mask(0);
                 for (std::size_t p = 1; p < copy.point_count(); p += 97) {
-                    if (copy.get_point_mask(p) != first) ++bad;
+                    if (copy.get_point_mask(p) != first) {
+                        ++bad;
+                    }
                 }
             }
         });
@@ -81,6 +83,8 @@ TEST(PatternEditorTest, ConcurrentReaders) {
         });
     }
     stop = true;
-    for (auto& reader : readers) reader.join();
+    for (auto &reader : readers) {
+        reader.join();
+    }
     EXPECT_EQ(bad.load(), 0);
 }

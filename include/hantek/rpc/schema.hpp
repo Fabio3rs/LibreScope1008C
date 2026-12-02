@@ -22,11 +22,18 @@ template <class T> void describe(std::string& out) { WireSchema<T>::write(out); 
 
 namespace detail {
 template <class T> constexpr const char* scalar_name() {
-    if constexpr (std::is_same_v<T, bool>) return "bool";
-    else if constexpr (std::is_floating_point_v<T>) return sizeof(T) == 4 ? "f32" : "f64";
-    else if constexpr (std::is_signed_v<T>)
+    if constexpr (std::is_same_v<T, bool>) {
+        return "bool";
+    } else if constexpr (std::is_floating_point_v<T>) {
+        return sizeof(T) == 4 ? "f32" : "f64";
+    } else if constexpr (std::is_signed_v<T>) {
         return sizeof(T) == 1 ? "i8" : sizeof(T) == 2 ? "i16" : sizeof(T) == 4 ? "i32" : "i64";
-    else return sizeof(T) == 1 ? "u8" : sizeof(T) == 2 ? "u16" : sizeof(T) == 4 ? "u32" : "u64";
+    } else {
+        return sizeof(T) == 1   ? "u8"
+               : sizeof(T) == 2 ? "u16"
+               : sizeof(T) == 4 ? "u32"
+                                : "u64";
+    }
 }
 } // namespace detail
 
@@ -39,8 +46,10 @@ template <WireEnumeration E> struct WireSchema<E> {
         out += "{\"enum\":\"" + std::string(detail::scalar_name<std::underlying_type_t<E>>()) + '"';
         if constexpr (requires { WireEnum<E>::names; }) {
             out += ",\"names\":[";
-            for (std::size_t i = 0; i < WireEnum<E>::names.size(); ++i)
-                out += (i ? ",\"" : "\"") + std::string(WireEnum<E>::names[i]) + '"';
+            for (std::size_t i = 0; i < WireEnum<E>::names.size(); ++i) {
+                out += (i ? ",\"" : "\"") + std::string(WireEnum<E>::names[i]) +
+                       '"';
+            }
             out += ']';
         }
         out += '}';
@@ -101,7 +110,9 @@ template <class... Contracts> std::string contract_schema() {
     std::string out = "{\"protocol_version\":" + std::to_string(protocol_version) + ",\"contracts\":{";
     bool first = true;
     const auto one = [&]<class C>() {
-        if (!std::exchange(first, false)) out += ',';
+        if (!std::exchange(first, false)) {
+            out += ',';
+        }
         out += '"' + std::string(C::name) + "\":{\"id\":" + std::to_string(C::id);
         if constexpr (requires { typename C::request_type; }) {
             out += ",\"request\":";

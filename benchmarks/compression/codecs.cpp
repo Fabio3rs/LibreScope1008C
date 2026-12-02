@@ -81,26 +81,38 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
     stats = {};
     size_t pos = 0;
     while (pos < data.size()) {
-        if (pos + 4 > data.size()) return false;
+        if (pos + 4 > data.size()) {
+            return false;
+        }
         const uint32_t magic = read_le32(data.data() + pos);
         if (magic >= 0x184D2A50u && magic <= 0x184D2A5Fu) {
-            if (pos + 8 > data.size()) return false;
+            if (pos + 8 > data.size()) {
+                return false;
+            }
             const uint32_t skip_len = read_le32(data.data() + pos + 4);
             pos += 8;
-            if (skip_len > data.size() - pos) return false;
+            if (skip_len > data.size() - pos) {
+                return false;
+            }
             pos += skip_len;
             ++stats.skippable_frames;
             continue;
         }
-        if (magic != 0xFD2FB528u) return false;
+        if (magic != 0xFD2FB528u) {
+            return false;
+        }
         ++stats.frames;
         const size_t frame_size = ZSTD_findFrameCompressedSize(data.data() + pos, data.size() - pos);
-        if (ZSTD_isError(frame_size) || frame_size > data.size() - pos) return false;
+        if (ZSTD_isError(frame_size) || frame_size > data.size() - pos) {
+            return false;
+        }
         const size_t frame_end = pos + frame_size;
 
         // Parse RFC 8878 Frame_Header_Descriptor
         size_t cur = pos + 4;
-        if (cur >= frame_end) return false;
+        if (cur >= frame_end) {
+            return false;
+        }
         const uint8_t fhd = data[cur++];
         const uint8_t fcs_flag = (fhd >> 6) & 0x03u;
         const bool single_segment = (fhd >> 5) & 0x01u;
@@ -108,25 +120,38 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
         const uint8_t dict_id_flag = fhd & 0x03u;
 
         if (!single_segment) {
-            if (cur >= frame_end) return false;
+            if (cur >= frame_end) {
+                return false;
+            }
             ++cur; // Window_Descriptor
         }
         static constexpr size_t dict_sizes[4] = {0, 1, 2, 4};
         const size_t did_size = dict_sizes[dict_id_flag];
-        if (cur + did_size > frame_end) return false;
+        if (cur + did_size > frame_end) {
+            return false;
+        }
         cur += did_size;
 
         size_t fcs_size = 0;
-        if (fcs_flag == 0) fcs_size = single_segment ? 1 : 0;
-        else if (fcs_flag == 1) fcs_size = 2;
-        else if (fcs_flag == 2) fcs_size = 4;
-        else fcs_size = 8;
-        if (cur + fcs_size > frame_end) return false;
+        if (fcs_flag == 0) {
+            fcs_size = single_segment ? 1 : 0;
+        } else if (fcs_flag == 1) {
+            fcs_size = 2;
+        } else if (fcs_flag == 2) {
+            fcs_size = 4;
+        } else {
+            fcs_size = 8;
+        }
+        if (cur + fcs_size > frame_end) {
+            return false;
+        }
         cur += fcs_size;
 
         const size_t blocks_limit = frame_end - (content_checksum ? 4 : 0);
         while (cur < blocks_limit) {
-            if (cur + 3 > blocks_limit) return false;
+            if (cur + 3 > blocks_limit) {
+                return false;
+            }
             const uint32_t bh = static_cast<uint32_t>(read_le_n(data.data() + cur, 3));
             cur += 3;
             const bool last_block = (bh & 0x01u) != 0;
@@ -153,9 +178,13 @@ bool inspect_zstd_stream_blocks(std::span<const uint8_t> data, ZstdInternalBlock
                 ++stats.reserved_blocks;
                 return false;
             }
-            if (payload_in_stream > blocks_limit - cur) return false;
+            if (payload_in_stream > blocks_limit - cur) {
+                return false;
+            }
             cur += payload_in_stream;
-            if (last_block) break;
+            if (last_block) {
+                break;
+            }
         }
         pos = frame_end;
     }
@@ -170,10 +199,18 @@ struct CodecContext::Impl {
     std::vector<int32_t> flac_pcm;
 
     ~Impl() {
-        if (cdict) ZSTD_freeCDict(cdict);
-        if (ddict) ZSTD_freeDDict(ddict);
-        if (cctx) ZSTD_freeCCtx(cctx);
-        if (dctx) ZSTD_freeDCtx(dctx);
+        if (cdict) {
+            ZSTD_freeCDict(cdict);
+        }
+        if (ddict) {
+            ZSTD_freeDDict(ddict);
+        }
+        if (cctx) {
+            ZSTD_freeCCtx(cctx);
+        }
+        if (dctx) {
+            ZSTD_freeDCtx(dctx);
+        }
     }
 };
 
@@ -195,22 +232,34 @@ bool CodecContext::compress(
         return true;
 
     case CodecId::Zstd: {
-        if (!impl_->cctx) return false;
+        if (!impl_->cctx) {
+            return false;
+        }
         ZSTD_CCtx_reset(impl_->cctx, ZSTD_reset_session_only);
-        if (ZSTD_isError(ZSTD_CCtx_setParameter(impl_->cctx, ZSTD_c_compressionLevel, level))) return false;
-        if (ZSTD_isError(ZSTD_CCtx_setParameter(impl_->cctx, ZSTD_c_checksumFlag, zstd_checksum ? 1 : 0))) return false;
+        if (ZSTD_isError(ZSTD_CCtx_setParameter(
+                impl_->cctx, ZSTD_c_compressionLevel, level))) {
+            return false;
+        }
+        if (ZSTD_isError(ZSTD_CCtx_setParameter(
+                impl_->cctx, ZSTD_c_checksumFlag, zstd_checksum ? 1 : 0))) {
+            return false;
+        }
         const int workers = threads > 1 ? threads : 0;
         (void)ZSTD_CCtx_setParameter(impl_->cctx, ZSTD_c_nbWorkers, workers);
         const size_t bound = ZSTD_compressBound(input.size());
         output.resize(bound);
         const size_t res = ZSTD_compress2(impl_->cctx, output.data(), output.size(), input.data(), input.size());
-        if (ZSTD_isError(res)) return false;
+        if (ZSTD_isError(res)) {
+            return false;
+        }
         output.resize(res);
         return true;
     }
 
     case CodecId::Lz4: {
-        if (input.size() > static_cast<size_t>(LZ4_MAX_INPUT_SIZE)) return false;
+        if (input.size() > static_cast<size_t>(LZ4_MAX_INPUT_SIZE)) {
+            return false;
+        }
         const int src_sz = static_cast<int>(input.size());
         const int bound = LZ4_compressBound(src_sz);
         output.resize(static_cast<size_t>(bound));
@@ -219,13 +268,17 @@ bool CodecContext::compress(
             reinterpret_cast<const char*>(input.data()),
             reinterpret_cast<char*>(output.data()),
             src_sz, bound, accel);
-        if (res <= 0) return false;
+        if (res <= 0) {
+            return false;
+        }
         output.resize(static_cast<size_t>(res));
         return true;
     }
 
     case CodecId::Lz4Hc: {
-        if (input.size() > static_cast<size_t>(LZ4_MAX_INPUT_SIZE)) return false;
+        if (input.size() > static_cast<size_t>(LZ4_MAX_INPUT_SIZE)) {
+            return false;
+        }
         const int src_sz = static_cast<int>(input.size());
         const int bound = LZ4_compressBound(src_sz);
         output.resize(static_cast<size_t>(bound));
@@ -234,7 +287,9 @@ bool CodecContext::compress(
             reinterpret_cast<const char*>(input.data()),
             reinterpret_cast<char*>(output.data()),
             src_sz, bound, hc_level);
-        if (res <= 0) return false;
+        if (res <= 0) {
+            return false;
+        }
         output.resize(static_cast<size_t>(res));
         return true;
     }
@@ -285,15 +340,21 @@ bool CodecContext::decompress(
     size_t expected_raw_size,
     std::vector<uint8_t>& output) {
     constexpr size_t kMaxCodecRawBytes = 64ULL * 1024 * 1024;
-    if (expected_raw_size > kMaxCodecRawBytes) return false;
+    if (expected_raw_size > kMaxCodecRawBytes) {
+        return false;
+    }
     switch (codec) {
     case CodecId::None:
-        if (input.size() != expected_raw_size) return false;
+        if (input.size() != expected_raw_size) {
+            return false;
+        }
         output.assign(input.begin(), input.end());
         return true;
 
     case CodecId::Zstd: {
-        if (!impl_->dctx) return false;
+        if (!impl_->dctx) {
+            return false;
+        }
         const unsigned long long fcs = ZSTD_getFrameContentSize(input.data(), input.size());
         if (fcs == ZSTD_CONTENTSIZE_ERROR ||
             (fcs != ZSTD_CONTENTSIZE_UNKNOWN && fcs != expected_raw_size)) {
@@ -302,7 +363,9 @@ bool CodecContext::decompress(
         output.resize(expected_raw_size);
         const size_t res = ZSTD_decompressDCtx(
             impl_->dctx, output.data(), output.size(), input.data(), input.size());
-        if (ZSTD_isError(res) || res != expected_raw_size) return false;
+        if (ZSTD_isError(res) || res != expected_raw_size) {
+            return false;
+        }
         return true;
     }
 
@@ -313,7 +376,9 @@ bool CodecContext::decompress(
             return false;
         }
         output.resize(expected_raw_size);
-        if (expected_raw_size == 0) return input.empty();
+        if (expected_raw_size == 0) {
+            return input.empty();
+        }
         const int res = LZ4_decompress_safe(
             reinterpret_cast<const char*>(input.data()),
             reinterpret_cast<char*>(output.data()),
@@ -357,7 +422,9 @@ bool CodecContext::decompress(
 
 bool CodecContext::set_zstd_dictionary(std::span<const uint8_t> dict_bytes, int level) {
     clear_zstd_dictionary();
-    if (dict_bytes.empty()) return true;
+    if (dict_bytes.empty()) {
+        return true;
+    }
     impl_->cdict = ZSTD_createCDict(dict_bytes.data(), dict_bytes.size(), level);
     impl_->ddict = ZSTD_createDDict(dict_bytes.data(), dict_bytes.size());
     return impl_->cdict != nullptr && impl_->ddict != nullptr;
@@ -375,17 +442,23 @@ void CodecContext::clear_zstd_dictionary() {
 }
 
 bool CodecContext::compress_zstd_dict(std::span<const uint8_t> input, std::vector<uint8_t>& output) {
-    if (!impl_->cctx || !impl_->cdict) return false;
+    if (!impl_->cctx || !impl_->cdict) {
+        return false;
+    }
     output.resize(ZSTD_compressBound(input.size()));
     const size_t res = ZSTD_compress_usingCDict(
         impl_->cctx, output.data(), output.size(), input.data(), input.size(), impl_->cdict);
-    if (ZSTD_isError(res)) return false;
+    if (ZSTD_isError(res)) {
+        return false;
+    }
     output.resize(res);
     return true;
 }
 
 bool CodecContext::decompress_zstd_dict(std::span<const uint8_t> input, size_t expected_raw_size, std::vector<uint8_t>& output) {
-    if (!impl_->dctx || !impl_->ddict) return false;
+    if (!impl_->dctx || !impl_->ddict) {
+        return false;
+    }
     output.resize(expected_raw_size);
     const size_t res = ZSTD_decompress_usingDDict(
         impl_->dctx, output.data(), output.size(), input.data(), input.size(), impl_->ddict);
@@ -562,13 +635,17 @@ bool train_zstd_dictionary(
     std::span<const size_t> sample_sizes,
     size_t dict_capacity_bytes,
     std::vector<uint8_t>& out_dict) {
-    if (sample_sizes.empty() || dict_capacity_bytes < 256) return false;
+    if (sample_sizes.empty() || dict_capacity_bytes < 256) {
+        return false;
+    }
     out_dict.resize(dict_capacity_bytes);
     const size_t res = ZDICT_trainFromBuffer(
         out_dict.data(), out_dict.size(),
         concatenated_samples.data(), sample_sizes.data(),
         static_cast<unsigned>(sample_sizes.size()));
-    if (ZDICT_isError(res)) return false;
+    if (ZDICT_isError(res)) {
+        return false;
+    }
     out_dict.resize(res);
     return true;
 }

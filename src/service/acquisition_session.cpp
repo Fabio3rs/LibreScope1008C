@@ -45,22 +45,37 @@ void AcquisitionSession::refresh() {
         } else {
             state_ = State::Finished;
         }
-        if (cancel_pending_) single_mode_ = false;
+        if (cancel_pending_) {
+            single_mode_ = false;
+        }
         cancel_pending_ = false;
         return;
     }
-    if (state_ == State::Stopping || !worker_.joinable()) return;
-    const auto preview_state = preview_.get_state();
-    if (state_ == State::Starting) {
-        if (single_mode_) state_ = State::Armed;
-        else if (preview_.recording) state_ = State::Recording;
-        else state_ = preview_state == Preview::State::Armed ? State::Armed : State::Acquiring;
+    if (state_ == State::Stopping || !worker_.joinable()) {
         return;
     }
-    if (single_mode_ && preview_state == Preview::State::Completed) state_ = State::Stopping;
-    else if (single_mode_ && preview_state == Preview::State::Armed) state_ = State::Armed;
-    else if (preview_.recording) state_ = State::Recording;
-    else state_ = preview_state == Preview::State::Armed ? State::Armed : State::Acquiring;
+    const auto preview_state = preview_.get_state();
+    if (state_ == State::Starting) {
+        if (single_mode_) {
+            state_ = State::Armed;
+        } else if (preview_.recording) {
+            state_ = State::Recording;
+        } else {
+            state_ = preview_state == Preview::State::Armed ? State::Armed
+                                                            : State::Acquiring;
+        }
+        return;
+    }
+    if (single_mode_ && preview_state == Preview::State::Completed) {
+        state_ = State::Stopping;
+    } else if (single_mode_ && preview_state == Preview::State::Armed) {
+        state_ = State::Armed;
+    } else if (preview_.recording) {
+        state_ = State::Recording;
+    } else {
+        state_ = preview_state == Preview::State::Armed ? State::Armed
+                                                        : State::Acquiring;
+    }
 }
 
 api::ServiceStatus AcquisitionSession::status_locked(const Preview::GapStatus* gap_snapshot) const {
@@ -91,10 +106,15 @@ api::ServiceStatus AcquisitionSession::status_locked(const Preview::GapStatus* g
     if (gaps.last) {
         s.gaps.expected_sequence = gaps.last->first;
         s.gaps.resumed_sequence = gaps.last->second;
-        if (gaps.last_host_recovery_ns) s.gaps.host_recovery_ns = *gaps.last_host_recovery_ns;
+        if (gaps.last_host_recovery_ns) {
+            s.gaps.host_recovery_ns = *gaps.last_host_recovery_ns;
+        }
     }
-    if (const auto& cause = gaps.pending ? gaps.pending_usb_cause : gaps.last_usb_cause)
-        s.gaps.usb_cause = api::UsbGapCause{cause->error, cause->opcode, cause->inbound};
+    if (const auto &cause =
+            gaps.pending ? gaps.pending_usb_cause : gaps.last_usb_cause) {
+        s.gaps.usb_cause =
+            api::UsbGapCause{cause->error, cause->opcode, cause->inbound};
+    }
     s.generator = generator_;
     s.generator.points = static_cast<std::uint32_t>(generator_.points);
     return s;
@@ -109,32 +129,51 @@ api::ServiceStatus AcquisitionSession::status() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::AcquisitionConfig& c) {
     std::lock_guard lock(mutex_);
     refresh();
-    if (worker_.joinable()) return reject("acquisition in progress");
+    if (worker_.joinable()) {
+        return reject("acquisition in progress");
+    }
     const bool usb = c.device == api::Device::Usb;
     const bool triggered = c.mode == core::AcquisitionMode::Triggered;
     const bool triggered_usb = usb && triggered;
     if (c.rate >= core::selectable_sample_rates.size() || c.channel_mask == 0 ||
-        (c.storage == api::Storage::Raw && !usb))
+        (c.storage == api::Storage::Raw && !usb)) {
         return reject("invalid acquisition configuration");
+    }
     const auto code = core::selectable_sample_rates[c.rate];
     if ((usb && !protocol::supports_usb_rate(c.mode, code)) ||
-        (!usb && (c.mode == core::AcquisitionMode::Scan || code == core::SampleRateCode::Rate_Roll)))
+        (!usb && (c.mode == core::AcquisitionMode::Scan ||
+                  code == core::SampleRateCode::Rate_Roll))) {
         return reject("unsupported rate or mode for selected device");
-    if (c.single.value_or(false) && !triggered) return reject("Single requires Triggered acquisition");
-    if (c.trigger && !triggered_usb) return reject("trigger settings require USB triggered acquisition");
-    const auto trigger = triggered_usb ? c.trigger.value_or(api::TriggerSettings{}) : api::TriggerSettings{};
-    if (trigger.pre_trigger_percent > 100 || (c.rate == 0 && trigger.pre_trigger_percent != 50))
-        return reject("pre_trigger_percent requires an integer 0..100, or 50 at rate 0");
-    const auto active = [&](std::size_t ch) { return (c.channel_mask >> ch) & 1u; };
-    if (trigger.channel > 8 || (trigger.channel && !active(trigger.channel - 1u)))
-        return reject("trigger_channel requires an active USB triggered input from 1 to 8");
-    for (std::size_t ch = 0; ch < 8; ++ch) {
-        if (c.ranges[ch] != core::VoltageRange::Range_20V && (!usb || !active(ch)))
-            return reject("channel ranges require active USB inputs");
-        if (c.probes[ch] != calibration::ProbeType::Voltage1X && !active(ch))
-            return reject("channel probes require active inputs");
     }
-    if (c.invert_mask & ~c.channel_mask) return reject("channel inverts require active inputs");
+    if (c.single.value_or(false) && !triggered) {
+        return reject("Single requires Triggered acquisition");
+    }
+    if (c.trigger && !triggered_usb) {
+        return reject("trigger settings require USB triggered acquisition");
+    }
+    const auto trigger = triggered_usb ? c.trigger.value_or(api::TriggerSettings{}) : api::TriggerSettings{};
+    if (trigger.pre_trigger_percent > 100 ||
+        (c.rate == 0 && trigger.pre_trigger_percent != 50)) {
+        return reject(
+            "pre_trigger_percent requires an integer 0..100, or 50 at rate 0");
+    }
+    const auto active = [&](std::size_t ch) { return (c.channel_mask >> ch) & 1u; };
+    if (trigger.channel > 8 ||
+        (trigger.channel && !active(trigger.channel - 1u))) {
+        return reject("trigger_channel requires an active USB triggered input from 1 to 8");
+    }
+    for (std::size_t ch = 0; ch < 8; ++ch) {
+        if (c.ranges[ch] != core::VoltageRange::Range_20V &&
+            (!usb || !active(ch))) {
+            return reject("channel ranges require active USB inputs");
+        }
+        if (c.probes[ch] != calibration::ProbeType::Voltage1X && !active(ch)) {
+            return reject("channel probes require active inputs");
+        }
+    }
+    if (c.invert_mask & ~c.channel_mask) {
+        return reject("channel inverts require active inputs");
+    }
     const int source_channel = trigger.channel ? trigger.channel : std::countr_zero(c.channel_mask) + 1;
     core::ChannelConfig trigger_input;
     trigger_input.range = c.ranges[static_cast<std::size_t>(source_channel - 1)];
@@ -142,70 +181,112 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure(const api::Acquisi
         calibration::get_standard_probe(c.probes[static_cast<std::size_t>(source_channel - 1)]).scale_factor);
     const bool source_inverted = (c.invert_mask >> (source_channel - 1)) & 1u;
     const auto level = static_cast<float>(source_inverted ? -trigger.level_volts : trigger.level_volts);
-    if (triggered_usb && (!std::isfinite(trigger.level_volts) ||
-                          std::abs(trigger.level_volts) > std::numeric_limits<float>::max() ||
-                          !protocol::trigger_level_code(trigger_input, level)))
-        return reject("trigger_level_volts must lie within the trigger input range");
+    if (triggered_usb &&
+        (!std::isfinite(trigger.level_volts) ||
+         std::abs(trigger.level_volts) > std::numeric_limits<float>::max() ||
+         !protocol::trigger_level_code(trigger_input, level))) {
+        return reject(
+            "trigger_level_volts must lie within the trigger input range");
+    }
     const auto device = std::string(api::to_string(c.device));
     const auto configured_rate = configured_channel_rate_hz(device, c.mode, code,
                                                              static_cast<std::uint8_t>(std::popcount(c.channel_mask)));
-    if (c.sim_ch1_hz && (usb || !active(0) || !(*c.sim_ch1_hz > 0 && *c.sim_ch1_hz < configured_rate / 2)))
+    if (c.sim_ch1_hz &&
+        (usb || !active(0) ||
+         !(*c.sim_ch1_hz > 0 && *c.sim_ch1_hz < configured_rate / 2))) {
         return reject("sim_ch1_hz requires simulated CH1 and a positive frequency below Nyquist");
-    if (c.device != config_.device && generator_may_be_active())
+    }
+    if (c.device != config_.device && generator_may_be_active()) {
         return reject("stop the generator before changing device");
-    if (c.history_bytes && *c.history_bytes > 512u * 1024 * 1024)
+    }
+    if (c.history_bytes && *c.history_bytes > 512u * 1024 * 1024) {
         return reject("history_bytes requires bytes from 0 to 512 MiB");
+    }
 
-    if (c.history_bytes) history_budget_ = static_cast<std::size_t>(*c.history_bytes);
-    if (c.device != config_.device) release_generator_device();
+    if (c.history_bytes) {
+        history_budget_ = static_cast<std::size_t>(*c.history_bytes);
+    }
+    if (c.device != config_.device) {
+        release_generator_device();
+    }
     config_ = c;
     config_.trigger = triggered_usb ? std::optional{trigger} : std::nullopt;
     config_.history_bytes.reset();
     config_.record.reset();
     config_.single.reset();
     channel_rate_hz_ = configured_rate;
-    if (c.record) record_enabled_ = *c.record;
-    if (!triggered) single_mode_ = false;
-    else if (c.single) single_mode_ = *c.single;
-    else if (trigger.mode == api::TriggerMode::Single) single_mode_ = true;
+    if (c.record) {
+        record_enabled_ = *c.record;
+    }
+    if (!triggered) {
+        single_mode_ = false;
+    } else if (c.single) {
+        single_mode_ = *c.single;
+    } else if (trigger.mode == api::TriggerMode::Single) {
+        single_mode_ = true;
+    }
     return status_locked();
 }
 
 rpc::Result<api::ServiceStatus> AcquisitionSession::start(const api::StartRequest& request, std::string_view directory) {
     std::lock_guard lock(mutex_);
     refresh();
-    if (worker_.joinable()) return reject("acquisition in progress");
-    if (generator_may_be_active()) return reject("stop the generator before starting acquisition");
+    if (worker_.joinable()) {
+        return reject("acquisition in progress");
+    }
+    if (generator_may_be_active()) {
+        return reject("stop the generator before starting acquisition");
+    }
     const auto& o = request.recording;
     const bool recording = request.record.value_or(record_enabled_);
     if ((o.rotate_bytes && (!recording || *o.rotate_bytes == 0)) ||
-        (o.rotate_seconds && (!recording || *o.rotate_seconds == 0)))
-        return reject("rotation limits require recording and positive integer values");
-    if (o.disk_reserve_bytes && !recording) return reject("disk_reserve_bytes requires recording");
-    if (o.queue_blocks && (!recording || *o.queue_blocks < recording::RecordingQueue::min_capacity ||
-                           *o.queue_blocks > recording::RecordingQueue::max_capacity_limit))
+        (o.rotate_seconds && (!recording || *o.rotate_seconds == 0))) {
+        return reject(
+            "rotation limits require recording and positive integer values");
+    }
+    if (o.disk_reserve_bytes && !recording) {
+        return reject("disk_reserve_bytes requires recording");
+    }
+    if (o.queue_blocks &&
+        (!recording ||
+         *o.queue_blocks < recording::RecordingQueue::min_capacity ||
+         *o.queue_blocks > recording::RecordingQueue::max_capacity_limit)) {
         return reject("queue_blocks requires recording and an integer between 2 and 4096");
-    if (o.flush_ms && (!recording || *o.flush_ms == 0 || *o.flush_ms > 60'000))
-        return reject("flush_ms requires recording and an integer between 1 and 60000");
-    if (o.queue_policy != api::QueuePolicy::Default && !recording)
-        return reject("queue_policy requires recording and one of stop, drop, or block");
-    if (o.sync_on_close && !recording) return reject("sync_on_close requires an enabled recording");
+    }
+    if (o.flush_ms &&
+        (!recording || *o.flush_ms == 0 || *o.flush_ms > 60'000)) {
+        return reject(
+            "flush_ms requires recording and an integer between 1 and 60000");
+    }
+    if (o.queue_policy != api::QueuePolicy::Default && !recording) {
+        return reject(
+            "queue_policy requires recording and one of stop, drop, or block");
+    }
+    if (o.sync_on_close && !recording) {
+        return reject("sync_on_close requires an enabled recording");
+    }
     const bool requested_single = request.single.value_or(
         config_.trigger && config_.trigger->mode == api::TriggerMode::Single);
-    if (requested_single && config_.mode != core::AcquisitionMode::Triggered)
+    if (requested_single && config_.mode != core::AcquisitionMode::Triggered) {
         return reject("Single requires Triggered acquisition");
+    }
     auto destination = directory_;
     if (!directory.empty()) {
-        if (!recording || directory.find('\0') != std::string_view::npos)
+        if (!recording || directory.find('\0') != std::string_view::npos) {
             return reject("Pasta de gravação inválida");
+        }
         try {
             destination = std::filesystem::path(std::u8string(directory.begin(), directory.end()));
             std::error_code error;
-            if (!destination.is_absolute() || !std::filesystem::is_directory(destination, error))
-                return reject("A pasta de gravação não existe ou está inacessível");
+            if (!destination.is_absolute() ||
+                !std::filesystem::is_directory(destination, error)) {
+                return reject(
+                    "A pasta de gravação não existe ou está inacessível");
+            }
             core::StagedOutput probe;
-            if (!probe.prepare(destination / ".librescope-write-test", true))
+            if (!probe.prepare(destination / ".librescope-write-test", true)) {
                 return reject("Sem permissão para gravar na pasta escolhida");
+            }
         } catch (const std::exception&) {
             return reject("Não foi possível acessar a pasta de gravação");
         }
@@ -228,8 +309,13 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
         const auto path = (directory / name.str()).u8string();
         output.assign(path.begin(), path.end());
         file_ = output;
-        if (o.rotate_bytes || o.rotate_seconds || o.disk_reserve_bytes) manifest_ = output + ".manifest.json";
-        if (o.rotate_bytes || o.rotate_seconds) file_.insert(file_.size() - std::string_view(".lsrec").size(), "_part0001");
+        if (o.rotate_bytes || o.rotate_seconds || o.disk_reserve_bytes) {
+            manifest_ = output + ".manifest.json";
+        }
+        if (o.rotate_bytes || o.rotate_seconds) {
+            file_.insert(file_.size() - std::string_view(".lsrec").size(),
+                         "_part0001");
+        }
     } else {
         file_.clear();
     }
@@ -254,10 +340,18 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
         run.rotate_seconds = o.rotate_seconds.value_or(0);
         run.disk_reserve_bytes = o.disk_reserve_bytes;
         run.sync_on_close = o.sync_on_close;
-        if (o.queue_blocks) run.queue_blocks = *o.queue_blocks;
-        if (o.flush_ms) run.flush_ms = *o.flush_ms;
-        if (o.queue_policy == api::QueuePolicy::Drop) run.queue_policy = recording::QueueOverflowPolicy::DropAndRecordGap;
-        if (o.queue_policy == api::QueuePolicy::Block) run.queue_policy = recording::QueueOverflowPolicy::BlockProducer;
+        if (o.queue_blocks) {
+            run.queue_blocks = *o.queue_blocks;
+        }
+        if (o.flush_ms) {
+            run.flush_ms = *o.flush_ms;
+        }
+        if (o.queue_policy == api::QueuePolicy::Drop) {
+            run.queue_policy = recording::QueueOverflowPolicy::DropAndRecordGap;
+        }
+        if (o.queue_policy == api::QueuePolicy::Block) {
+            run.queue_policy = recording::QueueOverflowPolicy::BlockProducer;
+        }
     }
     run.single_mode = single_mode_;
     if (const auto& t = config_.trigger) {
@@ -265,7 +359,9 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
         run.trigger_edge = t->edge == api::TriggerEdge::Falling ? core::TriggerSlope::Falling : core::TriggerSlope::Rising;
         run.pre_trigger = t->pre_trigger_percent;
         run.trigger_level = static_cast<float>(t->level_volts);
-        if (t->channel) run.trigger_channel = t->channel;
+        if (t->channel) {
+            run.trigger_channel = t->channel;
+        }
     }
     for (std::size_t ch = 0; ch < 8; ++ch) {
         if (config_.ranges[ch] != core::VoltageRange::Range_20V) {
@@ -286,7 +382,9 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
     preview_.blocks = 0;
     preview_.recording = record_enabled_;
     preview_.is_single = single_mode_;
-    if (single_mode_) preview_.set_state(Preview::State::Armed);
+    if (single_mode_) {
+        preview_.set_state(Preview::State::Armed);
+    }
     worker_error_.clear();
     last_error_.clear();
     state_ = single_mode_ ? State::Armed : (record_enabled_ ? State::Starting : State::Acquiring);
@@ -298,7 +396,9 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_worker(
             if (run_acquisition(std::move(run), running, &preview_, errors, stop)) {
                 worker_error_ = errors.str();
                 worker_error_.erase(worker_error_.find_last_not_of(" \r\n\t") + 1);
-                if (worker_error_.empty()) worker_error_ = "acquisition error";
+                if (worker_error_.empty()) {
+                    worker_error_ = "acquisition error";
+                }
             }
         } catch (const std::exception& e) {
             worker_error_ = e.what();
@@ -340,8 +440,12 @@ api::ServiceStatus AcquisitionSession::cancel() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
     std::lock_guard lock(mutex_);
     refresh();
-    if (worker_.joinable()) return reject("stop acquisition before reconnecting");
-    if (generator_may_be_active()) return reject("stop the generator before reconnecting");
+    if (worker_.joinable()) {
+        return reject("stop acquisition before reconnecting");
+    }
+    if (generator_may_be_active()) {
+        return reject("stop the generator before reconnecting");
+    }
     release_generator_device();
     return status_locked();
 }
@@ -349,7 +453,9 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::reconnect() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure_history(std::uint64_t bytes) {
     std::lock_guard lock(mutex_);
     refresh();
-    if (bytes > 512u * 1024 * 1024) return reject("history_bytes requires bytes from 0 to 512 MiB");
+    if (bytes > 512u * 1024 * 1024) {
+        return reject("history_bytes requires bytes from 0 to 512 MiB");
+    }
     if (history_budget_ != bytes || preview_.history.status().budget != bytes) {
         preview_.history.reset(static_cast<std::size_t>(bytes));
         history_budget_ = static_cast<std::size_t>(bytes);

@@ -11,32 +11,44 @@ void CursorEngine::changed() {
 }
 
 void CursorEngine::set_mode(int mode) {
-    if (mode_ == mode || mode < 0 || mode > 4) return;
+    if (mode_ == mode || mode < 0 || mode > 4) {
+        return;
+    }
     mode_ = mode;
     changed();
 }
 void CursorEngine::set_source_index(int source) {
-    if (source_index_ == source || source < 0 || source > 9) return;
+    if (source_index_ == source || source < 0 || source > 9) {
+        return;
+    }
     source_index_ = source;
     changed();
 }
 void CursorEngine::set_time1(double t) {
-    if (time1_ == t) return;
+    if (time1_ == t) {
+        return;
+    }
     time1_ = t;
     changed();
 }
 void CursorEngine::set_time2(double t) {
-    if (time2_ == t) return;
+    if (time2_ == t) {
+        return;
+    }
     time2_ = t;
     changed();
 }
 void CursorEngine::set_voltage1(double v) {
-    if (voltage1_ == v) return;
+    if (voltage1_ == v) {
+        return;
+    }
     voltage1_ = v;
     changed();
 }
 void CursorEngine::set_voltage2(double v) {
-    if (voltage2_ == v) return;
+    if (voltage2_ == v) {
+        return;
+    }
     voltage2_ = v;
     changed();
 }

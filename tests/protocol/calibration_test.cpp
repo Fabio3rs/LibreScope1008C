@@ -177,7 +177,9 @@ TEST(CalibrationTest, TemperatureAndArmVersion) {
 
 TEST(CalibrationTest, WriteCalibrationEncoders) {
     std::array<uint8_t, 32> chunk{};
-    for (size_t i = 0; i < 32; ++i) chunk[i] = static_cast<uint8_t>(i + 1);
+    for (size_t i = 0; i < 32; ++i) {
+        chunk[i] = static_cast<uint8_t>(i + 1);
+    }
 
     auto b1 = encode_write_zero_cal_chunk(0, chunk);
     EXPECT_EQ(b1.size(), 33u);

@@ -33,7 +33,9 @@ void GeneratorController::refresh() {
 }
 
 bool GeneratorController::edited(bool changed) {
-    if (changed) scope_.generator_pattern_edited();
+    if (changed) {
+        scope_.generator_pattern_edited();
+    }
     return changed;
 }
 
@@ -67,16 +69,22 @@ void GeneratorController::clear() {
 }
 
 int GeneratorController::pointMask(int point) const {
-    if (point < 0) return 0;
+    if (point < 0) {
+        return 0;
+    }
     return editor_.read([&](const auto& p) { return static_cast<int>(p.get_point_mask(static_cast<std::size_t>(point))); });
 }
 
 QList<int> GeneratorController::trackSamples(int track) const {
-    if (track < 0) return {};
+    if (track < 0) {
+        return {};
+    }
     const auto raw = editor_.read([&](const auto& p) { return p.get_track_samples(static_cast<std::size_t>(track)); });
     QList<int> result;
     result.reserve(static_cast<qsizetype>(raw.size()));
-    for (const auto v : raw) result.append(v ? 1 : 0);
+    for (const auto v : raw) {
+        result.append(v ? 1 : 0);
+    }
     return result;
 }
 

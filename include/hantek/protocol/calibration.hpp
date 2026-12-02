@@ -58,7 +58,9 @@ struct ZeroCalibrationTable {
     }
 
     [[nodiscard]] uint16_t zero_offset(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) return 2048;
+        if (channel >= 8) {
+            return 2048;
+        }
         const uint8_t r_idx = range_to_index(range);
         const uint16_t raw_zero = words[channel + r_idx * 8];
         // Salvaguarda: se zero estiver corrompido ou fora de limites físicos (1500..2600), usa 2048
@@ -69,14 +71,18 @@ struct ZeroCalibrationTable {
     }
 
     [[nodiscard]] bool is_valid_zero(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) return false;
+        if (channel >= 8) {
+            return false;
+        }
         const uint8_t r_idx = range_to_index(range);
         const uint16_t raw_zero = words[channel + r_idx * 8];
         return (raw_zero >= 1700 && raw_zero <= 2400);
     }
 
     [[nodiscard]] uint16_t scale_divisor(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) return 513;
+        if (channel >= 8) {
+            return 513;
+        }
         const uint8_t r_idx = range_to_index(range);
         return words[32 + channel + r_idx * 8];
     }
@@ -86,10 +92,14 @@ struct ZeroCalibrationTable {
     /// - Range 2 (+/- 2.5V): 205.2f / divisor (1026 / 5)
     /// - Range 1 (+/- 400mV) ou Range 3 (+/- 20V): 513.0f / divisor
     [[nodiscard]] float gain_correction(uint8_t channel, core::VoltageRange range) const noexcept {
-        if (channel >= 8) return 1.0f;
+        if (channel >= 8) {
+            return 1.0f;
+        }
         const uint8_t r_idx = range_to_index(range);
         const uint16_t div = words[32 + channel + r_idx * 8];
-        if (div == 0) return 1.0f;
+        if (div == 0) {
+            return 1.0f;
+        }
 
         float num = 513.0f;
         if (r_idx == 0) {
@@ -119,16 +129,22 @@ struct AmplitudeCalibrationTable {
     std::array<uint16_t, 92> words{};
 
     [[nodiscard]] float amplitude_gain(uint8_t channel, uint8_t group) const noexcept {
-        if (channel >= 8 || group >= 4) return 1.0f;
+        if (channel >= 8 || group >= 4) {
+            return 1.0f;
+        }
         const size_t low_idx = channel + group * 8;
         const size_t high_idx = low_idx + 32;
-        if (high_idx >= words.size()) return 1.0f;
+        if (high_idx >= words.size()) {
+            return 1.0f;
+        }
 
         const int32_t high_val = static_cast<int32_t>(words[high_idx]);
         const int32_t low_val = static_cast<int32_t>(words[low_idx]);
         const int32_t delta = high_val - low_val;
 
-        if (delta == 0) return 1.0f;
+        if (delta == 0) {
+            return 1.0f;
+        }
 
         const float num = (group == 0) ? 1028.0f : 513.0f;
         const float gain = num / static_cast<float>(delta);
@@ -149,7 +165,9 @@ struct ParsedCalibration {
         core::VoltageRange range,
         double probe_attenuation = 1.0
     ) const noexcept {
-        if (channel >= 8) return 0.0;
+        if (channel >= 8) {
+            return 0.0;
+        }
         const uint16_t offset = zero_table.zero_offset(channel, range);
         const double v_lsb = core::volts_per_lsb(range);
         const double gain_corr = static_cast<double>(zero_table.gain_correction(channel, range));

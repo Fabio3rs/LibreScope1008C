@@ -43,10 +43,15 @@ std::string driver_property(HDEVINFO devices, SP_DEVINFO_DATA& device, const DEV
     std::array<wchar_t, 512> buffer{};
     DEVPROPTYPE type{};
     if (!SetupDiGetDevicePropertyW(devices, &device, &key, &type,
-            reinterpret_cast<PBYTE>(buffer.data()), sizeof(buffer), nullptr, 0) ||
-        type != DEVPROP_TYPE_STRING) return "indisponivel";
+                                   reinterpret_cast<PBYTE>(buffer.data()),
+                                   sizeof(buffer), nullptr, 0) ||
+        type != DEVPROP_TYPE_STRING) {
+        return "indisponivel";
+    }
     const int size = WideCharToMultiByte(CP_UTF8, 0, buffer.data(), -1, nullptr, 0, nullptr, nullptr);
-    if (size <= 0) return "indisponivel";
+    if (size <= 0) {
+        return "indisponivel";
+    }
     std::string result(size, '\0');
     WideCharToMultiByte(CP_UTF8, 0, buffer.data(), -1, result.data(), size, nullptr, nullptr);
     result.pop_back();
@@ -63,11 +68,15 @@ void append_windows_driver_checks(std::vector<DiagnosticResult>& results) {
     device.cbSize = sizeof(device);
     for (DWORD i = 0; SetupDiEnumDeviceInfo(devices, i, &device); ++i) {
         std::array<char, MAX_DEVICE_ID_LEN> instance{};
-        if (!SetupDiGetDeviceInstanceIdA(devices, &device, instance.data(), instance.size(), nullptr))
+        if (!SetupDiGetDeviceInstanceIdA(devices, &device, instance.data(),
+                                         instance.size(), nullptr)) {
             continue;
+        }
         const std::string_view id(instance.data());
         if (!id.starts_with(R"(USB\VID_0783&PID_5725\)") &&
-            !id.starts_with(R"(USB\VID_0783&PID_1008\)")) continue;
+            !id.starts_with(R"(USB\VID_0783&PID_1008\)")) {
+            continue;
+        }
 
         std::array<char, 256> service{};
         const bool found = SetupDiGetDeviceRegistryPropertyA(devices, &device, SPDRP_SERVICE, nullptr,
@@ -93,22 +102,32 @@ DiagnosticResult probe_arm_version(libusb_device_handle* handle) {
     int transferred = 0;
     int rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_OUT,
                                   command.data(), command.size(), &transferred, timeout_ms);
-    if (rc != 0)
-        return {"ARM Version", "FAIL", "Envio E9: " + std::string(libusb_error_name(rc)), "", rc};
-    if (transferred != static_cast<int>(command.size()))
+    if (rc != 0) {
+        return {"ARM Version", "FAIL",
+                "Envio E9: " + std::string(libusb_error_name(rc)), "", rc};
+    }
+    if (transferred != static_cast<int>(command.size())) {
         return {"ARM Version", "FAIL", "Envio E9 incompleto", ""};
+    }
 
     std::array<uint8_t, 64> reply{};
     transferred = 0;
     rc = libusb_bulk_transfer(handle, UsbTransport::EP_BULK_IN,
                               reply.data(), reply.size(), &transferred, timeout_ms);
-    if (rc != 0)
-        return {"ARM Version", "FAIL", "Recepcao E9: " + std::string(libusb_error_name(rc)), "", rc};
-    if (transferred != 2)
-        return {"ARM Version", "FAIL", "Resposta E9 com tamanho inesperado: " + std::to_string(transferred), ""};
+    if (rc != 0) {
+        return {"ARM Version", "FAIL",
+                "Recepcao E9: " + std::string(libusb_error_name(rc)), "", rc};
+    }
+    if (transferred != 2) {
+        return {"ARM Version", "FAIL",
+                "Resposta E9 com tamanho inesperado: " +
+                    std::to_string(transferred),
+                ""};
+    }
     const auto version = hantek::protocol::decode_arm_version_response(std::span(reply).first(2));
-    if (!version)
+    if (!version) {
         return {"ARM Version", "FAIL", "Resposta E9 invalida", ""};
+    }
     return {"ARM Version", "OK", std::to_string(version->major) + "." + std::to_string(version->minor), ""};
 }
 
@@ -306,8 +325,11 @@ int main(int argc, char* argv[]) {
                             const bool fails_active_check = selected && claim_mode;
                             results.push_back({"USB Descriptors", fails_active_check ? "FAIL" : "WARN", layout.str(),
                                 "A interface 0 alt 0 precisa dos endpoints bulk 0x81 e 0x02."});
-                            if (fails_active_check) ++error_count;
-                            else ++warn_count;
+                            if (fails_active_check) {
+                                ++error_count;
+                            } else {
+                                ++warn_count;
+                            }
                         }
                     }
                 }
@@ -320,8 +342,11 @@ int main(int argc, char* argv[]) {
                     "Nenhum osciloscopio Hantek 1008C conectado no momento (VID: 0x0783, PID: 0x5725 / 0x1008)",
                     "Conecte o dispositivo a uma porta USB 2.0/3.0 alimentada. Modo de simulacao e replay continuam 100% funcionais."
                 });
-                if (claim_mode) ++error_count;
-                else ++warn_count;
+                if (claim_mode) {
+                    ++error_count;
+                } else {
+                    ++warn_count;
+                }
             } else if (matched_devices.size() > 1) {
                 results.push_back({
                     "Hardware Detection",
@@ -410,7 +435,9 @@ int main(int argc, char* argv[]) {
                         });
                         if (protocol_mode) {
                             auto check = probe_arm_version(handle);
-                            if (check.status == "FAIL") ++error_count;
+                            if (check.status == "FAIL") {
+                                ++error_count;
+                            }
                             results.push_back(std::move(check));
                         }
                         libusb_release_interface(handle, 0);

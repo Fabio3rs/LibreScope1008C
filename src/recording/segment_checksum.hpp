@@ -16,7 +16,9 @@ struct SegmentChecksum {
 
 inline std::optional<SegmentChecksum> segment_checksum(const std::filesystem::path& path) {
     std::ifstream stream(path, std::ios::binary);
-    if (!stream) return std::nullopt;
+    if (!stream) {
+        return std::nullopt;
+    }
     SegmentChecksum result;
     std::array<uint8_t, 64 * 1024> buffer;
     while (stream) {
@@ -27,7 +29,9 @@ inline std::optional<SegmentChecksum> segment_checksum(const std::filesystem::pa
             result.crc32 = Crc32::calculate(std::span(buffer.data(), bytes), ~result.crc32);
         }
     }
-    if (!stream.eof() || stream.bad()) return std::nullopt;
+    if (!stream.eof() || stream.bad()) {
+        return std::nullopt;
+    }
     return result;
 }
 

@@ -85,20 +85,31 @@ OscilloscopeController::OscilloscopeController(QObject* parent)
 OscilloscopeController::~OscilloscopeController() {
     replay_.stop.request_stop();
     replay_.cancel_indexing();
-    if (replay_.export_cancel) replay_.export_cancel->store(true);
-    if (mode_ == 2) detach_service();
-    else stop();
+    if (replay_.export_cancel) {
+        replay_.export_cancel->store(true);
+    }
+    if (mode_ == 2) {
+        detach_service();
+    } else {
+        stop();
+    }
 }
 
 void OscilloscopeController::start() {
-    if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) return;
+    if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) {
+        return;
+    }
     if (can_export_replay()) {
-        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) replay_.showGapNeighbor();
+        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) {
+            replay_.showGapNeighbor();
+        }
         if (replay_.eof) {
             if (replay_.index) {
                 replay_.block = 0;
                 replay_.eof = false;
-            } else if (!replay_.loadLsrec(replay_.path)) return;
+            } else if (!replay_.loadLsrec(replay_.path)) {
+                return;
+            }
         }
         is_running_ = true;
         timer_->start(100);
@@ -107,11 +118,16 @@ void OscilloscopeController::start() {
         return;
     }
     if (mode_ == 2) {
-        if (!service_ready()) attach_service();
-        else request_service_acquisition(false);
+        if (!service_ready()) {
+            attach_service();
+        } else {
+            request_service_acquisition(false);
+        }
         return;
     }
-    if (!sim_device_) return;
+    if (!sim_device_) {
+        return;
+    }
     if (!sim_device_->is_acquiring()) {
         sync_synthetic_channels();
         (void)sim_device_->start_acquisition(core::AcquisitionMode::Triggered);
@@ -132,11 +148,16 @@ void OscilloscopeController::stop() {
 }
 
 double OscilloscopeController::usbChannelRate(const QString& mode, int rate, int mask) const {
-    if (mask < 1 || mask > 255 || rate < 0 || size_t(rate) >= core::selectable_sample_rates.size()) return 0;
+    if (mask < 1 || mask > 255 || rate < 0 ||
+        size_t(rate) >= core::selectable_sample_rates.size()) {
+        return 0;
+    }
     const auto acquisition = mode == "scan" ? core::AcquisitionMode::Scan :
         mode == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered;
     const auto code = core::selectable_sample_rates[rate];
-    if (!protocol::supports_usb_rate(acquisition, code)) return 0;
+    if (!protocol::supports_usb_rate(acquisition, code)) {
+        return 0;
+    }
     return service::configured_channel_rate_hz("usb", acquisition, code, std::popcount(static_cast<unsigned>(mask)));
 }
 
@@ -145,13 +166,21 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
     const auto acquisition = mode == "scan" ? core::AcquisitionMode::Scan :
         mode == "roll" ? core::AcquisitionMode::Roll : core::AcquisitionMode::Triggered;
     QVariantList options;
-    if (preTrigger < 0)
-        preTrigger = device == service_device_ && mode == service_mode() ? service_config_.value("pre_trigger_percent").toInt(50) : 50;
+    if (preTrigger < 0) {
+        preTrigger =
+            device == service_device_ && mode == service_mode()
+                ? service_config_.value("pre_trigger_percent").toInt(50)
+                : 50;
+    }
     for (size_t i = 0; i < core::selectable_sample_rates.size(); ++i) {
         const auto code = core::selectable_sample_rates[i];
         if (usb ? !protocol::supports_usb_rate(acquisition, code)
-                : (mode == "scan" || code == core::SampleRateCode::Rate_Roll)) continue;
-        if (i == 0 && usb && preTrigger != 50) continue;
+                : (mode == "scan" || code == core::SampleRateCode::Rate_Roll)) {
+            continue;
+        }
+        if (i == 0 && usb && preTrigger != 50) {
+            continue;
+        }
         const bool words = usb && mode != "triggered";
         const double hz = words ? protocol::continuous_word_rate_hz(acquisition, code) :
             usb ? protocol::triggered_aggregate_rate_hz(code) : core::aggregate_sample_rate_hz(code);
@@ -164,21 +193,31 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
 }
 
 void OscilloscopeController::preview() {
-    if (mode_ != 2) return;
-    if (!service_ready()) attach_service();
-    else if (!is_running_) request_service_acquisition(false, false);
+    if (mode_ != 2) {
+        return;
+    }
+    if (!service_ready()) {
+        attach_service();
+    } else if (!is_running_) {
+        request_service_acquisition(false, false);
+    }
 }
 
 void OscilloscopeController::single() {
-    if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) return;
+    if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) {
+        return;
+    }
     if (mode_ == 2) {
         request_service_acquisition(true);
         return;
     }
     if (can_export_replay()) {
         stop();
-        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) replay_.showGapNeighbor();
-        else replay_.advance();
+        if (replay_.gap_neighbor && replay_.gap_neighbor->showing_before) {
+            replay_.showGapNeighbor();
+        } else {
+            replay_.advance();
+        }
         return;
     }
     if (sim_device_) {
@@ -203,9 +242,14 @@ void OscilloscopeController::cancelAcquisition() {
 }
 
 void OscilloscopeController::set_mode(int mode) {
-    if (mode_ == mode || mode < 0 || mode > 2) return;
-    if (mode_ == 2) detach_service();
-    else stop();
+    if (mode_ == mode || mode < 0 || mode > 2) {
+        return;
+    }
+    if (mode_ == 2) {
+        detach_service();
+    } else {
+        stop();
+    }
     {
         std::lock_guard lock(data_mutex_);
         latest_batch_ = {}; local_history_last_.reset();
@@ -232,7 +276,9 @@ void OscilloscopeController::set_mode(int mode) {
     service_gap_pending_ = false;
     service_hidden_mask_ = 0;
     emit triggerConfigChanged();
-    for (int ch = 0; ch < 8; ++ch) emit channelConfigChanged(ch);
+    for (int ch = 0; ch < 8; ++ch) {
+        emit channelConfigChanged(ch);
+    }
 
     if (mode_ == 0) {
         // Sintético
@@ -252,7 +298,9 @@ void OscilloscopeController::set_mode(int mode) {
 }
 
 void OscilloscopeController::set_timebase_index(int index) {
-    if (index < 0 || index >= TIMEBASE_LABELS.size()) return;
+    if (index < 0 || index >= TIMEBASE_LABELS.size()) {
+        return;
+    }
     timebase_index_ = index;
     if (sim_device_ && mode_ != 2) {
         auto rate = core::selectable_sample_rates[index];
@@ -269,9 +317,13 @@ QString OscilloscopeController::timebase_string() const {
 }
 
 int OscilloscopeController::trigger_channel() const {
-    if (mode_ != 2) return trigger_channel_;
+    if (mode_ != 2) {
+        return trigger_channel_;
+    }
     const auto mask = static_cast<unsigned>(service_channel_mask());
-    if (!mask || !service_config_.contains("trigger")) return -1;
+    if (!mask || !service_config_.contains("trigger")) {
+        return -1;
+    }
     return service_config_.value("trigger_channel").toInt(std::countr_zero(mask) + 1) - 1;
 }
 
@@ -291,29 +343,40 @@ void OscilloscopeController::set_trigger_channel(int ch) {
 }
 
 void OscilloscopeController::set_trigger_level(double level) {
-    if (mode_ == 2 || !std::isfinite(level) || level == trigger_level_) return;
+    if (mode_ == 2 || !std::isfinite(level) || level == trigger_level_) {
+        return;
+    }
     trigger_level_ = level;
     emit triggerConfigChanged();
 }
 
 void OscilloscopeController::set_trigger_slope(int slope) {
-    if (mode_ == 2 || slope == trigger_slope_) return;
+    if (mode_ == 2 || slope == trigger_slope_) {
+        return;
+    }
     trigger_slope_ = slope;
     emit triggerConfigChanged();
 }
 
 bool OscilloscopeController::isChannelActive(int ch) const {
-    if (mode_ == 2 && ch >= 0 && ch < 8)
-        return (service_channel_mask() & ~service_hidden_mask_ & (1 << ch)) != 0;
-    if (ch >= 0 && ch < 8) return channels_[ch].active;
+    if (mode_ == 2 && ch >= 0 && ch < 8) {
+        return (service_channel_mask() & ~service_hidden_mask_ & (1 << ch)) !=
+               0;
+    }
+    if (ch >= 0 && ch < 8) {
+        return channels_[ch].active;
+    }
     return false;
 }
 
 void OscilloscopeController::setChannelActive(int ch, bool active) {
     if (mode_ == 2) {
         if (ch >= 0 && ch < 8 && (service_channel_mask() & (1 << ch)) && isChannelActive(ch) != active) {
-            if (active) service_hidden_mask_ &= ~(1 << ch);
-            else service_hidden_mask_ |= 1 << ch;
+            if (active) {
+                service_hidden_mask_ &= ~(1 << ch);
+            } else {
+                service_hidden_mask_ |= 1 << ch;
+            }
             emit channelConfigChanged(ch);
         }
         return;
@@ -326,15 +389,22 @@ void OscilloscopeController::setChannelActive(int ch, bool active) {
 }
 
 void OscilloscopeController::sync_synthetic_channels() {
-    if (mode_ != 0 || !sim_device_) return;
+    if (mode_ != 0 || !sim_device_) {
+        return;
+    }
     uint8_t mask = 0;
-    for (size_t ch = 0; ch < channels_.size(); ++ch)
-        if (channels_[ch].active) mask |= 1u << ch;
+    for (size_t ch = 0; ch < channels_.size(); ++ch) {
+        if (channels_[ch].active) {
+            mask |= 1u << ch;
+        }
+    }
     sim_device_->set_enabled_channels(mask);
 }
 
 double OscilloscopeController::getChannelVoltDiv(int ch) const {
-    if (ch >= 0 && ch < 8) return channels_[ch].volt_div;
+    if (ch >= 0 && ch < 8) {
+        return channels_[ch].volt_div;
+    }
     return 1.0;
 }
 
@@ -346,7 +416,9 @@ void OscilloscopeController::setChannelVoltDiv(int ch, double voltDiv) {
 }
 
 double OscilloscopeController::getChannelOffset(int ch) const {
-    if (ch >= 0 && ch < 8) return channels_[ch].offset_volts;
+    if (ch >= 0 && ch < 8) {
+        return channels_[ch].offset_volts;
+    }
     return 0.0;
 }
 
@@ -358,14 +430,20 @@ void OscilloscopeController::setChannelOffset(int ch, double offset) {
 }
 
 QString OscilloscopeController::getChannelProbe(int ch) const {
-    if (ch >= 0 && ch < 8) return QString::fromStdString(channels_[ch].profile.probe.name);
+    if (ch >= 0 && ch < 8) {
+        return QString::fromStdString(channels_[ch].profile.probe.name);
+    }
     return "1X (Direta)";
 }
 
 void OscilloscopeController::setChannelProbe(int ch, const QString& probeName) {
-    if (ch < 0 || ch >= 8) return;
+    if (ch < 0 || ch >= 8) {
+        return;
+    }
     auto ptype = calibration::probe_type_from_string(probeName.toStdString());
-    if (!ptype) return;
+    if (!ptype) {
+        return;
+    }
     auto spec = calibration::get_standard_probe(*ptype);
     channels_[ch].probe_type = *ptype;
     channels_[ch].profile.probe = spec;
@@ -381,12 +459,16 @@ void OscilloscopeController::setChannelProbe(int ch, const QString& probeName) {
 }
 
 bool OscilloscopeController::isChannelInverted(int ch) const {
-    if (ch >= 0 && ch < 8) return channels_[ch].inverted;
+    if (ch >= 0 && ch < 8) {
+        return channels_[ch].inverted;
+    }
     return false;
 }
 
 void OscilloscopeController::setChannelInverted(int ch, bool inverted) {
-    if (ch < 0 || ch >= 8 || channels_[ch].inverted == inverted) return;
+    if (ch < 0 || ch >= 8 || channels_[ch].inverted == inverted) {
+        return;
+    }
     channels_[ch].inverted = inverted;
     channels_[ch].profile.inverted = inverted;
     {
@@ -427,7 +509,9 @@ QVariantList OscilloscopeController::getAvailableProbes() const {
 }
 
 void OscilloscopeController::tareChannel(int ch) {
-    if (ch < 0 || ch >= 8) return;
+    if (ch < 0 || ch >= 8) {
+        return;
+    }
     const float current_mean = stats_[ch].mean_volts;
     channels_[ch].profile.user_zero_offset -= current_mean;
     {
@@ -440,18 +524,26 @@ void OscilloscopeController::tareChannel(int ch) {
 }
 
 QJsonObject OscilloscopeController::getChannelCalibrationProfile(int ch) const {
-    if (ch < 0 || ch >= 8) return {};
+    if (ch < 0 || ch >= 8) {
+        return {};
+    }
     auto j11 = channels_[ch].profile.to_json();
     return QJsonDocument::fromJson(QByteArray::fromStdString(j11.dump())).object();
 }
 
 bool OscilloscopeController::applyChannelCalibrationProfile(int ch, const QJsonObject& profileJson) {
-    if (ch < 0 || ch >= 8) return false;
+    if (ch < 0 || ch >= 8) {
+        return false;
+    }
     std::string err;
     const auto j11 = json11::Json::parse(QJsonDocument(profileJson).toJson(QJsonDocument::Compact).toStdString(), err);
-    if (!err.empty() || !j11.is_object()) return false;
+    if (!err.empty() || !j11.is_object()) {
+        return false;
+    }
     auto parsed = calibration::CalibrationProfile::from_json(j11);
-    if (!parsed) return false;
+    if (!parsed) {
+        return false;
+    }
 
     channels_[ch].profile = *parsed;
     channels_[ch].inverted = parsed->inverted;
@@ -468,7 +560,9 @@ bool OscilloscopeController::applyChannelCalibrationProfile(int ch, const QJsonO
 }
 
 void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, double scale, const QString& unit, double userOffset) {
-    if (ch < 0 || ch >= 8 || scale <= 0.0) return;
+    if (ch < 0 || ch >= 8 || scale <= 0.0) {
+        return;
+    }
     calibration::ProbeSpec spec;
     spec.type = calibration::ProbeType::Custom;
     spec.name = name.toStdString();
@@ -493,7 +587,9 @@ void OscilloscopeController::setChannelCustomProbe(int ch, const QString& name, 
 }
 
 QColor OscilloscopeController::getChannelColor(int ch) const {
-    if (ch < 0 || ch >= 8) return QColor(Qt::white);
+    if (ch < 0 || ch >= 8) {
+        return QColor(Qt::white);
+    }
 
     // Paletas temáticas adaptativas para bancada ensolarada ou alto contraste
     if (preferences_.theme() == "light") {
@@ -514,9 +610,13 @@ QColor OscilloscopeController::getChannelColor(int ch) const {
 }
 
 QString OscilloscopeController::getMeasurement(int ch, const QString& param) const {
-    if (ch < 0 || ch >= 8) return "---";
+    if (ch < 0 || ch >= 8) {
+        return "---";
+    }
     const auto& s = stats_[ch];
-    if (!s.valid) return "---";
+    if (!s.valid) {
+        return "---";
+    }
     const QString unit = getChannelUnit(ch);
     const QString p = param.toLower();
 
@@ -525,16 +625,28 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
                                                                        : QLocale(QLocale::Portuguese, QLocale::Brazil));
 
     auto format_time = [&loc](float t_sec) -> QString {
-        if (t_sec <= 0.0f) return loc.toString(0.0, 'f', 1) + " s";
-        if (t_sec >= 1.0f) return loc.toString(t_sec, 'f', 3) + " s";
-        if (t_sec >= 1e-3f) return loc.toString(t_sec * 1e3f, 'f', 3) + " ms";
-        if (t_sec >= 1e-6f) return loc.toString(t_sec * 1e6f, 'f', 3) + " us";
+        if (t_sec <= 0.0f) {
+            return loc.toString(0.0, 'f', 1) + " s";
+        }
+        if (t_sec >= 1.0f) {
+            return loc.toString(t_sec, 'f', 3) + " s";
+        }
+        if (t_sec >= 1e-3f) {
+            return loc.toString(t_sec * 1e3f, 'f', 3) + " ms";
+        }
+        if (t_sec >= 1e-6f) {
+            return loc.toString(t_sec * 1e6f, 'f', 3) + " us";
+        }
         return loc.toString(t_sec * 1e9f, 'f', 1) + " ns";
     };
 
     auto format_freq = [&loc](float f_hz) -> QString {
-        if (f_hz >= 1e6f) return loc.toString(f_hz / 1e6f, 'f', 3) + " MHz";
-        if (f_hz >= 1e3f) return loc.toString(f_hz / 1e3f, 'f', 3) + " kHz";
+        if (f_hz >= 1e6f) {
+            return loc.toString(f_hz / 1e6f, 'f', 3) + " MHz";
+        }
+        if (f_hz >= 1e3f) {
+            return loc.toString(f_hz / 1e3f, 'f', 3) + " kHz";
+        }
         return loc.toString(f_hz, 'f', 1) + " Hz";
     };
 
@@ -542,15 +654,33 @@ QString OscilloscopeController::getMeasurement(int ch, const QString& param) con
     const auto format_level = [&loc, &unit](double value) -> QString {
         return std::isfinite(value) ? loc.toString(value, 'f', 2) + " " + unit : "---";
     };
-    if (p == "vpp") return format_level(s.vpp_volts);
-    if (p == "vmax") return format_level(s.max_volts);
-    if (p == "vmin") return format_level(s.min_volts);
-    if (p == "vmean") return format_level(s.mean_volts);
-    if (p == "vamp") return format_level(s.vamp_volts);
-    if (p == "vtop") return format_level(s.top_volts);
-    if (p == "vbase") return format_level(s.base_volts);
-    if (p == "vmid") return format_level(s.mid_volts);
-    if (p == "vrms") return format_level(s.rms_volts);
+    if (p == "vpp") {
+        return format_level(s.vpp_volts);
+    }
+    if (p == "vmax") {
+        return format_level(s.max_volts);
+    }
+    if (p == "vmin") {
+        return format_level(s.min_volts);
+    }
+    if (p == "vmean") {
+        return format_level(s.mean_volts);
+    }
+    if (p == "vamp") {
+        return format_level(s.vamp_volts);
+    }
+    if (p == "vtop") {
+        return format_level(s.top_volts);
+    }
+    if (p == "vbase") {
+        return format_level(s.base_volts);
+    }
+    if (p == "vmid") {
+        return format_level(s.mid_volts);
+    }
+    if (p == "vrms") {
+        return format_level(s.rms_volts);
+    }
     if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
         return s.cycle_rms_valid ? loc.toString(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
     }
@@ -596,7 +726,9 @@ bool OscilloscopeController::applyPreset(const QString& presetId) {
 
 bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
     auto p = automotive::PresetDatabase::find_by_id(presetId.toStdString());
-    if (!p.has_value()) return false;
+    if (!p.has_value()) {
+        return false;
+    }
 
     // 1. Snapshot para rollback transacional em caso de erro
     const auto backup_channels = channels_;
@@ -695,7 +827,9 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
         trigger_slope_ = backup_trig_slope;
         current_preset_name_ = backup_preset_name;
         diagnostic_text_ = backup_diag;
-        for (int i = 0; i < 8; ++i) emit channelConfigChanged(i);
+        for (int i = 0; i < 8; ++i) {
+            emit channelConfigChanged(i);
+        }
         emit timebaseIndexChanged(timebase_index_);
         emit triggerConfigChanged();
         emit currentPresetNameChanged(current_preset_name_);
@@ -708,8 +842,12 @@ bool OscilloscopeController::apply_confirmed_preset(const QString& presetId) {
 
 std::pair<std::vector<float>, std::vector<double>> OscilloscopeController::get_channel_trace_copy(size_t ch) const {
     std::lock_guard lock(data_mutex_);
-    if (ch >= 8) return {};
-    if (mode_ == 2) return {service_display_[ch], service_display_positions_[ch]};
+    if (ch >= 8) {
+        return {};
+    }
+    if (mode_ == 2) {
+        return {service_display_[ch], service_display_positions_[ch]};
+    }
     return {latest_batch_.channels[ch], {}};
 }
 
@@ -774,9 +912,13 @@ double OscilloscopeController::getChannelTimeSpan(int ch) const {
 }
 
 double OscilloscopeController::channel_time_span_locked(size_t ch) const {
-    if (mode_ == 2 && service_source_span_[ch] > 0.0) return service_source_span_[ch];
+    if (mode_ == 2 && service_source_span_[ch] > 0.0) {
+        return service_source_span_[ch];
+    }
     const double rate = display_sample_rate_hz_ > 0.0 ? display_sample_rate_hz_ : latest_batch_.sample_rate_hz;
-    if (rate <= 0.0) return 0.0;
+    if (rate <= 0.0) {
+        return 0.0;
+    }
     const size_t count = mode_ == 2 ? service_display_[ch].size() : latest_batch_.sample_count(ch);
     if (count > 1) {
         return static_cast<double>(count - 1) / rate;
@@ -788,14 +930,18 @@ double OscilloscopeController::channel_time_span_locked(size_t ch) const {
 
 void OscilloscopeController::on_timer_tick() {
     if (can_export_replay()) { replay_.advance(); return; }
-    if (mode_ == 2) return;
+    if (mode_ == 2) {
+        return;
+    }
     core::SampleBatch batch;
     {
         std::lock_guard<std::mutex> lock(data_mutex_);
         batch = latest_batch_;
     }
 
-    if (batch.empty()) return;
+    if (batch.empty()) {
+        return;
+    }
 
     // Not update_channel_measurements: storing this copy back could overwrite a newer
     // batch the simulator thread published after the copy was taken.
@@ -808,12 +954,16 @@ void OscilloscopeController::on_timer_tick() {
 }
 
 void OscilloscopeController::set_history_budget_bytes(qint64 bytes) {
-    if (bytes < 0 || bytes > 512LL * 1024 * 1024) return;
+    if (bytes < 0 || bytes > 512LL * 1024 * 1024) {
+        return;
+    }
     if (mode_ == 2) {
         request_service_history(static_cast<std::uint64_t>(bytes));
         return;
     }
-    if (history_budget_bytes_ == bytes) return;
+    if (history_budget_bytes_ == bytes) {
+        return;
+    }
     history_budget_bytes_ = bytes;
     local_history_.reset(static_cast<size_t>(bytes));
     emit historyTelemetryChanged();
@@ -836,9 +986,10 @@ void OscilloscopeController::show_replay_frame_in_history(const core::SampleBatc
     local_history_.publish(batch);
     local_history_last_.reset();
     sync_local_history_telemetry();
-    if (previous != std::tie(history_budget_bytes_, history_used_bytes_, history_blocks_count_,
-                             history_duration_sec_))
+    if (previous != std::tie(history_budget_bytes_, history_used_bytes_,
+                             history_blocks_count_, history_duration_sec_)) {
         emit historyTelemetryChanged();
+    }
 }
 
 void OscilloscopeController::update_channel_measurements(const core::SampleBatch& batch) {
@@ -856,7 +1007,9 @@ void OscilloscopeController::analyze_batch(const core::SampleBatch& batch) {
         // Compare with the last batch published to history, never with latest_batch_:
         // the timer copies latest_batch_, so that comparison always restarted.
         const auto step = classify_local_history_step(local_history_last_, batch);
-        if (step == LocalHistoryStep::Restart) local_history_.reset(local_history_.status().budget);
+        if (step == LocalHistoryStep::Restart) {
+            local_history_.reset(local_history_.status().budget);
+        }
         if (step != LocalHistoryStep::Repeat) {
             local_history_.publish(batch);
             local_history_last_ = LocalHistoryOrigin{batch.source, batch.session_id, batch.sequence_id};
@@ -864,9 +1017,11 @@ void OscilloscopeController::analyze_batch(const core::SampleBatch& batch) {
         sync_local_history_telemetry();
     }
     analysis_window_points_ = static_cast<int>(batch.max_voltage_sample_count());
-    if (previous != std::tie(history_budget_bytes_, history_used_bytes_, history_blocks_count_,
-                             history_duration_sec_, analysis_window_points_))
+    if (previous != std::tie(history_budget_bytes_, history_used_bytes_,
+                             history_blocks_count_, history_duration_sec_,
+                             analysis_window_points_)) {
         emit historyTelemetryChanged();
+    }
 
     for (size_t ch = 0; ch < 8; ++ch) {
         stats_[ch] = batch.calculate_statistics(ch);
@@ -887,8 +1042,12 @@ void OscilloscopeController::refresh_automotive_analysis(const core::SampleBatch
     QVariantMap result;
     if (id.startsWith("PROC_IGN_SEC_") || id == "PROC_IGN_PRI_SEC") {
         auto polarity = automotive::IgnitionPolarity::Auto;
-        if (id.endsWith("_DIS_POS")) polarity = automotive::IgnitionPolarity::Positive;
-        if (id.endsWith("_DIS_NEG")) polarity = automotive::IgnitionPolarity::Negative;
+        if (id.endsWith("_DIS_POS")) {
+            polarity = automotive::IgnitionPolarity::Positive;
+        }
+        if (id.endsWith("_DIS_NEG")) {
+            polarity = automotive::IgnitionPolarity::Negative;
+        }
         const int channel = id == "PROC_IGN_PRI_SEC" ? 1 : 0;
         result = automotive_.runIgnitionAnalysis(channel, static_cast<int>(polarity));
     } else if (id == "PROC_SEN_CKP_IND" || id == "PROC_SEN_CKP_HALL") {
@@ -944,8 +1103,12 @@ bool OscilloscopeController::applyProcedure(const QString& procedureId) {
     // A failed preset must not activate analysis for the new procedure.
     if (!proc->associated_preset_id.empty()) {
         const auto presetId = QString::fromStdString(proc->associated_preset_id);
-        if (mode_ == 2) return request_service_preset(presetId, procedureId);
-        if (!apply_confirmed_preset(presetId)) return false;
+        if (mode_ == 2) {
+            return request_service_preset(presetId, procedureId);
+        }
+        if (!apply_confirmed_preset(presetId)) {
+            return false;
+        }
         active_procedure_id_ = procedureId;
         return true;
     }
@@ -982,13 +1145,17 @@ void OscilloscopeController::wire_automotive() {
             traces.first_unit = first < static_cast<int>(latest_batch_.transforms.size())
                 ? latest_batch_.transforms[first].unit : channels_[first].profile.probe.unit;
         }
-        if (second >= 0 && second < static_cast<int>(latest_batch_.channels.size()))
+        if (second >= 0 &&
+            second < static_cast<int>(latest_batch_.channels.size())) {
             traces.second = latest_batch_.channels[second];
+        }
         traces.sample_rate_hz = latest_batch_.is_sample_rate_valid() ? latest_batch_.sample_rate_hz : 0.0;
         return traces;
     });
-    automotive_.set_report_sink([this](const QString& report) {
-        if (report == diagnostic_text_) return;
+    automotive_.set_report_sink([this](const QString &report) {
+        if (report == diagnostic_text_) {
+            return;
+        }
         diagnostic_text_ = report;
         emit diagnosticTextChanged(diagnostic_text_);
     });

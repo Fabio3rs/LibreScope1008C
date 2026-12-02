@@ -616,7 +616,9 @@ TEST(CaptureRecordingTest, BoundedQueuePreservesAcceptedBlocks) {
     EXPECT_EQ(queue.statistics().abandoned, 0u);
     EXPECT_EQ(queue.error(), core::DeviceError::BufferOverflow);
     ASSERT_EQ(written.size(), queue.capacity());
-    for (size_t i = 0; i < written.size(); ++i) EXPECT_EQ(written[i], i);
+    for (size_t i = 0; i < written.size(); ++i) {
+        EXPECT_EQ(written[i], i);
+    }
 }
 
 TEST(CaptureRecordingTest, QueuePropagatesDiskFailure) {
@@ -650,15 +652,22 @@ TEST(CaptureRecordingTest, IdleQueueFlush) {
     auto gate = release.get_future();
     unsigned flushes = 0;
     unsigned writes = 0;
-    RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
-        if (++writes == 1) gate.wait();
-        std::this_thread::sleep_for(delay);
-        return {};
-    }, [&]() -> std::expected<void, core::DeviceError> {
-        std::this_thread::sleep_for(delay);
-        if (++flushes == 1) flushed.set_value();
-        return {};
-    });
+    RecordingQueue queue(
+        [&](const core::SampleBatch &)
+            -> std::expected<void, core::DeviceError> {
+            if (++writes == 1) {
+                gate.wait();
+            }
+            std::this_thread::sleep_for(delay);
+            return {};
+        },
+        [&]() -> std::expected<void, core::DeviceError> {
+            std::this_thread::sleep_for(delay);
+            if (++flushes == 1) {
+                flushed.set_value();
+            }
+            return {};
+        });
     const bool first = queue.submit({});
     const bool second = queue.submit({});
     std::this_thread::sleep_for(delay);
@@ -695,7 +704,9 @@ TEST(CaptureRecordingTest, QueuedHostTimestamp) {
     core::SampleBatch saved_prefix;
     RecordingQueue queue([&](const core::SampleBatch& batch) {
         gate.wait();
-        if (batch.sequence_id == 1) saved_prefix = batch;
+        if (batch.sequence_id == 1) {
+            saved_prefix = batch;
+        }
         return writer.write_batch(batch);
     });
     const auto now_ns = []() -> uint64_t {

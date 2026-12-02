@@ -63,9 +63,13 @@ template<typename T>
 inline bool parse_number(std::string_view text, T& number) {
     if (text.starts_with('+')) {
         text.remove_prefix(1);
-        if (text.starts_with('-')) return false;
+        if (text.starts_with('-')) {
+            return false;
+        }
     }
-    if (text.empty()) return false;
+    if (text.empty()) {
+        return false;
+    }
     const char* end = text.data() + text.size();
     const auto result = std::from_chars(text.data(), end, number);
     return result.ec == std::errc{} && result.ptr == end;

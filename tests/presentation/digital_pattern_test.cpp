@@ -60,9 +60,15 @@ void test_model_creation_and_editing() {
     }
 
     pat.set_track_pulse(3, 10, 5, true);
-    for (size_t i = 0; i < 10; ++i) assert(!pat.get_bit(i, 3));
-    for (size_t i = 10; i < 15; ++i) assert(pat.get_bit(i, 3));
-    for (size_t i = 15; i < pat.point_count(); ++i) assert(!pat.get_bit(i, 3));
+    for (size_t i = 0; i < 10; ++i) {
+        assert(!pat.get_bit(i, 3));
+    }
+    for (size_t i = 10; i < 15; ++i) {
+        assert(pat.get_bit(i, 3));
+    }
+    for (size_t i = 15; i < pat.point_count(); ++i) {
+        assert(!pat.get_bit(i, 3));
+    }
 
     // Redimensionamento de pontos
     assert(pat.set_point_count(100));
@@ -226,14 +232,20 @@ void test_ckp_60_2_and_cmp_preset() {
     assert(rising_edges_rev2 == 58);
 
     // Verificar se a falha de dentes nos últimos 12 pontos de cada volta está em nível baixo
-    for (size_t i = 348; i < 360; ++i) assert(d0_samples[i] == 0);
-    for (size_t i = 708; i < 720; ++i) assert(d0_samples[i] == 0);
+    for (size_t i = 348; i < 360; ++i) {
+        assert(d0_samples[i] == 0);
+    }
+    for (size_t i = 708; i < 720; ++i) {
+        assert(d0_samples[i] == 0);
+    }
 
     // Verificar sinal do comando CMP na trilha D1
     auto d1_samples = ckp.get_track_samples(1);
     bool has_cmp_pulse = false;
     for (uint8_t s : d1_samples) {
-        if (s == 1) has_cmp_pulse = true;
+        if (s == 1) {
+            has_cmp_pulse = true;
+        }
     }
     assert(has_cmp_pulse);
 
@@ -266,8 +278,12 @@ void test_ckp_36_1_preset() {
     assert(pulses_rev2 == 35);
 
     // Falha de 1 dente (10 pontos)
-    for (size_t i = 350; i < 360; ++i) assert(d0[i] == 0);
-    for (size_t i = 710; i < 720; ++i) assert(d0[i] == 0);
+    for (size_t i = 350; i < 360; ++i) {
+        assert(d0[i] == 0);
+    }
+    for (size_t i = 710; i < 720; ++i) {
+        assert(d0[i] == 0);
+    }
 
     std::cout << "  -> PASSED: CKP 36-1 (35+1 teeth per rev) verified" << std::endl;
 }

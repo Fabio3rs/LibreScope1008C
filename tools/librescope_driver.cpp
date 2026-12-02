@@ -20,30 +20,39 @@ int windows_error(const char* operation) {
 }
 
 bool published_inf(std::string_view name) {
-    if (!name.starts_with("oem") || !name.ends_with(".inf") || name.size() <= 7)
+    if (!name.starts_with("oem") || !name.ends_with(".inf") ||
+        name.size() <= 7) {
         return false;
+    }
     return name.substr(3, name.size() - 7).find_first_not_of("0123456789") == name.npos;
 }
 
 struct DeviceSet {
     HDEVINFO handle = SetupDiGetClassDevsA(nullptr, "USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
     ~DeviceSet() {
-        if (handle != INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(handle);
+        if (handle != INVALID_HANDLE_VALUE) {
+            SetupDiDestroyDeviceInfoList(handle);
+        }
     }
 };
 
 bool find_present_instance(HDEVINFO devices, const char* requested, SP_DEVINFO_DATA& device) {
     for (DWORD index = 0; SetupDiEnumDeviceInfo(devices, index, &device); ++index) {
         char instance[MAX_DEVICE_ID_LEN]{};
-        if (SetupDiGetDeviceInstanceIdA(devices, &device, instance, sizeof(instance), nullptr) &&
-            _stricmp(instance, requested) == 0) return true;
+        if (SetupDiGetDeviceInstanceIdA(devices, &device, instance,
+                                        sizeof(instance), nullptr) &&
+            _stricmp(instance, requested) == 0) {
+            return true;
+        }
     }
     return false;
 }
 
 bool acquisition_idle() {
     const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE) return false;
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return false;
+    }
     PROCESSENTRY32W process{};
     process.dwSize = sizeof(process);
     bool idle = false;
@@ -67,7 +76,9 @@ bool acquisition_idle() {
 
 bool is_elevated() {
     HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return false;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        return false;
+    }
     TOKEN_ELEVATION elevation{};
     DWORD bytes = 0;
     const bool elevated = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &bytes) &&
@@ -92,7 +103,9 @@ int main(int argc, char** argv) {
     }
 
     DeviceSet devices;
-    if (devices.handle == INVALID_HANDLE_VALUE) return windows_error("Enumerate present USB devices");
+    if (devices.handle == INVALID_HANDLE_VALUE) {
+        return windows_error("Enumerate present USB devices");
+    }
     SP_DEVINFO_DATA device{};
     device.cbSize = sizeof(device);
     if (!find_present_instance(devices.handle, argv[2], device)) {
@@ -102,8 +115,9 @@ int main(int argc, char** argv) {
 
     SP_DEVINSTALL_PARAMS_A options{};
     options.cbSize = sizeof(options);
-    if (!SetupDiGetDeviceInstallParamsA(devices.handle, &device, &options))
+    if (!SetupDiGetDeviceInstallParamsA(devices.handle, &device, &options)) {
         return windows_error("Read device installation options");
+    }
     const auto length = GetWindowsDirectoryA(options.DriverPath, sizeof(options.DriverPath));
     const std::string suffix = std::string("\\INF\\") + argv[3];
     if (length == 0 || length >= sizeof(options.DriverPath) ||
@@ -115,27 +129,36 @@ int main(int argc, char** argv) {
     options.DriverPath[length + suffix.size()] = '\0';
     options.Flags |= DI_ENUMSINGLEINF;
     options.FlagsEx |= DI_FLAGSEX_ALLOWEXCLUDEDDRVS;
-    if (!SetupDiSetDeviceInstallParamsA(devices.handle, &device, &options))
+    if (!SetupDiSetDeviceInstallParamsA(devices.handle, &device, &options)) {
         return windows_error("Set driver selection options");
-    if (!SetupDiBuildDriverInfoList(devices.handle, &device, SPDIT_COMPATDRIVER))
+    }
+    if (!SetupDiBuildDriverInfoList(devices.handle, &device,
+                                    SPDIT_COMPATDRIVER)) {
         return windows_error("Build compatible driver list");
+    }
     // DiInstallDevice exists only as a Unicode entry point and validates
     // cbSize against SP_DRVINFO_DATA_W; the ANSI structure fails with error 87.
     SP_DRVINFO_DATA_W candidate{};
     candidate.cbSize = sizeof(candidate);
-    if (!SetupDiEnumDriverInfoW(devices.handle, &device, SPDIT_COMPATDRIVER, 0, &candidate))
+    if (!SetupDiEnumDriverInfoW(devices.handle, &device, SPDIT_COMPATDRIVER, 0,
+                                &candidate)) {
         return windows_error("Find compatible driver in specified INF");
+    }
     char provider[LINE_LEN * 4]{};
     WideCharToMultiByte(CP_UTF8, 0, candidate.ProviderName, -1, provider, sizeof(provider), nullptr, nullptr);
     std::cout << argv[2] << " -> " << argv[3] << " (" << provider << ")\n";
-    if (!apply) return 0;
+    if (!apply) {
+        return 0;
+    }
     if (!acquisition_idle()) {
         std::cerr << "Close Scope.exe, LibreScope and its acquisition service before switching driver\n";
         return 1;
     }
     BOOL reboot = FALSE;
     const auto library = LoadLibraryExW(L"newdev.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!library) return windows_error("Load Windows device installer");
+    if (!library) {
+        return windows_error("Load Windows device installer");
+    }
     using InstallDevice = BOOL(WINAPI*)(HWND, HDEVINFO, PSP_DEVINFO_DATA, PSP_DRVINFO_DATA_W, DWORD, PBOOL);
     const auto install = std::bit_cast<InstallDevice>(GetProcAddress(library, "DiInstallDevice"));
     if (!install) {
@@ -158,13 +181,17 @@ int main(int argc, char** argv) {
     SP_DEVINFO_DATA updated_device{};
     updated_device.cbSize = sizeof(updated_device);
     if (updated.handle == INVALID_HANDLE_VALUE ||
-        !find_present_instance(updated.handle, argv[2], updated_device))
+        !find_present_instance(updated.handle, argv[2], updated_device)) {
         return windows_error("Reopen device to verify driver");
+    }
     wchar_t installed[MAX_PATH]{};
     DEVPROPTYPE type{};
-    if (!SetupDiGetDevicePropertyW(updated.handle, &updated_device, &DEVPKEY_Device_DriverInfPath,
-                                  &type, reinterpret_cast<PBYTE>(installed), sizeof(installed), nullptr, 0))
+    if (!SetupDiGetDevicePropertyW(updated.handle, &updated_device,
+                                   &DEVPKEY_Device_DriverInfPath, &type,
+                                   reinterpret_cast<PBYTE>(installed),
+                                   sizeof(installed), nullptr, 0)) {
         return windows_error("Read associated INF");
+    }
     const std::string_view inf(argv[3]);
     const std::wstring expected(inf.begin(), inf.end());
     ULONG status{}, problem{};

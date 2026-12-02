@@ -35,12 +35,16 @@ struct SquPattern {
     std::array<uint16_t, kMaxPoints> words{};
 
     [[nodiscard]] bool get_bit(size_t point_idx, size_t track_idx) const {
-        if (point_idx >= num_points || track_idx >= 8) return false;
+        if (point_idx >= num_points || track_idx >= 8) {
+            return false;
+        }
         return (words[point_idx] & (1 << track_idx)) != 0;
     }
 
     void set_bit(size_t point_idx, size_t track_idx, bool high) {
-        if (point_idx >= kMaxPoints || track_idx >= 8) return;
+        if (point_idx >= kMaxPoints || track_idx >= 8) {
+            return;
+        }
         if (high) {
             words[point_idx] |= static_cast<uint16_t>(1 << track_idx);
         } else {

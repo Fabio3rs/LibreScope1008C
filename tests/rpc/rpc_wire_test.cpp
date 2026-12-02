@@ -133,7 +133,9 @@ TEST(RpcWireTest, MalformedPayloads) {
     std::mt19937 random(1234);
     for (int i = 0; i < 20000; ++i) {
         Bytes noise(random() % 96);
-        for (auto& b : noise) b = static_cast<std::uint8_t>(random());
+        for (auto &b : noise) {
+            b = static_cast<std::uint8_t>(random());
+        }
         try { (void)decode<Sample>(noise); } catch (const WireError&) {}
     }
 }
@@ -174,7 +176,9 @@ TEST(RpcWireTest, FramingPartialAndBatched) {
     FrameAssembler batch;
     batch.feed(stream);
     int count = 0;
-    while (batch.next()) ++count;
+    while (batch.next()) {
+        ++count;
+    }
     EXPECT_EQ(count, 3);
 
     Bytes one;
@@ -226,7 +230,9 @@ TEST(RpcWireTest, Dispatch) {
     FrameAssembler in;
     in.feed(requests);
     Bytes replies;
-    while (auto frame = in.next()) dispatcher.dispatch(*frame, replies);
+    while (auto frame = in.next()) {
+        dispatcher.dispatch(*frame, replies);
+    }
     FrameAssembler out;
     out.feed(replies);
 

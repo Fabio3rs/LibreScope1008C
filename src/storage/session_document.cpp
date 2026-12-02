@@ -335,7 +335,9 @@ FftSessionConfig FftSessionConfig::from_json(
         return f; // Padrão desativado
     }
 
-    if (json["enabled"].is_bool()) f.enabled = json["enabled"].bool_value();
+    if (json["enabled"].is_bool()) {
+        f.enabled = json["enabled"].bool_value();
+    }
     if (json["channel"].is_number()) {
         int ch = json["channel"].int_value();
         f.channel = (ch >= 0 && ch < 8) ? ch : 0;
@@ -382,9 +384,13 @@ MathSessionConfig MathSessionConfig::from_json(
     const json11::Json& json, [[maybe_unused]] std::vector<std::string>& warnings)
 {
     MathSessionConfig m;
-    if (!json.is_object()) return m;
+    if (!json.is_object()) {
+        return m;
+    }
 
-    if (json["enabled"].is_bool()) m.enabled = json["enabled"].bool_value();
+    if (json["enabled"].is_bool()) {
+        m.enabled = json["enabled"].bool_value();
+    }
     if (json["op"].is_number()) {
         int o = json["op"].int_value();
         m.op = (o >= 0 && o <= 4) ? o : 0;
@@ -397,9 +403,15 @@ MathSessionConfig MathSessionConfig::from_json(
         int b = json["channel_b"].int_value();
         m.channel_b = (b >= 0 && b < 8) ? b : 1;
     }
-    if (json["scalar_b"].is_number()) m.scalar_b = json["scalar_b"].number_value();
-    if (json["use_scalar_b"].is_bool()) m.use_scalar_b = json["use_scalar_b"].bool_value();
-    if (json["filter_cutoff_hz"].is_number()) m.filter_cutoff_hz = json["filter_cutoff_hz"].number_value();
+    if (json["scalar_b"].is_number()) {
+        m.scalar_b = json["scalar_b"].number_value();
+    }
+    if (json["use_scalar_b"].is_bool()) {
+        m.use_scalar_b = json["use_scalar_b"].bool_value();
+    }
+    if (json["filter_cutoff_hz"].is_number()) {
+        m.filter_cutoff_hz = json["filter_cutoff_hz"].number_value();
+    }
 
     return m;
 }
@@ -421,9 +433,13 @@ XySessionConfig XySessionConfig::from_json(
     const json11::Json& json, [[maybe_unused]] std::vector<std::string>& warnings)
 {
     XySessionConfig x;
-    if (!json.is_object()) return x;
+    if (!json.is_object()) {
+        return x;
+    }
 
-    if (json["enabled"].is_bool()) x.enabled = json["enabled"].bool_value();
+    if (json["enabled"].is_bool()) {
+        x.enabled = json["enabled"].bool_value();
+    }
     if (json["channel_x"].is_number()) {
         int cx = json["channel_x"].int_value();
         x.channel_x = (cx >= 0 && cx < 8) ? cx : 0;
@@ -432,7 +448,9 @@ XySessionConfig XySessionConfig::from_json(
         int cy = json["channel_y"].int_value();
         x.channel_y = (cy >= 0 && cy < 8) ? cy : 1;
     }
-    if (json["deskew_seconds"].is_number()) x.deskew_seconds = json["deskew_seconds"].number_value();
+    if (json["deskew_seconds"].is_number()) {
+        x.deskew_seconds = json["deskew_seconds"].number_value();
+    }
 
     return x;
 }
@@ -456,7 +474,9 @@ CursorSessionConfig CursorSessionConfig::from_json(
     const json11::Json& json, [[maybe_unused]] std::vector<std::string>& warnings)
 {
     CursorSessionConfig c;
-    if (!json.is_object()) return c;
+    if (!json.is_object()) {
+        return c;
+    }
 
     if (json["mode"].is_number()) {
         int m = json["mode"].int_value();
@@ -466,10 +486,18 @@ CursorSessionConfig CursorSessionConfig::from_json(
         int s = json["source"].int_value();
         c.source = (s >= 0 && s <= 9) ? s : 0;
     }
-    if (json["cursor1_time"].is_number()) c.cursor1_time = json["cursor1_time"].number_value();
-    if (json["cursor2_time"].is_number()) c.cursor2_time = json["cursor2_time"].number_value();
-    if (json["cursor1_voltage"].is_number()) c.cursor1_voltage = json["cursor1_voltage"].number_value();
-    if (json["cursor2_voltage"].is_number()) c.cursor2_voltage = json["cursor2_voltage"].number_value();
+    if (json["cursor1_time"].is_number()) {
+        c.cursor1_time = json["cursor1_time"].number_value();
+    }
+    if (json["cursor2_time"].is_number()) {
+        c.cursor2_time = json["cursor2_time"].number_value();
+    }
+    if (json["cursor1_voltage"].is_number()) {
+        c.cursor1_voltage = json["cursor1_voltage"].number_value();
+    }
+    if (json["cursor2_voltage"].is_number()) {
+        c.cursor2_voltage = json["cursor2_voltage"].number_value();
+    }
 
     return c;
 }
@@ -482,8 +510,11 @@ json11::Json ReferenceSessionConfig::to_json() const {
     json11::Json::array smp_array;
     smp_array.reserve(samples.size());
     for (const float sample : samples) {
-        if (std::isfinite(sample)) smp_array.emplace_back(static_cast<double>(sample));
-        else smp_array.emplace_back(nullptr);
+        if (std::isfinite(sample)) {
+            smp_array.emplace_back(static_cast<double>(sample));
+        } else {
+            smp_array.emplace_back(nullptr);
+        }
     }
 
     json11::Json::object reference{
@@ -512,10 +543,14 @@ json11::Json ReferenceSessionConfig::to_json() const {
         json11::Json::object fields{
             {"quality", static_cast<int>(timing->quality)}, {"gap_before", timing->gap_before}
         };
-        if (timing->host_timestamp_ns)
-            fields["host_timestamp_ns"] = std::to_string(*timing->host_timestamp_ns);
-        if (timing->gap_duration_ns)
-            fields["gap_duration_ns"] = std::to_string(*timing->gap_duration_ns);
+        if (timing->host_timestamp_ns) {
+            fields["host_timestamp_ns"] =
+                std::to_string(*timing->host_timestamp_ns);
+        }
+        if (timing->gap_duration_ns) {
+            fields["gap_duration_ns"] =
+                std::to_string(*timing->gap_duration_ns);
+        }
         reference["timing"] = std::move(fields);
     }
     return reference;
@@ -525,24 +560,42 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
     const json11::Json& json, std::vector<std::string>& warnings)
 {
     ReferenceSessionConfig r;
-    if (!json.is_object()) return r;
+    if (!json.is_object()) {
+        return r;
+    }
 
-    if (json["enabled"].is_bool()) r.enabled = json["enabled"].bool_value();
-    if (json["name"].is_string()) r.name = json["name"].string_value();
-    if (json["source_description"].is_string()) r.source_description = json["source_description"].string_value();
+    if (json["enabled"].is_bool()) {
+        r.enabled = json["enabled"].bool_value();
+    }
+    if (json["name"].is_string()) {
+        r.name = json["name"].string_value();
+    }
+    if (json["source_description"].is_string()) {
+        r.source_description = json["source_description"].string_value();
+    }
     if (json["volt_div"].is_number()) {
         double vd = json["volt_div"].number_value();
         r.volt_div = (vd > 0.0) ? vd : 1.0;
     }
-    if (json["offset_volts"].is_number()) r.offset_volts = json["offset_volts"].number_value();
-    if (json["unit"].is_string()) r.unit = json["unit"].string_value();
+    if (json["offset_volts"].is_number()) {
+        r.offset_volts = json["offset_volts"].number_value();
+    }
+    if (json["unit"].is_string()) {
+        r.unit = json["unit"].string_value();
+    }
     const double rate = json["sample_rate_hz"].number_value();
-    if (std::isfinite(rate) && rate > 0.0) r.sample_rate_hz = rate;
+    if (std::isfinite(rate) && rate > 0.0) {
+        r.sample_rate_hz = rate;
+    }
     const auto range = json["nominal_range"].number_value();
-    if (range == 1 || range == 2 || range == 3) r.nominal_range = static_cast<int>(range);
+    if (range == 1 || range == 2 || range == 3) {
+        r.nominal_range = static_cast<int>(range);
+    }
     const double attenuation = json["probe_attenuation"].number_value();
-    if (std::isfinite(attenuation) && attenuation > 0.0 && attenuation <= std::numeric_limits<float>::max())
+    if (std::isfinite(attenuation) && attenuation > 0.0 &&
+        attenuation <= std::numeric_limits<float>::max()) {
         r.probe_attenuation = attenuation;
+    }
 
     const auto& acquisition = json["acquisition"];
     if (!acquisition.is_null()) {
@@ -572,14 +625,21 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
     const auto& timing = json["timing"];
     if (!timing.is_null()) {
         dsp::ReferenceTiming metadata;
-        const auto parse_ns = [](const json11::Json& field, std::optional<uint64_t>& output) {
-            if (field.is_null()) return true;
-            if (!field.is_string()) return false;
+        const auto parse_ns = [](const json11::Json &field,
+                                 std::optional<uint64_t> &output) {
+            if (field.is_null()) {
+                return true;
+            }
+            if (!field.is_string()) {
+                return false;
+            }
             const auto& text = field.string_value();
             uint64_t value{};
             const auto end = text.data() + text.size();
             const auto [ptr, error] = std::from_chars(text.data(), end, value);
-            if (error != std::errc{} || ptr != end) return false;
+            if (error != std::errc{} || ptr != end) {
+                return false;
+            }
             output = value;
             return true;
         };
@@ -604,14 +664,16 @@ ReferenceSessionConfig ReferenceSessionConfig::from_json(
         for (const auto& item : arr) {
             const double sample = item.number_value();
             if (item.is_number() && std::isfinite(sample) &&
-                std::abs(sample) <= std::numeric_limits<float>::max())
+                std::abs(sample) <= std::numeric_limits<float>::max()) {
                 r.samples.push_back(static_cast<float>(sample));
-            else
+            } else {
                 r.samples.push_back(std::numeric_limits<float>::quiet_NaN());
+            }
         }
     }
-    if (!r.samples.empty() && r.sample_rate_hz == 0.0)
+    if (!r.samples.empty() && r.sample_rate_hz == 0.0) {
         warnings.push_back("REF sem taxa de amostragem conhecida");
+    }
 
     return r;
 }
@@ -638,7 +700,9 @@ json11::Json GeneratorSessionConfig::to_json() const {
     };
     if (std::ranges::any_of(initial_levels, [](uint16_t level) { return level != 0; })) {
         json11::Json::array levels;
-        for (uint16_t level : initial_levels) levels.emplace_back(static_cast<int>(level));
+        for (uint16_t level : initial_levels) {
+            levels.emplace_back(static_cast<int>(level));
+        }
         result["initial_levels"] = std::move(levels);
     }
     return result;
@@ -654,7 +718,9 @@ GeneratorSessionConfig GeneratorSessionConfig::from_json(
         return g;
     }
 
-    if (json["configured"].is_bool()) g.configured = json["configured"].bool_value();
+    if (json["configured"].is_bool()) {
+        g.configured = json["configured"].bool_value();
+    }
 
     // REGRA DE SEGURANÇA G32:
     // Evite reativar automaticamente a saída do gerador ao restaurar uma sessão;
@@ -664,28 +730,37 @@ GeneratorSessionConfig GeneratorSessionConfig::from_json(
     }
     g.running = false;
 
-    if (json["preset_name"].is_string()) g.preset_name = json["preset_name"].string_value();
+    if (json["preset_name"].is_string()) {
+        g.preset_name = json["preset_name"].string_value();
+    }
 
     if (json["step_us"].is_number()) {
         const double step = json["step_us"].number_value();
-        if (std::isfinite(step))
-            g.step_us = std::clamp(step, generator::DigitalPatternModel::kMinSpeedUs,
-                                   generator::DigitalPatternModel::kMaxSpeedUs);
+        if (std::isfinite(step)) {
+            g.step_us =
+                std::clamp(step, generator::DigitalPatternModel::kMinSpeedUs,
+                           generator::DigitalPatternModel::kMaxSpeedUs);
+        }
     }
 
     if (json["point_count"].is_number()) {
         const double points = json["point_count"].number_value();
-        if (std::isfinite(points))
-            g.point_count = static_cast<int>(std::clamp(
-                points, 1.0, static_cast<double>(generator::DigitalPatternModel::kMaxPoints)));
+        if (std::isfinite(points)) {
+            g.point_count = static_cast<int>(
+                std::clamp(points, 1.0,
+                           static_cast<double>(
+                               generator::DigitalPatternModel::kMaxPoints)));
+        }
     }
 
     if (json["track_count"].is_number()) {
         const double tracks = json["track_count"].number_value();
-        if (tracks == 3 || tracks == 5 || tracks == 8)
+        if (tracks == 3 || tracks == 5 || tracks == 8) {
             g.track_count = static_cast<int>(tracks);
-        else
-            warnings.push_back("Gerador: número de trilhas inválido; ajustado para 8.");
+        } else {
+            warnings.push_back(
+                "Gerador: número de trilhas inválido; ajustado para 8.");
+        }
     }
 
     if (json["pattern_bytes"].is_array()) {
@@ -702,7 +777,9 @@ GeneratorSessionConfig GeneratorSessionConfig::from_json(
                 invalid = true;
             }
         }
-        if (invalid) warnings.push_back("Gerador: posições inválidas ou ausentes foram zeradas; posições excedentes foram ignoradas.");
+        if (invalid) {
+            warnings.push_back("Gerador: posições inválidas ou ausentes foram zeradas; posições excedentes foram ignoradas.");
+        }
     }
     if (const auto& levels = json["initial_levels"]; !levels.is_null()) {
         const auto& values = levels.array_items();
@@ -743,7 +820,9 @@ PreferencesSessionConfig PreferencesSessionConfig::from_json(
     const json11::Json& json, [[maybe_unused]] std::vector<std::string>& warnings)
 {
     PreferencesSessionConfig p;
-    if (!json.is_object()) return p;
+    if (!json.is_object()) {
+        return p;
+    }
 
     if (json["theme"].is_string()) {
         std::string t = json["theme"].string_value();
@@ -756,15 +835,25 @@ PreferencesSessionConfig PreferencesSessionConfig::from_json(
     if (json["grid_intensity"].is_number()) {
         p.grid_intensity = std::clamp(json["grid_intensity"].number_value(), 0.05, 1.0);
     }
-    if (json["show_grid"].is_bool()) p.show_grid = json["show_grid"].bool_value();
-    if (json["show_sidebar"].is_bool()) p.show_sidebar = json["show_sidebar"].bool_value();
-    if (json["show_measurements"].is_bool()) p.show_measurements = json["show_measurements"].bool_value();
+    if (json["show_grid"].is_bool()) {
+        p.show_grid = json["show_grid"].bool_value();
+    }
+    if (json["show_sidebar"].is_bool()) {
+        p.show_sidebar = json["show_sidebar"].bool_value();
+    }
+    if (json["show_measurements"].is_bool()) {
+        p.show_measurements = json["show_measurements"].bool_value();
+    }
     if (json["language"].is_string()) {
         std::string lang = json["language"].string_value();
         p.language = (lang == "en-US") ? "en-US" : "pt-BR";
     }
-    if (json["window_width"].is_number()) p.window_width = std::max(800, json["window_width"].int_value());
-    if (json["window_height"].is_number()) p.window_height = std::max(480, json["window_height"].int_value());
+    if (json["window_width"].is_number()) {
+        p.window_width = std::max(800, json["window_width"].int_value());
+    }
+    if (json["window_height"].is_number()) {
+        p.window_height = std::max(480, json["window_height"].int_value());
+    }
 
     return p;
 }
@@ -844,7 +933,9 @@ SessionDocument SessionDocument::create_default() {
     doc.generator.track_count = 8;
     doc.generator.pattern_bytes.resize(40, 0x00);
     // Metade alta, metade baixa para onda quadrada padrão D0
-    for (size_t i = 0; i < 20; ++i) doc.generator.pattern_bytes[i] = 0x01;
+    for (size_t i = 0; i < 20; ++i) {
+        doc.generator.pattern_bytes[i] = 0x01;
+    }
 
     doc.preferences.theme = "dark";
     doc.preferences.grid_style = "full";
@@ -903,14 +994,19 @@ std::string SessionDocument::to_json_string(bool pretty) const {
 std::expected<void, std::string> SessionDocument::save_to_file(const std::filesystem::path& path) const {
     const std::string content = to_json_string(true);
     core::StagedOutput staging;
-    if (!staging.prepare(path, true))
-        return std::unexpected("Falha ao preparar arquivo temporário para a sessão");
+    if (!staging.prepare(path, true)) {
+        return std::unexpected(
+            "Falha ao preparar arquivo temporário para a sessão");
+    }
     std::ofstream out(staging.file(), std::ios::binary | std::ios::trunc);
     out.write(content.data(), static_cast<std::streamsize>(content.size()));
     out.close();
-    if (!out) return std::unexpected("Falha de I/O ao gravar conteúdo da sessão");
-    if (!staging.publish(path, true))
+    if (!out) {
+        return std::unexpected("Falha de I/O ao gravar conteúdo da sessão");
+    }
+    if (!staging.publish(path, true)) {
         return std::unexpected("Falha ao substituir o arquivo de sessão");
+    }
     return {};
 }
 
@@ -942,10 +1038,18 @@ SessionDocument::from_json_string(const std::string& json_str)
         doc.schema_version = 1;
     }
 
-    if (root["app_version"].is_string()) doc.app_version = root["app_version"].string_value();
-    if (root["timestamp"].is_string()) doc.timestamp = root["timestamp"].string_value();
-    if (root["session_name"].is_string()) doc.session_name = root["session_name"].string_value();
-    if (root["notes"].is_string()) doc.notes = root["notes"].string_value();
+    if (root["app_version"].is_string()) {
+        doc.app_version = root["app_version"].string_value();
+    }
+    if (root["timestamp"].is_string()) {
+        doc.timestamp = root["timestamp"].string_value();
+    }
+    if (root["session_name"].is_string()) {
+        doc.session_name = root["session_name"].string_value();
+    }
+    if (root["notes"].is_string()) {
+        doc.notes = root["notes"].string_value();
+    }
 
     // 2. Aquisição
     if (root["acquisition"].is_object()) {

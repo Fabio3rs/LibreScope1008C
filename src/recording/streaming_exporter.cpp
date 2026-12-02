@@ -37,9 +37,12 @@ void write_fixed_decimal(std::ostream& os, Float value, int precision) {
 bool legacy_chunk_supported(const std::vector<CaptureWindowSpan>& spans, uint8_t mask,
                             double rate_hz) {
     for (const auto& span : spans) {
-        if ((span.channel_mask & mask) != mask || span.sample_rate_hz != rate_hz ||
+        if ((span.channel_mask & mask) != mask ||
+            span.sample_rate_hz != rate_hz ||
             span.time_quality == core::TimeQuality::Unknown ||
-            span.gap_before) return false;
+            span.gap_before) {
+            return false;
+        }
     }
     return true;
 }
@@ -85,7 +88,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
     }
 
     const auto units = reader.channel_units(start, count, effective_mask);
-    if (!units) return std::unexpected(core::DeviceError::NotSupported);
+    if (!units) {
+        return std::unexpected(core::DeviceError::NotSupported);
+    }
     if (options.format == ExportFileFormat::ScopeCsv &&
         (!options.scope_csv_settings || options.keep_partial_on_error || !std::has_single_bit(effective_mask) ||
          count < 2 || count > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()) ||
@@ -104,7 +109,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
     }
 
     core::StagedOutput staging;
-    if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
+    if (!staging.prepare(output_path)) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     auto write = [&]() -> std::expected<ExportSummary, core::DeviceError> {
         switch (options.format) {
@@ -121,13 +128,18 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_to_fil
         return std::unexpected(core::DeviceError::NotSupported);
     };
     auto result = write();
-    if (result && cancel_flag && cancel_flag->load())
+    if (result && cancel_flag && cancel_flag->load()) {
         result = std::unexpected(core::DeviceError::OperationCancelled);
+    }
     std::error_code error;
     if (result || (options.keep_partial_on_error && std::filesystem::exists(staging.file(), error))) {
-        if (!staging.publish(output_path)) return std::unexpected(core::DeviceError::IoError);
+        if (!staging.publish(output_path)) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
     }
-    if (result) result->output_path = output_path;
+    if (result) {
+        result->output_path = output_path;
+    }
     return result;
 }
 
@@ -190,7 +202,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
     bool first_ch = true;
     for (size_t ch = 0; ch < 8; ++ch) {
         if (effective_mask & (1u << ch)) {
-            if (!first_ch) os << ",";
+            if (!first_ch) {
+                os << ",";
+            }
             os << "CH" << (ch + 1);
             first_ch = false;
         }
@@ -207,7 +221,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
         if (effective_mask & (1u << ch)) {
             os << ",CH" << (ch + 1);
             const auto symbol = core::to_string(units[ch]);
-            if (!symbol.empty()) os << '_' << symbol;
+            if (!symbol.empty()) {
+                os << '_' << symbol;
+            }
         }
     }
     if (options.include_gap_column) {
@@ -291,15 +307,25 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
                 }
 
                 for (size_t ch = 0; ch < 8; ++ch) {
-                    if (!(effective_mask & (1u << ch))) continue;
+                    if (!(effective_mask & (1u << ch))) {
+                        continue;
+                    }
                     os << ',';
-                    if ((span.channel_mask & (1u << ch)) && std::isfinite(batch.channels[ch][i]))
-                        write_fixed_decimal(os, batch.channels[ch][i], options.float_precision);
+                    if ((span.channel_mask & (1u << ch)) &&
+                        std::isfinite(batch.channels[ch][i])) {
+                        write_fixed_decimal(os, batch.channels[ch][i],
+                                            options.float_precision);
+                    }
                 }
-                if (options.include_gap_column) os << ',' << (offset == 0 && span.gap_before ? 1 : 0);
+                if (options.include_gap_column) {
+                    os << ',' << (offset == 0 && span.gap_before ? 1 : 0);
+                }
                 os << '\n';
             }
-            if (known_timing) elapsed += static_cast<long double>(span.sample_count) / span.sample_rate_hz;
+            if (known_timing) {
+                elapsed += static_cast<long double>(span.sample_count) /
+                           span.sample_rate_hz;
+            }
         }
 
         if (!os.good()) {
@@ -332,7 +358,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_csv(
 
     size_t active_ch_count = 0;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (effective_mask & (1u << ch)) ++active_ch_count;
+        if (effective_mask & (1u << ch)) {
+            ++active_ch_count;
+        }
     }
 
     ExportSummary summary;
@@ -352,7 +380,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_scope_
     const ExportOptions& options, uint64_t start_sample, uint64_t total_samples,
     uint8_t effective_mask, ProgressCallback progress_cb, const std::atomic<bool>* cancel_flag) {
     std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
-    if (!out) return std::unexpected(core::DeviceError::IoError);
+    if (!out) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     out.imbue(std::locale::classic());
     const auto& settings = *options.scope_csv_settings;
     out << "#CLOCK=" << std::setprecision(std::numeric_limits<double>::max_digits10)
@@ -365,32 +395,51 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_scope_
     uint64_t written = 0;
     bool known_timing = true;
     while (written < total_samples) {
-        if (cancel_flag && cancel_flag->load()) return std::unexpected(core::DeviceError::OperationCancelled);
+        if (cancel_flag && cancel_flag->load()) {
+            return std::unexpected(core::DeviceError::OperationCancelled);
+        }
         const auto take = std::min<uint64_t>(chunk, total_samples - written);
         const auto batch = reader.read_window(start_sample + written, take, 0, &spans, effective_mask);
-        if (!batch) return std::unexpected(batch.error());
+        if (!batch) {
+            return std::unexpected(batch.error());
+        }
         for (const auto& span : spans) {
-            if ((span.channel_mask & effective_mask) != effective_mask || span.sample_rate_hz != rate ||
-                span.gap_before) return std::unexpected(core::DeviceError::NotSupported);
+            if ((span.channel_mask & effective_mask) != effective_mask ||
+                span.sample_rate_hz != rate || span.gap_before) {
+                return std::unexpected(core::DeviceError::NotSupported);
+            }
             known_timing &= span.time_quality != core::TimeQuality::Unknown;
         }
         for (const auto sample : batch->channels[channel]) {
-            if (!storage::scope_csv_sample_representable(sample, settings.probe_index, settings.volt_div_index))
+            if (!storage::scope_csv_sample_representable(
+                    sample, settings.probe_index, settings.volt_div_index)) {
                 return std::unexpected(core::DeviceError::NotSupported);
+            }
             out << sample;
-            if (written == 0) out << ",#PROBE=" << settings.probe_index;
-            else if (written == 1) out << ",#VOLTDIV=" << settings.volt_div_index;
-            else out << ",0,0";
+            if (written == 0) {
+                out << ",#PROBE=" << settings.probe_index;
+            } else if (written == 1) {
+                out << ",#VOLTDIV=" << settings.volt_div_index;
+            } else {
+                out << ",0,0";
+            }
             out << "\r\n";
             ++written;
         }
-        if (!out) return std::unexpected(core::DeviceError::IoError);
-        if (progress_cb && !progress_cb({written, total_samples, static_cast<double>(written) / total_samples}))
+        if (!out) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
+        if (progress_cb &&
+            !progress_cb({written, total_samples,
+                          static_cast<double>(written) / total_samples})) {
             return std::unexpected(core::DeviceError::OperationCancelled);
+        }
     }
     const auto size = out.tellp();
     out.close();
-    if (!out || size < 0) return std::unexpected(core::DeviceError::IoError);
+    if (!out || size < 0) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     ExportSummary summary;
     summary.samples_written_per_channel = written;
     summary.active_channels_count = 1;
@@ -450,7 +499,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         bool first = true;
         for (size_t ch = 0; ch < 8; ++ch) {
             if (effective_mask & (1u << ch)) {
-                if (!first) os << "\t";
+                if (!first) {
+                    os << "\t";
+                }
                 os << "CH" << (ch + 1);
                 first = false;
             }
@@ -486,7 +537,9 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
         const auto& batch = *batch_res;
 
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-            if (!(effective_mask & (1u << ch))) continue;
+            if (!(effective_mask & (1u << ch))) {
+                continue;
+            }
             const auto& samples = batch.channels[ch];
             if (samples.size() != take || !std::ranges::all_of(samples, [](float value) {
                     return std::isfinite(value);
@@ -501,8 +554,12 @@ std::expected<ExportSummary, core::DeviceError> StreamingExporter::export_tsv(
             } else {
                 bool first = true;
                 for (size_t ch = 0; ch < 8; ++ch) {
-                    if (!(effective_mask & (1u << ch))) continue;
-                    if (!first) os << "\t";
+                    if (!(effective_mask & (1u << ch))) {
+                        continue;
+                    }
+                    if (!first) {
+                        os << "\t";
+                    }
                     os << batch.channels[ch][i];
                     first = false;
                 }

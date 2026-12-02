@@ -43,8 +43,12 @@ api::ServiceStatus wait_status(hantek::test::RpcClient& peer,
     while (true) {
         auto st = peer.call<api::GetStatus>();
         EXPECT_TRUE(st.has_value());
-        if (!st) return {};
-        if (pred(*st)) return *st;
+        if (!st) {
+            return {};
+        }
+        if (pred(*st)) {
+            return *st;
+        }
         if (std::chrono::steady_clock::now() >= deadline) {
             ADD_FAILURE() << "unexpected worker state=" << static_cast<int>(st->state)
                           << " error=" << st->error;

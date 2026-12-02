@@ -32,9 +32,15 @@ enum class CalibrationSource : uint8_t {
 }
 
 [[nodiscard]] inline std::optional<CalibrationSource> calibration_source_from_string(std::string_view str) noexcept {
-    if (str == "Nominal") return CalibrationSource::Nominal;
-    if (str == "FactoryEeprom") return CalibrationSource::FactoryEeprom;
-    if (str == "UserCustom") return CalibrationSource::UserCustom;
+    if (str == "Nominal") {
+        return CalibrationSource::Nominal;
+    }
+    if (str == "FactoryEeprom") {
+        return CalibrationSource::FactoryEeprom;
+    }
+    if (str == "UserCustom") {
+        return CalibrationSource::UserCustom;
+    }
     return std::nullopt;
 }
 
@@ -71,17 +77,40 @@ enum class ProbeType : uint8_t {
 }
 
 [[nodiscard]] inline std::optional<ProbeType> probe_type_from_string(std::string_view str) noexcept {
-    if (str == "1X" || str == "1x" || str == "1:1") return ProbeType::Voltage1X;
-    if (str == "10X" || str == "10x" || str == "10:1") return ProbeType::Voltage10X;
-    if (str == "20X" || str == "20x" || str == "20:1") return ProbeType::Voltage20X;
-    if (str == "100X" || str == "100x" || str == "100:1") return ProbeType::Voltage100X;
-    if (str == "1000X" || str == "1000x" || str == "1000:1") return ProbeType::Voltage1000X;
-    if (str == "CC-65 (10mA/mV)" || str == "cc65-10" || str == "CC65_10mA") return ProbeType::CurrentClamp_CC65_10mA;
-    if (str == "CC-65 (100mA/mV)" || str == "cc65-100" || str == "CC65_100mA") return ProbeType::CurrentClamp_CC65_100mA;
-    if (str == "CC-650 (100mA/mV)" || str == "cc650-100" || str == "CC650_100mA") return ProbeType::CurrentClamp_CC650_100mA;
-    if (str == "CC-650 (1A/mV)" || str == "cc650-1a" || str == "CC650_1A") return ProbeType::CurrentClamp_CC650_1A;
-    if (str == "HT-25" || str == "ht25" || str == "SecondaryIgnition") return ProbeType::SecondaryIgnition_HT25;
-    if (str == "Custom" || str == "custom") return ProbeType::Custom;
+    if (str == "1X" || str == "1x" || str == "1:1") {
+        return ProbeType::Voltage1X;
+    }
+    if (str == "10X" || str == "10x" || str == "10:1") {
+        return ProbeType::Voltage10X;
+    }
+    if (str == "20X" || str == "20x" || str == "20:1") {
+        return ProbeType::Voltage20X;
+    }
+    if (str == "100X" || str == "100x" || str == "100:1") {
+        return ProbeType::Voltage100X;
+    }
+    if (str == "1000X" || str == "1000x" || str == "1000:1") {
+        return ProbeType::Voltage1000X;
+    }
+    if (str == "CC-65 (10mA/mV)" || str == "cc65-10" || str == "CC65_10mA") {
+        return ProbeType::CurrentClamp_CC65_10mA;
+    }
+    if (str == "CC-65 (100mA/mV)" || str == "cc65-100" || str == "CC65_100mA") {
+        return ProbeType::CurrentClamp_CC65_100mA;
+    }
+    if (str == "CC-650 (100mA/mV)" || str == "cc650-100" ||
+        str == "CC650_100mA") {
+        return ProbeType::CurrentClamp_CC650_100mA;
+    }
+    if (str == "CC-650 (1A/mV)" || str == "cc650-1a" || str == "CC650_1A") {
+        return ProbeType::CurrentClamp_CC650_1A;
+    }
+    if (str == "HT-25" || str == "ht25" || str == "SecondaryIgnition") {
+        return ProbeType::SecondaryIgnition_HT25;
+    }
+    if (str == "Custom" || str == "custom") {
+        return ProbeType::Custom;
+    }
     return std::nullopt;
 }
 
@@ -111,29 +140,52 @@ struct ProbeSpec {
     }
 
     [[nodiscard]] static std::expected<ProbeSpec, std::string> from_json(const json11::Json& json) {
-        if (!json.is_object()) return std::unexpected("ProbeSpec JSON must be an object");
+        if (!json.is_object()) {
+            return std::unexpected("ProbeSpec JSON must be an object");
+        }
         ProbeSpec spec;
         if (json["type"].is_string()) {
             if (auto ptype = probe_type_from_string(json["type"].string_value())) {
                 spec = get_standard_probe(*ptype);
             }
         }
-        if (json["name"].is_string()) spec.name = json["name"].string_value();
+        if (json["name"].is_string()) {
+            spec.name = json["name"].string_value();
+        }
         if (json["unit"].is_string()) {
             const auto ustr = json["unit"].string_value();
-            if (ustr == "A") spec.unit = core::PhysicalUnit::Amperes;
-            else if (ustr == "mA") spec.unit = core::PhysicalUnit::Milliamperes;
-            else if (ustr == "kV") spec.unit = core::PhysicalUnit::Kilovolts;
-            else if (ustr == "mV") spec.unit = core::PhysicalUnit::Millivolts;
-            else if (ustr == "bar") spec.unit = core::PhysicalUnit::Bar;
-            else if (ustr == "psi") spec.unit = core::PhysicalUnit::Psi;
-            else if (ustr == "kPa") spec.unit = core::PhysicalUnit::KPa;
-            else if (ustr == "V") spec.unit = core::PhysicalUnit::Volts;
+            if (ustr == "A") {
+                spec.unit = core::PhysicalUnit::Amperes;
+            } else if (ustr == "mA") {
+                spec.unit = core::PhysicalUnit::Milliamperes;
+            } else if (ustr == "kV") {
+                spec.unit = core::PhysicalUnit::Kilovolts;
+            } else if (ustr == "mV") {
+                spec.unit = core::PhysicalUnit::Millivolts;
+            } else if (ustr == "bar") {
+                spec.unit = core::PhysicalUnit::Bar;
+            } else if (ustr == "psi") {
+                spec.unit = core::PhysicalUnit::Psi;
+            } else if (ustr == "kPa") {
+                spec.unit = core::PhysicalUnit::KPa;
+            } else if (ustr == "V") {
+                spec.unit = core::PhysicalUnit::Volts;
+            }
         }
-        if (json["scale_factor"].is_number()) spec.scale_factor = static_cast<float>(json["scale_factor"].number_value());
-        if (json["max_physical_range"].is_number()) spec.max_physical_range = static_cast<float>(json["max_physical_range"].number_value());
-        if (json["is_current_clamp"].is_bool()) spec.is_current_clamp = json["is_current_clamp"].bool_value();
-        if (json["is_high_voltage"].is_bool()) spec.is_high_voltage = json["is_high_voltage"].bool_value();
+        if (json["scale_factor"].is_number()) {
+            spec.scale_factor =
+                static_cast<float>(json["scale_factor"].number_value());
+        }
+        if (json["max_physical_range"].is_number()) {
+            spec.max_physical_range =
+                static_cast<float>(json["max_physical_range"].number_value());
+        }
+        if (json["is_current_clamp"].is_bool()) {
+            spec.is_current_clamp = json["is_current_clamp"].bool_value();
+        }
+        if (json["is_high_voltage"].is_bool()) {
+            spec.is_high_voltage = json["is_high_voltage"].bool_value();
+        }
         return spec;
     }
 };
@@ -158,7 +210,9 @@ inline const std::vector<ProbeSpec>& standard_probes() {
 
 [[nodiscard]] inline ProbeSpec get_standard_probe(ProbeType type) {
     for (const auto& probe : standard_probes()) {
-        if (probe.type == type) return probe;
+        if (probe.type == type) {
+            return probe;
+        }
     }
     return standard_probes().front();
 }
@@ -224,7 +278,10 @@ struct CalibrationProfile {
         const float y_uninv = inverted ? -physical_value : physical_value;
         const float y_untared = y_uninv - user_zero_offset;
         const float denom = (v_per_lsb * gain_correction) * probe.scale_factor;
-        if (denom == 0.0f) return static_cast<core::RawSample>(std::clamp(zero_offset_adc, 0.0f, 4095.0f));
+        if (denom == 0.0f) {
+            return static_cast<core::RawSample>(
+                std::clamp(zero_offset_adc, 0.0f, 4095.0f));
+        }
         const float raw = zero_offset_adc + (y_untared / denom);
         return static_cast<core::RawSample>(std::clamp(raw, 0.0f, 4095.0f));
     }
@@ -290,24 +347,53 @@ struct CalibrationProfile {
 
     /// Desserialização com validação estrutural a partir de JSON
     [[nodiscard]] static std::expected<CalibrationProfile, std::string> from_json(const json11::Json& json) {
-        if (!json.is_object()) return std::unexpected("CalibrationProfile JSON must be an object");
+        if (!json.is_object()) {
+            return std::unexpected("CalibrationProfile JSON must be an object");
+        }
         CalibrationProfile p;
-        if (json["profile_id"].is_string()) p.profile_id = json["profile_id"].string_value();
-        if (json["version"].is_number()) p.version = static_cast<uint32_t>(json["version"].int_value());
-        if (json["channel"].is_number()) p.channel = static_cast<uint8_t>(json["channel"].int_value());
-        if (json["range"].is_number()) p.range = static_cast<core::VoltageRange>(json["range"].int_value());
+        if (json["profile_id"].is_string()) {
+            p.profile_id = json["profile_id"].string_value();
+        }
+        if (json["version"].is_number()) {
+            p.version = static_cast<uint32_t>(json["version"].int_value());
+        }
+        if (json["channel"].is_number()) {
+            p.channel = static_cast<uint8_t>(json["channel"].int_value());
+        }
+        if (json["range"].is_number()) {
+            p.range =
+                static_cast<core::VoltageRange>(json["range"].int_value());
+        }
         if (json["source"].is_string()) {
-            if (auto s = calibration_source_from_string(json["source"].string_value())) p.source = *s;
+            if (auto s = calibration_source_from_string(
+                    json["source"].string_value())) {
+                p.source = *s;
+            }
         }
         if (json["probe"].is_object()) {
             auto probe_res = ProbeSpec::from_json(json["probe"]);
-            if (probe_res) p.probe = *probe_res;
+            if (probe_res) {
+                p.probe = *probe_res;
+            }
         }
-        if (json["inverted"].is_bool()) p.inverted = json["inverted"].bool_value();
-        if (json["zero_offset_adc"].is_number()) p.zero_offset_adc = static_cast<float>(json["zero_offset_adc"].number_value());
-        if (json["gain_correction"].is_number()) p.gain_correction = static_cast<float>(json["gain_correction"].number_value());
-        if (json["v_per_lsb"].is_number()) p.v_per_lsb = static_cast<float>(json["v_per_lsb"].number_value());
-        if (json["user_zero_offset"].is_number()) p.user_zero_offset = static_cast<float>(json["user_zero_offset"].number_value());
+        if (json["inverted"].is_bool()) {
+            p.inverted = json["inverted"].bool_value();
+        }
+        if (json["zero_offset_adc"].is_number()) {
+            p.zero_offset_adc =
+                static_cast<float>(json["zero_offset_adc"].number_value());
+        }
+        if (json["gain_correction"].is_number()) {
+            p.gain_correction =
+                static_cast<float>(json["gain_correction"].number_value());
+        }
+        if (json["v_per_lsb"].is_number()) {
+            p.v_per_lsb = static_cast<float>(json["v_per_lsb"].number_value());
+        }
+        if (json["user_zero_offset"].is_number()) {
+            p.user_zero_offset =
+                static_cast<float>(json["user_zero_offset"].number_value());
+        }
         return p;
     }
 
@@ -404,7 +490,9 @@ struct CalibrationProfile {
         }
     } else if (channel < reprocessed.channels.size()) {
         if (profile.inverted) {
-            for (auto& v : reprocessed.channels[channel]) v = -v;
+            for (auto &v : reprocessed.channels[channel]) {
+                v = -v;
+            }
         }
     }
     return reprocessed;

@@ -251,30 +251,43 @@ void check_odd_continuous_rows(core::AcquisitionMode mode) {
     const bool roll = mode == core::AcquisitionMode::Roll;
     for (uint8_t count : {3, 5, 7}) {
         std::vector<uint8_t> active;
-        for (uint8_t ch = 0; ch < count; ++ch) active.push_back(ch);
-        if (count == 3) active = {0, 4, 7};
+        for (uint8_t ch = 0; ch < count; ++ch) {
+            active.push_back(ch);
+        }
+        if (count == 3) {
+            active = {0, 4, 7};
+        }
         std::vector<uint8_t> bytes;
         for (uint8_t row : {0, 1}) {
-            for (auto ch : active) bytes.insert(bytes.end(), {uint8_t(10 * row + ch), 0});
+            for (auto ch : active) {
+                bytes.insert(bytes.end(), {uint8_t(10 * row + ch), 0});
+            }
             bytes.insert(bytes.end(), {0xfe, 3});
-            if (roll) bytes.insert(bytes.end(), {0xff, 4});
+            if (roll) {
+                bytes.insert(bytes.end(), {0xff, 4});
+            }
         }
         std::array<std::vector<core::RawSample>, 8> out;
         deinterleave_continuous_samples(mode, bytes, active, out);
-        for (auto ch : active)
-            EXPECT_EQ(out[ch], (std::vector<core::RawSample>{ch, core::RawSample(10 + ch)}));
+        for (auto ch : active) {
+            EXPECT_EQ(out[ch], (std::vector<core::RawSample>{
+                                   ch, core::RawSample(10 + ch)}));
+        }
         if (count == 3) {
             for (const uint8_t inactive : {1, 2, 3, 5, 6}) {
                 EXPECT_TRUE(out[inactive].empty());
             }
         }
         bytes.insert(bytes.end(), {0x34, 0x02, 0xff});
-        for (auto& channel : out) channel.clear();
+        for (auto &channel : out) {
+            channel.clear();
+        }
         deinterleave_continuous_samples(mode, bytes, active, out);
         ASSERT_EQ(out[active.front()].size(), 3u);
         EXPECT_EQ(out[active.front()].back(), 0x234);
-        for (size_t col = 1; col < active.size(); ++col)
+        for (size_t col = 1; col < active.size(); ++col) {
             EXPECT_EQ(out[active[col]].size(), 2u);
+        }
         const auto rate = roll ? core::SampleRateCode::Rate_4kSa : core::SampleRateCode::Rate_Roll;
         const double expected = roll ? 4012.0 / (count + 2) : 800.0 / (count + 1);
         EXPECT_EQ(continuous_channel_rate_hz(mode, rate, count), expected);
@@ -355,7 +368,9 @@ TEST(ProtocolTest, RollScanPacketEncodersAndDecoders) {
 TEST(ProtocolTest, DigitalPatternPackets) {
     for (const size_t count : {1, 62, 63, 64, 1440}) {
         std::vector<uint8_t> positions(count);
-        for (size_t i = 0; i < count; ++i) positions[i] = static_cast<uint8_t>(0x80u + i);
+        for (size_t i = 0; i < count; ++i) {
+            positions[i] = static_cast<uint8_t>(0x80u + i);
+        }
         const auto packets = encode_digital_pattern({positions});
         ASSERT_TRUE(packets.has_value());
         EXPECT_EQ(packets->length[0], 0xBF);
@@ -364,7 +379,9 @@ TEST(ProtocolTest, DigitalPatternPackets) {
 
         MockTransport mock;
         EXPECT_TRUE(mock.write_bulk(packets->length).has_value());
-        for (const auto& chunk : packets->chunks) EXPECT_TRUE(mock.write_bulk(chunk).has_value());
+        for (const auto &chunk : packets->chunks) {
+            EXPECT_TRUE(mock.write_bulk(chunk).has_value());
+        }
         ASSERT_EQ(mock.recorded_writes.size(), packets->chunks.size() + 1);
         for (size_t index = 1; index < mock.recorded_writes.size(); ++index) {
             const auto& chunk = mock.recorded_writes[index];
@@ -425,14 +442,19 @@ TEST(ProtocolTest, GeneratorReadbackPackets) {
     for (const size_t count : {1, 62, 63, 126, 127, 1440}) {
         const size_t first_count = std::min(count, size_t{62});
         std::vector<Reply> replies(1 + (count - first_count + 63) / 64);
-        for (auto& reply : replies) reply.fill(0xEF);
+        for (auto &reply : replies) {
+            reply.fill(0xEF);
+        }
         replies.front()[0] = static_cast<uint8_t>(count);
         replies.front()[1] = static_cast<uint8_t>(count >> 8);
         std::vector<uint8_t> expected;
         for (size_t i = 0; i < count; ++i) {
             const auto value = static_cast<uint8_t>(i);
-            if (i < 62) replies.front()[i + 2] = value;
-            else replies[1 + (i - 62) / 64][(i - 62) % 64] = value;
+            if (i < 62) {
+                replies.front()[i + 2] = value;
+            } else {
+                replies[1 + (i - 62) / 64][(i - 62) % 64] = value;
+            }
             expected.push_back(value);
         }
         EXPECT_EQ(decode_digital_pattern(replies), expected);

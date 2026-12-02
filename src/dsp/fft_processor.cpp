@@ -21,7 +21,9 @@ size_t reverse_bits(size_t val, int bits) {
 
 // Próxima potência de 2
 size_t next_power_of_two(size_t n) {
-    if (n <= 1) return 1;
+    if (n <= 1) {
+        return 1;
+    }
     size_t p = 1;
     while (p < n) {
         p <<= 1;
@@ -36,14 +38,20 @@ struct Radix2Plan {
 
 const Radix2Plan& radix2_plan(size_t n) {
     thread_local Radix2Plan plan;
-    if (plan.reversed.size() == n) return plan;
+    if (plan.reversed.size() == n) {
+        return plan;
+    }
 
     Radix2Plan next;
     next.reversed.resize(n);
     next.twiddles.resize(n - 1);
     int stages = 0;
-    for (size_t temp = n; temp > 1; temp >>= 1) ++stages;
-    for (size_t i = 0; i < n; ++i) next.reversed[i] = reverse_bits(i, stages);
+    for (size_t temp = n; temp > 1; temp >>= 1) {
+        ++stages;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        next.reversed[i] = reverse_bits(i, stages);
+    }
     for (size_t len = 2; len <= n; len <<= 1) {
         const size_t half = len / 2;
         for (size_t j = 0; j < half; ++j) {
@@ -59,7 +67,9 @@ const Radix2Plan& radix2_plan(size_t n) {
 
 std::vector<double> FftProcessor::generate_window(size_t n, FftWindowType type) {
     std::vector<double> w(n, 1.0);
-    if (n <= 1) return w;
+    if (n <= 1) {
+        return w;
+    }
 
     const double n_minus_1 = static_cast<double>(n - 1);
     const double pi2 = 2.0 * std::numbers::pi;
@@ -143,17 +153,27 @@ FftResult FftProcessor::compute(
     size_t n = target_size;
     if (n < 16 || (n & (n - 1)) != 0) {
         n = next_power_of_two(slice.size());
-        if (n < 256) n = 256;
-        if (n > 65536) n = 65536;
+        if (n < 256) {
+            n = 256;
+        }
+        if (n > 65536) {
+            n = 65536;
+        }
     } else {
-        if (n < 16) n = 16;
-        if (n > 65536) n = 65536;
+        if (n < 16) {
+            n = 16;
+        }
+        if (n > 65536) {
+            n = 65536;
+        }
     }
 
     const auto copy_len = std::min(slice.size(), n);
     const double frequency_step = sample_rate / static_cast<double>(n);
     const double window_duration = static_cast<double>(copy_len) / sample_rate;
-    if (frequency_step <= 0.0 || !std::isfinite(window_duration)) return result;
+    if (frequency_step <= 0.0 || !std::isfinite(window_duration)) {
+        return result;
+    }
     // Each worker keeps only its last plan and window, without shared locks.
     const auto& plan = radix2_plan(n);
     struct WindowCoefficients {
@@ -173,9 +193,13 @@ FftResult FftProcessor::compute(
     // Preencher buffer complexo com janela aplicada
     thread_local std::vector<std::complex<double>> buffer;
     buffer.resize(n);
-    if (copy_len < n) std::fill(buffer.begin(), buffer.end(), std::complex<double>{});
+    if (copy_len < n) {
+        std::fill(buffer.begin(), buffer.end(), std::complex<double>{});
+    }
     for (size_t i = 0; i < copy_len; ++i) {
-        if (!std::isfinite(slice[i])) return result;
+        if (!std::isfinite(slice[i])) {
+            return result;
+        }
         buffer[plan.reversed[i]] = {static_cast<double>(slice[i]) * coefficients.values[i], 0.0};
     }
 
@@ -197,7 +221,9 @@ FftResult FftProcessor::compute(
     const size_t num_bins = n / 2 + 1;
     result.magnitudes.resize(num_bins, 0.0);
     const bool include_phase = output == FftOutput::MagnitudeAndPhase;
-    if (include_phase) result.phases.resize(num_bins, 0.0);
+    if (include_phase) {
+        result.phases.resize(num_bins, 0.0);
+    }
     result.frequency_step = frequency_step;
     result.window_duration = window_duration;
     result.nyquist_frequency = sample_rate * 0.5;
@@ -236,7 +262,9 @@ FftResult FftProcessor::compute(
         }
 
         result.magnitudes[k] = mag;
-        if (include_phase) result.phases[k] = std::arg(buffer[k]);
+        if (include_phase) {
+            result.phases[k] = std::arg(buffer[k]);
+        }
 
         if (mag > max_mag) {
             max_mag = mag;

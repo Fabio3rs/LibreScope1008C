@@ -60,8 +60,11 @@ void OscilloscopeController::wire_replay() {
     ReplaySession::Display display;
     display.replay_mode = [this] { return mode_ == 1; };
     display.enter = [this] {
-        if (mode_ != 1) set_mode(1);
-        else stop();
+        if (mode_ != 1) {
+            set_mode(1);
+        } else {
+            stop();
+        }
     };
     display.halt = [this] { stop(); };
     display.stepping = [this] { return is_running_; };
@@ -91,7 +94,9 @@ void OscilloscopeController::wire_replay() {
     };
     display.take = [this]() -> std::optional<ReplayNeighbor> {
         std::lock_guard lock(data_mutex_);
-        if (!latest_batch_.max_voltage_sample_count()) return std::nullopt;
+        if (!latest_batch_.max_voltage_sample_count()) {
+            return std::nullopt;
+        }
         return ReplayNeighbor{std::move(latest_batch_), stats_, {}, false};
     };
     display.swap = [this](ReplayNeighbor& other) {
@@ -108,7 +113,9 @@ void OscilloscopeController::wire_replay() {
     };
     display.reset_rate = [this] { display_sample_rate_hz_ = 0.0; };
     display.refresh = [this](bool automotive) {
-        if (automotive) refresh_automotive_analysis(latest_batch_);
+        if (automotive) {
+            refresh_automotive_analysis(latest_batch_);
+        }
         refresh_replay_analysis();
     };
     display.notify = [this] {
@@ -138,8 +145,11 @@ bool OscilloscopeController::loadAmrFile(const QString& filePath) {
         return false;
     }
 
-    if (mode_ == 2) detach_service();
-    else stop();
+    if (mode_ == 2) {
+        detach_service();
+    } else {
+        stop();
+    }
     replay_.reset_for_amr();
     auto load_res = sim_device_->load_amr_file(path);
     if (!load_res.has_value()) {
@@ -177,12 +187,16 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
     }
 
     const auto n_points = batch.max_voltage_sample_count();
-    if (n_points == 0) return false;
+    if (n_points == 0) {
+        return false;
+    }
 
     const QUrl url(filePath);
     const auto local = url.isLocalFile() ? url.toLocalFile() : filePath;
     std::ofstream out(QFileInfo(local).filesystemFilePath());
-    if (!out) return false;
+    if (!out) {
+        return false;
+    }
 
     out << "SampleIndex";
     for (size_t ch = 0; ch < 8; ++ch) {
@@ -198,7 +212,9 @@ bool OscilloscopeController::exportCsv(const QString& filePath) {
         for (size_t ch = 0; ch < 8; ++ch) {
             if (batch.has_voltage_samples(ch)) {
                 out << ",";
-                if (i < batch.channels[ch].size()) out << batch.channels[ch][i];
+                if (i < batch.channels[ch].size()) {
+                    out << batch.channels[ch][i];
+                }
             }
         }
         out << "\n";

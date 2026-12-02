@@ -69,7 +69,9 @@ TEST(PreviewEnvelopeTest, ChronologicalOrderingNoPhaseJumps) {
     constexpr size_t target = 10;
 
     std::vector<float> ramp_up(n);
-    for (size_t i = 0; i < n; ++i) ramp_up[i] = static_cast<float>(i);
+    for (size_t i = 0; i < n; ++i) {
+        ramp_up[i] = static_cast<float>(i);
+    }
 
     std::vector<float> out_up;
     hantek::dsp::decimate_min_max_envelope(ramp_up, target, out_up);
@@ -79,7 +81,9 @@ TEST(PreviewEnvelopeTest, ChronologicalOrderingNoPhaseJumps) {
     }
 
     std::vector<float> ramp_down(n);
-    for (size_t i = 0; i < n; ++i) ramp_down[i] = static_cast<float>(n - 1 - i);
+    for (size_t i = 0; i < n; ++i) {
+        ramp_down[i] = static_cast<float>(n - 1 - i);
+    }
 
     std::vector<float> out_down;
     hantek::dsp::decimate_min_max_envelope(ramp_down, target, out_down);
@@ -169,7 +173,9 @@ TEST(PreviewEnvelopeTest, PreviewClassWholeWindow) {
     while (!next && std::chrono::steady_clock::now() < deadline) {
         preview.publish(batch);
         next = preview.share(shared_rev).second;
-        if (!next) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (!next) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
     }
     ASSERT_TRUE(next != nullptr);
     EXPECT_EQ(next->sequence_id, 43u);
@@ -204,8 +210,9 @@ TEST(PreviewEnvelopeTest, MissingSamplesBreakReducedTrace) {
     ASSERT_EQ(positions.size(), output.size());
     EXPECT_EQ(output[0], 1.0f);
     EXPECT_EQ(output[1], 1.0f);
-    for (size_t i = 2; i < 6; ++i)
+    for (size_t i = 2; i < 6; ++i) {
         EXPECT_TRUE(std::isnan(output[i]));
+    }
     EXPECT_EQ(positions[2], 6u);
     EXPECT_EQ(positions[5], 17u);
     EXPECT_EQ(output[7], 5.0f);

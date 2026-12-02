@@ -18,7 +18,9 @@ std::uint32_t read_dword(const unsigned char* bytes) {
 
 std::optional<double> ScopeSetChannel::input_volts_per_division() const noexcept {
     static constexpr std::array scales{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0};
-    if (scale_index >= scales.size()) return std::nullopt;
+    if (scale_index >= scales.size()) {
+        return std::nullopt;
+    }
     return scales[scale_index];
 }
 
@@ -38,12 +40,16 @@ std::optional<ScopeSetProbe> ScopeSetChannel::probe() const noexcept {
         ScopeSetProbe{"CC1100(100A)", 100, Amperes},
         ScopeSetProbe{"CC1100(1100A)", 1000, Amperes},
     };
-    if (probe_index >= probes.size()) return std::nullopt;
+    if (probe_index >= probes.size()) {
+        return std::nullopt;
+    }
     return probes[probe_index];
 }
 
 std::optional<ScopeSetCoupling> ScopeSetChannel::coupling() const noexcept {
-    if (coupling_index > static_cast<std::uint16_t>(ScopeSetCoupling::Ground)) return std::nullopt;
+    if (coupling_index > static_cast<std::uint16_t>(ScopeSetCoupling::Ground)) {
+        return std::nullopt;
+    }
     return static_cast<ScopeSetCoupling>(coupling_index);
 }
 
@@ -63,7 +69,10 @@ std::expected<ScopeSetChannels, ScopeSetError> read_scope_set_channels(std::istr
         if (!input.read(reinterpret_cast<char*>(marker.data()), marker.size())) {
             return std::unexpected(ScopeSetError::TruncatedChannelTable);
         }
-        if (std::ranges::all_of(marker, [](unsigned char byte) { return byte == 0; })) continue;
+        if (std::ranges::all_of(marker,
+                                [](unsigned char byte) { return byte == 0; })) {
+            continue;
+        }
         std::array<unsigned char, 26> record{};
         if (!input.read(reinterpret_cast<char*>(record.data()), record.size())) {
             return std::unexpected(ScopeSetError::TruncatedChannelTable);
@@ -89,7 +98,9 @@ std::expected<ScopeSetImportResult, std::string> apply_scope_set_vertical(
     ScopeSetImportResult result;
     for (std::size_t i = 0; i < channels.size(); ++i) {
         channels[i].active = settings.channels[i].has_value();
-        if (!settings.channels[i]) continue;
+        if (!settings.channels[i]) {
+            continue;
+        }
         const auto& legacy = *settings.channels[i];
         result.coupling_omitted |= legacy.coupling() != ScopeSetCoupling::Dc;
         result.bandwidth_limit_omitted |= legacy.bandwidth_limit_flag != 0;
@@ -113,7 +124,9 @@ std::expected<ScopeSetImportResult, std::string> apply_scope_set_vertical(
             channel.profile.probe.name != spec.name) {
             channel.profile.user_zero_offset = 0.0f;
             channel.offset_volts = 0.0;
-            if (trigger.channel == static_cast<int>(i)) trigger.level_volts = 0.0;
+            if (trigger.channel == static_cast<int>(i)) {
+                trigger.level_volts = 0.0;
+            }
         }
         channel.volt_div = *input_scale * probe->factor;
         channel.probe_type = spec.type;

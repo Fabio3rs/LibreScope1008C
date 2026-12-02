@@ -92,7 +92,9 @@ public:
     };
     [[nodiscard]] std::optional<FailedUsbExchange> failed_usb_exchange() const noexcept {
         const auto failure = failed_exchange_.load();
-        if (!failure) return std::nullopt;
+        if (!failure) {
+            return std::nullopt;
+        }
         return FailedUsbExchange{static_cast<uint8_t>(failure), (failure & 0x200) != 0};
     }
 

@@ -29,7 +29,9 @@ public:
     RpcPeer(AcquisitionSession& session, Outbox& outbox) : session_(session), outbox_(outbox) { bind(); }
 
     void on_frame(const rpc::FrameView& frame, rpc::Bytes& out) override {
-        if (frame.header.id == a::GetPreview::id) return preview_reply(frame, out);
+        if (frame.header.id == a::GetPreview::id) {
+            return preview_reply(frame, out);
+        }
         if (frame.header.id == a::Subscribe::id || frame.header.id == a::Unsubscribe::id) {
             dispatcher_.dispatch(frame, out);
             outbox_.wake();
@@ -40,16 +42,24 @@ public:
 
     std::optional<Clock::time_point> stream(rpc::Bytes& out) override {
         std::unique_lock lock(mutex_);
-        if (!subscription_) return std::nullopt;
+        if (!subscription_) {
+            return std::nullopt;
+        }
         if (pending_status_) {
             rpc::append_message(out, rpc::MessageKind::Event, a::StatusChanged::id, 0, *pending_status_);
             pending_status_.reset();
         }
-        if (subscription_->max_rate_hz == 0) return std::nullopt;
+        if (subscription_->max_rate_hz == 0) {
+            return std::nullopt;
+        }
         const auto now = Clock::now();
         const auto revision = session_.preview().snapshot().revision;
-        if (sent_revision_ && revision == *sent_revision_) return std::nullopt;
-        if (now < next_frame_) return next_frame_;
+        if (sent_revision_ && revision == *sent_revision_) {
+            return std::nullopt;
+        }
+        if (now < next_frame_) {
+            return next_frame_;
+        }
         const auto shape = subscription_->shape;
         const auto interval = std::chrono::duration_cast<Clock::duration>(
             std::chrono::duration<double>(1.0 / subscription_->max_rate_hz));
@@ -78,14 +88,18 @@ public:
     // the connection is open; on_close() runs before the Outbox is destroyed.
     void observe(const a::ServiceStatus& status, bool preview_changed) {
         std::lock_guard lock(mutex_);
-        if (closed_ || !subscription_) return;
+        if (closed_ || !subscription_) {
+            return;
+        }
         bool wake = preview_changed;
         if (status != last_status_) {
             last_status_ = status;
             pending_status_ = status;
             wake = true;
         }
-        if (wake) outbox_.wake();
+        if (wake) {
+            outbox_.wake();
+        }
     }
 
     void on_close() override {
@@ -99,9 +113,14 @@ private:
     template <class M, class F> void on(F handler) { dispatcher_.bind<M>(std::move(handler)); }
 
     void bind() {
-        on<a::Hello>([](const a::HelloRequest& r) -> rpc::Result<a::HelloReply> {
-            if (r.min_version > rpc::protocol_version || r.max_version < rpc::protocol_version)
-                return std::unexpected(rpc::RpcError{rpc::ErrorCode::UnsupportedVersion, "unsupported protocol version"});
+        on<a::Hello>([](const a::HelloRequest &r)
+                         -> rpc::Result<a::HelloReply> {
+            if (r.min_version > rpc::protocol_version ||
+                r.max_version < rpc::protocol_version) {
+                return std::unexpected(
+                    rpc::RpcError{rpc::ErrorCode::UnsupportedVersion,
+                                  "unsupported protocol version"});
+            }
             return a::HelloReply{rpc::protocol_version, "librescope_acqd",
                 {a::Hello::id, a::GetStatus::id, a::Configure::id, a::Start::id, a::StartInDirectory::id, a::Stop::id, a::Cancel::id,
                  a::Reconnect::id, a::GetRecording::id, a::GetPreview::id, a::Subscribe::id, a::Unsubscribe::id,
@@ -129,9 +148,14 @@ private:
         on<a::StartGenerator>([this](const rpc::Empty&) { return session_.start_generator(); });
         on<a::StopGenerator>([this](const rpc::Empty&) { return session_.stop_generator(); });
         on<a::ReadGenerator>([this](const rpc::Empty&) { return session_.readback_generator(); });
-        on<a::Subscribe>([this](const a::SubscribeRequest& r) -> rpc::Result<a::ServiceStatus> {
-            if (r.max_rate_hz > 1000) return rpc::reject("max_rate_hz must be at most 1000");
-            if (auto invalid = validate(r.shape)) return std::unexpected(*invalid);
+        on<a::Subscribe>([this](const a::SubscribeRequest &r)
+                             -> rpc::Result<a::ServiceStatus> {
+            if (r.max_rate_hz > 1000) {
+                return rpc::reject("max_rate_hz must be at most 1000");
+            }
+            if (auto invalid = validate(r.shape)) {
+                return std::unexpected(*invalid);
+            }
             auto status = session_.status();
             std::lock_guard lock(mutex_);
             subscription_ = r;
@@ -151,12 +175,20 @@ private:
     }
 
     static std::optional<rpc::RpcError> validate(const a::PreviewRequest& r) {
-        if (r.analysis_blocks < 1 || r.analysis_blocks > max_analysis_blocks || (r.analysis_blocks > 1 && !r.analysis))
-            return rpc::RpcError{rpc::ErrorCode::Rejected, "analysis_blocks requires analysis samples and 1.." +
-                                                                std::to_string(max_analysis_blocks)};
-        if (r.analysis_points > Preview::measurement_points || (r.analysis_points && !r.analysis))
-            return rpc::RpcError{rpc::ErrorCode::Rejected, "analysis_points requires analysis samples and 1.." +
-                                                                std::to_string(Preview::measurement_points)};
+        if (r.analysis_blocks < 1 || r.analysis_blocks > max_analysis_blocks ||
+            (r.analysis_blocks > 1 && !r.analysis)) {
+            return rpc::RpcError{
+                rpc::ErrorCode::Rejected,
+                "analysis_blocks requires analysis samples and 1.." +
+                    std::to_string(max_analysis_blocks)};
+        }
+        if (r.analysis_points > Preview::measurement_points ||
+            (r.analysis_points && !r.analysis)) {
+            return rpc::RpcError{
+                rpc::ErrorCode::Rejected,
+                "analysis_points requires analysis samples and 1.." +
+                    std::to_string(Preview::measurement_points)};
+        }
         return std::nullopt;
     }
 
@@ -172,7 +204,9 @@ private:
         } catch (const rpc::WireError& e) {
             return respond_error({rpc::ErrorCode::MalformedRequest, e.what()});
         }
-        if (auto invalid = validate(request)) return respond_error(*invalid);
+        if (auto invalid = validate(request)) {
+            return respond_error(*invalid);
+        }
         auto status = session_.status();
         const auto source = session_.preview_source();
         status.gaps.pending_sequence = source.snapshot.gaps.pending;
@@ -205,10 +239,15 @@ public:
         std::vector<std::shared_ptr<RpcPeer>> alive;
         {
             std::lock_guard lock(mutex_);
-            for (const auto& weak : peers_)
-                if (auto peer = weak.lock()) alive.push_back(std::move(peer));
+            for (const auto &weak : peers_) {
+                if (auto peer = weak.lock()) {
+                    alive.push_back(std::move(peer));
+                }
+            }
         }
-        for (const auto& peer : alive) peer->observe(status, preview_changed);
+        for (const auto &peer : alive) {
+            peer->observe(status, preview_changed);
+        }
     }
 
 private:
@@ -233,11 +272,15 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
     }
     try {
         auto directory = std::filesystem::absolute(argument_path(argv[3]));
-        if (!std::filesystem::is_directory(directory)) throw std::runtime_error("Invalid recording directory");
+        if (!std::filesystem::is_directory(directory)) {
+            throw std::runtime_error("Invalid recording directory");
+        }
         const std::string name = argv[2];
         if (name.empty() || name.size() > 64 ||
-            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)
+            name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") !=
+                std::string::npos) {
             throw std::runtime_error("Invalid service name");
+        }
         AcquisitionSession session(directory);
         PeerRegistry registry;
         // Status and preview changes are pushed to subscribers; no client polls.
@@ -260,7 +303,9 @@ int serve(int argc, char** argv, const std::atomic_bool& keep_serving) {
         broadcaster.request_stop();
         broadcaster.join();
         const auto error = session.shutdown();
-        if (!error.empty()) std::cerr << error << '\n';
+        if (!error.empty()) {
+            std::cerr << error << '\n';
+        }
         return error.empty() ? 0 : 1;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

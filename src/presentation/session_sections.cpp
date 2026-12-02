@@ -135,8 +135,11 @@ void restore_generator_pattern(const storage::SessionDocument& doc, generator::P
         pattern.set_track_count(static_cast<uint16_t>(doc.generator.track_count));
         pattern.set_name(doc.generator.preset_name);
         pattern.set_initial_levels(doc.generator.initial_levels);
-        for (size_t p = 0; p < doc.generator.pattern_bytes.size() && p < pattern.point_count(); ++p)
+        for (size_t p = 0; p < doc.generator.pattern_bytes.size() &&
+                           p < pattern.point_count();
+             ++p) {
             pattern.set_point_mask(p, doc.generator.pattern_bytes[p]);
+        }
     });
 }
 

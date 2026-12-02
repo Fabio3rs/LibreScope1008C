@@ -60,15 +60,22 @@ int report_scope_csv_error(hantek::storage::ScopeCsvError error) {
 
 int convert_scope_csv(const std::filesystem::path& source, const std::filesystem::path& destination) {
     std::ifstream input(source, std::ios::binary);
-    if (!input) return report_scope_csv_error(hantek::storage::ScopeCsvError::OpenFailed);
+    if (!input) {
+        return report_scope_csv_error(
+            hantek::storage::ScopeCsvError::OpenFailed);
+    }
     hantek::core::StagedOutput staged;
     if (staged.prepare(destination)) {
         std::ofstream output(staged.file(), std::ios::binary);
         if (output) {
             const auto capture = hantek::storage::parse_scope_csv(input, &output);
-            if (!capture) return report_scope_csv_error(capture.error());
+            if (!capture) {
+                return report_scope_csv_error(capture.error());
+            }
             output.close();
-            if (output && staged.publish(destination)) return 0;
+            if (output && staged.publish(destination)) {
+                return 0;
+            }
         }
     }
     std::cerr << "[ERRO] Nao foi possivel criar um novo CSV no destino.\n";
@@ -77,7 +84,9 @@ int convert_scope_csv(const std::filesystem::path& source, const std::filesystem
 
 int inspect_scope_csv(const std::filesystem::path& path) {
     const auto capture = hantek::storage::read_scope_csv(path);
-    if (!capture) return report_scope_csv_error(capture.error());
+    if (!capture) {
+        return report_scope_csv_error(capture.error());
+    }
     const auto [low, high] = std::ranges::minmax(capture->samples);
     using json11::Json;
     std::cout << Json(Json::object{{"format", "scope_csv"},
@@ -104,15 +113,27 @@ int inspect_capture(const std::filesystem::path& path) {
         {"channel_mask", h.active_channels_mask}, {"channels", h.channel_count},
         {"start_timestamp_ns", std::to_string(h.start_timestamp_ns)}, {"sample_rate_hz", h.sample_rate_hz},
         {"channel_rate_hz", nullptr}, {"channel_ranges", nullptr}, {"first_sequence", nullptr}};
-    if (raw) result["raw_conversion"] = reader.transform_extension() ? "stored_channel_transforms" :
-        (h.reserved_flags & HAS_CHANNEL_RANGES) ? "nominal_channel_ranges" : "legacy_nominal_20v";
-    if (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) result["channel_rate_hz"] = double(h.channel_rate_hz);
-    if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) result["first_sequence"] = std::to_string(h.first_sequence);
+    if (raw) {
+        result["raw_conversion"] =
+            reader.transform_extension() ? "stored_channel_transforms"
+            : (h.reserved_flags & HAS_CHANNEL_RANGES) ? "nominal_channel_ranges"
+                                                      : "legacy_nominal_20v";
+    }
+    if (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) {
+        result["channel_rate_hz"] = double(h.channel_rate_hz);
+    }
+    if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) {
+        result["first_sequence"] = std::to_string(h.first_sequence);
+    }
     if (extended && (h.reserved_flags & HAS_CHANNEL_RANGES)) {
         Json::object ranges;
         for (size_t ch = 0; ch < h.channel_ranges.size(); ++ch) {
             const auto code = h.channel_ranges[ch];
-            if (code) ranges[std::to_string(ch + 1)] = code == 1 ? "400mV" : code == 2 ? "2.5V" : "20V";
+            if (code) {
+                ranges[std::to_string(ch + 1)] = code == 1   ? "400mV"
+                                                 : code == 2 ? "2.5V"
+                                                             : "20V";
+            }
         }
         result["channel_ranges"] = std::move(ranges);
     }
@@ -128,15 +149,25 @@ int inspect_usb(bool include_calibration) {
         std::cerr << operation << ": " << to_string(error) << '\n';
         return 1;
     };
-    if (auto opened = device.open_for_diagnostics(); !opened) return report_error("USB", opened.error());
+    if (auto opened = device.open_for_diagnostics(); !opened) {
+        return report_error("USB", opened.error());
+    }
     const auto version = device.read_arm_version();
-    if (!version) return report_error("Firmware ARM", version.error());
+    if (!version) {
+        return report_error("Firmware ARM", version.error());
+    }
     const auto calibration = device.read_cal_temperature();
-    if (!calibration) return report_error("Temperatura de calibracao", calibration.error());
+    if (!calibration) {
+        return report_error("Temperatura de calibracao", calibration.error());
+    }
     const auto temperature = device.read_temperature();
-    if (!temperature) return report_error("Temperatura", temperature.error());
+    if (!temperature) {
+        return report_error("Temperatura", temperature.error());
+    }
     const auto info = device.get_device_info();
-    if (!info) return report_error("Identificacao USB", info.error());
+    if (!info) {
+        return report_error("Identificacao USB", info.error());
+    }
     Json::object diagnostic{
         {"vid", int(info->vid)}, {"pid", int(info->pid)},
         {"firmware_arm", info->firmware_version},
@@ -146,7 +177,9 @@ int inspect_usb(bool include_calibration) {
     };
     if (include_calibration) {
         const auto tables = device.read_factory_calibration();
-        if (!tables) return report_error("Tabelas de calibracao", tables.error());
+        if (!tables) {
+            return report_error("Tabelas de calibracao", tables.error());
+        }
         const auto hex = [](std::span<const uint8_t> bytes) {
             constexpr char digits[] = "0123456789abcdef";
             std::string encoded;
@@ -178,8 +211,10 @@ int scan_gaps(const std::filesystem::path& path) {
         auto decimal = [](std::optional<uint64_t> value) { return value ? Json(std::to_string(*value)) : Json(); };
         auto seconds = [](std::optional<uint64_t> ns) { return ns ? Json(static_cast<double>(*ns) / 1e9) : Json(); };
         std::optional<uint64_t> missing_blocks;
-        if (gap.expected_sequence && gap.resumed_sequence && *gap.resumed_sequence > *gap.expected_sequence)
+        if (gap.expected_sequence && gap.resumed_sequence &&
+            *gap.resumed_sequence > *gap.expected_sequence) {
             missing_blocks = *gap.resumed_sequence - *gap.expected_sequence;
+        }
         std::optional<std::string> block_time_delta_ns;
         if (previous_time_ns && resumed_time_ns) {
             const auto before = *previous_time_ns;
@@ -202,7 +237,9 @@ int scan_gaps(const std::filesystem::path& path) {
         std::optional<CaptureGap> gap;
         auto window = reader.read_next_header_recovering([&](const CaptureGap& found) { gap = found; });
         const auto time_ns = window ? std::optional(static_cast<uint64_t>(window->timestamp_ns)) : std::nullopt;
-        if (gap) report(*gap, time_ns);
+        if (gap) {
+            report(*gap, time_ns);
+        }
         if (window) {
             previous_time_ns = time_ns;
             readable_samples += window->points_per_channel;
@@ -249,25 +286,39 @@ int audit_capture(const std::filesystem::path& path) {
     if (report.trailer_overruns) {
         out["trailer_overruns"] = std::to_string(*report.trailer_overruns);
     }
-    if (report.first_verified_sequence)
-        out["first_verified_sequence"] = std::to_string(*report.first_verified_sequence);
-    if (report.last_verified_sequence)
-        out["last_verified_sequence"] = std::to_string(*report.last_verified_sequence);
-    if (report.first_verified_timestamp_ns)
-        out["first_verified_timestamp_ns"] = std::to_string(*report.first_verified_timestamp_ns);
-    if (report.last_verified_timestamp_ns)
-        out["last_verified_timestamp_ns"] = std::to_string(*report.last_verified_timestamp_ns);
+    if (report.first_verified_sequence) {
+        out["first_verified_sequence"] =
+            std::to_string(*report.first_verified_sequence);
+    }
+    if (report.last_verified_sequence) {
+        out["last_verified_sequence"] =
+            std::to_string(*report.last_verified_sequence);
+    }
+    if (report.first_verified_timestamp_ns) {
+        out["first_verified_timestamp_ns"] =
+            std::to_string(*report.first_verified_timestamp_ns);
+    }
+    if (report.last_verified_timestamp_ns) {
+        out["last_verified_timestamp_ns"] =
+            std::to_string(*report.last_verified_timestamp_ns);
+    }
     out["max_verified_block_interval_ns"] = std::to_string(report.max_verified_block_interval_ns);
     out["block_timestamp_regressions"] = std::to_string(report.block_timestamp_regressions);
     out["max_block_timestamp_regression_ns"] = std::to_string(report.max_block_timestamp_regression_ns);
     out["estimated_host_time_regressions"] = std::to_string(report.estimated_host_time_regressions);
     out["max_estimated_host_time_regression_ns"] = std::to_string(report.max_estimated_host_time_regression_ns);
-    if (report.last_estimated_sample_host_time_ns)
-        out["last_estimated_sample_host_time_ns"] = std::to_string(*report.last_estimated_sample_host_time_ns);
-    if (report.max_interval_end_sequence)
-        out["max_interval_end_sequence"] = std::to_string(*report.max_interval_end_sequence);
-    if (report.max_interval_end_timestamp_ns)
-        out["max_interval_end_timestamp_ns"] = std::to_string(*report.max_interval_end_timestamp_ns);
+    if (report.last_estimated_sample_host_time_ns) {
+        out["last_estimated_sample_host_time_ns"] =
+            std::to_string(*report.last_estimated_sample_host_time_ns);
+    }
+    if (report.max_interval_end_sequence) {
+        out["max_interval_end_sequence"] =
+            std::to_string(*report.max_interval_end_sequence);
+    }
+    if (report.max_interval_end_timestamp_ns) {
+        out["max_interval_end_timestamp_ns"] =
+            std::to_string(*report.max_interval_end_timestamp_ns);
+    }
     if (const auto& identity = reader.segment_identity()) {
         out["session_uuid"] = format_session_uuid(identity->session_uuid);
         out["segment_index"] = static_cast<double>(identity->index);
@@ -369,7 +420,10 @@ std::string rpc_schema();
         std::optional<uint64_t> expected;
         if (argc == 5 && std::string_view(argv[3]) == "--expect-blocks") {
             uint64_t count{};
-            if (hantek::service::parse_nonnegative(std::string_view(argv[4]), count)) expected = count;
+            if (hantek::service::parse_nonnegative(std::string_view(argv[4]),
+                                                   count)) {
+                expected = count;
+            }
         }
         if ((argc != 3 && !expected) || !*argv[2]) {
             std::cerr << "Uso: --verify-file <arquivo.lsrec> [--expect-blocks N]\n";
@@ -398,7 +452,9 @@ int wmain(int argc, wchar_t** wide_args) {
         const auto utf8 = std::filesystem::path(wide_args[i]).u8string();
         arguments.emplace_back(utf8.begin(), utf8.end());
     }
-    for (auto& argument : arguments) argv.push_back(argument.data());
+    for (auto &argument : arguments) {
+        argv.push_back(argument.data());
+    }
     argv.push_back(nullptr);
     return run_command(argc, argv.data());
 }

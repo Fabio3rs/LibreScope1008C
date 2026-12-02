@@ -29,10 +29,14 @@ void verify_amr_replay_streaming(const std::filesystem::path& path) {
     std::promise<void> received;
     auto ready = received.get_future();
 
-    dev.set_data_callback([&](const core::SampleBatch& batch) {
-        if (frames.size() >= 2) return;
+    dev.set_data_callback([&](const core::SampleBatch &batch) {
+        if (frames.size() >= 2) {
+            return;
+        }
         frames.push_back(batch);
-        if (frames.size() == 2) received.set_value();
+        if (frames.size() == 2) {
+            received.set_value();
+        }
     });
 
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
@@ -153,8 +157,10 @@ TEST(SimulatedDeviceTest, AmrReplayWithoutLoop) {
     for (size_t run = 1; run <= 2; ++run) {
         ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        while (dev.is_acquiring() && std::chrono::steady_clock::now() < deadline)
+        while (dev.is_acquiring() &&
+               std::chrono::steady_clock::now() < deadline) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
         EXPECT_FALSE(dev.is_acquiring());
         EXPECT_EQ(points.load(), run * 16);
     }
@@ -170,8 +176,12 @@ TEST(SimulatedDeviceTest, SlowRollRateAndStop) {
     ASSERT_TRUE(dev.configure_sample_rate(core::SampleRateCode::Rate_Roll).has_value());
     dev.set_data_callback([&](const core::SampleBatch& batch) {
         const auto now = Clock::now();
-        if (batch.sequence_id == 0) first = now;
-        if (batch.sequence_id == 1) interval.set_value(now - first);
+        if (batch.sequence_id == 0) {
+            first = now;
+        }
+        if (batch.sequence_id == 1) {
+            interval.set_value(now - first);
+        }
     });
     ASSERT_TRUE(dev.start_acquisition(core::AcquisitionMode::Roll).has_value());
     const auto ready = measured.wait_for(std::chrono::seconds(4));

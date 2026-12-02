@@ -42,8 +42,10 @@ inline constexpr std::array scope_seconds_per_division{
 [[nodiscard]] inline bool valid_scope_csv_clock(double seconds_per_division) noexcept {
     for (const double setting : scope_seconds_per_division) {
         // Allow binary representation error, without silently changing the display setting.
-        if (std::abs(seconds_per_division - setting) <= 4 * std::numeric_limits<double>::epsilon() * setting)
+        if (std::abs(seconds_per_division - setting) <=
+            4 * std::numeric_limits<double>::epsilon() * setting) {
             return true;
+        }
     }
     return false;
 }
@@ -56,14 +58,18 @@ inline constexpr std::array scope_seconds_per_division{
 // (0x00442E00). The probe factor determines the resulting physical unit.
 [[nodiscard]] inline std::optional<float> scope_export_raw_to_physical(
     std::int16_t sample, unsigned probe, unsigned vertical) noexcept {
-    if (!valid_scope_csv_scale(probe, vertical)) return std::nullopt;
+    if (!valid_scope_csv_scale(probe, vertical)) {
+        return std::nullopt;
+    }
     const double adc_voltage = (static_cast<double>(sample) + 2048.0) * 3.3 / 4095.0;
     return static_cast<float>((adc_voltage - 1.65) * 10.0 / scope_vertical_factors[vertical] *
                               scope_probe_factors[probe]);
 }
 
 [[nodiscard]] inline bool scope_csv_sample_representable(double sample, unsigned probe, unsigned vertical) noexcept {
-    if (!valid_scope_csv_scale(probe, vertical)) return false;
+    if (!valid_scope_csv_scale(probe, vertical)) {
+        return false;
+    }
     const double code = std::trunc((sample / scope_probe_factors[probe] * scope_vertical_factors[vertical] /
                                     10.0 + 1.65) * 4095.0 / 3.3 - 2048.0);
     return code >= std::numeric_limits<int16_t>::min() && code <= std::numeric_limits<int16_t>::max();
@@ -72,16 +78,22 @@ inline constexpr std::array scope_seconds_per_division{
 // The optional stream must be staged by the caller until parsing has succeeded.
 [[nodiscard]] inline std::expected<ScopeCsvCapture, ScopeCsvError> parse_scope_csv(
     std::istream& input, std::ostream* compatible_output = nullptr) {
-    const auto parse = [](std::string_view text, auto& value) {
-        if (text.empty()) return false;
+    const auto parse = [](std::string_view text, auto &value) {
+        if (text.empty()) {
+            return false;
+        }
         const auto last = text.data() + text.size();
         const auto result = std::from_chars(text.data(), last, value);
         return result.ec == std::errc{} && result.ptr == last;
     };
     std::string line;
     const auto next_line = [&] {
-        if (!std::getline(input, line)) return false;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!std::getline(input, line)) {
+            return false;
+        }
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         return true;
     };
     const auto header = [&](std::string_view label, auto& value) {
@@ -89,68 +101,101 @@ inline constexpr std::array scope_seconds_per_division{
                parse(std::string_view(line).substr(label.size()), value);
     };
     const auto write_line = [&](std::string_view value) {
-        if (compatible_output) *compatible_output << value << "\r\n";
+        if (compatible_output) {
+            *compatible_output << value << "\r\n";
+        }
     };
 
     ScopeCsvCapture capture;
     std::size_t count{};
     if (!header("#CLOCK=", capture.clock_setting_seconds) ||
-        !std::isfinite(capture.clock_setting_seconds) || capture.clock_setting_seconds <= 0)
+        !std::isfinite(capture.clock_setting_seconds) ||
+        capture.clock_setting_seconds <= 0) {
         return std::unexpected(ScopeCsvError::InvalidHeader);
-    if (compatible_output && !valid_scope_csv_clock(capture.clock_setting_seconds))
+    }
+    if (compatible_output &&
+        !valid_scope_csv_clock(capture.clock_setting_seconds)) {
         return std::unexpected(ScopeCsvError::IncompatibleClock);
+    }
     write_line(line);
-    if (!header("#SIZE=", count) || count == 0)
+    if (!header("#SIZE=", count) || count == 0) {
         return std::unexpected(ScopeCsvError::InvalidHeader);
-    if (compatible_output && count < 2) return std::unexpected(ScopeCsvError::TooFewSamples);
+    }
+    if (compatible_output && count < 2) {
+        return std::unexpected(ScopeCsvError::TooFewSamples);
+    }
     write_line(line);
 
-    const auto layout_field = [&](std::string_view label, unsigned& value, std::string& field) {
-        if (!next_line()) return false;
+    const auto layout_field = [&](std::string_view label, unsigned &value,
+                                  std::string &field) {
+        if (!next_line()) {
+            return false;
+        }
         const std::string_view row(line);
         const auto separator = row.find(',');
         const auto metadata = separator == row.npos ? row : row.substr(separator + 1);
-        if (!metadata.starts_with(label) || !parse(metadata.substr(label.size()), value)) return false;
+        if (!metadata.starts_with(label) ||
+            !parse(metadata.substr(label.size()), value)) {
+            return false;
+        }
         if (separator != row.npos) {
             float sample{};
-            if (!parse(row.substr(0, separator), sample) || !std::isfinite(sample)) return false;
+            if (!parse(row.substr(0, separator), sample) ||
+                !std::isfinite(sample)) {
+                return false;
+            }
             capture.samples.push_back(sample);
         }
         field = metadata;
         return true;
     };
     std::string probe, volt_div;
-    if (!layout_field("#PROBE=", capture.probe_index, probe))
+    if (!layout_field("#PROBE=", capture.probe_index, probe)) {
         return std::unexpected(ScopeCsvError::InvalidHeader);
+    }
     const bool hybrid = !capture.samples.empty();
-    if (hybrid) write_line(line);
+    if (hybrid) {
+        write_line(line);
+    }
     const auto compatible_sample = [&](std::string_view token) {
-        if (!compatible_output) return true;
+        if (!compatible_output) {
+            return true;
+        }
         double sample{};
         return parse(token, sample) &&
             scope_csv_sample_representable(sample, capture.probe_index, capture.volt_div_index);
     };
     const std::string first_hybrid_sample = compatible_output && hybrid ? line.substr(0, line.find(',')) : "";
     if (!layout_field("#VOLTDIV=", capture.volt_div_index, volt_div) ||
-        capture.samples.size() != (hybrid ? 2u : 0u))
+        capture.samples.size() != (hybrid ? 2u : 0u)) {
         return std::unexpected(ScopeCsvError::InvalidHeader);
+    }
     if (hybrid) {
-        if (count < 2) return std::unexpected(ScopeCsvError::TooFewSamples);
+        if (count < 2) {
+            return std::unexpected(ScopeCsvError::TooFewSamples);
+        }
         if (!compatible_sample(first_hybrid_sample) ||
-            !compatible_sample(std::string_view(line).substr(0, line.find(','))))
+            !compatible_sample(
+                std::string_view(line).substr(0, line.find(',')))) {
             return std::unexpected(ScopeCsvError::IncompatibleScale);
+        }
         write_line(line);
     }
 
     while (next_line()) {
-        if (capture.samples.size() == count) return std::unexpected(ScopeCsvError::SampleCountMismatch);
+        if (capture.samples.size() == count) {
+            return std::unexpected(ScopeCsvError::SampleCountMismatch);
+        }
         const auto delimiter = line.find(',');
         float sample{};
-        if (delimiter == std::string::npos || !parse(std::string_view(line).substr(0, delimiter), sample) ||
-            !std::isfinite(sample))
+        if (delimiter == std::string::npos ||
+            !parse(std::string_view(line).substr(0, delimiter), sample) ||
+            !std::isfinite(sample)) {
             return std::unexpected(ScopeCsvError::InvalidSample);
-        if (!compatible_sample(std::string_view(line).substr(0, delimiter)))
+        }
+        if (!compatible_sample(std::string_view(line).substr(0, delimiter))) {
             return std::unexpected(ScopeCsvError::IncompatibleScale);
+        }
         if (compatible_output && capture.samples.size() < 2) {
             // Scope 1.0.30 also reads these two positional metadata lines as samples.
             *compatible_output << std::string_view(line).substr(0, delimiter) << ','
@@ -160,15 +205,21 @@ inline constexpr std::array scope_seconds_per_division{
         }
         capture.samples.push_back(sample);
     }
-    if (input.bad()) return std::unexpected(ScopeCsvError::ReadFailed);
-    if (capture.samples.size() != count) return std::unexpected(ScopeCsvError::SampleCountMismatch);
+    if (input.bad()) {
+        return std::unexpected(ScopeCsvError::ReadFailed);
+    }
+    if (capture.samples.size() != count) {
+        return std::unexpected(ScopeCsvError::SampleCountMismatch);
+    }
     return capture;
 }
 
 [[nodiscard]] inline std::expected<ScopeCsvCapture, ScopeCsvError> read_scope_csv(
     const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
-    if (!input) return std::unexpected(ScopeCsvError::OpenFailed);
+    if (!input) {
+        return std::unexpected(ScopeCsvError::OpenFailed);
+    }
     return parse_scope_csv(input);
 }
 

@@ -36,21 +36,29 @@ inline void decimate_min_max_envelope(
     std::vector<size_t>* positions = nullptr)
 {
     output.clear();
-    if (positions) positions->clear();
+    if (positions) {
+        positions->clear();
+    }
     const size_t n = input.size();
-    if (n == 0) return;
+    if (n == 0) {
+        return;
+    }
     if (target_points < 2 || n <= target_points) {
         output.assign(input.begin(), input.end());
         if (positions) {
             positions->reserve(n);
-            for (size_t i = 0; i < n; ++i) positions->push_back(i);
+            for (size_t i = 0; i < n; ++i) {
+                positions->push_back(i);
+            }
         }
         return;
     }
 
     const size_t num_buckets = target_points / 2;
     output.reserve(num_buckets * 2);
-    if (positions) positions->reserve(num_buckets * 2);
+    if (positions) {
+        positions->reserve(num_buckets * 2);
+    }
 
     for (size_t b = 0; b < num_buckets; ++b) {
         const size_t start = static_cast<size_t>(static_cast<uint64_t>(b) * n / num_buckets);

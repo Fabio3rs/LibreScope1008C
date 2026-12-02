@@ -117,7 +117,9 @@ public:
         if (!has_room()) {
             const auto reject = [&] {
                 ++statistics_.rejected;
-                if (size_ < slots_.size()) ++statistics_.memory_rejections;
+                if (size_ < slots_.size()) {
+                    ++statistics_.memory_rejections;
+                }
             };
             if (policy_ == QueueOverflowPolicy::BlockProducer) {
                 const auto wait_ok = space_available_.wait_for(lock, block_timeout_, [&] {
@@ -148,8 +150,10 @@ public:
             auto& slot = entry.batch;
             if (prefix_points) {
                 slot.copy_metadata_from(batch);
-                if (slot.trigger_sample_index && *slot.trigger_sample_index >= *prefix_points)
+                if (slot.trigger_sample_index &&
+                    *slot.trigger_sample_index >= *prefix_points) {
                     slot.trigger_sample_index.reset();
+                }
                 slot.trailing_adc_words.clear();
                 slot.physical_scan_width = 0;
                 auto copy_prefix = [limit = *prefix_points](const auto& source, auto& target) {
@@ -202,7 +206,9 @@ public:
         }
         available_.notify_one();
         space_available_.notify_all();
-        if (worker_.joinable()) worker_.join();
+        if (worker_.joinable()) {
+            worker_.join();
+        }
     }
 
     // Aborta imediatamente a fila de gravacao descartando backlog sem aguardar esvaziamento.
@@ -218,7 +224,9 @@ public:
         }
         available_.notify_all();
         space_available_.notify_all();
-        if (worker_.joinable()) worker_.join();
+        if (worker_.joinable()) {
+            worker_.join();
+        }
     }
 
     [[nodiscard]] core::DeviceError error() const {
@@ -273,10 +281,12 @@ private:
         const auto& batch = slot.batch;
         size_t bytes = sizeof(Slot) + batch.session_id.capacity() + 1 +
             batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
-        for (const auto& channel : batch.channels)
+        for (const auto &channel : batch.channels) {
             bytes += channel.capacity() * sizeof(core::VoltageSample);
-        for (const auto& channel : batch.raw_channels)
+        }
+        for (const auto &channel : batch.raw_channels) {
             bytes += channel.capacity() * sizeof(core::RawSample);
+        }
         return bytes;
     }
 
@@ -284,7 +294,9 @@ private:
     // not capacities; a reused slot may keep more).
     static size_t incoming_bytes(const core::SampleBatch& batch, std::optional<size_t> prefix_points) noexcept {
         size_t bytes = sizeof(Slot) + batch.session_id.size() + 1;
-        if (!prefix_points) bytes += batch.trailing_adc_words.size() * sizeof(core::RawSample);
+        if (!prefix_points) {
+            bytes += batch.trailing_adc_words.size() * sizeof(core::RawSample);
+        }
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
             const size_t volts = prefix_points ? std::min(batch.channels[ch].size(), *prefix_points)
                                                : batch.channels[ch].size();
@@ -301,11 +313,15 @@ private:
     void trim_after_backlog() noexcept {
         static constexpr size_t keep_slots = 64;
         const size_t limit = memory_budget_ ? memory_budget_ / 4 : size_t{16} << 20;
-        if (retained_bytes_ <= limit || slots_.size() <= keep_slots) return;
+        if (retained_bytes_ <= limit || slots_.size() <= keep_slots) {
+            return;
+        }
         size_t released = 0;
         for (size_t i = keep_slots; i < slots_.size(); ++i) {
             auto& entry = slots_[i];
-            if (!entry.retained_bytes) continue;
+            if (!entry.retained_bytes) {
+                continue;
+            }
             released += entry.retained_bytes - empty_slot_bytes_;
             entry.batch = core::SampleBatch{};
             entry.retained_bytes = 0;
@@ -355,7 +371,9 @@ private:
                         return;
                     }
                     deadline.reset();
-                    if (still_pending && !closing_) deadline = Clock::now() + flush_interval_;
+                    if (still_pending && !closing_) {
+                        deadline = Clock::now() + flush_interval_;
+                    }
                 }
             } else {
                 available_.wait(lock, ready);
@@ -364,8 +382,12 @@ private:
                 abandon_pending();
                 return;
             }
-            if (!size_ && !closing_) continue;
-            if (!size_) return;
+            if (!size_ && !closing_) {
+                continue;
+            }
+            if (!size_) {
+                return;
+            }
             const auto& slot = slots_[head_];
             lock.unlock();
             const auto started = Clock::now();
@@ -394,7 +416,9 @@ private:
                 return;
             }
             space_available_.notify_one();
-            if (flush_ && !deadline) deadline = Clock::now() + flush_interval_;
+            if (flush_ && !deadline) {
+                deadline = Clock::now() + flush_interval_;
+            }
         }
     }
 

@@ -78,14 +78,18 @@ double SessionTelemetry::elapsed_seconds() const noexcept {
 
 double SessionTelemetry::throughput_mb_per_sec() const noexcept {
     double sec = elapsed_seconds();
-    if (sec <= 0.001) return 0.0;
+    if (sec <= 0.001) {
+        return 0.0;
+    }
     double bytes = static_cast<double>(total_bytes_.load(std::memory_order_relaxed));
     return (bytes / (1024.0 * 1024.0)) / sec;
 }
 
 double SessionTelemetry::throughput_ksa_per_sec() const noexcept {
     double sec = elapsed_seconds();
-    if (sec <= 0.001) return 0.0;
+    if (sec <= 0.001) {
+        return 0.0;
+    }
     double samples = static_cast<double>(total_samples_.load(std::memory_order_relaxed));
     return (samples / 1000.0) / sec;
 }

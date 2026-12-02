@@ -174,10 +174,15 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
                 const unsigned ch = value[0] - '1';
                 const auto range = value.substr(2);
                 using hantek::core::VoltageRange;
-                if (range == "400mV") channel_settings[ch].range = VoltageRange::Range_400mV;
-                else if (range == "2.5V") channel_settings[ch].range = VoltageRange::Range_2V5;
-                else if (range == "20V") channel_settings[ch].range = VoltageRange::Range_20V;
-                else valid = false;
+                if (range == "400mV") {
+                    channel_settings[ch].range = VoltageRange::Range_400mV;
+                } else if (range == "2.5V") {
+                    channel_settings[ch].range = VoltageRange::Range_2V5;
+                } else if (range == "20V") {
+                    channel_settings[ch].range = VoltageRange::Range_20V;
+                } else {
+                    valid = false;
+                }
                 ranges_specified |= 1u << ch;
             }
         } else if (arg == "--probe") {
@@ -189,7 +194,9 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
                     const auto spec = hantek::calibration::get_standard_probe(*ptype);
                     channel_settings[ch].probe_attenuation = spec.scale_factor;
                     probe_units[ch] = spec.unit;
-                } else valid = false;
+                } else {
+                    valid = false;
+                }
             }
         } else if (arg == "--invert") {
             valid = value.size() == 1 && value[0] >= '1' && value[0] <= '8';
@@ -232,7 +239,9 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
         } else if (arg == "--rate") {
             size_t index{};
             valid = parse_nonnegative(value, index) && index < hantek::core::selectable_sample_rates.size();
-            if (valid) rate_code = hantek::core::selectable_sample_rates[index];
+            if (valid) {
+                rate_code = hantek::core::selectable_sample_rates[index];
+            }
             rate_specified = true;
         } else if (arg == "--samples") {
             valid = parse_nonnegative(value, max_samples);
@@ -251,11 +260,15 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
         } else if (arg == "--disk-reserve-bytes") {
             uint64_t bytes = 0;
             valid = parse_nonnegative(value, bytes);
-            if (valid) disk_reserve_bytes = bytes;
+            if (valid) {
+                disk_reserve_bytes = bytes;
+            }
         } else if (arg == "--sim-ch1-hz") {
             float hz = 0;
             valid = parse_number(value, hz) && std::isfinite(hz) && hz > 0;
-            if (valid) sim_ch1_hz = hz;
+            if (valid) {
+                sim_ch1_hz = hz;
+            }
         } else if (arg == "--queue-blocks") {
             valid = parse_nonnegative(value, queue_blocks) &&
                     queue_blocks >= hantek::recording::RecordingQueue::min_capacity &&
@@ -268,7 +281,9 @@ std::optional<int> parse_acquisition_options(int argc, char** argv, AcquisitionO
         } else if (arg == "--queue-memory-bytes") {
             uint64_t bytes = 0;
             valid = parse_nonnegative(value, bytes);
-            if (valid) o.queue_memory_bytes = bytes;
+            if (valid) {
+                o.queue_memory_bytes = bytes;
+            }
         } else if (arg == "--queue-policy") {
             if (value == "stop") {
                 queue_policy = hantek::recording::QueueOverflowPolicy::StopOnOverflow;
@@ -316,7 +331,9 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         errors << "Escolha --channels ou --channel-mask\n";
         return std::nullopt;
     }
-    if (!o.channel_mask) o.channel_mask = static_cast<uint8_t>((1u << o.channel_count) - 1);
+    if (!o.channel_mask) {
+        o.channel_mask = static_cast<uint8_t>((1u << o.channel_count) - 1);
+    }
     o.channel_count = std::popcount(o.channel_mask);
     if (o.ranges_specified && (o.device_type != "usb" || (o.ranges_specified & ~o.channel_mask))) {
         errors << "--range requer um canal USB ativo\n";
@@ -349,13 +366,24 @@ std::optional<AcquisitionPlan> plan_acquisition(AcquisitionOptions& o, std::ostr
         }
     }
     plan.mode = AcquisitionMode::Triggered;
-    if (o.acq_mode_str == "roll") plan.mode = AcquisitionMode::Roll;
-    if (o.acq_mode_str == "scan") plan.mode = AcquisitionMode::Scan;
+    if (o.acq_mode_str == "roll") {
+        plan.mode = AcquisitionMode::Roll;
+    }
+    if (o.acq_mode_str == "scan") {
+        plan.mode = AcquisitionMode::Scan;
+    }
     plan.continuous_usb = o.device_type == "usb" && plan.mode != AcquisitionMode::Triggered;
-    if (plan.continuous_usb && !o.rate_specified) o.rate_code = SampleRateCode::Rate_Roll;
+    if (plan.continuous_usb && !o.rate_specified) {
+        o.rate_code = SampleRateCode::Rate_Roll;
+    }
     plan.sample_rate = hantek::core::aggregate_sample_rate_hz(o.rate_code);
-    if (plan.continuous_usb) plan.sample_rate = hantek::protocol::continuous_word_rate_hz(plan.mode, o.rate_code);
-    else if (o.device_type == "usb") plan.sample_rate = hantek::protocol::triggered_aggregate_rate_hz(o.rate_code);
+    if (plan.continuous_usb) {
+        plan.sample_rate =
+            hantek::protocol::continuous_word_rate_hz(plan.mode, o.rate_code);
+    } else if (o.device_type == "usb") {
+        plan.sample_rate =
+            hantek::protocol::triggered_aggregate_rate_hz(o.rate_code);
+    }
     const bool supported = o.device_type == "usb"
         ? hantek::protocol::supports_usb_rate(plan.mode, o.rate_code)
         : plan.mode != AcquisitionMode::Scan && o.rate_code != SampleRateCode::Rate_Roll;
@@ -391,8 +419,9 @@ std::string rate_description(const AcquisitionOptions& o, const AcquisitionPlan&
             result["nominal_timing_window_trailing_words"] = static_cast<int>(window_words % words_per_row);
             result["nominal_timing_window_duration_seconds"] = window_words / plan.sample_rate;
         }
-        if (o.rate_code == SampleRateCode::Rate_2_4MSa)
+        if (o.rate_code == SampleRateCode::Rate_2_4MSa) {
             result["note"] = "Shortened CH1 calibration pulses at peak rate were observed in USB captures from both the LibreScope and original Windows software";
+        }
     }
     return json11::Json(result).dump();
 }

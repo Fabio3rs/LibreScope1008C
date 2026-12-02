@@ -51,7 +51,9 @@ core::SampleBatch make_batch(uint64_t seq, size_t points = 100) {
 void create_test_file(const std::filesystem::path& path, uint64_t block_count, bool trailer = true) {
     CaptureWriter writer;
     ASSERT_TRUE(writer.open(path, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0).has_value());
-    if (trailer) writer.enable_completion_trailer(true);
+    if (trailer) {
+        writer.enable_completion_trailer(true);
+    }
 
     for (uint64_t i = 0; i < block_count; ++i) {
         ASSERT_TRUE(writer.write_batch(make_batch(i, 100)).has_value());

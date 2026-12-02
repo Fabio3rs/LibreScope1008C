@@ -49,12 +49,18 @@ void check_failed_queue_wakes_blocked_producer(bool cancel, bool sink_succeeds) 
     using namespace std::chrono_literals;
     std::promise<void> release_sink;
     auto sink_gate = release_sink.get_future();
-    RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
-        if (sink_gate.wait_for(5s) != std::future_status::ready)
-            return std::unexpected(core::DeviceError::Timeout);
-        if (!sink_succeeds) return std::unexpected(core::DeviceError::IoError);
-        return {};
-    }, {}, QueueOverflowPolicy::BlockProducer, 2);
+    RecordingQueue queue(
+        [&](const core::SampleBatch &)
+            -> std::expected<void, core::DeviceError> {
+            if (sink_gate.wait_for(5s) != std::future_status::ready) {
+                return std::unexpected(core::DeviceError::Timeout);
+            }
+            if (!sink_succeeds) {
+                return std::unexpected(core::DeviceError::IoError);
+            }
+            return {};
+        },
+        {}, QueueOverflowPolicy::BlockProducer, 2);
     queue.set_block_timeout(3s);
     const bool filled = queue.submit(make_batch(0)) && queue.submit(make_batch(1));
     std::promise<void> submitting;
@@ -106,17 +112,21 @@ void check_periodic_flush_stall(bool fail_flush) {
     }, [&]() -> std::expected<void, core::DeviceError> {
         if (++flush_count == 1) {
             flush_entered.set_value();
-            if (release.wait_for(2s) != std::future_status::ready)
+            if (release.wait_for(2s) != std::future_status::ready) {
                 return std::unexpected(core::DeviceError::Timeout);
-            if (fail_flush) return std::unexpected(core::DeviceError::IoError);
+            }
+            if (fail_flush) {
+                return std::unexpected(core::DeviceError::IoError);
+            }
         }
         return {};
     }, QueueOverflowPolicy::StopOnOverflow, 3);
 
     ASSERT_TRUE(queue.submit(make_batch(0)));
     ASSERT_EQ(entered.wait_for(2s), std::future_status::ready);
-    for (uint64_t sequence = 1; sequence <= 3; ++sequence)
+    for (uint64_t sequence = 1; sequence <= 3; ++sequence) {
         EXPECT_TRUE(queue.submit(make_batch(sequence)));
+    }
     const auto stalled = queue.statistics();
     flush_release.set_value();
     queue.finish();
@@ -209,8 +219,10 @@ TEST(RecordingQueueControlTest, PolicyDropAndRecordGapWithCaptureFile) {
 
     hold_sink.store(false);
     const auto drain_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!queue.empty() && std::chrono::steady_clock::now() < drain_deadline)
+    while (!queue.empty() &&
+           std::chrono::steady_clock::now() < drain_deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
     EXPECT_TRUE(queue.empty());
 
     for (uint64_t i = 8; i < 12; ++i) {
@@ -240,17 +252,23 @@ TEST(RecordingQueueControlTest, PolicyBlockProducer) {
     std::promise<void> release_sink;
     auto sink_gate = release_sink.get_future();
 
-    RecordingQueue queue([&](const core::SampleBatch& b) -> std::expected<void, core::DeviceError> {
-        if (sink_gate.wait_for(5s) != std::future_status::ready)
-            return std::unexpected(core::DeviceError::Timeout);
-        written_seqs.push_back(b.sequence_id);
-        return {};
-    }, {}, QueueOverflowPolicy::BlockProducer, 3);
+    RecordingQueue queue(
+        [&](const core::SampleBatch &b)
+            -> std::expected<void, core::DeviceError> {
+            if (sink_gate.wait_for(5s) != std::future_status::ready) {
+                return std::unexpected(core::DeviceError::Timeout);
+            }
+            written_seqs.push_back(b.sequence_id);
+            return {};
+        },
+        {}, QueueOverflowPolicy::BlockProducer, 3);
     queue.set_block_timeout(3s);
 
     for (size_t i = 0; i < queue.capacity(); ++i) {
         const bool queued = queue.submit(make_batch(i));
-        if (!queued) release_sink.set_value();
+        if (!queued) {
+            release_sink.set_value();
+        }
         ASSERT_TRUE(queued);
     }
     const bool full = queue.size() == queue.capacity();
@@ -281,18 +299,24 @@ TEST(RecordingQueueControlTest, PolicyBlockProducerTimeout) {
     std::promise<void> release_sink;
     auto sink_gate = release_sink.get_future();
 
-    RecordingQueue queue([&](const core::SampleBatch&) -> std::expected<void, core::DeviceError> {
-        if (sink_gate.wait_for(5s) != std::future_status::ready)
-            return std::unexpected(core::DeviceError::Timeout);
-        return {};
-    }, {}, QueueOverflowPolicy::BlockProducer, 3);
+    RecordingQueue queue(
+        [&](const core::SampleBatch &)
+            -> std::expected<void, core::DeviceError> {
+            if (sink_gate.wait_for(5s) != std::future_status::ready) {
+                return std::unexpected(core::DeviceError::Timeout);
+            }
+            return {};
+        },
+        {}, QueueOverflowPolicy::BlockProducer, 3);
 
     queue.set_block_timeout(40ms);
     EXPECT_EQ(queue.block_timeout(), 40ms);
 
     for (size_t i = 0; i < queue.capacity(); ++i) {
         const bool queued = queue.submit(make_batch(i));
-        if (!queued) release_sink.set_value();
+        if (!queued) {
+            release_sink.set_value();
+        }
         ASSERT_TRUE(queued);
     }
 
@@ -390,8 +414,10 @@ TEST(RecordingQueueControlTest, LargeCapacityRetainsOnlyPeakBacklog) {
     for (size_t i = 0; i < 3 * RecordingQueue::max_capacity_limit; ++i) {
         ASSERT_TRUE(queue.submit(make_batch(i, pts, 0xFF)));
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        while (queue.statistics().occupied_slots != 0 && std::chrono::steady_clock::now() < deadline)
+        while (queue.statistics().occupied_slots != 0 &&
+               std::chrono::steady_clock::now() < deadline) {
             std::this_thread::yield();
+        }
         ASSERT_EQ(queue.statistics().occupied_slots, 0u);
     }
     const auto stats = queue.statistics();
@@ -471,13 +497,20 @@ TEST(RecordingQueueControlTest, RuntimeCapacity) {
     }
     std::atomic<bool> hold{true};
     std::vector<uint64_t> received;
-    RecordingQueue queue([&](const core::SampleBatch& b) -> std::expected<void, core::DeviceError> {
-        while (hold.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        received.push_back(b.sequence_id);
-        return {};
-    }, {}, QueueOverflowPolicy::StopOnOverflow, 3);
+    RecordingQueue queue(
+        [&](const core::SampleBatch &b)
+            -> std::expected<void, core::DeviceError> {
+            while (hold.load()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            received.push_back(b.sequence_id);
+            return {};
+        },
+        {}, QueueOverflowPolicy::StopOnOverflow, 3);
     EXPECT_EQ(queue.capacity(), 3u);
-    for (uint64_t i = 0; i < 3; ++i) EXPECT_TRUE(queue.submit(make_batch(i)));
+    for (uint64_t i = 0; i < 3; ++i) {
+        EXPECT_TRUE(queue.submit(make_batch(i)));
+    }
     EXPECT_FALSE(queue.submit(make_batch(3)));
     EXPECT_EQ(queue.error(), core::DeviceError::BufferOverflow);
     hold.store(false);
@@ -500,13 +533,17 @@ TEST(RecordingQueueControlTest, PendingProbeKeepsFlushingWhileSinkHoldsData) {
         std::atomic<int> held{1}; // Writer-side data that only a flush can release.
         {
             RecordingQueue queue(
-                [](const core::SampleBatch&) -> std::expected<void, core::DeviceError> { return {}; },
+                [](const core::SampleBatch &)
+                    -> std::expected<void, core::DeviceError> { return {}; },
                 [&]() -> std::expected<void, core::DeviceError> {
-                    if (++flushes >= 3) held = 0;
+                    if (++flushes >= 3) {
+                        held = 0;
+                    }
                     return {};
                 },
                 QueueOverflowPolicy::StopOnOverflow, 8, 10ms,
-                use_probe ? RecordingQueue::PendingProbe([&] { return held.load() != 0; })
+                use_probe ? RecordingQueue::PendingProbe(
+                                [&] { return held.load() != 0; })
                           : RecordingQueue::PendingProbe{});
             ASSERT_TRUE(queue.submit(make_batch(0)));
             std::this_thread::sleep_for(300ms);
@@ -559,10 +596,14 @@ TEST(RecordingQueueControlTest, MemoryBudgetCapsBacklogAndReleasesItAfterDrain) 
             return {};
         }, {}, QueueOverflowPolicy::StopOnOverflow, 512);
         queue.set_memory_budget(8u << 20);
-        for (uint64_t s = 0; s < 200; ++s) ASSERT_TRUE(queue.submit(block(s)));
+        for (uint64_t s = 0; s < 200; ++s) {
+            ASSERT_TRUE(queue.submit(block(s)));
+        }
         const auto grown = queue.allocated_memory_bytes();
         release.set_value();
-        for (int i = 0; i < 200 && !queue.empty(); ++i) std::this_thread::sleep_for(5ms);
+        for (int i = 0; i < 200 && !queue.empty(); ++i) {
+            std::this_thread::sleep_for(5ms);
+        }
         ASSERT_TRUE(queue.empty());
         std::this_thread::sleep_for(20ms); // The trim runs when the last write returns.
         const auto stats = queue.statistics();
@@ -600,8 +641,9 @@ private:
 
 bool wait_empty(RecordingQueue& queue, std::chrono::milliseconds limit = std::chrono::seconds(5)) {
     const auto deadline = std::chrono::steady_clock::now() + limit;
-    while (!queue.empty() && std::chrono::steady_clock::now() < deadline)
+    while (!queue.empty() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
     std::this_thread::sleep_for(std::chrono::milliseconds(20)); // trim runs after the last write returns
     return queue.empty();
 }
@@ -624,8 +666,12 @@ TEST(RecordingQueueControlTest, RepeatedBudgetSaturationAndDrainCycles) {
         valve.set(false);
         size_t refused_this_cycle = 0;
         while (refused_this_cycle < 10) {
-            if (queue.submit(make_batch(seq++, 4000))) ++accepted;
-            else { ++refused; ++refused_this_cycle; }
+            if (queue.submit(make_batch(seq++, 4000))) {
+                ++accepted;
+            } else {
+                ++refused;
+                ++refused_this_cycle;
+            }
         }
         const auto stats = queue.statistics();
         EXPECT_LE(stats.in_flight_bytes, budget + 64 * 1024) << "cycle " << c;
@@ -659,7 +705,9 @@ TEST(RecordingQueueControlTest, FinishDuringBacklogDrainsAcceptedBlocks) {
     Valve valve;
     RecordingQueue queue([&](const core::SampleBatch& b) { return valve.write(b); }, {},
                          QueueOverflowPolicy::StopOnOverflow, 256);
-    for (uint64_t s = 0; s < 200; ++s) ASSERT_TRUE(queue.submit(make_batch(s, 500)));
+    for (uint64_t s = 0; s < 200; ++s) {
+        ASSERT_TRUE(queue.submit(make_batch(s, 500)));
+    }
     std::thread opener([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         valve.set(true);
@@ -668,7 +716,9 @@ TEST(RecordingQueueControlTest, FinishDuringBacklogDrainsAcceptedBlocks) {
     opener.join();
     const auto written = valve.sequences();
     ASSERT_EQ(written.size(), 200u);
-    for (uint64_t s = 0; s < 200; ++s) EXPECT_EQ(written[s], s);
+    for (uint64_t s = 0; s < 200; ++s) {
+        EXPECT_EQ(written[s], s);
+    }
     EXPECT_EQ(queue.statistics().abandoned, 0u);
     EXPECT_EQ(queue.error(), core::DeviceError::None);
     EXPECT_FALSE(queue.submit(make_batch(200, 500))); // closed

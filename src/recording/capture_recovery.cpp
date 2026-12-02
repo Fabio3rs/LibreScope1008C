@@ -29,7 +29,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     }
 
     core::StagedOutput staging;
-    if (!staging.prepare(output_path)) return std::unexpected(core::DeviceError::IoError);
+    if (!staging.prepare(output_path)) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     // Avalia estado original
     auto initial_audit = reader.audit_integrity();
@@ -53,8 +55,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     }
     double ch_rate = (extended && (h.reserved_flags & HAS_CHANNEL_RATE)) ? h.channel_rate_hz : 0.0;
     std::optional<uint64_t> first_seq;
-    if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE))
+    if (extended && (h.reserved_flags & HAS_FIRST_SEQUENCE)) {
         first_seq = static_cast<uint64_t>(h.first_sequence);
+    }
 
     auto wr_res = writer.open(
         staging.file(),
@@ -103,7 +106,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
             ++recovered;
             total_samples += next->sample_count(std::countr_zero(h.active_channels_mask));
         } else {
-            if (next.error() == ReadError::EndOfFile) break;
+            if (next.error() == ReadError::EndOfFile) {
+                break;
+            }
             (void)writer.close(false, ClosureReason::IoError, false);
             return std::unexpected(core::DeviceError::IoError);
         }
@@ -115,7 +120,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     }
 
     if (recovered > 0) {
-        if (!staging.publish(output_path)) return std::unexpected(core::DeviceError::IoError);
+        if (!staging.publish(output_path)) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
 #ifndef _WIN32
         // Keep the complete file if publishing succeeded but directory sync failed.
         if (!sync_parent_directory(output_path)) return std::unexpected(core::DeviceError::IoError);
@@ -131,7 +138,9 @@ std::expected<CaptureRecoveryReport, core::DeviceError> recover_capture(
     report.end_timestamp_ns = end_ns;
     report.time_span_seconds = (end_ns >= start_ns && start_ns > 0) ? static_cast<double>(end_ns - start_ns) / 1e9 : 0.0;
     report.message = "Blocos recuperados: " + std::to_string(recovered);
-    if (terminal_gap) report.message += " (lacuna terminal preservada)";
+    if (terminal_gap) {
+        report.message += " (lacuna terminal preservada)";
+    }
 
     return report;
 }

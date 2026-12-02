@@ -8,7 +8,9 @@
 namespace hantek::dsp {
 
 std::string CursorSystem::format_time(double t_sec) {
-    if (std::isnan(t_sec) || std::isinf(t_sec)) return "---";
+    if (std::isnan(t_sec) || std::isinf(t_sec)) {
+        return "---";
+    }
     const double abs_t = std::abs(t_sec);
     std::ostringstream ss;
     ss << std::fixed;
@@ -27,7 +29,9 @@ std::string CursorSystem::format_time(double t_sec) {
 }
 
 std::string CursorSystem::format_frequency(double f_hz) {
-    if (std::isnan(f_hz) || std::isinf(f_hz) || f_hz <= 0.0) return "---";
+    if (std::isnan(f_hz) || std::isinf(f_hz) || f_hz <= 0.0) {
+        return "---";
+    }
     std::ostringstream ss;
     ss << std::fixed;
     if (f_hz >= 1e6) {
@@ -41,7 +45,9 @@ std::string CursorSystem::format_frequency(double f_hz) {
 }
 
 std::string CursorSystem::format_amplitude(double val, core::PhysicalUnit unit) {
-    if (std::isnan(val) || std::isinf(val)) return "---";
+    if (std::isnan(val) || std::isinf(val)) {
+        return "---";
+    }
     std::ostringstream ss;
     ss << std::fixed << std::setprecision(3) << val;
     const auto u_str = core::to_string(unit);

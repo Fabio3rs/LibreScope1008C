@@ -44,8 +44,9 @@ void test_capture_reference_from_channel() {
     assert(ref.unit == core::PhysicalUnit::Volts);
     assert(ref.timing && ref.timing->host_timestamp_ns == batch.host_timestamp_ns);
     assert(ref.timing->gap_before && !ref.timing->gap_duration_ns);
-    if (ref.source_description != "Captura de CH1 (RecordingReplay)")
+    if (ref.source_description != "Captura de CH1 (RecordingReplay)") {
         throw std::runtime_error("Reference lost replay provenance");
+    }
 
     batch.has_discontinuity = false;
     batch.gap_duration_ns = 123'456;
@@ -55,8 +56,10 @@ void test_capture_reference_from_channel() {
 
     batch.time_quality = core::TimeQuality::Unknown;
     const auto untimed = dsp::ReferenceManager::capture_from_channel(0, batch, transform);
-    if (untimed.sample_rate_hz != 0.0 || untimed.statistics.freq_valid || untimed.size() != ref.size())
+    if (untimed.sample_rate_hz != 0.0 || untimed.statistics.freq_valid ||
+        untimed.size() != ref.size()) {
         throw std::runtime_error("Reference used an unverified sample clock");
+    }
 
     // Conferir medidas automáticas calculadas na captura
     assert(std::abs(ref.statistics.vpp_volts - 4.0f) < 0.15f);
@@ -108,8 +111,10 @@ void test_rfc_file_round_trip() {
     }
     auto current = original;
     current.unit = core::PhysicalUnit::Amperes;
-    if (dsp::ReferenceManager::save_rfc_file(current, tmp_file))
-        throw std::runtime_error("RFC accepted an unrepresentable current reference");
+    if (dsp::ReferenceManager::save_rfc_file(current, tmp_file)) {
+        throw std::runtime_error(
+            "RFC accepted an unrepresentable current reference");
+    }
 
     auto load_res = dsp::ReferenceManager::load_rfc_file(tmp_file, core::VoltageRange::Range_20V, 100'000.0);
     assert(load_res.has_value());
@@ -124,16 +129,22 @@ void test_rfc_file_round_trip() {
     for (size_t i = 0; i < 1000; ++i) {
         assert(std::abs(loaded.samples[i] - original.samples[i]) < 0.03f);
     }
-    if (std::abs(loaded.samples.front() - original.samples.front()) > 0.005f)
-        throw std::runtime_error("RFC round trip changed physical voltage with an attenuated probe");
+    if (std::abs(loaded.samples.front() - original.samples.front()) > 0.005f) {
+        throw std::runtime_error(
+            "RFC round trip changed physical voltage with an attenuated probe");
+    }
     auto clipped = original;
     clipped.samples[0] = 100.0f;
-    if (dsp::ReferenceManager::save_rfc_file(clipped, tmp_file))
+    if (dsp::ReferenceManager::save_rfc_file(clipped, tmp_file)) {
         throw std::runtime_error("RFC silently clipped a reference");
+    }
     const QTemporaryDir invalid_target;
     assert(invalid_target.isValid());
-    if (dsp::ReferenceManager::save_rfc_file(original, invalid_target.path().toStdString()))
-        throw std::runtime_error("RFC reported success when publishing to a directory");
+    if (dsp::ReferenceManager::save_rfc_file(
+            original, invalid_target.path().toStdString())) {
+        throw std::runtime_error(
+            "RFC reported success when publishing to a directory");
+    }
 
     std::filesystem::remove(tmp_file);
     std::cout << "  -> PASSED" << std::endl;
@@ -248,11 +259,14 @@ void test_oscilloscope_controller_reference_lifecycle() {
     assert(controller.reference().name() == "REF");
     assert(controller.reference().measurement("vmean") == "3.30 V");
     controller.reference().capture(1);
-    if (controller.reference().sample_count() != 1000 || controller.reference().file_error().isEmpty())
+    if (controller.reference().sample_count() != 1000 ||
+        controller.reference().file_error().isEmpty()) {
         throw std::runtime_error("An empty capture replaced the existing reference or hid the error");
+    }
     controller.reference().capture(0);
-    if (!controller.reference().file_error().isEmpty())
+    if (!controller.reference().file_error().isEmpty()) {
         throw std::runtime_error("A successful capture kept an old error");
+    }
 
     // Modificar volt_div e offset da REF de forma independente
     controller.reference().set_volt_div(2.5);
@@ -266,8 +280,11 @@ void test_oscilloscope_controller_reference_lifecycle() {
     assert(!controller.reference().loadRfc(temporary.filePath("missing.rfc")));
     assert(!controller.reference().file_error().isEmpty());
     assert(controller.reference().valid());
-    if (!temporary.isValid() || !controller.reference().saveRfc(rfc_url.toString(QUrl::FullyEncoded)))
-        throw std::runtime_error("Could not save RFC through an encoded Unicode URL");
+    if (!temporary.isValid() ||
+        !controller.reference().saveRfc(rfc_url.toString(QUrl::FullyEncoded))) {
+        throw std::runtime_error(
+            "Could not save RFC through an encoded Unicode URL");
+    }
     assert(controller.reference().file_error().isEmpty());
 
     controller.reference().clear();
@@ -275,8 +292,10 @@ void test_oscilloscope_controller_reference_lifecycle() {
     assert(!controller.reference().valid());
     assert(controller.reference().sample_count() == 0);
 
-    if (!controller.reference().loadRfc(rfc_url.toString(QUrl::FullyEncoded)))
-        throw std::runtime_error("Could not load RFC through an encoded Unicode URL");
+    if (!controller.reference().loadRfc(rfc_url.toString(QUrl::FullyEncoded))) {
+        throw std::runtime_error(
+            "Could not load RFC through an encoded Unicode URL");
+    }
     assert(controller.reference().enabled());
     assert(controller.reference().valid());
     assert(controller.reference().sample_count() == 1000);

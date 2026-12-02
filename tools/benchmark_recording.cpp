@@ -86,9 +86,11 @@ int main(int argc, char** argv) {
     }
     const std::string_view mode_name = argc >= 5 ? argv[4] : "triggered";
     auto mode = core::AcquisitionMode::Triggered;
-    if (mode_name == "roll") mode = core::AcquisitionMode::Roll;
-    else if (mode_name == "scan") mode = core::AcquisitionMode::Scan;
-    else if (mode_name != "triggered") {
+    if (mode_name == "roll") {
+        mode = core::AcquisitionMode::Roll;
+    } else if (mode_name == "scan") {
+        mode = core::AcquisitionMode::Scan;
+    } else if (mode_name != "triggered") {
         std::cerr << "Expected triggered, roll, or scan mode\n";
         return 2;
     }
@@ -100,20 +102,28 @@ int main(int argc, char** argv) {
     const auto channel_mask = static_cast<uint8_t>((1u << channels) - 1u);
     constexpr double hz = 200000;
     backends::SimulatedDevice sim;
-    if (!sim.open() || !sim.configure_sample_rate(core::SampleRateCode::Rate_200kSa)) return 1;
+    if (!sim.open() ||
+        !sim.configure_sample_rate(core::SampleRateCode::Rate_200kSa)) {
+        return 1;
+    }
     for (uint8_t ch = 0; ch < 8; ++ch) {
         core::ChannelConfig cfg{};
         cfg.enabled = ch < channels;
         cfg.range = core::VoltageRange::Range_20V;
-        if (!sim.configure_channel(ch, cfg)) return 1;
+        if (!sim.configure_channel(ch, cfg)) {
+            return 1;
+        }
     }
 #ifdef _WIN32
     IO_COUNTERS io_before{};
     const bool have_io_before = GetProcessIoCounters(GetCurrentProcess(), &io_before);
 #endif
     recording::CaptureWriter writer;
-    if (!writer.open(argv[2], hz, channel_mask, recording::SampleStorageFormat::Float32_Volts, hz,
-                     std::nullopt, recording::CaptureCreation::Exclusive)) return 1;
+    if (!writer.open(argv[2], hz, channel_mask,
+                     recording::SampleStorageFormat::Float32_Volts, hz,
+                     std::nullopt, recording::CaptureCreation::Exclusive)) {
+        return 1;
+    }
     // At most capacity batches can be resident. A failed submit stops the
     // producer before an arrival timestamp for a live slot can be reused.
     std::vector<Clock::time_point> arrivals(recording::RecordingQueue::default_capacity + 1);
@@ -122,23 +132,32 @@ int main(int argc, char** argv) {
     recording::RecordingQueue queue([&](const core::SampleBatch& b) {
         const auto arrival = arrivals[b.sequence_id % arrivals.size()];
         auto result = writer.write_batch(b);
-        if (result) latency_ms.push_back(1000 * Seconds(Clock::now() - arrival).count());
+        if (result) {
+            latency_ms.push_back(1000 *
+                                 Seconds(Clock::now() - arrival).count());
+        }
         return result;
     }, [&writer] { return writer.flush(); });
     std::vector<double> submit_us;
     submit_us.reserve(duration * 60);
     std::atomic<bool> failed{};
-    sim.set_data_callback([&](const core::SampleBatch& b) {
-        if (failed.load()) return;
+    sim.set_data_callback([&](const core::SampleBatch &b) {
+        if (failed.load()) {
+            return;
+        }
         const auto begin = Clock::now();
         arrivals[b.sequence_id % arrivals.size()] = begin;
-        if (!queue.submit(b)) failed = true;
+        if (!queue.submit(b)) {
+            failed = true;
+        }
         submit_us.push_back(1e6 * Seconds(Clock::now() - begin).count());
     });
 
     const auto cpu_before = process_cpu_seconds();
     const auto start = Clock::now();
-    if (!sim.start_acquisition(mode)) return 1;
+    if (!sim.start_acquisition(mode)) {
+        return 1;
+    }
     while (!failed.load() && Clock::now() - start < std::chrono::seconds(duration)) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
@@ -169,10 +188,15 @@ int main(int argc, char** argv) {
               << "\nMiB_per_second=" << stats.total_bytes() / (1048576.0 * elapsed)
               << "\ngaps=" << stats.gap_count() << "\noverruns=" << stats.overrun_count()
               << "\ndropped_blocks=" << queue.dropped() << '\n';
-    if (cpu_after) std::cout << "cpu_seconds=" << *cpu_after << '\n';
+    if (cpu_after) {
+        std::cout << "cpu_seconds=" << *cpu_after << '\n';
+    }
     print_peak_memory();
-    if (!stopped || !closed || failed || queue.error() != core::DeviceError::None ||
-        stats.gap_count() || latency_ms.empty()) return 1;
+    if (!stopped || !closed || failed ||
+        queue.error() != core::DeviceError::None || stats.gap_count() ||
+        latency_ms.empty()) {
+        return 1;
+    }
     std::sort(latency_ms.begin(), latency_ms.end());
     std::sort(submit_us.begin(), submit_us.end());
     auto percentile = [](const auto& values, double fraction) {
@@ -190,10 +214,15 @@ int main(int argc, char** argv) {
               << "\nflush_max_ns=" << queue_stats.max_flush_ns
               << "\nqueue_peak_blocks=" << queue.peak_size() << '\n';
     recording::CaptureReader reader;
-    if (!reader.open(argv[2])) return 1;
+    if (!reader.open(argv[2])) {
+        return 1;
+    }
     const auto audit = reader.audit_integrity();
-    if (audit.status != recording::CaptureIntegrityStatus::Complete || !audit.has_completion_trailer ||
-        audit.total_blocks_found != stats.total_blocks()) return 1;
+    if (audit.status != recording::CaptureIntegrityStatus::Complete ||
+        !audit.has_completion_trailer ||
+        audit.total_blocks_found != stats.total_blocks()) {
+        return 1;
+    }
     std::cout << "verified_blocks=" << reader.valid_blocks_read() << '\n';
     if (cpu_before && cpu_after) {
         const double recording_cpu = *cpu_after - *cpu_before;

@@ -546,7 +546,9 @@ std::optional<AutomotivePreset> PresetDatabase::find_by_id(std::string_view id) 
 }
 
 std::optional<std::string> PresetDatabase::resolve_reference_path(const std::string& relative_path) {
-    if (relative_path.empty()) return std::nullopt;
+    if (relative_path.empty()) {
+        return std::nullopt;
+    }
 
     if (std::filesystem::exists(relative_path)) {
         return relative_path;
@@ -556,7 +558,9 @@ std::optional<std::string> PresetDatabase::resolve_reference_path(const std::str
     const char* env_dir = std::getenv("LIBRESCOPE_RESOURCE_DIR");
     if (env_dir) {
         std::filesystem::path p = std::filesystem::path(env_dir) / relative_path;
-        if (std::filesystem::exists(p)) return p.string();
+        if (std::filesystem::exists(p)) {
+            return p.string();
+        }
     }
 
     // 2. Caminhos relativos comuns

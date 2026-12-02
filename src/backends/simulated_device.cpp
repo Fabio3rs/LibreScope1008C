@@ -21,22 +21,34 @@ namespace {
 class SimulationTimer {
 public:
     ~SimulationTimer() {
-        if (timer_) CloseHandle(timer_);
-        if (stop_) CloseHandle(stop_);
+        if (timer_) {
+            CloseHandle(timer_);
+        }
+        if (stop_) {
+            CloseHandle(stop_);
+        }
     }
 
     void cancel() const {
-        if (stop_) SetEvent(stop_);
+        if (stop_) {
+            SetEvent(stop_);
+        }
     }
 
     bool wait_until(std::chrono::steady_clock::time_point deadline) const {
-        if (!timer_ || !stop_) return false;
+        if (!timer_ || !stop_) {
+            return false;
+        }
         using TimerTick = std::chrono::duration<LONGLONG, std::ratio<1, 10'000'000>>;
         const auto ticks = std::chrono::ceil<TimerTick>(deadline - std::chrono::steady_clock::now()).count();
-        if (ticks <= 0) return true;
+        if (ticks <= 0) {
+            return true;
+        }
         LARGE_INTEGER due{};
         due.QuadPart = -ticks;
-        if (!SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) return false;
+        if (!SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) {
+            return false;
+        }
         const HANDLE handles[] = {stop_, timer_};
         const DWORD result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
         return result == WAIT_OBJECT_0 || result == WAIT_OBJECT_0 + 1;
@@ -120,8 +132,9 @@ std::expected<void, core::DeviceError> SimulatedDevice::configure_sample_rate(co
 
 void SimulatedDevice::set_enabled_channels(uint8_t mask) {
     std::lock_guard lock(config_mutex_);
-    for (size_t ch = 0; ch < channels_config_.size(); ++ch)
+    for (size_t ch = 0; ch < channels_config_.size(); ++ch) {
         channels_config_[ch].enabled = (mask & (1u << ch)) != 0;
+    }
 }
 
 std::expected<void, core::DeviceError> SimulatedDevice::configure_trigger(const core::TriggerConfig& trigger) {
@@ -149,7 +162,9 @@ std::expected<void, core::DeviceError> SimulatedDevice::start_acquisition(core::
     mode_ = mode;
     {
         std::lock_guard<std::mutex> lock(config_mutex_);
-        if (replay_cursor_ == replay_doc_.points_per_channel) replay_cursor_ = 0;
+        if (replay_cursor_ == replay_doc_.points_per_channel) {
+            replay_cursor_ = 0;
+        }
     }
     acquiring_ = true;
     acquisition_thread_ = std::jthread([this](std::stop_token stop_tok) {
@@ -235,7 +250,9 @@ std::expected<void, core::ParseError> SimulatedDevice::load_amr_file(const std::
 }
 
 void SimulatedDevice::set_synthetic_channel(uint8_t ch, const SyntheticChannelParams& params) {
-    if (ch >= 8) return;
+    if (ch >= 8) {
+        return;
+    }
     std::lock_guard<std::mutex> lock(config_mutex_);
     synthetic_params_[ch] = params;
 }
@@ -280,9 +297,13 @@ void SimulatedDevice::acquisition_loop(std::stop_token stop_tok) {
         const auto interval = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>(std::max(batch_duration_sec, 0.010)));
         deadline += interval;
-        if (deadline <= start_time) deadline = start_time + interval;
+        if (deadline <= start_time) {
+            deadline = start_time + interval;
+        }
 #if defined(_WIN32) && defined(CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)
-        if (timer.wait_until(deadline)) continue;
+        if (timer.wait_until(deadline)) {
+            continue;
+        }
 #endif
         pace.wait_until(pace_lock, stop_tok, deadline, [] { return false; });
     }
@@ -306,7 +327,9 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
         local_callback = data_callback_;
     }
 
-    if (!local_callback) return;
+    if (!local_callback) {
+        return;
+    }
 
     static std::mt19937 rng(1337);
     std::normal_distribution<float> noise_dist(0.0f, 1.0f);
@@ -314,7 +337,9 @@ void SimulatedDevice::emit_synthetic_batch(uint64_t seq, double timestamp, size_
     const double dt = 1.0 / batch.sample_rate_hz;
 
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!local_cfg[ch].enabled) continue;
+        if (!local_cfg[ch].enabled) {
+            continue;
+        }
 
         batch.channels[ch].resize(batch_size);
         const auto& p = local_params[ch];
@@ -374,9 +399,13 @@ size_t SimulatedDevice::emit_replay_batch(uint64_t seq, double timestamp, size_t
         local_callback = data_callback_;
         const auto total_points = replay_doc_.points_per_channel;
         const auto num_ch = replay_doc_.channel_count;
-        if (!local_callback || total_points == 0 || num_ch == 0) return 0;
+        if (!local_callback || total_points == 0 || num_ch == 0) {
+            return 0;
+        }
         if (replay_cursor_ == total_points) {
-            if (!loop_playback_) return 0;
+            if (!loop_playback_) {
+                return 0;
+            }
             replay_cursor_ = 0;
         }
 

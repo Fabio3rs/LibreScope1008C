@@ -34,8 +34,10 @@ class RfcFormat {
 public:
     static std::expected<RfcWaveform, RfcError> read(std::istream& is) {
         std::array<uint8_t, RfcWaveform::kHeaderSize> header{};
-        if (!is.read(reinterpret_cast<char*>(header.data()), header.size()))
-            return std::unexpected(is.bad() ? RfcError::IoError : RfcError::InvalidSize);
+        if (!is.read(reinterpret_cast<char *>(header.data()), header.size())) {
+            return std::unexpected(is.bad() ? RfcError::IoError
+                                            : RfcError::InvalidSize);
+        }
         RfcWaveform rfc{};
         rfc.num_points = read_u16(header.data()) | (uint32_t{read_u16(header.data() + 2)} << 16);
         rfc.volt_div = read_u16(header.data() + 4);
@@ -49,11 +51,17 @@ public:
         }
 
         std::vector<uint8_t> payload(rfc.num_points * sizeof(int16_t));
-        if (!is.read(reinterpret_cast<char*>(payload.data()), payload.size()))
-            return std::unexpected(is.bad() ? RfcError::IoError : RfcError::InvalidSize);
-        if (is.peek() != std::char_traits<char>::eof())
+        if (!is.read(reinterpret_cast<char *>(payload.data()),
+                     payload.size())) {
+            return std::unexpected(is.bad() ? RfcError::IoError
+                                            : RfcError::InvalidSize);
+        }
+        if (is.peek() != std::char_traits<char>::eof()) {
             return std::unexpected(RfcError::InvalidSize);
-        if (is.bad()) return std::unexpected(RfcError::IoError);
+        }
+        if (is.bad()) {
+            return std::unexpected(RfcError::IoError);
+        }
 
         rfc.samples.resize(rfc.num_points);
         for (size_t i = 0; i < rfc.num_points; ++i) {

@@ -139,7 +139,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     const auto args = app.arguments();
     if (args.contains("--compact-workflow")) {
         window->resize(1024, 600);
-        if (!settle(window)) return smoke_failure(__LINE__);
+        if (!settle(window)) {
+            return smoke_failure(__LINE__);
+        }
     }
     if (args.contains("--exercise-start-local-service")) {
         scope_ctrl.set_mode(2);
@@ -154,13 +156,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     const auto maintenanceArg = args.indexOf("--exercise-capture-maintenance");
     if (maintenanceArg >= 0) {
-        if (maintenanceArg + 3 >= args.size()) return smoke_failure(__LINE__);
+        if (maintenanceArg + 3 >= args.size()) {
+            return smoke_failure(__LINE__);
+        }
         const auto source = QUrl::fromLocalFile(args[maintenanceArg + 1]);
         const auto destination = QUrl::fromLocalFile(args[maintenanceArg + 2]);
         const auto csv = QUrl::fromLocalFile(args[maintenanceArg + 3]);
         auto* dialog = window->findChild<QObject*>("captureMaintenanceDialog");
-        if (!dialog || !QMetaObject::invokeMethod(dialog, "open") || !dialog->setProperty("source", source))
+        if (!dialog || !QMetaObject::invokeMethod(dialog, "open") ||
+            !dialog->setProperty("source", source)) {
             return smoke_failure(__LINE__);
+        }
         const auto activate = [&](const char* name) {
             auto* button = dialog->findChild<QQuickItem*>(name);
             return button && button->isVisible() && button->isEnabled() &&
@@ -169,61 +175,106 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (!activate("inspectCaptureButton") ||
             !QTest::qWaitFor([&] { return !maintenance.busy(); }, 5000) ||
             !maintenance.message().contains("Blocos validados:") ||
-            !activate(args.contains("--rebuild-session") ? "prepareSessionButton" : "prepareCopyButton") ||
-            !QTest::qWaitFor([&] { return maintenance.canSave(); }, 5000))
+            !activate(args.contains("--rebuild-session")
+                          ? "prepareSessionButton"
+                          : "prepareCopyButton") ||
+            !QTest::qWaitFor([&] { return maintenance.canSave(); }, 5000)) {
             return smoke_failure(__LINE__);
+        }
         maintenance.save(destination);
-        if (!QTest::qWaitFor([&] { return maintenance.savedFile() == destination; }, 5000) ||
+        if (!QTest::qWaitFor(
+                [&] { return maintenance.savedFile() == destination; }, 5000) ||
             !activate("openRecoveredCaptureButton") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }, 5000) ||
+            !QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.replay().position_text() == "Bloco 0";
+                },
+                5000) ||
             !scope_ctrl.replay().exportCsv(csv.toString(), "sample") ||
-            !QTest::qWaitFor([&] { return QFile::exists(csv.toLocalFile()); }, 5000))
+            !QTest::qWaitFor([&] { return QFile::exists(csv.toLocalFile()); },
+                             5000)) {
             return smoke_failure(__LINE__);
+        }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-generator-readback")) {
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("generatorDialog");
-        if (!dialog || !QMetaObject::invokeMethod(dialog, "open"))
+        if (!dialog || !QMetaObject::invokeMethod(dialog, "open")) {
             return smoke_failure(__LINE__);
+        }
         auto* panel = dialog->findChild<QObject*>("generatorDevicePanelButton");
         auto* read = dialog->findChild<QObject*>("readGeneratorButton");
-        if (!panel || !read || !panel->setProperty("checked", true) || !QTest::qWaitFor([&] {
-                return scope_ctrl.service_ready() && read->property("enabled").toBool();
-            }, 5000) || !QMetaObject::invokeMethod(read, "clicked") ||
-            !QTest::qWaitFor([&] {
-                return !scope_ctrl.generator_output().request_pending() &&
-                       scope_ctrl.generator_output().state_origin() == "device_reported" &&
-                       gen_ctrl.pattern().point_count() == 1440;
-            }, 5000))
+        if (!panel || !read || !panel->setProperty("checked", true) ||
+            !QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.service_ready() &&
+                           read->property("enabled").toBool();
+                },
+                5000) ||
+            !QMetaObject::invokeMethod(read, "clicked") ||
+            !QTest::qWaitFor(
+                [&] {
+                    return !scope_ctrl.generator_output().request_pending() &&
+                           scope_ctrl.generator_output().state_origin() ==
+                               "device_reported" &&
+                           gen_ctrl.pattern().point_count() == 1440;
+                },
+                5000)) {
             return smoke_failure(__LINE__);
+        }
         for (size_t i = 0; i < 1440; ++i) {
             const auto expected = (73 * i + 19 * (i / 256)) & 255;
-            for (size_t bit = 0; bit < 8; ++bit)
-                if (gen_ctrl.pattern().get_bit(i, bit) != ((expected >> bit) & 1u))
+            for (size_t bit = 0; bit < 8; ++bit) {
+                if (gen_ctrl.pattern().get_bit(i, bit) !=
+                    ((expected >> bit) & 1u)) {
                     return smoke_failure(__LINE__);
+                }
+            }
         }
         return window->close() ? 0 : 1;
     }
     const auto recoveredReplay = args.indexOf("--exercise-recovered-replay");
     if (recoveredReplay >= 0) {
-        if (recoveredReplay + 1 >= args.size()) return smoke_failure(__LINE__);
+        if (recoveredReplay + 1 >= args.size()) {
+            return smoke_failure(__LINE__);
+        }
         auto* dialog = window->findChild<QObject*>("captureFileDialog");
         auto* status = window->findChild<QQuickItem*>("captureStatus");
         if (!dialog || !status ||
-            !dialog->setProperty("selectedFile", QUrl::fromLocalFile(args[recoveredReplay + 1])) ||
+            !dialog->setProperty(
+                "selectedFile",
+                QUrl::fromLocalFile(args[recoveredReplay + 1])) ||
             !QMetaObject::invokeMethod(dialog, "accepted") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }, 5000))
+            !QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.replay().position_text() == "Bloco 0";
+                },
+                5000)) {
             return smoke_failure(__LINE__);
+        }
         scope_ctrl.single();
-        if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text().startsWith("Bloco 1"); }, 5000))
+        if (!QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.replay().position_text().startsWith(
+                        "Bloco 1");
+                },
+                5000)) {
             return smoke_failure(__LINE__);
+        }
         const auto last = scope_ctrl.get_channel_data_copy(0);
         scope_ctrl.single();
-        if (last.size() != 4000 || !QTest::qWaitFor([&] {
-                return status->isVisible() && status->property("text").toString().contains("Lacuna no fim da sessão");
-            }, 5000) || scope_ctrl.get_channel_data_copy(0) != last)
+        if (last.size() != 4000 ||
+            !QTest::qWaitFor(
+                [&] {
+                    return status->isVisible() &&
+                           status->property("text").toString().contains(
+                               "Lacuna no fim da sessão");
+                },
+                5000) ||
+            scope_ctrl.get_channel_data_copy(0) != last) {
             return smoke_failure(__LINE__);
+        }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-preview")) {
@@ -231,156 +282,249 @@ static int run_quick_smoke(int argc, char* argv[]) {
         auto* preview = window->findChild<QQuickItem*>("previewButton");
         auto* run = window->findChild<QQuickItem*>("runButton");
         auto* badge = window->findChild<QObject*>("serviceBadge");
-        if (!preview || !run || !badge || !QTest::qWaitFor([&] {
-                // x > 0: the row layout has placed the button that just appeared;
-                // before that a click at its centre lands on "Funções".
-                return scope_ctrl.service_ready() && !scope_ctrl.is_running() && preview->isVisible() &&
-                       preview->x() > 0 && run->property("text").toString() == "Gravar";
-            }, 5000))
+        if (!preview || !run || !badge ||
+            !QTest::qWaitFor(
+                [&] {
+                    // x > 0: the row layout has placed the button that just
+                    // appeared; before that a click at its centre lands on
+                    // "Funções".
+                    return scope_ctrl.service_ready() &&
+                           !scope_ctrl.is_running() && preview->isVisible() &&
+                           preview->x() > 0 &&
+                           run->property("text").toString() == "Gravar";
+                },
+                5000)) {
             return smoke_failure(__LINE__);
+        }
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                          preview->mapToScene(preview->boundingRect().center()).toPoint());
         // The signal arrives and keeps arriving, with no file and no recording.
-        if (!QTest::qWaitFor([&] {
-                return scope_ctrl.is_running() && scope_ctrl.service_status() == "acquiring" &&
-                       !scope_ctrl.get_channel_data_copy(0).empty();
-            }, 8000))
+        if (!QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.is_running() &&
+                           scope_ctrl.service_status() == "acquiring" &&
+                           !scope_ctrl.get_channel_data_copy(0).empty();
+                },
+                8000)) {
             return smoke_failure(__LINE__);
-        if (scope_ctrl.is_recording() || !scope_ctrl.recording_manifest().isEmpty() || preview->isVisible() ||
-            run->property("text").toString() != "Parar" || badge->property("text").toString() != "Ao vivo")
+        }
+        if (scope_ctrl.is_recording() ||
+            !scope_ctrl.recording_manifest().isEmpty() ||
+            preview->isVisible() ||
+            run->property("text").toString() != "Parar" ||
+            badge->property("text").toString() != "Ao vivo") {
             return smoke_failure(__LINE__);
+        }
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                          run->mapToScene(run->boundingRect().center()).toPoint());
-        if (!QTest::qWaitFor([&] { return !scope_ctrl.is_running() && preview->isVisible(); }, 8000))
+        if (!QTest::qWaitFor(
+                [&] {
+                    return !scope_ctrl.is_running() && preview->isVisible();
+                },
+                8000)) {
             return smoke_failure(__LINE__);
+        }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-single")) {
         scope_ctrl.set_mode(2);
         auto* single = window->findChild<QQuickItem*>("singleButton");
-        if (!single || !QTest::qWaitFor([&] {
-                return scope_ctrl.service_ready() && scope_ctrl.service_mode() == "triggered" &&
-                       !scope_ctrl.service_settings().isEmpty() && single->isVisible() && single->isEnabled();
-            }, 5000))
+        if (!single ||
+            !QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.service_ready() &&
+                           scope_ctrl.service_mode() == "triggered" &&
+                           !scope_ctrl.service_settings().isEmpty() &&
+                           single->isVisible() && single->isEnabled();
+                },
+                5000)) {
             return smoke_failure(__LINE__);
+        }
         bool armed = false;
         QObject::connect(&scope_ctrl, &presentation::OscilloscopeController::acquisitionStateChanged,
                          window, [&](const QString& state) { armed |= state == "armed"; });
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                          single->mapToScene(single->boundingRect().center()).toPoint());
-        if (!QTest::qWaitFor([&] {
-                return armed && scope_ctrl.acquisition_state() == "completed" &&
-                       !scope_ctrl.get_channel_data_copy(0).empty();
-            }, 8000))
+        if (!QTest::qWaitFor(
+                [&] {
+                    return armed &&
+                           scope_ctrl.acquisition_state() == "completed" &&
+                           !scope_ctrl.get_channel_data_copy(0).empty();
+                },
+                8000)) {
             return smoke_failure(__LINE__);
+        }
         const auto report = args.indexOf("--save-live-reference-report");
         if (report >= 0) {
             const auto directory = QDir(args.value(report + 1));
-            if (report + 1 >= args.size() || !directory.exists())
+            if (report + 1 >= args.size() || !directory.exists()) {
                 return smoke_failure(__LINE__);
+            }
             scope_ctrl.reference().capture(0);
             const auto session = directory.filePath("live-reference.json");
-            if (!scope_ctrl.reference().valid() || scope_ctrl.reference().unit() != "V" ||
-                !scope_ctrl.exportHtmlReport(directory.filePath("live-reference.html")) ||
-                !scope_ctrl.saveSession(session))
+            if (!scope_ctrl.reference().valid() ||
+                scope_ctrl.reference().unit() != "V" ||
+                !scope_ctrl.exportHtmlReport(
+                    directory.filePath("live-reference.html")) ||
+                !scope_ctrl.saveSession(session)) {
                 return smoke_failure(__LINE__);
+            }
             presentation::OscilloscopeController restored;
             restored.stop();
             if (!restored.restoreSession(session).value("success").toBool() ||
-                restored.reference().samples() != scope_ctrl.reference().samples() ||
-                restored.reference().sample_rate() != scope_ctrl.reference().sample_rate())
+                restored.reference().samples() !=
+                    scope_ctrl.reference().samples() ||
+                restored.reference().sample_rate() !=
+                    scope_ctrl.reference().sample_rate()) {
                 return smoke_failure(__LINE__);
+            }
         }
         return window->close() ? 0 : 1;
     }
     if (args.contains("--exercise-service-recording")) {
         const bool retryWriteFailure = args.contains("--retry-recording-write-failure");
         const auto directoryArg = args.indexOf("--recording-directory");
-        if (directoryArg >= 0 && directoryArg + 1 >= args.size()) return smoke_failure(__LINE__);
+        if (directoryArg >= 0 && directoryArg + 1 >= args.size()) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.set_mode(2);
         auto* dialog = window->findChild<QObject*>("serviceConfig");
         auto* run = window->findChild<QQuickItem*>("runButton");
-        if (!dialog || !run || !QTest::qWaitFor([&] {
-                return scope_ctrl.service_ready() && scope_ctrl.service_channel_mask() == 3;
-            }, 5000) ||
-            !QMetaObject::invokeMethod(dialog, "open"))
+        if (!dialog || !run ||
+            !QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.service_ready() &&
+                           scope_ctrl.service_channel_mask() == 3;
+                },
+                5000) ||
+            !QMetaObject::invokeMethod(dialog, "open")) {
             return smoke_failure(__LINE__);
+        }
         auto* seconds = dialog->findChild<QObject*>("recordingSegmentTime");
         auto* segment = dialog->findChild<QObject*>("recordingSegment");
         auto* flush = dialog->findChild<QObject*>("recordingFlush");
-        if (directoryArg >= 0 && !dialog->setProperty("recordingDirectory", args[directoryArg + 1]))
+        if (directoryArg >= 0 && !dialog->setProperty("recordingDirectory",
+                                                      args[directoryArg + 1])) {
             return smoke_failure(__LINE__);
-        if (!seconds || !seconds->setProperty("value", retryWriteFailure ? 0 : 1) ||
-            (retryWriteFailure && (!segment || !segment->setProperty("value", 0))) ||
+        }
+        if (!seconds ||
+            !seconds->setProperty("value", retryWriteFailure ? 0 : 1) ||
+            (retryWriteFailure &&
+             (!segment || !segment->setProperty("value", 0))) ||
             !flush || !flush->setProperty("value", 175) ||
-            !dialog->setProperty("selectedMask", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
+            !dialog->setProperty("selectedMask", 1) ||
+            !QMetaObject::invokeMethod(dialog, "accept")) {
             return smoke_failure(__LINE__);
-        if (scope_ctrl.recording().property("flushMs").toInt() != 175)
+        }
+        if (scope_ctrl.recording().property("flushMs").toInt() != 175) {
             return smoke_failure(__LINE__);
-        if (!QTest::qWaitFor([&] { return scope_ctrl.service_channel_mask() == 1; }, 5000))
+        }
+        if (!QTest::qWaitFor(
+                [&] { return scope_ctrl.service_channel_mask() == 1; }, 5000)) {
             return smoke_failure(__LINE__);
+        }
         const auto click_run = [&] {
             QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                              run->mapToScene(run->boundingRect().center()).toPoint());
         };
         if (args.contains("--reject-disk-reserve")) {
-            if (!QMetaObject::invokeMethod(dialog, "open"))
+            if (!QMetaObject::invokeMethod(dialog, "open")) {
                 return smoke_failure(__LINE__);
+            }
             auto* reserve = dialog->findChild<QObject*>("recordingDiskReserve");
             if (!reserve || !reserve->setProperty("value", 1048576) ||
-                !QMetaObject::invokeMethod(dialog, "accept"))
+                !QMetaObject::invokeMethod(dialog, "accept")) {
                 return smoke_failure(__LINE__);
+            }
             click_run();
-            if (!QTest::qWaitFor([&] {
-                    return scope_ctrl.service_ready() && !scope_ctrl.is_running() && run->isEnabled() &&
-                           scope_ctrl.service_status().contains("Espaco livre abaixo da reserva");
-                }, 8000))
+            if (!QTest::qWaitFor(
+                    [&] {
+                        return scope_ctrl.service_ready() &&
+                               !scope_ctrl.is_running() && run->isEnabled() &&
+                               scope_ctrl.service_status().contains(
+                                   "Espaco livre abaixo da reserva");
+                    },
+                    8000)) {
                 return smoke_failure(__LINE__);
+            }
             if (!QMetaObject::invokeMethod(dialog, "open") ||
-                !reserve->setProperty("value", 0) || !QMetaObject::invokeMethod(dialog, "accept"))
+                !reserve->setProperty("value", 0) ||
+                !QMetaObject::invokeMethod(dialog, "accept")) {
                 return smoke_failure(__LINE__);
+            }
         }
         click_run();
         if (retryWriteFailure || args.contains("--expect-recording-write-failure")) {
-            if (!QTest::qWaitFor([&] {
-                    return scope_ctrl.service_ready() && !scope_ctrl.is_running() && run->isEnabled() &&
-                           scope_ctrl.service_status().contains("I/O error");
-                }, 8000))
+            if (!QTest::qWaitFor(
+                    [&] {
+                        return scope_ctrl.service_ready() &&
+                               !scope_ctrl.is_running() && run->isEnabled() &&
+                               scope_ctrl.service_status().contains(
+                                   "I/O error");
+                    },
+                    8000)) {
                 return smoke_failure(__LINE__);
-            if (!retryWriteFailure) return window->close() ? 0 : 1;
+            }
+            if (!retryWriteFailure) {
+                return window->close() ? 0 : 1;
+            }
             if (!QMetaObject::invokeMethod(dialog, "open") ||
-                !seconds->setProperty("value", 1) || !QMetaObject::invokeMethod(dialog, "accept"))
+                !seconds->setProperty("value", 1) ||
+                !QMetaObject::invokeMethod(dialog, "accept")) {
                 return smoke_failure(__LINE__);
+            }
             click_run();
         }
         const auto read_manifest = [&] {
             QFile file(scope_ctrl.recording_manifest());
-            if (!file.open(QIODevice::ReadOnly)) return QJsonObject{};
+            if (!file.open(QIODevice::ReadOnly)) {
+                return QJsonObject{};
+            }
             return QJsonDocument::fromJson(file.readAll()).object();
         };
-        if (!QTest::qWaitFor([&] {
-                return scope_ctrl.service_status() == "recording" && !scope_ctrl.recording_manifest().isEmpty() &&
-                    read_manifest().value("segments").toArray().size() >= 2;
-            }, 8000))
+        if (!QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.service_status() == "recording" &&
+                           !scope_ctrl.recording_manifest().isEmpty() &&
+                           read_manifest().value("segments").toArray().size() >=
+                               2;
+                },
+                8000)) {
             return smoke_failure(__LINE__);
+        }
         click_run();
-        if (!QTest::qWaitFor([&] {
-                return scope_ctrl.service_status() == "finished" && read_manifest().value("final").toBool();
-            }, 8000))
+        if (!QTest::qWaitFor(
+                [&] {
+                    return scope_ctrl.service_status() == "finished" &&
+                           read_manifest().value("final").toBool();
+                },
+                8000)) {
             return smoke_failure(__LINE__);
+        }
         if (directoryArg >= 0) {
             auto* last = window->findChild<QQuickItem*>("openLastRecordingButton");
             const auto path = QFileInfo(QUrl(scope_ctrl.last_recording()).toLocalFile());
-            if (path.absolutePath() != QDir::cleanPath(QDir::fromNativeSeparators(args[directoryArg + 1])) || !last || !last->isVisible() ||
+            if (path.absolutePath() !=
+                    QDir::cleanPath(
+                        QDir::fromNativeSeparators(args[directoryArg + 1])) ||
+                !last || !last->isVisible() ||
                 !QMetaObject::invokeMethod(last, "clicked") ||
-                !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text().startsWith("Bloco "); }, 5000))
+                !QTest::qWaitFor(
+                    [&] {
+                        return scope_ctrl.replay().position_text().startsWith(
+                            "Bloco ");
+                    },
+                    5000)) {
                 return smoke_failure(__LINE__);
+            }
         }
         return window->close() ? 0 : 1;
     }
     const auto replayBench = args.indexOf("--benchmark-replay");
     if (replayBench >= 0) {
-        if (replayBench + 1 >= args.size()) return smoke_failure(__LINE__);
+        if (replayBench + 1 >= args.size()) {
+            return smoke_failure(__LINE__);
+        }
         using Clock = std::chrono::steady_clock;
         const auto measure_block = [&](int block, int timeout_ms, auto request) -> std::optional<double> {
             QEventLoop loop;
@@ -389,8 +533,11 @@ static int run_quick_smoke(int argc, char* argv[]) {
             QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
             std::optional<Clock::time_point> delivered;
             const auto connection = QObject::connect(
-                &scope_ctrl.replay(), &presentation::ReplaySession::positionChanged, &loop, [&] {
-                    if (scope_ctrl.replay().block_number() != block) return;
+                &scope_ctrl.replay(),
+                &presentation::ReplaySession::positionChanged, &loop, [&] {
+                    if (scope_ctrl.replay().block_number() != block) {
+                        return;
+                    }
                     delivered = Clock::now();
                     loop.quit();
                 });
@@ -400,27 +547,40 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 loop.exec();
             }
             QObject::disconnect(connection);
-            if (!delivered) return std::nullopt;
+            if (!delivered) {
+                return std::nullopt;
+            }
             return std::chrono::duration<double, std::milli>(*delivered - start).count();
         };
         const auto opened = measure_block(1, 30000, [&] {
             return scope_ctrl.replay().loadManifest(args[replayBench + 1]);
         });
-        if (!opened) return smoke_failure(__LINE__);
+        if (!opened) {
+            return smoke_failure(__LINE__);
+        }
         std::cout << "Replay open to first block (ms): " << *opened << '\n';
         auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
-        if (!overview || !overview->isVisible() || scope_ctrl.replay().overview_bins().isEmpty()) return smoke_failure(__LINE__);
+        if (!overview || !overview->isVisible() ||
+            scope_ctrl.replay().overview_bins().isEmpty()) {
+            return smoke_failure(__LINE__);
+        }
         std::mt19937 random(42);
         const auto count = scope_ctrl.replay().block_count();
         std::vector<double> timings;
         for (int i = 0; i < 128; ++i) {
             const int block = 1 + random() % count;
-            if (block == scope_ctrl.replay().block_number()) continue;
+            if (block == scope_ctrl.replay().block_number()) {
+                continue;
+            }
             const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.replay().seekBlock(block); });
-            if (!elapsed) return smoke_failure(__LINE__);
+            if (!elapsed) {
+                return smoke_failure(__LINE__);
+            }
             timings.push_back(*elapsed);
         }
-        if (timings.empty()) return smoke_failure(__LINE__);
+        if (timings.empty()) {
+            return smoke_failure(__LINE__);
+        }
         std::sort(timings.begin(), timings.end());
         std::cout << "Replay random seek p50/p95 (ms): " << timings[timings.size() / 2] << " / "
                   << timings[timings.size() * 95 / 100] << "; queries=" << timings.size()
@@ -429,20 +589,31 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (gapArg >= 0) {
             bool valid = false;
             const int block = args.value(gapArg + 1).toInt(&valid);
-            if (!valid || block < 2 || block > count) return smoke_failure(__LINE__);
-            if (scope_ctrl.replay().block_number() == block &&
-                !measure_block(block - 1, 5000, [&] { return scope_ctrl.replay().seekBlock(block - 1); }))
+            if (!valid || block < 2 || block > count) {
                 return smoke_failure(__LINE__);
+            }
+            if (scope_ctrl.replay().block_number() == block &&
+                !measure_block(block - 1, 5000, [&] {
+                    return scope_ctrl.replay().seekBlock(block - 1);
+                })) {
+                return smoke_failure(__LINE__);
+            }
             const auto elapsed = measure_block(block, 5000, [&] { return scope_ctrl.replay().seekBlock(block); });
             auto* next = window->findChild<QQuickItem*>("gapNeighborButton");
-            if (!elapsed || !next ||
-                !QTest::qWaitFor([&] { return next->isVisible() && next->isEnabled(); }))
+            if (!elapsed || !next || !QTest::qWaitFor([&] {
+                    return next->isVisible() && next->isEnabled();
+                })) {
                 return smoke_failure(__LINE__);
+            }
             const auto started = Clock::now();
             scope_ctrl.replay().showGapNeighbor();
-            if (scope_ctrl.replay().block_number() != block - 1) return smoke_failure(__LINE__);
+            if (scope_ctrl.replay().block_number() != block - 1) {
+                return smoke_failure(__LINE__);
+            }
             scope_ctrl.replay().showGapNeighbor();
-            if (scope_ctrl.replay().block_number() != block) return smoke_failure(__LINE__);
+            if (scope_ctrl.replay().block_number() != block) {
+                return smoke_failure(__LINE__);
+            }
             std::cout << "Replay gap seek (ms): " << *elapsed << "; neighbor round trip (ms): "
                       << std::chrono::duration<double, std::milli>(Clock::now() - started).count() << '\n';
         }
@@ -453,29 +624,43 @@ static int run_quick_smoke(int argc, char* argv[]) {
             QTimer timeout;
             timeout.setSingleShot(true);
             QObject::connect(&timeout, &QTimer::timeout, &completion, &QEventLoop::quit);
-            QObject::connect(&scope_ctrl.replay(), &presentation::ReplaySession::exportChanged,
+            QObject::connect(&scope_ctrl.replay(),
+                             &presentation::ReplaySession::exportChanged,
                              &completion, [&] {
-                if (!scope_ctrl.replay().export_busy()) completion.quit();
-            });
+                                 if (!scope_ctrl.replay().export_busy()) {
+                                     completion.quit();
+                                 }
+                             });
             const auto start = Clock::now();
             if (exportArg + 1 >= args.size() ||
-                !scope_ctrl.replay().exportCsv(args[exportArg + 1], QStringLiteral("sample"), displayed))
+                !scope_ctrl.replay().exportCsv(
+                    args[exportArg + 1], QStringLiteral("sample"), displayed)) {
                 return smoke_failure(__LINE__);
+            }
             const bool cancel = args.contains("--benchmark-replay-cancel");
             if (cancel) {
-                if (!QTest::qWaitFor([&] {
-                        const auto status = scope_ctrl.replay().export_text();
-                        return status.startsWith("Escrevendo CSV (") && status != "Escrevendo CSV (0%)";
-                    }, 30000)) return smoke_failure(__LINE__);
+                if (!QTest::qWaitFor(
+                        [&] {
+                            const auto status =
+                                scope_ctrl.replay().export_text();
+                            return status.startsWith("Escrevendo CSV (") &&
+                                   status != "Escrevendo CSV (0%)";
+                        },
+                        30000)) {
+                    return smoke_failure(__LINE__);
+                }
                 scope_ctrl.replay().cancelExport();
             }
             if (scope_ctrl.replay().export_busy()) {
                 timeout.start(120000);
                 completion.exec();
             }
-            if (scope_ctrl.replay().export_busy() || QFile::exists(args[exportArg + 1]) == cancel ||
-                (cancel && scope_ctrl.replay().export_text() != "Exportação cancelada"))
+            if (scope_ctrl.replay().export_busy() ||
+                QFile::exists(args[exportArg + 1]) == cancel ||
+                (cancel &&
+                 scope_ctrl.replay().export_text() != "Exportação cancelada")) {
                 return smoke_failure(__LINE__);
+            }
             std::cout << (cancel ? "Replay export cancellation (ms): " : "Replay export (ms): ")
                       << std::chrono::duration<double, std::milli>(Clock::now() - start).count() << '\n';
         }
@@ -495,20 +680,33 @@ static int run_quick_smoke(int argc, char* argv[]) {
             const auto samples = scope_ctrl.get_channel_data_copy(channel);
             if (scope_ctrl.service_status() == "recording" && !samples.empty()) {
                 const auto samples_ready = std::chrono::steady_clock::now();
-                for (int ch = 0; ch < 8; ++ch)
-                    if (scope_ctrl.isChannelActive(ch) != bool(mask & (1 << ch))) return smoke_failure(__LINE__);
+                for (int ch = 0; ch < 8; ++ch) {
+                    if (scope_ctrl.isChannelActive(ch) !=
+                        bool(mask & (1 << ch))) {
+                        return smoke_failure(__LINE__);
+                    }
+                }
                 auto* wave = window->findChild<QQuickItem*>("waveformItem");
-                if (!wave) return smoke_failure(__LINE__);
-                auto* rate = window->findChild<QQuickItem*>("channelRateReadout");
-                if (!rate || !rate->isVisible() || rate->property("hz").toDouble() != scope_ctrl.get_sample_rate())
+                if (!wave) {
                     return smoke_failure(__LINE__);
+                }
+                auto* rate = window->findChild<QQuickItem*>("channelRateReadout");
+                if (!rate || !rate->isVisible() ||
+                    rate->property("hz").toDouble() !=
+                        scope_ctrl.get_sample_rate()) {
+                    return smoke_failure(__LINE__);
+                }
                 std::cout << "Displayed rate: " << rate->property("text").toString().toStdString() << "\n";
-                for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
+                for (int ch = 0; ch < 8; ++ch) {
+                    scope_ctrl.setChannelActive(ch, false);
+                }
                 const auto hidden = window->grabWindow();
                 scope_ctrl.setChannelActive(channel, true);
                 const auto frame = window->grabWindow();
                 const auto frame_ready = std::chrono::steady_clock::now();
-                if (hidden.isNull() || frame.isNull()) return smoke_failure(__LINE__);
+                if (hidden.isNull() || frame.isNull()) {
+                    return smoke_failure(__LINE__);
+                }
                 const auto area = wave->mapRectToScene(wave->boundingRect()).adjusted(32, 12, -110, -12);
                 const auto dpr = frame.devicePixelRatio();
                 const auto pixels = QRectF(area.topLeft() * dpr, area.size() * dpr).toAlignedRect();
@@ -551,13 +749,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (const auto duration = args.indexOf("--benchmark-seconds"); duration >= 0) {
             bool valid = false;
             benchmarkSeconds = args.value(duration + 1).toInt(&valid);
-            if (!valid || benchmarkSeconds < 1 || benchmarkSeconds > 120) return smoke_failure(__LINE__);
+            if (!valid || benchmarkSeconds < 1 || benchmarkSeconds > 120) {
+                return smoke_failure(__LINE__);
+            }
         }
         const auto channelArg = args.value(framesBench + 1, QStringLiteral("8"));
         const bool analysis = channelArg == "service-dsp";
         constexpr int fftPoints = 16384;
         const bool service = channelArg == "service" || analysis;
-        if (!service && channelArg != "1" && channelArg != "8") return smoke_failure(__LINE__);
+        if (!service && channelArg != "1" && channelArg != "8") {
+            return smoke_failure(__LINE__);
+        }
         const int channelCount = service ? 8 : channelArg.toInt();
         using Clock = std::chrono::steady_clock;
         struct FrameTimes {
@@ -567,8 +769,11 @@ static int run_quick_smoke(int argc, char* argv[]) {
         QSize benchmarkSize(800, 480);
         if (const auto sizeArg = args.indexOf("--benchmark-size"); sizeArg >= 0) {
             const auto size = args.value(sizeArg + 1);
-            if (size == "1024x600") benchmarkSize = QSize(1024, 600);
-            else if (size != "800x480") return smoke_failure(__LINE__);
+            if (size == "1024x600") {
+                benchmarkSize = QSize(1024, 600);
+            } else if (size != "800x480") {
+                return smoke_failure(__LINE__);
+            }
         }
         window->resize(benchmarkSize);
         if (service) {
@@ -584,24 +789,39 @@ static int run_quick_smoke(int argc, char* argv[]) {
             }
         } else {
             scope_ctrl.set_mode(0);
-            for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, ch < channelCount);
+            for (int ch = 0; ch < 8; ++ch) {
+                scope_ctrl.setChannelActive(ch, ch < channelCount);
+            }
             scope_ctrl.start();
         }
         if (!QTest::qWaitFor([&] {
-            if (service && (scope_ctrl.service_status() != "recording" || scope_ctrl.service_channel_mask() != 255))
-                return false;
-            for (int ch = 0; ch < 8; ++ch) {
-                const bool hasSamples = !scope_ctrl.get_channel_data_copy(ch).empty();
-                if (hasSamples != (ch < channelCount)) return false;
-            }
-            return !analysis || (scope_ctrl.spectrum().valid() && scope_ctrl.math().valid() &&
-                std::llround(scope_ctrl.spectrum().window_duration() * scope_ctrl.get_sample_rate()) == fftPoints &&
-                scope_ctrl.math().samples_copy().size() >= fftPoints);
-        })) return smoke_failure(__LINE__);
+                if (service && (scope_ctrl.service_status() != "recording" ||
+                                scope_ctrl.service_channel_mask() != 255)) {
+                    return false;
+                }
+                for (int ch = 0; ch < 8; ++ch) {
+                    const bool hasSamples =
+                        !scope_ctrl.get_channel_data_copy(ch).empty();
+                    if (hasSamples != (ch < channelCount)) {
+                        return false;
+                    }
+                }
+                return !analysis ||
+                       (scope_ctrl.spectrum().valid() &&
+                        scope_ctrl.math().valid() &&
+                        std::llround(scope_ctrl.spectrum().window_duration() *
+                                     scope_ctrl.get_sample_rate()) ==
+                            fftPoints &&
+                        scope_ctrl.math().samples_copy().size() >= fftPoints);
+            })) {
+            return smoke_failure(__LINE__);
+        }
         QTest::qWait(1000);
-        if (analysis)
+        if (analysis) {
             std::cout << "FFT input samples: " << fftPoints
-                      << ", MATH samples: " << scope_ctrl.math().samples_copy().size() << '\n';
+                      << ", MATH samples: "
+                      << scope_ctrl.math().samples_copy().size() << '\n';
+        }
         const auto times = std::make_shared<FrameTimes>();
         times->swaps.reserve(static_cast<size_t>(benchmarkSeconds) * 120);
         const auto connection = QObject::connect(window, &QQuickWindow::frameSwapped, window, [times] {
@@ -616,10 +836,15 @@ static int run_quick_smoke(int argc, char* argv[]) {
             std::lock_guard lock(times->mutex);
             swaps = std::move(times->swaps);
         }
-        if (swaps.size() < 2) return smoke_failure(__LINE__);
+        if (swaps.size() < 2) {
+            return smoke_failure(__LINE__);
+        }
         std::vector<double> intervals;
-        for (size_t i = 1; i < swaps.size(); ++i)
-            intervals.push_back(std::chrono::duration<double, std::milli>(swaps[i] - swaps[i - 1]).count());
+        for (size_t i = 1; i < swaps.size(); ++i) {
+            intervals.push_back(std::chrono::duration<double, std::milli>(
+                                    swaps[i] - swaps[i - 1])
+                                    .count());
+        }
         const auto seconds = std::chrono::duration<double>(swaps.back() - swaps.front()).count();
         std::sort(intervals.begin(), intervals.end());
         const auto percentile = [&](double rank) {
@@ -634,24 +859,38 @@ static int run_quick_smoke(int argc, char* argv[]) {
         if (args.contains("--benchmark-touch")) {
             auto* toggle = window->findChild<QQuickItem*>("channelPanelToggle");
             auto* waveform = window->findChild<QQuickItem*>("waveformItem");
-            if (!toggle || !waveform) return smoke_failure(__LINE__);
+            if (!toggle || !waveform) {
+                return smoke_failure(__LINE__);
+            }
             auto* touch = QTest::createTouchDevice();
             std::vector<double> latency;
             for (int tap = 0; tap < 12; ++tap) {
                 QTest::qWait(400);
-                if (!toggle->isVisible()) return smoke_failure(__LINE__);
+                if (!toggle->isVisible()) {
+                    return smoke_failure(__LINE__);
+                }
                 const auto position = toggle->mapToScene(toggle->boundingRect().center()).toPoint();
                 const auto oldWidth = waveform->width();
                 const bool wasCollapsed = window->property("channelPanelCollapsed").toBool();
                 QTest::touchEvent(window, touch).press(0, position, window);
-                if (!QTest::qWaitFor([&] { return toggle->property("pressed").toBool(); }, 500))
+                if (!QTest::qWaitFor(
+                        [&] { return toggle->property("pressed").toBool(); },
+                        500)) {
                     return smoke_failure(__LINE__);
+                }
                 const auto started = Clock::now();
                 QTest::touchEvent(window, touch).release(0, position, window);
-                if (!QTest::qWaitFor([&] {
-                    return window->property("channelPanelCollapsed").toBool() != wasCollapsed &&
-                        (wasCollapsed ? waveform->width() < oldWidth : waveform->width() > oldWidth);
-                }, 1000)) return smoke_failure(__LINE__);
+                if (!QTest::qWaitFor(
+                        [&] {
+                            return window->property("channelPanelCollapsed")
+                                           .toBool() != wasCollapsed &&
+                                   (wasCollapsed
+                                        ? waveform->width() < oldWidth
+                                        : waveform->width() > oldWidth);
+                        },
+                        1000)) {
+                    return smoke_failure(__LINE__);
+                }
                 latency.push_back(std::chrono::duration<double, std::milli>(Clock::now() - started).count());
             }
             std::sort(latency.begin(), latency.end());
@@ -659,7 +898,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
                       << ", P50/P95 (ms): " << latency[(latency.size() - 1) / 2]
                       << " / " << latency[static_cast<size_t>(std::ceil(latency.size() * 0.95)) - 1] << '\n';
         }
-        if (!service) scope_ctrl.stop();
+        if (!service) {
+            scope_ctrl.stop();
+        }
         return 0;
     }
 
@@ -689,18 +930,31 @@ static int run_quick_smoke(int argc, char* argv[]) {
     // Repeater rows live only in the item tree, so walk it from the Flickable.
     QQuickItem* lastMeasurementRow = nullptr;
     if (auto* table = window->findChild<QQuickItem*>("measurementsPanel")) {
-        std::function<void(QQuickItem*)> find = [&](QQuickItem* item) {
-            if (item->objectName() == QLatin1String("measurementRow7")) lastMeasurementRow = item;
-            for (auto* child : item->childItems()) find(child);
+        std::function<void(QQuickItem *)> find = [&](QQuickItem *item) {
+            if (item->objectName() == QLatin1String("measurementRow7")) {
+                lastMeasurementRow = item;
+            }
+            for (auto *child : item->childItems()) {
+                find(child);
+            }
         };
-        if (auto* content = table->property("contentItem").value<QQuickItem*>()) find(content);
+        if (auto *content =
+                table->property("contentItem").value<QQuickItem *>()) {
+            find(content);
+        }
     }
-    if (!lastMeasurementRow || !QTest::qWaitFor([&] { return lastMeasurementRow->isVisible(); }))
+    if (!lastMeasurementRow ||
+        !QTest::qWaitFor([&] { return lastMeasurementRow->isVisible(); })) {
         return smoke_failure(__LINE__);
+    }
     scope_ctrl.setChannelActive(7, false);
-    if (!QTest::qWaitFor([&] { return !lastMeasurementRow->isVisible(); })) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor([&] { return !lastMeasurementRow->isVisible(); })) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.setChannelActive(7, true);
-    if (!QTest::qWaitFor([&] { return lastMeasurementRow->isVisible(); })) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor([&] { return lastMeasurementRow->isVisible(); })) {
+        return smoke_failure(__LINE__);
+    }
     std::cout << "OK (All 8 channels enabled)\n" << std::flush;
 
     // Passo 4: Preset Automotivo de Ignição Secundária
@@ -747,17 +1001,27 @@ static int run_quick_smoke(int argc, char* argv[]) {
         scope_ctrl.setChannelOffset(i, 3.5 - static_cast<double>(i) * 1.0);
     }
     const auto syntheticChannelsReady = [&] {
-        for (int ch = 0; ch < 8; ++ch)
-            if (scope_ctrl.get_channel_data_copy(ch).empty()) return false;
+        for (int ch = 0; ch < 8; ++ch) {
+            if (scope_ctrl.get_channel_data_copy(ch).empty()) {
+                return false;
+            }
+        }
         return true;
     };
-    if (!QTest::qWaitFor(syntheticChannelsReady)) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor(syntheticChannelsReady)) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.setChannelActive(7, false);
     if (!QTest::qWaitFor([&] {
-        return scope_ctrl.get_channel_data_copy(7).empty() && !scope_ctrl.get_channel_data_copy(0).empty();
-    })) return smoke_failure(__LINE__);
+            return scope_ctrl.get_channel_data_copy(7).empty() &&
+                   !scope_ctrl.get_channel_data_copy(0).empty();
+        })) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.setChannelActive(7, true);
-    if (!QTest::qWaitFor(syntheticChannelsReady)) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor(syntheticChannelsReady)) {
+        return smoke_failure(__LINE__);
+    }
     auto* telemetryLabel = window->findChild<QObject*>("historyTelemetryLabel");
     auto* bannerRow = window->findChild<QObject*>("diagnosticBannerRow");
     // The layout hides the label below 760 px of banner width; window managers may shrink
@@ -806,33 +1070,51 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
     std::cout << "[RUN ] Shared digital generator editor ... " << std::flush;
     auto* genDialog = window->findChild<QObject*>("generatorDialog");
-    if (!genDialog || !gen_ctrl.applyPreset("CKP_60_2")) return smoke_failure(__LINE__);
+    if (!genDialog || !gen_ctrl.applyPreset("CKP_60_2")) {
+        return smoke_failure(__LINE__);
+    }
     {
         QTemporaryDir files;
-        if (!files.isValid()) return smoke_failure(__LINE__);
+        if (!files.isValid()) {
+            return smoke_failure(__LINE__);
+        }
         const auto fixture = files.filePath("pattern input.squ");
         const auto saved = files.filePath("pattern output.squ");
         generator::DigitalPatternModel pattern(1440, 25.0);
         if (!pattern.set_bit(1439, 7, true) ||
-            !pattern.save_squ_file(QFileInfo(fixture).filesystemFilePath())) return smoke_failure(__LINE__);
+            !pattern.save_squ_file(QFileInfo(fixture).filesystemFilePath())) {
+            return smoke_failure(__LINE__);
+        }
 
         QVariant result;
-        if (!QMetaObject::invokeMethod(genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
-                                      Q_ARG(QVariant, QUrl::fromLocalFile(fixture).toString())) ||
+        if (!QMetaObject::invokeMethod(
+                genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, QUrl::fromLocalFile(fixture).toString())) ||
             !result.toBool() || gen_ctrl.pattern().point_count() != 1440 ||
-            !gen_ctrl.pattern().get_bit(1439, 7) || gen_ctrl.pattern().step_us() != 25.0) return smoke_failure(__LINE__);
-        if (!QMetaObject::invokeMethod(genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
-                                      Q_ARG(QVariant, files.filePath("missing.squ"))) ||
-            result.toBool() || genDialog->property("fileError").toString().isEmpty() ||
-            !gen_ctrl.pattern().get_bit(1439, 7)) return smoke_failure(__LINE__);
+            !gen_ctrl.pattern().get_bit(1439, 7) ||
+            gen_ctrl.pattern().step_us() != 25.0) {
+            return smoke_failure(__LINE__);
+        }
+        if (!QMetaObject::invokeMethod(
+                genDialog, "openSqu", Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, files.filePath("missing.squ"))) ||
+            result.toBool() ||
+            genDialog->property("fileError").toString().isEmpty() ||
+            !gen_ctrl.pattern().get_bit(1439, 7)) {
+            return smoke_failure(__LINE__);
+        }
         const auto originalSize = window->size();
-        if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
+        if (!resize_scene(window, QSize(800, 480))) {
+            return smoke_failure(__LINE__);
+        }
         QMetaObject::invokeMethod(genDialog, "open");
         auto* first = genDialog->findChild<QObject*>("generatorFirstPoint");
         auto* last = genDialog->findChild<QObject*>("generatorLastPoint");
         auto* high = genDialog->findChild<QQuickItem*>("generatorSetHigh");
         auto* low = genDialog->findChild<QQuickItem*>("generatorSetLow");
-        if (!first || !last || !high || !low) return smoke_failure(__LINE__);
+        if (!first || !last || !high || !low) {
+            return smoke_failure(__LINE__);
+        }
         // The dialog may still be placing itself after opening.
         const auto on_screen = [&](QQuickItem* button) {
             const auto box = button->mapRectToScene(QRectF(0, 0, button->width(), button->height()));
@@ -858,7 +1140,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         tap(high);
         const auto& edited = gen_ctrl.pattern();
         if (edited.get_bit(1434, 0) || !edited.get_bit(1435, 0) ||
-            !edited.get_bit(1438, 0) || edited.get_bit(1439, 0)) return smoke_failure(__LINE__);
+            !edited.get_bit(1438, 0) || edited.get_bit(1439, 0)) {
+            return smoke_failure(__LINE__);
+        }
         first->setProperty("value", 1437);
         last->setProperty("value", 1438);
         tap(low);
@@ -868,20 +1152,32 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         }
         QMetaObject::invokeMethod(genDialog, "close");
-        if (!resize_scene(window, originalSize)) return smoke_failure(__LINE__);
-        if (!QMetaObject::invokeMethod(genDialog, "applyStep", Q_RETURN_ARG(QVariant, result),
-                                      Q_ARG(QVariant, QString("50"))) ||
-            !result.toBool() || gen_ctrl.pattern().step_us() != 50.0) return smoke_failure(__LINE__);
-        if (!QMetaObject::invokeMethod(genDialog, "saveSqu", Q_RETURN_ARG(QVariant, result),
-                                      Q_ARG(QVariant, QUrl::fromLocalFile(saved).toString())) ||
-            !result.toBool()) return smoke_failure(__LINE__);
+        if (!resize_scene(window, originalSize)) {
+            return smoke_failure(__LINE__);
+        }
+        if (!QMetaObject::invokeMethod(genDialog, "applyStep",
+                                       Q_RETURN_ARG(QVariant, result),
+                                       Q_ARG(QVariant, QString("50"))) ||
+            !result.toBool() || gen_ctrl.pattern().step_us() != 50.0) {
+            return smoke_failure(__LINE__);
+        }
+        if (!QMetaObject::invokeMethod(
+                genDialog, "saveSqu", Q_RETURN_ARG(QVariant, result),
+                Q_ARG(QVariant, QUrl::fromLocalFile(saved).toString())) ||
+            !result.toBool()) {
+            return smoke_failure(__LINE__);
+        }
         const auto reloaded = generator::DigitalPatternModel::load_squ_file(
             QFileInfo(saved).filesystemFilePath());
         if (!reloaded || reloaded->step_us() != 50.0 ||
             !reloaded->get_bit(1435, 0) || reloaded->get_bit(1436, 0) ||
-            !reloaded->get_bit(1438, 0) || !reloaded->get_bit(1439, 7)) return smoke_failure(__LINE__);
+            !reloaded->get_bit(1438, 0) || !reloaded->get_bit(1439, 7)) {
+            return smoke_failure(__LINE__);
+        }
 
-        if (scope_ctrl.mode() != 0) return smoke_failure(__LINE__);
+        if (scope_ctrl.mode() != 0) {
+            return smoke_failure(__LINE__);
+        }
         QMetaObject::invokeMethod(genDialog, "open");
         auto* panel = genDialog->findChild<QObject*>("generatorDevicePanelButton");
         auto* upload = genDialog->findChild<QObject*>("uploadGeneratorButton");
@@ -889,12 +1185,16 @@ static int run_quick_smoke(int argc, char* argv[]) {
         auto* startGenerator = genDialog->findChild<QObject*>("startGeneratorButton");
         auto* stopGenerator = genDialog->findChild<QObject*>("stopGeneratorButton");
         auto* confirm = genDialog->findChild<QObject*>("confirmGeneratorOutput");
-        if (!panel || !upload || !read || !startGenerator || !stopGenerator || !confirm)
+        if (!panel || !upload || !read || !startGenerator || !stopGenerator ||
+            !confirm) {
             return smoke_failure(__LINE__);
+        }
         panel->setProperty("checked", true);
         app.processEvents();
-        if (!QMetaObject::invokeMethod(upload, "clicked") || !scope_ctrl.generator_output().configured())
+        if (!QMetaObject::invokeMethod(upload, "clicked") ||
+            !scope_ctrl.generator_output().configured()) {
             return smoke_failure(__LINE__);
+        }
         const auto backendSummary = genDialog->property("backendSummary").toString();
         if (backendSummary.isEmpty() || !gen_ctrl.setStepUs(75.0) ||
             genDialog->property("backendSummary").toString() != backendSummary ||
@@ -914,7 +1214,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         panel->setProperty("checked", false);
         QMetaObject::invokeMethod(genDialog, "close");
 
-        if (!gen_ctrl.applyPreset("CKP_60_2")) return smoke_failure(__LINE__);
+        if (!gen_ctrl.applyPreset("CKP_60_2")) {
+            return smoke_failure(__LINE__);
+        }
         gen_ctrl.set_cursor1_percent(0.25);
         gen_ctrl.set_cursor2_percent(0.75);
         QMetaObject::invokeMethod(genDialog, "open");
@@ -950,7 +1252,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
             grabFunc.save("docs/screenshots/QtQuick-FunctionSelector-Latest.png");
         }
         QMetaObject::invokeMethod(funcDialog, "close");
-        for (int i = 0; i < 4; ++i) app.processEvents();
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-FunctionSelector-Latest.png)\n" << std::flush;
 
@@ -965,17 +1269,20 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (!deskew || deskew->property("currentText").toString() != "-100 ns" ||
         !QMetaObject::invokeMethod(deskew, "activated", Q_ARG(int, 3)) ||
         scope_ctrl.xy().deskew_seconds() != 200e-9 ||
-        deskew->property("currentText").toString() != "+200 ns")
+        deskew->property("currentText").toString() != "+200 ns") {
         return smoke_failure(__LINE__);
+    }
     scope_ctrl.xy().set_deskew_seconds(1.5e-6);
     if (deskew->property("currentIndex").toInt() != -1 ||
-        !deskew->property("displayText").toString().startsWith("1500"))
+        !deskew->property("displayText").toString().startsWith("1500")) {
         return smoke_failure(__LINE__);
+    }
     scope_ctrl.xy().set_deskew_seconds(savedDeskew);
     const auto savedWindow = scope_ctrl.spectrum().window();
     const auto savedScale = scope_ctrl.spectrum().scale();
-    if (!fftWindow || !fftScale)
+    if (!fftWindow || !fftScale) {
         return smoke_failure(__LINE__);
+    }
     using dsp::FftScaleType;
     using dsp::FftWindowType;
     const std::pair<FftWindowType, const char*> windows[] = {
@@ -989,18 +1296,24 @@ static int run_quick_smoke(int argc, char* argv[]) {
     };
     int choice = 0;
     for (const auto& [expected, label] : windows) {
-        if (!QMetaObject::invokeMethod(fftWindow, "activated", Q_ARG(int, choice)) ||
+        if (!QMetaObject::invokeMethod(fftWindow, "activated",
+                                       Q_ARG(int, choice)) ||
             scope_ctrl.spectrum().window() != static_cast<int>(expected) ||
-            fftWindow->property("currentText").toString() != QLatin1String(label))
+            fftWindow->property("currentText").toString() !=
+                QLatin1String(label)) {
             return smoke_failure(__LINE__);
+        }
         ++choice;
     }
     choice = 0;
     for (const auto& [expected, label] : scales) {
-        if (!QMetaObject::invokeMethod(fftScale, "activated", Q_ARG(int, choice)) ||
+        if (!QMetaObject::invokeMethod(fftScale, "activated",
+                                       Q_ARG(int, choice)) ||
             scope_ctrl.spectrum().scale() != static_cast<int>(expected) ||
-            fftScale->property("currentText").toString() != QLatin1String(label))
+            fftScale->property("currentText").toString() !=
+                QLatin1String(label)) {
             return smoke_failure(__LINE__);
+        }
         ++choice;
     }
     scope_ctrl.spectrum().set_window(savedWindow);
@@ -1016,7 +1329,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
             grabAnalysis.save("docs/screenshots/QtQuick-AnalysisTools-Latest.png");
         }
         QMetaObject::invokeMethod(analysisDialog, "close");
-        for (int i = 0; i < 4; ++i) app.processEvents();
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-AnalysisTools-Latest.png)\n" << std::flush;
 
@@ -1052,7 +1367,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.xy().set_enabled(false);
     scope_ctrl.math().set_enabled(false);
     scope_ctrl.reference().set_enabled(false);
-    for (int i = 0; i < 4; ++i) app.processEvents();
+    for (int i = 0; i < 4; ++i) {
+        app.processEvents();
+    }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Lissajous-Latest.png)\n" << std::flush;
 
     // Passo 13: Modal de Sessão & Preferências
@@ -1071,7 +1388,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         const QTemporaryDir sessionDir;
         auto* saveDialog = sessionDialog->findChild<QObject*>("saveSessionFileDialog");
         auto* restoreDialog = sessionDialog->findChild<QObject*>("restoreSessionFileDialog");
-        if (!sessionDir.isValid() || !saveDialog || !restoreDialog) return smoke_failure(__LINE__);
+        if (!sessionDir.isValid() || !saveDialog || !restoreDialog) {
+            return smoke_failure(__LINE__);
+        }
 
         const auto acceptFile = [](QObject* dialog, const QString& path) {
             return dialog->setProperty("selectedFile", QUrl::fromLocalFile(path)) &&
@@ -1096,7 +1415,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
         const auto corruptPath = sessionDir.filePath("corrupt.json");
         QFile corrupt(corruptPath);
-        if (!corrupt.open(QIODevice::WriteOnly) || corrupt.write("{") != 1) return smoke_failure(__LINE__);
+        if (!corrupt.open(QIODevice::WriteOnly) || corrupt.write("{") != 1) {
+            return smoke_failure(__LINE__);
+        }
         corrupt.close();
         if (!acceptFile(restoreDialog, corruptPath) ||
             !sessionDialog->property("fileError").toBool() ||
@@ -1116,29 +1437,46 @@ static int run_quick_smoke(int argc, char* argv[]) {
         setup[0x2e] = 1;
         setup[0x32] = 1;
         QFile setFile(setPath);
-        if (!setFile.open(QIODevice::WriteOnly) || setFile.write(setup) != setup.size())
+        if (!setFile.open(QIODevice::WriteOnly) ||
+            setFile.write(setup) != setup.size()) {
             return smoke_failure(__LINE__);
+        }
         setFile.close();
         const auto secondScale = scope_ctrl.getChannelVoltDiv(1);
         scope_ctrl.setChannelActive(0, false);
         scope_ctrl.setChannelActive(1, true);
-        if (!acceptFile(restoreDialog, setPath) || sessionDialog->property("fileError").toBool() ||
-            scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A" ||
-            !scope_ctrl.isChannelInverted(0) || scope_ctrl.getChannelVoltDiv(1) != secondScale ||
+        if (!acceptFile(restoreDialog, setPath) ||
+            sessionDialog->property("fileError").toBool() ||
+            scope_ctrl.getChannelVoltDiv(0) != 100.0 ||
+            scope_ctrl.getChannelUnit(0) != "A" ||
+            !scope_ctrl.isChannelInverted(0) ||
+            scope_ctrl.getChannelVoltDiv(1) != secondScale ||
             !scope_ctrl.isChannelActive(0) || scope_ctrl.isChannelActive(1) ||
-            !sessionDialog->property("fileStatus").toString().contains("acoplamento e o limite de banda"))
+            !sessionDialog->property("fileStatus")
+                 .toString()
+                 .contains("acoplamento e o limite de banda")) {
             return smoke_failure(__LINE__);
+        }
 
-        if (!setFile.open(QIODevice::WriteOnly | QIODevice::Truncate) || setFile.write(setup.left(0x30)) != 0x30)
+        if (!setFile.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            setFile.write(setup.left(0x30)) != 0x30) {
             return smoke_failure(__LINE__);
+        }
         setFile.close();
-        if (!acceptFile(restoreDialog, setPath) || !sessionDialog->property("fileError").toBool() ||
-            scope_ctrl.getChannelVoltDiv(0) != 100.0 || scope_ctrl.getChannelUnit(0) != "A")
+        if (!acceptFile(restoreDialog, setPath) ||
+            !sessionDialog->property("fileError").toBool() ||
+            scope_ctrl.getChannelVoltDiv(0) != 100.0 ||
+            scope_ctrl.getChannelUnit(0) != "A") {
             return smoke_failure(__LINE__);
-        if (!acceptFile(restoreDialog, sessionPath) || sessionDialog->property("fileError").toBool())
+        }
+        if (!acceptFile(restoreDialog, sessionPath) ||
+            sessionDialog->property("fileError").toBool()) {
             return smoke_failure(__LINE__);
+        }
         QMetaObject::invokeMethod(sessionDialog, "close");
-        for (int i = 0; i < 4; ++i) app.processEvents();
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
     } else {
         return smoke_failure(__LINE__);
     }
@@ -1161,13 +1499,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
         auto* destination = reportDialog->findChild<QObject*>("reportDestinationDialog");
         auto* format = reportDialog->findChild<QObject*>("reportFormat");
         auto* selection = reportDialog->findChild<QObject*>("reportUseTimeSelection");
-        if (!exportDir.isValid() || !destination || !format || !selection) return smoke_failure(__LINE__);
+        if (!exportDir.isValid() || !destination || !format || !selection) {
+            return smoke_failure(__LINE__);
+        }
 
         const auto oldCursorMode = scope_ctrl.cursors().mode();
         const auto oldCursor1 = scope_ctrl.cursors().time1();
         const auto oldCursor2 = scope_ctrl.cursors().time2();
         const bool wasRunning = scope_ctrl.is_running();
-        if (wasRunning) scope_ctrl.stop();
+        if (wasRunning) {
+            scope_ctrl.stop();
+        }
         core::SampleBatch exportBatch;
         exportBatch.sample_rate_hz = 1000.0;
         exportBatch.channels[0] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f};
@@ -1178,11 +1520,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
 
         const auto targetPath = exportDir.filePath(QStringLiteral("recorte 測試 #%.csv"));
         if (!format->setProperty("currentIndex", 4) ||
-            !selection->property("enabled").toBool() || !selection->setProperty("checked", true) ||
-            !destination->setProperty("selectedFile", QUrl::fromLocalFile(targetPath)) ||
-            !QMetaObject::invokeMethod(destination, "accepted")) return smoke_failure(__LINE__);
+            !selection->property("enabled").toBool() ||
+            !selection->setProperty("checked", true) ||
+            !destination->setProperty("selectedFile",
+                                      QUrl::fromLocalFile(targetPath)) ||
+            !QMetaObject::invokeMethod(destination, "accepted")) {
+            return smoke_failure(__LINE__);
+        }
         QFile exported(targetPath);
-        if (!exported.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        if (!exported.open(QIODevice::ReadOnly)) {
+            return smoke_failure(__LINE__);
+        }
         const auto expectedCsv = exported.readAll();
         exported.close();
         if (expectedCsv != "Time_s,CH1_V\n0.002000000,3.000000\n0.003000000,4.000000\n") {
@@ -1190,7 +1538,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         }
 
-        if (!QMetaObject::invokeMethod(reportDialog, "open")) return smoke_failure(__LINE__);
+        if (!QMetaObject::invokeMethod(reportDialog, "open")) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.cursors().set_time1(0.020);
         scope_ctrl.cursors().set_time2(0.030);
         if (!selection->setProperty("checked", true) ||
@@ -1206,20 +1556,31 @@ static int run_quick_smoke(int argc, char* argv[]) {
         }
         exportBatch.time_quality = core::TimeQuality::Unknown;
         scope_ctrl.update_channel_measurements(exportBatch);
-        if (selection->property("enabled").toBool()) return smoke_failure(__LINE__);
+        if (selection->property("enabled").toBool()) {
+            return smoke_failure(__LINE__);
+        }
         const auto unknownTimeCsv = exportDir.filePath(QStringLiteral("sample-index.csv"));
         if (!scope_ctrl.exportData(unknownTimeCsv) ||
             scope_ctrl.exportData(unknownTimeCsv, "csv", 0.001, 0.003) ||
-            !scope_ctrl.lastReportExportError().contains("taxa de amostragem conhecida")) return smoke_failure(__LINE__);
+            !scope_ctrl.lastReportExportError().contains(
+                "taxa de amostragem conhecida")) {
+            return smoke_failure(__LINE__);
+        }
         QFile sampleIndexCsv(unknownTimeCsv);
         if (!sampleIndexCsv.open(QIODevice::ReadOnly) ||
-            sampleIndexCsv.readLine().trimmed() != "SampleIndex,CH1_V") return smoke_failure(__LINE__);
+            sampleIndexCsv.readLine().trimmed() != "SampleIndex,CH1_V") {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.cursors().set_time1(oldCursor1);
         scope_ctrl.cursors().set_time2(oldCursor2);
         scope_ctrl.cursors().set_mode(oldCursorMode);
-        if (wasRunning) scope_ctrl.start();
+        if (wasRunning) {
+            scope_ctrl.start();
+        }
         QMetaObject::invokeMethod(reportDialog, "close");
-        for (int i = 0; i < 4; ++i) app.processEvents();
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
     } else {
         return smoke_failure(__LINE__);
     }
@@ -1241,17 +1602,24 @@ static int run_quick_smoke(int argc, char* argv[]) {
         auto* intensity = prefDialog->findChild<QObject*>("gridIntensitySlider");
         const auto oldIntensity = scope_ctrl.preferences().grid_intensity();
         scope_ctrl.preferences().set_grid_intensity(0.37);
-        if (!intensity || std::abs(intensity->property("value").toDouble() - 0.37) > 1e-6) return smoke_failure(__LINE__);
+        if (!intensity ||
+            std::abs(intensity->property("value").toDouble() - 0.37) > 1e-6) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.preferences().set_grid_intensity(oldIntensity);
         auto* budgetCombo = prefDialog->findChild<QObject*>("historyBudgetCombo");
         if (budgetCombo) {
             const auto oldBudget = scope_ctrl.history_budget_bytes();
             scope_ctrl.set_history_budget_bytes(64 * 1024 * 1024);
-            if (scope_ctrl.history_budget_bytes() != 64 * 1024 * 1024) return smoke_failure(__LINE__);
+            if (scope_ctrl.history_budget_bytes() != 64 * 1024 * 1024) {
+                return smoke_failure(__LINE__);
+            }
             scope_ctrl.set_history_budget_bytes(oldBudget);
         }
         QMetaObject::invokeMethod(prefDialog, "close");
-        for (int i = 0; i < 4; ++i) app.processEvents();
+        for (int i = 0; i < 4; ++i) {
+            app.processEvents();
+        }
     }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Preferences.png)\n" << std::flush;
 
@@ -1278,7 +1646,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
 
     scope_ctrl.preferences().set_theme("automotive_dark");
-    for (int i = 0; i < 4; ++i) app.processEvents();
+    for (int i = 0; i < 4; ++i) {
+        app.processEvents();
+    }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Theme-Light.png e HighContrast.png)\n" << std::flush;
 
     // Passo 17: Estilos e Intensidade da Grade (Crosshairs, Dashed, Dotted, Solid)
@@ -1295,12 +1665,18 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
 
     scope_ctrl.preferences().set_grid_style("dashed");
-    for (int i = 0; i < 4; ++i) app.processEvents();
+    for (int i = 0; i < 4; ++i) {
+        app.processEvents();
+    }
     scope_ctrl.preferences().set_grid_style("dotted");
-    for (int i = 0; i < 4; ++i) app.processEvents();
+    for (int i = 0; i < 4; ++i) {
+        app.processEvents();
+    }
     scope_ctrl.preferences().set_grid_style("solid");
     scope_ctrl.preferences().set_grid_intensity(0.60);
-    for (int i = 0; i < 4; ++i) app.processEvents();
+    for (int i = 0; i < 4; ++i) {
+        app.processEvents();
+    }
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Grid-Crosshairs.png)\n" << std::flush;
 
     // Passo 18: Internacionalização e Separador Decimal (pt-BR vs en-US)
@@ -1329,10 +1705,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
 
     scope_ctrl.preferences().set_language("pt-BR");
-    for (int i = 0; i < 4; ++i) app.processEvents();
+    for (int i = 0; i < 4; ++i) {
+        app.processEvents();
+    }
     std::cout << "OK (pt-BR: '" << ptMeas.toStdString() << "', en-US: '" << enMeas.toStdString() << "')\n" << std::flush;
 
-    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
+    if (!resize_scene(window, QSize(800, 480))) {
+        return smoke_failure(__LINE__);
+    }
     for (int i = 0; i < 30; ++i) {
         app.processEvents();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -1343,7 +1723,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     // Forçar ciclo de polish/layout e sincronização completa do Scene Graph
     window->grabWindow();
-    for (int i = 0; i < 5; ++i) app.processEvents();
+    for (int i = 0; i < 5; ++i) {
+        app.processEvents();
+    }
 
     auto* zoomIn = window->findChild<QQuickItem*>("zoomInButton");
     auto* wave = window->findChild<QQuickItem*>("waveformItem");
@@ -1376,7 +1758,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
 #ifdef QT_TESTLIB_LIB
     scope_ctrl.stop();
     // With the traces hidden, the projected band changes only when the trigger line enters it.
-    for (int ch = 0; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
+    for (int ch = 0; ch < 8; ++ch) {
+        scope_ctrl.setChannelActive(ch, false);
+    }
     scope_ctrl.set_trigger_channel(7);
     scope_ctrl.setChannelVoltDiv(7, 0.5);
     scope_ctrl.setChannelOffset(7, 0.25);
@@ -1398,7 +1782,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     scope_ctrl.set_trigger_level(0);
     scope_ctrl.setChannelActive(0, true);
     // Compare the marker against the expected zero-voltage row on a frozen trace.
-    for (int ch = 1; ch < 8; ++ch) scope_ctrl.setChannelActive(ch, false);
+    for (int ch = 1; ch < 8; ++ch) {
+        scope_ctrl.setChannelActive(ch, false);
+    }
     scope_ctrl.setChannelVoltDiv(0, 2.0);
     for (double offset : {-2.0, 2.0}) {
         scope_ctrl.setChannelOffset(0, offset);
@@ -1512,11 +1898,15 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     auto* dialog = window->findChild<QObject*>("serviceConfig");
-    if (!dialog || !QMetaObject::invokeMethod(dialog, "open")) return smoke_failure(__LINE__);
+    if (!dialog || !QMetaObject::invokeMethod(dialog, "open")) {
+        return smoke_failure(__LINE__);
+    }
     QTest::qWait(150);
     auto* segmentTime = dialog->findChild<QQuickItem*>("recordingSegmentTime");
-    if (!segmentTime || segmentTime->height() < 44 || segmentTime->property("value").toInt() != 0)
+    if (!segmentTime || segmentTime->height() < 44 ||
+        segmentTime->property("value").toInt() != 0) {
         return smoke_failure(__LINE__);
+    }
     const auto increaseTime = segmentTime->mapToScene(
         QPointF(segmentTime->width() - 22, segmentTime->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, increaseTime, window);
@@ -1527,13 +1917,16 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     auto* configScroll = dialog->findChild<QQuickItem*>("serviceConfigScroll");
     auto* flushInterval = dialog->findChild<QQuickItem*>("recordingFlush");
-    if (!configScroll || !flushInterval || flushInterval->height() < 44)
+    if (!configScroll || !flushInterval || flushInterval->height() < 44) {
         return smoke_failure(__LINE__);
+    }
     const auto flushVisible = [&] {
         const auto center = flushInterval->mapToItem(configScroll, flushInterval->boundingRect().center());
         return center.y() >= 0 && center.y() < configScroll->height();
     };
-    if (flushVisible()) return smoke_failure(__LINE__);
+    if (flushVisible()) {
+        return smoke_failure(__LINE__);
+    }
     const auto dragStart = configScroll->mapToScene(QPointF(8, configScroll->height() - 20)).toPoint();
     const int dragDistance = int(configScroll->height()) - 40;
     for (int drag = 0; drag < 4 && !flushVisible(); ++drag) {
@@ -1543,10 +1936,15 @@ static int run_quick_smoke(int argc, char* argv[]) {
             QTest::qWait(15);
         }
         QTest::touchEvent(window, touchscreen).release(0, dragStart - QPoint(0, dragDistance), window);
-        if (!QTest::qWaitFor([&] { return !configScroll->property("moving").toBool(); }, 1500))
+        if (!QTest::qWaitFor(
+                [&] { return !configScroll->property("moving").toBool(); },
+                1500)) {
             return smoke_failure(__LINE__);
+        }
     }
-    if (!flushVisible()) return smoke_failure(__LINE__);
+    if (!flushVisible()) {
+        return smoke_failure(__LINE__);
+    }
     const auto increaseFlush = flushInterval->mapToScene(
         QPointF(flushInterval->width() - 22, flushInterval->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, increaseFlush, window);
@@ -1555,11 +1953,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
         std::cerr << "FAIL: touch did not increment the periodic flush interval\n";
         return smoke_failure(__LINE__);
     }
-    if (!configScroll->setProperty("contentY", 0)) return smoke_failure(__LINE__);
+    if (!configScroll->setProperty("contentY", 0)) {
+        return smoke_failure(__LINE__);
+    }
     auto* inputs = dialog->findChild<QQuickItem*>("serviceInputs");
-    if (!inputs) return smoke_failure(__LINE__);
+    if (!inputs) {
+        return smoke_failure(__LINE__);
+    }
     for (auto* input : inputs->childItems()) {
-        if (input->objectName() != "serviceInput8") continue;
+        if (input->objectName() != "serviceInput8") {
+            continue;
+        }
         const auto pos = input->mapToScene(input->boundingRect().center()).toPoint();
         QTest::touchEvent(window, touchscreen).press(0, pos, window);
         QTest::touchEvent(window, touchscreen).release(0, pos, window);
@@ -1573,7 +1977,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     auto* mode = dialog->findChild<QObject*>("serviceAcquisitionMode");
     auto* rate = dialog->findChild<QObject*>("serviceAcquisitionRate");
     auto* raw = dialog->findChild<QQuickItem*>("serviceRawStorage");
-    if (!device || !mode || !rate || !raw || raw->isVisible()) return smoke_failure(__LINE__);
+    if (!device || !mode || !rate || !raw || raw->isVisible()) {
+        return smoke_failure(__LINE__);
+    }
     device->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(device, "activated", Q_ARG(int, 1));
     // Wait for the newly visible USB controls to be laid out before hit testing.
@@ -1584,29 +1990,54 @@ static int run_quick_smoke(int argc, char* argv[]) {
     auto* source = dialog->findChild<QQuickItem*>("serviceTriggerSource");
     auto* position = dialog->findChild<QQuickItem*>("servicePreTrigger");
     auto* level = dialog->findChild<QQuickItem*>("serviceTriggerLevel");
-    if (!level || !level->isVisible() || level->height() < 44) return smoke_failure(__LINE__);
+    if (!level || !level->isVisible() || level->height() < 44) {
+        return smoke_failure(__LINE__);
+    }
     level->setProperty("text", "-");
-    if (dialog->property("canApply").toBool()) return smoke_failure(__LINE__);
+    if (dialog->property("canApply").toBool()) {
+        return smoke_failure(__LINE__);
+    }
     level->setProperty("text", "-0,4");
-    if (!dialog->property("canApply").toBool() || level->property("volts").toDouble() != -0.4) return smoke_failure(__LINE__);
-    if (!position || !position->isVisible() || position->property("value").toInt() != 50) return smoke_failure(__LINE__);
+    if (!dialog->property("canApply").toBool() ||
+        level->property("volts").toDouble() != -0.4) {
+        return smoke_failure(__LINE__);
+    }
+    if (!position || !position->isVisible() ||
+        position->property("value").toInt() != 50) {
+        return smoke_failure(__LINE__);
+    }
     const auto initialRate = rate->property("currentValue").toInt();
-    if (initialRate <= 0 || !position->isEnabled()) return smoke_failure(__LINE__);
+    if (initialRate <= 0 || !position->isEnabled()) {
+        return smoke_failure(__LINE__);
+    }
     auto* peakNotice = dialog->findChild<QQuickItem*>("peakRateNotice");
-    if (!peakNotice || peakNotice->isVisible()) return smoke_failure(__LINE__);
+    if (!peakNotice || peakNotice->isVisible()) {
+        return smoke_failure(__LINE__);
+    }
     const int initialRateRow = rate->property("currentIndex").toInt();
     rate->setProperty("currentIndex", 0);
-    if (!peakNotice->isVisible()) return smoke_failure(__LINE__);
+    if (!peakNotice->isVisible()) {
+        return smoke_failure(__LINE__);
+    }
     rate->setProperty("currentIndex", initialRateRow);
-    if (peakNotice->isVisible()) return smoke_failure(__LINE__);
+    if (peakNotice->isVisible()) {
+        return smoke_failure(__LINE__);
+    }
     position->setProperty("value", 37);
     QMetaObject::invokeMethod(position, "valueModified");
-    if (rate->property("count").toInt() != 9 || rate->property("currentValue").toInt() != initialRate) return smoke_failure(__LINE__);
+    if (rate->property("count").toInt() != 9 ||
+        rate->property("currentValue").toInt() != initialRate) {
+        return smoke_failure(__LINE__);
+    }
     position->setProperty("value", 50);
     QMetaObject::invokeMethod(position, "valueModified");
     rate->setProperty("currentIndex", 0);
-    if (rate->property("count").toInt() != 10 || position->isEnabled()) return smoke_failure(__LINE__);
-    if (!raw->isVisible()) return smoke_failure(__LINE__);
+    if (rate->property("count").toInt() != 10 || position->isEnabled()) {
+        return smoke_failure(__LINE__);
+    }
+    if (!raw->isVisible()) {
+        return smoke_failure(__LINE__);
+    }
     const auto rawPos = raw->mapToScene(raw->boundingRect().center()).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, rawPos, window);
     QTest::touchEvent(window, touchscreen).release(0, rawPos, window);
@@ -1615,11 +2046,18 @@ static int run_quick_smoke(int argc, char* argv[]) {
         std::cerr << "FAIL: touch did not select raw storage at " << rawPos.x() << ',' << rawPos.y() << '\n';
         return smoke_failure(__LINE__);
     }
-    if (!source || !source->isVisible() || source->property("count").toInt() != 2) return smoke_failure(__LINE__);
+    if (!source || !source->isVisible() ||
+        source->property("count").toInt() != 2) {
+        return smoke_failure(__LINE__);
+    }
     QMetaObject::invokeMethod(source, "activated", Q_ARG(int, 1));
-    if (dialog->property("triggerChannel").toInt() != 8) return smoke_failure(__LINE__);
+    if (dialog->property("triggerChannel").toInt() != 8) {
+        return smoke_failure(__LINE__);
+    }
     dialog->setProperty("selectedMask", 1);
-    if (dialog->property("triggerChannel").toInt() != 0) return smoke_failure(__LINE__);
+    if (dialog->property("triggerChannel").toInt() != 0) {
+        return smoke_failure(__LINE__);
+    }
     mode->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 1));
     if (source->isVisible() || position->isVisible() || level->isVisible() || rate->property("count").toInt() != 3 || rate->property("currentValue").toInt() != 8) {
@@ -1633,25 +2071,44 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     auto* draftRate = dialog->findChild<QQuickItem*>("serviceDraftChannelRate");
-    if (!draftRate || !draftRate->isVisible() || draftRate->property("hz").toDouble() != 800) return smoke_failure(__LINE__);
+    if (!draftRate || !draftRate->isVisible() ||
+        draftRate->property("hz").toDouble() != 800) {
+        return smoke_failure(__LINE__);
+    }
     dialog->setProperty("selectedMask", 137);
     auto* rangeChannel = dialog->findChild<QObject*>("serviceRangeChannel");
     auto* inputRange = dialog->findChild<QObject*>("serviceInputRange");
-    if (!rangeChannel || !inputRange || rangeChannel->property("count").toInt() != 3) return smoke_failure(__LINE__);
+    if (!rangeChannel || !inputRange ||
+        rangeChannel->property("count").toInt() != 3) {
+        return smoke_failure(__LINE__);
+    }
     rangeChannel->setProperty("currentIndex", 2);
-    if (rangeChannel->property("currentValue").toInt() != 8) return smoke_failure(__LINE__);
+    if (rangeChannel->property("currentValue").toInt() != 8) {
+        return smoke_failure(__LINE__);
+    }
     QMetaObject::invokeMethod(inputRange, "activated", Q_ARG(int, 1));
     rangeChannel->setProperty("currentIndex", 0);
-    if (inputRange->property("currentIndex").toInt() != 2) return smoke_failure(__LINE__);
+    if (inputRange->property("currentIndex").toInt() != 2) {
+        return smoke_failure(__LINE__);
+    }
     rangeChannel->setProperty("currentIndex", 2);
-    if (inputRange->property("currentIndex").toInt() != 1) return smoke_failure(__LINE__);
-    if (draftRate->property("hz").toDouble() != 200 || !draftRate->property("text").toString().contains("200")) return smoke_failure(__LINE__);
+    if (inputRange->property("currentIndex").toInt() != 1) {
+        return smoke_failure(__LINE__);
+    }
+    if (draftRate->property("hz").toDouble() != 200 ||
+        !draftRate->property("text").toString().contains("200")) {
+        return smoke_failure(__LINE__);
+    }
     dialog->setProperty("selectedMask", 0);
-    if (draftRate->property("hz").toDouble() != 0) return smoke_failure(__LINE__);
+    if (draftRate->property("hz").toDouble() != 0) {
+        return smoke_failure(__LINE__);
+    }
     QMetaObject::invokeMethod(dialog, "close");
     QTest::qWait(150);
 #endif
-    if (!window->grabWindow().save("docs/screenshots/QtQuick-Compact.png")) return smoke_failure(__LINE__);
+    if (!window->grabWindow().save("docs/screenshots/QtQuick-Compact.png")) {
+        return smoke_failure(__LINE__);
+    }
 
 #ifdef QT_TESTLIB_LIB
     QTemporaryDir gapDir;
@@ -1660,7 +2117,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         QList<QQuickItem*> pending{panel};
         while (!pending.empty()) {
             auto* item = pending.takeLast();
-            if (item->objectName() == name) return item;
+            if (item->objectName() == name) {
+                return item;
+            }
             pending.append(item->childItems());
         }
         return nullptr;
@@ -1675,10 +2134,15 @@ static int run_quick_smoke(int argc, char* argv[]) {
         current.sample_rate_hz = 1000;
         current.raw_channels[0] = {2048, 2148, 2048, 2148};
         if (!writer.open(QFileInfo(currentFile).filesystemFilePath(), 1000, 1,
-                         recording::SampleStorageFormat::RawAdc12_Int16, 1000, 0,
-                         recording::CaptureCreation::Exclusive, {}, false, transform) ||
-            !writer.write_batch(current) || !writer.close()) return smoke_failure(__LINE__);
-        if (!scope_ctrl.replay().loadLsrec(currentFile)) return smoke_failure(__LINE__);
+                         recording::SampleStorageFormat::RawAdc12_Int16, 1000,
+                         0, recording::CaptureCreation::Exclusive, {}, false,
+                         transform) ||
+            !writer.write_batch(current) || !writer.close()) {
+            return smoke_failure(__LINE__);
+        }
+        if (!scope_ctrl.replay().loadLsrec(currentFile)) {
+            return smoke_failure(__LINE__);
+        }
         if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
             scope_ctrl.getChannelUnit(0) != "A" ||
             scope_ctrl.getMeasurement(0, "vmax") != "1,00 A") {
@@ -1690,54 +2154,80 @@ static int run_quick_smoke(int argc, char* argv[]) {
         const auto* rate = window->findChild<QQuickItem*>("channelRateReadout");
         const auto* simulatorRate = window->findChild<QQuickItem*>("simulatorRateSelector");
         const auto* sourceStatus = window->findChild<QQuickItem*>("sourceStatus");
-        if (!rate || !rate->isVisible() || rate->property("hz").toDouble() != 1000 ||
+        if (!rate || !rate->isVisible() ||
+            rate->property("hz").toDouble() != 1000 ||
             !rate->property("text").toString().contains(" kSa/s") ||
-            !simulatorRate || simulatorRate->isVisible() || !sourceStatus || sourceStatus->isVisible())
+            !simulatorRate || simulatorRate->isVisible() || !sourceStatus ||
+            sourceStatus->isVisible()) {
             return smoke_failure(__LINE__);
+        }
         auto* scale = findChannelControl("channelScale0");
-        if (!scale) return smoke_failure(__LINE__);
+        if (!scale) {
+            return smoke_failure(__LINE__);
+        }
         const auto previousScale = scope_ctrl.getChannelVoltDiv(0);
         scope_ctrl.setChannelVoltDiv(0, 1.0);
         if (!QTest::qWaitFor([&] {
-            return scale->property("displayText").toString() == "1 A" &&
-                   scale->property("currentText").toString() == "1 A";
-        })) return smoke_failure(__LINE__);
+                return scale->property("displayText").toString() == "1 A" &&
+                       scale->property("currentText").toString() == "1 A";
+            })) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.setChannelVoltDiv(0, previousScale);
         auto* delta = window->findChild<QQuickItem*>("cursorLevelDelta");
-        if (!delta) return smoke_failure(__LINE__);
+        if (!delta) {
+            return smoke_failure(__LINE__);
+        }
         const auto priorTrigger = scope_ctrl.trigger_channel();
         const auto priorCursors = window->property("showCursorsToggle");
         scope_ctrl.set_trigger_channel(0);
         window->setProperty("showCursorsToggle", true);
         if (!QTest::qWaitFor([&] {
-            return delta->isVisible() && delta->property("text").toString().endsWith(" A");
-        })) return smoke_failure(__LINE__);
+                return delta->isVisible() &&
+                       delta->property("text").toString().endsWith(" A");
+            })) {
+            return smoke_failure(__LINE__);
+        }
         auto* overlay = window->findChild<QQuickItem*>("waveformCursors");
-        if (!overlay || !overlay->property("hasValidData").toBool()) return smoke_failure(__LINE__);
+        if (!overlay || !overlay->property("hasValidData").toBool()) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.set_trigger_channel(1);
         if (!QTest::qWaitFor([&] {
-            return overlay->property("activeChannel").toInt() == 1 &&
-                   overlay->property("sampleCount").toInt() == 0 &&
-                   !overlay->property("hasValidData").toBool() &&
-                   overlay->property("rawTimeSpan").toDouble() == 0.0;
-        })) return smoke_failure(__LINE__);
+                return overlay->property("activeChannel").toInt() == 1 &&
+                       overlay->property("sampleCount").toInt() == 0 &&
+                       !overlay->property("hasValidData").toBool() &&
+                       overlay->property("rawTimeSpan").toDouble() == 0.0;
+            })) {
+            return smoke_failure(__LINE__);
+        }
         window->setProperty("showCursorsToggle", priorCursors);
         scope_ctrl.set_trigger_channel(priorTrigger);
         const auto live_profile = scope_ctrl.getChannelCalibrationProfile(0);
         scope_ctrl.setChannelCustomProbe(0, "Live voltage probe", 1.0, "V", 0.0);
         if (scope_ctrl.getMeasurement(0, "vmax") != "1,00 A" ||
-            !scope_ctrl.applyChannelCalibrationProfile(0, live_profile)) return smoke_failure(__LINE__);
+            !scope_ctrl.applyChannelCalibrationProfile(0, live_profile)) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.reference().capture(0);
-        if (!scope_ctrl.reference().valid() || scope_ctrl.reference().unit() != "A") return smoke_failure(__LINE__);
+        if (!scope_ctrl.reference().valid() ||
+            scope_ctrl.reference().unit() != "A") {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.reference().clear();
         const auto offset = scope_ctrl.getChannelOffset(0);
         scope_ctrl.setChannelOffset(0, 0.5);
         QFile report(gapDir.filePath("current.html"));
-        if (!scope_ctrl.exportHtmlReport(report.fileName(), {{"include_waveform_image", false}}) ||
-            !report.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
-        const auto html = report.readAll();
-        if (!html.contains("<td>0.5 A</td>") || !html.contains("<td>1.000 A</td>"))
+        if (!scope_ctrl.exportHtmlReport(report.fileName(),
+                                         {{"include_waveform_image", false}}) ||
+            !report.open(QIODevice::ReadOnly)) {
             return smoke_failure(__LINE__);
+        }
+        const auto html = report.readAll();
+        if (!html.contains("<td>0.5 A</td>") ||
+            !html.contains("<td>1.000 A</td>")) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.setChannelOffset(0, offset);
     }
     core::SampleBatch block{};
@@ -1752,47 +2242,87 @@ static int run_quick_smoke(int argc, char* argv[]) {
     constexpr double tau = 6.283185307179586;
     auto make_tone = [&](float baseline, int bin) {
         block.channels[0].resize(256);
-        for (size_t i = 0; i < block.channels[0].size(); ++i)
-            block.channels[0][i] = baseline + 10.0f * static_cast<float>(std::sin(tau * bin * i / 256));
+        for (size_t i = 0; i < block.channels[0].size(); ++i) {
+            block.channels[0][i] =
+                baseline +
+                10.0f * static_cast<float>(std::sin(tau * bin * i / 256));
+        }
     };
     make_tone(1.0f, 16);
-    if (!writer.open(QFileInfo(gapFile).filesystemFilePath(), 1000, 1) || !writer.write_batch(block)) return smoke_failure(__LINE__);
+    if (!writer.open(QFileInfo(gapFile).filesystemFilePath(), 1000, 1) ||
+        !writer.write_batch(block)) {
+        return smoke_failure(__LINE__);
+    }
     block.sequence_id = 2;
     make_tone(3.0f, 32);
-    if (!writer.write_batch(block) || !writer.close() || !scope_ctrl.replay().loadLsrec(gapFile)) return smoke_failure(__LINE__);
-    if (!QTest::qWaitFor([&]{ return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
-        scope_ctrl.getChannelUnit(0) != "V") return smoke_failure(__LINE__);
+    if (!writer.write_batch(block) || !writer.close() ||
+        !scope_ctrl.replay().loadLsrec(gapFile)) {
+        return smoke_failure(__LINE__);
+    }
+    if (!QTest::qWaitFor(
+            [&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
+        scope_ctrl.getChannelUnit(0) != "V") {
+        return smoke_failure(__LINE__);
+    }
     const auto csvPath = gapDir.filePath(QStringLiteral("janela % # \u6ce2.csv"));
-    if (!scope_ctrl.exportCsv(QUrl::fromLocalFile(csvPath).toString(QUrl::FullyEncoded))) return smoke_failure(__LINE__);
+    if (!scope_ctrl.exportCsv(
+            QUrl::fromLocalFile(csvPath).toString(QUrl::FullyEncoded))) {
+        return smoke_failure(__LINE__);
+    }
     QFile csv(csvPath);
-    if (!csv.open(QIODevice::ReadOnly) || !csv.readLine().startsWith("SampleIndex,CH1_")) return smoke_failure(__LINE__);
+    if (!csv.open(QIODevice::ReadOnly) ||
+        !csv.readLine().startsWith("SampleIndex,CH1_")) {
+        return smoke_failure(__LINE__);
+    }
     csv.close();
     const auto replayCsvPath = gapDir.filePath(QStringLiteral("captura completa \u6ce2.csv"));
-    if (!scope_ctrl.replay().exportCsv(QUrl::fromLocalFile(replayCsvPath).toString()) ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); })) return smoke_failure(__LINE__);
+    if (!scope_ctrl.replay().exportCsv(
+            QUrl::fromLocalFile(replayCsvPath).toString()) ||
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); })) {
+        return smoke_failure(__LINE__);
+    }
     QFile replayCsv(replayCsvPath);
-    if (!replayCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    if (!replayCsv.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     int rows = 0, gaps = 0;
     while (!replayCsv.atEnd()) {
         const auto line = replayCsv.readLine().trimmed();
-        if (line.isEmpty() || line[0] < '0' || line[0] > '9') continue;
+        if (line.isEmpty() || line[0] < '0' || line[0] > '9') {
+            continue;
+        }
         ++rows;
         gaps += line.endsWith(",1");
     }
-    if (rows != 512 || gaps != 1) return smoke_failure(__LINE__);
+    if (rows != 512 || gaps != 1) {
+        return smoke_failure(__LINE__);
+    }
     replayCsv.close();
     scope_ctrl.single();
     auto* neighbor = window->findChild<QQuickItem*>("gapNeighborButton");
-    if (!neighbor || !QTest::qWaitFor([&]{ return neighbor->isVisible() && neighbor->height() >= 44; })) return smoke_failure(__LINE__);
+    if (!neighbor || !QTest::qWaitFor([&] {
+            return neighbor->isVisible() && neighbor->height() >= 44;
+        })) {
+        return smoke_failure(__LINE__);
+    }
     auto* captureStatus = window->findChild<QQuickItem*>("captureStatus");
     if (!captureStatus || !captureStatus->property("text").toString().contains("retomada 2") ||
         captureStatus->property("truncated").toBool()) {
-        if (captureStatus)
-            std::cerr << "captureStatus text='" << captureStatus->property("text").toString().toStdString()
-                      << "' truncated=" << captureStatus->property("truncated").toBool()
-                      << " width=" << captureStatus->width() << " implicit="
-                      << captureStatus->property("implicitWidth").toDouble()
-                      << " font=" << captureStatus->property("font").value<QFont>().family().toStdString() << '\n';
+        if (captureStatus) {
+            std::cerr
+                << "captureStatus text='"
+                << captureStatus->property("text").toString().toStdString()
+                << "' truncated="
+                << captureStatus->property("truncated").toBool()
+                << " width=" << captureStatus->width() << " implicit="
+                << captureStatus->property("implicitWidth").toDouble()
+                << " font="
+                << captureStatus->property("font")
+                       .value<QFont>()
+                       .family()
+                       .toStdString()
+                << '\n';
+        }
         return smoke_failure(__LINE__);
     }
     const auto savedCursorMode = scope_ctrl.cursors().mode();
@@ -1817,8 +2347,13 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 const auto children = item->childItems();
                 for (auto it = children.rbegin(); it != children.rend(); ++it) {
                     auto* child = *it;
-                    if (!child->isVisible() || !child->contains(child->mapFromScene(scene))) continue;
-                    if (auto* hit = top(child, scene)) return hit;
+                    if (!child->isVisible() ||
+                        !child->contains(child->mapFromScene(scene))) {
+                        continue;
+                    }
+                    if (auto *hit = top(child, scene)) {
+                        return hit;
+                    }
                 }
                 return item->acceptTouchEvents() || item->acceptedMouseButtons() ? item : nullptr;
             };
@@ -1827,37 +2362,56 @@ static int run_quick_smoke(int argc, char* argv[]) {
                       << (hit ? hit->objectName().toStdString() : "") << "' neighbor visible=" << neighbor->isVisible()
                       << " enabled=" << neighbor->isEnabled() << " size=" << neighbor->width() << "x" << neighbor->height()
                       << '\n';
-            for (auto* p = hit; p; p = p->parentItem())
-                std::cerr << "  " << p->metaObject()->className() << " '" << p->objectName().toStdString() << "' "
-                          << p->property("text").toString().toStdString() << " scene="
-                          << p->mapToScene(QPointF()).x() << "," << p->mapToScene(QPointF()).y() << " "
-                          << p->width() << "x" << p->height() << '\n';
-            if (auto* row = neighbor->parentItem())
-                for (auto* child : row->childItems())
-                    std::cerr << "  banner child " << child->metaObject()->className() << " '"
-                              << child->objectName().toStdString() << "' x=" << child->mapToScene(QPointF()).x()
-                              << " w=" << child->width() << " implicit=" << child->implicitWidth()
+            for (auto *p = hit; p; p = p->parentItem()) {
+                std::cerr << "  " << p->metaObject()->className() << " '"
+                          << p->objectName().toStdString() << "' "
+                          << p->property("text").toString().toStdString()
+                          << " scene=" << p->mapToScene(QPointF()).x() << ","
+                          << p->mapToScene(QPointF()).y() << " " << p->width()
+                          << "x" << p->height() << '\n';
+            }
+            if (auto *row = neighbor->parentItem()) {
+                for (auto *child : row->childItems()) {
+                    std::cerr << "  banner child "
+                              << child->metaObject()->className() << " '"
+                              << child->objectName().toStdString()
+                              << "' x=" << child->mapToScene(QPointF()).x()
+                              << " w=" << child->width()
+                              << " implicit=" << child->implicitWidth()
                               << " visible=" << child->isVisible() << '\n';
+                }
+            }
             std::cerr << "gap neighbor touch at " << pos.x() << "," << pos.y() << " left position '"
                       << scope_ctrl.replay().position_text().toStdString() << "', expected block " << sequence << '\n';
             return smoke_failure(__LINE__);
         }
         const auto math = scope_ctrl.math().samples_copy();
         const double expected = sequence == 0 ? 2.0 : 4.0;
-        if (!scope_ctrl.math().valid() || math.size() != 256 || math.front() != expected) return smoke_failure(__LINE__);
+        if (!scope_ctrl.math().valid() || math.size() != 256 ||
+            math.front() != expected) {
+            return smoke_failure(__LINE__);
+        }
         const auto expectedCursor = sequence == 0 ? QStringLiteral("1.000 V") : QStringLiteral("3.000 V");
         if (scope_ctrl.cursors().volt1_readout() != expectedCursor ||
-            scope_ctrl.cursors().volt2_readout() != QStringLiteral("---")) return smoke_failure(__LINE__);
+            scope_ctrl.cursors().volt2_readout() != QStringLiteral("---")) {
+            return smoke_failure(__LINE__);
+        }
         const auto frequency = sequence == 0 ? 62.5 : 125.0;
         if (!QTest::qWaitFor([&] {
-            return scope_ctrl.spectrum().valid() && std::abs(scope_ctrl.spectrum().peak_frequency() - frequency) < 3.91;
-        })) return smoke_failure(__LINE__);
+                return scope_ctrl.spectrum().valid() &&
+                       std::abs(scope_ctrl.spectrum().peak_frequency() -
+                                frequency) < 3.91;
+            })) {
+            return smoke_failure(__LINE__);
+        }
     }
     scope_ctrl.cursors().set_mode(savedCursorMode);
     scope_ctrl.cursors().set_source_index(savedCursorSource);
     scope_ctrl.cursors().set_time1(savedCursor1Time);
     scope_ctrl.cursors().set_time2(savedCursor2Time);
-    if (!analysisDialog || !QMetaObject::invokeMethod(analysisDialog, "open")) return smoke_failure(__LINE__);
+    if (!analysisDialog || !QMetaObject::invokeMethod(analysisDialog, "open")) {
+        return smoke_failure(__LINE__);
+    }
     auto* spectrum = analysisDialog->findChild<QQuickItem*>("fftSpectrum");
     if (!spectrum || !QTest::qWaitFor([&] {
             return spectrum->isVisible() && spectrum->width() > 100 &&
@@ -1882,7 +2436,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return spectrum->isVisible() && scope_ctrl.spectrum().valid() &&
                    scope_ctrl.spectrum().magnitudes().size() == 32769 &&
                    scope_ctrl.spectrum().window_duration() == realWindowDuration;
-        })) return smoke_failure(__LINE__);
+        })) {
+        return smoke_failure(__LINE__);
+    }
     spectrumPainted.clear();
     const auto deepPaintStart = std::chrono::steady_clock::now();
     if (!QMetaObject::invokeMethod(spectrum, "requestPaint") ||
@@ -1899,11 +2455,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
             const auto requested = std::chrono::steady_clock::now();
             scope_ctrl.spectrum().set_size(size);
             if (!QTest::qWaitFor([&] {
-                return scope_ctrl.spectrum().valid() && scope_ctrl.spectrum().magnitudes().size() == size / 2 + 1;
-            })) return smoke_failure(__LINE__);
+                    return scope_ctrl.spectrum().valid() &&
+                           scope_ctrl.spectrum().magnitudes().size() ==
+                               size / 2 + 1;
+                })) {
+                return smoke_failure(__LINE__);
+            }
             spectrumPainted.clear();
             if (!QMetaObject::invokeMethod(spectrum, "requestPaint") ||
-                !QTest::qWaitFor([&] { return !spectrumPainted.isEmpty(); })) return smoke_failure(__LINE__);
+                !QTest::qWaitFor([&] { return !spectrumPainted.isEmpty(); })) {
+                return smoke_failure(__LINE__);
+            }
             const auto elapsed = std::chrono::steady_clock::now() - requested;
             std::cout << "FFT size-to-painted " << size << ' '
                       << std::chrono::duration<double, std::milli>(elapsed).count() << " ms\n";
@@ -1917,7 +2479,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     // Teste e Capturas Multi-Resolução Responsivas (UX-03 & UX-11)
     std::cout << "[RUN ] Responsive Layout & Multi-Resolution Screenshots ... " << std::flush;
     window->grabWindow().save("docs/screenshots/QtQuick-800x480.png");
-    if (!QMetaObject::invokeMethod(sessionDialog, "open")) return smoke_failure(__LINE__);
+    if (!QMetaObject::invokeMethod(sessionDialog, "open")) {
+        return smoke_failure(__LINE__);
+    }
     for (const auto* name : {"saveSessionButton", "restoreSessionButton", "resetSessionButton"}) {
         auto* action = sessionDialog->findChild<QQuickItem*>(name);
         if (!action || !action->isVisible() || action->width() < 48 || action->height() < 48 ||
@@ -1932,7 +2496,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     // Validação Rigorosa de Cursores T1/T2 e V1/V2 (UX-04 e UX-05)
     std::cout << "[RUN ] Cursor Mathematics & Touch Coordinates Verification ... " << std::flush;
     window->setProperty("showCursorsToggle", true);
-    for (int i = 0; i < 5; ++i) app.processEvents();
+    for (int i = 0; i < 5; ++i) {
+        app.processEvents();
+    }
 
     auto* cursors = window->findChild<QQuickItem*>("waveformCursors");
     if (!cursors || !cursors->isVisible()) {
@@ -2061,7 +2627,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     std::cout << "OK (Salvo: docs/screenshots/QtQuick-Cursors.png)\n" << std::flush;
 
     // Resolução 1024x600 (Raspberry Pi Alvo Prioritário)
-    if (!resize_scene(window, QSize(1024, 600))) return smoke_failure(__LINE__);
+    if (!resize_scene(window, QSize(1024, 600))) {
+        return smoke_failure(__LINE__);
+    }
     for (int i = 0; i < 8; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -2070,16 +2638,24 @@ static int run_quick_smoke(int argc, char* argv[]) {
         std::cerr << "FAIL: 1024x600 resize failed\n";
         return smoke_failure(__LINE__);
     }
-    if (!window->grabWindow().save("docs/screenshots/QtQuick-1024x600.png")) return smoke_failure(__LINE__);
+    if (!window->grabWindow().save("docs/screenshots/QtQuick-1024x600.png")) {
+        return smoke_failure(__LINE__);
+    }
 
     auto* panelToggle = window->findChild<QQuickItem*>("channelPanelToggle");
     const auto expandedWidth = wave->width();
-    const auto tapChannelControl = [&](QQuickItem* control) {
-        if (!settle(window)) return false;
-        if (!control || !control->isVisible() || control->width() < 44 || control->height() < 44)
+    const auto tapChannelControl = [&](QQuickItem *control) {
+        if (!settle(window)) {
             return false;
+        }
+        if (!control || !control->isVisible() || control->width() < 44 ||
+            control->height() < 44) {
+            return false;
+        }
         const auto rect = control->mapRectToScene(control->boundingRect());
-        if (!QRectF(QPointF{}, QSizeF(window->size())).contains(rect)) return false;
+        if (!QRectF(QPointF{}, QSizeF(window->size())).contains(rect)) {
+            return false;
+        }
         const auto position = rect.center().toPoint();
         QTest::touchEvent(window, touchscreen).press(0, position, window);
         const bool pressed = QTest::qWaitFor([&] { return control->property("pressed").toBool(); }, 500);
@@ -2087,18 +2663,31 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return pressed;
     };
     if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
-        return window->property("channelPanelCollapsed").toBool() && wave->width() > expandedWidth;
-    })) return smoke_failure(__LINE__);
-    if (!window->grabWindow().save("docs/screenshots/QtQuick-1024x600-Collapsed.png")) return smoke_failure(__LINE__);
+            return window->property("channelPanelCollapsed").toBool() &&
+                   wave->width() > expandedWidth;
+        })) {
+        return smoke_failure(__LINE__);
+    }
+    if (!window->grabWindow().save(
+            "docs/screenshots/QtQuick-1024x600-Collapsed.png")) {
+        return smoke_failure(__LINE__);
+    }
     if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
-        return !window->property("channelPanelCollapsed").toBool() && wave->width() == expandedWidth;
-    })) return smoke_failure(__LINE__);
+            return !window->property("channelPanelCollapsed").toBool() &&
+                   wave->width() == expandedWidth;
+        })) {
+        return smoke_failure(__LINE__);
+    }
 
     panel->setProperty("contentY", 0.0);
     auto* scaleSelector = findChannelControl("channelScale0");
-    if (!scaleSelector) return smoke_failure(__LINE__);
+    if (!scaleSelector) {
+        return smoke_failure(__LINE__);
+    }
     auto* scaleText = scaleSelector->property("contentItem").value<QQuickItem*>();
-    if (!scaleText) return smoke_failure(__LINE__);
+    if (!scaleText) {
+        return smoke_failure(__LINE__);
+    }
     const auto priorScale = scope_ctrl.getChannelVoltDiv(0);
     scope_ctrl.setChannelVoltDiv(0, 0.1);
     if (!QTest::qWaitFor([&] {
@@ -2112,30 +2701,48 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     scope_ctrl.setChannelVoltDiv(0, 12.0);
-    if (scaleSelector->property("displayText").toString() != "12 V") return smoke_failure(__LINE__);
+    if (scaleSelector->property("displayText").toString() != "12 V") {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.setChannelVoltDiv(0, priorScale);
     const auto priorOffset = scope_ctrl.getChannelOffset(0);
     if (!tapChannelControl(findChannelControl("increaseChannelOffset0")) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.getChannelOffset(0) == priorOffset + 0.5; }) ||
+        !QTest::qWaitFor([&] {
+            return scope_ctrl.getChannelOffset(0) == priorOffset + 0.5;
+        }) ||
         !tapChannelControl(findChannelControl("decreaseChannelOffset0")) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.getChannelOffset(0) == priorOffset; })) return smoke_failure(__LINE__);
+        !QTest::qWaitFor(
+            [&] { return scope_ctrl.getChannelOffset(0) == priorOffset; })) {
+        return smoke_failure(__LINE__);
+    }
 
-    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
+    if (!resize_scene(window, QSize(800, 480))) {
+        return smoke_failure(__LINE__);
+    }
     if (!QTest::qWaitFor([&] {
-        return std::abs(wave->width() - (expandedWidth - 224)) < 1.0;
-    })) return smoke_failure(__LINE__);
+            return std::abs(wave->width() - (expandedWidth - 224)) < 1.0;
+        })) {
+        return smoke_failure(__LINE__);
+    }
     const auto compactExpandedWidth = wave->width();
     if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
-        return window->property("channelPanelCollapsed").toBool() &&
-               std::abs(wave->width() - compactExpandedWidth - (264 - 60)) < 1.0;
-    })) return smoke_failure(__LINE__);
+            return window->property("channelPanelCollapsed").toBool() &&
+                   std::abs(wave->width() - compactExpandedWidth - (264 - 60)) <
+                       1.0;
+        })) {
+        return smoke_failure(__LINE__);
+    }
     if (!tapChannelControl(panelToggle) || !QTest::qWaitFor([&] {
-        return !window->property("channelPanelCollapsed").toBool() &&
-               wave->width() == compactExpandedWidth;
-    })) return smoke_failure(__LINE__);
+            return !window->property("channelPanelCollapsed").toBool() &&
+                   wave->width() == compactExpandedWidth;
+        })) {
+        return smoke_failure(__LINE__);
+    }
 
     // Resolução 1280x720 (Desktop HD)
-    if (!resize_scene_up_to(window, QSize(1280, 720))) return smoke_failure(__LINE__);
+    if (!resize_scene_up_to(window, QSize(1280, 720))) {
+        return smoke_failure(__LINE__);
+    }
     for (int i = 0; i < 6; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -2143,7 +2750,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
     window->grabWindow().save("docs/screenshots/QtQuick-1280x720.png");
 
     // Resolução 1920x1080 (Desktop Full HD)
-    if (!resize_scene_up_to(window, QSize(1920, 1080))) return smoke_failure(__LINE__);
+    if (!resize_scene_up_to(window, QSize(1920, 1080))) {
+        return smoke_failure(__LINE__);
+    }
     for (int i = 0; i < 6; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         app.processEvents();
@@ -2159,60 +2768,100 @@ static int run_quick_smoke(int argc, char* argv[]) {
         block.host_timestamp_ns = 1'000'000'000 + sequence * 50'000'000;
         block.channels[0].assign(256, 1.0f + sequence);
         const double segmentRate = sequence == 0 ? 1000 : 2000;
-        if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(), segmentRate, 1,
-                         recording::SampleStorageFormat::Float32_Volts, 0, sequence) ||
-            !writer.write_batch(block) || !writer.close()) return smoke_failure(__LINE__);
+        if (!writer.open(QFileInfo(gapDir.filePath(name)).filesystemFilePath(),
+                         segmentRate, 1,
+                         recording::SampleStorageFormat::Float32_Volts, 0,
+                         sequence) ||
+            !writer.write_batch(block) || !writer.close()) {
+            return smoke_failure(__LINE__);
+        }
     }
     QFile manifest(manifestPath);
     if (!manifest.open(QIODevice::WriteOnly) ||
-        manifest.write(R"({"segments":[{"file_name":"segmento0.lsrec"},{"file_name":"segmento2.lsrec","missing_segments_before":1}]})") < 0)
+        manifest.write(
+            R"({"segments":[{"file_name":"segmento0.lsrec"},{"file_name":"segmento2.lsrec","missing_segments_before":1}]})") <
+            0) {
         return smoke_failure(__LINE__);
+    }
     manifest.close();
     {
         presentation::OscilloscopeController loadingReplay;
-        if (!loadingReplay.replay().loadManifest(QUrl::fromLocalFile(manifestPath).toString()))
+        if (!loadingReplay.replay().loadManifest(
+                QUrl::fromLocalFile(manifestPath).toString())) {
             return smoke_failure(__LINE__);
+        }
         loadingReplay.single();
-        if (loadingReplay.is_running() ||
-            !QTest::qWaitFor([&] { return loadingReplay.replay().position_text() == "Bloco 0"; }))
+        if (loadingReplay.is_running() || !QTest::qWaitFor([&] {
+                return loadingReplay.replay().position_text() == "Bloco 0";
+            })) {
             return smoke_failure(__LINE__);
+        }
     }
-    if (!scope_ctrl.replay().loadManifest(QUrl::fromLocalFile(manifestPath).toString()) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; })) return smoke_failure(__LINE__);
+    if (!scope_ctrl.replay().loadManifest(
+            QUrl::fromLocalFile(manifestPath).toString()) ||
+        !QTest::qWaitFor(
+            [&] { return scope_ctrl.replay().position_text() == "Bloco 0"; })) {
+        return smoke_failure(__LINE__);
+    }
     const auto* replayRate = window->findChild<QQuickItem*>("channelRateReadout");
     if (!replayRate || replayRate->property("hz").toDouble() != 1000 ||
-        scope_ctrl.history_blocks_count() != 1) return smoke_failure(__LINE__);
-    scope_ctrl.single();
-    if (!QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
-            return position.startsWith("Bloco 2") && position.contains("Lacuna"); })) return smoke_failure(__LINE__);
-    if (replayRate->property("hz").toDouble() != 2000 || scope_ctrl.replay().gap_neighbor_action().isEmpty())
+        scope_ctrl.history_blocks_count() != 1) {
         return smoke_failure(__LINE__);
+    }
+    scope_ctrl.single();
+    if (!QTest::qWaitFor([&] {
+            const auto position = scope_ctrl.replay().position_text();
+            return position.startsWith("Bloco 2") && position.contains("Lacuna");
+        })) {
+        return smoke_failure(__LINE__);
+    }
+    if (replayRate->property("hz").toDouble() != 2000 ||
+        scope_ctrl.replay().gap_neighbor_action().isEmpty()) {
+        return smoke_failure(__LINE__);
+    }
     auto* blockSelector = window->findChild<QQuickItem*>("replayBlockSelector");
     auto* cacheUsage = window->findChild<QQuickItem*>("replayCacheUsage");
-    if (!cacheUsage || !cacheUsage->isVisible() || scope_ctrl.replay().cache_size() == 0 ||
-        !cacheUsage->property("text").toString().contains("KiB")) return smoke_failure(__LINE__);
-    if (scope_ctrl.replay().block_count() != 2 || scope_ctrl.replay().block_number() != 2 ||
+    if (!cacheUsage || !cacheUsage->isVisible() ||
+        scope_ctrl.replay().cache_size() == 0 ||
+        !cacheUsage->property("text").toString().contains("KiB")) {
+        return smoke_failure(__LINE__);
+    }
+    if (scope_ctrl.replay().block_count() != 2 ||
+        scope_ctrl.replay().block_number() != 2 ||
         scope_ctrl.replay().seekBlock(3) || !blockSelector ||
-        !QTest::qWaitFor([&] { return blockSelector->isVisible() && blockSelector->height() >= 44 &&
-                                      blockSelector->property("value").toInt() == 2; })) return smoke_failure(__LINE__);
+        !QTest::qWaitFor([&] {
+            return blockSelector->isVisible() &&
+                   blockSelector->height() >= 44 &&
+                   blockSelector->property("value").toInt() == 2;
+        })) {
+        return smoke_failure(__LINE__);
+    }
     const auto previousBlock = blockSelector->mapToScene(QPointF(22, blockSelector->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, previousBlock, window);
     QTest::touchEvent(window, touchscreen).release(0, previousBlock, window);
-    if (!QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
+    if (!QTest::qWaitFor(
+            [&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
         scope_ctrl.replay().block_number() != 1 ||
         !scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
         scope_ctrl.history_blocks_count() != 1 ||
-        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f))
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f)) {
         return smoke_failure(__LINE__);
+    }
     auto* overview = window->findChild<QQuickItem*>("replaySessionOverview");
     const auto overviewBins = scope_ctrl.replay().overview_bins();
-    if (overviewBins.size() != 2 || scope_ctrl.replay().overview_source() != 1 ||
+    if (overviewBins.size() != 2 ||
+        scope_ctrl.replay().overview_source() != 1 ||
         overviewBins[1].toList().value(1).toFloat() != 3.0f || !overview ||
-        !QTest::qWaitFor([&] { return overview->isVisible() && overview->width() > 0; })) return smoke_failure(__LINE__);
+        !QTest::qWaitFor(
+            [&] { return overview->isVisible() && overview->width() > 0; })) {
+        return smoke_failure(__LINE__);
+    }
     const auto gapColor = overview->property("gapColor").value<QColor>();
     if (!gapColor.isValid() || !QTest::qWaitFor([&] {
             const auto frame = window->grabWindow();
-            if (frame.isNull()) return false;
+            if (frame.isNull()) {
+                return false;
+            }
             const auto sample = [&](double fraction) {
                 const auto point = overview->mapToScene(QPointF(overview->width() * fraction, 1));
                 return frame.pixelColor((point * frame.devicePixelRatio()).toPoint());
@@ -2225,9 +2874,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     const auto laterBin = overview->mapToScene(QPointF(overview->width() * 0.75, overview->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, laterBin, window);
     QTest::touchEvent(window, touchscreen).release(0, laterBin, window);
-    if (!QTest::qWaitFor([&] { return scope_ctrl.replay().block_number() == 2; })) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor(
+            [&] { return scope_ctrl.replay().block_number() == 2; })) {
+        return smoke_failure(__LINE__);
+    }
     auto* replayTimeButton = window->findChild<QQuickItem*>("replayTimeButton");
-    if (!replayTimeButton || !replayTimeButton->isVisible()) return smoke_failure(__LINE__);
+    if (!replayTimeButton || !replayTimeButton->isVisible()) {
+        return smoke_failure(__LINE__);
+    }
     const auto timeButtonCenter = replayTimeButton->mapToScene(
         QPointF(replayTimeButton->width() / 2, replayTimeButton->height() / 2)).toPoint();
     QTest::touchEvent(window, touchscreen).press(0, timeButtonCenter, window);
@@ -2254,12 +2908,20 @@ static int run_quick_smoke(int argc, char* argv[]) {
         return smoke_failure(__LINE__);
     }
     scope_ctrl.preferences().set_language("en-US");
-    if (replayTimeDialog->property("title").toString() != "Go to recording time" ||
+    if (replayTimeDialog->property("title").toString() !=
+            "Go to recording time" ||
         !replayTimeDuration->property("text").toString().contains("0.384") ||
-        !replayTimeDialog->property("errorText").toString().startsWith("Enter a time")) return smoke_failure(__LINE__);
+        !replayTimeDialog->property("errorText")
+             .toString()
+             .startsWith("Enter a time")) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.preferences().set_language("es-ES");
-    if (replayTimeDialog->property("title").toString() != "Ir al tiempo de la grabación" ||
-        !replayTimeDuration->property("text").toString().contains("0,384")) return smoke_failure(__LINE__);
+    if (replayTimeDialog->property("title").toString() !=
+            "Ir al tiempo de la grabación" ||
+        !replayTimeDuration->property("text").toString().contains("0,384")) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.preferences().set_language("pt-BR");
     replayTimeInput->setProperty("text", QStringLiteral("0,125"));
     QTest::keyClick(window, Qt::Key_Return);
@@ -2274,9 +2936,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (!scope_ctrl.replay().exportCsv(sessionCsv) ||
         scope_ctrl.replay().export_text() != "Indexando para exportação" ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-        scope_ctrl.replay().export_text() != "Captura exportada com uma lacuna") return smoke_failure(__LINE__);
+        scope_ctrl.replay().export_text() !=
+            "Captura exportada com uma lacuna") {
+        return smoke_failure(__LINE__);
+    }
     QFile sessionOutput(sessionCsv);
-    if (!sessionOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    if (!sessionOutput.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     bool sawHeader = false;
     int sessionRows = 0;
     while (!sessionOutput.atEnd()) {
@@ -2285,23 +2952,35 @@ static int run_quick_smoke(int argc, char* argv[]) {
             sawHeader = line == "Time_s,CH1_V,Gap";
             continue;
         }
-        if (line.startsWith('#')) continue;
+        if (line.startsWith('#')) {
+            continue;
+        }
         const auto fields = line.split(',');
         const auto expectedValue = sessionRows < 256 ? "1.00000" : "3.00000";
         const auto expectedGap = sessionRows == 256 ? "1" : "0";
-        if (fields.size() != 3 || fields[1] != expectedValue || fields[2] != expectedGap) return smoke_failure(__LINE__);
+        if (fields.size() != 3 || fields[1] != expectedValue ||
+            fields[2] != expectedGap) {
+            return smoke_failure(__LINE__);
+        }
         ++sessionRows;
     }
-    if (!sawHeader || sessionRows != 512) return smoke_failure(__LINE__);
+    if (!sawHeader || sessionRows != 512) {
+        return smoke_failure(__LINE__);
+    }
     const auto absoluteCsv = gapDir.filePath(QStringLiteral("sessao-host.csv"));
     const auto replayWindowSize = window->size();
-    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
+    if (!resize_scene(window, QSize(800, 480))) {
+        return smoke_failure(__LINE__);
+    }
     auto* exportButton = window->findChild<QQuickItem*>("replayExportButton");
     auto* hostTimeItem = window->findChild<QQuickItem*>("replayExportHostTimeItem");
     auto* exportDialog = window->findChild<QObject*>("replayExportFileDialog");
     const auto exportFitsBanner = [&] {
-        if (!exportButton || !exportButton->isVisible() || !exportButton->parentItem() ||
-            exportButton->height() < 44 || exportButton->width() < 44) return false;
+        if (!exportButton || !exportButton->isVisible() ||
+            !exportButton->parentItem() || exportButton->height() < 44 ||
+            exportButton->width() < 44) {
+            return false;
+        }
         const auto* row = exportButton->parentItem();
         const auto bounds = exportButton->boundingRect();
         return row->boundingRect().contains(exportButton->mapRectToItem(row, bounds)) &&
@@ -2316,26 +2995,40 @@ static int run_quick_smoke(int argc, char* argv[]) {
         }
         return smoke_failure(__LINE__);
     }
-    if (!QTest::qWaitFor([&] {
-            return hostTimeItem && hostTimeItem->isVisible();
-        }) || !tapChannelControl(hostTimeItem)) return smoke_failure(__LINE__);
+    if (!QTest::qWaitFor(
+            [&] { return hostTimeItem && hostTimeItem->isVisible(); }) ||
+        !tapChannelControl(hostTimeItem)) {
+        return smoke_failure(__LINE__);
+    }
     if (!QTest::qWaitFor([&] {
             return exportDialog->property("visible").toBool() &&
                 exportDialog->property("timeReference").toString() == "absolute";
-        })) return smoke_failure(__LINE__);
-    if (!QMetaObject::invokeMethod(exportDialog, "close") ||
-        !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(absoluteCsv)) ||
-        !QMetaObject::invokeMethod(exportDialog, "accepted")) return smoke_failure(__LINE__);
-    if (!QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-        scope_ctrl.replay().export_text() != "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)")
+        })) {
         return smoke_failure(__LINE__);
+    }
+    if (!QMetaObject::invokeMethod(exportDialog, "close") ||
+        !exportDialog->setProperty("selectedFile",
+                                   QUrl::fromLocalFile(absoluteCsv)) ||
+        !QMetaObject::invokeMethod(exportDialog, "accepted")) {
+        return smoke_failure(__LINE__);
+    }
+    if (!QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
+        scope_ctrl.replay().export_text() !=
+            "Captura exportada com uma lacuna | Retrocessos no tempo do host (1)") {
+        return smoke_failure(__LINE__);
+    }
     QFile absoluteOutput(absoluteCsv);
-    if (!absoluteOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    if (!absoluteOutput.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     const auto absoluteContents = absoluteOutput.readAll();
     if (!absoluteContents.contains("HostTime_s,CH1_V,Gap\n") ||
-        !absoluteContents.contains("# HostTimeRegressionAtSampleIndex: 256\n1.100000000,3.00000,1\n"))
+        !absoluteContents.contains("# HostTimeRegressionAtSampleIndex: 256\n1.100000000,3.00000,1\n")) {
         return smoke_failure(__LINE__);
-    if (!resize_scene(window, replayWindowSize)) return smoke_failure(__LINE__);
+    }
+    if (!resize_scene(window, replayWindowSize)) {
+        return smoke_failure(__LINE__);
+    }
 
     // With 257 blocks the first overview bin contains two blocks.
     block.sequence_id = 0;
@@ -2343,23 +3036,35 @@ static int run_quick_smoke(int argc, char* argv[]) {
     const auto groupedPath = gapDir.filePath(QStringLiteral("grouped.lsrec"));
     if (!writer.open(QFileInfo(groupedPath).filesystemFilePath(), 1000, 1,
                      recording::SampleStorageFormat::Float32_Volts) ||
-        !writer.write_batch(block)) return smoke_failure(__LINE__);
+        !writer.write_batch(block)) {
+        return smoke_failure(__LINE__);
+    }
     block.channels[0].assign(256, 3.0f);
     for (uint64_t sequence = 2; sequence <= 257; ++sequence) {
         block.sequence_id = sequence;
-        if (!writer.write_batch(block)) return smoke_failure(__LINE__);
+        if (!writer.write_batch(block)) {
+            return smoke_failure(__LINE__);
+        }
     }
-    if (!writer.close()) return smoke_failure(__LINE__);
+    if (!writer.close()) {
+        return smoke_failure(__LINE__);
+    }
     const auto groupedManifestPath = gapDir.filePath(QStringLiteral("grouped.json"));
     QFile groupedCapture(groupedPath);
     const auto& trailer = recording::USB_GAP_TRAILER;
     if (!groupedCapture.open(QIODevice::Append) ||
-        groupedCapture.write(reinterpret_cast<const char*>(trailer.data()), trailer.size()) !=
-            static_cast<qint64>(trailer.size())) return smoke_failure(__LINE__);
+        groupedCapture.write(reinterpret_cast<const char *>(trailer.data()),
+                             trailer.size()) !=
+            static_cast<qint64>(trailer.size())) {
+        return smoke_failure(__LINE__);
+    }
     groupedCapture.close();
     QFile groupedManifest(groupedManifestPath);
     if (!groupedManifest.open(QIODevice::WriteOnly) ||
-        groupedManifest.write(R"({"segments":[{"file_name":"grouped.lsrec"}]})") < 0) return smoke_failure(__LINE__);
+        groupedManifest.write(
+            R"({"segments":[{"file_name":"grouped.lsrec"}]})") < 0) {
+        return smoke_failure(__LINE__);
+    }
     groupedManifest.close();
     if (!scope_ctrl.replay().loadManifest(QUrl::fromLocalFile(groupedManifestPath).toString()) ||
         !QTest::qWaitFor([&] { return scope_ctrl.replay().block_count() == 257 &&
@@ -2390,51 +3095,84 @@ static int run_quick_smoke(int argc, char* argv[]) {
                 scope_ctrl.math().samples_copy() == expectedMath;
         });
     };
-    if (!replayAnalysisMatches(3.0) || scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
+    if (!replayAnalysisMatches(3.0) ||
+        scope_ctrl.replay().gap_neighbor_action().isEmpty() ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
-        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.replay().showGapNeighbor();
-    if (!replayAnalysisMatches(1.0) || !scope_ctrl.replay().position_text().startsWith("Bloco 0") ||
-        scope_ctrl.replay().block_number() != 1 || blockSelector->property("value").toInt() != 1 ||
+    if (!replayAnalysisMatches(1.0) ||
+        !scope_ctrl.replay().position_text().startsWith("Bloco 0") ||
+        scope_ctrl.replay().block_number() != 1 ||
+        blockSelector->property("value").toInt() != 1 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 1.0f) ||
-        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) return smoke_failure(__LINE__);
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("1,00 V")) {
+        return smoke_failure(__LINE__);
+    }
     const auto displayedCsv = gapDir.filePath(QStringLiteral("bloco exibido.csv"));
-    if (!groupedManifest.rename(groupedManifestPath + ".moved")) return smoke_failure(__LINE__);
-    if (!resize_scene(window, QSize(800, 480))) return smoke_failure(__LINE__);
+    if (!groupedManifest.rename(groupedManifestPath + ".moved")) {
+        return smoke_failure(__LINE__);
+    }
+    if (!resize_scene(window, QSize(800, 480))) {
+        return smoke_failure(__LINE__);
+    }
     auto* displayedItem = window->findChild<QQuickItem*>("replayExportDisplayedBlockItem");
     if (!QTest::qWaitFor([&] { return exportFitsBanner(); }) ||
-        !tapChannelControl(exportButton) ||
-        !QTest::qWaitFor([&] { return displayedItem && displayedItem->isVisible(); }) ||
-        !tapChannelControl(displayedItem) ||
-        !QTest::qWaitFor([&] { return exportDialog->property("visible").toBool() &&
-                                     exportDialog->property("displayedBlockOnly").toBool() &&
-                                     exportDialog->property("timeReference").toString() == "sample"; }) ||
+        !tapChannelControl(exportButton) || !QTest::qWaitFor([&] {
+            return displayedItem && displayedItem->isVisible();
+        }) ||
+        !tapChannelControl(displayedItem) || !QTest::qWaitFor([&] {
+            return exportDialog->property("visible").toBool() &&
+                   exportDialog->property("displayedBlockOnly").toBool() &&
+                   exportDialog->property("timeReference").toString() ==
+                       "sample";
+        }) ||
         !QMetaObject::invokeMethod(exportDialog, "close") ||
-        !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(displayedCsv)) ||
+        !exportDialog->setProperty("selectedFile",
+                                   QUrl::fromLocalFile(displayedCsv)) ||
         !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }))
+        !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); })) {
         return smoke_failure(__LINE__);
-    if (!resize_scene(window, replayWindowSize)) return smoke_failure(__LINE__);
+    }
+    if (!resize_scene(window, replayWindowSize)) {
+        return smoke_failure(__LINE__);
+    }
     QFile displayedExport(displayedCsv);
-    if (!displayedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    if (!displayedExport.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     const auto displayedContents = displayedExport.readAll();
     if (!displayedContents.contains("SampleIndex,CH1_V,Gap\n0,1.00000,0\n") ||
-        !displayedContents.endsWith("\n255,1.00000,0\n")) return smoke_failure(__LINE__);
+        !displayedContents.endsWith("\n255,1.00000,0\n")) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.replay().showGapNeighbor();
-    if (!replayAnalysisMatches(3.0) || !scope_ctrl.replay().position_text().startsWith("Bloco 2") ||
-        scope_ctrl.replay().block_number() != 2 || blockSelector->property("value").toInt() != 2 ||
+    if (!replayAnalysisMatches(3.0) ||
+        !scope_ctrl.replay().position_text().startsWith("Bloco 2") ||
+        scope_ctrl.replay().block_number() != 2 ||
+        blockSelector->property("value").toInt() != 2 ||
         scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
-        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) return smoke_failure(__LINE__);
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) {
+        return smoke_failure(__LINE__);
+    }
     scope_ctrl.spectrum().set_enabled(false);
     scope_ctrl.math().set_enabled(false);
     QFile resumedExport(gapDir.filePath(QStringLiteral("bloco após lacuna.csv")));
-    if (!scope_ctrl.replay().exportCsv(resumedExport.fileName(), QStringLiteral("sample"), true) ||
+    if (!scope_ctrl.replay().exportCsv(resumedExport.fileName(),
+                                       QStringLiteral("sample"), true) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-        scope_ctrl.replay().export_text() != QStringLiteral("Captura exportada com uma lacuna") ||
-        !resumedExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        scope_ctrl.replay().export_text() !=
+            QStringLiteral("Captura exportada com uma lacuna") ||
+        !resumedExport.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     const auto resumedContents = resumedExport.readAll();
-    if (!resumedContents.contains("SampleIndex,CH1_V,Gap\n256,3.00000,1\n257,3.00000,0\n") ||
-        !resumedContents.endsWith("\n511,3.00000,0\n")) return smoke_failure(__LINE__);
+    if (!resumedContents.contains(
+            "SampleIndex,CH1_V,Gap\n256,3.00000,1\n257,3.00000,0\n") ||
+        !resumedContents.endsWith("\n511,3.00000,0\n")) {
+        return smoke_failure(__LINE__);
+    }
     if (!scope_ctrl.replay().seekOverviewBin(255) ||
         !QTest::qWaitFor([&] { const auto position = scope_ctrl.replay().position_text();
             return position.startsWith("Bloco 257") && position.contains("Lacuna no fim"); })) {
@@ -2448,23 +3186,29 @@ static int run_quick_smoke(int argc, char* argv[]) {
     if (!writer.open(QFileInfo(terminalPath).filesystemFilePath(), 1000, 1) ||
         !writer.write_batch(block) ||
         !writer.close(true, recording::ClosureReason::Recovered, true, true) ||
-        !scope_ctrl.replay().loadLsrec(terminalPath) ||
-        !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }))
+        !scope_ctrl.replay().loadLsrec(terminalPath) || !QTest::qWaitFor([&] {
+            return scope_ctrl.replay().position_text() == "Bloco 0";
+        })) {
         return smoke_failure(__LINE__);
+    }
     scope_ctrl.single();
     if (!QTest::qWaitFor([&] {
             return captureStatus->isVisible() &&
                    captureStatus->property("text").toString().contains("Lacuna no fim da sessão");
-        }) || scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
-        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V"))
+        }) ||
+        scope_ctrl.get_channel_data_copy(0) != std::vector<float>(256, 3.0f) ||
+        scope_ctrl.getMeasurement(0, "vmean") != QStringLiteral("3,00 V")) {
         return smoke_failure(__LINE__);
+    }
 
     const auto recoveredPath = gapDir.filePath(QStringLiteral("sessão recuperada.JSON"));
     QFile recoveredManifest(recoveredPath);
     const QByteArray recoveredJson =
         R"({"trailing_omitted_segments":1,"segments":[{"file_name":"segmento2.lsrec","missing_segments_before":2}]})";
     if (!recoveredManifest.open(QIODevice::WriteOnly) ||
-        recoveredManifest.write(recoveredJson) != recoveredJson.size()) return smoke_failure(__LINE__);
+        recoveredManifest.write(recoveredJson) != recoveredJson.size()) {
+        return smoke_failure(__LINE__);
+    }
     recoveredManifest.close();
     auto* captureDialog = window->findChild<QObject*>("captureFileDialog");
     if (!captureStatus || !captureDialog ||
@@ -2484,9 +3228,14 @@ static int run_quick_smoke(int argc, char* argv[]) {
     const auto recoveredCsvPath = gapDir.filePath(QStringLiteral("recovered.csv"));
     if (!scope_ctrl.replay().exportCsv(recoveredCsvPath) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-        scope_ctrl.replay().export_text() != "Captura exportada com 2 lacunas") return smoke_failure(__LINE__);
+        scope_ctrl.replay().export_text() !=
+            "Captura exportada com 2 lacunas") {
+        return smoke_failure(__LINE__);
+    }
     QFile recoveredCsv(recoveredCsvPath);
-    if (!recoveredCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+    if (!recoveredCsv.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     bool sawTerminalGap = false;
     bool sawRecoveredHeader = false;
     int recoveredRows = 0;
@@ -2499,7 +3248,9 @@ static int run_quick_smoke(int argc, char* argv[]) {
         } else {
             const auto fields = row.split(',');
             if (fields.size() != 3 || fields[1] != "3.00000" ||
-                fields[2] != (recoveredRows == 0 ? "1" : "0")) return smoke_failure(__LINE__);
+                fields[2] != (recoveredRows == 0 ? "1" : "0")) {
+                return smoke_failure(__LINE__);
+            }
             ++recoveredRows;
         }
     }
@@ -2509,16 +3260,26 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
     const auto recoveredBlockPath = gapDir.filePath(QStringLiteral("bloco final recuperado.csv"));
     QFile recoveredBlockCsv(recoveredBlockPath);
-    if (!scope_ctrl.replay().exportCsv(recoveredBlockPath, QStringLiteral("sample"), true) ||
+    if (!scope_ctrl.replay().exportCsv(recoveredBlockPath,
+                                       QStringLiteral("sample"), true) ||
         !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-        scope_ctrl.replay().export_text() != "Captura exportada com 2 lacunas" ||
-        !recoveredBlockCsv.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        scope_ctrl.replay().export_text() !=
+            "Captura exportada com 2 lacunas" ||
+        !recoveredBlockCsv.open(QIODevice::ReadOnly)) {
+        return smoke_failure(__LINE__);
+    }
     const auto recoveredBlockContents = recoveredBlockCsv.readAll();
     if (!recoveredBlockContents.contains("# TerminalGapAtSampleIndex: 256\n") ||
-        !recoveredBlockContents.contains("SampleIndex,CH1_V,Gap\n0,3.00000,1\n") ||
-        !recoveredBlockContents.endsWith("\n255,3.00000,0\n")) return smoke_failure(__LINE__);
+        !recoveredBlockContents.contains(
+            "SampleIndex,CH1_V,Gap\n0,3.00000,1\n") ||
+        !recoveredBlockContents.endsWith("\n255,3.00000,0\n")) {
+        return smoke_failure(__LINE__);
+    }
     QFile brokenReplayManifest(gapDir.filePath(QStringLiteral("broken-replay.json")));
-    if (!brokenReplayManifest.open(QIODevice::WriteOnly) || brokenReplayManifest.write("{") != 1) return smoke_failure(__LINE__);
+    if (!brokenReplayManifest.open(QIODevice::WriteOnly) ||
+        brokenReplayManifest.write("{") != 1) {
+        return smoke_failure(__LINE__);
+    }
     brokenReplayManifest.close();
     const auto* playbackButton = window->findChild<QQuickItem*>("runButton");
     if (!scope_ctrl.replay().loadManifest(brokenReplayManifest.fileName()) ||
@@ -2535,51 +3296,78 @@ static int run_quick_smoke(int argc, char* argv[]) {
     }
 
     {
-        if (replayRate->property("hz").toDouble() != 2000) return smoke_failure(__LINE__);
+        if (replayRate->property("hz").toDouble() != 2000) {
+            return smoke_failure(__LINE__);
+        }
         QFile nativeCsv(gapDir.filePath(QStringLiteral("captura legada Ω.CSV")));
         if (!nativeCsv.open(QIODevice::WriteOnly) ||
-            nativeCsv.write("#CLOCK=0.0005\r\n#SIZE=3\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n0,0,0\r\n2,0,0\r\n") < 0)
+            nativeCsv.write("#CLOCK=0.0005\r\n#SIZE=3\r\n#PROBE=0\r\n#VOLTDIV=6\r\n-1,0,0\r\n0,0,0\r\n2,0,0\r\n") < 0) {
             return smoke_failure(__LINE__);
+        }
         nativeCsv.close();
         const auto backgroundExport = gapDir.filePath(QStringLiteral("background-export.csv"));
-        if (!scope_ctrl.replay().exportCsv(backgroundExport)) return smoke_failure(__LINE__);
+        if (!scope_ctrl.replay().exportCsv(backgroundExport)) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.setChannelCustomProbe(0, QStringLiteral("Pinça de teste"), 20.0, QStringLiteral("A"), 0.5);
         if (!captureDialog ||
-            !captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
+            !captureDialog->setProperty(
+                "selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !scope_ctrl.replay().csv_loaded() || scope_ctrl.sample_timing_available() ||
-            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}) ||
+            !scope_ctrl.replay().csv_loaded() ||
+            scope_ctrl.sample_timing_available() ||
+            scope_ctrl.get_channel_data_copy(0) !=
+                std::vector<float>({-1, 0, 2}) ||
             scope_ctrl.getChannelUnit(0) != QStringLiteral("V") ||
             scope_ctrl.getMeasurement(0, "vpp") != "3,00 V" ||
-            replayRate->property("text").toString() != QStringLiteral("—"))
+            replayRate->property("text").toString() != QStringLiteral("—")) {
             return smoke_failure(__LINE__);
-        if (scope_ctrl.can_export_replay() || !scope_ctrl.replay().export_busy() ||
-            !exportFitsBanner() ||
-            exportButton->property("text").toString() != QStringLiteral("Cancelar exportação") ||
-            !captureStatus->property("text").toString().contains(scope_ctrl.replay().export_text()))
+        }
+        if (scope_ctrl.can_export_replay() ||
+            !scope_ctrl.replay().export_busy() || !exportFitsBanner() ||
+            exportButton->property("text").toString() !=
+                QStringLiteral("Cancelar exportação") ||
+            !captureStatus->property("text").toString().contains(
+                scope_ctrl.replay().export_text())) {
             return smoke_failure(__LINE__);
-        if (!QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) || exportButton->isVisible())
+        }
+        if (!QTest::qWaitFor(
+                [&] { return !scope_ctrl.replay().export_busy(); }) ||
+            exportButton->isVisible()) {
             return smoke_failure(__LINE__);
+        }
         scope_ctrl.reference().capture(0);
-        if (!scope_ctrl.reference().valid() || scope_ctrl.reference().sample_rate() != 0.0 ||
+        if (!scope_ctrl.reference().valid() ||
+            scope_ctrl.reference().sample_rate() != 0.0 ||
             scope_ctrl.reference().unit() != QStringLiteral("V") ||
-            scope_ctrl.reference().samples_copy() != std::vector<float>({-1, 0, 2}))
+            scope_ctrl.reference().samples_copy() !=
+                std::vector<float>({-1, 0, 2})) {
             return smoke_failure(__LINE__);
+        }
         scope_ctrl.start();
         scope_ctrl.single();
-        if (scope_ctrl.is_running() || scope_ctrl.replay().loadScopeCsv(nativeCsv.fileName() + ".missing") ||
-            scope_ctrl.replay().position_text() != QStringLiteral("Não foi possível abrir o CSV.") ||
-            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
+        if (scope_ctrl.is_running() ||
+            scope_ctrl.replay().loadScopeCsv(nativeCsv.fileName() +
+                                             ".missing") ||
+            scope_ctrl.replay().position_text() !=
+                QStringLiteral("Não foi possível abrir o CSV.") ||
+            scope_ctrl.get_channel_data_copy(0) !=
+                std::vector<float>({-1, 0, 2})) {
             return smoke_failure(__LINE__);
+        }
         QFile malformedCsv(nativeCsv.fileName());
         if (!malformedCsv.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
-            malformedCsv.write("#CLOCK=0.0005\n#SIZE=2\n#PROBE=0\n#VOLTDIV=6\n1,0,0\n") < 0)
+            malformedCsv.write(
+                "#CLOCK=0.0005\n#SIZE=2\n#PROBE=0\n#VOLTDIV=6\n1,0,0\n") < 0) {
             return smoke_failure(__LINE__);
+        }
         malformedCsv.close();
         if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
             !captureStatus->property("text").toString().contains("#SIZE") ||
-            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({-1, 0, 2}))
+            scope_ctrl.get_channel_data_copy(0) !=
+                std::vector<float>({-1, 0, 2})) {
             return smoke_failure(__LINE__);
+        }
 
         QFile nativeDrc(gapDir.filePath(QStringLiteral("captura legada Ω.0.DRC")));
         QFile nextDrc(gapDir.filePath(QStringLiteral("captura legada Ω.2.DRC")));
@@ -2587,56 +3375,91 @@ static int run_quick_smoke(int argc, char* argv[]) {
         drc[0x14] = 1;
         constexpr char firstFrame[]{2, 0, 0, 0, 6, 0, 17, 0, 20, 0, 32, 0};
         constexpr char nextFrame[]{2, 0, 0, 0, 6, 0, 17, 0, 45, 0, 60, 0};
-        const auto writeSegment = [&](QFile& file, QByteArray frame) {
-            if (!file.open(QIODevice::WriteOnly)) return false;
+        const auto writeSegment = [&](QFile &file, QByteArray frame) {
+            if (!file.open(QIODevice::WriteOnly)) {
+                return false;
+            }
             const auto complete = file.write(drc) == drc.size() && file.write(frame) == frame.size();
             file.close();
             return complete;
         };
-        if (!writeSegment(nativeDrc, QByteArray(firstFrame, sizeof(firstFrame))) ||
-            !writeSegment(nextDrc, QByteArray(nextFrame, sizeof(nextFrame)) +
-                          QByteArray(firstFrame, sizeof(firstFrame) - 1)))
+        if (!writeSegment(nativeDrc,
+                          QByteArray(firstFrame, sizeof(firstFrame))) ||
+            !writeSegment(nextDrc,
+                          QByteArray(nextFrame, sizeof(nextFrame)) +
+                              QByteArray(firstFrame, sizeof(firstFrame) - 1))) {
             return smoke_failure(__LINE__);
-        if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeDrc.fileName())) ||
+        }
+        if (!captureDialog->setProperty(
+                "selectedFile", QUrl::fromLocalFile(nativeDrc.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay().drc_loaded(); }) ||
-            scope_ctrl.replay().block_count() != 2 || scope_ctrl.replay().block_number() != 1 ||
-            scope_ctrl.sample_timing_available() || scope_ctrl.getChannelUnit(0) != "V" ||
-            !scope_ctrl.replay().seekBlock(2) || scope_ctrl.replay().block_number() != 2 ||
+            !QTest::qWaitFor(
+                [&] { return scope_ctrl.replay().drc_loaded(); }) ||
+            scope_ctrl.replay().block_count() != 2 ||
+            scope_ctrl.replay().block_number() != 1 ||
+            scope_ctrl.sample_timing_available() ||
+            scope_ctrl.getChannelUnit(0) != "V" ||
+            !scope_ctrl.replay().seekBlock(2) ||
+            scope_ctrl.replay().block_number() != 2 ||
             !scope_ctrl.replay().position_text().contains("Lacuna antes") ||
             !scope_ctrl.replay().position_text().contains("Lacuna após") ||
-            !scope_ctrl.replay().position_text().contains("Segmentos com erro de leitura: 1") ||
-            scope_ctrl.get_channel_data_copy(0) != std::vector<float>({
-                std::bit_cast<float>(0x3db535b4u), std::bit_cast<float>(0x3df0f303u)}))
+            !scope_ctrl.replay().position_text().contains(
+                "Segmentos com erro de leitura: 1") ||
+            scope_ctrl.get_channel_data_copy(0) !=
+                std::vector<float>({std::bit_cast<float>(0x3db535b4u),
+                                    std::bit_cast<float>(0x3df0f303u)})) {
             return smoke_failure(__LINE__);
+        }
         scope_ctrl.start();
-        if (scope_ctrl.is_running() || scope_ctrl.replay().seekTime(0.0)) return smoke_failure(__LINE__);
+        if (scope_ctrl.is_running() || scope_ctrl.replay().seekTime(0.0)) {
+            return smoke_failure(__LINE__);
+        }
         QFile dfrAlias(gapDir.filePath(QStringLiteral("captura legada Ω.DFR")));
-        if (!dfrAlias.open(QIODevice::WriteOnly)) return smoke_failure(__LINE__);
+        if (!dfrAlias.open(QIODevice::WriteOnly)) {
+            return smoke_failure(__LINE__);
+        }
         dfrAlias.close();
-        if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(dfrAlias.fileName())) ||
+        if (!captureDialog->setProperty(
+                "selectedFile", QUrl::fromLocalFile(dfrAlias.fileName())) ||
             !QMetaObject::invokeMethod(captureDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay().drc_loaded() &&
-                scope_ctrl.replay().block_count() == 2 && scope_ctrl.replay().block_number() == 1; }))
+            !QTest::qWaitFor([&] {
+                return scope_ctrl.replay().drc_loaded() &&
+                       scope_ctrl.replay().block_count() == 2 &&
+                       scope_ctrl.replay().block_number() == 1;
+            })) {
             return smoke_failure(__LINE__);
+        }
         const auto drcCsv = gapDir.filePath(QStringLiteral("sessão DRC.csv"));
-        if (!exportButton->isVisible() || !QMetaObject::invokeMethod(exportButton, "clicked") ||
-            !QTest::qWaitFor([&] { return exportDialog->property("visible").toBool(); }) ||
+        if (!exportButton->isVisible() ||
+            !QMetaObject::invokeMethod(exportButton, "clicked") ||
+            !QTest::qWaitFor(
+                [&] { return exportDialog->property("visible").toBool(); }) ||
             !QMetaObject::invokeMethod(exportDialog, "close") ||
-            !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(drcCsv)) ||
+            !exportDialog->setProperty("selectedFile",
+                                       QUrl::fromLocalFile(drcCsv)) ||
             !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-            scope_ctrl.replay().export_text() != QStringLiteral("Captura exportada com 2 lacunas"))
+            !QTest::qWaitFor(
+                [&] { return !scope_ctrl.replay().export_busy(); }) ||
+            scope_ctrl.replay().export_text() !=
+                QStringLiteral("Captura exportada com 2 lacunas")) {
             return smoke_failure(__LINE__);
+        }
         QFile drcOutput(drcCsv);
-        if (!drcOutput.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        if (!drcOutput.open(QIODevice::ReadOnly)) {
+            return smoke_failure(__LINE__);
+        }
         const auto drcCsvContents = drcOutput.readAll();
-        if (!drcCsvContents.contains("Unit,GapBeforeFrame,TerminalGapAfterFrame\n") ||
+        if (!drcCsvContents.contains(
+                "Unit,GapBeforeFrame,TerminalGapAfterFrame\n") ||
             !drcCsvContents.contains("\n0,1,0,0,6,17,20,") ||
-            !drcCsvContents.contains("\n1,1,0,0,6,17,45,") || !drcCsvContents.endsWith(",V,1,1\n"))
+            !drcCsvContents.contains("\n1,1,0,0,6,17,45,") ||
+            !drcCsvContents.endsWith(",V,1,1\n")) {
             return smoke_failure(__LINE__);
-        if (!captureDialog->setProperty("selectedFile", QUrl::fromLocalFile(nativeCsv.fileName())))
+        }
+        if (!captureDialog->setProperty(
+                "selectedFile", QUrl::fromLocalFile(nativeCsv.fileName()))) {
             return smoke_failure(__LINE__);
+        }
 
         presentation::OscilloscopeController xy;
         xy.stop();
@@ -2649,109 +3472,179 @@ static int run_quick_smoke(int argc, char* argv[]) {
         hostClock.sample_rate_hz = 2000;
         hostClock.time_quality = core::TimeQuality::HostMonotonic;
         scope_ctrl.update_channel_measurements(hostClock);
-        if (!replayRate->property("text").toString().startsWith(QStringLiteral("≈ ")))
+        if (!replayRate->property("text").toString().startsWith(
+                QStringLiteral("≈ "))) {
             return smoke_failure(__LINE__);
+        }
         hostClock.time_quality = core::TimeQuality::HardwareClock;
         scope_ctrl.update_channel_measurements(hostClock);
-        if (replayRate->property("text").toString().startsWith(QStringLiteral("≈ ")))
+        if (replayRate->property("text").toString().startsWith(
+                QStringLiteral("≈ "))) {
             return smoke_failure(__LINE__);
+        }
         scope_ctrl.update_channel_measurements(unknownClock);
         if (replayRate->property("hz").toDouble() != 0 ||
-            replayRate->property("text").toString() != QStringLiteral("—"))
+            replayRate->property("text").toString() != QStringLiteral("—")) {
             return smoke_failure(__LINE__);
+        }
         const auto unknownPath = gapDir.filePath(QStringLiteral("unknown-clock.lsrec"));
         auto timedBlock = unknownClock;
         timedBlock.sequence_id = 1;
         timedBlock.time_quality = core::TimeQuality::HardwareClock;
         timedBlock.channels[0].assign(256, 3.0f);
-        if (!writer.open(QFileInfo(unknownPath).filesystemFilePath(), 50'000, 3) ||
-            !writer.write_batch(unknownClock) || !writer.write_batch(timedBlock) ||
-            !writer.close()) return smoke_failure(__LINE__);
+        if (!writer.open(QFileInfo(unknownPath).filesystemFilePath(), 50'000,
+                         3) ||
+            !writer.write_batch(unknownClock) ||
+            !writer.write_batch(timedBlock) || !writer.close()) {
+            return smoke_failure(__LINE__);
+        }
         const auto unknownCsv = gapDir.filePath(QStringLiteral("unknown-clock.csv"));
         if (!scope_ctrl.replay().loadLsrec(unknownPath) ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
-            scope_ctrl.replay().csv_loaded() || scope_ctrl.replay().drc_loaded() ||
-            scope_ctrl.sample_timing_available() || !scope_ctrl.replay().exportCsv(unknownCsv) ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-            scope_ctrl.replay().export_text() != "Captura exportada") return smoke_failure(__LINE__);
-        QFile unknownExport(unknownCsv);
-        if (!unknownExport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
-        const auto unknownContents = unknownExport.readAll();
-        if (!unknownContents.contains("SampleIndex,CH1_V,CH2_V,Gap\n0,1.00000,2.00000,0\n") ||
-            !unknownContents.contains("\n255,1.00000,2.00000,0\n256,3.00000,2.00000,0\n") ||
-            !unknownContents.endsWith("\n511,3.00000,2.00000,0\n"))
+            !QTest::qWaitFor([&] {
+                return scope_ctrl.replay().position_text() == "Bloco 0";
+            }) ||
+            scope_ctrl.replay().csv_loaded() ||
+            scope_ctrl.replay().drc_loaded() ||
+            scope_ctrl.sample_timing_available() ||
+            !scope_ctrl.replay().exportCsv(unknownCsv) || !QTest::qWaitFor([&] {
+                return !scope_ctrl.replay().export_busy();
+            }) ||
+            scope_ctrl.replay().export_text() != "Captura exportada") {
             return smoke_failure(__LINE__);
+        }
+        QFile unknownExport(unknownCsv);
+        if (!unknownExport.open(QIODevice::ReadOnly)) {
+            return smoke_failure(__LINE__);
+        }
+        const auto unknownContents = unknownExport.readAll();
+        if (!unknownContents.contains(
+                "SampleIndex,CH1_V,CH2_V,Gap\n0,1.00000,2.00000,0\n") ||
+            !unknownContents.contains(
+                "\n255,1.00000,2.00000,0\n256,3.00000,2.00000,0\n") ||
+            !unknownContents.endsWith("\n511,3.00000,2.00000,0\n")) {
+            return smoke_failure(__LINE__);
+        }
         QFile unknownReport(gapDir.filePath(QStringLiteral("unknown-clock.html")));
-        if (!scope_ctrl.exportHtmlReport(unknownReport.fileName(), {{"include_waveform_image", false}}) ||
-            !unknownReport.open(QIODevice::ReadOnly)) return smoke_failure(__LINE__);
+        if (!scope_ctrl.exportHtmlReport(unknownReport.fileName(),
+                                         {{"include_waveform_image", false}}) ||
+            !unknownReport.open(QIODevice::ReadOnly)) {
+            return smoke_failure(__LINE__);
+        }
         const auto reportContents = unknownReport.readAll();
         if (!reportContents.contains("Índice de amostra</span>") ||
-            !reportContents.contains(">Unknown</span>")) return smoke_failure(__LINE__);
-        if (!scope_ctrl.reference().valid() || scope_ctrl.reference().sample_rate() != 0.0 ||
-            scope_ctrl.reference().samples_copy() != std::vector<float>({-1, 0, 2}))
+            !reportContents.contains(">Unknown</span>")) {
             return smoke_failure(__LINE__);
+        }
+        if (!scope_ctrl.reference().valid() ||
+            scope_ctrl.reference().sample_rate() != 0.0 ||
+            scope_ctrl.reference().samples_copy() !=
+                std::vector<float>({-1, 0, 2})) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.reference().clear();
         QFile mixedTimingManifest(gapDir.filePath(QStringLiteral("mixed-clock.json")));
         const QByteArray mixedTimingJson = R"({"segments":[{"file_name":"unknown-clock.lsrec"}]})";
         if (!mixedTimingManifest.open(QIODevice::WriteOnly) ||
-            mixedTimingManifest.write(mixedTimingJson) != mixedTimingJson.size()) return smoke_failure(__LINE__);
+            mixedTimingManifest.write(mixedTimingJson) !=
+                mixedTimingJson.size()) {
+            return smoke_failure(__LINE__);
+        }
         mixedTimingManifest.close();
         auto* displayedTime = window->findChild<QQuickItem*>("replayExportDisplayedTimeItem");
         if (!scope_ctrl.replay().loadManifest(mixedTimingManifest.fileName()) ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay().indexing() &&
-                                         scope_ctrl.replay().position_text() == "Bloco 0"; }) ||
+            !QTest::qWaitFor([&] {
+                return !scope_ctrl.replay().indexing() &&
+                       scope_ctrl.replay().position_text() == "Bloco 0";
+            }) ||
             !displayedTime || displayedTime->isEnabled() ||
-            !scope_ctrl.replay().seekBlock(2) ||
-            !QTest::qWaitFor([&] { return scope_ctrl.replay().position_text() == "Bloco 1" &&
-                                         scope_ctrl.sample_timing_available(); })) return smoke_failure(__LINE__);
-        QFile timedExport(gapDir.filePath(QStringLiteral("timed-block.csv")));
-        if (!QTest::qWaitFor(exportFitsBanner) || !tapChannelControl(exportButton) ||
-            !QTest::qWaitFor([&] { return displayedTime->isVisible() && displayedTime->isEnabled(); }) ||
-            !tapChannelControl(displayedTime) ||
-            !QTest::qWaitFor([&] { return exportDialog->property("visible").toBool() &&
-                                         exportDialog->property("displayedBlockOnly").toBool() &&
-                                         exportDialog->property("timeReference").toString().isEmpty(); }) ||
-            !QMetaObject::invokeMethod(exportDialog, "close") ||
-            !exportDialog->setProperty("selectedFile", QUrl::fromLocalFile(timedExport.fileName())) ||
-            !QMetaObject::invokeMethod(exportDialog, "accepted") ||
-            !QTest::qWaitFor([&] { return !scope_ctrl.replay().export_busy(); }) ||
-            !timedExport.open(QIODevice::ReadOnly) ||
-            !timedExport.readAll().contains("Time_s,CH1_V,CH2_V,Gap\n0.000000000,3.00000,2.00000,0\n"))
+            !scope_ctrl.replay().seekBlock(2) || !QTest::qWaitFor([&] {
+                return scope_ctrl.replay().position_text() == "Bloco 1" &&
+                       scope_ctrl.sample_timing_available();
+            })) {
             return smoke_failure(__LINE__);
+        }
+        QFile timedExport(gapDir.filePath(QStringLiteral("timed-block.csv")));
+        if (!QTest::qWaitFor(exportFitsBanner) ||
+            !tapChannelControl(exportButton) || !QTest::qWaitFor([&] {
+                return displayedTime->isVisible() && displayedTime->isEnabled();
+            }) ||
+            !tapChannelControl(displayedTime) || !QTest::qWaitFor([&] {
+                return exportDialog->property("visible").toBool() &&
+                       exportDialog->property("displayedBlockOnly").toBool() &&
+                       exportDialog->property("timeReference")
+                           .toString()
+                           .isEmpty();
+            }) ||
+            !QMetaObject::invokeMethod(exportDialog, "close") ||
+            !exportDialog->setProperty(
+                "selectedFile", QUrl::fromLocalFile(timedExport.fileName())) ||
+            !QMetaObject::invokeMethod(exportDialog, "accepted") ||
+            !QTest::qWaitFor(
+                [&] { return !scope_ctrl.replay().export_busy(); }) ||
+            !timedExport.open(QIODevice::ReadOnly) ||
+            !timedExport.readAll().contains(
+                "Time_s,CH1_V,CH2_V,Gap\n0.000000000,3.00000,2.00000,0\n")) {
+            return smoke_failure(__LINE__);
+        }
         scope_ctrl.set_mode(0);
         scope_ctrl.stop();
         if (!QMetaObject::invokeMethod(captureDialog, "accepted") ||
             !captureStatus->property("visible").toBool() ||
             !captureStatus->property("text").toString().contains("#SIZE") ||
-            scope_ctrl.mode() != 0 || scope_ctrl.replay().csv_loaded())
+            scope_ctrl.mode() != 0 || scope_ctrl.replay().csv_loaded()) {
             return smoke_failure(__LINE__);
+        }
         auto knownClock = unknownClock;
         knownClock.time_quality = core::TimeQuality::HardwareClock;
-        for (size_t i = 0; i < knownClock.channels[0].size(); ++i)
+        for (size_t i = 0; i < knownClock.channels[0].size(); ++i) {
             knownClock.channels[0][i] = std::sin(static_cast<double>(i) * 0.1);
+        }
         xy.spectrum().set_enabled(true);
         xy.math().set_enabled(true);
         xy.xy().set_enabled(true);
         xy.update_channel_measurements(knownClock);
-        if (!xy.math().valid() || !xy.xy().valid()) return smoke_failure(__LINE__);
-        if (!xy.sample_timing_available() || xy.sample_timing_inferred()) return smoke_failure(__LINE__);
-        if (!QTest::qWaitFor([&] { return xy.spectrum().valid(); })) return smoke_failure(__LINE__);
+        if (!xy.math().valid() || !xy.xy().valid()) {
+            return smoke_failure(__LINE__);
+        }
+        if (!xy.sample_timing_available() || xy.sample_timing_inferred()) {
+            return smoke_failure(__LINE__);
+        }
+        if (!QTest::qWaitFor([&] { return xy.spectrum().valid(); })) {
+            return smoke_failure(__LINE__);
+        }
         xy.cursors().set_mode(3);
         xy.cursors().set_time1(0.001);
         xy.cursors().set_time2(0.002);
         xy.cursors().set_voltage1(1);
         xy.cursors().set_voltage2(2);
-        if (xy.cursors().delta_time() == "---") return smoke_failure(__LINE__);
+        if (xy.cursors().delta_time() == "---") {
+            return smoke_failure(__LINE__);
+        }
         xy.update_channel_measurements(unknownClock);
-        if (xy.sample_timing_available() || xy.sample_timing_inferred()) return smoke_failure(__LINE__);
-        if (xy.spectrum().valid() || xy.math().valid() || xy.xy().valid()) return smoke_failure(__LINE__);
-        if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() == "---") return smoke_failure(__LINE__);
+        if (xy.sample_timing_available() || xy.sample_timing_inferred()) {
+            return smoke_failure(__LINE__);
+        }
+        if (xy.spectrum().valid() || xy.math().valid() || xy.xy().valid()) {
+            return smoke_failure(__LINE__);
+        }
+        if (xy.cursors().delta_time() != "---" ||
+            xy.cursors().delta_voltage() == "---") {
+            return smoke_failure(__LINE__);
+        }
         xy.cursors().set_mode(4);
-        if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() != "---") return smoke_failure(__LINE__);
+        if (xy.cursors().delta_time() != "---" ||
+            xy.cursors().delta_voltage() != "---") {
+            return smoke_failure(__LINE__);
+        }
         xy.reference().capture(0);
-        if (!xy.reference().valid() || xy.reference().sample_rate() != 0.0) return smoke_failure(__LINE__);
+        if (!xy.reference().valid() || xy.reference().sample_rate() != 0.0) {
+            return smoke_failure(__LINE__);
+        }
         xy.cursors().set_source_index(9);
-        if (xy.cursors().delta_time() != "---" || xy.cursors().delta_voltage() != "---") return smoke_failure(__LINE__);
+        if (xy.cursors().delta_time() != "---" ||
+            xy.cursors().delta_voltage() != "---") {
+            return smoke_failure(__LINE__);
+        }
         xy.cursors().set_source_index(0);
         xy.cursors().set_mode(0);
         xy.math().set_enabled(false);
@@ -2760,8 +3653,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
         for (const auto& diagnosis : {xy.automotive().runIgnitionAnalysis(), xy.automotive().runCrankshaftAnalysis(),
                                      xy.automotive().runInjectorAnalysis(), xy.automotive().runCkpCmpCorrelation()}) {
             const auto reason = diagnosis.value("quality_assessment", diagnosis.value("diagnostic_summary"));
-            if (diagnosis.value("valid").toBool() || !reason.toString().contains("Taxa de amostragem"))
+            if (diagnosis.value("valid").toBool() ||
+                !reason.toString().contains("Taxa de amostragem")) {
                 return smoke_failure(__LINE__);
+            }
         }
         QQuickWindow xyWindow;
         xyWindow.setColor(Qt::black);
@@ -2784,12 +3679,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
         gapped.channels[1] = {0, 0, std::numeric_limits<float>::quiet_NaN(), 0, 0};
         xy.update_channel_measurements(gapped);
         xyWindow.show();
-        const auto cyan = [](const QImage& image, double relX) {
-            if (image.isNull()) return false;
+        const auto cyan = [](const QImage &image, double relX) {
+            if (image.isNull()) {
+                return false;
+            }
             const auto x = static_cast<int>(image.width() * relX);
             for (int y = image.height() / 2 - 2; y <= image.height() / 2 + 2; ++y) {
                 const auto color = image.pixelColor(x, y);
-                if (color.red() < 32 && color.green() > 100 && color.blue() > 140) return true;
+                if (color.red() < 32 && color.green() > 100 &&
+                    color.blue() > 140) {
+                    return true;
+                }
             }
             return false;
         };
@@ -2806,8 +3706,10 @@ static int run_quick_smoke(int argc, char* argv[]) {
         xy.setChannelVoltDiv(1, narrowScale);
         xy.setChannelVoltDiv(0, std::numeric_limits<double>::infinity());
         xy.setChannelOffset(1, std::numeric_limits<double>::quiet_NaN());
-        if (xy.getChannelVoltDiv(0) != narrowScale || xy.getChannelOffset(1) != 0.0)
+        if (xy.getChannelVoltDiv(0) != narrowScale ||
+            xy.getChannelOffset(1) != 0.0) {
             return smoke_failure(__LINE__);
+        }
         gapped.channels[0] = {0, std::numeric_limits<float>::max()};
         gapped.channels[1] = {0, 0};
         xy.update_channel_measurements(gapped);
@@ -2830,12 +3732,17 @@ static int run_quick_smoke(int argc, char* argv[]) {
         gapped.channels[0].assign(9, 0);
         gapped.channels[1] = {1, 1, 1, 0, 0, 0, 1, 1, 1};
         xy.update_channel_measurements(gapped);
-        const auto magenta = [](const QImage& image, double relX) {
-            if (image.isNull()) return false;
+        const auto magenta = [](const QImage &image, double relX) {
+            if (image.isNull()) {
+                return false;
+            }
             const auto x = static_cast<int>(image.width() * relX);
             for (int y = image.height() / 2 - 2; y <= image.height() / 2 + 2; ++y) {
                 const auto color = image.pixelColor(x, y);
-                if (color.red() > 140 && color.green() < 100 && color.blue() > 150) return true;
+                if (color.red() > 140 && color.green() < 100 &&
+                    color.blue() > 150) {
+                    return true;
+                }
             }
             return false;
         };

@@ -20,56 +20,75 @@ DigitalPatternModel::DigitalPatternModel(size_t num_points, double speed_us, uin
 }
 
 double DigitalPatternModel::frequency_hz() const noexcept {
-    if (speed_us_ <= 0.0 || num_points_ == 0) return 0.0;
+    if (speed_us_ <= 0.0 || num_points_ == 0) {
+        return 0.0;
+    }
     const double period_us = speed_us_ * static_cast<double>(num_points_);
     return 1'000'000.0 / period_us;
 }
 
 double DigitalPatternModel::rpm(bool degrees_720) const noexcept {
-    if (speed_us_ <= 0.0 || num_points_ == 0) return 0.0;
+    if (speed_us_ <= 0.0 || num_points_ == 0) {
+        return 0.0;
+    }
     const double mult = degrees_720 ? 120'000'000.0 : 60'000'000.0;
     return mult / (speed_us_ * static_cast<double>(num_points_));
 }
 
 bool DigitalPatternModel::set_point_count(size_t points) {
-    if (points == 0 || points > kMaxPoints) return false;
+    if (points == 0 || points > kMaxPoints) {
+        return false;
+    }
     num_points_ = static_cast<uint32_t>(points);
     return true;
 }
 
 bool DigitalPatternModel::set_track_count(uint16_t tracks) {
-    if (tracks != 3 && tracks != 5 && tracks != 8) return false;
+    if (tracks != 3 && tracks != 5 && tracks != 8) {
+        return false;
+    }
     num_tracks_ = tracks;
     return true;
 }
 
 bool DigitalPatternModel::set_step_us(double step_us) {
-    if (!std::isfinite(step_us) || step_us < kMinSpeedUs || step_us > kMaxSpeedUs) return false;
+    if (!std::isfinite(step_us) || step_us < kMinSpeedUs ||
+        step_us > kMaxSpeedUs) {
+        return false;
+    }
     speed_us_ = step_us;
     return true;
 }
 
 bool DigitalPatternModel::set_frequency_hz(double freq_hz) {
-    if (!std::isfinite(freq_hz) || freq_hz <= 0.0 || num_points_ == 0) return false;
+    if (!std::isfinite(freq_hz) || freq_hz <= 0.0 || num_points_ == 0) {
+        return false;
+    }
     const double period_us = 1'000'000.0 / freq_hz;
     const double step_us = period_us / static_cast<double>(num_points_);
     return set_step_us(step_us);
 }
 
 bool DigitalPatternModel::set_rpm(double engine_rpm, bool degrees_720) {
-    if (!std::isfinite(engine_rpm) || engine_rpm <= 0.0 || num_points_ == 0) return false;
+    if (!std::isfinite(engine_rpm) || engine_rpm <= 0.0 || num_points_ == 0) {
+        return false;
+    }
     const double mult = degrees_720 ? 120'000'000.0 : 60'000'000.0;
     const double step_us = mult / (static_cast<double>(num_points_) * engine_rpm);
     return set_step_us(step_us);
 }
 
 bool DigitalPatternModel::get_bit(size_t point, size_t track) const {
-    if (point >= num_points_ || track >= 8) return false;
+    if (point >= num_points_ || track >= 8) {
+        return false;
+    }
     return (words_[point] & (1 << track)) != 0;
 }
 
 bool DigitalPatternModel::set_bit(size_t point, size_t track, bool high) {
-    if (point >= num_points_ || track >= 8) return false;
+    if (point >= num_points_ || track >= 8) {
+        return false;
+    }
     if (high) {
         words_[point] |= static_cast<uint16_t>(1 << track);
     } else {
@@ -79,24 +98,32 @@ bool DigitalPatternModel::set_bit(size_t point, size_t track, bool high) {
 }
 
 bool DigitalPatternModel::toggle_bit(size_t point, size_t track) {
-    if (point >= num_points_ || track >= 8) return false;
+    if (point >= num_points_ || track >= 8) {
+        return false;
+    }
     words_[point] ^= static_cast<uint16_t>(1 << track);
     return true;
 }
 
 uint8_t DigitalPatternModel::get_point_mask(size_t point) const {
-    if (point >= num_points_) return 0;
+    if (point >= num_points_) {
+        return 0;
+    }
     return static_cast<uint8_t>(words_[point] & 0xFF);
 }
 
 bool DigitalPatternModel::set_point_mask(size_t point, uint8_t mask) {
-    if (point >= num_points_) return false;
+    if (point >= num_points_) {
+        return false;
+    }
     words_[point] = static_cast<uint16_t>(mask);
     return true;
 }
 
 void DigitalPatternModel::invert_track(size_t track) {
-    if (track >= 8) return;
+    if (track >= 8) {
+        return;
+    }
     const uint16_t mask = static_cast<uint16_t>(1 << track);
     for (size_t i = 0; i < num_points_; ++i) {
         words_[i] ^= mask;
@@ -104,16 +131,23 @@ void DigitalPatternModel::invert_track(size_t track) {
 }
 
 void DigitalPatternModel::set_track_level(size_t track, bool high) {
-    if (track >= 8) return;
+    if (track >= 8) {
+        return;
+    }
     const uint16_t mask = static_cast<uint16_t>(1 << track);
     for (size_t i = 0; i < num_points_; ++i) {
-        if (high) words_[i] |= mask;
-        else words_[i] &= static_cast<uint16_t>(~mask);
+        if (high) {
+            words_[i] |= mask;
+        } else {
+            words_[i] &= static_cast<uint16_t>(~mask);
+        }
     }
 }
 
 void DigitalPatternModel::set_track_pulse(size_t track, size_t start_point, size_t pulse_width, bool high) {
-    if (track >= 8 || start_point >= num_points_) return;
+    if (track >= 8 || start_point >= num_points_) {
+        return;
+    }
     const size_t end_point = std::min(static_cast<size_t>(num_points_), start_point + pulse_width);
     for (size_t i = start_point; i < end_point; ++i) {
         set_bit(i, track, high);
@@ -126,7 +160,9 @@ void DigitalPatternModel::clear_all() {
 
 std::vector<uint8_t> DigitalPatternModel::get_track_samples(size_t track) const {
     std::vector<uint8_t> result(num_points_, 0);
-    if (track >= 8) return result;
+    if (track >= 8) {
+        return result;
+    }
     const uint16_t mask = static_cast<uint16_t>(1 << track);
     for (size_t i = 0; i < num_points_; ++i) {
         result[i] = (words_[i] & mask) ? 1 : 0;
@@ -141,11 +177,21 @@ bool DigitalPatternModel::is_valid() const noexcept {
 }
 
 std::string DigitalPatternModel::validation_error() const {
-    if (num_points_ == 0) return "Quantidade de pontos não pode ser zero";
-    if (num_points_ > kMaxPoints) return "Quantidade de pontos excede limite de 1440";
-    if (!std::isfinite(speed_us_) || speed_us_ < kMinSpeedUs) return "Passo de tempo (step_us) inferior ao limite mínimo (1 µs)";
-    if (speed_us_ > kMaxSpeedUs) return "Passo de tempo (step_us) superior ao limite máximo (30 s)";
-    if (num_tracks_ != 3 && num_tracks_ != 5 && num_tracks_ != 8) return "Trilhas ativas devem ser 3, 5 ou 8";
+    if (num_points_ == 0) {
+        return "Quantidade de pontos não pode ser zero";
+    }
+    if (num_points_ > kMaxPoints) {
+        return "Quantidade de pontos excede limite de 1440";
+    }
+    if (!std::isfinite(speed_us_) || speed_us_ < kMinSpeedUs) {
+        return "Passo de tempo (step_us) inferior ao limite mínimo (1 µs)";
+    }
+    if (speed_us_ > kMaxSpeedUs) {
+        return "Passo de tempo (step_us) superior ao limite máximo (30 s)";
+    }
+    if (num_tracks_ != 3 && num_tracks_ != 5 && num_tracks_ != 8) {
+        return "Trilhas ativas devem ser 3, 5 ou 8";
+    }
     return "";
 }
 
@@ -220,11 +266,17 @@ DigitalPatternModel DigitalPatternModel::make_ckp_60_2(
 
         for (size_t pt = 0; pt < total_pts; ++pt) {
             double angle = static_cast<double>(pt) * deg_per_pt;
-            while (angle >= total_deg) angle -= total_deg;
+            while (angle >= total_deg) {
+                angle -= total_deg;
+            }
 
             double diff = angle - cmp_phase_deg;
-            while (diff < 0.0) diff += total_deg;
-            while (diff >= total_deg) diff -= total_deg;
+            while (diff < 0.0) {
+                diff += total_deg;
+            }
+            while (diff >= total_deg) {
+                diff -= total_deg;
+            }
 
             if (diff <= cmp_width_deg) {
                 model.set_bit(pt, cmp_track, true);
@@ -272,11 +324,17 @@ DigitalPatternModel DigitalPatternModel::make_ckp_36_1(
 
         for (size_t pt = 0; pt < total_pts; ++pt) {
             double angle = static_cast<double>(pt) * deg_per_pt;
-            while (angle >= total_deg) angle -= total_deg;
+            while (angle >= total_deg) {
+                angle -= total_deg;
+            }
 
             double diff = angle - cmp_phase_deg;
-            while (diff < 0.0) diff += total_deg;
-            while (diff >= total_deg) diff -= total_deg;
+            while (diff < 0.0) {
+                diff += total_deg;
+            }
+            while (diff >= total_deg) {
+                diff -= total_deg;
+            }
 
             if (diff <= cmp_width_deg) {
                 model.set_bit(pt, cmp_track, true);
@@ -294,7 +352,9 @@ DigitalPatternModel DigitalPatternModel::make_stepper_motor(
 {
     cycles = std::max(size_t(1), cycles);
     size_t steps_per_cycle = 4;
-    if (mode == StepperMode::HalfStep) steps_per_cycle = 8;
+    if (mode == StepperMode::HalfStep) {
+        steps_per_cycle = 8;
+    }
 
     size_t total_pts = std::min(kMaxPoints, steps_per_cycle * cycles);
     DigitalPatternModel model(total_pts, 1000.0, 8);
@@ -337,7 +397,9 @@ std::expected<DigitalPatternModel, std::string> DigitalPatternModel::load_squ_fi
         return std::unexpected("Falha ao decodificar formato SQU binário");
     }
     auto pattern = from_squ_pattern(*read_res);
-    if (!pattern.is_valid()) return std::unexpected(pattern.validation_error());
+    if (!pattern.is_valid()) {
+        return std::unexpected(pattern.validation_error());
+    }
     return pattern;
 }
 
@@ -346,8 +408,9 @@ std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::f
         return std::unexpected(validation_error());
     }
     core::StagedOutput staging;
-    if (!staging.prepare(path, true))
+    if (!staging.prepare(path, true)) {
         return std::unexpected("Falha ao preparar arquivo temporário para SQU");
+    }
     std::ofstream os(staging.file(), std::ios::binary);
     if (!os.is_open()) {
         const std::error_code error(errno, std::generic_category());
@@ -361,10 +424,12 @@ std::expected<void, std::string> DigitalPatternModel::save_squ_file(const std::f
         return std::unexpected("Erro de I/O ao gravar padrão SQU");
     }
     os.close();
-    if (!os)
+    if (!os) {
         return std::unexpected("Falha de I/O ao fechar o arquivo SQU");
-    if (!staging.publish(path, true))
+    }
+    if (!staging.publish(path, true)) {
         return std::unexpected("Falha ao substituir o arquivo SQU");
+    }
     return {};
 }
 
@@ -394,14 +459,18 @@ std::vector<uint8_t> DigitalPatternModel::to_protocol_bytes() const {
 }
 
 std::expected<protocol::DigitalPatternPackets, core::DeviceError> DigitalPatternModel::encode_packets() const {
-    if (!is_valid()) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (!is_valid()) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     auto bytes = to_protocol_bytes();
     protocol::DigitalPattern pat{ std::span<const uint8_t>(bytes.data(), bytes.size()) };
     return protocol::encode_digital_pattern(pat);
 }
 
 std::expected<std::array<uint8_t, 6>, core::DeviceError> DigitalPatternModel::encode_time_packet() const {
-    if (!is_valid()) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (!is_valid()) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     return protocol::encode_generator_time(speed_us_, static_cast<uint8_t>(num_tracks_));
 }
 

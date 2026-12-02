@@ -18,27 +18,37 @@ public:
     void render(const RenderState* state) override {
         auto* painter = static_cast<QPainter*>(window_->rendererInterface()->getResource(
             window_, QSGRendererInterface::PainterResource));
-        if (!painter) return;
-        if (const auto* clip = state->clipRegion()) painter->setClipRegion(*clip, Qt::IntersectClip);
+        if (!painter) {
+            return;
+        }
+        if (const auto *clip = state->clipRegion()) {
+            painter->setClipRegion(*clip, Qt::IntersectClip);
+        }
         painter->setTransform(matrix()->toTransform(), true);
         painter->setClipRect(bounds, Qt::IntersectClip);
         painter->setOpacity(inheritedOpacity());
         for (auto* layer = layers.firstChild(); layer; layer = layer->nextSibling()) {
             auto* node = static_cast<QSGGeometryNode*>(layer);
             const auto* geometry = node->geometry();
-            if (!geometry || geometry->vertexCount() < 2) continue;
+            if (!geometry || geometry->vertexCount() < 2) {
+                continue;
+            }
             const auto color = static_cast<QSGFlatColorMaterial*>(node->material())->color();
             const auto* vertices = geometry->vertexDataAsPoint2D();
             if (geometry->drawingMode() == QSGGeometry::DrawLines) {
                 painter->setPen(QPen(color, geometry->lineWidth()));
-                for (int i = 1; i < geometry->vertexCount(); i += 2)
-                    painter->drawLine(QPointF(vertices[i-1].x, vertices[i-1].y), QPointF(vertices[i].x, vertices[i].y));
+                for (int i = 1; i < geometry->vertexCount(); i += 2) {
+                    painter->drawLine(
+                        QPointF(vertices[i - 1].x, vertices[i - 1].y),
+                        QPointF(vertices[i].x, vertices[i].y));
+                }
             } else {
                 // A cosmetic trace uses the raster engine's single-pixel line path.
                 painter->setPen(QPen(color, 0));
                 points_.resize(geometry->vertexCount());
-                for (int i = 0; i < geometry->vertexCount(); ++i)
+                for (int i = 0; i < geometry->vertexCount(); ++i) {
                     points_[i] = QPointF(vertices[i].x, vertices[i].y);
+                }
                 painter->drawPolyline(points_.constData(), points_.size());
             }
         }
@@ -115,7 +125,9 @@ void WaveformSceneGraphItem::zoomAt(double z, double center_x_norm) {
 }
 
 void WaveformSceneGraphItem::set_pan(double p) {
-    if (!std::isfinite(p)) return;
+    if (!std::isfinite(p)) {
+        return;
+    }
     const double limit = std::abs(zoom_ - 1.0) * 0.5;
     p = std::clamp(p, -limit, limit);
     if (pan_ != p) {
@@ -158,7 +170,9 @@ QSGNode* WaveformSceneGraphItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNo
         oldNode = software;
         root = &software->layers;
     } else {
-        if (!oldNode) oldNode = new QSGNode();
+        if (!oldNode) {
+            oldNode = new QSGNode();
+        }
         root = oldNode;
     }
     if (!root->firstChild()) {
@@ -481,8 +495,11 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
     const auto visible = std::span(samples).subspan(begin, n_samples);
     if (!std::ranges::all_of(visible, [](float sample) { return std::isfinite(sample); })) {
         size_t vertices = 0;
-        for (size_t i = begin + 1; i < end; ++i)
-            if (std::isfinite(samples[i - 1]) && std::isfinite(samples[i])) vertices += 2;
+        for (size_t i = begin + 1; i < end; ++i) {
+            if (std::isfinite(samples[i - 1]) && std::isfinite(samples[i])) {
+                vertices += 2;
+            }
+        }
         auto* geom = ensure_geometry(node, static_cast<int>(vertices), QSGGeometry::DrawLines, 1.5f);
         auto* vertex = geom->vertexDataAsPoint2D();
         const auto append = [&](size_t i) {
@@ -490,7 +507,9 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
             (vertex++)->set(x_at(i), std::clamp(y, 0.0f, height));
         };
         for (size_t i = begin + 1; i < end; ++i) {
-            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) continue;
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) {
+                continue;
+            }
             append(i - 1);
             append(i);
         }
@@ -560,14 +579,18 @@ void WaveformSceneGraphItem::build_channel_geometry(QSGGeometryNode* node, const
 }
 
 void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node, float /*width*/, float height) {
-    if (!controller_) return;
+    if (!controller_) {
+        return;
+    }
 
     // Marcadores pentagonais pequenos na borda esquerda para cada canal ativo
     std::vector<QPointF> points;
     float y_mid = height * 0.5f;
 
     for (int i = 0; i < 8; ++i) {
-        if (!controller_->isChannelActive(i)) continue;
+        if (!controller_->isChannelActive(i)) {
+            continue;
+        }
         double offset = controller_->getChannelOffset(i);
         double v_div = controller_->getChannelVoltDiv(i);
         float pixels_per_volt = (height / 8.0f) / static_cast<float>(v_div);
@@ -591,7 +614,9 @@ void WaveformSceneGraphItem::build_ground_markers_geometry(QSGGeometryNode* node
 }
 
 void WaveformSceneGraphItem::build_trigger_line_geometry(QSGGeometryNode* node, float width, float height) {
-    if (!controller_) return;
+    if (!controller_) {
+        return;
+    }
 
     double trig_lvl = controller_->trigger_level();
     int trig_ch = controller_->trigger_channel();
@@ -640,8 +665,11 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
     size_t vertices = points.size();
     if (!uninterrupted) {
         vertices = 0;
-        for (size_t i = 1; i < points.size(); ++i)
-            if (points[i - 1].valid && points[i].valid) vertices += 2;
+        for (size_t i = 1; i < points.size(); ++i) {
+            if (points[i - 1].valid && points[i].valid) {
+                vertices += 2;
+            }
+        }
     }
     const auto mode = uninterrupted && vertices > 2 ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines;
     auto* geom = ensure_geometry(node, static_cast<int>(vertices), mode, 1.5f);
@@ -661,10 +689,14 @@ void WaveformSceneGraphItem::build_xy_geometry(QSGGeometryNode* node,
                    static_cast<float>(std::clamp(y, 0.0, double(height))));
     };
     if (uninterrupted) {
-        for (const auto& point : points) append(point);
+        for (const auto &point : points) {
+            append(point);
+        }
     } else {
         for (size_t i = 1; i < points.size(); ++i) {
-            if (!points[i - 1].valid || !points[i].valid) continue;
+            if (!points[i - 1].valid || !points[i].valid) {
+                continue;
+            }
             append(points[i - 1]);
             append(points[i]);
         }

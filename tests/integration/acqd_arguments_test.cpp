@@ -248,14 +248,18 @@ TEST(AcqdArgumentsTest, DescribeRateAndInvalidArguments) {
     EXPECT_EQ(read_str(sentinel), "keep existing recording");
 
     std::vector<std::vector<std::string>> errors;
-    for (const char* v : {"nan", "inf", "-1", "1second", "1e99999", ""})
+    for (const char *v : {"nan", "inf", "-1", "1second", "1e99999", ""}) {
         errors.push_back({"--duration", v});
-    for (const char* v : {"-1", "12.3", "2abc", "18446744073709551616"})
+    }
+    for (const char *v : {"-1", "12.3", "2abc", "18446744073709551616"}) {
         errors.push_back({"--samples", v});
-    for (const char* v : {"0", "9", "-2", "2foo", "1.5"})
+    }
+    for (const char *v : {"0", "9", "-2", "2foo", "1.5"}) {
         errors.push_back({"--channels", v});
-    for (const char* v : {"0", "1", "4097", "-8", "8x", ""})
+    }
+    for (const char *v : {"0", "1", "4097", "-8", "8x", ""}) {
         errors.push_back({"--queue-blocks", v});
+    }
 
     const std::vector<std::vector<std::string>> fixed_errors = {
         {"--rate", "-1"}, {"--rate", "1000"}, {"--rate", "2x"},

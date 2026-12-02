@@ -232,7 +232,9 @@ void test_fft_phase_sine_vs_cosine() {
 
     // Defasagem entre seno (-pi/2) e cosseno (0) no pico é de pi/2 (~1.5708 radianos = 90 graus)
     double diff = std::abs(phase_cos - phase_sin);
-    if (diff > std::numbers::pi) diff = 2.0 * std::numbers::pi - diff;
+    if (diff > std::numbers::pi) {
+        diff = 2.0 * std::numbers::pi - diff;
+    }
     TEST_ASSERT_NEAR(diff, std::numbers::pi / 2.0, 0.15);
 }
 
@@ -342,9 +344,12 @@ void test_oscilloscope_controller_async_fft_integration() {
         const auto point = value.toPointF();
         TEST_ASSERT(point.x() > previous_x);
         previous_x = point.x();
-        if (std::abs(point.x() * controller.spectrum().nyquist_frequency() - frequency) < 1e-6 &&
-            std::abs(point.y() - controller.spectrum().peak_magnitude()) < 1e-6)
+        if (std::abs(point.x() * controller.spectrum().nyquist_frequency() -
+                     frequency) < 1e-6 &&
+            std::abs(point.y() - controller.spectrum().peak_magnitude()) <
+                1e-6) {
             peak_found = true;
+        }
     }
     TEST_ASSERT(peak_found);
     TEST_ASSERT(controller.spectrum().envelope(16) == envelope);
@@ -352,9 +357,13 @@ void test_oscilloscope_controller_async_fft_integration() {
     TEST_ASSERT(controller.spectrum().envelope(16) == envelope);
 
     std::vector<double> published;
-    QObject::connect(&controller.spectrum(), &hantek::presentation::SpectrumEngine::resultUpdated, &loop, [&] {
-        if (controller.spectrum().valid()) published.push_back(controller.spectrum().peak_frequency());
-    });
+    QObject::connect(
+        &controller.spectrum(),
+        &hantek::presentation::SpectrumEngine::resultUpdated, &loop, [&] {
+            if (controller.spectrum().valid()) {
+                published.push_back(controller.spectrum().peak_frequency());
+            }
+        });
     controller.update_channel_measurements(batch);
     for (size_t i = 0; i < batch.channels[0].size(); ++i) {
         batch.channels[0][i] = static_cast<float>(std::sin(
@@ -409,18 +418,28 @@ void test_fft_unavailable_status() {
 void test_fft_untransformable_samples_while_pending() {
     hantek::presentation::SpectrumEngine engine;
     std::vector<float> sine(1024);
-    for (std::size_t i = 0; i < sine.size(); ++i) sine[i] = static_cast<float>(std::sin(0.1 * static_cast<double>(i)));
+    for (std::size_t i = 0; i < sine.size(); ++i) {
+        sine[i] = static_cast<float>(std::sin(0.1 * static_cast<double>(i)));
+    }
     double rate = 10'000.0;
-    engine.set_source([&](int, std::size_t) -> std::expected<hantek::presentation::SpectrumEngine::Input, QString> {
-        if (rate <= 0.0) return std::unexpected(QStringLiteral("Taxa de amostragem indisponível"));
-        return hantek::presentation::SpectrumEngine::Input{sine, rate};
-    });
+    engine.set_source(
+        [&](int, std::size_t)
+            -> std::expected<hantek::presentation::SpectrumEngine::Input,
+                             QString> {
+            if (rate <= 0.0) {
+                return std::unexpected(
+                    QStringLiteral("Taxa de amostragem indisponível"));
+            }
+            return hantek::presentation::SpectrumEngine::Input{sine, rate};
+        });
     engine.set_enabled(true);
     // Delivers completions until no calculation is pending (bounded for a hang).
     const auto settle = [&] {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (engine.pending() && std::chrono::steady_clock::now() < deadline)
+        while (engine.pending() &&
+               std::chrono::steady_clock::now() < deadline) {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        }
     };
     settle();
     TEST_ASSERT(engine.valid());
@@ -436,8 +455,9 @@ void test_fft_untransformable_samples_while_pending() {
 
 void test_fft_padding_nyquist_and_gaps() {
     std::vector<float> samples(256);
-    for (size_t i = 0; i < samples.size(); ++i)
+    for (size_t i = 0; i < samples.size(); ++i) {
         samples[i] = (i % 2 == 0) ? 1.0f : -1.0f;
+    }
     const auto nyquist = FftProcessor::compute(samples, 2000.0, FftWindowType::Rectangular,
         FftScaleType::DecibelsRms, 512);
     TEST_ASSERT(nyquist.valid && nyquist.magnitudes.size() == 257);
@@ -500,8 +520,10 @@ void test_fft_large_sizes_and_twiddle_stability() {
 
 void test_fft_plan_and_window_reconfiguration() {
     std::vector<float> samples(1024);
-    for (size_t i = 0; i < samples.size(); ++i)
-        samples[i] = static_cast<float>(std::sin(2.0 * std::numbers::pi * i / 64.0));
+    for (size_t i = 0; i < samples.size(); ++i) {
+        samples[i] =
+            static_cast<float>(std::sin(2.0 * std::numbers::pi * i / 64.0));
+    }
     const auto hanning = [&](size_t count) {
         return FftProcessor::compute(samples, 8192.0, FftWindowType::Hanning, FftScaleType::Linear, 1024, 0, count);
     };

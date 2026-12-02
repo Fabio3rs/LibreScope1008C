@@ -28,15 +28,21 @@ namespace {
 namespace {
 
 void require(bool value, const char* detail) {
-    if (!value) throw std::runtime_error(detail);
+    if (!value) {
+        throw std::runtime_error(detail);
+    }
 }
 
 bool connect_client(AcquisitionClient& client, const QString& endpoint, int ms = 5000) {
     QElapsedTimer t;
     t.start();
     while (t.elapsed() < ms) {
-        if (!client.is_connected()) client.connect_to(endpoint);
-        if (client.is_connected() || client.wait_connected(100)) return true;
+        if (!client.is_connected()) {
+            client.connect_to(endpoint);
+        }
+        if (client.is_connected() || client.wait_connected(100)) {
+            return true;
+        }
         QThread::msleep(10);
     }
     return false;
@@ -60,7 +66,9 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
     
     
     QTemporaryDir dir;
-    if (!dir.isValid()) FAIL() << "exit code 2";
+    if (!dir.isValid()) {
+        FAIL() << "exit code 2";
+    }
 #ifndef Q_OS_WIN
     QTemporaryDir runtime("/tmp/ls-runtime-XXXXXX");
     if (!runtime.isValid() || !qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()))) FAIL() << "exit code 2";
@@ -68,7 +76,9 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
     const auto name = "ls-churn-" + QUuid::createUuid().toString(QUuid::WithoutBraces);
     const auto endpoint = hantek::service::socket_name(name);
     const auto output = dir.filePath("sessions");
-    if (!QDir().mkpath(output)) FAIL() << "exit code 2";
+    if (!QDir().mkpath(output)) {
+        FAIL() << "exit code 2";
+    }
     QProcess daemon;
     daemon.setProcessChannelMode(QProcess::MergedChannels);
     daemon.start(QString::fromUtf8(LIBRESCOPE_TEST_ACQD_PATH), {"--serve", name, output});
@@ -99,11 +109,19 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
                 client->call<api::Subscribe>(shape(i % 2 == 0), [](auto) {});
                 clients.push_back(std::move(client));
             }
-            for (auto& client : clients) client->wait_for_frames(5);
-            for (int i = 0; i < batch; i += 2) clients[i]->call<api::Subscribe>(shape(false), [](auto) {});
-            for (auto& client : clients) client->wait_for_frames(2);
+            for (auto &client : clients) {
+                client->wait_for_frames(5);
+            }
+            for (int i = 0; i < batch; i += 2) {
+                clients[i]->call<api::Subscribe>(shape(false), [](auto) {});
+            }
+            for (auto &client : clients) {
+                client->wait_for_frames(2);
+            }
             // Abrupt close: the daemon sees EOF with subscriptions still active.
-            for (auto& client : clients) client->abort();
+            for (auto &client : clients) {
+                client->abort();
+            }
             clients.clear();
             require(daemon.state() == QProcess::Running, "daemon died during churn");
             require(control.call_sync<api::GetStatus>({}).has_value(), "daemon stopped answering during churn");
@@ -120,18 +138,25 @@ TEST(ServicePeerChurnTest, SubscriberChurn) {
         require(viewer.call_sync<api::Subscribe>(shape(false)).has_value(), "subscribe failed");
         QElapsedTimer t;
         t.start();
-        while (received.empty() && t.elapsed() < 3000) viewer.wait_for_frames(50);
+        while (received.empty() && t.elapsed() < 3000) {
+            viewer.wait_for_frames(50);
+        }
         require(!received.empty() && received.back().has_data, "first subscription got no frame");
         require(received.back().channels[0].analysis.empty(), "traces-only frame carried analysis");
         received.clear();
         require(viewer.call_sync<api::Subscribe>(shape(true)).has_value(), "re-subscribe failed");
         t.restart();
         const auto has_analysis = [&] {
-            for (const auto& f : received)
-                if (f.has_data && !f.channels[0].analysis.empty()) return true;
+            for (const auto &f : received) {
+                if (f.has_data && !f.channels[0].analysis.empty()) {
+                    return true;
+                }
+            }
             return false;
         };
-        while (!has_analysis() && t.elapsed() < 3000) viewer.wait_for_frames(50);
+        while (!has_analysis() && t.elapsed() < 3000) {
+            viewer.wait_for_frames(50);
+        }
         require(has_analysis(), "re-subscription with a new shape got no frame while stopped");
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n" << daemon.readAll().toStdString();

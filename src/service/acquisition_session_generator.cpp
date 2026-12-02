@@ -32,8 +32,11 @@ core::IDevice* AcquisitionSession::generator_device(std::string& error) {
         return nullptr;
     }
     if (!idle_device_) {
-        if (config_.device == api::Device::Usb) idle_device_ = std::make_unique<backends::UsbDevice>();
-        else idle_device_ = std::make_unique<backends::SimulatedDevice>();
+        if (config_.device == api::Device::Usb) {
+            idle_device_ = std::make_unique<backends::UsbDevice>();
+        } else {
+            idle_device_ = std::make_unique<backends::SimulatedDevice>();
+        }
         if (auto opened = idle_device_->open(); !opened) {
             error = device_error("failed to open device: ", opened.error());
             idle_device_.reset();
@@ -65,12 +68,18 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::generator_failure(std::strin
 rpc::Result<api::ServiceStatus> AcquisitionSession::configure_generator(const api::GeneratorConfig& c) {
     std::lock_guard lock(mutex_);
     refresh();
-    if (generator_.output_uncertain) return reject("confirm generator stop before configuring");
-    if (c.period_us < 1 || c.pattern.empty() || c.pattern.size() > protocol::DigitalPattern::editor_position_limit)
+    if (generator_.output_uncertain) {
+        return reject("confirm generator stop before configuring");
+    }
+    if (c.period_us < 1 || c.pattern.empty() ||
+        c.pattern.size() > protocol::DigitalPattern::editor_position_limit) {
         return generator_failure("invalid generator configuration parameters");
+    }
     std::string error;
     auto* device = generator_device(error);
-    if (!device) return generator_failure(error);
+    if (!device) {
+        return generator_failure(error);
+    }
     if (auto configured = device->configure_generator(c.period_us, c.pattern); !configured) {
         generator_.configured = false;
         return generator_failure(device_error("configure failed: ", configured.error()));
@@ -87,11 +96,17 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::configure_generator(const ap
 rpc::Result<api::ServiceStatus> AcquisitionSession::start_generator() {
     std::lock_guard lock(mutex_);
     refresh();
-    if (generator_.output_uncertain) return reject("confirm generator stop before starting");
-    if (!generator_.configured) return reject("configure the generator before starting");
+    if (generator_.output_uncertain) {
+        return reject("confirm generator stop before starting");
+    }
+    if (!generator_.configured) {
+        return reject("configure the generator before starting");
+    }
     std::string error;
     auto* device = generator_device(error);
-    if (!device) return generator_failure(error);
+    if (!device) {
+        return generator_failure(error);
+    }
     if (auto started = device->start_generator(); !started) {
         generator_.output_uncertain = true;
         return generator_failure(device_error("start failed: ", started.error()));
@@ -105,10 +120,14 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::start_generator() {
 rpc::Result<api::ServiceStatus> AcquisitionSession::stop_generator() {
     std::lock_guard lock(mutex_);
     refresh();
-    if (idle_device_ && !idle_device_->is_connected()) release_generator_device();
+    if (idle_device_ && !idle_device_->is_connected()) {
+        release_generator_device();
+    }
     std::string error;
     auto* device = generator_device(error);
-    if (!device) return generator_failure(error);
+    if (!device) {
+        return generator_failure(error);
+    }
     if (auto stopped = device->stop_generator(); !stopped) {
         generator_.output_uncertain = true;
         return generator_failure(device_error("stop failed: ", stopped.error()));
@@ -123,7 +142,9 @@ rpc::Result<api::ServiceStatus> AcquisitionSession::stop_generator() {
 rpc::Result<api::GeneratorReadback> AcquisitionSession::readback_generator() {
     std::lock_guard lock(mutex_);
     refresh();
-    if (generator_.output_uncertain) return reject("confirm generator stop before readback");
+    if (generator_.output_uncertain) {
+        return reject("confirm generator stop before readback");
+    }
     std::string error;
     auto* device = generator_device(error);
     if (!device) {
@@ -133,12 +154,16 @@ rpc::Result<api::GeneratorReadback> AcquisitionSession::readback_generator() {
     }
     auto pattern = device->readback_generator_pattern();
     if (!pattern) {
-        if (pattern.error() == core::DeviceError::NotSupported) return api::GeneratorReadback{status_locked(), false, {}};
+        if (pattern.error() == core::DeviceError::NotSupported) {
+            return api::GeneratorReadback{status_locked(), false, {}};
+        }
         generator_.origin = api::GeneratorOrigin::Unknown;
         generator_.error = device_error("readback failed: ", pattern.error());
         return reject(generator_.error);
     }
-    if (generator_pattern_ != *pattern) generator_.configured = false;
+    if (generator_pattern_ != *pattern) {
+        generator_.configured = false;
+    }
     generator_pattern_ = std::move(*pattern);
     generator_.points = static_cast<std::uint32_t>(generator_pattern_.size());
     generator_.origin = api::GeneratorOrigin::DeviceReported;

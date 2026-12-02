@@ -134,7 +134,9 @@ TEST(LsrecCompressionTest, AllCodecsRoundTrip) {
 
     std::vector<uint8_t> comp, dec;
     for (auto codec : {CodecId::None, CodecId::Zstd, CodecId::Lz4, CodecId::Lz4Hc, CodecId::Zlib, CodecId::Lzma2}) {
-        if (!is_codec_available(codec)) continue;
+        if (!is_codec_available(codec)) {
+            continue;
+        }
         const int lvl = (codec == CodecId::Zstd) ? 1 : (codec == CodecId::Lz4Hc ? 3 : 1);
         ASSERT_TRUE(ctx.compress(codec, lvl, raw_bytes, comp, 1, true)) << to_string(codec);
         ASSERT_TRUE(ctx.decompress(codec, comp, raw_bytes.size(), dec)) << to_string(codec);
@@ -702,7 +704,10 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
             for (size_t c = 0; c < 4; ++c) {
                 batch.raw_channels[c].assign(tmp.data() + c * 16384, tmp.data() + (c + 1) * 16384);
             }
-            if (b == 0) batch.raw_channels[0][7777] = 4095; // Narrow 1-sample spike transient!
+            if (b == 0) {
+                batch.raw_channels[0][7777] =
+                    4095; // Narrow 1-sample spike transient!
+            }
             if (b == 1) {
                 batch.trailing_adc_words = {111, 222};
                 batch.physical_scan_width = 4;
@@ -735,7 +740,9 @@ TEST(LsrecCompressionTest, BlockSplittingMonotonicDeadlinesCacheAndEnvelopes) {
     std::vector<float> emin, emax;
     ASSERT_TRUE(rd.get_overview_envelope(0, 4, emin, emax));
     float max_seen = 0.0f;
-    for (float v : emax) max_seen = std::max(max_seen, v);
+    for (float v : emax) {
+        max_seen = std::max(max_seen, v);
+    }
     EXPECT_GE(max_seen, 4094.5f); // Narrow spike preserved in overview envelope!
 
     // Exercise every byte-budgeted CacheUnit under tight budget
@@ -884,15 +891,21 @@ TEST(LsrecCompressionTest, IndependentMetadataIntegritySystematicRecoveryAndFaul
         ew.set_fault_injection({fp, 1});
         core::SampleBatch bt{};
         bt.sample_rate_hz = 100'000.0;
-        for (size_t c = 0; c < 4; ++c) bt.raw_channels[c].assign(3000, static_cast<uint16_t>(1000 + c));
+        for (size_t c = 0; c < 4; ++c) {
+            bt.raw_channels[c].assign(3000, static_cast<uint16_t>(1000 + c));
+        }
         bool saw_err = false;
         for (uint64_t seq = 0; seq < 6; ++seq) {
             bt.sequence_id = seq;
             if (!ew.append_batch(bt)) { saw_err = true; break; }
         }
         if (!saw_err) {
-            if (fp == WriterFaultPoint::FlushError && !ew.flush(false)) saw_err = true;
-            else if (!ew.finalize(recording::ClosureReason::Normal, true, false)) saw_err = true;
+            if (fp == WriterFaultPoint::FlushError && !ew.flush(false)) {
+                saw_err = true;
+            } else if (!ew.finalize(recording::ClosureReason::Normal, true,
+                                    false)) {
+                saw_err = true;
+            }
         }
         EXPECT_TRUE(saw_err) << "fault point " << int(fp);
         ew.abort_unclean();
@@ -966,7 +979,9 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
         std::memcpy(raw_idx.data(), entries.data(), entries.size() * sizeof(ArchEV2IndexEntry));
         std::memcpy(buf.data() + ft.index_offset, raw_idx.data(), raw_idx.size());
         ft.index_crc32 = recording::Crc32::calculate(raw_idx);
-        if (override_blocks) ft.total_blocks = *override_blocks;
+        if (override_blocks) {
+            ft.total_blocks = *override_blocks;
+        }
         ft.footer_crc32 = recording::Crc32::calculate(
             {reinterpret_cast<const uint8_t*>(&ft), offsetof(ArchEV2Footer, footer_crc32)});
         std::memcpy(buf.data() + buf.size() - sizeof(ft), &ft, sizeof(ft));
@@ -1026,8 +1041,12 @@ TEST(LsrecCompressionTest, HardenedValidationMalformedIndexesAndPostRotationArch
         EXPECT_TRUE(std::filesystem::exists(src)); // Original preserved!
         EXPECT_EQ(std::filesystem::file_size(src), src_size);
         // No staging or reconstruction leftovers next to the output.
-        for (const auto& e : std::filesystem::directory_iterator(dir))
-            EXPECT_EQ(e.path().filename().string().rfind(".librescope-output-", 0), std::string::npos) << e.path();
+        for (const auto &e : std::filesystem::directory_iterator(dir)) {
+            EXPECT_EQ(
+                e.path().filename().string().rfind(".librescope-output-", 0),
+                std::string::npos)
+                << e.path();
+        }
     }
     // 5. An existing destination is never replaced, and a broken source publishes nothing.
     {
@@ -1072,7 +1091,9 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
         const auto p = dir / "ts_clock.lsrecx";
         ASSERT_TRUE(ew.open(p, 400.0, 0x01, recording::SampleStorageFormat::RawAdc12_Int16, 400.0, 0,
                             recording::CaptureCreation::Replace, std::nullopt, std::nullopt, std::nullopt, o));
-        for (uint64_t s = 0; s < 25; ++s) ASSERT_TRUE(ew.append_batch(make_block(s)));
+        for (uint64_t s = 0; s < 25; ++s) {
+            ASSERT_TRUE(ew.append_batch(make_block(s)));
+        }
         EXPECT_FALSE(*ew.poll_deadline()); // The host clock plays no part.
         ASSERT_TRUE(ew.finalize());
         EXPECT_EQ(ew.stats().chunks_written, 3u);
@@ -1103,14 +1124,19 @@ TEST(LsrecCompressionTest, ChunkDeadlinePolicyAndFsyncCadence) {
         ASSERT_GE(size_after_open, std::streampos{0});
         {
             recording::RecordingQueue q(
-                [&](const core::SampleBatch& b) { return ew.append_batch(b); },
+                [&](const core::SampleBatch &b) { return ew.append_batch(b); },
                 [&]() -> std::expected<void, core::DeviceError> {
-                    if (auto d = ew.poll_deadline(); !d) return std::unexpected(d.error());
+                    if (auto d = ew.poll_deadline(); !d) {
+                        return std::unexpected(d.error());
+                    }
                     return ew.flush(false);
                 },
-                recording::QueueOverflowPolicy::StopOnOverflow, 64, std::chrono::milliseconds(50),
+                recording::QueueOverflowPolicy::StopOnOverflow, 64,
+                std::chrono::milliseconds(50),
                 [&] { return ew.pending_blocks() > 0; });
-            for (uint64_t s = 0; s < 3; ++s) ASSERT_TRUE(q.submit(make_block(s)));
+            for (uint64_t s = 0; s < 3; ++s) {
+                ASSERT_TRUE(q.submit(make_block(s)));
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(600));
             EXPECT_GT(visible_file_size(), size_after_open);
             q.finish();
@@ -1158,8 +1184,10 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
             batch.sequence_id = b;
             batch.sample_rate_hz = 200'000.0;
             generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, pts, b * pts, 77, tmp);
-            for (size_t c = 0; c < 4; ++c)
-                batch.raw_channels[c].assign(tmp.data() + c * pts, tmp.data() + (c + 1) * pts);
+            for (size_t c = 0; c < 4; ++c) {
+                batch.raw_channels[c].assign(tmp.data() + c * pts,
+                                             tmp.data() + (c + 1) * pts);
+            }
             ASSERT_TRUE(w.write_batch(batch));
         }
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
@@ -1185,8 +1213,10 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
     }
     // A middle fragment of block 0: its chunk starts after sample 0 and ends before the block end.
     size_t victim = idx.size();
-    for (size_t i = 0; i < idx.size(); ++i)
-        if (idx[i].first_sample_offset > 0 && idx[i].first_sample_offset + idx[i].total_samples_per_ch < pts) { victim = i; break; }
+    for (size_t i = 0; i < idx.size(); ++i) {
+        if (idx[i].first_sample_offset > 0 && idx[i].first_sample_offset + idx[i].total_samples_per_ch < pts) { victim = i; break;
+        }
+    }
     ASSERT_LT(victim, idx.size());
     auto bytes = read_bytes(packed);
     const auto off = idx[victim].file_offset + idx[victim].chunk_total_bytes - 16; // inside the payload
@@ -1217,7 +1247,9 @@ TEST(LsrecCompressionTest, CorruptedSplitFragmentIsNeverReassembledAsValid) {
     std::vector<core::SampleBatch> win;
     const bool ok = rd.read_sample_window(0, pts, win);
     size_t returned = 0;
-    for (const auto& b : win) returned += b.raw_channels[0].size();
+    for (const auto &b : win) {
+        returned += b.raw_channels[0].size();
+    }
     EXPECT_FALSE(ok && returned == pts) << "a damaged block came back as " << returned << " contiguous samples";
 }
 
@@ -1235,7 +1267,10 @@ TEST(LsrecCompressionTest, CacheBudgetCountsPerBatchOverheadOfSmallBlocks) {
             core::SampleBatch batch{};
             batch.sequence_id = b;
             batch.sample_rate_hz = 100.0;
-            for (size_t c = 0; c < 8; ++c) batch.raw_channels[c].assign(2, static_cast<uint16_t>(2048 + b % 7 + c));
+            for (size_t c = 0; c < 8; ++c) {
+                batch.raw_channels[c].assign(
+                    2, static_cast<uint16_t>(2048 + b % 7 + c));
+            }
             ASSERT_TRUE(w.write_batch(batch));
         }
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
@@ -1288,7 +1323,10 @@ ArchEV2BlockMeta slice(uint64_t seq, BlockSplitState state, uint32_t pts = 4, ui
 core::SampleBatch slice_batch(const ArchEV2BlockMeta& m) {
     core::SampleBatch b{};
     b.sequence_id = m.seq_id;
-    for (size_t c = 0; c < 2; ++c) b.raw_channels[c].assign(m.points_per_channel, static_cast<uint16_t>(c + 1));
+    for (size_t c = 0; c < 2; ++c) {
+        b.raw_channels[c].assign(m.points_per_channel,
+                                 static_cast<uint16_t>(c + 1));
+    }
     b.trailing_adc_words.assign(m.trailing_adc_words, 7);
     return b;
 }
@@ -1296,8 +1334,11 @@ core::SampleBatch slice_batch(const ArchEV2BlockMeta& m) {
 // Feeds slices; returns the sequences of the blocks delivered.
 std::vector<uint64_t> feed(SplitReassembler& r, const std::vector<ArchEV2BlockMeta>& slices) {
     std::vector<uint64_t> out;
-    for (const auto& m : slices)
-        if (r.push(m, slice_batch(m))) out.push_back(r.meta().seq_id);
+    for (const auto &m : slices) {
+        if (r.push(m, slice_batch(m))) {
+            out.push_back(r.meta().seq_id);
+        }
+    }
     return out;
 }
 } // namespace
@@ -1373,7 +1414,9 @@ TEST(LsrecCompressionTest, SplitReassemblerStateMachine) {
         // An endless run of SplitMid cannot grow past the payload limit.
         SplitReassembler r(true, 64);  // 2 channels * 4 points * 2 bytes = 16 bytes per slice
         std::vector<ArchEV2BlockMeta> run{slice(1, S::SplitStart)};
-        for (int i = 0; i < 100; ++i) run.push_back(slice(1, S::SplitMid));
+        for (int i = 0; i < 100; ++i) {
+            run.push_back(slice(1, S::SplitMid));
+        }
         run.push_back(slice(1, S::SplitEnd));
         EXPECT_TRUE(feed(r, run).empty());
         EXPECT_LE(r.channel_bytes()[0].size(), 64u);
@@ -1406,8 +1449,10 @@ TEST(LsrecCompressionTest, MissingSplitStartKeepsTrailerOutAndClassification) {
             batch.sequence_id = b;
             batch.sample_rate_hz = 200'000.0;
             generate_synthetic_samples_raw16(SyntheticSignalKind::Sine, 4, pts, b * pts, 77, tmp);
-            for (size_t c = 0; c < 4; ++c)
-                batch.raw_channels[c].assign(tmp.data() + c * pts, tmp.data() + (c + 1) * pts);
+            for (size_t c = 0; c < 4; ++c) {
+                batch.raw_channels[c].assign(tmp.data() + c * pts,
+                                             tmp.data() + (c + 1) * pts);
+            }
             ASSERT_TRUE(w.write_batch(batch));
         }
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
@@ -1475,7 +1520,9 @@ TEST(LsrecCompressionTest, ComparingByteSinkChecksBytesAndLength) {
     const auto dir = make_temp_subdir("comparing_sink");
     const auto file = dir / "expected.bin";
     std::vector<uint8_t> data(200'000);
-    for (size_t i = 0; i < data.size(); ++i) data[i] = static_cast<uint8_t>(i * 31u);
+    for (size_t i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<uint8_t>(i * 31u);
+    }
     write_bytes(file, data);
     const std::span<const uint8_t> all(data);
     {
@@ -1656,7 +1703,10 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
             core::SampleBatch b{};
             b.sequence_id = seq;
             b.sample_rate_hz = 100'000.0;
-            for (size_t c = 0; c < 4; ++c) b.raw_channels[c].assign(500, static_cast<uint16_t>(1000 + seq + c));
+            for (size_t c = 0; c < 4; ++c) {
+                b.raw_channels[c].assign(500,
+                                         static_cast<uint16_t>(1000 + seq + c));
+            }
             ASSERT_TRUE(w.write_batch(b));
         }
         ASSERT_TRUE(w.close(false, recording::ClosureReason::Normal, true, false));
@@ -1707,6 +1757,10 @@ TEST(LsrecCompressionTest, PostRotationClassifiesSourceWithProductionAudit) {
     EXPECT_TRUE(reconstruction.source_trailer_invalid);
     EXPECT_TRUE(reconstruction.lsrec_trailer_restored);
     // No uncompressed reconstruction is left, or was needed, next to the output.
-    for (const auto& e : std::filesystem::directory_iterator(dir))
-        EXPECT_EQ(e.path().extension() == ".lsrec" && e.path().stem() == "reconstructed", false) << e.path();
+    for (const auto &e : std::filesystem::directory_iterator(dir)) {
+        EXPECT_EQ(e.path().extension() == ".lsrec" &&
+                      e.path().stem() == "reconstructed",
+                  false)
+            << e.path();
+    }
 }

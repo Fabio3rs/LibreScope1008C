@@ -98,8 +98,12 @@ private:
         batch.has_discontinuity = false;
         batch.gap_duration_ns = 0;
         batch.physical_scan_width = 0;
-        for (auto& ch : batch.channels) ch.clear();
-        for (auto& raw : batch.raw_channels) raw.clear();
+        for (auto &ch : batch.channels) {
+            ch.clear();
+        }
+        for (auto &raw : batch.raw_channels) {
+            raw.clear();
+        }
         batch.trailing_adc_words.clear();
     }
 

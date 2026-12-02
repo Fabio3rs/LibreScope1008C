@@ -42,7 +42,9 @@ public:
         }
 
         int rc = libusb_init(&ctx_);
-        if (rc < 0) return std::unexpected(device_error(rc));
+        if (rc < 0) {
+            return std::unexpected(device_error(rc));
+        }
 
         libusb_device** devices = nullptr;
         const auto count = libusb_get_device_list(ctx_, &devices);
@@ -84,7 +86,9 @@ public:
 
     void close() {
         if (dev_handle_) {
-            if (claimed_) libusb_release_interface(dev_handle_, INTERFACE_NUMBER);
+            if (claimed_) {
+                libusb_release_interface(dev_handle_, INTERFACE_NUMBER);
+            }
             claimed_ = false;
             libusb_close(dev_handle_);
             dev_handle_ = nullptr;
@@ -100,19 +104,28 @@ public:
     }
 
     [[nodiscard]] std::string serial_number() const {
-        if (!dev_handle_) return {};
+        if (!dev_handle_) {
+            return {};
+        }
         libusb_device_descriptor descriptor{};
-        if (libusb_get_device_descriptor(libusb_get_device(dev_handle_), &descriptor) < 0 ||
-            descriptor.iSerialNumber == 0) return {};
+        if (libusb_get_device_descriptor(libusb_get_device(dev_handle_),
+                                         &descriptor) < 0 ||
+            descriptor.iSerialNumber == 0) {
+            return {};
+        }
         std::array<unsigned char, 256> serial{};
         const auto length = libusb_get_string_descriptor_ascii(
             dev_handle_, descriptor.iSerialNumber, serial.data(), static_cast<int>(serial.size()));
-        if (length <= 0 || static_cast<size_t>(length) > serial.size()) return {};
+        if (length <= 0 || static_cast<size_t>(length) > serial.size()) {
+            return {};
+        }
         const auto end = serial.begin() + length;
         // The ASCII descriptor can contain control bytes on this device.
         if (!std::all_of(serial.begin(), end, [](unsigned char byte) {
                 return byte >= 0x20 && byte <= 0x7e;
-            })) return {};
+            })) {
+            return {};
+        }
         return {reinterpret_cast<const char*>(serial.data()), static_cast<size_t>(length)};
     }
 
@@ -124,8 +137,10 @@ public:
             return std::unexpected(core::DeviceError::InvalidState);
         }
 
-        if (data.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+        if (data.size() >
+            static_cast<size_t>(std::numeric_limits<int>::max())) {
             return std::unexpected(core::DeviceError::InvalidParameter);
+        }
 
         int transferred = 0;
         int rc = libusb_bulk_transfer(
@@ -137,7 +152,9 @@ public:
             timeout_ms
         );
 
-        if (rc < 0) return std::unexpected(device_error(rc));
+        if (rc < 0) {
+            return std::unexpected(device_error(rc));
+        }
         if (static_cast<size_t>(transferred) != data.size()) {
             return std::unexpected(core::DeviceError::CommunicationFailed);
         }
@@ -153,8 +170,10 @@ public:
             return std::unexpected(core::DeviceError::InvalidState);
         }
 
-        if (buffer.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+        if (buffer.size() >
+            static_cast<size_t>(std::numeric_limits<int>::max())) {
             return std::unexpected(core::DeviceError::InvalidParameter);
+        }
 
         int transferred = 0;
         int rc = libusb_bulk_transfer(
@@ -166,7 +185,9 @@ public:
             timeout_ms
         );
 
-        if (rc < 0) return std::unexpected(device_error(rc));
+        if (rc < 0) {
+            return std::unexpected(device_error(rc));
+        }
         return static_cast<size_t>(transferred);
     }
 

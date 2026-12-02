@@ -214,12 +214,24 @@ std::expected<ChildProcess, std::string> ChildProcess::start(const ProcessOption
     HANDLE dev_null = INVALID_HANDLE_VALUE;
 
     auto close_temp_handles = [&]() {
-        if (stdout_read) CloseHandle(stdout_read);
-        if (stdout_write) CloseHandle(stdout_write);
-        if (stderr_read) CloseHandle(stderr_read);
-        if (stderr_write) CloseHandle(stderr_write);
-        if (log_handle != INVALID_HANDLE_VALUE) CloseHandle(log_handle);
-        if (dev_null != INVALID_HANDLE_VALUE) CloseHandle(dev_null);
+        if (stdout_read) {
+            CloseHandle(stdout_read);
+        }
+        if (stdout_write) {
+            CloseHandle(stdout_write);
+        }
+        if (stderr_read) {
+            CloseHandle(stderr_read);
+        }
+        if (stderr_write) {
+            CloseHandle(stderr_write);
+        }
+        if (log_handle != INVALID_HANDLE_VALUE) {
+            CloseHandle(log_handle);
+        }
+        if (dev_null != INVALID_HANDLE_VALUE) {
+            CloseHandle(dev_null);
+        }
     };
 
     dev_null = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
@@ -287,15 +299,27 @@ std::expected<ChildProcess, std::string> ChildProcess::start(const ProcessOption
         &si,
         &pi);
 
-    if (stdout_write) CloseHandle(stdout_write);
-    if (stderr_write) CloseHandle(stderr_write);
-    if (log_handle != INVALID_HANDLE_VALUE) CloseHandle(log_handle);
-    if (dev_null != INVALID_HANDLE_VALUE) CloseHandle(dev_null);
+    if (stdout_write) {
+        CloseHandle(stdout_write);
+    }
+    if (stderr_write) {
+        CloseHandle(stderr_write);
+    }
+    if (log_handle != INVALID_HANDLE_VALUE) {
+        CloseHandle(log_handle);
+    }
+    if (dev_null != INVALID_HANDLE_VALUE) {
+        CloseHandle(dev_null);
+    }
 
     if (!ok) {
         const DWORD err = GetLastError();
-        if (stdout_read) CloseHandle(stdout_read);
-        if (stderr_read) CloseHandle(stderr_read);
+        if (stdout_read) {
+            CloseHandle(stdout_read);
+        }
+        if (stderr_read) {
+            CloseHandle(stderr_read);
+        }
         return std::unexpected("CreateProcessW failed with error " + std::to_string(err));
     }
 
@@ -395,8 +419,12 @@ void ChildProcess::cleanup() noexcept {
         }
     }
     impl_->join_readers();
-    if (impl_->thread) CloseHandle(impl_->thread);
-    if (impl_->process) CloseHandle(impl_->process);
+    if (impl_->thread) {
+        CloseHandle(impl_->thread);
+    }
+    if (impl_->process) {
+        CloseHandle(impl_->process);
+    }
     delete impl_;
     impl_ = nullptr;
 }

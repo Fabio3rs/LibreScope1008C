@@ -97,8 +97,9 @@ TEST(CaptureRotationTest, RotationPreservesRawTransforms) {
     RotatingCaptureWriter writer;
     ASSERT_TRUE(writer.open(base, 50'000, 1, SampleStorageFormat::RawAdc12_Int16,
                             50'000, 0, CaptureCreation::Exclusive, {}, policy, transforms).has_value());
-    for (uint64_t i = 0; i < 3; ++i)
+    for (uint64_t i = 0; i < 3; ++i) {
         ASSERT_TRUE(writer.write_batch(make_batch(i, 200, 1)).has_value());
+    }
     ASSERT_TRUE(writer.close().has_value());
     const auto segments = writer.segments();
     ASSERT_EQ(segments.size(), 3u);
@@ -437,8 +438,10 @@ TEST(CaptureRotationTest, ManifestReplacementFailureKeepsCheckpoint) {
         ASSERT_TRUE(reader.open(directory / name).has_value());
         EXPECT_EQ(reader.audit_integrity().status, CaptureIntegrityStatus::Complete);
     }
-    for (const auto& entry : std::filesystem::directory_iterator(directory))
-        EXPECT_FALSE(entry.path().filename().string().starts_with(".librescope-output-"));
+    for (const auto &entry : std::filesystem::directory_iterator(directory)) {
+        EXPECT_FALSE(entry.path().filename().string().starts_with(
+            ".librescope-output-"));
+    }
 }
 #endif
 
@@ -480,10 +483,13 @@ TEST(CaptureRotationTest, DiskReserveDuringSegmentSwitch) {
 
     policy.min_disk_free_bytes = 100;
     bool probe_failed = false;
-    writer.set_disk_space_provider([&](const auto&) -> std::optional<uint64_t> {
-        if (probe_failed) return std::nullopt;
-        return 200;
-    });
+    writer.set_disk_space_provider(
+        [&](const auto &) -> std::optional<uint64_t> {
+            if (probe_failed) {
+                return std::nullopt;
+            }
+            return 200;
+        });
     ASSERT_TRUE(open("probe-failure.lsrec").has_value());
     ASSERT_TRUE(writer.write_batch(make_batch(0, 4, 1)).has_value());
     probe_failed = true;
@@ -553,10 +559,14 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         RotatingCaptureWriter writer;
         ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
                                 CaptureCreation::Exclusive, std::nullopt, policy).has_value());
-        for (uint64_t i = 0; i < 8; ++i) ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
+        for (uint64_t i = 0; i < 8; ++i) {
+            ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
+        }
         // The writer may be moved mid-session; queued syncs do not refer to it.
         RotatingCaptureWriter moved = std::move(writer);
-        for (uint64_t i = 8; i < 15; ++i) ASSERT_TRUE(moved.write_batch(make_batch(i)).has_value());
+        for (uint64_t i = 8; i < 15; ++i) {
+            ASSERT_TRUE(moved.write_batch(make_batch(i)).has_value());
+        }
         EXPECT_EQ(moved.max_segment_sync_ns() > 0, background);
         ASSERT_TRUE(moved.close(ClosureReason::Normal).has_value());
 
@@ -585,7 +595,9 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         bool failed = false;
         for (uint64_t i = 0; i < 400 && !failed; ++i) {
             failed = !writer.write_batch(make_batch(i)).has_value();
-            if (!failed) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (!failed) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
         }
         EXPECT_TRUE(failed);
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
@@ -602,7 +614,9 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         ASSERT_TRUE(writer.open(base, 50'000.0, 0xFF, SampleStorageFormat::Float32_Volts, 50'000.0, 0,
                                 CaptureCreation::Exclusive, std::nullopt, policy).has_value());
         std::ofstream(writer.manifest_path()) << "{\"foreign\":true}";
-        for (uint64_t i = 0; i < 3; ++i) ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
+        for (uint64_t i = 0; i < 3; ++i) {
+            ASSERT_TRUE(writer.write_batch(make_batch(i)).has_value());
+        }
         ASSERT_GE(writer.segments().size(), 1u) << "the third batch must have rotated a segment";
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());
         const auto manifest = read_manifest(writer.manifest_path());
@@ -626,7 +640,9 @@ TEST(CaptureRotationTest, BackgroundSegmentSyncKeepsManifestOrderAndReportsFailu
         bool failed = false;
         for (uint64_t i = 0; i < 400 && !failed; ++i) {
             failed = !writer.write_batch(make_batch(i)).has_value();
-            if (!failed) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            if (!failed) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
         }
         ASSERT_TRUE(failed);
         EXPECT_FALSE(writer.close(ClosureReason::Normal).has_value());

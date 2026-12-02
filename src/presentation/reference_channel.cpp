@@ -20,7 +20,9 @@ void ReferenceChannel::set(dsp::ReferenceTrace trace, bool enabled) {
 }
 
 void ReferenceChannel::set_enabled(bool enabled) {
-    if (store_.set_enabled(enabled)) emit changed();
+    if (store_.set_enabled(enabled)) {
+        emit changed();
+    }
 }
 
 QString ReferenceChannel::name() const {
@@ -39,7 +41,9 @@ double ReferenceChannel::volt_div() const {
     return read([](const auto& r) { return r.display_volt_div; });
 }
 void ReferenceChannel::set_volt_div(double volts_per_div) {
-    if (volts_per_div <= 0.0) return;
+    if (volts_per_div <= 0.0) {
+        return;
+    }
     store_.update([&](auto& r) { r.display_volt_div = volts_per_div; });
     emit changed();
 }
@@ -58,15 +62,21 @@ bool ReferenceChannel::valid() const {
 }
 
 void ReferenceChannel::set_file_error(QString error) {
-    if (file_error_ == error) return;
+    if (file_error_ == error) {
+        return;
+    }
     file_error_ = std::move(error);
     emit fileErrorChanged();
 }
 
 void ReferenceChannel::capture(int channel) {
-    if (!capture_) return;
+    if (!capture_) {
+        return;
+    }
     auto trace = capture_(channel);
-    if (!trace) return set_file_error(trace.error());
+    if (!trace) {
+        return set_file_error(trace.error());
+    }
     set(std::move(*trace));
     set_file_error({});
 }
@@ -90,7 +100,9 @@ bool ReferenceChannel::saveRfc(const QString& path) {
 
 bool ReferenceChannel::loadAmr(const QString& path, int channel, double sample_rate) {
     auto trace = dsp::ReferenceManager::load_from_amr_file(reference_path(path), channel, sample_rate);
-    if (!trace) return false;
+    if (!trace) {
+        return false;
+    }
     set(std::move(*trace));
     return true;
 }
@@ -104,42 +116,74 @@ QList<double> ReferenceChannel::samples() const {
     return read([](const auto& r) {
         QList<double> list;
         list.reserve(static_cast<qsizetype>(r.samples.size()));
-        for (float v : r.samples) list.append(static_cast<double>(v));
+        for (float v : r.samples) {
+            list.append(static_cast<double>(v));
+        }
         return list;
     });
 }
 
 QString ReferenceChannel::measurement(const QString& param) const {
     const auto ref = snapshot();
-    if (ref.empty()) return "---";
+    if (ref.empty()) {
+        return "---";
+    }
 
     const auto& s = ref.statistics;
     const QString unit = QString::fromStdString(std::string(core::to_string(ref.unit)));
     const QString p = param.trimmed().toLower();
 
     auto format_time = [](float t_sec) -> QString {
-        if (t_sec >= 1.0f) return QString::number(t_sec, 'f', 3) + " s";
-        if (t_sec >= 1e-3f) return QString::number(t_sec * 1e3f, 'f', 2) + " ms";
-        if (t_sec >= 1e-6f) return QString::number(t_sec * 1e6f, 'f', 1) + " µs";
+        if (t_sec >= 1.0f) {
+            return QString::number(t_sec, 'f', 3) + " s";
+        }
+        if (t_sec >= 1e-3f) {
+            return QString::number(t_sec * 1e3f, 'f', 2) + " ms";
+        }
+        if (t_sec >= 1e-6f) {
+            return QString::number(t_sec * 1e6f, 'f', 1) + " µs";
+        }
         return QString::number(t_sec * 1e9f, 'f', 0) + " ns";
     };
 
     auto format_freq = [](float f_hz) -> QString {
-        if (f_hz >= 1e6f) return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
-        if (f_hz >= 1e3f) return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
+        if (f_hz >= 1e6f) {
+            return QString::number(f_hz / 1e6f, 'f', 3) + " MHz";
+        }
+        if (f_hz >= 1e3f) {
+            return QString::number(f_hz / 1e3f, 'f', 3) + " kHz";
+        }
         return QString::number(f_hz, 'f', 1) + " Hz";
     };
 
     // 12 Medidas de Nível
-    if (p == "vpp" || p == "pp") return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
-    if (p == "vmax" || p == "max") return QString::number(s.max_volts, 'f', 2) + " " + unit;
-    if (p == "vmin" || p == "min") return QString::number(s.min_volts, 'f', 2) + " " + unit;
-    if (p == "vmean" || p == "mean") return QString::number(s.mean_volts, 'f', 2) + " " + unit;
-    if (p == "vamp" || p == "amp") return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
-    if (p == "vtop" || p == "top") return QString::number(s.top_volts, 'f', 2) + " " + unit;
-    if (p == "vbase" || p == "base") return QString::number(s.base_volts, 'f', 2) + " " + unit;
-    if (p == "vmid" || p == "mid") return QString::number(s.mid_volts, 'f', 2) + " " + unit;
-    if (p == "vrms" || p == "rms") return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    if (p == "vpp" || p == "pp") {
+        return QString::number(s.vpp_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vmax" || p == "max") {
+        return QString::number(s.max_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vmin" || p == "min") {
+        return QString::number(s.min_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vmean" || p == "mean") {
+        return QString::number(s.mean_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vamp" || p == "amp") {
+        return QString::number(s.vamp_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vtop" || p == "top") {
+        return QString::number(s.top_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vbase" || p == "base") {
+        return QString::number(s.base_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vmid" || p == "mid") {
+        return QString::number(s.mid_volts, 'f', 2) + " " + unit;
+    }
+    if (p == "vrms" || p == "rms") {
+        return QString::number(s.rms_volts, 'f', 2) + " " + unit;
+    }
     if (p == "vcrms" || p == "crms" || p == "cycle_rms") {
         return s.cycle_rms_valid ? QString::number(s.cycle_rms_volts, 'f', 2) + " " + unit : "---";
     }

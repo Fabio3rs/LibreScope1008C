@@ -59,12 +59,17 @@ int verify_capture(const std::filesystem::path& capture_path, std::ostream& erro
     if (!batches_res && !recorded_gaps) {
         errors << "[FALHA] Verificacao do arquivo: " << to_string(batches_res.error())
                << ", blocos com estrutura e payload validados: " << reader.valid_blocks_read() << "\n";
-        if (reader.gaps_detected()) errors << "Gaps de sequencia: " << reader.gaps_detected() << "\n";
+        if (reader.gaps_detected()) {
+            errors << "Gaps de sequencia: " << reader.gaps_detected() << "\n";
+        }
         const auto& flags = reader.acquisition_errors();
-        if (flags.first_sequence)
-            errors << "Flags de aquisicao: primeira sequencia " << *flags.first_sequence
-                   << ", overruns: " << flags.overruns << ", blocos marcados como truncados: " << flags.truncated_blocks
+        if (flags.first_sequence) {
+            errors << "Flags de aquisicao: primeira sequencia "
+                   << *flags.first_sequence << ", overruns: " << flags.overruns
+                   << ", blocos marcados como truncados: "
+                   << flags.truncated_blocks
                    << ", erros de hardware: " << flags.hardware_errors << "\n";
+        }
         return 1;
     }
 
@@ -110,16 +115,24 @@ std::unique_ptr<core::IDevice> open_device(AcquisitionOptions& o, const Acquisit
         device = std::make_unique<hantek::backends::SimulatedDevice>();
     }
 
-    if (o.usb_timing)
-        static_cast<hantek::backends::UsbDevice*>(device.get())->enable_usb_timing();
+    if (o.usb_timing) {
+        static_cast<hantek::backends::UsbDevice *>(device.get())
+            ->enable_usb_timing();
+    }
 
     // 2. Configura canais e taxa
-    if (o.device_type == "usb") ranges.emplace();
-    if (o.storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16) transforms.emplace();
+    if (o.device_type == "usb") {
+        ranges.emplace();
+    }
+    if (o.storage == hantek::recording::SampleStorageFormat::RawAdc12_Int16) {
+        transforms.emplace();
+    }
     for (int ch = 0; ch < 8; ++ch) {
         auto& cfg = o.channel_settings[ch];
         cfg.enabled = (o.channel_mask & (1u << ch)) != 0;
-        if (ranges && cfg.enabled) (*ranges)[ch] = static_cast<uint8_t>(cfg.range);
+        if (ranges && cfg.enabled) {
+            (*ranges)[ch] = static_cast<uint8_t>(cfg.range);
+        }
         if (transforms && cfg.enabled) {
             auto& saved = transforms->channels[ch];
             const auto nominal = hantek::core::ChannelTransform::from_config(cfg);
@@ -207,7 +220,9 @@ struct UsbRecovery {
 
 bool UsbRecovery::begin(backends::UsbDevice& usb, uint64_t next_sequence, Preview* preview) {
     const auto ended = usb.stop_acquisition();
-    if (ended || !recoverable_usb_error(ended.error())) return false;
+    if (ended || !recoverable_usb_error(ended.error())) {
+        return false;
+    }
     started = std::chrono::steady_clock::now();
     attempts = 0;
     discarded_bytes += usb.unpublished_stream_bytes();
@@ -235,7 +250,9 @@ bool UsbRecovery::begin(backends::UsbDevice& usb, uint64_t next_sequence, Previe
 void UsbRecovery::try_rearm(backends::UsbDevice& usb, core::AcquisitionMode mode, const std::atomic_bool& running,
                             bool report_timing) {
     ++attempts;
-    if (!usb.open()) return;
+    if (!usb.open()) {
+        return;
+    }
     // A new handshake resets the bank cursors. Reserve a sequence for the
     // interruption; the missing physical duration is unknown.
     if (!running || !usb.start_acquisition(mode, *sequence + 1)) {
@@ -254,11 +271,22 @@ void UsbRecovery::try_rearm(backends::UsbDevice& usb, core::AcquisitionMode mode
 recording::ClosureReason closure_reason(const AcquisitionOptions& o, core::DeviceError queue_error, bool device_failed,
                                         bool terminal_gap, uint64_t total_blocks) {
     using recording::ClosureReason;
-    if (queue_error == core::DeviceError::DiskSpaceLow) return ClosureReason::DiskSpaceLow;
-    if (queue_error == core::DeviceError::IoError) return ClosureReason::IoError;
-    if (device_failed) return ClosureReason::DeviceDisconnected;
-    if (queue_error != core::DeviceError::None || terminal_gap || total_blocks == 0) return ClosureReason::Interrupted;
-    if (o.single_mode) return ClosureReason::SingleCompleted;
+    if (queue_error == core::DeviceError::DiskSpaceLow) {
+        return ClosureReason::DiskSpaceLow;
+    }
+    if (queue_error == core::DeviceError::IoError) {
+        return ClosureReason::IoError;
+    }
+    if (device_failed) {
+        return ClosureReason::DeviceDisconnected;
+    }
+    if (queue_error != core::DeviceError::None || terminal_gap ||
+        total_blocks == 0) {
+        return ClosureReason::Interrupted;
+    }
+    if (o.single_mode) {
+        return ClosureReason::SingleCompleted;
+    }
     return o.max_samples > 0 ? ClosureReason::MaxSamplesReached : ClosureReason::Normal;
 }
 
@@ -267,10 +295,14 @@ std::optional<std::uint64_t> available_memory_bytes() {
     std::ifstream meminfo("/proc/meminfo");
     std::string line;
     while (std::getline(meminfo, line)) {
-        if (!line.starts_with("MemAvailable:")) continue;
+        if (!line.starts_with("MemAvailable:")) {
+            continue;
+        }
         std::istringstream fields(line.substr(13));
         std::uint64_t kib = 0;
-        if (fields >> kib) return kib * 1024;
+        if (fields >> kib) {
+            return kib * 1024;
+        }
     }
     return std::nullopt;
 }
@@ -279,9 +311,13 @@ std::optional<std::uint64_t> available_memory_bytes() {
 // 512 MiB. On a Pi 4 with ~7 GiB free that is ~350 MiB; on a Pi 3B+ with ~600 MiB
 // free, ~30 MiB. Without the figure the cap stays off, as before.
 std::uint64_t queue_memory_budget(const AcquisitionOptions& o) {
-    if (o.queue_memory_bytes) return *o.queue_memory_bytes;
+    if (o.queue_memory_bytes) {
+        return *o.queue_memory_bytes;
+    }
     const auto available = available_memory_bytes();
-    if (!available) return 0;
+    if (!available) {
+        return 0;
+    }
     return std::clamp<std::uint64_t>(*available / 20, std::uint64_t{16} << 20, std::uint64_t{512} << 20);
 }
 
@@ -302,27 +338,42 @@ void print_queue_status(const recording::RecordingQueue& queue, std::optional<st
               << " | Fila teto bytes: " << stats.memory_budget_bytes
               << " | Fila recusas por memoria: " << stats.memory_rejections
               << " | Fila bytes liberados: " << stats.trimmed_bytes;
-    if (rotation_ns) std::cout << " | Rotacao max ns: " << *rotation_ns;
-    if (segment_sync_ns) std::cout << " | Sync segmento max ns: " << *segment_sync_ns;
+    if (rotation_ns) {
+        std::cout << " | Rotacao max ns: " << *rotation_ns;
+    }
+    if (segment_sync_ns) {
+        std::cout << " | Sync segmento max ns: " << *segment_sync_ns;
+    }
 }
 
 // Losses and anomalies of the USB session; returns the bytes of the window the stop interrupted.
 size_t report_usb_session(const backends::UsbDevice& usb, size_t recovery_bytes, size_t unpublished_bytes,
                           std::ostream& errors) {
-    if (auto lost = usb.discarded_windows())
+    if (auto lost = usb.discarded_windows()) {
         std::cout << "Janelas USB descartadas nesta sessao: " << lost << "\n";
-    if (recovery_bytes) std::cout << "Bytes descartados ao reabrir USB: " << recovery_bytes << "\n";
+    }
+    if (recovery_bytes) {
+        std::cout << "Bytes descartados ao reabrir USB: " << recovery_bytes
+                  << "\n";
+    }
     const auto cancelled_bytes = usb.cancelled_window_bytes();
-    if (cancelled_bytes)
-        std::cout << "Bytes da janela interrompida pela parada: " << cancelled_bytes << "\n";
-    if (auto bytes = usb.first_nonzero_scan_count())
+    if (cancelled_bytes) {
+        std::cout << "Bytes da janela interrompida pela parada: "
+                  << cancelled_bytes << "\n";
+    }
+    if (auto bytes = usb.first_nonzero_scan_count()) {
         errors << "Primeira contagem C9 diferente de zero: " << bytes << "\n";
-    if (auto bytes = usb.last_oversize_scan_count())
+    }
+    if (auto bytes = usb.last_oversize_scan_count()) {
         errors << "Ultima contagem C9 acima de 64 bytes: " << bytes << "\n";
+    }
     if (auto count = usb.quarantined_scan_packets()) {
         std::cout << "Pacotes Scan isolados: " << count << "\n";
     }
-    if (unpublished_bytes) errors << "Bytes USB recebidos e nao publicados: " << unpublished_bytes << "\n";
+    if (unpublished_bytes) {
+        errors << "Bytes USB recebidos e nao publicados: " << unpublished_bytes
+               << "\n";
+    }
     return cancelled_bytes;
 }
 
@@ -352,7 +403,10 @@ int run_acquisition(int argc, char** argv, std::atomic_bool& running, Preview* p
                                     std::ostream& errors, std::stop_token stop,
                                     std::unique_ptr<protocol::ITransport> usb_transport) {
     AcquisitionOptions options;
-    if (const auto exit_code = parse_acquisition_options(argc, argv, options, errors)) return *exit_code;
+    if (const auto exit_code =
+            parse_acquisition_options(argc, argv, options, errors)) {
+        return *exit_code;
+    }
     return run_acquisition(std::move(options), running, preview, errors, stop, std::move(usb_transport));
 }
 
@@ -387,7 +441,9 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     auto& flush_ms = o.flush_ms;
     using hantek::core::AcquisitionMode;
     const auto planned = plan_acquisition(o, errors);
-    if (!planned) return 1;
+    if (!planned) {
+        return 1;
+    }
     const auto& plan = *planned;
     const auto& [acq_mode, continuous_usb, rotating, sample_rate, channel_rate, first_channel, source,
                  source_inverted] = plan;
@@ -402,8 +458,10 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
               << "Arquivo:         " << output_path << "\n"
               << "Canais Ativos:   " << channel_count << " (mascara " << unsigned(channel_mask) << ")\n"
               << "Taxa nominal por canal: " << channel_rate << " Sa/s\n";
-    if (device_type == "usb")
-        std::cout << "Taxa agregada:   " << sample_rate << (continuous_usb ? " palavras/s\n" : " Sa/s\n");
+    if (device_type == "usb") {
+        std::cout << "Taxa agregada:   " << sample_rate
+                  << (continuous_usb ? " palavras/s\n" : " Sa/s\n");
+    }
     std::cout
               << "Duracao:         " << (duration_sec > 0.0 ? std::to_string(duration_sec) + " s" : "Continua") << "\n"
               << "Modo:            " << acq_mode_str << "\n"
@@ -413,16 +471,23 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     std::optional<hantek::recording::ChannelRanges> ranges;
     std::optional<hantek::recording::CaptureTransformExtension> transforms;
     auto device = open_device(o, plan, std::move(usb_transport), ranges, transforms, errors);
-    if (!device) return 1;
-
+    if (!device) {
+        return 1;
+    }
 
     // 3. Inicializa gravador append-only (se habilitado)
     hantek::recording::CaptureWriter writer;
     hantek::recording::RotatingCaptureWriter rotated;
     hantek::recording::RotationPolicy rotation;
-    if (rotate_bytes) rotation.max_segment_bytes = rotate_bytes;
-    if (rotate_seconds) rotation.max_segment_duration = std::chrono::seconds(rotate_seconds);
-    if (disk_reserve_bytes) rotation.min_disk_free_bytes = *disk_reserve_bytes;
+    if (rotate_bytes) {
+        rotation.max_segment_bytes = rotate_bytes;
+    }
+    if (rotate_seconds) {
+        rotation.max_segment_duration = std::chrono::seconds(rotate_seconds);
+    }
+    if (disk_reserve_bytes) {
+        rotation.min_disk_free_bytes = *disk_reserve_bytes;
+    }
     rotation.enable_completion_trailer = write_trailer;
     rotation.sync_segments = sync_on_close;
     const auto& telemetry = rotating ? rotated.telemetry() : writer.telemetry();
@@ -435,34 +500,54 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         if (!wr_open) {
             errors << "[ERRO] Falha ao criar arquivo de captura: " << output_path
                    << ": " << to_string(wr_open.error()) << "\n";
-            if (wr_open.error() == hantek::core::DeviceError::DiskSpaceLow)
-                errors << "Espaco livre abaixo da reserva de " << rotation.min_disk_free_bytes << " bytes.\n";
+            if (wr_open.error() == hantek::core::DeviceError::DiskSpaceLow) {
+                errors << "Espaco livre abaixo da reserva de "
+                       << rotation.min_disk_free_bytes << " bytes.\n";
+            }
             std::error_code ec;
-            if (creation == hantek::recording::CaptureCreation::Exclusive && std::filesystem::exists(capture_path, ec))
+            if (creation == hantek::recording::CaptureCreation::Exclusive &&
+                std::filesystem::exists(capture_path, ec)) {
                 errors << "O caminho ja existe. Escolha outro nome ou use --overwrite para substituir.\n";
+            }
             device->close();
             return 1;
         }
     }
 
     // 4. Configura callback de aquisição
-    hantek::recording::RecordingQueue queue([&writer, &rotated, rotating, record](const auto& batch) -> std::expected<void, hantek::core::DeviceError> {
-        if (!record) return {};
-        return rotating ? rotated.write_batch(batch) : writer.write_batch(batch);
-    }, [&writer, &rotated, rotating, &flushed_blocks, preview, record]() -> std::expected<void, hantek::core::DeviceError> {
-        if (!record) return {};
-        auto result = rotating ? rotated.flush() : writer.flush();
-        if (result && preview) preview->blocks = flushed_blocks();
-        return result;
-    }, queue_policy, static_cast<size_t>(queue_blocks), std::chrono::milliseconds(flush_ms));
+    hantek::recording::RecordingQueue queue(
+        [&writer, &rotated, rotating, record](const auto &batch)
+            -> std::expected<void, hantek::core::DeviceError> {
+            if (!record) {
+                return {};
+            }
+            return rotating ? rotated.write_batch(batch)
+                            : writer.write_batch(batch);
+        },
+        [&writer, &rotated, rotating, &flushed_blocks, preview,
+         record]() -> std::expected<void, hantek::core::DeviceError> {
+            if (!record) {
+                return {};
+            }
+            auto result = rotating ? rotated.flush() : writer.flush();
+            if (result && preview) {
+                preview->blocks = flushed_blocks();
+            }
+            return result;
+        },
+        queue_policy, static_cast<size_t>(queue_blocks),
+        std::chrono::milliseconds(flush_ms));
     if (record) {
         const auto budget = queue_memory_budget(o);
         queue.set_memory_budget(static_cast<size_t>(std::min<std::uint64_t>(budget, std::numeric_limits<size_t>::max())));
         std::cout << "Fila de gravacao: " << queue.capacity() << " blocos, teto de RAM "
                   << (budget ? std::to_string(budget >> 20) + " MiB" : std::string("desativado")) << "\n";
     }
-    auto update_diagnostics = [&](size_t unpublished_bytes, size_t cancelled_bytes = 0) {
-        if (!preview) return;
+    auto update_diagnostics = [&](size_t unpublished_bytes,
+                                  size_t cancelled_bytes = 0) {
+        if (!preview) {
+            return;
+        }
         const auto stats = queue.statistics();
         preview->set_recording_diagnostics({stats.peak_size, stats.rejected, stats.abandoned,
             record ? telemetry.gap_count() : 0,
@@ -494,23 +579,34 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     std::stop_callback service_stop(stop, request_stop);
     const auto preview_session_id = preview ? "live:" + std::to_string(preview->history.generation()) : std::string{};
     std::atomic_bool single_window_claimed{false};
-    device->set_data_callback([&](const hantek::core::SampleBatch& input) {
-        if (single_mode && single_window_claimed.exchange(true, std::memory_order_relaxed)) return;
-        if (max_samples && samples_submitted >= max_samples) return;
+    device->set_data_callback([&](const hantek::core::SampleBatch &input) {
+        if (single_mode &&
+            single_window_claimed.exchange(true, std::memory_order_relaxed)) {
+            return;
+        }
+        if (max_samples && samples_submitted >= max_samples) {
+            return;
+        }
         std::optional<hantek::core::SampleBatch> inverted;
         if (inverted_channels_mask && (preview || storage == hantek::recording::SampleStorageFormat::Float32_Volts)) {
             inverted.emplace(input);
             for (size_t ch = 0; ch < inverted->channels.size(); ++ch) {
-                if (!(inverted_channels_mask & (1u << ch))) continue;
+                if (!(inverted_channels_mask & (1u << ch))) {
+                    continue;
+                }
                 inverted->transforms[ch].inverted = true;
-                for (auto& volts : inverted->channels[ch]) volts = -volts;
+                for (auto &volts : inverted->channels[ch]) {
+                    volts = -volts;
+                }
             }
         }
         const auto& batch = inverted ? *inverted : input;
         const bool sequence_gap = batch.sequence_id != next_sequence;
         if (sequence_gap) {
             std::cout << "\n[LACUNA] Sequencia esperada " << next_sequence << ", retomada " << batch.sequence_id << "\n";
-            if (preview) preview->mark_gap(next_sequence, batch.sequence_id);
+            if (preview) {
+                preview->mark_gap(next_sequence, batch.sequence_id);
+            }
         }
         next_sequence = batch.sequence_id + 1;
         // Reserve recording first. Preview/history may drop work without losing file blocks.
@@ -520,14 +616,18 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
                 const auto remaining = static_cast<size_t>(max_samples - samples_submitted);
                 const bool accepted = queue.submit(batch, remaining);
                 terminal_queue_gap = !accepted;
-                if (accepted) samples_submitted += remaining;
+                if (accepted) {
+                    samples_submitted += remaining;
+                }
                 request_stop();
             } else {
                 const bool accepted = queue.submit(batch);
                 terminal_queue_gap = !accepted;
                 if (accepted) {
                     samples_submitted += points;
-                    if (max_samples && samples_submitted >= max_samples) request_stop();
+                    if (max_samples && samples_submitted >= max_samples) {
+                        request_stop();
+                    }
                 } else if (queue.error() != hantek::core::DeviceError::None) {
                     request_stop();
                 }
@@ -535,17 +635,23 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         }
         if (preview) {
             auto processed_batch = std::move(inverted).value_or(input);
-            if (processed_batch.session_id.empty()) processed_batch.session_id = preview_session_id;
+            if (processed_batch.session_id.empty()) {
+                processed_batch.session_id = preview_session_id;
+            }
             processed_batch.has_discontinuity |= sequence_gap;
             if (device_type == "usb") {
                 for (size_t ch = 0; ch < processed_batch.channels.size(); ++ch) {
                     auto& physical = processed_batch.channels[ch];
                     const auto& raw = processed_batch.raw_channels[ch];
-                    if (physical.empty() && raw.empty()) continue;
+                    if (physical.empty() && raw.empty()) {
+                        continue;
+                    }
                     auto& transform = processed_batch.transforms[ch];
                     transform.unit = probe_units[ch];
-                    if (physical.empty())
-                        hantek::core::convert_adc_to_physical(raw, transform, physical);
+                    if (physical.empty()) {
+                        hantek::core::convert_adc_to_physical(raw, transform,
+                                                              physical);
+                    }
                 }
             }
             preview->history.publish(processed_batch);
@@ -583,10 +689,14 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
             constexpr auto reason = hantek::recording::ClosureReason::Interrupted;
             const auto closed = rotating ? rotated.close(reason, false, false)
                                          : close_capture(false, reason, false);
-            if (!closed)
-                errors << "[ERRO] Falha ao fechar arquivo de captura: " << to_string(closed.error()) << "\n";
+            if (!closed) {
+                errors << "[ERRO] Falha ao fechar arquivo de captura: "
+                       << to_string(closed.error()) << "\n";
+            }
         }
-        if (preview) preview->set_state(Preview::State::Error);
+        if (preview) {
+            preview->set_state(Preview::State::Error);
+        }
         return 1;
     }
 
@@ -636,20 +746,32 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
             wait = std::min(wait, remaining);
         }
         if (!device->is_acquiring()) {
-            if (!usb_device) break;
-            if (!recovery.reopening && !recovery.begin(*usb_device, next_sequence, preview)) break;
-            if (running) recovery.try_rearm(*usb_device, acq_mode, running, usb_timing);
+            if (!usb_device) {
+                break;
+            }
+            if (!recovery.reopening &&
+                !recovery.begin(*usb_device, next_sequence, preview)) {
+                break;
+            }
+            if (running) {
+                recovery.try_rearm(*usb_device, acq_mode, running, usb_timing);
+            }
         }
         {
             std::unique_lock lock(stop_mutex);
-            if (stop_event.wait_for(lock, wait, [&] { return !running.load(); })) break;
+            if (stop_event.wait_for(lock, wait,
+                                    [&] { return !running.load(); })) {
+                break;
+            }
         }
         update_diagnostics(recovery.discarded_bytes);
         // A service writing to journald or a file asks for sparse, newline-terminated
         // status lines instead of the terminal's live line every 500 ms.
         if (o.status_interval_s) {
             const auto now = std::chrono::steady_clock::now();
-            if (now < next_status_tp) continue;
+            if (now < next_status_tp) {
+                continue;
+            }
             next_status_tp = now + std::chrono::seconds(o.status_interval_s);
         }
         std::cout << (o.status_interval_s ? "" : "\r") << telemetry.format_status_line();
@@ -687,7 +809,9 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     const size_t unpublished_bytes = usb_device && !recovery.reopening ? usb_device->unpublished_stream_bytes() : 0;
     const bool terminal_usb_gap = recovery.sequence == next_sequence || final_read_failed || unpublished_bytes != 0 ||
                               (usb_device && usb_device->discarded_since(next_sequence));
-    if (terminal_usb_gap && preview) preview->begin_usb_recovery(next_sequence);
+    if (terminal_usb_gap && preview) {
+        preview->begin_usb_recovery(next_sequence);
+    }
     const bool terminal_gap = terminal_usb_gap || terminal_queue_gap;
     const size_t cancelled_bytes =
         usb_device ? report_usb_session(*usb_device, recovery.discarded_bytes, unpublished_bytes, errors) : 0;
@@ -698,10 +822,20 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     std::cout << "Maior tempo no gravador (ns): " << queue_timings.max_write_ns
               << ", maior flush da fila (ns): " << queue_timings.max_flush_ns
               << ", maior espera na fila (ns): " << queue_timings.max_queue_wait_ns << "\n";
-    if (rotating) std::cout << "Maior rotacao concluida (ns): " << rotated.max_rotation_ns() << "\n";
+    if (rotating) {
+        std::cout << "Maior rotacao concluida (ns): "
+                  << rotated.max_rotation_ns() << "\n";
+    }
     if (record) {
-        if (terminal_usb_gap) std::cout << "[LACUNA] Gravacao encerrada antes da retomada na sequencia " << next_sequence << "\n";
-        if (terminal_queue_gap) std::cout << "[LACUNA] Fila de gravacao descartou o fim da captura\n";
+        if (terminal_usb_gap) {
+            std::cout
+                << "[LACUNA] Gravacao encerrada antes da retomada na sequencia "
+                << next_sequence << "\n";
+        }
+        if (terminal_queue_gap) {
+            std::cout
+                << "[LACUNA] Fila de gravacao descartou o fim da captura\n";
+        }
         const bool device_failed = !recovery.reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
         const auto queue_error = queue.error();
         const auto reason = closure_reason(o, queue_error, device_failed, terminal_gap, telemetry.total_blocks());
@@ -722,24 +856,37 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
                       << ", recusados pela fila: " << stats.rejected << ", abandonados na fila: " << stats.abandoned
                       << ", gaps: " << telemetry.gap_count()
                       << ", fila: " << to_string(queue_error) << "\n";
-            if (queue_error == hantek::core::DeviceError::DiskSpaceLow)
-                errors << "Espaco livre abaixo da reserva de " << rotation.min_disk_free_bytes << " bytes.\n";
-            if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
-            if (!stopped) errors << to_string(stopped.error()) << "\n";
-            if (!closed) errors << to_string(closed.error()) << "\n";
-            if (preview) preview->set_state(Preview::State::Error);
+            if (queue_error == hantek::core::DeviceError::DiskSpaceLow) {
+                errors << "Espaco livre abaixo da reserva de "
+                       << rotation.min_disk_free_bytes << " bytes.\n";
+            }
+            if (stopped_early) {
+                errors << "Aquisicao interrompida pelo dispositivo\n";
+            }
+            if (!stopped) {
+                errors << to_string(stopped.error()) << "\n";
+            }
+            if (!closed) {
+                errors << to_string(closed.error()) << "\n";
+            }
+            if (preview) {
+                preview->set_state(Preview::State::Error);
+            }
             return 1;
         }
         if (telemetry.total_blocks() == 0) {
             if (single_mode && stop.stop_requested() && !terminal_gap) {
                 std::cout << "[STATUS] Single cancelado antes do primeiro bloco.\n";
-                if (preview) preview->set_state(Preview::State::Ready);
+                if (preview) {
+                    preview->set_state(Preview::State::Ready);
+                }
                 return 0;
             }
-            if (stop.stop_requested())
+            if (stop.stop_requested()) {
                 errors << "[SEM DADOS] Parada solicitada antes do primeiro bloco de amostras.\n";
-            else
+            } else {
                 errors << "[SEM DADOS] A aquisicao terminou sem receber um bloco de amostras.\n";
+            }
             const bool waited_for_trigger = o.device_type == "usb" && acq_mode == AcquisitionMode::Triggered
                 && (trigger == "normal" || (trigger.empty() && single_mode));
             if (waited_for_trigger && !terminal_gap) {
@@ -750,7 +897,9 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
                                ? "de subida" : "de descida")
                        << "). Confira o sinal, o canal e o nivel, ou use --trigger auto.\n";
             }
-            if (preview) preview->set_state(Preview::State::Error);
+            if (preview) {
+                preview->set_state(Preview::State::Error);
+            }
             return 1;
         }
 
@@ -766,8 +915,12 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
             std::cout << "\n[VALIDACAO] Verificando integridade estrutural e CRC32 do arquivo gravado...\n";
             if (rotating) {
                 for (const auto& segment : rotated.segments()) {
-                    if (auto result = verify_capture(segment.file_path, errors, segment.total_blocks, segment.gaps); result)
+                    if (auto result =
+                            verify_capture(segment.file_path, errors,
+                                           segment.total_blocks, segment.gaps);
+                        result) {
                         return result;
+                    }
                 }
             } else if (auto result = verify_capture(capture_path, errors, telemetry.total_blocks(), gap_regions); result) {
                 return result;
@@ -780,16 +933,24 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
         }
         const bool device_failed = !recovery.reopening && !final_read_failed && (stopped_early || !stopped || unpublished_bytes);
         if (device_failed || queue.error() != hantek::core::DeviceError::None) {
-            if (stopped_early) errors << "Aquisicao interrompida pelo dispositivo\n";
-            if (!stopped) errors << to_string(stopped.error()) << "\n";
-            if (preview) preview->set_state(Preview::State::Error);
+            if (stopped_early) {
+                errors << "Aquisicao interrompida pelo dispositivo\n";
+            }
+            if (!stopped) {
+                errors << to_string(stopped.error()) << "\n";
+            }
+            if (preview) {
+                preview->set_state(Preview::State::Error);
+            }
             return 1;
         }
     }
 
     if (!record && single_mode && duration_expired && !single_window_claimed.load()) {
         errors << "[SEM DADOS] O tempo de Single expirou antes do primeiro disparo.\n";
-        if (preview) preview->set_state(Preview::State::Error);
+        if (preview) {
+            preview->set_state(Preview::State::Error);
+        }
         return 1;
     }
 
@@ -802,12 +963,13 @@ int run_acquisition(AcquisitionOptions o, std::atomic_bool& running, Preview* pr
     }
 
     if (record) {
-        if (terminal_gap)
+        if (terminal_gap) {
             std::cout << "[STATUS] Gravacao interrompida com lacuna terminal; dados gravados preservados.\n";
-        else if (telemetry.gap_count())
+        } else if (telemetry.gap_count()) {
             std::cout << "[STATUS] Gravacao encerrada com lacunas registradas.\n";
-        else
+        } else {
             std::cout << "[STATUS] Gravacao concluida com sucesso!\n";
+        }
     } else {
         std::cout << "[STATUS] Aquisicao encerrada.\n";
     }

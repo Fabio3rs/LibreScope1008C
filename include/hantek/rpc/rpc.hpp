@@ -56,9 +56,13 @@ template <FixedName Name, class Payload> struct Event {
 
 template <class... Contracts> [[nodiscard]] constexpr bool unique_ids() {
     constexpr std::array<std::uint32_t, sizeof...(Contracts)> ids{Contracts::id...};
-    for (std::size_t i = 0; i < ids.size(); ++i)
-        for (std::size_t j = i + 1; j < ids.size(); ++j)
-            if (ids[i] == ids[j]) return false;
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        for (std::size_t j = i + 1; j < ids.size(); ++j) {
+            if (ids[i] == ids[j]) {
+                return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -79,13 +83,16 @@ public:
             auto request = WireCodec<typename M::request_type>::read(reader);
             reader.finish();
             Result<typename M::response_type> result = handler(request);
-            if (result)
+            if (result) {
                 append_message(out, MessageKind::Response, M::id, request_id, *result);
-            else
-                append_message(out, MessageKind::Response, M::id, request_id, result.error(), FrameFlags::Error);
+            } else {
+                append_message(out, MessageKind::Response, M::id, request_id,
+                               result.error(), FrameFlags::Error);
+            }
         };
-        if (!handlers_.emplace(M::id, std::move(adapter)).second)
+        if (!handlers_.emplace(M::id, std::move(adapter)).second) {
             throw WireError("duplicate RPC method identifier");
+        }
         names_.emplace(M::id, M::name);
     }
 
@@ -132,9 +139,14 @@ void append_request(Bytes& out, std::uint32_t request_id, const typename M::requ
 
 // Decodes a Response frame for method M.
 template <class M> [[nodiscard]] Result<typename M::response_type> decode_response(const FrameView& frame) {
-    if (frame.header.kind != MessageKind::Response || frame.header.id != M::id)
-        return std::unexpected(RpcError{ErrorCode::MalformedRequest, "unexpected response"});
-    if (frame.header.flags & FrameFlags::Error) return std::unexpected(decode<RpcError>(frame.payload));
+    if (frame.header.kind != MessageKind::Response ||
+        frame.header.id != M::id) {
+        return std::unexpected(
+            RpcError{ErrorCode::MalformedRequest, "unexpected response"});
+    }
+    if (frame.header.flags & FrameFlags::Error) {
+        return std::unexpected(decode<RpcError>(frame.payload));
+    }
     return decode<typename M::response_type>(frame.payload);
 }
 

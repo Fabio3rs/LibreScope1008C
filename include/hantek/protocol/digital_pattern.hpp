@@ -29,14 +29,18 @@ struct DigitalPatternPackets {
 // time is the DLL argument, not a measurement of the output interval.
 [[nodiscard]] inline std::expected<std::array<uint8_t, 6>, core::DeviceError>
 encode_generator_time(double time_us, uint8_t tracks) {
-    if (!std::isfinite(time_us) || time_us < 0 || (tracks != 3 && tracks != 5 && tracks != 8))
+    if (!std::isfinite(time_us) || time_us < 0 ||
+        (tracks != 3 && tracks != 5 && tracks != 8)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     const bool short_interval = time_us < 20.0;
     const double correction = tracks == 3 ? 14.68 : tracks == 5 ? 22.0 : 32.98;
     const double count = short_interval ? std::max(0.0, 12.0 * time_us - correction) : 24.0 * time_us;
-    if (count >= static_cast<double>(std::numeric_limits<int32_t>::max()) + 1.0)
+    if (count >=
+        static_cast<double>(std::numeric_limits<int32_t>::max()) + 1.0) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     const auto ticks = static_cast<uint32_t>(count);
     return std::array<uint8_t, 6>{
@@ -69,8 +73,9 @@ encode_generator_time(double time_us, uint8_t tracks) {
 [[nodiscard]] inline std::expected<DigitalPatternPackets, core::DeviceError>
 encode_digital_pattern(DigitalPattern pattern) {
     const auto count = pattern.positions.size();
-    if (count == 0 || count > DigitalPattern::editor_position_limit)
+    if (count == 0 || count > DigitalPattern::editor_position_limit) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     constexpr auto width = DigitalPatternPackets::positions_per_chunk;
     DigitalPatternPackets packets{
@@ -100,22 +105,25 @@ struct DigitalPatternTiming {
 calculate_digital_pattern_timing(DigitalPattern pattern, double rpm) {
     const auto positions = pattern.positions.size();
     if (positions == 0 || positions > DigitalPattern::editor_position_limit ||
-        !std::isfinite(rpm) || rpm <= 0.0)
+        !std::isfinite(rpm) || rpm <= 0.0) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     const double position_us = std::min(30'000'000.0, 120'000'000.0 / positions / rpm);
     const double pattern_us = position_us * positions;
     const double position_rate_hz = 1'000'000.0 / position_us;
-    if (!std::isfinite(position_rate_hz))
+    if (!std::isfinite(position_rate_hz)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     return DigitalPatternTiming{position_us, pattern_us, position_rate_hz, 1'000'000.0 / pattern_us};
 }
 
 [[nodiscard]] inline std::expected<double, core::DeviceError>
 calculate_frequency_from_period(double step_us, size_t positions) noexcept {
     if (!std::isfinite(step_us) || step_us <= 0.0 || positions == 0 ||
-        positions > DigitalPattern::editor_position_limit)
+        positions > DigitalPattern::editor_position_limit) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const double pattern_period_us = step_us * static_cast<double>(positions);
     return 1'000'000.0 / pattern_period_us;
 }
@@ -123,8 +131,9 @@ calculate_frequency_from_period(double step_us, size_t positions) noexcept {
 [[nodiscard]] inline std::expected<double, core::DeviceError>
 calculate_step_us_from_frequency(double frequency_hz, size_t positions) noexcept {
     if (!std::isfinite(frequency_hz) || frequency_hz <= 0.0 || positions == 0 ||
-        positions > DigitalPattern::editor_position_limit)
+        positions > DigitalPattern::editor_position_limit) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const double pattern_period_us = 1'000'000.0 / frequency_hz;
     return pattern_period_us / static_cast<double>(positions);
 }
@@ -133,17 +142,22 @@ calculate_step_us_from_frequency(double frequency_hz, size_t positions) noexcept
 // replies carry up to 64 positions, beginning at byte zero.
 [[nodiscard]] inline std::expected<std::vector<uint8_t>, core::DeviceError>
 decode_digital_pattern(std::span<const std::array<uint8_t, 64>> replies) {
-    if (replies.empty()) return std::unexpected(core::DeviceError::CommunicationFailed);
+    if (replies.empty()) {
+        return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
     constexpr size_t first_capacity = 62;
     constexpr size_t continuation_capacity = 64;
     const size_t count = replies.front()[0] | (size_t{replies.front()[1]} << 8);
-    if (count == 0 || count > DigitalPattern::editor_position_limit)
+    if (count == 0 || count > DigitalPattern::editor_position_limit) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     const size_t first_count = std::min(count, first_capacity);
     const size_t remaining = count - first_count;
-    if (replies.size() != 1 + (remaining + continuation_capacity - 1) / continuation_capacity)
+    if (replies.size() !=
+        1 + (remaining + continuation_capacity - 1) / continuation_capacity) {
         return std::unexpected(core::DeviceError::CommunicationFailed);
+    }
 
     std::vector<uint8_t> positions;
     positions.reserve(count);

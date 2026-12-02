@@ -345,7 +345,9 @@ void test_window_crosses_multiple_recorded_gaps() {
         EXPECT_TRUE(static_cast<bool>(input));
         size_t row = 0;
         for (std::string line; std::getline(input, line);) {
-            if (line.empty() || line.front() < '0' || line.front() > '9') continue;
+            if (line.empty() || line.front() < '0' || line.front() > '9') {
+                continue;
+            }
             EXPECT_TRUE(static_cast<bool>(row < 260));
             const size_t sample = 126 + row;
             const auto expected_ns = absolute
@@ -763,8 +765,10 @@ void test_dense_block_attributes_preserve_gap_locations() {
     const auto path = IndexedCaptureReplayTest_temp_dir() / "alternating-gaps.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 50'000, 1)));
-    for (uint64_t i = 0; i < 4200; ++i)
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_batch(i, 1, 1), i % 2 ? Flag_GapDetected : 0)));
+    for (uint64_t i = 0; i < 4200; ++i) {
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(
+            make_batch(i, 1, 1), i % 2 ? Flag_GapDetected : 0)));
+    }
     EXPECT_TRUE(static_cast<bool>(writer.close()));
 
     IndexedCaptureReader reader(IndexedCaptureReader::EnvelopeMode::Overview);
@@ -935,9 +939,15 @@ void test_multi_segment_session_navigation() {
     for (uint64_t i = 0; i < total_blocks; ++i) {
         auto batch = make_batch(i, 200, 0x01);
         batch.channels[0].assign(200, 0.0f);
-        if (i == 0) batch.channels[0][0] = 8.0f;
-        if (i == 11) batch.channels[0][199] = -9.0f;
-        if (i == 23) batch.channels[0][199] = 10.0f;
+        if (i == 0) {
+            batch.channels[0][0] = 8.0f;
+        }
+        if (i == 11) {
+            batch.channels[0][199] = -9.0f;
+        }
+        if (i == 23) {
+            batch.channels[0][199] = 10.0f;
+        }
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch).has_value()));
     }
     EXPECT_TRUE(static_cast<bool>(writer.close().has_value()));

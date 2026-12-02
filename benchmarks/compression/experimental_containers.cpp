@@ -62,7 +62,9 @@ bool parse_lsrec_blocks_from_buffer(
             std::memcmp(raw_bytes.data() + pos, recording::CAPTURE_TRAILER_MAGIC.data(), recording::CAPTURE_TRAILER_MAGIC.size()) == 0) {
             break;
         }
-        if (rem < sizeof(recording::BlockHeader)) return false;
+        if (rem < sizeof(recording::BlockHeader)) {
+            return false;
+        }
         recording::BlockHeader bh{};
         std::memcpy(&bh, raw_bytes.data() + pos, sizeof(bh));
         if (bh.sync_marker != recording::BLOCK_SYNC_MARKER ||
@@ -73,7 +75,9 @@ bool parse_lsrec_blocks_from_buffer(
         const uint32_t crc = recording::Crc32::calculate(
             raw_bytes.subspan(pos + sizeof(bh), bh.payload_bytes),
             recording::block_crc_seed(file_hdr.version, bh));
-        if (crc != bh.block_crc32) return false;
+        if (crc != bh.block_crc32) {
+            return false;
+        }
         out_headers.push_back(bh);
         out_payload_ranges.emplace_back(pos + sizeof(bh), bh.payload_bytes);
         pos += sizeof(bh) + bh.payload_bytes;
@@ -105,12 +109,19 @@ core::SampleBatch decode_block_to_batch(
     const size_t ch_bytes = static_cast<size_t>(bh.points_per_channel) * sample_bytes;
     size_t offset = 0;
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!(bh.channel_mask & (1u << ch))) continue;
-        if (offset + ch_bytes > payload.size()) break;
+        if (!(bh.channel_mask & (1u << ch))) {
+            continue;
+        }
+        if (offset + ch_bytes > payload.size()) {
+            break;
+        }
         if (raw) {
             batch.raw_channels[ch].resize(bh.points_per_channel);
             std::memcpy(batch.raw_channels[ch].data(), payload.data() + offset, ch_bytes);
-            if (hdr_info.transforms) batch.transforms[ch] = hdr_info.transforms->channels[ch].to_transform();
+            if (hdr_info.transforms) {
+                batch.transforms[ch] =
+                    hdr_info.transforms->channels[ch].to_transform();
+            }
         } else {
             batch.channels[ch].resize(bh.points_per_channel);
             std::memcpy(batch.channels[ch].data(), payload.data() + offset, ch_bytes);
@@ -152,13 +163,19 @@ bool compress_file_arch_b(
 
     std::ifstream is(input_lsrec, std::ios::binary);
     std::ofstream os(output_zst, std::ios::binary | std::ios::trunc);
-    if (!is || !os) return false;
+    if (!is || !os) {
+        return false;
+    }
 
     ZSTD_CCtx* cctx = ZSTD_createCCtx();
-    if (!cctx) return false;
+    if (!cctx) {
+        return false;
+    }
     (void)ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, level);
     (void)ZSTD_CCtx_setParameter(cctx, ZSTD_c_checksumFlag, checksum ? 1 : 0);
-    if (threads > 1) (void)ZSTD_CCtx_setParameter(cctx, ZSTD_c_nbWorkers, threads);
+    if (threads > 1) {
+        (void)ZSTD_CCtx_setParameter(cctx, ZSTD_c_nbWorkers, threads);
+    }
 
     std::vector<uint8_t> in_buf(ZSTD_CStreamInSize());
     std::vector<uint8_t> out_buf(ZSTD_CStreamOutSize());
@@ -189,7 +206,9 @@ bool compress_file_arch_b(
                 total_out += output.pos;
             }
         } while (mode == ZSTD_e_end ? (remaining != 0) : (input.pos < input.size));
-        if (last) break;
+        if (last) {
+            break;
+        }
     }
 
     ZSTD_freeCCtx(cctx);
@@ -206,10 +225,14 @@ bool decompress_file_arch_b(
     const std::filesystem::path& output_lsrec) {
     std::ifstream is(input_zst, std::ios::binary);
     std::ofstream os(output_lsrec, std::ios::binary | std::ios::trunc);
-    if (!is || !os) return false;
+    if (!is || !os) {
+        return false;
+    }
 
     ZSTD_DCtx* dctx = ZSTD_createDCtx();
-    if (!dctx) return false;
+    if (!dctx) {
+        return false;
+    }
     std::vector<uint8_t> in_buf(ZSTD_DStreamInSize());
     std::vector<uint8_t> out_buf(ZSTD_DStreamOutSize());
     size_t last_ret = 0;
@@ -217,7 +240,9 @@ bool decompress_file_arch_b(
     for (;;) {
         is.read(reinterpret_cast<char*>(in_buf.data()), in_buf.size());
         const size_t read_sz = static_cast<size_t>(is.gcount());
-        if (read_sz == 0) break;
+        if (read_sz == 0) {
+            break;
+        }
         ZSTD_inBuffer input{in_buf.data(), read_sz, 0};
         while (input.pos < input.size) {
             ZSTD_outBuffer output{out_buf.data(), out_buf.size(), 0};
@@ -252,12 +277,16 @@ bool compress_file_arch_c(
     ContainerBuildStats& stats,
     size_t* out_seek_table_bytes) {
     stats = {};
-    if (target_chunk_bytes == 0) return false;
+    if (target_chunk_bytes == 0) {
+        return false;
+    }
     const auto t0 = Clock::now();
 
     std::ifstream is(input_lsrec, std::ios::binary);
     std::ofstream os(output_zst, std::ios::binary | std::ios::trunc);
-    if (!is || !os) return false;
+    if (!is || !os) {
+        return false;
+    }
 
     CodecContext codec;
     std::vector<uint8_t> chunk_buf(target_chunk_bytes);
@@ -267,13 +296,17 @@ bool compress_file_arch_c(
     for (;;) {
         is.read(reinterpret_cast<char*>(chunk_buf.data()), chunk_buf.size());
         const size_t read_sz = static_cast<size_t>(is.gcount());
-        if (read_sz == 0) break;
+        if (read_sz == 0) {
+            break;
+        }
 
         if (!codec.compress(CodecId::Zstd, level, std::span(chunk_buf).first(read_sz), comp_buf, 1, zstd_checksum)) {
             return false;
         }
         os.write(reinterpret_cast<const char*>(comp_buf.data()), comp_buf.size());
-        if (!os) return false;
+        if (!os) {
+            return false;
+        }
 
         seek_entries.emplace_back(static_cast<uint32_t>(comp_buf.size()), static_cast<uint32_t>(read_sz));
         stats.original_bytes += read_sz;
@@ -293,14 +326,20 @@ bool compress_file_arch_c(
     table_payload[footer_off + 4] = 0; // Checksum_Flag = 0 (8-byte entries)
     write_le32(table_payload.data() + footer_off + 5, kZstdSeekableFooterMagic);
 
-    if (!write_skippable_to_stream(os, kZstdSeekTableMagic, table_payload)) return false;
+    if (!write_skippable_to_stream(os, kZstdSeekTableMagic, table_payload)) {
+        return false;
+    }
     os.flush();
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
 
     const size_t skippable_total = 8 + table_payload_bytes;
     stats.metadata_bytes = skippable_total;
     stats.compressed_bytes += skippable_total;
-    if (out_seek_table_bytes) *out_seek_table_bytes = skippable_total;
+    if (out_seek_table_bytes) {
+        *out_seek_table_bytes = skippable_total;
+    }
     stats.build_wall_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
     return true;
 }
@@ -315,7 +354,9 @@ ArchCReader::ArchCReader() : impl_(std::make_unique<Impl>()) {}
 ArchCReader::~ArchCReader() = default;
 
 void ArchCReader::close() {
-    if (impl_->file.is_open()) impl_->file.close();
+    if (impl_->file.is_open()) {
+        impl_->file.close();
+    }
     impl_->file_size = 0;
     used_seek_table_ = false;
     seek_table_bytes_ = 0;
@@ -325,7 +366,9 @@ void ArchCReader::close() {
 }
 
 uint64_t ArchCReader::total_decompressed_bytes() const noexcept {
-    if (frames_.empty()) return 0;
+    if (frames_.empty()) {
+        return 0;
+    }
     return frames_.back().decompressed_offset + frames_.back().decompressed_size;
 }
 
@@ -338,10 +381,14 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
     close();
     std::error_code ec;
     const uint64_t fsz = std::filesystem::file_size(path, ec);
-    if (ec || fsz < 4) return false;
+    if (ec || fsz < 4) {
+        return false;
+    }
 
     impl_->file.open(path, std::ios::binary);
-    if (!impl_->file) return false;
+    if (!impl_->file) {
+        return false;
+    }
     impl_->file_size = fsz;
 
     // 1. Try reading Zstd Seekable Footer at EOF (last 9 bytes)
@@ -396,7 +443,9 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
         }
     }
 
-    if (!allow_scan_fallback) return false;
+    if (!allow_scan_fallback) {
+        return false;
+    }
 
     // 2. Missing/corrupt seek table fallback: scan frames linearly without decompressing payloads.
     // Note: ZSTD_findFrameCompressedSize requires reading the compressed frame prefix or frame into memory.
@@ -409,18 +458,28 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
         uint8_t magic_buf[8];
         impl_->file.seekg(static_cast<std::streamoff>(comp_off), std::ios::beg);
         impl_->file.read(reinterpret_cast<char*>(magic_buf), 4);
-        if (!impl_->file) break;
+        if (!impl_->file) {
+            break;
+        }
         const uint32_t magic = read_le32(magic_buf);
         if (magic >= kArchDSkipMinMagic && magic <= kArchDSkipMaxMagic) {
-            if (comp_off + 8 > fsz) break;
+            if (comp_off + 8 > fsz) {
+                break;
+            }
             impl_->file.read(reinterpret_cast<char*>(magic_buf + 4), 4);
-            if (!impl_->file) break;
+            if (!impl_->file) {
+                break;
+            }
             const uint32_t skip_len = read_le32(magic_buf + 4);
-            if (comp_off + 8 + skip_len > fsz) break;
+            if (comp_off + 8 + skip_len > fsz) {
+                break;
+            }
             comp_off += 8 + skip_len;
             continue;
         }
-        if (magic != kZstdFrameMagic) break;
+        if (magic != kZstdFrameMagic) {
+            break;
+        }
 
         // Read in bounded sliding increments so missing-seek-table scan is O(N).
         size_t read_window = static_cast<size_t>(std::min<uint64_t>(256 * 1024, fsz - comp_off));
@@ -436,7 +495,9 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
                 break;
             }
             frame_sz = ZSTD_findFrameCompressedSize(probe.data(), got);
-            if (!ZSTD_isError(frame_sz) && frame_sz <= got) break;
+            if (!ZSTD_isError(frame_sz) && frame_sz <= got) {
+                break;
+            }
             if (got == fsz - comp_off || read_window >= kMaxSafeFrameBytes) {
                 frame_sz = ZSTD_CONTENTSIZE_ERROR;
                 break;
@@ -444,7 +505,9 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
             read_window = static_cast<size_t>(std::min<uint64_t>(
                 std::min<uint64_t>(read_window * 2, kMaxSafeFrameBytes), fsz - comp_off));
         }
-        if (ZSTD_isError(frame_sz)) break;
+        if (ZSTD_isError(frame_sz)) {
+            break;
+        }
 
         unsigned long long dec_sz = ZSTD_getFrameContentSize(probe.data(), frame_sz);
         if (dec_sz == ZSTD_CONTENTSIZE_ERROR || dec_sz == ZSTD_CONTENTSIZE_UNKNOWN) {
@@ -462,10 +525,14 @@ bool ArchCReader::open(const std::filesystem::path& path, bool allow_scan_fallba
                 if (total_dec > kMaxSafeFrameBytes) { dec_ok = false; break; }
             }
             ZSTD_freeDCtx(dctx);
-            if (!dec_ok) break;
+            if (!dec_ok) {
+                break;
+            }
             dec_sz = total_dec;
         }
-        if (dec_sz > kMaxSafeFrameBytes) break;
+        if (dec_sz > kMaxSafeFrameBytes) {
+            break;
+        }
 
         frames_.push_back({comp_off, static_cast<uint32_t>(frame_sz), dec_off, static_cast<uint32_t>(dec_sz)});
         comp_off += frame_sz;
@@ -482,15 +549,25 @@ bool ArchCReader::read_range(
     uint64_t* out_compressed_bytes_read,
     uint64_t* out_decompressed_bytes) {
     out.clear();
-    if (out_compressed_bytes_read) *out_compressed_bytes_read = 0;
-    if (out_decompressed_bytes) *out_decompressed_bytes = 0;
-    if (frames_.empty()) return false;
+    if (out_compressed_bytes_read) {
+        *out_compressed_bytes_read = 0;
+    }
+    if (out_decompressed_bytes) {
+        *out_decompressed_bytes = 0;
+    }
+    if (frames_.empty()) {
+        return false;
+    }
     const uint64_t total = total_decompressed_bytes();
-    if (offset >= total || length == 0 || offset + length > total) return false;
+    if (offset >= total || length == 0 || offset + length > total) {
+        return false;
+    }
 
     auto it = std::upper_bound(frames_.begin(), frames_.end(), offset,
         [](uint64_t off, const SeekableFrameEntry& e) { return off < e.decompressed_offset + e.decompressed_size; });
-    if (it == frames_.end()) return false;
+    if (it == frames_.end()) {
+        return false;
+    }
 
     out.reserve(length);
     std::vector<uint8_t> comp_buf;
@@ -499,18 +576,26 @@ bool ArchCReader::read_range(
     uint64_t cur_off = offset;
 
     for (; it != frames_.end() && remaining > 0; ++it) {
-        if (it->decompressed_size > kMaxSafeFrameBytes) return false;
+        if (it->decompressed_size > kMaxSafeFrameBytes) {
+            return false;
+        }
         comp_buf.resize(it->compressed_size);
         impl_->file.clear();
         impl_->file.seekg(static_cast<std::streamoff>(it->compressed_offset), std::ios::beg);
         impl_->file.read(reinterpret_cast<char*>(comp_buf.data()), it->compressed_size);
-        if (!impl_->file) return false;
-        if (out_compressed_bytes_read) *out_compressed_bytes_read += it->compressed_size;
+        if (!impl_->file) {
+            return false;
+        }
+        if (out_compressed_bytes_read) {
+            *out_compressed_bytes_read += it->compressed_size;
+        }
 
         if (!impl_->codec.decompress(CodecId::Zstd, comp_buf, it->decompressed_size, dec_buf)) {
             return false;
         }
-        if (out_decompressed_bytes) *out_decompressed_bytes += dec_buf.size();
+        if (out_decompressed_bytes) {
+            *out_decompressed_bytes += dec_buf.size();
+        }
 
         const size_t in_frame_off = static_cast<size_t>(cur_off - it->decompressed_offset);
         const size_t take = std::min(remaining, dec_buf.size() - in_frame_off);
@@ -523,7 +608,9 @@ bool ArchCReader::read_range(
 
 bool ArchCReader::build_lsrec_block_index() {
     lsrec_map_.clear();
-    if (frames_.empty()) return false;
+    if (frames_.empty()) {
+        return false;
+    }
 
     // Stream-decompress sequentially across frames to build the two-level LSREC->frame index.
     std::vector<uint8_t> stream_buf;
@@ -536,7 +623,9 @@ bool ArchCReader::build_lsrec_block_index() {
     auto find_frame_for_offset = [&](uint64_t off) -> uint32_t {
         auto it = std::upper_bound(frames_.begin(), frames_.end(), off,
             [](uint64_t v, const SeekableFrameEntry& e) { return v < e.decompressed_offset + e.decompressed_size; });
-        if (it == frames_.end()) return static_cast<uint32_t>(frames_.size() - 1);
+        if (it == frames_.end()) {
+            return static_cast<uint32_t>(frames_.size() - 1);
+        }
         return static_cast<uint32_t>(std::distance(frames_.begin(), it));
     };
 
@@ -553,11 +642,18 @@ bool ArchCReader::build_lsrec_block_index() {
 
         size_t pos = 0;
         if (!header_parsed) {
-            if (stream_buf.size() < sizeof(recording::CaptureFileHeader)) continue;
+            if (stream_buf.size() < sizeof(recording::CaptureFileHeader)) {
+                continue;
+            }
             std::memcpy(&lsrec_header_.fixed, stream_buf.data(), sizeof(lsrec_header_.fixed));
-            if (lsrec_header_.fixed.header_size < sizeof(recording::CaptureFileHeader) ||
-                lsrec_header_.fixed.header_size > 4096) return false;
-            if (stream_buf.size() < lsrec_header_.fixed.header_size) continue;
+            if (lsrec_header_.fixed.header_size <
+                    sizeof(recording::CaptureFileHeader) ||
+                lsrec_header_.fixed.header_size > 4096) {
+                return false;
+            }
+            if (stream_buf.size() < lsrec_header_.fixed.header_size) {
+                continue;
+            }
             lsrec_header_.raw_header_bytes.assign(
                 stream_buf.begin(), stream_buf.begin() + lsrec_header_.fixed.header_size);
             size_t cursor = sizeof(recording::CaptureFileHeader);
@@ -592,7 +688,9 @@ bool ArchCReader::build_lsrec_block_index() {
                 pos = stream_buf.size();
                 break;
             }
-            if (rem < sizeof(recording::BlockHeader)) break;
+            if (rem < sizeof(recording::BlockHeader)) {
+                break;
+            }
             recording::BlockHeader bh{};
             std::memcpy(&bh, stream_buf.data() + pos, sizeof(bh));
             if (bh.sync_marker != recording::BLOCK_SYNC_MARKER ||
@@ -600,7 +698,9 @@ bool ArchCReader::build_lsrec_block_index() {
                 return false;
             }
             const size_t total_blk = sizeof(bh) + bh.payload_bytes;
-            if (rem < total_blk) break;
+            if (rem < total_blk) {
+                break;
+            }
 
             const uint64_t abs_off = stream_start_off + pos;
             lsrec_map_.push_back(SeekableLsrecBlockMap{
@@ -631,18 +731,31 @@ bool ArchCReader::read_sample_window_blocks(
     uint64_t* out_compressed_bytes_read,
     uint64_t* out_decompressed_bytes) {
     out_batches.clear();
-    if (out_compressed_bytes_read) *out_compressed_bytes_read = 0;
-    if (out_decompressed_bytes) *out_decompressed_bytes = 0;
-    if (lsrec_map_.empty() || sample_count == 0) return false;
+    if (out_compressed_bytes_read) {
+        *out_compressed_bytes_read = 0;
+    }
+    if (out_decompressed_bytes) {
+        *out_decompressed_bytes = 0;
+    }
+    if (lsrec_map_.empty() || sample_count == 0) {
+        return false;
+    }
 
     auto first = std::upper_bound(lsrec_map_.begin(), lsrec_map_.end(), start_sample,
         [](uint64_t s, const SeekableLsrecBlockMap& m) { return s < m.global_sample_offset + m.points_per_channel; });
-    if (first == lsrec_map_.end()) return false;
+    if (first == lsrec_map_.end()) {
+        return false;
+    }
 
     const uint64_t end_sample = start_sample + sample_count;
     auto last = first;
-    while (last != lsrec_map_.end() && last->global_sample_offset < end_sample) ++last;
-    if (first == last) return false;
+    while (last != lsrec_map_.end() &&
+           last->global_sample_offset < end_sample) {
+        ++last;
+    }
+    if (first == last) {
+        return false;
+    }
 
     const auto& last_blk = *(last - 1);
     const uint64_t byte_begin = first->uncompressed_offset;
@@ -655,7 +768,10 @@ bool ArchCReader::read_sample_window_blocks(
 
     std::vector<recording::BlockHeader> headers;
     std::vector<std::pair<size_t, size_t>> ranges;
-    if (!parse_lsrec_blocks_from_buffer(raw_bytes, lsrec_header_.fixed, headers, ranges)) return false;
+    if (!parse_lsrec_blocks_from_buffer(raw_bytes, lsrec_header_.fixed, headers,
+                                        ranges)) {
+        return false;
+    }
     for (size_t i = 0; i < headers.size(); ++i) {
         out_batches.push_back(decode_block_to_batch(
             lsrec_header_, headers[i], std::span(raw_bytes).subspan(ranges[i].first, ranges[i].second)));
@@ -664,9 +780,13 @@ bool ArchCReader::read_sample_window_blocks(
 }
 
 bool ArchCReader::decompress_all_to_file(const std::filesystem::path& output_lsrec, uint64_t* valid_bytes) {
-    if (valid_bytes) *valid_bytes = 0;
+    if (valid_bytes) {
+        *valid_bytes = 0;
+    }
     std::ofstream os(output_lsrec, std::ios::binary | std::ios::trunc);
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
     std::vector<uint8_t> comp_buf;
     std::vector<uint8_t> dec_buf;
     for (const auto& f : frames_) {
@@ -678,8 +798,12 @@ bool ArchCReader::decompress_all_to_file(const std::filesystem::path& output_lsr
             return false;
         }
         os.write(reinterpret_cast<const char*>(dec_buf.data()), dec_buf.size());
-        if (!os) return false;
-        if (valid_bytes) *valid_bytes += dec_buf.size();
+        if (!os) {
+            return false;
+        }
+        if (valid_bytes) {
+            *valid_bytes += dec_buf.size();
+        }
     }
     os.flush();
     return static_cast<bool>(os);
@@ -697,12 +821,16 @@ bool compress_file_arch_d(
     bool zstd_checksum,
     ContainerBuildStats& stats) {
     stats = {};
-    if (target_chunk_bytes == 0) return false;
+    if (target_chunk_bytes == 0) {
+        return false;
+    }
     const auto t0 = Clock::now();
 
     RawLsrecHeaderInfo hdr_info;
     std::ofstream os(output_zst, std::ios::binary | std::ios::trunc);
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
 
     // First pass reads header & streams blocks into bounded chunks
     std::vector<uint8_t> chunk_lsrec_bytes;
@@ -749,7 +877,9 @@ bool compress_file_arch_d(
     };
 
     auto flush_chunk = [&]() -> bool {
-        if (chunk_lsrec_bytes.empty()) return true;
+        if (chunk_lsrec_bytes.empty()) {
+            return true;
+        }
         if (!codec.compress(CodecId::Zstd, level, chunk_lsrec_bytes, comp_buf, 1, zstd_checksum)) {
             return false;
         }
@@ -771,7 +901,9 @@ bool compress_file_arch_d(
             return false;
         }
         os.write(reinterpret_cast<const char*>(comp_buf.data()), comp_buf.size());
-        if (!os) return false;
+        if (!os) {
+            return false;
+        }
 
         stats.metadata_bytes += 8 + sizeof(cm);
         stats.compressed_bytes += 8 + sizeof(cm) + comp_buf.size();
@@ -790,7 +922,9 @@ bool compress_file_arch_d(
             const uint32_t cp_crc = recording::Crc32::calculate(
                 std::span(cp).first(cp.size() - 4));
             write_le32(cp.data() + cp.size() - 4, cp_crc);
-            if (!write_skippable_to_stream(os, kArchDCheckpointMagic, cp)) return false;
+            if (!write_skippable_to_stream(os, kArchDCheckpointMagic, cp)) {
+                return false;
+            }
             stats.metadata_bytes += 8 + cp.size();
             stats.compressed_bytes += 8 + cp.size();
         }
@@ -809,7 +943,9 @@ bool compress_file_arch_d(
         hdr_info,
         [&](const recording::BlockHeader& bh, std::span<const uint8_t> payload) -> bool {
             if (!session_meta_written) {
-                if (!write_session_meta()) return false;
+                if (!write_session_meta()) {
+                    return false;
+                }
                 session_meta_written = true;
             }
             if (first_chunk && chunk_lsrec_bytes.empty()) {
@@ -819,7 +955,9 @@ bool compress_file_arch_d(
             }
             const size_t added = sizeof(bh) + payload.size();
             if (chunk_blocks > 0 && chunk_lsrec_bytes.size() + added > target_chunk_bytes) {
-                if (!flush_chunk()) return false;
+                if (!flush_chunk()) {
+                    return false;
+                }
             }
             if (chunk_blocks == 0) {
                 chunk_first_seq = bh.seq_id;
@@ -834,14 +972,21 @@ bool compress_file_arch_d(
             const size_t old = chunk_lsrec_bytes.size();
             chunk_lsrec_bytes.resize(old + added);
             std::memcpy(chunk_lsrec_bytes.data() + old, &bh, sizeof(bh));
-            if (!payload.empty()) std::memcpy(chunk_lsrec_bytes.data() + old + sizeof(bh), payload.data(), payload.size());
+            if (!payload.empty()) {
+                std::memcpy(chunk_lsrec_bytes.data() + old + sizeof(bh),
+                            payload.data(), payload.size());
+            }
             return true;
         },
         &trailer_bytes);
 
-    if (!ok) return false;
+    if (!ok) {
+        return false;
+    }
     if (!session_meta_written) {
-        if (!write_session_meta()) return false;
+        if (!write_session_meta()) {
+            return false;
+        }
         chunk_lsrec_bytes.insert(chunk_lsrec_bytes.end(),
                                  hdr_info.raw_header_bytes.begin(),
                                  hdr_info.raw_header_bytes.end());
@@ -849,7 +994,9 @@ bool compress_file_arch_d(
     if (!trailer_bytes.empty()) {
         chunk_lsrec_bytes.insert(chunk_lsrec_bytes.end(), trailer_bytes.begin(), trailer_bytes.end());
     }
-    if (!flush_chunk()) return false;
+    if (!flush_chunk()) {
+        return false;
+    }
     os.flush();
     stats.build_wall_ms = std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
     return static_cast<bool>(os);
@@ -865,7 +1012,9 @@ ArchDReader::ArchDReader() : impl_(std::make_unique<Impl>()) {}
 ArchDReader::~ArchDReader() = default;
 
 void ArchDReader::close() {
-    if (impl_->file.is_open()) impl_->file.close();
+    if (impl_->file.is_open()) {
+        impl_->file.close();
+    }
     impl_->file_size = 0;
     session_meta_.reset();
     chunks_.clear();
@@ -874,7 +1023,9 @@ void ArchDReader::close() {
 }
 
 uint64_t ArchDReader::total_samples_per_channel() const noexcept {
-    if (chunks_.empty()) return 0;
+    if (chunks_.empty()) {
+        return 0;
+    }
     return chunks_.back().meta.first_sample_offset + chunks_.back().meta.total_samples_per_ch;
 }
 
@@ -886,10 +1037,14 @@ bool ArchDReader::open(const std::filesystem::path& path) {
     close();
     std::error_code ec;
     const uint64_t fsz = std::filesystem::file_size(path, ec);
-    if (ec || fsz < 8) return false;
+    if (ec || fsz < 8) {
+        return false;
+    }
 
     impl_->file.open(path, std::ios::binary);
-    if (!impl_->file) return false;
+    if (!impl_->file) {
+        return false;
+    }
     impl_->file_size = fsz;
 
     uint64_t pos = 0;
@@ -905,14 +1060,18 @@ bool ArchDReader::open(const std::filesystem::path& path) {
             impl_->file.seekg(static_cast<std::streamoff>(cur), std::ios::beg);
             impl_->file.read(reinterpret_cast<char*>(scan.data()), to_read);
             const size_t got = static_cast<size_t>(impl_->file.gcount());
-            if (got < 4) break;
+            if (got < 4) {
+                break;
+            }
             for (size_t i = 0; i + 4 <= got; ++i) {
                 const uint32_t m = read_le32(scan.data() + i);
                 if (m == kArchDChunkMagic || m == kArchDCheckpointMagic || m == kZstdFrameMagic) {
                     return cur + i;
                 }
             }
-            if (got < scan.size()) break;
+            if (got < scan.size()) {
+                break;
+            }
             cur += got - 3;
         }
         return std::nullopt;
@@ -923,7 +1082,9 @@ bool ArchDReader::open(const std::filesystem::path& path) {
         impl_->file.clear();
         impl_->file.seekg(static_cast<std::streamoff>(pos), std::ios::beg);
         impl_->file.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
-        if (!impl_->file) break;
+        if (!impl_->file) {
+            break;
+        }
         const uint32_t magic = read_le32(hdr);
 
         if (magic >= kArchDSkipMinMagic && magic <= kArchDSkipMaxMagic) {
@@ -937,7 +1098,9 @@ bool ArchDReader::open(const std::filesystem::path& path) {
                 impl_->file.read(reinterpret_cast<char*>(&sm), sizeof(sm));
                 const uint32_t crc = recording::Crc32::calculate(
                     {reinterpret_cast<const uint8_t*>(&sm), offsetof(ArchDSessionMeta, meta_crc32)});
-                if (impl_->file && crc == sm.meta_crc32) session_meta_ = sm;
+                if (impl_->file && crc == sm.meta_crc32) {
+                    session_meta_ = sm;
+                }
             } else if (magic == kArchDChunkMagic && sz == sizeof(ArchDChunkMeta)) {
                 ArchDChunkMeta cm{};
                 impl_->file.read(reinterpret_cast<char*>(&cm), sizeof(cm));
@@ -957,7 +1120,9 @@ bool ArchDReader::open(const std::filesystem::path& path) {
                 if (impl_->file) {
                     const uint32_t stored_crc = read_le32(buf.data() + sz - 4);
                     const uint32_t actual_crc = recording::Crc32::calculate(std::span(buf).first(sz - 4));
-                    if (stored_crc == actual_crc) ++checkpoints_found_;
+                    if (stored_crc == actual_crc) {
+                        ++checkpoints_found_;
+                    }
                 }
             }
             pos += 8 + sz;
@@ -985,7 +1150,9 @@ bool ArchDReader::open(const std::filesystem::path& path) {
             pending_chunk_meta.reset();
             ++corrupted_chunks_skipped_;
             auto next = resync_next_magic(pos + 4);
-            if (!next) break;
+            if (!next) {
+                break;
+            }
             pos = *next;
             continue;
         }
@@ -994,27 +1161,37 @@ bool ArchDReader::open(const std::filesystem::path& path) {
         pending_chunk_meta.reset();
         ++corrupted_chunks_skipped_;
         auto next = resync_next_magic(pos + 1);
-        if (!next) break;
+        if (!next) {
+            break;
+        }
         pos = *next;
     }
     return !chunks_.empty();
 }
 
 std::optional<size_t> ArchDReader::seek_chunk_by_sample(uint64_t sample_idx) const noexcept {
-    if (chunks_.empty()) return std::nullopt;
+    if (chunks_.empty()) {
+        return std::nullopt;
+    }
     auto it = std::upper_bound(chunks_.begin(), chunks_.end(), sample_idx,
         [](uint64_t s, const ArchDChunkIndexEntry& e) {
             return s < e.meta.first_sample_offset + e.meta.total_samples_per_ch;
         });
-    if (it == chunks_.end()) return std::nullopt;
+    if (it == chunks_.end()) {
+        return std::nullopt;
+    }
     return static_cast<size_t>(std::distance(chunks_.begin(), it));
 }
 
 std::optional<size_t> ArchDReader::seek_chunk_by_timestamp(uint64_t ts_ns) const noexcept {
-    if (chunks_.empty()) return std::nullopt;
+    if (chunks_.empty()) {
+        return std::nullopt;
+    }
     auto it = std::upper_bound(chunks_.begin(), chunks_.end(), ts_ns,
         [](uint64_t ts, const ArchDChunkIndexEntry& e) { return ts < e.meta.last_timestamp_ns; });
-    if (it == chunks_.end()) return chunks_.size() - 1;
+    if (it == chunks_.end()) {
+        return chunks_.size() - 1;
+    }
     return static_cast<size_t>(std::distance(chunks_.begin(), it));
 }
 
@@ -1022,14 +1199,20 @@ bool ArchDReader::read_chunk_raw_lsrec(
     size_t chunk_idx,
     std::vector<uint8_t>& out_bytes,
     uint64_t* out_compressed_bytes_read) {
-    if (chunk_idx >= chunks_.size()) return false;
+    if (chunk_idx >= chunks_.size()) {
+        return false;
+    }
     const auto& entry = chunks_[chunk_idx];
     std::vector<uint8_t> comp_buf(entry.meta.compressed_zstd_bytes);
     impl_->file.clear();
     impl_->file.seekg(static_cast<std::streamoff>(entry.zstd_frame_offset), std::ios::beg);
     impl_->file.read(reinterpret_cast<char*>(comp_buf.data()), comp_buf.size());
-    if (!impl_->file) return false;
-    if (out_compressed_bytes_read) *out_compressed_bytes_read += comp_buf.size();
+    if (!impl_->file) {
+        return false;
+    }
+    if (out_compressed_bytes_read) {
+        *out_compressed_bytes_read += comp_buf.size();
+    }
     return impl_->codec.decompress(
         CodecId::Zstd, comp_buf, entry.meta.uncompressed_lsrec_bytes, out_bytes);
 }
@@ -1041,22 +1224,38 @@ bool ArchDReader::read_sample_window(
     uint64_t* out_compressed_bytes_read,
     uint64_t* out_decompressed_bytes) {
     out_batches.clear();
-    if (out_compressed_bytes_read) *out_compressed_bytes_read = 0;
-    if (out_decompressed_bytes) *out_decompressed_bytes = 0;
-    if (chunks_.empty() || sample_count == 0) return false;
+    if (out_compressed_bytes_read) {
+        *out_compressed_bytes_read = 0;
+    }
+    if (out_decompressed_bytes) {
+        *out_decompressed_bytes = 0;
+    }
+    if (chunks_.empty() || sample_count == 0) {
+        return false;
+    }
 
     auto first_idx = seek_chunk_by_sample(start_sample);
-    if (!first_idx) return false;
+    if (!first_idx) {
+        return false;
+    }
 
     // Parse LSREC header from chunk 0 (fast single-frame header read)
     RawLsrecHeaderInfo hdr_info;
     {
         std::vector<uint8_t> c0;
-        if (!read_chunk_raw_lsrec(0, c0, out_compressed_bytes_read)) return false;
-        if (out_decompressed_bytes) *out_decompressed_bytes += c0.size();
-        if (c0.size() < sizeof(recording::CaptureFileHeader)) return false;
+        if (!read_chunk_raw_lsrec(0, c0, out_compressed_bytes_read)) {
+            return false;
+        }
+        if (out_decompressed_bytes) {
+            *out_decompressed_bytes += c0.size();
+        }
+        if (c0.size() < sizeof(recording::CaptureFileHeader)) {
+            return false;
+        }
         std::memcpy(&hdr_info.fixed, c0.data(), sizeof(hdr_info.fixed));
-        if (hdr_info.fixed.header_size > c0.size()) return false;
+        if (hdr_info.fixed.header_size > c0.size()) {
+            return false;
+        }
         hdr_info.raw_header_bytes.assign(c0.begin(), c0.begin() + hdr_info.fixed.header_size);
         size_t cursor = sizeof(recording::CaptureFileHeader);
         const size_t ext_bytes = hdr_info.fixed.header_size - sizeof(recording::CaptureFileHeader);
@@ -1083,16 +1282,27 @@ bool ArchDReader::read_sample_window(
 
     for (size_t ci = *first_idx; ci < chunks_.size(); ++ci) {
         const auto& c = chunks_[ci];
-        if (c.meta.first_sample_offset >= end_sample) break;
-        if (!read_chunk_raw_lsrec(ci, chunk_bytes, out_compressed_bytes_read)) return false;
-        if (out_decompressed_bytes) *out_decompressed_bytes += chunk_bytes.size();
+        if (c.meta.first_sample_offset >= end_sample) {
+            break;
+        }
+        if (!read_chunk_raw_lsrec(ci, chunk_bytes, out_compressed_bytes_read)) {
+            return false;
+        }
+        if (out_decompressed_bytes) {
+            *out_decompressed_bytes += chunk_bytes.size();
+        }
 
         std::span<const uint8_t> block_span(chunk_bytes);
         if (ci == 0) {
-            if (block_span.size() < hdr_info.fixed.header_size) return false;
+            if (block_span.size() < hdr_info.fixed.header_size) {
+                return false;
+            }
             block_span = block_span.subspan(hdr_info.fixed.header_size);
         }
-        if (!parse_lsrec_blocks_from_buffer(block_span, hdr_info.fixed, headers, ranges)) return false;
+        if (!parse_lsrec_blocks_from_buffer(block_span, hdr_info.fixed, headers,
+                                            ranges)) {
+            return false;
+        }
         for (size_t i = 0; i < headers.size(); ++i) {
             out_batches.push_back(decode_block_to_batch(
                 hdr_info, headers[i], block_span.subspan(ranges[i].first, ranges[i].second)));
@@ -1107,10 +1317,14 @@ bool ArchDReader::recover_to_lsrec(
     size_t& out_chunks_lost) {
     out_chunks_recovered = 0;
     out_chunks_lost = corrupted_chunks_skipped_;
-    if (chunks_.empty()) return false;
+    if (chunks_.empty()) {
+        return false;
+    }
 
     std::ofstream os(output_lsrec, std::ios::binary | std::ios::trunc);
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
 
     std::vector<uint8_t> chunk_bytes;
     for (size_t i = 0; i < chunks_.size(); ++i) {
@@ -1119,7 +1333,9 @@ bool ArchDReader::recover_to_lsrec(
             continue;
         }
         os.write(reinterpret_cast<const char*>(chunk_bytes.data()), chunk_bytes.size());
-        if (!os) return false;
+        if (!os) {
+            return false;
+        }
         ++out_chunks_recovered;
     }
     os.flush();
@@ -1139,7 +1355,9 @@ bool compress_file_arch_e(
 
     RawLsrecHeaderInfo hdr_info;
     std::ofstream os(output_lsrecx, std::ios::binary | std::ios::trunc);
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
 
     std::vector<uint8_t> trailer_bytes;
     // Collect blocks streaming into bounded chunks
@@ -1175,7 +1393,9 @@ bool compress_file_arch_e(
     };
 
     auto flush_pending = [&]() -> bool {
-        if (pending.empty()) return true;
+        if (pending.empty()) {
+            return true;
+        }
         const bool is_raw = recording::has_extended_capture_header(hdr_info.fixed.version) &&
                             hdr_info.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
         const uint8_t ch_count = hdr_info.fixed.channel_count;
@@ -1251,11 +1471,15 @@ bool compress_file_arch_e(
         bool filter_ok = is_raw
             ? encode_raw16_planar(options.raw_filter, planar_u16, ch_count, chunk_samples_per_ch, filtered_bytes, scratch_u16)
             : encode_float32_planar(options.float_filter, planar_u32, ch_count, chunk_samples_per_ch, filtered_bytes, scratch_u32);
-        if (!filter_ok) return false;
+        if (!filter_ok) {
+            return false;
+        }
 
         bool compressed_ok = false;
         if (options.codec == CodecId::Flac) {
-            if (!is_raw) return false;
+            if (!is_raw) {
+                return false;
+            }
             compressed_ok = codec.compress_flac_raw16(
                 ch_count,
                 static_cast<uint32_t>(std::max(1.0, hdr_info.fixed.sample_rate_hz)),
@@ -1263,10 +1487,14 @@ bool compress_file_arch_e(
         } else {
             compressed_ok = codec.compress(options.codec, options.level, filtered_bytes, comp_payload, 1, false);
         }
-        if (!compressed_ok) return false;
+        if (!compressed_ok) {
+            return false;
+        }
 
         uint8_t chunk_flags = 0;
-        if (total_trailing_words > 0) chunk_flags |= ArchE_HasTrailingWords;
+        if (total_trailing_words > 0) {
+            chunk_flags |= ArchE_HasTrailingWords;
+        }
 
         std::span<const uint8_t> stored_payload = comp_payload;
         if (options.allow_raw_fallback && options.codec != CodecId::None && comp_payload.size() >= raw_sample_bytes) {
@@ -1311,7 +1539,9 @@ bool compress_file_arch_e(
         os.write(reinterpret_cast<const char*>(&ch), sizeof(ch));
         os.write(reinterpret_cast<const char*>(stored_dir.data()), stored_dir.size());
         os.write(reinterpret_cast<const char*>(stored_payload.data()), stored_payload.size());
-        if (!os) return false;
+        if (!os) {
+            return false;
+        }
 
         stats.metadata_bytes += sizeof(ch) + stored_dir.size();
         stats.compressed_bytes += sizeof(ch) + stored_dir.size() + stored_payload.size();
@@ -1328,13 +1558,17 @@ bool compress_file_arch_e(
         hdr_info,
         [&](const recording::BlockHeader& bh, std::span<const uint8_t> payload) -> bool {
             if (!header_written) {
-                if (!write_file_preamble()) return false;
+                if (!write_file_preamble()) {
+                    return false;
+                }
                 header_written = true;
             }
             const size_t full_blk_bytes = sizeof(bh) + payload.size();
             stats.original_bytes += full_blk_bytes;
             if (!pending.empty() && pending_sample_bytes + full_blk_bytes > options.target_chunk_bytes) {
-                if (!flush_pending()) return false;
+                if (!flush_pending()) {
+                    return false;
+                }
             }
             PendingBlock pb;
             pb.bh = bh;
@@ -1346,11 +1580,17 @@ bool compress_file_arch_e(
         },
         &trailer_bytes);
 
-    if (!stream_ok) return false;
-    if (!header_written) {
-        if (!write_file_preamble()) return false;
+    if (!stream_ok) {
+        return false;
     }
-    if (!flush_pending()) return false;
+    if (!header_written) {
+        if (!write_file_preamble()) {
+            return false;
+        }
+    }
+    if (!flush_pending()) {
+        return false;
+    }
 
     if (!trailer_bytes.empty()) {
         stats.original_bytes += trailer_bytes.size();
@@ -1402,7 +1642,9 @@ ArchEReader::ArchEReader() : impl_(std::make_unique<Impl>()) {}
 ArchEReader::~ArchEReader() = default;
 
 void ArchEReader::close() {
-    if (impl_->file.is_open()) impl_->file.close();
+    if (impl_->file.is_open()) {
+        impl_->file.close();
+    }
     impl_->file_size = 0;
     used_footer_ = false;
     lsrec_header_ = {};
@@ -1412,13 +1654,17 @@ void ArchEReader::close() {
 }
 
 uint64_t ArchEReader::total_samples_per_channel() const noexcept {
-    if (chunks_.empty()) return 0;
+    if (chunks_.empty()) {
+        return 0;
+    }
     return chunks_.back().header.first_sample_offset + chunks_.back().header.total_samples_per_ch;
 }
 
 uint64_t ArchEReader::total_blocks() const noexcept {
     uint64_t n = 0;
-    for (const auto& c : chunks_) n += c.header.block_count;
+    for (const auto &c : chunks_) {
+        n += c.header.block_count;
+    }
     return n;
 }
 
@@ -1430,26 +1676,39 @@ bool ArchEReader::open(const std::filesystem::path& path) {
     close();
     std::error_code ec;
     const uint64_t fsz = std::filesystem::file_size(path, ec);
-    if (ec || fsz < kArchEFileMagic.size() + sizeof(recording::CaptureFileHeader)) return false;
+    if (ec ||
+        fsz < kArchEFileMagic.size() + sizeof(recording::CaptureFileHeader)) {
+        return false;
+    }
 
     impl_->file.open(path, std::ios::binary);
-    if (!impl_->file) return false;
+    if (!impl_->file) {
+        return false;
+    }
     impl_->file_size = fsz;
 
     std::array<uint8_t, 8> magic{};
     impl_->file.read(reinterpret_cast<char*>(magic.data()), magic.size());
-    if (!impl_->file || magic != kArchEFileMagic) return false;
+    if (!impl_->file || magic != kArchEFileMagic) {
+        return false;
+    }
 
     impl_->file.read(reinterpret_cast<char*>(&lsrec_header_.fixed), sizeof(lsrec_header_.fixed));
-    if (!impl_->file || lsrec_header_.fixed.header_size < sizeof(recording::CaptureFileHeader) ||
-        lsrec_header_.fixed.header_size > 4096) return false;
+    if (!impl_->file ||
+        lsrec_header_.fixed.header_size <
+            sizeof(recording::CaptureFileHeader) ||
+        lsrec_header_.fixed.header_size > 4096) {
+        return false;
+    }
 
     lsrec_header_.raw_header_bytes.resize(lsrec_header_.fixed.header_size);
     std::memcpy(lsrec_header_.raw_header_bytes.data(), &lsrec_header_.fixed, sizeof(lsrec_header_.fixed));
     const size_t ext_bytes = lsrec_header_.fixed.header_size - sizeof(recording::CaptureFileHeader);
     if (ext_bytes > 0) {
         impl_->file.read(reinterpret_cast<char*>(lsrec_header_.raw_header_bytes.data() + sizeof(lsrec_header_.fixed)), ext_bytes);
-        if (!impl_->file) return false;
+        if (!impl_->file) {
+            return false;
+        }
     }
 
     size_t cursor = sizeof(recording::CaptureFileHeader);
@@ -1535,11 +1794,17 @@ bool ArchEReader::open(const std::filesystem::path& path) {
             impl_->file.seekg(static_cast<std::streamoff>(cur), std::ios::beg);
             impl_->file.read(reinterpret_cast<char*>(scan.data()), to_read);
             const size_t got = static_cast<size_t>(impl_->file.gcount());
-            if (got < 4) break;
-            for (size_t i = 0; i + 4 <= got; ++i) {
-                if (read_le32(scan.data() + i) == kArchEChunkSync) return cur + i;
+            if (got < 4) {
+                break;
             }
-            if (got < scan.size()) break;
+            for (size_t i = 0; i + 4 <= got; ++i) {
+                if (read_le32(scan.data() + i) == kArchEChunkSync) {
+                    return cur + i;
+                }
+            }
+            if (got < scan.size()) {
+                break;
+            }
             cur += got - 3;
         }
         return std::nullopt;
@@ -1551,7 +1816,9 @@ bool ArchEReader::open(const std::filesystem::path& path) {
         impl_->file.clear();
         impl_->file.seekg(static_cast<std::streamoff>(pos), std::ios::beg);
         impl_->file.read(reinterpret_cast<char*>(&ch), sizeof(ch));
-        if (!impl_->file) break;
+        if (!impl_->file) {
+            break;
+        }
 
         if (ch.sync_marker == kArchEChunkSync && ch.header_crc32 == arch_e_header_crc(ch) &&
             ch.payload_raw_bytes <= kMaxSafeFrameBytes && ch.payload_stored_bytes <= kMaxSafeFrameBytes &&
@@ -1565,13 +1832,17 @@ bool ArchEReader::open(const std::filesystem::path& path) {
         if (ch.sync_marker != kArchEChunkSync) {
             // Scan forward for any later valid chunk (if middle corruption occurred)
             auto next = resync_chunk(pos + 1);
-            if (!next) break;
+            if (!next) {
+                break;
+            }
             ++corrupted_chunks_skipped_;
             pos = *next;
         } else {
             ++corrupted_chunks_skipped_;
             auto next = resync_chunk(pos + 4);
-            if (!next) break;
+            if (!next) {
+                break;
+            }
             pos = *next;
         }
     }
@@ -1579,20 +1850,28 @@ bool ArchEReader::open(const std::filesystem::path& path) {
 }
 
 std::optional<size_t> ArchEReader::seek_chunk_by_sample(uint64_t sample_idx) const noexcept {
-    if (chunks_.empty()) return std::nullopt;
+    if (chunks_.empty()) {
+        return std::nullopt;
+    }
     auto it = std::upper_bound(chunks_.begin(), chunks_.end(), sample_idx,
         [](uint64_t s, const ArchEChunkIndexEntry& e) {
             return s < e.header.first_sample_offset + e.header.total_samples_per_ch;
         });
-    if (it == chunks_.end()) return std::nullopt;
+    if (it == chunks_.end()) {
+        return std::nullopt;
+    }
     return static_cast<size_t>(std::distance(chunks_.begin(), it));
 }
 
 std::optional<size_t> ArchEReader::seek_chunk_by_timestamp(uint64_t ts_ns) const noexcept {
-    if (chunks_.empty()) return std::nullopt;
+    if (chunks_.empty()) {
+        return std::nullopt;
+    }
     auto it = std::upper_bound(chunks_.begin(), chunks_.end(), ts_ns,
         [](uint64_t ts, const ArchEChunkIndexEntry& e) { return ts < e.header.last_timestamp_ns; });
-    if (it == chunks_.end()) return chunks_.size() - 1;
+    if (it == chunks_.end()) {
+        return chunks_.size() - 1;
+    }
     return static_cast<size_t>(std::distance(chunks_.begin(), it));
 }
 
@@ -1603,8 +1882,12 @@ bool ArchEReader::read_chunk_batches(
     uint64_t* out_bytes_read,
     uint64_t* out_decompressed_bytes) {
     out_batches.clear();
-    if (out_block_metas) out_block_metas->clear();
-    if (chunk_idx >= chunks_.size()) return false;
+    if (out_block_metas) {
+        out_block_metas->clear();
+    }
+    if (chunk_idx >= chunks_.size()) {
+        return false;
+    }
 
     const auto& entry = chunks_[chunk_idx];
     const auto& ch = entry.header;
@@ -1613,22 +1896,33 @@ bool ArchEReader::read_chunk_batches(
     impl_->file.clear();
     impl_->file.seekg(static_cast<std::streamoff>(entry.file_offset + sizeof(ArchEChunkHeader)), std::ios::beg);
     impl_->file.read(reinterpret_cast<char*>(disk_buf.data()), disk_buf.size());
-    if (!impl_->file) return false;
-    if (out_bytes_read) *out_bytes_read += sizeof(ArchEChunkHeader) + disk_buf.size();
+    if (!impl_->file) {
+        return false;
+    }
+    if (out_bytes_read) {
+        *out_bytes_read += sizeof(ArchEChunkHeader) + disk_buf.size();
+    }
 
     const CodecId codec_id = static_cast<CodecId>(ch.codec);
     std::span<const uint8_t> dir_span(disk_buf.data(), ch.block_dir_stored_bytes);
     std::vector<uint8_t> dir_dec;
     if (ch.flags & ArchE_CompressedBlockDir) {
-        if (!impl_->codec.decompress(codec_id, dir_span, ch.block_dir_raw_bytes, dir_dec)) return false;
-        if (out_decompressed_bytes) *out_decompressed_bytes += dir_dec.size();
+        if (!impl_->codec.decompress(codec_id, dir_span, ch.block_dir_raw_bytes,
+                                     dir_dec)) {
+            return false;
+        }
+        if (out_decompressed_bytes) {
+            *out_decompressed_bytes += dir_dec.size();
+        }
         dir_span = dir_dec;
     } else if (dir_span.size() != ch.block_dir_raw_bytes) {
         return false;
     }
 
     const size_t expected_meta_bytes = static_cast<size_t>(ch.block_count) * sizeof(ArchEBlockMeta);
-    if (dir_span.size() < expected_meta_bytes) return false;
+    if (dir_span.size() < expected_meta_bytes) {
+        return false;
+    }
 
     const bool is_raw = recording::has_extended_capture_header(lsrec_header_.fixed.version) &&
                         lsrec_header_.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
@@ -1644,7 +1938,9 @@ bool ArchEReader::read_chunk_batches(
     const FloatFilter ff = static_cast<FloatFilter>(ch.float_filter);
 
     if (ch.flags & ArchE_UncompressedFallback) {
-        if (pay_span.size() != ch.payload_raw_bytes) return false;
+        if (pay_span.size() != ch.payload_raw_bytes) {
+            return false;
+        }
         if (is_raw) {
             impl_->planar_u16.resize(ch.payload_raw_bytes / sizeof(uint16_t));
             std::memcpy(impl_->planar_u16.data(), pay_span.data(), pay_span.size());
@@ -1653,29 +1949,42 @@ bool ArchEReader::read_chunk_batches(
             std::memcpy(impl_->planar_u32.data(), pay_span.data(), pay_span.size());
         }
     } else if (codec_id == CodecId::Flac) {
-        if (!is_raw) return false;
+        if (!is_raw) {
+            return false;
+        }
         if (!impl_->codec.decompress_flac_raw16(pay_span, ch_count, ch.total_samples_per_ch, impl_->planar_u16)) {
             return false;
         }
-        if (out_decompressed_bytes) *out_decompressed_bytes += ch.payload_raw_bytes;
+        if (out_decompressed_bytes) {
+            *out_decompressed_bytes += ch.payload_raw_bytes;
+        }
     } else {
         const size_t filtered_sz = is_raw
             ? raw_filtered_byte_size(rf, static_cast<size_t>(ch_count) * ch.total_samples_per_ch)
             : float_filtered_byte_size(ff, static_cast<size_t>(ch_count) * ch.total_samples_per_ch);
         std::vector<uint8_t> filtered;
-        if (!impl_->codec.decompress(codec_id, pay_span, filtered_sz, filtered)) return false;
-        if (out_decompressed_bytes) *out_decompressed_bytes += filtered.size();
+        if (!impl_->codec.decompress(codec_id, pay_span, filtered_sz,
+                                     filtered)) {
+            return false;
+        }
+        if (out_decompressed_bytes) {
+            *out_decompressed_bytes += filtered.size();
+        }
 
         const bool unfilter_ok = is_raw
             ? decode_raw16_planar(rf, filtered, ch_count, ch.total_samples_per_ch, impl_->planar_u16, impl_->scratch_u16)
             : decode_float32_planar(ff, filtered, ch_count, ch.total_samples_per_ch, impl_->planar_u32, impl_->scratch_u32);
-        if (!unfilter_ok) return false;
+        if (!unfilter_ok) {
+            return false;
+        }
     }
 
     const uint32_t actual_crc = is_raw
         ? recording::Crc32::calculate({reinterpret_cast<const uint8_t*>(impl_->planar_u16.data()), ch.payload_raw_bytes})
         : recording::Crc32::calculate({reinterpret_cast<const uint8_t*>(impl_->planar_u32.data()), ch.payload_raw_bytes});
-    if (actual_crc != ch.payload_crc32) return false;
+    if (actual_crc != ch.payload_crc32) {
+        return false;
+    }
 
     out_batches.reserve(ch.block_count);
     size_t sample_cursor = 0;
@@ -1687,8 +1996,12 @@ bool ArchEReader::read_chunk_batches(
     for (uint32_t bi = 0; bi < ch.block_count; ++bi) {
         ArchEBlockMeta bm{};
         std::memcpy(&bm, dir_span.data() + bi * sizeof(ArchEBlockMeta), sizeof(bm));
-        if (out_block_metas) out_block_metas->push_back(bm);
-        if (sample_cursor + bm.points_per_channel > ch.total_samples_per_ch) return false;
+        if (out_block_metas) {
+            out_block_metas->push_back(bm);
+        }
+        if (sample_cursor + bm.points_per_channel > ch.total_samples_per_ch) {
+            return false;
+        }
 
         core::SampleBatch batch{};
         const uint64_t ts = bm.timestamp_ns;
@@ -1703,13 +2016,18 @@ bool ArchEReader::read_chunk_batches(
 
         size_t active_i = 0;
         for (size_t c = 0; c < 8; ++c) {
-            if (!(bm.channel_mask & (1u << c))) continue;
+            if (!(bm.channel_mask & (1u << c))) {
+                continue;
+            }
             const size_t src_off = active_i * ch.total_samples_per_ch + sample_cursor;
             if (is_raw) {
                 batch.raw_channels[c].assign(
                     impl_->planar_u16.data() + src_off,
                     impl_->planar_u16.data() + src_off + bm.points_per_channel);
-                if (lsrec_header_.transforms) batch.transforms[c] = lsrec_header_.transforms->channels[c].to_transform();
+                if (lsrec_header_.transforms) {
+                    batch.transforms[c] =
+                        lsrec_header_.transforms->channels[c].to_transform();
+                }
             } else {
                 batch.channels[c].resize(bm.points_per_channel);
                 std::memcpy(batch.channels[c].data(),
@@ -1720,7 +2038,9 @@ bool ArchEReader::read_chunk_batches(
         }
         if (bm.trailing_adc_words > 0) {
             const size_t tw_bytes = static_cast<size_t>(bm.trailing_adc_words) * sizeof(uint16_t);
-            if (trail_cursor + tw_bytes > dir_span.size()) return false;
+            if (trail_cursor + tw_bytes > dir_span.size()) {
+                return false;
+            }
             batch.trailing_adc_words.resize(bm.trailing_adc_words);
             std::memcpy(batch.trailing_adc_words.data(), dir_span.data() + trail_cursor, tw_bytes);
             batch.physical_scan_width = bm.physical_scan_width;
@@ -1739,19 +2059,34 @@ bool ArchEReader::read_sample_window(
     uint64_t* out_bytes_read,
     uint64_t* out_decompressed_bytes) {
     out_batches.clear();
-    if (out_bytes_read) *out_bytes_read = 0;
-    if (out_decompressed_bytes) *out_decompressed_bytes = 0;
-    if (chunks_.empty() || sample_count == 0) return false;
+    if (out_bytes_read) {
+        *out_bytes_read = 0;
+    }
+    if (out_decompressed_bytes) {
+        *out_decompressed_bytes = 0;
+    }
+    if (chunks_.empty() || sample_count == 0) {
+        return false;
+    }
 
     auto first = seek_chunk_by_sample(start_sample);
-    if (!first) return false;
+    if (!first) {
+        return false;
+    }
 
     const uint64_t end_sample = start_sample + sample_count;
     std::vector<core::SampleBatch> tmp;
     for (size_t ci = *first; ci < chunks_.size(); ++ci) {
-        if (chunks_[ci].header.first_sample_offset >= end_sample) break;
-        if (!read_chunk_batches(ci, tmp, nullptr, out_bytes_read, out_decompressed_bytes)) return false;
-        for (auto& b : tmp) out_batches.push_back(std::move(b));
+        if (chunks_[ci].header.first_sample_offset >= end_sample) {
+            break;
+        }
+        if (!read_chunk_batches(ci, tmp, nullptr, out_bytes_read,
+                                out_decompressed_bytes)) {
+            return false;
+        }
+        for (auto &b : tmp) {
+            out_batches.push_back(std::move(b));
+        }
     }
     return !out_batches.empty();
 }
@@ -1762,14 +2097,20 @@ bool ArchEReader::reconstruct_lsrec(
     size_t& out_chunks_lost) {
     out_chunks_recovered = 0;
     out_chunks_lost = corrupted_chunks_skipped_;
-    if (chunks_.empty()) return false;
+    if (chunks_.empty()) {
+        return false;
+    }
 
     std::ofstream os(output_lsrec, std::ios::binary | std::ios::trunc);
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
 
     os.write(reinterpret_cast<const char*>(lsrec_header_.raw_header_bytes.data()),
              lsrec_header_.raw_header_bytes.size());
-    if (!os) return false;
+    if (!os) {
+        return false;
+    }
 
     const bool is_raw = recording::has_extended_capture_header(lsrec_header_.fixed.version) &&
                         lsrec_header_.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
@@ -1795,7 +2136,9 @@ bool ArchEReader::reconstruct_lsrec(
             payload_buf.resize(payload_bytes);
             uint8_t* dst = payload_buf.data();
             for (size_t c = 0; c < 8; ++c) {
-                if (!(bm.channel_mask & (1u << c))) continue;
+                if (!(bm.channel_mask & (1u << c))) {
+                    continue;
+                }
                 const void* src = is_raw ? static_cast<const void*>(batch.raw_channels[c].data())
                                          : static_cast<const void*>(batch.channels[c].data());
                 std::memcpy(dst, src, ch_bytes);
@@ -1819,7 +2162,9 @@ bool ArchEReader::reconstruct_lsrec(
 
             os.write(reinterpret_cast<const char*>(&bh), sizeof(bh));
             os.write(reinterpret_cast<const char*>(payload_buf.data()), payload_bytes);
-            if (!os) return false;
+            if (!os) {
+                return false;
+            }
         }
         ++out_chunks_recovered;
     }

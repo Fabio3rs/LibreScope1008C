@@ -27,8 +27,12 @@ api::ServiceStatus wait_status(hantek::test::RpcClient& peer,
     while (true) {
         auto st = peer.call<api::GetStatus>();
         EXPECT_TRUE(st.has_value());
-        if (!st) return {};
-        if (pred(*st)) return *st;
+        if (!st) {
+            return {};
+        }
+        if (pred(*st)) {
+            return *st;
+        }
         if (std::chrono::steady_clock::now() >= deadline) {
             ADD_FAILURE() << "unexpected worker state=" << static_cast<int>(st->state);
             return *st;
@@ -147,8 +151,11 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     // the next recording (Single below) still creates a file.
     const auto capture_files = [&] {
         size_t n = 0;
-        for (const auto& e : std::filesystem::directory_iterator(sb.recordings()))
-            n += e.path().extension() == ".lsrec" || e.path().extension() == ".json";
+        for (const auto &e :
+             std::filesystem::directory_iterator(sb.recordings())) {
+            n += e.path().extension() == ".lsrec" ||
+                 e.path().extension() == ".json";
+        }
         return n;
     };
     const auto files_before_preview = capture_files();

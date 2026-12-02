@@ -95,10 +95,18 @@ XyResult XyProcessor::compute(
             result.points[i] = XyPoint{ x, y, valid };
 
             if (valid) {
-                if (x < min_x) min_x = x;
-                if (x > max_x) max_x = x;
-                if (y < min_y) min_y = y;
-                if (y > max_y) max_y = y;
+                if (x < min_x) {
+                    min_x = x;
+                }
+                if (x > max_x) {
+                    max_x = x;
+                }
+                if (y < min_y) {
+                    min_y = y;
+                }
+                if (y > max_y) {
+                    max_y = y;
+                }
             }
         }
     } else {
@@ -133,10 +141,18 @@ XyResult XyProcessor::compute(
             const float y = static_cast<float>(std::lerp(double(y0), double(y1), frac));
             result.points[i] = XyPoint{ x, y, true };
 
-            if (x < min_x) min_x = x;
-            if (x > max_x) max_x = x;
-            if (y < min_y) min_y = y;
-            if (y > max_y) max_y = y;
+            if (x < min_x) {
+                min_x = x;
+            }
+            if (x > max_x) {
+                max_x = x;
+            }
+            if (y < min_y) {
+                min_y = y;
+            }
+            if (y > max_y) {
+                max_y = y;
+            }
         }
     }
 

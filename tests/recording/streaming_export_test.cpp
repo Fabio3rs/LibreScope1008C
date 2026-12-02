@@ -265,12 +265,20 @@ void test_csv_host_time_and_internal_gaps() {
     std::string first_time;
     bool clock_domain_disclosed = false;
     for (std::string line; std::getline(input, line);) {
-        if (line.starts_with("# TimeReference: AbsoluteTimestamp"))
-            clock_domain_disclosed = line.find("clock domain unspecified") != std::string::npos;
-        if (line.empty() || line[0] < '0' || line[0] > '9') continue;
+        if (line.starts_with("# TimeReference: AbsoluteTimestamp")) {
+            clock_domain_disclosed =
+                line.find("clock domain unspecified") != std::string::npos;
+        }
+        if (line.empty() || line[0] < '0' || line[0] > '9') {
+            continue;
+        }
         const auto time = line.substr(0, line.find(','));
-        if (first_time.empty()) first_time = time;
-        if (line.ends_with(",1")) gaps.push_back(time);
+        if (first_time.empty()) {
+            first_time = time;
+        }
+        if (line.ends_with(",1")) {
+            gaps.push_back(time);
+        }
     }
     EXPECT_TRUE(static_cast<bool>(first_time == "1700000000.133456789"));
     EXPECT_TRUE(static_cast<bool>(clock_domain_disclosed));
@@ -296,10 +304,16 @@ void test_csv_host_time_and_internal_gaps() {
     gaps.clear();
     first_time.clear();
     for (std::string line; std::getline(lines, line);) {
-        if (line.empty() || line[0] < '0' || line[0] > '9') continue;
+        if (line.empty() || line[0] < '0' || line[0] > '9') {
+            continue;
+        }
         const auto time = line.substr(0, line.find(','));
-        if (first_time.empty()) first_time = time;
-        if (line.ends_with(",1")) gaps.push_back(time);
+        if (first_time.empty()) {
+            first_time = time;
+        }
+        if (line.ends_with(",1")) {
+            gaps.push_back(time);
+        }
     }
     EXPECT_TRUE(static_cast<bool>(first_time == "0.000000000"));
     EXPECT_TRUE(static_cast<bool>((gaps == std::vector<std::string>{"0.140000000", "0.290000000"})));
@@ -488,7 +502,9 @@ void test_export_mixed_segment_layout() {
     std::vector<std::string> rows;
     bool saw_rate_change = false;
     for (std::string line; std::getline(input, line);) {
-        if (!line.empty() && line[0] == '0') rows.push_back(line);
+        if (!line.empty() && line[0] == '0') {
+            rows.push_back(line);
+        }
         saw_rate_change |= line == "# SampleRateHzAtSampleIndex: 2 2000.000000000";
     }
     EXPECT_TRUE(static_cast<bool>(saw_rate_change));
@@ -555,9 +571,11 @@ void test_export_preserves_existing_paths() {
     });
     EXPECT_TRUE(static_cast<bool>(!failed));
     EXPECT_TRUE(static_cast<bool>(read_bytes(race) == "created during export"));
-    for (const auto& entry : std::filesystem::directory_iterator(directory))
-        EXPECT_TRUE(static_cast<bool>(!entry.path().filename().string().starts_with(".librescope-output-")));
-
+    for (const auto &entry : std::filesystem::directory_iterator(directory)) {
+        EXPECT_TRUE(
+            static_cast<bool>(!entry.path().filename().string().starts_with(
+                ".librescope-output-")));
+    }
 }
 
 void test_export_nonfinite_samples() {
@@ -579,7 +597,9 @@ void test_export_nonfinite_samples() {
     std::ifstream input(csv);
     std::vector<std::string> rows;
     for (std::string line; std::getline(input, line);) {
-        if (!line.empty() && line.front() >= '0' && line.front() <= '3') rows.push_back(line);
+        if (!line.empty() && line.front() >= '0' && line.front() <= '3') {
+            rows.push_back(line);
+        }
     }
     EXPECT_TRUE(static_cast<bool>((rows == std::vector<std::string>{"0,1.00000,0", "1,,0", "2,,0", "3,4.00000,0"})));
     for (const auto format : {ExportFileFormat::LegacyTsv, ExportFileFormat::Amr}) {
@@ -632,7 +652,9 @@ void test_csv_export_counts_and_values() {
     size_t data_rows = 0;
 
     while (std::getline(is, line)) {
-        if (line.empty()) continue;
+        if (line.empty()) {
+            continue;
+        }
         if (line[0] == '#') {
             ++header_lines;
             continue;
@@ -699,7 +721,9 @@ void test_single_channel_legacy_tsv() {
 
     size_t sample_count = 0;
     while (std::getline(is, line)) {
-        if (line.empty()) continue;
+        if (line.empty()) {
+            continue;
+        }
         ++sample_count;
     }
     EXPECT_TRUE(static_cast<bool>(sample_count == 500));
@@ -747,7 +771,9 @@ void test_multichannel_legacy_tsv() {
     size_t rows = 0;
     std::string line;
     while (std::getline(is, line)) {
-        if (line.empty()) continue;
+        if (line.empty()) {
+            continue;
+        }
         ++rows;
     }
     EXPECT_TRUE(static_cast<bool>(rows == 400));
@@ -842,7 +868,9 @@ void test_region_selection_and_channel_mask() {
     std::string line;
     size_t count = 0;
     while (std::getline(is, line)) {
-        if (line.empty() || line[0] == '#') continue;
+        if (line.empty() || line[0] == '#') {
+            continue;
+        }
         if (line.find("SampleIndex") != std::string::npos) {
             EXPECT_TRUE(static_cast<bool>(line == "SampleIndex,CH1_V,CH3_V,Gap"));
             continue;
@@ -921,11 +949,15 @@ void test_cooperative_cancellation_and_partial_cleanup() {
 
     // A cancellation arriving after the final write must still prevent publication.
     std::atomic<bool> cancel_at_end{false};
-    const auto late_cancel = exporter.export_to_file(reader, csv_deleted, ExportOptions{},
-        [&](const ExportProgress& progress) {
-            if (progress.samples_written == progress.total_samples) cancel_at_end.store(true);
+    const auto late_cancel = exporter.export_to_file(
+        reader, csv_deleted, ExportOptions{},
+        [&](const ExportProgress &progress) {
+            if (progress.samples_written == progress.total_samples) {
+                cancel_at_end.store(true);
+            }
             return true;
-        }, &cancel_at_end);
+        },
+        &cancel_at_end);
     EXPECT_TRUE(static_cast<bool>(cancel_at_end.load()));
     EXPECT_TRUE(static_cast<bool>(!late_cancel && late_cancel.error() == core::DeviceError::OperationCancelled));
     EXPECT_TRUE(static_cast<bool>(!std::filesystem::exists(csv_deleted)));
@@ -989,7 +1021,9 @@ void test_csv_read_failure_after_completed_chunk() {
             std::ifstream csv(output);
             size_t rows = 0;
             for (std::string line; std::getline(csv, line);) {
-                if (line.empty() || line[0] < '0' || line[0] > '9') continue;
+                if (line.empty() || line[0] < '0' || line[0] > '9') {
+                    continue;
+                }
                 EXPECT_TRUE(static_cast<bool>(line.starts_with(std::to_string(rows) + ',')));
                 ++rows;
             }

@@ -21,16 +21,28 @@ QString range_key(core::VoltageRange range) {
 }
 
 std::optional<core::VoltageRange> range_from(const QString& text) {
-    if (text == "400mV") return core::VoltageRange::Range_400mV;
-    if (text == "2.5V") return core::VoltageRange::Range_2V5;
-    if (text == "20V") return core::VoltageRange::Range_20V;
+    if (text == "400mV") {
+        return core::VoltageRange::Range_400mV;
+    }
+    if (text == "2.5V") {
+        return core::VoltageRange::Range_2V5;
+    }
+    if (text == "20V") {
+        return core::VoltageRange::Range_20V;
+    }
     return std::nullopt;
 }
 
 std::optional<core::AcquisitionMode> mode_from(const QString& text) {
-    if (text == "triggered") return core::AcquisitionMode::Triggered;
-    if (text == "roll") return core::AcquisitionMode::Roll;
-    if (text == "scan") return core::AcquisitionMode::Scan;
+    if (text == "triggered") {
+        return core::AcquisitionMode::Triggered;
+    }
+    if (text == "roll") {
+        return core::AcquisitionMode::Roll;
+    }
+    if (text == "scan") {
+        return core::AcquisitionMode::Scan;
+    }
     return std::nullopt;
 }
 
@@ -52,19 +64,33 @@ QJsonObject settings_from(const api::AcquisitionConfig& c) {
     QJsonObject ranges, probes, inverts;
     for (int ch = 0; ch < 8; ++ch) {
         const auto key = QString::number(ch + 1);
-        if (c.ranges[ch] != core::VoltageRange::Range_20V) ranges[key] = range_key(c.ranges[ch]);
-        if (c.probes[ch] != calibration::ProbeType::Voltage1X) probes[key] = to_qstring(calibration::to_string(c.probes[ch]));
-        if ((c.invert_mask >> ch) & 1) inverts[key] = true;
+        if (c.ranges[ch] != core::VoltageRange::Range_20V) {
+            ranges[key] = range_key(c.ranges[ch]);
+        }
+        if (c.probes[ch] != calibration::ProbeType::Voltage1X) {
+            probes[key] = to_qstring(calibration::to_string(c.probes[ch]));
+        }
+        if ((c.invert_mask >> ch) & 1) {
+            inverts[key] = true;
+        }
     }
-    if (c.device == api::Device::Usb) settings["channel_ranges"] = ranges;
-    if (!probes.isEmpty()) settings["channel_probes"] = probes;
-    if (!inverts.isEmpty()) settings["channel_inverts"] = inverts;
+    if (c.device == api::Device::Usb) {
+        settings["channel_ranges"] = ranges;
+    }
+    if (!probes.isEmpty()) {
+        settings["channel_probes"] = probes;
+    }
+    if (!inverts.isEmpty()) {
+        settings["channel_inverts"] = inverts;
+    }
     if (const auto& t = c.trigger) {
         settings["trigger"] = t->mode == api::TriggerMode::Normal ? "normal" : t->mode == api::TriggerMode::Single ? "single" : "auto";
         settings["trigger_edge"] = t->edge == api::TriggerEdge::Falling ? "falling" : "rising";
         settings["trigger_level_volts"] = t->level_volts;
         settings["pre_trigger_percent"] = t->pre_trigger_percent;
-        if (t->channel) settings["trigger_channel"] = t->channel;
+        if (t->channel) {
+            settings["trigger_channel"] = t->channel;
+        }
     }
     return settings;
 }
@@ -73,15 +99,21 @@ QJsonObject settings_from(const api::AcquisitionConfig& c) {
 // values QML cannot express on the wire (unknown names, out of range).
 std::optional<api::AcquisitionConfig> config_from(const QString& device, const QJsonObject& s) {
     api::AcquisitionConfig c;
-    if (device != "sim" && device != "usb") return std::nullopt;
+    if (device != "sim" && device != "usb") {
+        return std::nullopt;
+    }
     c.device = device == "usb" ? api::Device::Usb : api::Device::Sim;
     const auto storage = s.value("storage").toString("volts");
-    if (storage != "volts" && storage != "raw") return std::nullopt;
+    if (storage != "volts" && storage != "raw") {
+        return std::nullopt;
+    }
     c.storage = storage == "raw" ? api::Storage::Raw : api::Storage::Volts;
     const auto mode = mode_from(s.value("mode").toString("triggered"));
     const int rate = s.value("rate").toInt(-1);
     const int mask = s.value("channel_mask").toInt(0);
-    if (!mode || rate < 0 || rate > 255 || mask < 1 || mask > 255) return std::nullopt;
+    if (!mode || rate < 0 || rate > 255 || mask < 1 || mask > 255) {
+        return std::nullopt;
+    }
     c.mode = *mode;
     c.rate = static_cast<std::uint8_t>(rate);
     c.channel_mask = static_cast<std::uint8_t>(mask);
@@ -89,36 +121,50 @@ std::optional<api::AcquisitionConfig> config_from(const QString& device, const Q
     for (auto it = ranges.begin(); it != ranges.end(); ++it) {
         const int ch = it.key().toInt();
         const auto range = range_from(it.value().toString());
-        if (ch < 1 || ch > 8 || !range) return std::nullopt;
+        if (ch < 1 || ch > 8 || !range) {
+            return std::nullopt;
+        }
         c.ranges[ch - 1] = *range;
     }
     const auto probes = s.value("channel_probes").toObject();
     for (auto it = probes.begin(); it != probes.end(); ++it) {
         const int ch = it.key().toInt();
         const auto type = calibration::probe_type_from_string(it.value().toString().toStdString());
-        if (ch < 1 || ch > 8 || !type) return std::nullopt;
+        if (ch < 1 || ch > 8 || !type) {
+            return std::nullopt;
+        }
         c.probes[ch - 1] = *type;
     }
     const auto inverts = s.value("channel_inverts").toObject();
     for (auto it = inverts.begin(); it != inverts.end(); ++it) {
         const int ch = it.key().toInt();
-        if (ch < 1 || ch > 8) return std::nullopt;
-        if (it.value().toBool()) c.invert_mask |= static_cast<std::uint8_t>(1u << (ch - 1));
+        if (ch < 1 || ch > 8) {
+            return std::nullopt;
+        }
+        if (it.value().toBool()) {
+            c.invert_mask |= static_cast<std::uint8_t>(1u << (ch - 1));
+        }
     }
     if (c.device == api::Device::Usb && c.mode == core::AcquisitionMode::Triggered &&
         (s.contains("trigger") || s.contains("trigger_edge") || s.contains("trigger_channel") ||
          s.contains("trigger_level_volts") || s.contains("pre_trigger_percent"))) {
         api::TriggerSettings t;
         const auto trigger = s.value("trigger").toString("auto");
-        if (trigger != "auto" && trigger != "normal" && trigger != "single") return std::nullopt;
+        if (trigger != "auto" && trigger != "normal" && trigger != "single") {
+            return std::nullopt;
+        }
         t.mode = trigger == "normal" ? api::TriggerMode::Normal : trigger == "single" ? api::TriggerMode::Single
                                                                                      : api::TriggerMode::Auto;
         const auto edge = s.value("trigger_edge").toString("rising");
-        if (edge != "rising" && edge != "falling") return std::nullopt;
+        if (edge != "rising" && edge != "falling") {
+            return std::nullopt;
+        }
         t.edge = edge == "falling" ? api::TriggerEdge::Falling : api::TriggerEdge::Rising;
         const int channel = s.value("trigger_channel").toInt(0);
         const int percent = s.value("pre_trigger_percent").toInt(50);
-        if (channel < 0 || channel > 8 || percent < 0 || percent > 100) return std::nullopt;
+        if (channel < 0 || channel > 8 || percent < 0 || percent > 100) {
+            return std::nullopt;
+        }
         t.channel = static_cast<std::uint8_t>(channel);
         t.pre_trigger_percent = static_cast<std::uint8_t>(percent);
         t.level_volts = s.value("trigger_level_volts").toDouble(0.0);
@@ -137,17 +183,24 @@ RemoteStatus describe_status(const api::ServiceStatus& status) {
     const auto& gaps = status.gaps;
     view.gap_pending = gaps.pending_sequence.has_value();
     QString gap;
-    if (gaps.recovering_usb) gap = tr("Leitura interrompida. Aguardando dados do USB…");
-    else if (gaps.pending_sequence)
+    if (gaps.recovering_usb) {
+        gap = tr("Leitura interrompida. Aguardando dados do USB…");
+    } else if (gaps.pending_sequence) {
         gap = tr("Leitura interrompida na sequência %1, sem retomada.").arg(*gaps.pending_sequence);
-    else if (gaps.expected_sequence && gaps.resumed_sequence)
+    } else if (gaps.expected_sequence && gaps.resumed_sequence) {
         gap = tr("Lacuna: esperada sequência %1, retomada em %2")
-                  .arg(*gaps.expected_sequence).arg(*gaps.resumed_sequence);
-    if (!gap.isEmpty() && gaps.usb_cause && gaps.usb_cause->opcode)
-        gap += tr(" · USB 0x%1 %2").arg(QString::number(*gaps.usb_cause->opcode, 16).toUpper(),
-                                        gaps.usb_cause->inbound ? "IN" : "OUT");
-    if (!gap.isEmpty() && !gaps.pending_sequence && gaps.host_recovery_ns)
-        gap += tr(" · retomada USB em %L1 ms (host)").arg(*gaps.host_recovery_ns / 1'000'000.0, 0, 'f', 1);
+                  .arg(*gaps.expected_sequence)
+                  .arg(*gaps.resumed_sequence);
+    }
+    if (!gap.isEmpty() && gaps.usb_cause && gaps.usb_cause->opcode) {
+        gap += tr(" · USB 0x%1 %2")
+                   .arg(QString::number(*gaps.usb_cause->opcode, 16).toUpper(),
+                        gaps.usb_cause->inbound ? "IN" : "OUT");
+    }
+    if (!gap.isEmpty() && !gaps.pending_sequence && gaps.host_recovery_ns) {
+        gap += tr(" · retomada USB em %L1 ms (host)")
+                   .arg(*gaps.host_recovery_ns / 1'000'000.0, 0, 'f', 1);
+    }
     view.gap_text = std::move(gap);
     view.history_retained_bytes = static_cast<qint64>(status.history.retained_bytes);
     view.history_budget_bytes = static_cast<qint64>(status.history.configured_budget_bytes);
@@ -184,15 +237,22 @@ std::optional<RemoteFrame> describe_frame(api::PreviewFrame&& frame) {
         auto& channel = frame.channels[ch];
         if (channel.display.size() > service::Preview::display_points ||
             channel.source_points > service::Preview::measurement_points ||
-            (!channel.positions.empty() && channel.positions.size() != channel.display.size()))
+            (!channel.positions.empty() &&
+             channel.positions.size() != channel.display.size())) {
             return std::nullopt;
+        }
         const auto points = channel.source_points;
-        if (points > 0 && batch.sample_rate_hz > 0.0)
-            view.source_spans[ch] = double(std::max<std::uint32_t>(1, points - 1)) / batch.sample_rate_hz;
+        if (points > 0 && batch.sample_rate_hz > 0.0) {
+            view.source_spans[ch] =
+                double(std::max<std::uint32_t>(1, points - 1)) /
+                batch.sample_rate_hz;
+        }
         view.positions[ch].reserve(channel.positions.size());
         std::uint32_t previous = 0;
         for (const auto sample : channel.positions) {
-            if (sample < previous || sample >= points) return std::nullopt;
+            if (sample < previous || sample >= points) {
+                return std::nullopt;
+            }
             view.positions[ch].push_back(points > 1 ? double(sample) / (points - 1) : 0.0);
             previous = sample;
         }
@@ -204,14 +264,21 @@ std::optional<RemoteFrame> describe_frame(api::PreviewFrame&& frame) {
         batch.time_quality = window.time_quality;
         batch.host_timestamp_ns = window.host_time_ns;
         batch.timestamp_seconds = window.time;
-        if (window.first_sequence <= batch.sequence_id) batch.sequence_id = window.first_sequence;
+        if (window.first_sequence <= batch.sequence_id) {
+            batch.sequence_id = window.first_sequence;
+        }
         batch.session_id = window.session_id;
         batch.configuration_segment_id = static_cast<std::uint32_t>(window.configuration_segment);
         batch.has_discontinuity = window.gap_before;
-        if (window.gap_before) batch.gap_duration_ns = window.gap_duration_ns;
+        if (window.gap_before) {
+            batch.gap_duration_ns = window.gap_duration_ns;
+        }
         for (int ch = 0; ch < 8; ++ch) {
             auto& channel = frame.channels[ch];
-            if (channel.analysis.size() > service::Preview::measurement_points) return std::nullopt;
+            if (channel.analysis.size() >
+                service::Preview::measurement_points) {
+                return std::nullopt;
+            }
             batch.channels[ch] = std::move(channel.analysis);
             auto& transform = batch.transforms[ch];
             const auto& t = channel.transform;
@@ -248,7 +315,9 @@ std::optional<RemoteFrame> describe_frame(api::PreviewFrame&& frame) {
             s.vpp_volts = unavailable;
         }
     }
-    if (measured) view.measurements = stats;
+    if (measured) {
+        view.measurements = stats;
+    }
     return view;
 }
 

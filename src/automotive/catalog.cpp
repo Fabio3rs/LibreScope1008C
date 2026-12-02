@@ -27,7 +27,9 @@ std::string search_key(std::string_view text) {
                     break;
                 }
             }
-            if (folded) continue;
+            if (folded) {
+                continue;
+            }
         }
         key.push_back(c < 0x80 ? static_cast<char>(std::tolower(c)) : text[i]);
         ++i;

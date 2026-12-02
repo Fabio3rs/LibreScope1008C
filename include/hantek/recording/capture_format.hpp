@@ -106,8 +106,12 @@ using ChannelRanges = std::array<uint8_t, 8>;
 constexpr bool valid_channel_ranges(uint8_t mask, const ChannelRanges& ranges) {
     for (size_t ch = 0; ch < ranges.size(); ++ch) {
         if (mask & (1u << ch)) {
-            if (ranges[ch] < 1 || ranges[ch] > 3) return false;
-        } else if (ranges[ch] != 0) return false;
+            if (ranges[ch] < 1 || ranges[ch] > 3) {
+                return false;
+            }
+        } else if (ranges[ch] != 0) {
+            return false;
+        }
     }
     return true;
 }
@@ -205,10 +209,16 @@ static_assert(sizeof(CaptureTransformExtension) == 196);
 
 inline bool valid_capture_transform(const CaptureChannelTransform& channel) noexcept {
     if (!(std::isfinite(channel.v_per_lsb) && channel.v_per_lsb > 0 &&
-        std::isfinite(channel.cal_gain) && channel.cal_gain > 0 && std::isfinite(channel.cal_zero) &&
-        std::isfinite(channel.cal_offset) && std::isfinite(channel.probe_attenuation) && channel.probe_attenuation > 0 &&
-        channel.unit <= static_cast<uint8_t>(core::PhysicalUnit::VoltsSquared) && channel.inverted <= 1 && !channel.reserved))
+          std::isfinite(channel.cal_gain) && channel.cal_gain > 0 &&
+          std::isfinite(channel.cal_zero) &&
+          std::isfinite(channel.cal_offset) &&
+          std::isfinite(channel.probe_attenuation) &&
+          channel.probe_attenuation > 0 &&
+          channel.unit <=
+              static_cast<uint8_t>(core::PhysicalUnit::VoltsSquared) &&
+          channel.inverted <= 1 && !channel.reserved)) {
         return false;
+    }
     // Coefficients can be individually finite and still overflow together.
     const auto transform = channel.to_transform();
     return std::isfinite(transform.raw_to_physical(0)) && std::isfinite(transform.raw_to_physical(4095));
@@ -249,7 +259,9 @@ static_assert(sizeof(CaptureCompletionTrailer) == 64, "CaptureCompletionTrailer 
 
 // Tail words occupy the first lanes of an incomplete physical scan in wire order.
 constexpr bool valid_scan_tail(uint8_t channels, size_t words, uint8_t width) noexcept {
-    if (!words) return width == 0;
+    if (!words) {
+        return width == 0;
+    }
     return width >= channels && width <= 8 && words < width;
 }
 
@@ -319,7 +331,9 @@ inline std::string format_session_uuid(const std::array<uint8_t, 16>& uuid) {
     std::string result;
     result.reserve(36);
     for (size_t i = 0; i < uuid.size(); ++i) {
-        if (i == 4 || i == 6 || i == 8 || i == 10) result.push_back('-');
+        if (i == 4 || i == 6 || i == 8 || i == 10) {
+            result.push_back('-');
+        }
         result.push_back(digits[uuid[i] >> 4]);
         result.push_back(digits[uuid[i] & 15]);
     }
@@ -334,11 +348,14 @@ inline bool valid_segment_identity(const CaptureSegmentIdentity& identity) noexc
 inline CaptureSegmentExtension encode_segment_identity(const CaptureSegmentIdentity& identity) noexcept {
     CaptureSegmentExtension extension{};
     std::ranges::copy(identity.session_uuid, extension.begin());
-    for (size_t byte = 0; byte < 4; ++byte)
-        extension[16 + byte] = static_cast<uint8_t>(identity.index >> (8 * byte));
+    for (size_t byte = 0; byte < 4; ++byte) {
+        extension[16 + byte] =
+            static_cast<uint8_t>(identity.index >> (8 * byte));
+    }
     const auto crc = Crc32::calculate(std::span(extension).first<20>());
-    for (size_t byte = 0; byte < 4; ++byte)
+    for (size_t byte = 0; byte < 4; ++byte) {
         extension[20 + byte] = static_cast<uint8_t>(crc >> (8 * byte));
+    }
     return extension;
 }
 
@@ -352,8 +369,9 @@ inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
         crc |= static_cast<uint32_t>(extension[20 + byte]) << (8 * byte);
     }
     if (!valid_segment_identity(identity) ||
-        crc != Crc32::calculate(std::span(extension).first<20>()))
+        crc != Crc32::calculate(std::span(extension).first<20>())) {
         return std::nullopt;
+    }
     return identity;
 }
 
@@ -361,7 +379,10 @@ inline std::optional<CaptureSegmentIdentity> decode_segment_identity(
 // bytes of the packed little-endian block header, excluding its CRC field.
 inline uint32_t block_crc_seed(uint32_t version, const BlockHeader& header) noexcept {
     static_assert(offsetof(BlockHeader, block_crc32) == 32);
-    if (version < CAPTURE_FORMAT_VERSION_3 || version > CAPTURE_FORMAT_VERSION_5) return 0xffffffffu;
+    if (version < CAPTURE_FORMAT_VERSION_3 ||
+        version > CAPTURE_FORMAT_VERSION_5) {
+        return 0xffffffffu;
+    }
     return ~Crc32::calculate({reinterpret_cast<const uint8_t*>(&header),
                               offsetof(BlockHeader, block_crc32)});
 }
@@ -375,22 +396,36 @@ inline uint32_t calculate_trailer_crc32(const CaptureCompletionTrailer& trailer)
 }
 
 inline bool is_valid_trailer(const CaptureCompletionTrailer& trailer) noexcept {
-    if (trailer.magic != CAPTURE_TRAILER_MAGIC) return false;
-    if (trailer.trailer_size != sizeof(CaptureCompletionTrailer)) return false;
-    if (trailer.version != 1) return false;
+    if (trailer.magic != CAPTURE_TRAILER_MAGIC) {
+        return false;
+    }
+    if (trailer.trailer_size != sizeof(CaptureCompletionTrailer)) {
+        return false;
+    }
+    if (trailer.version != 1) {
+        return false;
+    }
     return trailer.trailer_crc32 == calculate_trailer_crc32(trailer);
 }
 
 /// Estimate a sample's position in the recorded host time domain.
 [[nodiscard]] inline std::optional<uint64_t> estimate_block_host_time_ns(
     uint64_t block_stamp, long double sample_offset, double rate, core::TimeQuality quality) noexcept {
-    if (sample_offset == 0) return block_stamp;
-    if (quality == core::TimeQuality::Unknown || !std::isfinite(rate) || rate <= 0)
+    if (sample_offset == 0) {
+        return block_stamp;
+    }
+    if (quality == core::TimeQuality::Unknown || !std::isfinite(rate) ||
+        rate <= 0) {
         return std::nullopt;
+    }
     const auto delta = std::round(sample_offset * 1'000'000'000.0L / rate);
-    if (!(delta >= 0 && delta < 0x1p64L)) return std::nullopt;
+    if (!(delta >= 0 && delta < 0x1p64L)) {
+        return std::nullopt;
+    }
     const auto ns = static_cast<uint64_t>(delta);
-    if (ns > std::numeric_limits<uint64_t>::max() - block_stamp) return std::nullopt;
+    if (ns > std::numeric_limits<uint64_t>::max() - block_stamp) {
+        return std::nullopt;
+    }
     return block_stamp + ns;
 }
 

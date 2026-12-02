@@ -63,14 +63,18 @@ template <WireArithmetic T> constexpr T from_bits(Bits<T> bits) noexcept { retur
 class Reader {
 public:
     explicit Reader(std::span<const std::uint8_t> bytes) : bytes_(bytes) {
-        if (bytes.size() > max_payload_size) throw WireError("payload too large");
+        if (bytes.size() > max_payload_size) {
+            throw WireError("payload too large");
+        }
     }
 
     template <WireArithmetic T> [[nodiscard]] T scalar() {
         require(sizeof(T));
         detail::Bits<T> bits = 0;
-        for (std::size_t i = 0; i < sizeof(T); ++i)
-            bits |= static_cast<detail::Bits<T>>(static_cast<detail::Bits<T>>(bytes_[offset_ + i]) << (8 * i));
+        for (std::size_t i = 0; i < sizeof(T); ++i) {
+            bits |= static_cast<detail::Bits<T>>(
+                static_cast<detail::Bits<T>>(bytes_[offset_ + i]) << (8 * i));
+        }
         offset_ += sizeof(T);
         return detail::from_bits<T>(bits);
     }
@@ -78,8 +82,12 @@ public:
     [[nodiscard]] std::uint32_t count(std::size_t element_size) {
         const auto n = scalar<std::uint32_t>();
         // Reject before allocating: every element needs at least one byte.
-        if (element_size && n > unread_size() / element_size) throw WireError("truncated sequence");
-        if (!element_size && n > max_payload_size) throw WireError("sequence too long");
+        if (element_size && n > unread_size() / element_size) {
+            throw WireError("truncated sequence");
+        }
+        if (!element_size && n > max_payload_size) {
+            throw WireError("sequence too long");
+        }
         return n;
     }
 
@@ -95,7 +103,9 @@ public:
         const auto n = count(sizeof(T));
         const auto block = raw(std::size_t{n} * sizeof(T));
         values.resize(n);
-        if (n == 0) return;
+        if (n == 0) {
+            return;
+        }
         if constexpr (std::endian::native == std::endian::little) {
             std::memcpy(values.data(), block.data(), block.size());
         } else {
@@ -110,12 +120,16 @@ public:
     [[nodiscard]] std::size_t offset() const noexcept { return offset_; }
 
     void finish() const {
-        if (offset_ != bytes_.size()) throw WireError("trailing bytes");
+        if (offset_ != bytes_.size()) {
+            throw WireError("trailing bytes");
+        }
     }
 
 private:
     void require(std::size_t size) const {
-        if (size > bytes_.size() - offset_) throw WireError("truncated payload");
+        if (size > bytes_.size() - offset_) {
+            throw WireError("truncated payload");
+        }
     }
 
     std::span<const std::uint8_t> bytes_;
@@ -131,12 +145,16 @@ public:
     template <WireArithmetic T> void scalar(T value) {
         reserve_more(sizeof(T));
         const auto bits = detail::to_bits(value);
-        for (std::size_t i = 0; i < sizeof(T); ++i) buffer().push_back(static_cast<std::uint8_t>(bits >> (8 * i)));
+        for (std::size_t i = 0; i < sizeof(T); ++i) {
+            buffer().push_back(static_cast<std::uint8_t>(bits >> (8 * i)));
+        }
     }
 
     void count(std::size_t n) {
-        if (n > (std::numeric_limits<std::uint32_t>::max)() || n > max_payload_size)
+        if (n > (std::numeric_limits<std::uint32_t>::max)() ||
+            n > max_payload_size) {
             throw WireError("sequence too long");
+        }
         scalar(static_cast<std::uint32_t>(n));
     }
 
@@ -158,13 +176,18 @@ public:
             const auto* first = reinterpret_cast<const std::uint8_t*>(bytes.data());
             buffer().insert(buffer().end(), first, first + bytes.size());
         } else {
-            for (const auto value : values) scalar(value);
+            for (const auto value : values) {
+                scalar(value);
+            }
         }
     }
 
     // Overwrites a u32 already written at offset (used for frame lengths).
     void patch_u32(std::size_t offset, std::uint32_t value) {
-        for (std::size_t i = 0; i < 4; ++i) buffer().at(offset + i) = static_cast<std::uint8_t>(value >> (8 * i));
+        for (std::size_t i = 0; i < 4; ++i) {
+            buffer().at(offset + i) =
+                static_cast<std::uint8_t>(value >> (8 * i));
+        }
     }
 
     [[nodiscard]] std::size_t size() const noexcept { return out_ ? out_->size() : own_.size(); }
@@ -174,7 +197,9 @@ public:
 private:
     Bytes& buffer() noexcept { return out_ ? *out_ : own_; }
     void reserve_more(std::size_t n) {
-        if (n > max_payload_size * 2 || size() > max_payload_size * 2 - n) throw WireError("message too large");
+        if (n > max_payload_size * 2 || size() > max_payload_size * 2 - n) {
+            throw WireError("message too large");
+        }
     }
 
     Bytes own_;
@@ -208,7 +233,9 @@ template <class T> concept Decodable = requires(Reader& r) { { WireCodec<T>::rea
 template <> struct WireCodec<bool> {
     static bool read(Reader& r) {
         const auto value = r.scalar<std::uint8_t>();
-        if (value > 1) throw WireError("invalid boolean");
+        if (value > 1) {
+            throw WireError("invalid boolean");
+        }
         return value == 1;
     }
     static void write(Writer& w, bool value) { w.scalar<std::uint8_t>(value ? 1 : 0); }
@@ -223,7 +250,9 @@ template <WireEnumeration E> struct WireCodec<E> {
     using U = std::underlying_type_t<E>;
     static E read(Reader& r) {
         const auto value = static_cast<E>(r.scalar<U>());
-        if (!WireEnum<E>::valid(value)) throw WireError("invalid enumeration value");
+        if (!WireEnum<E>::valid(value)) {
+            throw WireError("invalid enumeration value");
+        }
         return value;
     }
     static void write(Writer& w, E value) { w.scalar(static_cast<U>(value)); }
@@ -267,20 +296,28 @@ template <WireArithmetic T> struct ChunkedView {
 template <WireArithmetic T> struct WireCodec<ChunkedView<T>> {
     static void write(Writer& w, const ChunkedView<T>& value) {
         std::size_t total = 0;
-        for (const auto chunk : value.chunks) total += chunk.size();
+        for (const auto chunk : value.chunks) {
+            total += chunk.size();
+        }
         w.count(total);
-        for (const auto chunk : value.chunks) w.elements(chunk);
+        for (const auto chunk : value.chunks) {
+            w.elements(chunk);
+        }
     }
 };
 
 template <class T> struct WireCodec<std::optional<T>> {
     static std::optional<T> read(Reader& r) {
-        if (!WireCodec<bool>::read(r)) return std::nullopt;
+        if (!WireCodec<bool>::read(r)) {
+            return std::nullopt;
+        }
         return WireCodec<T>::read(r);
     }
     static void write(Writer& w, const std::optional<T>& value) {
         WireCodec<bool>::write(w, value.has_value());
-        if (value) WireCodec<T>::write(w, *value);
+        if (value) {
+            WireCodec<T>::write(w, *value);
+        }
     }
 };
 
@@ -292,7 +329,9 @@ template <class T> struct WireCodec<std::vector<T>> {
         } else {
             const auto n = r.count(1);
             values.reserve(n);
-            for (std::uint32_t i = 0; i < n; ++i) values.push_back(WireCodec<T>::read(r));
+            for (std::uint32_t i = 0; i < n; ++i) {
+                values.push_back(WireCodec<T>::read(r));
+            }
         }
         return values;
     }
@@ -301,7 +340,9 @@ template <class T> struct WireCodec<std::vector<T>> {
             w.array(std::span<const T>(values));
         } else {
             w.count(values.size());
-            for (const auto& value : values) WireCodec<T>::write(w, value);
+            for (const auto &value : values) {
+                WireCodec<T>::write(w, value);
+            }
         }
     }
 };
@@ -309,11 +350,15 @@ template <class T> struct WireCodec<std::vector<T>> {
 template <class T, std::size_t N> struct WireCodec<std::array<T, N>> {
     static std::array<T, N> read(Reader& r) {
         std::array<T, N> values{};
-        for (auto& value : values) value = WireCodec<T>::read(r);
+        for (auto &value : values) {
+            value = WireCodec<T>::read(r);
+        }
         return values;
     }
     static void write(Writer& w, const std::array<T, N>& values) {
-        for (const auto& value : values) WireCodec<T>::write(w, value);
+        for (const auto &value : values) {
+            WireCodec<T>::write(w, value);
+        }
     }
 };
 

@@ -33,34 +33,49 @@ static ManifestPublication publish_manifest(
     core::StagedOutput staging;
     const auto failure = [&](const char* operation, int error = 0, bool published = false) {
         const auto path = utf8_path(manifest_path);
-        if (error)
+        if (error) {
             std::fprintf(stderr, "[LSREC] Falha no manifesto (%s, errno=%d): %s\n",
                          operation, error, path.c_str());
-        else
-            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s): %s\n", operation, path.c_str());
+        } else {
+            std::fprintf(stderr, "[LSREC] Falha no manifesto (%s): %s\n",
+                         operation, path.c_str());
+        }
         return ManifestPublication{.published = published};
     };
-    if (!staging.prepare(manifest_path, replace)) return failure("preparar");
+    if (!staging.prepare(manifest_path, replace)) {
+        return failure("preparar");
+    }
 #ifdef _WIN32
     auto* file = _wfopen(staging.file().c_str(), L"wb");
 #else
     auto* file = std::fopen(staging.file().c_str(), "wb");
 #endif
-    if (!file) return failure("abrir temporario", errno);
+    if (!file) {
+        return failure("abrir temporario", errno);
+    }
     const char* failed_operation = nullptr;
-    if (std::fwrite(json_text.data(), 1, json_text.size(), file) != json_text.size())
+    if (std::fwrite(json_text.data(), 1, json_text.size(), file) !=
+        json_text.size()) {
         failed_operation = "escrever";
-    else if (std::fflush(file) != 0 || std::ferror(file))
+    } else if (std::fflush(file) != 0 || std::ferror(file)) {
         failed_operation = "flush";
-    else if (sync && !sync_flushed_file(file))
+    } else if (sync && !sync_flushed_file(file)) {
         failed_operation = "sincronizar";
+    }
     const int stream_error = failed_operation ? errno : 0;
     const int close_status = std::fclose(file);
-    if (failed_operation) return failure(failed_operation, stream_error);
-    if (close_status != 0) return failure("fechar temporario", errno);
-    if (!staging.publish(manifest_path, replace)) return failure("publicar");
-    if (sync && sync_directory && !sync_directory(manifest_path))
+    if (failed_operation) {
+        return failure(failed_operation, stream_error);
+    }
+    if (close_status != 0) {
+        return failure("fechar temporario", errno);
+    }
+    if (!staging.publish(manifest_path, replace)) {
+        return failure("publicar");
+    }
+    if (sync && sync_directory && !sync_directory(manifest_path)) {
         return failure("sincronizar diretorio", errno, true);
+    }
     return {.published = true, .success = true};
 }
 
@@ -104,7 +119,9 @@ public:
     [[nodiscard]] std::expected<void, core::DeviceError> drain() {
         std::unique_lock lock(mutex_);
         idle_.wait(lock, [this] { return jobs_.empty() && !busy_; });
-        if (failed_) return std::unexpected(core::DeviceError::IoError);
+        if (failed_) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
         return {};
     }
 
@@ -136,7 +153,9 @@ private:
         std::unique_lock lock(mutex_);
         for (;;) {
             work_.wait(lock, [this] { return stop_ || !jobs_.empty(); });
-            if (jobs_.empty()) return;
+            if (jobs_.empty()) {
+                return;
+            }
             Job job = std::move(jobs_.front());
             jobs_.pop_front();
             busy_ = true;
@@ -152,24 +171,34 @@ private:
             const auto started = std::chrono::steady_clock::now();
             if (!skip) {
                 synced = sync_(job.segment);
-                if (!synced)
+                if (!synced) {
                     std::fprintf(stderr, "[LSREC] Falha ao sincronizar segmento (errno=%d): %s\n",
                                  errno, utf8_path(job.segment).c_str());
-                else
-                    publication = publish_manifest(job.manifest, job.manifest_json, replace, true, sync_directory_);
+                } else {
+                    publication =
+                        publish_manifest(job.manifest, job.manifest_json,
+                                         replace, true, sync_directory_);
+                }
             }
             const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now() - started).count());
-            if (elapsed > max_sync_ns_.load(std::memory_order_relaxed))
+            if (elapsed > max_sync_ns_.load(std::memory_order_relaxed)) {
                 max_sync_ns_.store(elapsed, std::memory_order_relaxed);
+            }
 
             lock.lock();
             busy_ = false;
-            if (!skip && !publication.success) failed_ = true;
+            if (!skip && !publication.success) {
+                failed_ = true;
+            }
             // A synced segment whose checkpoint failed to publish is still durable.
-            if (synced && !skip) confirmed_segments_ = job.segment_count;
+            if (synced && !skip) {
+                confirmed_segments_ = job.segment_count;
+            }
             published_ |= publication.published;
-            if (jobs_.empty()) idle_.notify_all();
+            if (jobs_.empty()) {
+                idle_.notify_all();
+            }
         }
     }
 
@@ -236,7 +265,9 @@ RotatingCaptureWriter::RotatingCaptureWriter(RotatingCaptureWriter&& other) noex
 }
 
 RotatingCaptureWriter& RotatingCaptureWriter::operator=(RotatingCaptureWriter&& other) noexcept {
-    if (this == &other) return *this;
+    if (this == &other) {
+        return *this;
+    }
     std::scoped_lock lock(mutex_, other.mutex_);
     close_locked(ClosureReason::Normal, false, true);
     base_path_ = std::move(other.base_path_);
@@ -282,7 +313,9 @@ std::filesystem::path RotatingCaptureWriter::make_segment_path(size_t index) con
     }
     auto stem = base_path_.stem();
     auto ext = base_path_.extension();
-    if (ext.empty()) ext = ".lsrec";
+    if (ext.empty()) {
+        ext = ".lsrec";
+    }
 
     std::ostringstream oss;
     oss << "_part" << std::setfill('0') << std::setw(4) << index;
@@ -292,29 +325,42 @@ std::filesystem::path RotatingCaptureWriter::make_segment_path(size_t index) con
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::check_disk_reserve() const {
-    if (!policy_.min_disk_free_bytes) return {};
+    if (!policy_.min_disk_free_bytes) {
+        return {};
+    }
     std::optional<uint64_t> available;
     if (disk_space_provider_) {
         available = disk_space_provider_(current_segment_path_);
     } else {
         std::error_code error;
         auto directory = current_segment_path_.parent_path();
-        if (directory.empty()) directory = ".";
+        if (directory.empty()) {
+            directory = ".";
+        }
         const auto space = std::filesystem::space(directory, error);
-        if (!error && space.available != static_cast<uintmax_t>(-1)) available = space.available;
+        if (!error && space.available != static_cast<uintmax_t>(-1)) {
+            available = space.available;
+        }
     }
-    if (!available) return std::unexpected(core::DeviceError::IoError);
-    if (*available < policy_.min_disk_free_bytes) return std::unexpected(core::DeviceError::DiskSpaceLow);
+    if (!available) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
+    if (*available < policy_.min_disk_free_bytes) {
+        return std::unexpected(core::DeviceError::DiskSpaceLow);
+    }
     return {};
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(uint64_t next_seq) {
-    if (current_segment_index_ >= std::numeric_limits<uint32_t>::max())
+    if (current_segment_index_ >= std::numeric_limits<uint32_t>::max()) {
         return std::unexpected(core::DeviceError::BufferOverflow);
+    }
     ++current_segment_index_;
     current_segment_path_ = make_segment_path(current_segment_index_);
 
-    if (auto reserve = check_disk_reserve(); !reserve) return reserve;
+    if (auto reserve = check_disk_reserve(); !reserve) {
+        return reserve;
+    }
 
     auto res = current_writer_.open(
         current_segment_path_,
@@ -329,7 +375,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
         transforms_,
         CaptureSegmentIdentity{session_uuid_, static_cast<uint32_t>(current_segment_index_)}
     );
-    if (!res) return res;
+    if (!res) {
+        return res;
+    }
 
     if (policy_.enable_completion_trailer) {
         current_writer_.enable_completion_trailer(true);
@@ -347,7 +395,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::start_new_segment(
 }
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::close_current_segment(ClosureReason reason, bool terminal_gap, bool complete, bool defer_sync) {
-    if (!current_writer_.is_open()) return {};
+    if (!current_writer_.is_open()) {
+        return {};
+    }
 
     auto close_res = current_writer_.close(terminal_gap, reason,
                                            complete && policy_.enable_completion_trailer,
@@ -411,14 +461,17 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     manifest_published_ = false;
     if (creation_ == CaptureCreation::Exclusive) {
         std::error_code error;
-        if (std::filesystem::exists(manifest_path_, error) || error)
+        if (std::filesystem::exists(manifest_path_, error) || error) {
             return std::unexpected(core::DeviceError::IoError);
+        }
     }
 
     current_segment_index_ = 0;
     try {
         std::random_device random;
-        for (auto& byte : session_uuid_) byte = static_cast<uint8_t>(random());
+        for (auto &byte : session_uuid_) {
+            byte = static_cast<uint8_t>(random());
+        }
     } catch (const std::exception&) {
         return std::unexpected(core::DeviceError::IoError);
     }
@@ -441,7 +494,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::open(
     telemetry_.reset();
     expected_sequence_ = initial_seq;
     auto seg_res = start_new_segment(initial_seq);
-    if (!seg_res) return seg_res;
+    if (!seg_res) {
+        return seg_res;
+    }
 
     is_open_ = true;
     return {};
@@ -455,7 +510,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
-    if (durability_ && durability_->failed()) return std::unexpected(core::DeviceError::IoError);
+    if (durability_ && durability_->failed()) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     // 1. Verificação contínua de espaço em disco
     if (auto reserve = check_disk_reserve(); !reserve) {
@@ -463,8 +520,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
         const auto reason = low ? ClosureReason::DiskSpaceLow : ClosureReason::IoError;
         const auto closed = close_current_segment(reason);
         is_open_ = false;
-        if (!closed) return closed;
-        if (auto checkpoint = write_manifest(reason, low); !checkpoint) return checkpoint;
+        if (!closed) {
+            return closed;
+        }
+        if (auto checkpoint = write_manifest(reason, low); !checkpoint) {
+            return checkpoint;
+        }
         return reserve;
     }
 
@@ -508,8 +569,11 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
             is_open_ = false;
             const auto reason = start_res.error() == core::DeviceError::DiskSpaceLow
                 ? ClosureReason::DiskSpaceLow : ClosureReason::IoError;
-            if (auto checkpoint = write_manifest(reason, reason == ClosureReason::DiskSpaceLow); !checkpoint)
+            if (auto checkpoint = write_manifest(
+                    reason, reason == ClosureReason::DiskSpaceLow);
+                !checkpoint) {
                 return checkpoint;
+            }
             return start_res;
         }
         const auto elapsed = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -518,15 +582,21 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
     }
 
     // 3. Gravação do lote
-    if (batch.has_gap_before() || batch.sequence_id != expected_sequence_) extra_flags |= Flag_GapDetected;
+    if (batch.has_gap_before() || batch.sequence_id != expected_sequence_) {
+        extra_flags |= Flag_GapDetected;
+    }
     const auto before = current_writer_.telemetry().total_bytes();
     uint64_t timestamp_ns = 0;
     auto write_res = current_writer_.write_batch(batch, extra_flags, &timestamp_ns);
-    if (!write_res) return write_res;
+    if (!write_res) {
+        return write_res;
+    }
 
     expected_sequence_ = batch.sequence_id + 1;
     current_segment_last_seq_ = batch.sequence_id;
-    if (current_segment_blocks_ == 0) current_segment_start_ns_ = timestamp_ns;
+    if (current_segment_blocks_ == 0) {
+        current_segment_start_ns_ = timestamp_ns;
+    }
     current_segment_end_ns_ = timestamp_ns;
     ++current_segment_blocks_;
     ++global_total_blocks_;
@@ -549,8 +619,12 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_batch(
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::flush() {
     std::lock_guard lock(mutex_);
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
-    if (durability_ && durability_->failed()) return std::unexpected(core::DeviceError::IoError);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    if (durability_ && durability_->failed()) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     return current_writer_.flush();
 }
 
@@ -561,7 +635,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::close(ClosureReaso
 
 std::expected<void, core::DeviceError> RotatingCaptureWriter::close_locked(
     ClosureReason reason, bool terminal_gap, bool complete) {
-    if (!is_open_) return {};
+    if (!is_open_) {
+        return {};
+    }
 
     auto close_res = close_current_segment(reason, terminal_gap, complete);
     is_open_ = false;
@@ -703,7 +779,9 @@ std::expected<void, core::DeviceError> RotatingCaptureWriter::write_manifest(Clo
     const auto publication = publish_manifest(manifest_path_, manifest_json(reason, final, confirmed), replace,
                                               policy_.sync_segments, manifest_directory_sync_function_);
     manifest_published_ |= publication.published;
-    if (!publication.success) return std::unexpected(core::DeviceError::IoError);
+    if (!publication.success) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     return drained;
 }
 

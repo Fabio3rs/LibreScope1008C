@@ -90,8 +90,9 @@ TEST(UsbDeviceMockTest, ArmVersionRejectsMalformedReply) {
         auto mock = std::make_unique<protocol::MockTransport>();
         auto* transport = mock.get();
         const auto queue_startup = [&] {
-            for (const uint8_t ack : {0xB0, 0xF3, 0xA0, 0xAA, 0xA3, 0xA2})
+            for (const uint8_t ack : {0xB0, 0xF3, 0xA0, 0xAA, 0xA3, 0xA2}) {
                 transport->queue_response({ack});
+            }
         };
         queue_startup();
         transport->queue_response(reply);

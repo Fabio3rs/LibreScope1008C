@@ -26,9 +26,15 @@ class CaptureMaintenance : public QObject {
 
 public:
     explicit CaptureMaintenance(QObject* parent = nullptr) : QObject(parent) {
-        connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) finish(tr("Ferramenta de recuperação indisponível."));
-        });
+        connect(&process_, &QProcess::errorOccurred, this,
+                [this](QProcess::ProcessError error) {
+                    if (error == QProcess::FailedToStart) {
+                        {
+                            finish(
+                                tr("Ferramenta de recuperação indisponível."));
+                        }
+                    }
+                });
         connect(&process_, &QProcess::finished, this, &CaptureMaintenance::processFinished);
     }
 
@@ -50,17 +56,28 @@ public:
     Q_INVOKABLE void prepareSession(const QUrl& file) { prepare(file, Operation::Rebuild); }
 
     Q_INVOKABLE void cancel() {
-        if (!busy_) return;
+        if (!busy_) {
+            {
+                return;
+            }
+        }
         cancelled_ = true;
         process_.kill();
     }
 
     Q_INVOKABLE void save(const QUrl& file) {
-        if (busy_ || !ready_ || !file.isLocalFile()) return;
+        if (busy_ || !ready_ || !file.isLocalFile()) {
+            {
+                return;
+            }
+        }
         const auto destination = file.toLocalFile();
         if (operation_ == Operation::CopyPreview) {
-            if (!destination.endsWith(".lsrec", Qt::CaseInsensitive))
-                return finish(tr("Escolha um nome com a extensão .lsrec."));
+            if (!destination.endsWith(".lsrec", Qt::CaseInsensitive)) {
+                {
+                    return finish(tr("Escolha um nome com a extensão .lsrec."));
+                }
+            }
             output_ = file;
             launch(Operation::Copy, {source_, destination});
             return;
@@ -101,7 +118,11 @@ private:
     enum class Operation { Inspect, CopyPreview, Rebuild, Copy };
 
     void prepare(const QUrl& file, Operation operation) {
-        if (busy_ || !file.isLocalFile()) return;
+        if (busy_ || !file.isLocalFile()) {
+            {
+                return;
+            }
+        }
         source_ = QFileInfo(file.toLocalFile()).absoluteFilePath();
         saved_ = QUrl();
         suggested_ = QUrl();
@@ -156,11 +177,19 @@ private:
         const auto data = process_.readAllStandardOutput();
         const auto details = QString::fromUtf8(process_.readAllStandardError()).trimmed();
         if (cancelled_) {
-            if (operation_ == Operation::Copy) operation_ = Operation::CopyPreview;
+            if (operation_ == Operation::Copy) {
+                {
+                    operation_ = Operation::CopyPreview;
+                }
+            }
             return finish(tr("Operação cancelada."));
         }
         if (code || status != QProcess::NormalExit) {
-            if (operation_ == Operation::Copy) operation_ = Operation::CopyPreview;
+            if (operation_ == Operation::Copy) {
+                {
+                    operation_ = Operation::CopyPreview;
+                }
+            }
             return finish(details.isEmpty() ? tr("A operação falhou.") : details);
         }
         if (operation_ == Operation::Copy) {
@@ -170,7 +199,11 @@ private:
         }
 
         const auto report = QJsonDocument::fromJson(data).object();
-        if (report.isEmpty()) return finish(tr("Relatório inválido."));
+        if (report.isEmpty()) {
+            {
+                return finish(tr("Relatório inválido."));
+            }
+        }
         if (operation_ == Operation::Rebuild) {
             manifest_ = data;
             ready_ = true;

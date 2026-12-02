@@ -123,24 +123,39 @@ public:
     // Returns the next complete frame, or nullopt when more bytes are needed
     // or the stream failed (check failed()).
     std::optional<FrameView> next() {
-        if (!error_.empty()) return std::nullopt;
+        if (!error_.empty()) {
+            return std::nullopt;
+        }
         const auto available = std::span(buffer_).subspan(consumed_);
-        if (available.size() < frame_header_size) return std::nullopt;
-        if (!std::equal(frame_magic.begin(), frame_magic.end(), available.begin())) return fail("bad frame magic");
+        if (available.size() < frame_header_size) {
+            return std::nullopt;
+        }
+        if (!std::equal(frame_magic.begin(), frame_magic.end(),
+                        available.begin())) {
+            return fail("bad frame magic");
+        }
         Reader r(available.first(frame_header_size));
         (void)r.raw(4);
         const auto version = r.scalar<std::uint8_t>();
-        if (version != protocol_version) return fail("unsupported protocol version");
+        if (version != protocol_version) {
+            return fail("unsupported protocol version");
+        }
         const auto kind = r.scalar<std::uint8_t>();
-        if (kind > static_cast<std::uint8_t>(MessageKind::Stream)) return fail("unknown message kind");
+        if (kind > static_cast<std::uint8_t>(MessageKind::Stream)) {
+            return fail("unknown message kind");
+        }
         FrameHeader header;
         header.kind = static_cast<MessageKind>(kind);
         header.flags = r.scalar<std::uint16_t>();
         header.id = r.scalar<std::uint32_t>();
         header.request_id = r.scalar<std::uint32_t>();
         header.payload_size = r.scalar<std::uint32_t>();
-        if (header.payload_size > max_payload_) return fail("frame payload too large");
-        if (available.size() - frame_header_size < header.payload_size) return std::nullopt;
+        if (header.payload_size > max_payload_) {
+            return fail("frame payload too large");
+        }
+        if (available.size() - frame_header_size < header.payload_size) {
+            return std::nullopt;
+        }
         consumed_ += frame_header_size + header.payload_size;
         return FrameView{header, available.subspan(frame_header_size, header.payload_size)};
     }
@@ -155,7 +170,9 @@ private:
         return std::nullopt;
     }
     void compact() {
-        if (!consumed_) return;
+        if (!consumed_) {
+            return;
+        }
         buffer_.erase(buffer_.begin(), buffer_.begin() + static_cast<std::ptrdiff_t>(consumed_));
         consumed_ = 0;
     }

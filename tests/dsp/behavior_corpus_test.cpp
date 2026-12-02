@@ -148,7 +148,9 @@ TEST(BehaviorCorpusTest, VersionedVendorMeasurementInputs) {
         EXPECT_EQ(observed["samples"].number_value(), input.data.size());
         std::vector<float> volts;
         volts.reserve(input.data.size());
-        for (auto count : input.data) volts.push_back(count * 0.001f);
+        for (auto count : input.data) {
+            volts.push_back(count * 0.001f);
+        }
         const auto stats = SignalProcessor::calculate_all_measurements(volts, input.sample_rate_hz);
         const auto extrema = SignalProcessor::pre_meas(input.data);
         ASSERT_TRUE(stats.valid);

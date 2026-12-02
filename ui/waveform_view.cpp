@@ -36,25 +36,33 @@ WaveformView::WaveformView(QWidget* parent)
 }
 
 void WaveformView::set_channel_data(size_t channel_idx, std::span<const float> samples) {
-    if (channel_idx >= 8) return;
+    if (channel_idx >= 8) {
+        return;
+    }
     channels_[channel_idx].samples.assign(samples.begin(), samples.end());
     update();
 }
 
 void WaveformView::set_channel_visible(size_t channel_idx, bool visible) {
-    if (channel_idx >= 8) return;
+    if (channel_idx >= 8) {
+        return;
+    }
     channels_[channel_idx].visible = visible;
     update();
 }
 
 void WaveformView::set_channel_volt_div(size_t channel_idx, double volt_div) {
-    if (channel_idx >= 8 || volt_div <= 0.0) return;
+    if (channel_idx >= 8 || volt_div <= 0.0) {
+        return;
+    }
     channels_[channel_idx].volt_div = volt_div;
     update();
 }
 
 void WaveformView::set_channel_offset(size_t channel_idx, double offset_volts) {
-    if (channel_idx >= 8) return;
+    if (channel_idx >= 8) {
+        return;
+    }
     channels_[channel_idx].offset_volts = offset_volts;
     update();
 }
@@ -133,7 +141,9 @@ void WaveformView::draw_ground_markers(QPainter& painter) {
     const double center_y = h * 0.5;
 
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!channels_[ch].visible) continue;
+        if (!channels_[ch].visible) {
+            continue;
+        }
 
         double volt_div = channels_[ch].volt_div;
         double offset = channels_[ch].offset_volts;
@@ -160,7 +170,9 @@ void WaveformView::draw_ground_markers(QPainter& painter) {
 
 void WaveformView::draw_waveforms(QPainter& painter) {
     const int w = width();
-    if (w <= 0) return;
+    if (w <= 0) {
+        return;
+    }
     const auto pixel_width = static_cast<size_t>(w);
     const int h = height();
     const double dy_per_div = static_cast<double>(h) / kVerticalDivs;
@@ -168,10 +180,14 @@ void WaveformView::draw_waveforms(QPainter& painter) {
 
     for (size_t ch = 0; ch < 8; ++ch) {
         const auto& c = channels_[ch];
-        if (!c.visible || c.samples.empty()) continue;
+        if (!c.visible || c.samples.empty()) {
+            continue;
+        }
 
         const size_t count = c.samples.size();
-        if (count < 2) continue;
+        if (count < 2) {
+            continue;
+        }
 
         const double volt_div = (c.volt_div > 0.0) ? c.volt_div : 1.0;
         const double offset = c.offset_volts;
@@ -189,8 +205,12 @@ void WaveformView::draw_waveforms(QPainter& painter) {
             double y = center_y - ((v - offset) / volt_div) * dy_per_div;
 
             // Restringe aos limites visíveis da janela com margem
-            if (y < -20.0) y = -20.0;
-            if (y > h + 20.0) y = h + 20.0;
+            if (y < -20.0) {
+                y = -20.0;
+            }
+            if (y > h + 20.0) {
+                y = h + 20.0;
+            }
 
             poly.append(QPointF(x, y));
         }

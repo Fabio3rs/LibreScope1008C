@@ -23,7 +23,9 @@ int main(int argc, char* argv[]) {
 
     const QStringList raw_args = [argc, argv]() {
         QStringList list;
-        for (int i = 0; i < argc; ++i) list.append(QString::fromLocal8Bit(argv[i]));
+        for (int i = 0; i < argc; ++i) {
+            list.append(QString::fromLocal8Bit(argv[i]));
+        }
         return list;
     }();
 
@@ -110,10 +112,14 @@ int main(int argc, char* argv[]) {
         std::cerr << "--settings requires a file path\n";
         return 2;
     }
-    if (const auto endpoint = option("--endpoint")) scope_ctrl.set_service_endpoint(*endpoint);
+    if (const auto endpoint = option("--endpoint")) {
+        scope_ctrl.set_service_endpoint(*endpoint);
+    }
     // A kiosk opened while the daemon records headless should show that
     // session, not the built-in simulator.
-    if (args.contains("--service")) scope_ctrl.set_mode(2);
+    if (args.contains("--service")) {
+        scope_ctrl.set_mode(2);
+    }
     const auto settings_file = option("--settings");
     auto preferences = settings_file ? std::make_unique<QSettings>(*settings_file, QSettings::IniFormat)
                                      : std::make_unique<QSettings>();

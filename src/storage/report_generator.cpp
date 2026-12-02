@@ -40,9 +40,13 @@ bool has_known_sample_rate(const WaveformExportData& data) {
 
 // Half-open time interval [start, end), with one ULP of tolerance at sample boundaries.
 std::pair<size_t, size_t> sample_bounds(size_t count, double rate, double start, double end) {
-    if (!has_time_selection(start, end)) return {0, count};
-    if (!std::isfinite(rate) || rate <= 0.0 ||
-        !std::isfinite(start) || !std::isfinite(end)) return {0, 0};
+    if (!has_time_selection(start, end)) {
+        return {0, count};
+    }
+    if (!std::isfinite(rate) || rate <= 0.0 || !std::isfinite(start) ||
+        !std::isfinite(end)) {
+        return {0, 0};
+    }
     const auto index = [count, rate](double time) {
         const double position = std::clamp(time * rate, 0.0, static_cast<double>(count));
         return static_cast<size_t>(std::ceil(std::nextafter(position, 0.0)));
@@ -52,15 +56,24 @@ std::pair<size_t, size_t> sample_bounds(size_t count, double rate, double start,
 
 std::expected<void, std::string> validate_time_selection(
     const WaveformExportData& data, double start, double end) {
-    if (!std::isfinite(start) || !std::isfinite(end))
+    if (!std::isfinite(start) || !std::isfinite(end)) {
         return std::unexpected("Intervalo de tempo inválido.");
-    if (!has_time_selection(start, end)) return {};
-    if (!has_known_sample_rate(data))
-        return std::unexpected("O recorte por tempo exige uma taxa de amostragem conhecida.");
+    }
+    if (!has_time_selection(start, end)) {
+        return {};
+    }
+    if (!has_known_sample_rate(data)) {
+        return std::unexpected(
+            "O recorte por tempo exige uma taxa de amostragem conhecida.");
+    }
     for (const auto& channel : data.channels) {
-        if (!channel.active) continue;
+        if (!channel.active) {
+            continue;
+        }
         const auto [begin, stop] = sample_bounds(channel.samples.size(), data.sample_rate_hz, start, end);
-        if (stop > begin) return {};
+        if (stop > begin) {
+            return {};
+        }
     }
     return std::unexpected("O intervalo selecionado não contém amostras.");
 }
@@ -82,24 +95,42 @@ std::string get_current_timestamp_iso() {
 }
 
 QString format_time_value(double t_sec) {
-    if (t_sec <= 0.0) return "0.0 s";
-    if (t_sec >= 1.0) return QString::number(t_sec, 'f', 3) + " s";
-    if (t_sec >= 1e-3) return QString::number(t_sec * 1e3, 'f', 3) + " ms";
-    if (t_sec >= 1e-6) return QString::number(t_sec * 1e6, 'f', 3) + " \xC2\xB5s";
+    if (t_sec <= 0.0) {
+        return "0.0 s";
+    }
+    if (t_sec >= 1.0) {
+        return QString::number(t_sec, 'f', 3) + " s";
+    }
+    if (t_sec >= 1e-3) {
+        return QString::number(t_sec * 1e3, 'f', 3) + " ms";
+    }
+    if (t_sec >= 1e-6) {
+        return QString::number(t_sec * 1e6, 'f', 3) + " \xC2\xB5s";
+    }
     return QString::number(t_sec * 1e9, 'f', 2) + " ns";
 }
 
 QString format_frequency(double hz) {
-    if (!std::isfinite(hz) || hz <= 0.0) return "Desconhecida";
-    if (hz >= 1e6) return QString::number(hz / 1e6, 'f', 3) + " MHz";
-    if (hz >= 1e3) return QString::number(hz / 1e3, 'f', 3) + " kHz";
+    if (!std::isfinite(hz) || hz <= 0.0) {
+        return "Desconhecida";
+    }
+    if (hz >= 1e6) {
+        return QString::number(hz / 1e6, 'f', 3) + " MHz";
+    }
+    if (hz >= 1e3) {
+        return QString::number(hz / 1e3, 'f', 3) + " kHz";
+    }
     return QString::number(hz, 'f', 2) + " Hz";
 }
 
 QString format_voltage_value(double v, const std::string& unit) {
-    if (!std::isfinite(v)) return "---";
+    if (!std::isfinite(v)) {
+        return "---";
+    }
     const QString suffix = unit.empty() ? QString{} : " " + QString::fromStdString(unit);
-    if (std::abs(v) < 1e-9) return "0.00" + suffix;
+    if (std::abs(v) < 1e-9) {
+        return "0.00" + suffix;
+    }
     if (std::abs(v) < 0.1 && unit == "V") {
         return QString::number(v * 1000.0, 'f', 2) + " mV";
     }
@@ -114,25 +145,66 @@ QString format_voltage_value(double v, const std::string& unit) {
 
 ReportOptions ReportOptions::from_variant_map(const QVariantMap& map) {
     ReportOptions opt;
-    if (map.contains("title")) opt.title = map.value("title").toString().toStdString();
-    if (map.contains("subtitle")) opt.subtitle = map.value("subtitle").toString().toStdString();
-    if (map.contains("vehicle_or_equipment")) opt.vehicle_or_equipment = map.value("vehicle_or_equipment").toString().toStdString();
-    if (map.contains("technician_name")) opt.technician_name = map.value("technician_name").toString().toStdString();
-    if (map.contains("company_name")) opt.company_name = map.value("company_name").toString().toStdString();
-    if (map.contains("notes")) opt.notes = map.value("notes").toString().toStdString();
-    if (map.contains("timestamp")) opt.timestamp = map.value("timestamp").toString().toStdString();
+    if (map.contains("title")) {
+        opt.title = map.value("title").toString().toStdString();
+    }
+    if (map.contains("subtitle")) {
+        opt.subtitle = map.value("subtitle").toString().toStdString();
+    }
+    if (map.contains("vehicle_or_equipment")) {
+        opt.vehicle_or_equipment =
+            map.value("vehicle_or_equipment").toString().toStdString();
+    }
+    if (map.contains("technician_name")) {
+        opt.technician_name =
+            map.value("technician_name").toString().toStdString();
+    }
+    if (map.contains("company_name")) {
+        opt.company_name = map.value("company_name").toString().toStdString();
+    }
+    if (map.contains("notes")) {
+        opt.notes = map.value("notes").toString().toStdString();
+    }
+    if (map.contains("timestamp")) {
+        opt.timestamp = map.value("timestamp").toString().toStdString();
+    }
 
-    if (map.contains("print_friendly")) opt.print_friendly = map.value("print_friendly").toBool();
-    if (map.contains("include_waveform_image")) opt.include_waveform_image = map.value("include_waveform_image").toBool();
-    if (map.contains("include_measurements_table")) opt.include_measurements_table = map.value("include_measurements_table").toBool();
-    if (map.contains("include_channel_configs")) opt.include_channel_configs = map.value("include_channel_configs").toBool();
-    if (map.contains("include_analysis_summary")) opt.include_analysis_summary = map.value("include_analysis_summary").toBool();
-    if (map.contains("include_generator_info")) opt.include_generator_info = map.value("include_generator_info").toBool();
+    if (map.contains("print_friendly")) {
+        opt.print_friendly = map.value("print_friendly").toBool();
+    }
+    if (map.contains("include_waveform_image")) {
+        opt.include_waveform_image =
+            map.value("include_waveform_image").toBool();
+    }
+    if (map.contains("include_measurements_table")) {
+        opt.include_measurements_table =
+            map.value("include_measurements_table").toBool();
+    }
+    if (map.contains("include_channel_configs")) {
+        opt.include_channel_configs =
+            map.value("include_channel_configs").toBool();
+    }
+    if (map.contains("include_analysis_summary")) {
+        opt.include_analysis_summary =
+            map.value("include_analysis_summary").toBool();
+    }
+    if (map.contains("include_generator_info")) {
+        opt.include_generator_info =
+            map.value("include_generator_info").toBool();
+    }
 
-    if (map.contains("start_time_s")) opt.start_time_s = map.value("start_time_s").toDouble();
-    if (map.contains("end_time_s")) opt.end_time_s = map.value("end_time_s").toDouble();
-    if (map.contains("chart_width")) opt.chart_width = std::max(640, map.value("chart_width").toInt());
-    if (map.contains("chart_height")) opt.chart_height = std::max(360, map.value("chart_height").toInt());
+    if (map.contains("start_time_s")) {
+        opt.start_time_s = map.value("start_time_s").toDouble();
+    }
+    if (map.contains("end_time_s")) {
+        opt.end_time_s = map.value("end_time_s").toDouble();
+    }
+    if (map.contains("chart_width")) {
+        opt.chart_width = std::max(640, map.value("chart_width").toInt());
+    }
+    if (map.contains("chart_height")) {
+        opt.chart_height = std::max(360, map.value("chart_height").toInt());
+    }
 
     return opt;
 }
@@ -229,14 +301,20 @@ QImage ReportGenerator::render_waveform_image(
     bool any_channel_rendered = false;
     size_t acquisition_points = 0;
     for (const auto& ch : data.channels) {
-        if (!ch.active) continue;
+        if (!ch.active) {
+            continue;
+        }
         const auto [begin, end] = sample_bounds(
             ch.samples.size(), data.sample_rate_hz, options.start_time_s, options.end_time_s);
-        if (end > begin) acquisition_points = std::max(acquisition_points, end - begin);
+        if (end > begin) {
+            acquisition_points = std::max(acquisition_points, end - begin);
+        }
     }
 
     for (const auto& ch : data.channels) {
-        if (!ch.active || ch.samples.empty()) continue;
+        if (!ch.active || ch.samples.empty()) {
+            continue;
+        }
 
         QColor trace_color(QString::fromStdString(ch.color));
         if (options.print_friendly) {
@@ -251,7 +329,9 @@ QImage ReportGenerator::render_waveform_image(
         const auto [start_idx, end_idx] = sample_bounds(
             ch.samples.size(), data.sample_rate_hz, options.start_time_s, options.end_time_s);
 
-        if (end_idx <= start_idx) continue;
+        if (end_idx <= start_idx) {
+            continue;
+        }
 
         const double v_per_div = (ch.volt_div > 0.0) ? ch.volt_div : 1.0;
         const double total_v_span = v_per_div * num_div_y;
@@ -263,9 +343,14 @@ QImage ReportGenerator::render_waveform_image(
         points.reserve(px_count * 2);
         p.setPen(QPen(trace_color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         const auto draw_segment = [&] {
-            if (points.empty()) return;
-            if (points.size() == 1) p.drawPoint(points.front());
-            else p.drawPolyline(points.data(), points.size());
+            if (points.empty()) {
+                return;
+            }
+            if (points.size() == 1) {
+                p.drawPoint(points.front());
+            } else {
+                p.drawPolyline(points.data(), points.size());
+            }
             any_channel_rendered = true;
             points.clear();
         };
@@ -275,7 +360,9 @@ QImage ReportGenerator::render_waveform_image(
             double frac_end = static_cast<double>(px + 1) / px_count;
 
             size_t s_from = start_idx + static_cast<size_t>(frac_start * acquisition_points);
-            if (s_from >= end_idx) break;
+            if (s_from >= end_idx) {
+                break;
+            }
             size_t s_to = start_idx + static_cast<size_t>(frac_end * acquisition_points);
             s_to = std::clamp(s_to, s_from + 1, end_idx);
 
@@ -288,8 +375,12 @@ QImage ReportGenerator::render_waveform_image(
                     min_val = val;
                     break;
                 }
-                if (val < min_val) min_val = val;
-                if (val > max_val) max_val = val;
+                if (val < min_val) {
+                    min_val = val;
+                }
+                if (val > max_val) {
+                    max_val = val;
+                }
             }
             if (!std::isfinite(min_val) || !std::isfinite(max_val)) {
                 draw_segment();
@@ -321,8 +412,10 @@ QImage ReportGenerator::render_waveform_image(
 
         const size_t n_ref = ref.samples.size();
         double reference_span = static_cast<double>(acquisition_points ? acquisition_points : n_ref);
-        if (acquisition_points && known_ref_rate)
-            reference_span *= data.reference_sample_rate_hz / data.sample_rate_hz;
+        if (acquisition_points && known_ref_rate) {
+            reference_span *=
+                data.reference_sample_rate_hz / data.sample_rate_hz;
+        }
         const double v_per_div = (ref.volt_div > 0.0) ? ref.volt_div : 1.0;
         const double total_v_span = v_per_div * num_div_y;
         const double mid_y = plot_rect.top() + plot_rect.height() / 2.0;
@@ -332,16 +425,24 @@ QImage ReportGenerator::render_waveform_image(
         ref_points.reserve(px_count);
         p.setPen(QPen(ref_color, 2.0, Qt::DashLine));
         const auto draw_reference_segment = [&] {
-            if (ref_points.empty()) return;
-            if (ref_points.size() == 1) p.drawPoint(ref_points.front());
-            else p.drawPolyline(ref_points.data(), ref_points.size());
+            if (ref_points.empty()) {
+                return;
+            }
+            if (ref_points.size() == 1) {
+                p.drawPoint(ref_points.front());
+            } else {
+                p.drawPolyline(ref_points.data(), ref_points.size());
+            }
             any_channel_rendered = true;
             ref_points.clear();
         };
 
         for (int px = 0; px < px_count; ++px) {
             const double position = (static_cast<double>(px) / px_count) * reference_span;
-            if (!std::isfinite(position) || position >= static_cast<double>(n_ref)) break;
+            if (!std::isfinite(position) ||
+                position >= static_cast<double>(n_ref)) {
+                break;
+            }
             const auto idx = static_cast<size_t>(position);
             if (!std::isfinite(ref.samples[idx])) {
                 draw_reference_segment();
@@ -410,10 +511,16 @@ QImage ReportGenerator::render_waveform_image(
         badge_x += badge_w + 10;
     };
     for (const auto& ch : data.channels) {
-        if (ch.active) draw_badge(ch);
-        if (badge_x > plot_rect.right() - 80) break;
+        if (ch.active) {
+            draw_badge(ch);
+        }
+        if (badge_x > plot_rect.right() - 80) {
+            break;
+        }
     }
-    if (show_reference && badge_x <= plot_rect.right() - 80) draw_badge(*data.reference_trace);
+    if (show_reference && badge_x <= plot_rect.right() - 80) {
+        draw_badge(*data.reference_trace);
+    }
 
     return image;
 }
@@ -423,12 +530,20 @@ std::expected<void, std::string> ReportGenerator::export_waveform_image_file(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if (filepath.empty()) return std::unexpected("Caminho de arquivo para exportação de imagem vazio.");
-    if (auto selection = validate_time_selection(data, options.start_time_s, options.end_time_s); !selection)
+    if (filepath.empty()) {
+        return std::unexpected(
+            "Caminho de arquivo para exportação de imagem vazio.");
+    }
+    if (auto selection = validate_time_selection(data, options.start_time_s,
+                                                 options.end_time_s);
+        !selection) {
         return selection;
+    }
 
     QImage img = render_waveform_image(data, options);
-    if (img.isNull()) return std::unexpected("Falha ao alocar buffer gráfico de imagem.");
+    if (img.isNull()) {
+        return std::unexpected("Falha ao alocar buffer gráfico de imagem.");
+    }
 
     QString q_path = path_text(filepath);
     QFileInfo fi(q_path);
@@ -455,8 +570,11 @@ static std::expected<std::string, std::string> build_report_html(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if (auto selection = validate_time_selection(data, options.start_time_s, options.end_time_s); !selection)
+    if (auto selection = validate_time_selection(data, options.start_time_s,
+                                                 options.end_time_s);
+        !selection) {
         return std::unexpected(selection.error());
+    }
 
     // 1. Converter gráfico para imagem Base64 PNG
     std::string base64_image;
@@ -515,10 +633,11 @@ static std::expected<std::string, std::string> build_report_html(
     if (data.gap_before) {
         html << "    <div class=\"meta-item\"><span class=\"meta-label\">Lacuna antes do lote</span>"
              << "<span class=\"meta-value\">";
-        if (data.gap_duration_ns)
+        if (data.gap_duration_ns) {
             html << data.gap_duration_ns << " ns (estimativa)";
-        else
+        } else {
             html << "Duração desconhecida";
+        }
         html << "</span></div>\n";
     }
     if (has_known_sample_rate(data)) {
@@ -529,12 +648,16 @@ static std::expected<std::string, std::string> build_report_html(
              << "<span class=\"meta-value\">Índice de amostra</span></div>\n";
     }
     html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa de Amostragem</span><span class=\"meta-value\">" << format_frequency(data.sample_rate_hz).toStdString() << "</span></div>\n";
-    if (data.time_quality)
+    if (data.time_quality) {
         html << "    <div class=\"meta-item\"><span class=\"meta-label\">Origem do relógio das amostras</span>"
-             << "<span class=\"meta-value\">" << core::to_string(*data.time_quality) << "</span></div>\n";
-    if (data.reference_trace)
+             << "<span class=\"meta-value\">"
+             << core::to_string(*data.time_quality) << "</span></div>\n";
+    }
+    if (data.reference_trace) {
         html << "    <div class=\"meta-item\"><span class=\"meta-label\">Taxa da referência</span><span class=\"meta-value\">"
-             << format_frequency(data.reference_sample_rate_hz).toStdString() << "</span></div>\n";
+             << format_frequency(data.reference_sample_rate_hz).toStdString()
+             << "</span></div>\n";
+    }
     if (has_time_selection(options.start_time_s, options.end_time_s)) {
         const auto start = format_time_value(std::max(0.0, options.start_time_s)).toStdString();
         const auto end = options.end_time_s > options.start_time_s
@@ -590,7 +713,9 @@ static std::expected<std::string, std::string> build_report_html(
         std::array<core::ChannelStatistics, 8> selection_stats{};
         for (size_t i = 0; i < data.channels.size(); ++i) {
             const auto& channel = data.channels[i];
-            if (!channel.active || channel.samples.empty()) continue;
+            if (!channel.active || channel.samples.empty()) {
+                continue;
+            }
             const auto count = channel.samples.size();
             const auto [begin, end] = sample_bounds(
                 count, data.sample_rate_hz, options.start_time_s, options.end_time_s);
@@ -604,7 +729,9 @@ static std::expected<std::string, std::string> build_report_html(
         html << "  <table>\n";
         html << "    <thead>\n      <tr><th>Parâmetro de Medição</th>";
         for (const auto& ch : data.channels) {
-            if (ch.active) html << "<th>" << escape_html(ch.name) << "</th>";
+            if (ch.active) {
+                html << "<th>" << escape_html(ch.name) << "</th>";
+            }
         }
         html << "</tr>\n    </thead>\n    <tbody>\n";
 
@@ -642,7 +769,9 @@ static std::expected<std::string, std::string> build_report_html(
             html << "      <tr><td><strong>" << r.name << "</strong></td>";
             for (size_t i = 0; i < data.channels.size(); ++i) {
                 const auto& ch = data.channels[i];
-                if (!ch.active) continue;
+                if (!ch.active) {
+                    continue;
+                }
                 if (!selection_stats[i].valid || !(selection_stats[i].*r.validity)) {
                     html << "<td><span style=\"color:#94A3B8;\">---</span></td>";
                 } else {
@@ -668,13 +797,20 @@ std::expected<void, std::string> ReportGenerator::generate_html_report(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório HTML vazio.");
+    if (filepath.empty()) {
+        return std::unexpected("Caminho de arquivo para relatório HTML vazio.");
+    }
     auto html = build_report_html(data, options);
-    if (!html) return std::unexpected(html.error());
+    if (!html) {
+        return std::unexpected(html.error());
+    }
     QSaveFile out(path_text(filepath));
     const auto size = static_cast<qint64>(html->size());
-    if (!out.open(QIODevice::WriteOnly) || out.write(html->data(), size) != size || !out.commit())
-        return std::unexpected("Falha de I/O ao gravar relatório HTML: " + out.errorString().toStdString());
+    if (!out.open(QIODevice::WriteOnly) ||
+        out.write(html->data(), size) != size || !out.commit()) {
+        return std::unexpected("Falha de I/O ao gravar relatório HTML: " +
+                               out.errorString().toStdString());
+    }
     return {};
 }
 
@@ -687,15 +823,21 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
     const WaveformExportData& data,
     const ReportOptions& options)
 {
-    if (filepath.empty()) return std::unexpected("Caminho de arquivo para relatório PDF vazio.");
+    if (filepath.empty()) {
+        return std::unexpected("Caminho de arquivo para relatório PDF vazio.");
+    }
 
     auto html = build_report_html(data, options);
-    if (!html) return std::unexpected(html.error());
+    if (!html) {
+        return std::unexpected(html.error());
+    }
     QTextDocument doc;
     doc.setHtml(QString::fromStdString(*html));
     QSaveFile out(path_text(filepath));
-    if (!out.open(QIODevice::WriteOnly))
-        return std::unexpected("Falha ao abrir relatório PDF: " + out.errorString().toStdString());
+    if (!out.open(QIODevice::WriteOnly)) {
+        return std::unexpected("Falha ao abrir relatório PDF: " +
+                               out.errorString().toStdString());
+    }
     {
         QPdfWriter writer(&out);
         writer.setPageSize(QPageSize(QPageSize::A4));
@@ -703,8 +845,11 @@ std::expected<void, std::string> ReportGenerator::generate_pdf_report(
         writer.setResolution(300);
         doc.print(&writer);
     }
-    if (out.size() <= 0 || out.error() != QFileDevice::NoError || !out.commit())
-        return std::unexpected("Falha ao gravar relatório PDF: " + out.errorString().toStdString());
+    if (out.size() <= 0 || out.error() != QFileDevice::NoError ||
+        !out.commit()) {
+        return std::unexpected("Falha ao gravar relatório PDF: " +
+                               out.errorString().toStdString());
+    }
 
     return {};
 }
@@ -720,7 +865,10 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     double start_time_s,
     double end_time_s)
 {
-    if (filepath.empty()) return std::unexpected("Caminho de arquivo para exportação de dados vazio.");
+    if (filepath.empty()) {
+        return std::unexpected(
+            "Caminho de arquivo para exportação de dados vazio.");
+    }
 
     // Contar canais ativos e determinar número máximo de pontos
     size_t max_points = 0;
@@ -736,16 +884,21 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
         return std::unexpected("Nenhum dado analógico disponível para exportação na sessão.");
     }
 
-    if (auto selection = validate_time_selection(data, start_time_s, end_time_s); !selection)
+    if (auto selection =
+            validate_time_selection(data, start_time_s, end_time_s);
+        !selection) {
         return selection;
+    }
     const bool known_rate = has_known_sample_rate(data);
     const double dt = known_rate ? 1.0 / data.sample_rate_hz : 0.0;
 
     const auto [s_start, s_end] = sample_bounds(max_points, data.sample_rate_hz, start_time_s, end_time_s);
 
     core::StagedOutput staging;
-    if (!staging.prepare(filepath, true))
-        return std::unexpected("Falha ao preparar arquivo temporário para a tabela exportada");
+    if (!staging.prepare(filepath, true)) {
+        return std::unexpected(
+            "Falha ao preparar arquivo temporário para a tabela exportada");
+    }
     std::ofstream out(staging.file(), std::ios::binary | std::ios::trunc);
     if (!out.is_open()) {
         return std::unexpected("Não foi possível abrir o arquivo para escrita: " + path_text(filepath).toStdString());
@@ -779,8 +932,12 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     // Linhas de Dados
     out << std::fixed << std::setprecision(6);
     for (size_t i = s_start; i < s_end; ++i) {
-        if (known_rate) out << std::setprecision(9) << static_cast<double>(i) * dt << std::setprecision(6);
-        else out << i;
+        if (known_rate) {
+            out << std::setprecision(9) << static_cast<double>(i) * dt
+                << std::setprecision(6);
+        } else {
+            out << i;
+        }
         for (const auto* ch : active_chs) {
             out << sep;
             if (i < ch->samples.size() && std::isfinite(ch->samples[i])) {
@@ -791,9 +948,12 @@ std::expected<void, std::string> ReportGenerator::export_data_table(
     }
 
     out.close();
-    if (!out) return std::unexpected("Falha de I/O ao gravar dados exportados");
-    if (!staging.publish(filepath, true))
+    if (!out) {
+        return std::unexpected("Falha de I/O ao gravar dados exportados");
+    }
+    if (!staging.publish(filepath, true)) {
         return std::unexpected("Falha ao substituir a tabela exportada");
+    }
     return {};
 }
 

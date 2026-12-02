@@ -34,7 +34,9 @@ inline bool sync_flushed_file(std::FILE* file) {
 inline bool sync_closed_file(const std::filesystem::path& path) {
 #ifdef _WIN32
     const int fd = _wopen(path.c_str(), _O_RDWR | _O_BINARY);
-    if (fd < 0) return false;
+    if (fd < 0) {
+        return false;
+    }
     const bool synced = _commit(fd) == 0;
     return _close(fd) == 0 && synced;
 #else

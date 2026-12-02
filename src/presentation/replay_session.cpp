@@ -20,8 +20,12 @@ namespace hantek::presentation {
 
 int ReplaySession::block_count() const {
     constexpr auto max = static_cast<size_t>(std::numeric_limits<int>::max());
-    if (drc) return static_cast<int>(std::min(drc->frame_count(), max));
-    if (!index) return 0;
+    if (drc) {
+        return static_cast<int>(std::min(drc->frame_count(), max));
+    }
+    if (!index) {
+        return 0;
+    }
     return static_cast<int>(std::min(index->total_blocks(), max));
 }
 
@@ -35,13 +39,19 @@ int ReplaySession::block_number() const {
 }
 
 QString ReplaySession::gap_neighbor_action() const {
-    if (!gap_neighbor) return {};
-    if (!gap_neighbor->showing_before) return tr("Antes da lacuna");
+    if (!gap_neighbor) {
+        return {};
+    }
+    if (!gap_neighbor->showing_before) {
+        return tr("Antes da lacuna");
+    }
     return eof ? tr("Fim da captura") : tr("Após a lacuna");
 }
 
 void ReplaySession::cancel_indexing() {
-    if (index_cancel) index_cancel->store(true);
+    if (index_cancel) {
+        index_cancel->store(true);
+    }
     index_cancel.reset();
 }
 
@@ -56,7 +66,9 @@ void ReplaySession::index_drc(const QString& local, DrcReady ready) {
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, local, ready = std::move(ready)] {
         auto index = watcher->result();
         watcher->deleteLater();
-        if (cancel != index_cancel) return;
+        if (cancel != index_cancel) {
+            return;
+        }
         index_cancel.reset();
         if (!index) {
             position = tr("Falha ao abrir o segmento DRC.");
@@ -80,11 +92,18 @@ void ReplaySession::index_drc(const QString& local, DrcReady ready) {
         emit overviewChanged();
         ready(std::move(*first));
     });
-    watcher->setFuture(QtConcurrent::run([cancel, source = QFileInfo(local).filesystemFilePath()]() -> Index {
-        if (cancel->load()) return {};
-        auto index = storage::IndexedScopeDrcSession::open(source, cancel.get());
-        return index && !cancel->load() ? std::make_shared<storage::IndexedScopeDrcSession>(std::move(*index)) : Index{};
-    }));
+    watcher->setFuture(QtConcurrent::run(
+        [cancel, source = QFileInfo(local).filesystemFilePath()]() -> Index {
+            if (cancel->load()) {
+                return {};
+            }
+            auto index =
+                storage::IndexedScopeDrcSession::open(source, cancel.get());
+            return index && !cancel->load()
+                       ? std::make_shared<storage::IndexedScopeDrcSession>(
+                             std::move(*index))
+                       : Index{};
+        }));
 }
 
 void ReplaySession::index_manifest(const QString& local, IndexReady ready) {
@@ -104,7 +123,9 @@ void ReplaySession::index_manifest(const QString& local, IndexReady ready) {
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, index, cancel, ready = std::move(ready)] {
         auto overview = watcher->result();
         watcher->deleteLater();
-        if (cancel != index_cancel) return;
+        if (cancel != index_cancel) {
+            return;
+        }
         index_cancel.reset();
         if (overview.error != core::DeviceError::None) {
             position = tr("Falha ao abrir sessão: %1").arg(QString::fromLatin1(core::to_string(overview.error).data()));
@@ -128,7 +149,9 @@ void ReplaySession::index_manifest(const QString& local, IndexReady ready) {
             return result;
         }
         const auto mask = index->channel_mask(0, 1);
-        if (!mask) return result;
+        if (!mask) {
+            return result;
+        }
         const auto channel = std::countr_zero(mask);
         result.channel = channel + 1;
         std::vector<float> minimum, maximum;
@@ -153,24 +176,37 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
     const auto context = export_context_ ? export_context_() : ExportContext{};
     const bool is_drc = bool(drc);
     if ((!can_export(context.replay_mode) && !is_drc) || indexing() ||
-        export_busy() || filePath.isEmpty()) return false;
-    if (is_drc && (displayedBlockOnly || !timeReference.isEmpty())) return false;
+        export_busy() || filePath.isEmpty()) {
+        return false;
+    }
+    if (is_drc && (displayedBlockOnly || !timeReference.isEmpty())) {
+        return false;
+    }
     auto reference = recording::TimeReference::RelativeSeconds;
-    if (timeReference == "sample") reference = recording::TimeReference::SampleIndex;
-    else if (timeReference == "absolute") reference = recording::TimeReference::AbsoluteTimestamp;
-    else if (!timeReference.isEmpty()) return false;
+    if (timeReference == "sample") {
+        reference = recording::TimeReference::SampleIndex;
+    } else if (timeReference == "absolute") {
+        reference = recording::TimeReference::AbsoluteTimestamp;
+    } else if (!timeReference.isEmpty()) {
+        return false;
+    }
     const bool is_manifest = bool(index);
     recording::ExportOptions options;
     options.time_reference = reference;
     if (displayedBlockOnly) {
         const auto number = block_number();
         if (!is_manifest || indexing() || pending || context.running ||
-            !context.analysis_window || number < 1) return false;
+            !context.analysis_window || number < 1) {
+            return false;
+        }
         const auto entry = index->index_entry(static_cast<size_t>(number - 1));
         options.start_sample = entry.global_sample_offset;
         options.sample_count = entry.points_per_channel;
-        if (options.time_reference == recording::TimeReference::RelativeSeconds && !context.timing_available)
+        if (options.time_reference ==
+                recording::TimeReference::RelativeSeconds &&
+            !context.timing_available) {
             options.time_reference = recording::TimeReference::SampleIndex;
+        }
     } else {
         // Bounded streaming batch measured on both NTFS and ext4.
         options.chunk_samples = 16'384;
@@ -184,11 +220,14 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
     emit exportChanged();
     using ReplayExportResult = std::expected<recording::ExportSummary, core::DeviceError>;
     auto* watcher = new QFutureWatcher<ReplayExportResult>(this);
-    connect(watcher, &QFutureWatcherBase::progressValueChanged, this, [this](int progress) {
-        if (progress <= 0 || !export_cancel || export_cancel->load()) return;
-        export_status = tr("Escrevendo CSV (%1%)").arg(progress - 1);
-        emit exportChanged();
-    });
+    connect(watcher, &QFutureWatcherBase::progressValueChanged, this,
+            [this](int progress) {
+                if (progress <= 0 || !export_cancel || export_cancel->load()) {
+                    return;
+                }
+                export_status = tr("Escrevendo CSV (%1%)").arg(progress - 1);
+                emit exportChanged();
+            });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
         const auto result = watcher->result();
         watcher->deleteLater();
@@ -245,9 +284,12 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
         }
         promise.setProgressValue(1);
         recording::StreamingExporter exporter;
-        if (!block_index && options.time_reference == recording::TimeReference::RelativeSeconds &&
-            reader->total_duration_seconds() <= 0)
+        if (!block_index &&
+            options.time_reference ==
+                recording::TimeReference::RelativeSeconds &&
+            reader->total_duration_seconds() <= 0) {
             options.time_reference = recording::TimeReference::SampleIndex;
+        }
         const auto result = exporter.export_to_file(*reader, output, options, [&](const recording::ExportProgress& progress) {
             const auto percent = static_cast<int>(100 * std::clamp(progress.progress_fraction, 0.0, 0.99));
             promise.setProgressValue(percent + 1);
@@ -259,7 +301,9 @@ bool ReplaySession::exportCsv(const QString& filePath, const QString& timeRefere
 }
 
 void ReplaySession::cancelExport() {
-    if (!export_cancel || export_cancel->exchange(true)) return;
+    if (!export_cancel || export_cancel->exchange(true)) {
+        return;
+    }
     export_status = tr("Cancelando exportação");
     emit exportChanged();
 }
@@ -314,7 +358,9 @@ bool ReplaySession::loadScopeCsv(const QString& file) {
 bool ReplaySession::loadScopeDrc(const QString& file) {
     const QUrl url(file);
     const auto local = url.isLocalFile() ? url.toLocalFile() : file;
-    if (local.isEmpty()) return false;
+    if (local.isEmpty()) {
+        return false;
+    }
     display_.enter();
     index_drc(local, [this, local](core::SampleBatch first) {
         display_.reset_rate();
@@ -330,18 +376,25 @@ void ReplaySession::show_drc_frame(core::SampleBatch batch) {
     Display::Statistics statistics{};
     uint8_t mask = 0;
     for (std::size_t ch = 0; ch < statistics.size(); ++ch) {
-        if (!batch.channels[ch].empty()) mask |= static_cast<uint8_t>(1u << ch);
+        if (!batch.channels[ch].empty()) {
+            mask |= static_cast<uint8_t>(1u << ch);
+        }
         statistics[ch] = batch.calculate_statistics(ch);
     }
     display_.show_channels(mask);
     display_.show(std::move(batch), statistics);
     display_.refresh(true);
     position = tr("DRC · Quadro %1 · Tempo desconhecido").arg(block);
-    if (gap) position += tr(" · Lacuna antes deste quadro");
-    if (drc->has_terminal_gap() && block == drc->frame_count())
+    if (gap) {
+        position += tr(" · Lacuna antes deste quadro");
+    }
+    if (drc->has_terminal_gap() && block == drc->frame_count()) {
         position += tr(" · Lacuna após o último quadro legível");
-    if (drc->damaged_segment_count())
-        position += tr(" · Segmentos com erro de leitura: %1").arg(drc->damaged_segment_count());
+    }
+    if (drc->damaged_segment_count()) {
+        position += tr(" · Segmentos com erro de leitura: %1")
+                        .arg(drc->damaged_segment_count());
+    }
     emit positionChanged();
     display_.notify();
 }
@@ -365,7 +418,9 @@ bool ReplaySession::loadLsrec(const QString& file) {
 bool ReplaySession::loadManifest(const QString& file) {
     const QUrl url(file);
     const auto local = url.isLocalFile() ? url.toLocalFile() : file;
-    if (local.isEmpty()) return false;
+    if (local.isEmpty()) {
+        return false;
+    }
     display_.enter();
     index_manifest(local, [this, local] {
         display_.halt();
@@ -400,8 +455,12 @@ void ReplaySession::begin(const QString& local, uint8_t mask) {
 }
 
 void ReplaySession::showGapNeighbor() {
-    if (!gap_neighbor || pending || indexing()) return;
-    if (display_.stepping()) display_.halt();
+    if (!gap_neighbor || pending || indexing()) {
+        return;
+    }
+    if (display_.stepping()) {
+        display_.halt();
+    }
     display_.swap(*gap_neighbor);
     position.swap(gap_neighbor->position);
     gap_neighbor->showing_before = !gap_neighbor->showing_before;
@@ -411,7 +470,9 @@ void ReplaySession::showGapNeighbor() {
 }
 
 bool ReplaySession::seekBlock(int number) {
-    if (index_cancel || pending || number < 1 || number > block_count()) return false;
+    if (index_cancel || pending || number < 1 || number > block_count()) {
+        return false;
+    }
     if (drc) {
         auto frame = drc->read_display_frame(static_cast<size_t>(number - 1), 1'048'576);
         if (!frame) {
@@ -431,21 +492,31 @@ bool ReplaySession::seekBlock(int number) {
 }
 
 bool ReplaySession::seekTime(double seconds) {
-    if (!index || index_cancel || pending) return false;
+    if (!index || index_cancel || pending) {
+        return false;
+    }
     const auto target = index->seek_by_elapsed_seconds(seconds);
-    if (!target || *target >= static_cast<size_t>(block_count())) return false;
+    if (!target || *target >= static_cast<size_t>(block_count())) {
+        return false;
+    }
     return seekBlock(static_cast<int>(*target + 1));
 }
 
 bool ReplaySession::seekOverviewBin(int bin) {
-    if (!index || bin < 0 || bin >= overview.size()) return false;
+    if (!index || bin < 0 || bin >= overview.size()) {
+        return false;
+    }
     const auto target = overview[bin].toList().value(3).toULongLong();
-    if (target >= static_cast<size_t>(std::numeric_limits<int>::max())) return false;
+    if (target >= static_cast<size_t>(std::numeric_limits<int>::max())) {
+        return false;
+    }
     return seekBlock(static_cast<int>(target + 1));
 }
 
 void ReplaySession::advance() {
-    if (!can_export(display_.replay_mode()) || index_cancel || pending || eof) return;
+    if (!can_export(display_.replay_mode()) || index_cancel || pending || eof) {
+        return;
+    }
     if (gap_neighbor) {
         gap_neighbor.reset();
         emit positionChanged();
@@ -458,9 +529,13 @@ void ReplaySession::advance() {
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, current_reader, current_index] {
         const auto frame = watcher->result();
         watcher->deleteLater();
-        if (current_reader != reader || current_index != index) return;
+        if (current_reader != reader || current_index != index) {
+            return;
+        }
         pending = false;
-        if (frame->cache_bytes) cache_bytes = *frame->cache_bytes;
+        if (frame->cache_bytes) {
+            cache_bytes = *frame->cache_bytes;
+        }
         gap_neighbor.reset();
         if (frame->previous) {
             gap_neighbor = std::move(frame->previous);
@@ -473,26 +548,44 @@ void ReplaySession::advance() {
         if (frame->batch) {
             auto& batch = *frame->batch;
             position = tr("Bloco %1").arg(batch.sequence_id);
-            if (current_index) ++block;
-            if (current_reader && recording::has_extended_capture_header(current_reader->header().version) &&
+            if (current_index) {
+                ++block;
+            }
+            if (current_reader &&
+                recording::has_extended_capture_header(
+                    current_reader->header().version) &&
                 current_reader->header().sample_format ==
-                    static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16) &&
-                !(current_reader->header().reserved_flags & recording::HAS_CHANNEL_RANGES) &&
-                !current_reader->transform_extension())
+                    static_cast<uint8_t>(
+                        recording::SampleStorageFormat::RawAdc12_Int16) &&
+                !(current_reader->header().reserved_flags &
+                  recording::HAS_CHANNEL_RANGES) &&
+                !current_reader->transform_extension()) {
                 position += tr(" (escala nominal presumida ±20 V)");
+            }
             display_.show(std::move(batch), frame->stats);
         } else {
             // Indexed reads leave the cursor on the failed block so Step can retry it.
             eof = !current_index || frame->error.isEmpty();
             display_.halt();
-            if (!frame->error.isEmpty() || frame->batch.error() != recording::ReadError::EndOfFile) display_.clear();
+            if (!frame->error.isEmpty() ||
+                frame->batch.error() != recording::ReadError::EndOfFile) {
+                display_.clear();
+            }
             position = frame->batch.error() == recording::ReadError::EndOfFile ? tr("Fim da captura") :
                 QString::fromLatin1(recording::to_string(frame->batch.error()).data());
         }
-        if (!frame->gap.isEmpty()) position += " | " + frame->gap;
-        if (frame->terminal_gap) position += " | " + tr("Lacuna no fim da sessão");
-        if (!frame->gap.isEmpty() || frame->terminal_gap) position += " | " + tr("Duração da lacuna desconhecida");
-        if (!frame->error.isEmpty()) position = frame->error;
+        if (!frame->gap.isEmpty()) {
+            position += " | " + frame->gap;
+        }
+        if (frame->terminal_gap) {
+            position += " | " + tr("Lacuna no fim da sessão");
+        }
+        if (!frame->gap.isEmpty() || frame->terminal_gap) {
+            position += " | " + tr("Duração da lacuna desconhecida");
+        }
+        if (!frame->error.isEmpty()) {
+            position = frame->error;
+        }
         display_.refresh(true);
         emit positionChanged();
         display_.notify();

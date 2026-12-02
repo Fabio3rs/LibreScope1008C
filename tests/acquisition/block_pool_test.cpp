@@ -16,7 +16,9 @@ hantek::core::SampleBatch history_block(uint64_t sequence, size_t channels, size
     batch.sequence_id = sequence;
     batch.sample_rate_hz = 100'000.0;
     batch.timestamp_seconds = static_cast<double>(sequence) * static_cast<double>(points) / batch.sample_rate_hz;
-    for (size_t ch = 0; ch < channels; ++ch) batch.channels[ch].assign(points, static_cast<float>(sequence));
+    for (size_t ch = 0; ch < channels; ++ch) {
+        batch.channels[ch].assign(points, static_cast<float>(sequence));
+    }
     return batch;
 }
 
@@ -141,7 +143,10 @@ TEST(BlockPoolTest, AcquisitionHistoryConcurrency) {
                 size_t count = std::min<size_t>(static_cast<size_t>(*s.last - start + 1), 8);
                 if (count > 0) {
                     auto r = history.read_range(s.generation, start, count);
-                    if (r) read_success_count.fetch_add(1, std::memory_order_relaxed);
+                    if (r) {
+                        read_success_count.fetch_add(1,
+                                                     std::memory_order_relaxed);
+                    }
                 }
             }
             std::this_thread::yield();
@@ -176,12 +181,16 @@ TEST(BlockPoolTest, HistorySpareCapacityDoesNotInflateBudget) {
     hantek::service::AcquisitionHistory history;
     constexpr size_t budget = 256 * 1024;
     history.reset(budget);
-    for (uint64_t seq = 0; seq < 64; ++seq) history.publish(history_block(seq, 8, 4000));
+    for (uint64_t seq = 0; seq < 64; ++seq) {
+        history.publish(history_block(seq, 8, 4000));
+    }
     const auto wide = history.status();
     EXPECT_GT(wide.evicted, 0u);
     EXPECT_LE(wide.retained_bytes, budget);
 
-    for (uint64_t seq = 64; seq < 164; ++seq) history.publish(history_block(seq, 1, 1000));
+    for (uint64_t seq = 64; seq < 164; ++seq) {
+        history.publish(history_block(seq, 1, 1000));
+    }
     const auto narrow = history.status();
     const size_t narrow_bytes = sizeof(hantek::core::SampleBatch) + 1 + 1000 * sizeof(float);
     EXPECT_LE(narrow.bytes, budget);
@@ -200,7 +209,9 @@ TEST(BlockPoolTest, HistorySharedBlockSurvivesEviction) {
     const auto held = history.share_range(history.generation(), 0, 1);
     ASSERT_TRUE(held.has_value());
     ASSERT_TRUE((*held)[0] != nullptr);
-    for (uint64_t seq = 1; seq < 200; ++seq) history.publish(history_block(seq, 1, 1000));
+    for (uint64_t seq = 1; seq < 200; ++seq) {
+        history.publish(history_block(seq, 1, 1000));
+    }
     EXPECT_GT(history.status().first, 0u);
     const auto& block = *(*held)[0];
     EXPECT_EQ(block.sequence_id, 0u);

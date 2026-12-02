@@ -63,9 +63,13 @@ enum class LocalHistoryStep { Repeat, Append, Restart };
 
 [[nodiscard]] inline LocalHistoryStep classify_local_history_step(
         const std::optional<LocalHistoryOrigin>& last, const core::SampleBatch& batch) noexcept {
-    if (!last || last->source != batch.source || last->session_id != batch.session_id)
+    if (!last || last->source != batch.source ||
+        last->session_id != batch.session_id) {
         return LocalHistoryStep::Restart;
-    if (batch.sequence_id == last->sequence_id) return LocalHistoryStep::Repeat;
+    }
+    if (batch.sequence_id == last->sequence_id) {
+        return LocalHistoryStep::Repeat;
+    }
     return batch.sequence_id > last->sequence_id ? LocalHistoryStep::Append : LocalHistoryStep::Restart;
 }
 

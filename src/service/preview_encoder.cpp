@@ -30,8 +30,11 @@ void PreviewEncoder::append(rpc::Bytes& out, rpc::MessageKind kind, std::uint32_
             frame.host_arrival_ns = *batch.host_arrival_ns;
             const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
-            if (now >= 0 && static_cast<std::uint64_t>(now) >= *batch.host_arrival_ns)
-                frame.host_arrival_age_ns = static_cast<std::uint64_t>(now) - *batch.host_arrival_ns;
+            if (now >= 0 &&
+                static_cast<std::uint64_t>(now) >= *batch.host_arrival_ns) {
+                frame.host_arrival_age_ns =
+                    static_cast<std::uint64_t>(now) - *batch.host_arrival_ns;
+            }
         }
         std::size_t max_source = 0, max_display = 0;
         for (std::size_t ch = 0; ch < batch.channels.size(); ++ch) {
@@ -56,14 +59,24 @@ void PreviewEncoder::append(rpc::Bytes& out, rpc::MessageKind kind, std::uint32_
             }
             if (request.measurements) {
                 const auto stats = batch.calculate_statistics(ch);
-                if (stats.valid)
+                if (stats.valid) {
                     preview_channel.measurement = api::ChannelMeasurement{
-                        static_cast<std::uint32_t>(channel.size()), batch.transforms[ch].unit, stats.min_volts,
-                        stats.max_volts, stats.mean_volts, stats.rms_volts, stats.vpp_volts, stats.estimated_freq_hz};
+                        static_cast<std::uint32_t>(channel.size()),
+                        batch.transforms[ch].unit,
+                        stats.min_volts,
+                        stats.max_volts,
+                        stats.mean_volts,
+                        stats.rms_volts,
+                        stats.vpp_volts,
+                        stats.estimated_freq_hz};
+                }
             }
         }
-        if (max_source > 1 && max_display > 1 && max_display < max_source && batch.sample_rate_hz > 0.0)
-            frame.display_sample_rate_hz = dsp::decimated_sample_rate(max_source, batch.sample_rate_hz, max_display);
+        if (max_source > 1 && max_display > 1 && max_display < max_source &&
+            batch.sample_rate_hz > 0.0) {
+            frame.display_sample_rate_hz = dsp::decimated_sample_rate(
+                max_source, batch.sample_rate_hz, max_display);
+        }
 
         if (request.analysis) {
             api::AnalysisWindow window;
@@ -85,7 +98,9 @@ void PreviewEncoder::append(rpc::Bytes& out, rpc::MessageKind kind, std::uint32_
                 if (history && history->back()) {
                     begin = history->size() - 1;
                     std::size_t points = 0;
-                    for (const auto& channel : history->back()->channels) points = std::max(points, channel.size());
+                    for (const auto &channel : history->back()->channels) {
+                        points = std::max(points, channel.size());
+                    }
                     while (begin > 0 && points < target_points && (*history)[begin - 1]) {
                         const auto& before = *(*history)[begin - 1];
                         const auto& after = *(*history)[begin];
@@ -102,8 +117,11 @@ void PreviewEncoder::append(rpc::Bytes& out, rpc::MessageKind kind, std::uint32_
                                 break;
                             }
                         }
-                        if (!continuous || !previous_points || points + previous_points > Preview::measurement_points)
+                        if (!continuous || !previous_points ||
+                            points + previous_points >
+                                Preview::measurement_points) {
                             break;
+                        }
                         points += previous_points;
                         --begin;
                     }
@@ -126,7 +144,9 @@ void PreviewEncoder::append(rpc::Bytes& out, rpc::MessageKind kind, std::uint32_
             for (std::size_t ch = 0; ch < batch.channels.size(); ++ch) {
                 auto& chunks = frame.channels[ch].analysis.chunks;
                 if (history) {
-                    for (std::size_t i = begin; i < history->size(); ++i) chunks.emplace_back((*history)[i]->channels[ch]);
+                    for (std::size_t i = begin; i < history->size(); ++i) {
+                        chunks.emplace_back((*history)[i]->channels[ch]);
+                    }
                 } else {
                     chunks.emplace_back(batch.channels[ch]);
                 }

@@ -17,7 +17,9 @@ CaptureWriter::~CaptureWriter() {
 }
 
 bool CaptureWriter::write_bytes(const void* data, size_t size) {
-    if (std::fwrite(data, 1, size, file_) != size) return false;
+    if (std::fwrite(data, 1, size, file_) != size) {
+        return false;
+    }
     if (track_file_checksum_) {
         file_crc32_ = Crc32::calculate({static_cast<const uint8_t*>(data), size}, ~file_crc32_);
         file_bytes_ += size;
@@ -92,15 +94,21 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         (format != SampleStorageFormat::Float32_Volts && format != SampleStorageFormat::RawAdc12_Int16)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
     }
-    if (!stream_buffer_) stream_buffer_.reset(new (std::nothrow) char[stream_buffer_bytes]);
-    if (!stream_buffer_) return std::unexpected(core::DeviceError::BufferOverflow);
+    if (!stream_buffer_) {
+        stream_buffer_.reset(new (std::nothrow) char[stream_buffer_bytes]);
+    }
+    if (!stream_buffer_) {
+        return std::unexpected(core::DeviceError::BufferOverflow);
+    }
 #ifdef _WIN32
     const int disposition = creation == CaptureCreation::Exclusive ? _O_EXCL : _O_TRUNC;
     const int fd = _wopen(file_path.c_str(), _O_WRONLY | _O_CREAT | _O_BINARY | _O_NOINHERIT | disposition,
                           _S_IREAD | _S_IWRITE);
     if (fd >= 0) {
         file_ = _fdopen(fd, "wb");
-        if (!file_) _close(fd);
+        if (!file_) {
+            _close(fd);
+        }
     }
 #else
     file_ = std::fopen(file_path.c_str(), creation == CaptureCreation::Exclusive ? "wbx" : "wb");
@@ -130,7 +138,9 @@ std::expected<void, core::DeviceError> CaptureWriter::open(
         header_.first_sequence = *first_sequence;
     }
     header_.header_size = sizeof(CaptureFileHeader);
-    if (identity) header_.header_size += sizeof(CaptureSegmentExtension);
+    if (identity) {
+        header_.header_size += sizeof(CaptureSegmentExtension);
+    }
     if (transforms) {
         header_.header_size += sizeof(CaptureTransformExtension);
         const auto bytes = std::span(reinterpret_cast<const uint8_t*>(&*transforms), offsetof(CaptureTransformExtension, crc32));
@@ -214,7 +224,9 @@ std::expected<void, core::DeviceError> CaptureWriter::close(
         }
 
         const bool flushed = std::fflush(file_) == 0 && !std::ferror(file_);
-        if (flushed) flushed_blocks_ = telemetry_.total_blocks();
+        if (flushed) {
+            flushed_blocks_ = telemetry_.total_blocks();
+        }
         const bool synced = !sync_file || (flushed && sync_flushed_file(file_));
         const bool closed = std::fclose(std::exchange(file_, nullptr)) == 0;
         is_open_ = false;
@@ -245,7 +257,9 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     if (!is_open_) {
         return std::unexpected(core::DeviceError::InvalidState);
     }
-    if (std::ferror(file_)) return std::unexpected(core::DeviceError::IoError);
+    if (std::ferror(file_)) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     if ((header_.reserved_flags & HAS_CHANNEL_RATE) && batch.sample_rate_hz != header_.channel_rate_hz) {
         return std::unexpected(core::DeviceError::InvalidParameter);
@@ -257,7 +271,9 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     uint8_t active_mask = 0;
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
         const size_t count = raw ? batch.raw_channels[ch].size() : batch.channels[ch].size();
-        if (count == 0) continue;
+        if (count == 0) {
+            continue;
+        }
         if (count > MAX_BLOCK_PAYLOAD_BYTES / stride ||
             (points_per_channel && points_per_channel != count)) {
             return std::unexpected(core::DeviceError::InvalidParameter);
@@ -287,29 +303,42 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
     }
     const size_t tail_bytes = tail.size() * sizeof(core::RawSample);
     const size_t payload_bytes = total_samples * sample_bytes + tail_bytes;
-    if (payload_bytes > MAX_BLOCK_PAYLOAD_BYTES) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (payload_bytes > MAX_BLOCK_PAYLOAD_BYTES) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const size_t channel_bytes = points_per_channel * sample_bytes;
     // Every byte in the active prefix is overwritten before CRC or I/O.
-    if (payload_buffer_.size() < payload_bytes) payload_buffer_.resize(payload_bytes);
+    if (payload_buffer_.size() < payload_bytes) {
+        payload_buffer_.resize(payload_bytes);
+    }
     uint8_t* dst = payload_buffer_.data();
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-        if (!(active_mask & (1u << ch))) continue;
+        if (!(active_mask & (1u << ch))) {
+            continue;
+        }
         const void* src = raw ? static_cast<const void*>(batch.raw_channels[ch].data())
                               : static_cast<const void*>(batch.channels[ch].data());
         std::memcpy(dst, src, channel_bytes);
         dst += channel_bytes;
     }
 
-    if (!tail.empty()) std::memcpy(dst, tail.data(), tail_bytes);
+    if (!tail.empty()) {
+        std::memcpy(dst, tail.data(), tail_bytes);
+    }
 
     // Preenche cabeçalho do bloco
     BlockHeader b_hdr{};
     b_hdr.sync_marker = BLOCK_SYNC_MARKER;
     b_hdr.seq_id = batch.sequence_id;
 
-    if (batch.host_timestamp_ns) b_hdr.timestamp_ns = *batch.host_timestamp_ns;
-    else b_hdr.timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
+    if (batch.host_timestamp_ns) {
+        b_hdr.timestamp_ns = *batch.host_timestamp_ns;
+    } else {
+        b_hdr.timestamp_ns =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::system_clock::now().time_since_epoch())
+                .count();
+    }
 
     b_hdr.points_per_channel = points_per_channel;
     b_hdr.payload_bytes = static_cast<uint32_t>(payload_bytes);
@@ -333,14 +362,18 @@ std::expected<void, core::DeviceError> CaptureWriter::write_batch(
         static_cast<uint32_t>(sizeof(BlockHeader) + payload_bytes),
         flags, b_hdr.trailing_adc_words
     );
-    if (written_timestamp_ns) *written_timestamp_ns = b_hdr.timestamp_ns;
+    if (written_timestamp_ns) {
+        *written_timestamp_ns = b_hdr.timestamp_ns;
+    }
 
     return {};
 }
 
 std::expected<void, core::DeviceError> CaptureWriter::flush() {
     std::lock_guard<std::mutex> lock(write_mutex_);
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
     if (std::fflush(file_) != 0 || std::ferror(file_)) {
         telemetry_.record_error();
         return std::unexpected(core::DeviceError::IoError);

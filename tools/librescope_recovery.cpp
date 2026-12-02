@@ -28,12 +28,21 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
     const auto extension = base.extension().native();
     std::map<uint32_t, std::filesystem::path> paths;
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
-        if (!entry.is_regular_file() || entry.path().extension().native() != extension) continue;
+        if (!entry.is_regular_file() ||
+            entry.path().extension().native() != extension) {
+            continue;
+        }
         const auto stem = entry.path().stem().native();
-        if (!stem.starts_with(prefix)) continue;
+        if (!stem.starts_with(prefix)) {
+            continue;
+        }
         const auto suffix = stem.substr(prefix.size());
-        if (suffix.size() < 4 || suffix.find_first_not_of(std::filesystem::path("0123456789").native())
-                != decltype(suffix)::npos) continue;
+        if (suffix.size() < 4 ||
+            suffix.find_first_not_of(
+                std::filesystem::path("0123456789").native()) !=
+                decltype(suffix)::npos) {
+            continue;
+        }
         const std::string digits(suffix.begin(), suffix.end());
         uint32_t index{};
         if (std::from_chars(digits.data(), digits.data() + digits.size(), index).ec != std::errc{} ||
@@ -57,8 +66,10 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
     for (const auto& [index, path] : paths) {
         Json::object segment{{"index", static_cast<double>(index)},
                              {"file_name", utf8_path(path.filename())}};
-        if (index != expected_index)
-            segment["missing_segments_before"] = static_cast<double>(index - expected_index);
+        if (index != expected_index) {
+            segment["missing_segments_before"] =
+                static_cast<double>(index - expected_index);
+        }
         if (const auto checksum = segment_checksum(path)) {
             std::ostringstream crc;
             crc << "0x" << std::hex << std::setfill('0') << std::setw(8) << checksum->crc32;
@@ -121,15 +132,22 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
             if (report.first_verified_sequence) {
                 const auto first = *report.first_verified_sequence;
                 segment["first_verified_sequence"] = std::to_string(first);
-                if (preceding_sequence && first != *preceding_sequence + 1)
+                if (preceding_sequence && first != *preceding_sequence + 1) {
                     segment["sequence_discontinuity_before"] = true;
+                }
             }
-            if (report.last_verified_sequence)
-                segment["last_verified_sequence"] = std::to_string(*report.last_verified_sequence);
-            if (report.first_verified_timestamp_ns)
-                segment["start_timestamp_ns"] = std::to_string(*report.first_verified_timestamp_ns);
-            if (report.last_verified_timestamp_ns)
-                segment["end_timestamp_ns"] = std::to_string(*report.last_verified_timestamp_ns);
+            if (report.last_verified_sequence) {
+                segment["last_verified_sequence"] =
+                    std::to_string(*report.last_verified_sequence);
+            }
+            if (report.first_verified_timestamp_ns) {
+                segment["start_timestamp_ns"] =
+                    std::to_string(*report.first_verified_timestamp_ns);
+            }
+            if (report.last_verified_timestamp_ns) {
+                segment["end_timestamp_ns"] =
+                    std::to_string(*report.last_verified_timestamp_ns);
+            }
             preceding_sequence = report.last_verified_sequence;
             const auto& header = reader.header();
             segment["capture_version"] = static_cast<double>(header.version);
@@ -139,14 +157,19 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
                 ? "RawAdc12_Int16" : "Float32_Volts";
             segment["file_start_timestamp_ns"] = std::to_string(header.start_timestamp_ns);
             if (has_extended_capture_header(header.version)) {
-                if (header.reserved_flags & HAS_FIRST_SEQUENCE)
-                    segment["first_sequence"] = std::to_string(header.first_sequence);
-                if (header.reserved_flags & HAS_CHANNEL_RATE)
+                if (header.reserved_flags & HAS_FIRST_SEQUENCE) {
+                    segment["first_sequence"] =
+                        std::to_string(header.first_sequence);
+                }
+                if (header.reserved_flags & HAS_CHANNEL_RATE) {
                     segment["channel_rate_hz"] = header.channel_rate_hz;
+                }
             }
             segment["has_completion_trailer"] = report.has_completion_trailer;
-            if (report.closure_reason)
-                segment["closure_reason"] = std::string(to_string(*report.closure_reason));
+            if (report.closure_reason) {
+                segment["closure_reason"] =
+                    std::string(to_string(*report.closure_reason));
+            }
             blocks += report.total_blocks_found;
             samples += report.total_samples_per_channel;
         }
@@ -168,7 +191,9 @@ static int rebuild_manifest(const std::filesystem::path& base, bool skip_damaged
         {"trailing_omitted_segments", static_cast<double>(trailing)},
         {"omitted_segments", std::move(omitted)}, {"segments", std::move(segments)}
     };
-    if (session_uuid) manifest["session_uuid"] = format_session_uuid(*session_uuid);
+    if (session_uuid) {
+        manifest["session_uuid"] = format_session_uuid(*session_uuid);
+    }
     std::cout << Json(std::move(manifest)).dump() << '\n';
     return 0;
 }
@@ -191,10 +216,15 @@ static int inspect_capture(const std::filesystem::path& path) {
         const std::string contents((std::istreambuf_iterator<char>(manifest)), {});
         std::string error;
         const auto json = Json::parse(contents, error);
-        if (!manifest.is_open() || manifest.bad() || !error.empty() || !json.is_object()) return 1;
+        if (!manifest.is_open() || manifest.bad() || !error.empty() ||
+            !json.is_object()) {
+            return 1;
+        }
         auto gaps = reader.terminal_gap_offsets().size();
         for (size_t i = 0; i < reader.total_blocks(); ++i) {
-            if (reader.index_entry(i).gap_before) ++gaps;
+            if (reader.index_entry(i).gap_before) {
+                ++gaps;
+            }
         }
         const auto& segments = json["segments"].array_items();
         const bool checksums_present = !segments.empty() && std::ranges::all_of(segments, [](const Json& segment) {
@@ -203,9 +233,15 @@ static int inspect_capture(const std::filesystem::path& path) {
         const bool final = json["final"].bool_value();
         const bool totals_match = json["total_blocks"].string_value() == std::to_string(reader.total_blocks()) &&
             json["total_samples_per_channel"].string_value() == std::to_string(reader.total_samples_per_channel());
-        if (final && checksums_present && !totals_match) result["status"] = "Corrupted";
-        else if (gaps) result["status"] = "RecordedGaps";
-        else result["status"] = final && checksums_present ? "Complete" : "InterruptedRecoverable";
+        if (final && checksums_present && !totals_match) {
+            result["status"] = "Corrupted";
+        } else if (gaps) {
+            result["status"] = "RecordedGaps";
+        } else {
+            result["status"] = final && checksums_present
+                                   ? "Complete"
+                                   : "InterruptedRecoverable";
+        }
         result["blocks"] = std::to_string(reader.total_blocks());
         result["gaps"] = std::to_string(gaps);
     } else {
@@ -266,7 +302,9 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    if (arg1 == "--inspect" && argc == 3) return inspect_capture(argv[2]);
+    if (arg1 == "--inspect" && argc == 3) {
+        return inspect_capture(argv[2]);
+    }
 
     if (arg1 == "--audit") {
         if (argc < 3) {

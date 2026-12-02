@@ -26,11 +26,26 @@ QVariantList AutomotiveDiagnostics::getPresetsForCategory(int categoryIndex) con
 
     for (const auto& p : presets) {
         bool match = (categoryIndex == 0);
-        if (categoryIndex == 1 && p.category == automotive::DiagnosticCategory::Ignition) match = true;
-        if (categoryIndex == 2 && p.category == automotive::DiagnosticCategory::Actuators) match = true;
-        if (categoryIndex == 3 && p.category == automotive::DiagnosticCategory::Sensors) match = true;
-        if (categoryIndex == 4 && p.category == automotive::DiagnosticCategory::CommunicationBus) match = true;
-        if (categoryIndex == 5 && p.category == automotive::DiagnosticCategory::ChargingStarting) match = true;
+        if (categoryIndex == 1 &&
+            p.category == automotive::DiagnosticCategory::Ignition) {
+            match = true;
+        }
+        if (categoryIndex == 2 &&
+            p.category == automotive::DiagnosticCategory::Actuators) {
+            match = true;
+        }
+        if (categoryIndex == 3 &&
+            p.category == automotive::DiagnosticCategory::Sensors) {
+            match = true;
+        }
+        if (categoryIndex == 4 &&
+            p.category == automotive::DiagnosticCategory::CommunicationBus) {
+            match = true;
+        }
+        if (categoryIndex == 5 &&
+            p.category == automotive::DiagnosticCategory::ChargingStarting) {
+            match = true;
+        }
 
         if (match) {
             QVariantMap item;
@@ -173,7 +188,9 @@ QVariantMap AutomotiveDiagnostics::runIgnitionAnalysis(int channel, int polarity
     res["unit"] = QString::fromStdString(diag.unit);
     res["report"] = QString::fromStdString(diag.format_report(channel));
 
-    if (report_) report_(res["report"].toString());
+    if (report_) {
+        report_(res["report"].toString());
+    }
     return res;
 }
 
@@ -207,7 +224,9 @@ QVariantMap AutomotiveDiagnostics::runCrankshaftAnalysis(int channel) {
     res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
     res["report"] = QString::fromStdString(diag.format_report(channel));
 
-    if (report_) report_(res["report"].toString());
+    if (report_) {
+        report_(res["report"].toString());
+    }
     return res;
 }
 
@@ -243,7 +262,9 @@ QVariantMap AutomotiveDiagnostics::runCkpCmpCorrelation(int ckp_channel, int cmp
     res["diagnostic_summary"] = QString::fromStdString(corr.diagnostic_summary);
     res["report"] = QString::fromStdString(corr.format_report());
 
-    if (report_) report_(res["report"].toString());
+    if (report_) {
+        report_(res["report"].toString());
+    }
     return res;
 }
 
@@ -277,7 +298,9 @@ QVariantMap AutomotiveDiagnostics::runInjectorAnalysis(int channel, int current_
     res["quality_assessment"] = QString::fromStdString(diag.quality_assessment);
     res["report"] = QString::fromStdString(diag.format_report(channel));
 
-    if (report_) report_(res["report"].toString());
+    if (report_) {
+        report_(res["report"].toString());
+    }
     return res;
 }
 

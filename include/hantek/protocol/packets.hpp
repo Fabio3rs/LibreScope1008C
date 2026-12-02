@@ -17,8 +17,12 @@ namespace hantek::protocol {
 
 // Arredonda canais ímpares para largura física par do hardware
 [[nodiscard]] constexpr uint8_t round_physical_channels(uint8_t user_channels) noexcept {
-    if (user_channels <= 1) return 1;
-    if (user_channels % 2 != 0) return user_channels + 1;
+    if (user_channels <= 1) {
+        return 1;
+    }
+    if (user_channels % 2 != 0) {
+        return user_channels + 1;
+    }
     return user_channels;
 }
 
@@ -37,7 +41,10 @@ namespace hantek::protocol {
 [[nodiscard]] constexpr size_t triggered_stale_final_scans(core::SampleRateCode rate, uint8_t width,
         size_t window_bytes) noexcept {
     using R = core::SampleRateCode;
-    if (window_bytes != 8000 || (rate != R::Rate_400kSa && rate != R::Rate_200kSa)) return 0;
+    if (window_bytes != 8000 ||
+        (rate != R::Rate_400kSa && rate != R::Rate_200kSa)) {
+        return 0;
+    }
     return width >= 6 ? 2 : width == 4 ? 1 : 0;
 }
 
@@ -54,14 +61,20 @@ namespace hantek::protocol {
 }
 
 [[nodiscard]] constexpr double triggered_channel_rate_hz(core::SampleRateCode rate, uint8_t active_channels) noexcept {
-    if (active_channels == 0 || active_channels > 8) return 0.0;
+    if (active_channels == 0 || active_channels > 8) {
+        return 0.0;
+    }
     return triggered_aggregate_rate_hz(rate) / triggered_scan_width(rate, active_channels);
 }
 
 // Nominal word rates from the independently characterized continuous-mode tables.
 [[nodiscard]] constexpr double continuous_word_rate_hz(core::AcquisitionMode mode, core::SampleRateCode rate) noexcept {
-    if (mode == core::AcquisitionMode::Scan) return rate == core::SampleRateCode::Rate_Roll ? 800.0 : 0.0;
-    if (mode != core::AcquisitionMode::Roll) return 0.0;
+    if (mode == core::AcquisitionMode::Scan) {
+        return rate == core::SampleRateCode::Rate_Roll ? 800.0 : 0.0;
+    }
+    if (mode != core::AcquisitionMode::Roll) {
+        return 0.0;
+    }
     switch (rate) {
         case core::SampleRateCode::Rate_4kSa: return 4012.0;
         case core::SampleRateCode::Rate_2kSa: return 2006.0;
@@ -71,14 +84,18 @@ namespace hantek::protocol {
 }
 
 [[nodiscard]] constexpr bool supports_usb_rate(core::AcquisitionMode mode, core::SampleRateCode rate) noexcept {
-    if (mode == core::AcquisitionMode::Triggered)
-        return std::find(core::selectable_sample_rates.begin(), core::selectable_sample_rates.end() - 1, rate)
-            != core::selectable_sample_rates.end() - 1;
+    if (mode == core::AcquisitionMode::Triggered) {
+        return std::find(core::selectable_sample_rates.begin(),
+                         core::selectable_sample_rates.end() - 1,
+                         rate) != core::selectable_sample_rates.end() - 1;
+    }
     return continuous_word_rate_hz(mode, rate) > 0;
 }
 
 [[nodiscard]] constexpr size_t continuous_row_words(core::AcquisitionMode mode, size_t active_channels) noexcept {
-    if (active_channels == 0 || active_channels > 8) return 0;
+    if (active_channels == 0 || active_channels > 8) {
+        return 0;
+    }
     const size_t lanes = round_physical_channels(static_cast<uint8_t>(active_channels));
     return lanes + (mode == core::AcquisitionMode::Roll ? 1 : 0);
 }
@@ -205,7 +222,9 @@ namespace hantek::protocol {
     // A full first bank stalls these timed bases. The smallest working
     // adjustment is two points per lane. Give the remaining words time to fill.
     if (percent == 100 && tick > 0 && depth == 4000 && lanes) {
-        if (offset * lanes == 2u * depth) offset -= 4;
+        if (offset * lanes == 2u * depth) {
+            offset -= 4;
+        }
         const unsigned pre_words = offset / 2 * lanes;
         return encode_set_h_trig_pos(offset, 1u + static_cast<uint32_t>(pre_words * tick),
             1u + static_cast<uint32_t>((depth - pre_words) * tick));
@@ -219,18 +238,26 @@ namespace hantek::protocol {
 // 0xAB - Nível de trigger (DAC 12 bits)
 [[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelConfig& channel, float volts) {
     const double gain = core::volts_per_lsb(channel.range) * channel.probe_attenuation;
-    if (!(gain > 0) || !std::isfinite(gain)) return std::nullopt;
+    if (!(gain > 0) || !std::isfinite(gain)) {
+        return std::nullopt;
+    }
     const double level = 2048.0 + (double(volts) - channel.offset_volts) / gain;
-    if (!(level >= 0 && level <= 4095)) return std::nullopt;
+    if (!(level >= 0 && level <= 4095)) {
+        return std::nullopt;
+    }
     return static_cast<uint16_t>(std::lround(level));
 }
 
 [[nodiscard]] inline std::optional<uint16_t> trigger_level_code(const core::ChannelTransform& transform, float physical_level) {
     const float y_uninv = transform.inverted ? -physical_level : physical_level;
     const float denom = (transform.v_per_lsb * transform.cal_gain) * transform.probe_attenuation;
-    if (!(denom > 0.0f) || !std::isfinite(denom)) return std::nullopt;
+    if (!(denom > 0.0f) || !std::isfinite(denom)) {
+        return std::nullopt;
+    }
     const float raw = transform.cal_zero + ((y_uninv - transform.cal_offset) / denom);
-    if (!(raw >= 0.0f && raw <= 4095.0f)) return std::nullopt;
+    if (!(raw >= 0.0f && raw <= 4095.0f)) {
+        return std::nullopt;
+    }
     return static_cast<uint16_t>(std::lround(raw));
 }
 
@@ -291,7 +318,9 @@ namespace hantek::protocol {
 }
 
 [[nodiscard]] inline uint16_t decode_cal_temperature_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 2) return 0;
+    if (resp.size() < 2) {
+        return 0;
+    }
     return static_cast<uint16_t>(resp[0] | (static_cast<uint16_t>(resp[1]) << 8));
 }
 
@@ -336,7 +365,9 @@ struct ArmVersion {
 
 // Decodificação do tamanho do banco (2 bytes em Big-Endian comprovado em captura física PCAP e Ghidra CONCAT11)
 [[nodiscard]] inline uint16_t decode_bank_length_response(std::span<const uint8_t> resp) noexcept {
-    if (resp.size() < 2) return 0;
+    if (resp.size() < 2) {
+        return 0;
+    }
     return static_cast<uint16_t>((static_cast<uint16_t>(resp[0]) << 8) | resp[1]);
 }
 
@@ -383,7 +414,9 @@ inline void deinterleave_triggered_samples(
     std::array<std::vector<core::RawSample>, 8>& out_channels,
     std::optional<core::SampleRateCode> rate = std::nullopt
 ) {
-    if (raw_bytes.size() < 2 || active_channel_indices.empty()) return;
+    if (raw_bytes.size() < 2 || active_channel_indices.empty()) {
+        return;
+    }
 
     const size_t word_count = raw_bytes.size() / 2;
     const uint8_t user_ch_count = static_cast<uint8_t>(active_channel_indices.size());
@@ -393,7 +426,9 @@ inline void deinterleave_triggered_samples(
     // Without timebase information the caller receives the original wire order.
     if (user_ch_count == 1 && rate && *rate < core::SampleRateCode::Rate_4kSa) {
         const auto channel = active_channel_indices.front();
-        if (channel >= out_channels.size()) return;
+        if (channel >= out_channels.size()) {
+            return;
+        }
         auto& samples = out_channels[channel];
         const size_t paired_words = word_count & ~size_t{1};
         for (size_t i = 0; i < word_count; ++i) {
@@ -426,26 +461,33 @@ inline void deinterleave_continuous_samples(core::AcquisitionMode mode,
     std::span<const uint8_t> active_channel_indices,
     std::array<std::vector<core::RawSample>, 8>& out_channels
 ) {
-    if (raw_bytes.size() < 2 || active_channel_indices.empty()) return;
+    if (raw_bytes.size() < 2 || active_channel_indices.empty()) {
+        return;
+    }
 
     const size_t word_count = raw_bytes.size() / 2;
     const size_t user_ch_count = active_channel_indices.size();
     const size_t row_width = continuous_row_words(mode, user_ch_count);
-    if (!row_width) return;
+    if (!row_width) {
+        return;
+    }
 
     const size_t complete_rows = word_count / row_width;
     const size_t tail_words = word_count % row_width;
     for (size_t col = 0; col < user_ch_count; ++col) {
         const uint8_t channel = active_channel_indices[col];
-        if (channel < out_channels.size() && out_channels[channel].empty())
+        if (channel < out_channels.size() && out_channels[channel].empty()) {
             out_channels[channel].reserve(complete_rows + (col < tail_words));
+        }
     }
 
     for (size_t row = 0; row < word_count; row += row_width) {
         const size_t available_channels = std::min(user_ch_count, word_count - row);
         for (size_t col = 0; col < available_channels; ++col) {
             const uint8_t channel = active_channel_indices[col];
-            if (channel >= out_channels.size()) continue;
+            if (channel >= out_channels.size()) {
+                continue;
+            }
             const size_t offset = 2 * (row + col);
             const auto word = raw_bytes[offset] | (uint16_t(raw_bytes[offset + 1]) << 8);
             out_channels[channel].push_back(static_cast<core::RawSample>(word & 0x0fff));

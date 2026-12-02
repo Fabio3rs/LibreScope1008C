@@ -29,7 +29,10 @@ public:
     bool wait_connected(int timeout_ms) { return socket_.waitForConnected(timeout_ms); }
     // Processes received frames for up to timeout_ms (tests and tools).
     void wait_for_frames(int timeout_ms) {
-        if (socket_.bytesAvailable() > 0 || socket_.waitForReadyRead(timeout_ms)) read_frames();
+        if (socket_.bytesAvailable() > 0 ||
+            socket_.waitForReadyRead(timeout_ms)) {
+            read_frames();
+        }
     }
     // Closes the connection; pending callbacks receive a disconnection error.
     void abort(const QString& reason = {});
@@ -42,19 +45,28 @@ public:
     template <class M>
     void call(const typename M::request_type& request,
               std::function<void(rpc::Result<typename M::response_type>)> done) {
-        send(M::id, [&](rpc::Bytes& out, std::uint32_t id) { rpc::append_request<M>(out, id, request); },
-             [this, done = std::move(done)](const rpc::FrameView* frame, const rpc::RpcError* failure) {
-                 if (failure) return done(std::unexpected(*failure));
-                 rpc::Result<typename M::response_type> result = std::unexpected(rpc::RpcError{});
-                 const auto began = std::chrono::steady_clock::now();
-                 try {
-                     result = rpc::decode_response<M>(*frame);
-                 } catch (const rpc::WireError& e) {
-                     result = std::unexpected(rpc::RpcError{rpc::ErrorCode::MalformedRequest, e.what()});
-                 }
-                 last_decode_ = std::chrono::steady_clock::now() - began;
-                 done(std::move(result));
-             });
+        send(
+            M::id,
+            [&](rpc::Bytes &out, std::uint32_t id) {
+                rpc::append_request<M>(out, id, request);
+            },
+            [this, done = std::move(done)](const rpc::FrameView *frame,
+                                           const rpc::RpcError *failure) {
+                if (failure) {
+                    return done(std::unexpected(*failure));
+                }
+                rpc::Result<typename M::response_type> result =
+                    std::unexpected(rpc::RpcError{});
+                const auto began = std::chrono::steady_clock::now();
+                try {
+                    result = rpc::decode_response<M>(*frame);
+                } catch (const rpc::WireError &e) {
+                    result = std::unexpected(rpc::RpcError{
+                        rpc::ErrorCode::MalformedRequest, e.what()});
+                }
+                last_decode_ = std::chrono::steady_clock::now() - began;
+                done(std::move(result));
+            });
     }
 
     // Blocks until the response arrives, processing events meanwhile.
@@ -71,7 +83,10 @@ public:
         }
         if (!result) {
             abort(QStringLiteral("no reply from the service"));
-            if (!result) result = std::unexpected(rpc::RpcError{rpc::ErrorCode::Internal, "no reply from the service"});
+            if (!result) {
+                result = std::unexpected(rpc::RpcError{
+                    rpc::ErrorCode::Internal, "no reply from the service"});
+            }
         }
         return std::move(*result);
     }
@@ -101,14 +116,18 @@ private:
             done(nullptr, &error);
             return;
         }
-        if (next_id_ == 0) next_id_ = 1; // 0 is reserved for events
+        if (next_id_ == 0) {
+            next_id_ = 1; // 0 is reserved for events
+        }
         const auto id = next_id_++;
         out_.clear();
         encode(out_, id);
         pending_.emplace(id, Pending{method, std::chrono::steady_clock::now() + timeout_, std::move(done)});
         socket_.write(reinterpret_cast<const char*>(out_.data()), static_cast<qint64>(out_.size()));
         // Without an event loop (a plain thread) call_sync enforces the timeout.
-        if (!timer_.isActive() && QAbstractEventDispatcher::instance()) timer_.start();
+        if (!timer_.isActive() && QAbstractEventDispatcher::instance()) {
+            timer_.start();
+        }
     }
     void read_frames();
     void check_timeouts();

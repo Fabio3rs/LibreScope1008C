@@ -34,14 +34,19 @@ void OscilloscopeController::setup_service() {
         update_service_subscription(true);
         emit serviceChanged();
     });
-    connect(&service_link_, &ServiceLink::disconnected, this, [this](const QString& reason) {
-        if (mode_ != 2) return;
-        fail_service_connection(reason.isEmpty() || reason == "service disconnected"
-                                    ? tr("Serviço desconectado. Estado remoto desconhecido.")
-                                    : reason == "no reply from the service"
-                                          ? tr("Tempo limite de resposta do serviço. Estado remoto desconhecido.")
-                                          : reason);
-    });
+    connect(
+        &service_link_, &ServiceLink::disconnected, this,
+        [this](const QString &reason) {
+            if (mode_ != 2) {
+                return;
+            }
+            fail_service_connection(
+                reason.isEmpty() || reason == "service disconnected"
+                    ? tr("Serviço desconectado. Estado remoto desconhecido.")
+                : reason == "no reply from the service"
+                    ? tr("Tempo limite de resposta do serviço. Estado remoto desconhecido.")
+                    : reason);
+        });
     service_link_.on_status = [this](const RemoteStatus& status) { apply_remote_status(status); };
     wire_replay();
     wire_automotive();
@@ -53,8 +58,12 @@ void OscilloscopeController::setup_service() {
     connect(&generator_, &GeneratorOutput::stateChanged, this, &OscilloscopeController::generatorStateChanged);
     connect(&generator_, &GeneratorOutput::patternChanged, this, &OscilloscopeController::generatorPatternChanged);
     service_link_.on_frame = [this](std::optional<RemoteFrame> frame) {
-        if (mode_ != 2 || service_gap_pending_) return;
-        if (!frame) return fail_service_connection(tr("Resposta inválida do serviço"));
+        if (mode_ != 2 || service_gap_pending_) {
+            return;
+        }
+        if (!frame) {
+            return fail_service_connection(tr("Resposta inválida do serviço"));
+        }
         apply_remote_frame(std::move(*frame));
     };
 }
@@ -62,22 +71,30 @@ void OscilloscopeController::setup_service() {
 // Applies a command's outcome: the confirmed status or the refusal.
 ServiceLink::Done OscilloscopeController::service_outcome(bool history) {
     return [this, history](ServiceLink::Outcome outcome) {
-        if (!outcome) return service_failed(outcome.error(), history);
+        if (!outcome) {
+            return service_failed(outcome.error(), history);
+        }
         apply_remote_status(*outcome);
-        if (history) emit historyTelemetryChanged();
+        if (history) {
+            emit historyTelemetryChanged();
+        }
     };
 }
 
 // Preview frames are pushed by the service; the shape follows FFT and Roll needs.
 void OscilloscopeController::update_service_subscription(bool force) {
-    if (mode_ != 2 || !service_link_.ready()) return;
+    if (mode_ != 2 || !service_link_.ready()) {
+        return;
+    }
     const bool roll = service_mode() == "roll";
     const int points = roll && spectrum_.enabled() && spectrum_.size() > 4096 ? spectrum_.size() : 0;
     service_link_.subscribe_preview(roll, points, service_outcome(), force);
 }
 
 void OscilloscopeController::set_last_recording(const QString& path) {
-    if (last_recording_ == path) return;
+    if (last_recording_ == path) {
+        return;
+    }
     last_recording_ = path;
     emit lastRecordingChanged();
 }
@@ -130,8 +147,12 @@ void OscilloscopeController::startLocalService() {
 }
 
 void OscilloscopeController::attach_service() {
-    if (service_link_.ready()) return;
-    if (service_link_.connecting()) return;
+    if (service_link_.ready()) {
+        return;
+    }
+    if (service_link_.connecting()) {
+        return;
+    }
     service_error_.clear();
     service_status_ = tr("Conectando ao serviço");
     emit serviceChanged();
@@ -191,21 +212,29 @@ void OscilloscopeController::detach_service() {
 
 void OscilloscopeController::service_failed(const QString& error, bool history) {
     service_error_ = error;
-    if (service_error_.isEmpty()) service_error_ = tr("Resposta inválida do serviço");
+    if (service_error_.isEmpty()) {
+        service_error_ = tr("Resposta inválida do serviço");
+    }
     service_status_ = service_error_;
-    if (history) emit historyTelemetryChanged();
+    if (history) {
+        emit historyTelemetryChanged();
+    }
     emit serviceChanged();
 }
 
 void OscilloscopeController::configureService(const QString& device, int channels, int rate) {
-    if (channels < 1 || channels > 8) return;
+    if (channels < 1 || channels > 8) {
+        return;
+    }
     request_service_configuration(device, QJsonObject{{"mode", "triggered"}, {"storage", "volts"}, {"rate", rate},
                                                       {"channel_mask", (1 << channels) - 1}});
 }
 
 void OscilloscopeController::configureServiceMask(const QString& device, int mask, int rate, const QString& mode,
                                                  const QJsonObject& settings) {
-    if (mask < 1 || mask > 255 || service_config_.isEmpty()) return;
+    if (mask < 1 || mask > 255 || service_config_.isEmpty()) {
+        return;
+    }
     const auto selected_mode = mode.isEmpty() ? (device == service_device_ ? service_mode() : QString("triggered")) : mode;
     QJsonObject config = device == service_device_ ? service_config_ :
         QJsonObject{{"mode", "triggered"}, {"storage", "volts"}};
@@ -214,30 +243,52 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
         auto ranges = settings.value("channel_ranges").toObject(config.value("channel_ranges").toObject());
         for (int ch = 1; ch <= 8; ++ch) {
             const auto key = QString::number(ch);
-            if (!(mask & (1 << (ch - 1))) || ranges.value(key) == "20V") ranges.remove(key);
+            if (!(mask & (1 << (ch - 1))) || ranges.value(key) == "20V") {
+                ranges.remove(key);
+            }
         }
         config["channel_ranges"] = ranges;
     }
-    if (device != "usb") config.remove("channel_ranges");
-    if (device == "usb" && settings.contains("storage")) config["storage"] = settings.value("storage");
+    if (device != "usb") {
+        config.remove("channel_ranges");
+    }
+    if (device == "usb" && settings.contains("storage")) {
+        config["storage"] = settings.value("storage");
+    }
     if (device == "usb" && selected_mode == "triggered") {
-        for (const auto field : {"trigger", "trigger_edge", "trigger_channel", "trigger_level_volts", "pre_trigger_percent"})
-            if (settings.contains(field)) config[field] = settings.value(field);
+        for (const auto field :
+             {"trigger", "trigger_edge", "trigger_channel",
+              "trigger_level_volts", "pre_trigger_percent"}) {
+            if (settings.contains(field)) {
+                config[field] = settings.value(field);
+            }
+        }
     }
     const int source = config.value("trigger_channel").toInt();
-    if (selected_mode != "triggered" || source < 1 || source > 8 || !(mask & (1 << (source - 1))))
+    if (selected_mode != "triggered" || source < 1 || source > 8 ||
+        !(mask & (1 << (source - 1)))) {
         config.remove("trigger_channel");
+    }
     if (selected_mode != "triggered") {
-        for (const auto field : {"trigger", "trigger_edge", "trigger_level_volts", "pre_trigger_percent"})
+        for (const auto field :
+             {"trigger", "trigger_edge", "trigger_level_volts",
+              "pre_trigger_percent"}) {
             config.remove(field);
+        }
     }
     // Probes and inverts of channels leaving the selection are dropped.
     for (const auto field : {"channel_probes", "channel_inverts"}) {
         auto map = config.value(field).toObject();
-        for (int ch = 1; ch <= 8; ++ch)
-            if (!(mask & (1 << (ch - 1)))) map.remove(QString::number(ch));
-        if (map.isEmpty()) config.remove(field);
-        else config[field] = map;
+        for (int ch = 1; ch <= 8; ++ch) {
+            if (!(mask & (1 << (ch - 1)))) {
+                map.remove(QString::number(ch));
+            }
+        }
+        if (map.isEmpty()) {
+            config.remove(field);
+        } else {
+            config[field] = map;
+        }
     }
     config["channel_mask"] = mask;
     config["rate"] = rate;
@@ -246,13 +297,21 @@ void OscilloscopeController::configureServiceMask(const QString& device, int mas
 
 void OscilloscopeController::request_service_configuration(const QString& device, const QJsonObject& settings,
                                                            const QString& preset, const QString& procedure) {
-    if (!service_link_.ready()) return;
+    if (!service_link_.ready()) {
+        return;
+    }
     const bool exact = !preset.isEmpty();
-    const auto sent = service_link_.configure(device, settings, exact,
-        [this, preset, procedure](ServiceLink::Outcome outcome, bool confirmed) {
-            if (!outcome) return service_failed(outcome.error());
+    const auto sent = service_link_.configure(
+        device, settings, exact,
+        [this, preset, procedure](ServiceLink::Outcome outcome,
+                                  bool confirmed) {
+            if (!outcome) {
+                return service_failed(outcome.error());
+            }
             apply_remote_status(*outcome);
-            if (preset.isEmpty()) return;
+            if (preset.isEmpty()) {
+                return;
+            }
             if (confirmed && apply_confirmed_preset(preset)) {
                 active_procedure_id_ = procedure;
             } else {
@@ -269,39 +328,54 @@ void OscilloscopeController::request_service_configuration(const QString& device
 }
 
 void OscilloscopeController::request_service_acquisition(bool single, bool record) {
-    if (!service_link_.ready()) return;
+    if (!service_link_.ready()) {
+        return;
+    }
     service_error_.clear();
     service_link_.start(recording_.options(), single, record, service_outcome());
 }
 
 void OscilloscopeController::request_service_stop(bool cancel) {
-    if (service_link_.ready()) service_link_.stop(cancel, service_outcome());
+    if (service_link_.ready()) {
+        service_link_.stop(cancel, service_outcome());
+    }
 }
 
 void OscilloscopeController::request_service_history(std::uint64_t bytes) {
-    if (service_link_.ready()) service_link_.set_history_budget(bytes, service_outcome(true));
+    if (service_link_.ready()) {
+        service_link_.set_history_budget(bytes, service_outcome(true));
+    }
 }
 
 
 
 void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
     // A reply or event that arrives after leaving the service mode is stale.
-    if (mode_ != 2) return;
+    if (mode_ != 2) {
+        return;
+    }
     if (service_capture_generation_ != status.capture_generation) {
-        if (service_capture_generation_) clear_service_samples();
+        if (service_capture_generation_) {
+            clear_service_samples();
+        }
         service_capture_generation_ = status.capture_generation;
     }
     if (!status.error.isEmpty()) {
         service_error_ = status.error;
-        if (status.error.contains("Access denied", Qt::CaseInsensitive))
+        if (status.error.contains("Access denied", Qt::CaseInsensitive)) {
             service_error_ = tr("Acesso USB negado. Confira a instalação da regra USB do LibreScope.");
-        else if (status.error.contains("Device not found", Qt::CaseInsensitive))
-            service_error_ = tr("Hantek não encontrado. Conecte o cabo USB e tente novamente.");
+        } else if (status.error.contains("Device not found",
+                                         Qt::CaseInsensitive)) {
+            service_error_ = tr(
+                "Hantek não encontrado. Conecte o cabo USB e tente novamente.");
+        }
     }
     service_status_ = service_error_.isEmpty() ? status.state : service_error_;
     service_gap_pending_ = status.gap_pending;
     if (status.gap_text != replay_.position) {
-        if (status.gap_pending) clear_service_samples();
+        if (status.gap_pending) {
+            clear_service_samples();
+        }
         replay_.position = status.gap_text;
         emit replay_.positionChanged();
     }
@@ -316,18 +390,28 @@ void OscilloscopeController::apply_remote_status(const RemoteStatus& status) {
     recording_manifest_ = status.manifest;
     if (!status.active && !status.file.isEmpty()) {
         QFileInfo completed(status.manifest);
-        if (!completed.isFile()) completed.setFile(status.file);
-        if (completed.isFile())
-            set_last_recording(QUrl::fromLocalFile(completed.absoluteFilePath()).toString());
+        if (!completed.isFile()) {
+            completed.setFile(status.file);
+        }
+        if (completed.isFile()) {
+            set_last_recording(
+                QUrl::fromLocalFile(completed.absoluteFilePath()).toString());
+        }
     }
     const int old_mask = service_channel_mask();
     const auto old_trigger = std::tuple{trigger_channel(), trigger_level(), trigger_slope()};
     service_config_ = status.settings;
     const int mask = status.channel_mask;
-    if (old_trigger != std::tuple{trigger_channel(), trigger_level(), trigger_slope()}) emit triggerConfigChanged();
+    if (old_trigger !=
+        std::tuple{trigger_channel(), trigger_level(), trigger_slope()}) {
+        emit triggerConfigChanged();
+    }
     service_hidden_mask_ &= mask;
-    for (int ch = 0; ch < 8; ++ch)
-        if ((old_mask ^ mask) & (1 << ch)) emit channelConfigChanged(ch);
+    for (int ch = 0; ch < 8; ++ch) {
+        if ((old_mask ^ mask) & (1 << ch)) {
+            emit channelConfigChanged(ch);
+        }
+    }
     if (status.active != is_running_) {
         is_running_ = status.active;
         emit runningChanged(status.active);
@@ -358,8 +442,11 @@ void OscilloscopeController::apply_remote_frame(RemoteFrame&& frame) {
         update_channel_measurements(frame.batch);
         refresh_automotive_analysis(frame.batch);
     } else {
-        if (frame.measurements) stats_ = *frame.measurements;
-        else stats_ = {};
+        if (frame.measurements) {
+            stats_ = *frame.measurements;
+        } else {
+            stats_ = {};
+        }
         { std::lock_guard lock(data_mutex_); latest_batch_ = std::move(frame.batch); }
         refresh_replay_analysis();
     }
@@ -369,26 +456,42 @@ void OscilloscopeController::apply_remote_frame(RemoteFrame&& frame) {
 
 bool OscilloscopeController::request_service_preset(const QString& presetId, const QString& procedureId) {
     const auto preset = automotive::PresetDatabase::find_by_id(presetId.toStdString());
-    if (!preset || !service_ready() || service_config_.isEmpty()) return false;
+    if (!preset || !service_ready() || service_config_.isEmpty()) {
+        return false;
+    }
 
     const auto rate = std::ranges::find(core::selectable_sample_rates, preset->sample_rate);
-    if (rate == core::selectable_sample_rates.end()) return false;
+    if (rate == core::selectable_sample_rates.end()) {
+        return false;
+    }
     const auto mode = preset->acquisition_mode == core::AcquisitionMode::Roll ? "roll" :
                       preset->acquisition_mode == core::AcquisitionMode::Scan ? "scan" : "triggered";
     int mask = 0;
     QJsonObject ranges, probes, inverts;
     for (size_t ch = 0; ch < preset->channel_configs.size() && ch < 8; ++ch) {
         const auto& cfg = preset->channel_configs[ch];
-        if (!cfg.enabled) continue;
+        if (!cfg.enabled) {
+            continue;
+        }
         mask |= 1 << ch;
         const auto key = QString::number(ch + 1);
-        if (cfg.range == core::VoltageRange::Range_400mV) ranges[key] = "400mV";
-        if (cfg.range == core::VoltageRange::Range_2V5) ranges[key] = "2.5V";
-        if (cfg.probe_type != calibration::ProbeType::Voltage1X)
-            probes[key] = QString::fromLatin1(calibration::to_string(cfg.probe_type).data());
-        if (cfg.inverted) inverts[key] = true;
+        if (cfg.range == core::VoltageRange::Range_400mV) {
+            ranges[key] = "400mV";
+        }
+        if (cfg.range == core::VoltageRange::Range_2V5) {
+            ranges[key] = "2.5V";
+        }
+        if (cfg.probe_type != calibration::ProbeType::Voltage1X) {
+            probes[key] = QString::fromLatin1(
+                calibration::to_string(cfg.probe_type).data());
+        }
+        if (cfg.inverted) {
+            inverts[key] = true;
+        }
     }
-    if (!mask) return false;
+    if (!mask) {
+        return false;
+    }
 
     QJsonObject settings{{"mode", QString::fromLatin1(mode)}, {"storage", service_config_.value("storage")},
         {"rate", static_cast<int>(rate - core::selectable_sample_rates.begin())},

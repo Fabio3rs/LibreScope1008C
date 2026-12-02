@@ -34,7 +34,9 @@ namespace rpc = hantek::rpc;
 
 namespace {
 void require(bool value, const char* detail) {
-    if (!value) throw std::runtime_error(detail);
+    if (!value) {
+        throw std::runtime_error(detail);
+    }
 }
 
 template<typename Fn>
@@ -43,7 +45,9 @@ bool poll(Fn check, int ms = 6000) {
     t.start();
     while (t.elapsed() < ms) {
         QCoreApplication::processEvents();
-        if (check()) return true;
+        if (check()) {
+            return true;
+        }
         QThread::msleep(20);
     }
     return false;
@@ -65,14 +69,18 @@ struct FakeService {
         if (peer->bytesAvailable()) {
             const auto bytes = peer->readAll();
             assembler.feed(bytes.constData(), static_cast<std::size_t>(bytes.size()));
-            while (auto frame = assembler.next())
-                received.push_back({frame->header.id, frame->header.request_id,
-                                    rpc::Bytes(frame->payload.begin(), frame->payload.end())});
+            while (auto frame = assembler.next()) {
+                received.push_back(
+                    {frame->header.id, frame->header.request_id,
+                     rpc::Bytes(frame->payload.begin(), frame->payload.end())});
+            }
         }
         return !received.empty();
     }
     std::optional<Request> next(int ms = 6000) {
-        if (!poll([&] { return pump(); }, ms)) return std::nullopt;
+        if (!poll([&] { return pump(); }, ms)) {
+            return std::nullopt;
+        }
         auto request = received.front();
         received.erase(received.begin());
         return request;
@@ -82,7 +90,9 @@ struct FakeService {
         t.start();
         while (t.elapsed() < ms) {
             QCoreApplication::processEvents();
-            if (pump()) return false;
+            if (pump()) {
+                return false;
+            }
             QThread::msleep(10);
         }
         return true;
@@ -121,12 +131,14 @@ api::PreviewFrame trace_frame(std::uint64_t revision, std::vector<float> ch1) {
 
 TEST(LocalServiceTest, RoundTripAndLimits) {
 
-    
-    
     if (!hantek::service::socket_name("../escape").isEmpty() ||
-        !hantek::service::socket_name("service\n").isEmpty()) FAIL() << "exit code 1";
+        !hantek::service::socket_name("service\n").isEmpty()) {
+        FAIL() << "exit code 1";
+    }
     QTemporaryDir dir;
-    if (!dir.isValid()) FAIL() << "exit code 2";
+    if (!dir.isValid()) {
+        FAIL() << "exit code 2";
+    }
 #ifndef Q_OS_WIN
     // Unix-domain socket paths have a small length limit.
     QTemporaryDir runtime("/tmp/ls-runtime-XXXXXX");
@@ -139,15 +151,20 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
     QProcess daemon;
     daemon.setProcessChannelMode(QProcess::MergedChannels);
     const auto output = dir.filePath("sessions");
-    if (!QDir().mkpath(output)) FAIL() << "exit code 2";
+    if (!QDir().mkpath(output)) {
+        FAIL() << "exit code 2";
+    }
     daemon.start(QString::fromUtf8(LIBRESCOPE_TEST_ACQD_PATH), {"--serve", name, output});
     hantek::presentation::AcquisitionClient client;
     try {
         require(daemon.waitForStarted(5000), "daemon startup failed");
         require(poll([&] {
-            if (!client.is_connected()) client.connect_to(hantek::service::socket_name(name));
-            return client.is_connected() || client.wait_connected(100);
-        }), "daemon unavailable");
+                    if (!client.is_connected()) {
+                        client.connect_to(hantek::service::socket_name(name));
+                    }
+                    return client.is_connected() || client.wait_connected(100);
+                }),
+                "daemon unavailable");
         const auto status = [&] {
             auto reply = client.call_sync<api::GetStatus>({});
             require(reply.has_value(), "status failed");
@@ -249,7 +266,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         require(configured(sim(1)), "failed to restore simulation after trigger tests");
         const auto refreshTimer = [](const hantek::presentation::OscilloscopeController& viewer) -> const QTimer* {
             for (const auto* timer : viewer.findChildren<QTimer*>(QString(), Qt::FindDirectChildrenOnly)) {
-                if (!timer->isSingleShot()) return timer;
+                if (!timer->isSingleShot()) {
+                    return timer;
+                }
             }
             return nullptr;
         };
@@ -394,9 +413,16 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(data.channels[1].positions.empty(), "plain preview sent unsolicited coordinates");
             require(poll([&] {
                 const auto [samples, positions] = gui.get_channel_trace_copy(1);
-                if (samples.size() != 512 || positions.size() != samples.size()) return false;
-                for (size_t i = 1; i < positions.size(); ++i)
-                    if (std::abs(positions[i] - double(i) / (positions.size() - 1)) > 1e-6) return true;
+                if (samples.size() != 512 ||
+                    positions.size() != samples.size()) {
+                    return false;
+                }
+                for (size_t i = 1; i < positions.size(); ++i) {
+                    if (std::abs(positions[i] -
+                                 double(i) / (positions.size() - 1)) > 1e-6) {
+                        return true;
+                    }
+                }
                 return false;
             }), "Qt trace did not retain nonuniform coordinates");
             api::PreviewRequest positioned_request;
@@ -819,8 +845,10 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
                             recorded.has_completion_trailer(), "Roll recording did not end cleanly");
                     break;
                 }
-                if (batch->sequence_id < lastAnalysisSequence - 3 || batch->sequence_id > lastAnalysisSequence)
+                if (batch->sequence_id < lastAnalysisSequence - 3 ||
+                    batch->sequence_id > lastAnalysisSequence) {
                     continue;
+                }
                 require(batch->channels[0].size() == 1000, "recorded analysis block has an unexpected size");
                 for (const float sample : batch->channels[0]) {
                     require(compared < rollSamples.size() &&
@@ -850,11 +878,16 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(poll([&] { return viewer.service_ready() && !viewer.get_channel_data_copy(0).empty(); }),
                     "could not attach to the completed Roll generation");
             bool clearedAtStart = false;
-            QObject::connect(&viewer, &hantek::presentation::OscilloscopeController::runningChanged,
-                             &viewer, [&](bool running) {
-                if (running) clearedAtStart = viewer.get_channel_data_copy(0).empty() &&
-                    viewer.analysis_window_points() == 0;
-            });
+            QObject::connect(
+                &viewer,
+                &hantek::presentation::OscilloscopeController::runningChanged,
+                &viewer, [&](bool running) {
+                    if (running) {
+                        clearedAtStart =
+                            viewer.get_channel_data_copy(0).empty() &&
+                            viewer.analysis_window_points() == 0;
+                    }
+                });
             viewer.start();
             require(poll([&] { return viewer.is_running(); }) && clearedAtStart,
                     "a new acquisition exposed the previous generation's samples");
@@ -923,8 +956,10 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             r.record = record;
             return r;
         };
-        for (const std::uint32_t bad : {0u, 60'001u})
-            require(!start(with_flush(bad)), "invalid flush interval was accepted");
+        for (const std::uint32_t bad : {0u, 60'001u}) {
+            require(!start(with_flush(bad)),
+                    "invalid flush interval was accepted");
+        }
         require(!start(with_flush(200, false)), "preview-only start accepted a recording flush interval");
         api::StartRequest dropping = with_flush(200);
         dropping.recording.queue_policy = api::QueuePolicy::Drop;
@@ -1057,7 +1092,9 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
             require(shape.analysis && !shape.measurements,
                     "viewer requested duplicate measurements alongside analysis samples");
             service->reply(*subscribe, fake_status(mask));
-            if (mask == 1) service->preview(trace_frame(1, {1.0f, 2.0f}));
+            if (mask == 1) {
+                service->preview(trace_frame(1, {1.0f, 2.0f}));
+            }
             require(poll([&] { return waiting.service_channel_mask() == mask; }), "viewer did not refresh remote settings");
             return service;
         };

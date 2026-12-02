@@ -55,8 +55,11 @@ public:
     bool wait(std::optional<Clock::time_point> deadline) {
         std::unique_lock lock(mutex_);
         const auto ready = [&] { return closed_ || stream_; };
-        if (deadline) ready_.wait_until(lock, *deadline, ready);
-        else ready_.wait(lock, ready);
+        if (deadline) {
+            ready_.wait_until(lock, *deadline, ready);
+        } else {
+            ready_.wait(lock, ready);
+        }
         stream_ = false;
         return !closed_;
     }
@@ -99,21 +102,27 @@ public:
 
     template <class Stream> void accept(Stream stream, const PeerFactory& factory) {
         peers_.remove_if([](const Peer& peer) { return peer.open_threads.load() == 0; });
-        if (peers_.size() >= max_peers) return;
+        if (peers_.size() >= max_peers) {
+            return;
+        }
         auto& peer = peers_.emplace_back();
         peer.handler = factory(peer.outbox);
         auto shared = std::make_shared<Stream>(std::move(stream));
         const auto finish = [&peer, shared] {
             peer.outbox.close();
             shared->interrupt();
-            if (peer.open_threads.fetch_sub(1) == 1) peer.handler->on_close();
+            if (peer.open_threads.fetch_sub(1) == 1) {
+                peer.handler->on_close();
+            }
         };
         const auto send = [&peer, shared](rpc::Bytes& bytes) {
             std::lock_guard lock(peer.write_mutex);
             const bool sent = shared->write(bytes);
             bytes.clear();
             // Return large one-off buffers instead of keeping their peak.
-            if (bytes.capacity() > rpc::max_payload_size) rpc::Bytes{}.swap(bytes);
+            if (bytes.capacity() > rpc::max_payload_size) {
+                rpc::Bytes{}.swap(bytes);
+            }
             return sent;
         };
         peer.writer = std::jthread([&peer, send, finish](std::stop_token stop) {
@@ -124,7 +133,9 @@ public:
                 // A new subscription or the first change is sent at once.
                 while (!stop.stop_requested() && peer.outbox.wait(deadline)) {
                     deadline = peer.handler->stream(frames);
-                    if (!frames.empty() && !send(frames)) break;
+                    if (!frames.empty() && !send(frames)) {
+                        break;
+                    }
                 }
             } catch (const std::exception& e) {
                 std::cerr << "Local client writer: " << e.what() << '\n';
@@ -140,21 +151,31 @@ public:
                 bool open = true;
                 while (open && !stop.stop_requested()) {
                     const auto count = shared->read(buffer.data(), buffer.size());
-                    if (count <= 0) break;
+                    if (count <= 0) {
+                        break;
+                    }
                     assembler.feed(buffer.data(), static_cast<std::size_t>(count));
                     while (open) {
                         auto frame = assembler.next();
-                        if (!frame) break;
-                        if (frame->header.kind != rpc::MessageKind::Request) continue;
+                        if (!frame) {
+                            break;
+                        }
+                        if (frame->header.kind != rpc::MessageKind::Request) {
+                            continue;
+                        }
                         peer.handler->on_frame(*frame, replies);
                         // Answer large batches as they grow instead of buffering them all.
-                        if (replies.size() >= rpc::max_payload_size) open = send(replies);
+                        if (replies.size() >= rpc::max_payload_size) {
+                            open = send(replies);
+                        }
                     }
                     if (assembler.failed()) {
                         std::cerr << "Local client: " << assembler.error() << '\n';
                         break;
                     }
-                    if (open && !replies.empty()) open = send(replies);
+                    if (open && !replies.empty()) {
+                        open = send(replies);
+                    }
                 }
             } catch (const std::exception& e) {
                 std::cerr << "Local client: " << e.what() << '\n';
@@ -169,8 +190,12 @@ public:
             peer.writer.request_stop();
         }
         for (auto& peer : peers_) {
-            if (peer.reader.joinable()) peer.reader.join();
-            if (peer.writer.joinable()) peer.writer.join();
+            if (peer.reader.joinable()) {
+                peer.reader.join();
+            }
+            if (peer.writer.joinable()) {
+                peer.writer.join();
+            }
         }
     }
 };

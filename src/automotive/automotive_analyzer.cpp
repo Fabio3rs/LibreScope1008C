@@ -106,8 +106,12 @@ IgnitionDiagnostic AutomotiveAnalyzer::analyze_ignition(
         if (samples[i] < v_min) { v_min = samples[i]; idx_min = i; }
     }
     for (size_t i = 0; i < n; ++i) {
-        if (std::abs(samples[i] - v_max) < 1e-4f) ++clip_count_max;
-        if (std::abs(samples[i] - v_min) < 1e-4f) ++clip_count_min;
+        if (std::abs(samples[i] - v_max) < 1e-4f) {
+            ++clip_count_max;
+        }
+        if (std::abs(samples[i] - v_min) < 1e-4f) {
+            ++clip_count_min;
+        }
     }
 
     bool is_negative = false;
@@ -402,7 +406,9 @@ CkpCmpCorrelation AutomotiveAnalyzer::correlate_ckp_cmp(
 
     const double rev_sec = 60.0 / std::max(corr.engine_rpm, 100.0);
     double deg = (dt_sec / rev_sec) * 360.0;
-    while (deg > 720.0) deg -= 720.0;
+    while (deg > 720.0) {
+        deg -= 720.0;
+    }
 
     corr.phase_offset_deg = deg;
     corr.tooth_offset = static_cast<int>(std::round(deg / (360.0 / 60.0)));
@@ -482,7 +488,9 @@ InjectorDiagnostic AutomotiveAnalyzer::analyze_injector(
     if (!current_samples.empty()) {
         float max_curr = 0.0f;
         for (float a : current_samples) {
-            if (a > max_curr) max_curr = a;
+            if (a > max_curr) {
+                max_curr = a;
+            }
         }
         diag.peak_current_a = max_curr;
     }

@@ -18,9 +18,15 @@ void GeneratorOutput::local_failure(core::DeviceError error) {
 }
 
 bool GeneratorOutput::start() {
-    if (service_.attached && service_.attached()) return remote(Command::Start);
-    if (!simulator_) return false;
-    if (!configured_) (void)upload();
+    if (service_.attached && service_.attached()) {
+        return remote(Command::Start);
+    }
+    if (!simulator_) {
+        return false;
+    }
+    if (!configured_) {
+        (void)upload();
+    }
     if (auto started = simulator_->start_generator(); !started) {
         local_failure(started.error());
         return false;
@@ -33,9 +39,15 @@ bool GeneratorOutput::start() {
 }
 
 bool GeneratorOutput::stop() {
-    if (service_.attached && service_.attached()) return remote(Command::Stop);
-    if (!simulator_) return false;
-    if (!simulator_->stop_generator()) return false;
+    if (service_.attached && service_.attached()) {
+        return remote(Command::Stop);
+    }
+    if (!simulator_) {
+        return false;
+    }
+    if (!simulator_->stop_generator()) {
+        return false;
+    }
     running_ = false;
     origin_ = "inferred_confirmed";
     last_error_.clear();
@@ -45,9 +57,15 @@ bool GeneratorOutput::stop() {
 
 bool GeneratorOutput::upload() {
     auto [period_us, positions] = editor_.upload();
-    if (positions.empty()) return false;
-    if (service_.attached && service_.attached()) return remote(Command::Upload, period_us, std::move(positions));
-    if (!simulator_) return false;
+    if (positions.empty()) {
+        return false;
+    }
+    if (service_.attached && service_.attached()) {
+        return remote(Command::Upload, period_us, std::move(positions));
+    }
+    if (!simulator_) {
+        return false;
+    }
     if (auto configured = simulator_->configure_generator(period_us, positions); !configured) {
         local_failure(configured.error());
         return false;
@@ -62,8 +80,12 @@ bool GeneratorOutput::upload() {
 }
 
 bool GeneratorOutput::readback() {
-    if (service_.attached && service_.attached()) return remote(Command::Readback);
-    if (!simulator_) return false;
+    if (service_.attached && service_.attached()) {
+        return remote(Command::Readback);
+    }
+    if (!simulator_) {
+        return false;
+    }
     auto pattern = simulator_->readback_generator_pattern();
     if (!pattern) {
         if (pattern.error() == core::DeviceError::NotSupported) {
@@ -84,7 +106,9 @@ bool GeneratorOutput::readback() {
 }
 
 bool GeneratorOutput::remote(Command command, std::uint32_t period_us, std::vector<std::uint8_t> positions) {
-    if (request_pending_) return false;
+    if (request_pending_) {
+        return false;
+    }
     if (!service_.link || !service_.link->ready()) {
         last_error_ = tr("Serviço desconectado");
         emit stateChanged();
@@ -92,16 +116,22 @@ bool GeneratorOutput::remote(Command command, std::uint32_t period_us, std::vect
     }
     request_pending_ = true;
     last_error_.clear();
-    const auto failed = [this](const QString& error) {
-        if (service_.report_failure) service_.report_failure(error);
+    const auto failed = [this](const QString &error) {
+        if (service_.report_failure) {
+            service_.report_failure(error);
+        }
         last_error_ = error.isEmpty() ? tr("Resposta inválida do serviço") : error;
         origin_ = "unknown";
         request_pending_ = false;
         emit stateChanged();
     };
     const auto confirmed = [this, failed](ServiceLink::Outcome outcome) {
-        if (!outcome) return failed(outcome.error());
-        if (service_.apply_status) service_.apply_status(*outcome);
+        if (!outcome) {
+            return failed(outcome.error());
+        }
+        if (service_.apply_status) {
+            service_.apply_status(*outcome);
+        }
         request_pending_ = false;
         emit stateChanged();
     };
@@ -111,8 +141,12 @@ bool GeneratorOutput::remote(Command command, std::uint32_t period_us, std::vect
     case Command::Upload: service_.link->configure_generator(period_us, std::move(positions), confirmed); break;
     case Command::Readback:
         service_.link->read_generator([this, failed](auto reply) {
-            if (!reply) return failed(reply.error());
-            if (service_.apply_status) service_.apply_status(reply->status);
+            if (!reply) {
+                return failed(reply.error());
+            }
+            if (service_.apply_status) {
+                service_.apply_status(reply->status);
+            }
             apply_readback(reply->supported, reply->pattern);
             request_pending_ = false;
             emit stateChanged();
@@ -125,7 +159,9 @@ bool GeneratorOutput::remote(Command command, std::uint32_t period_us, std::vect
 
 void GeneratorOutput::apply_readback(bool supported, const std::vector<std::uint8_t>& points) {
     readback_supported_ = supported;
-    if (!supported) return;
+    if (!supported) {
+        return;
+    }
     if (points.empty() || points.size() > generator::DigitalPatternModel::kMaxPoints) {
         origin_ = "unknown";
         last_error_ = tr("Tabela de retorno do gerador inválida");
@@ -138,7 +174,9 @@ void GeneratorOutput::apply_readback(bool supported, const std::vector<std::uint
 void GeneratorOutput::apply_remote(const RemoteGenerator& g) {
     const RemoteGenerator current{running_, configured_, output_uncertain_, origin_, last_error_, backend_points_,
                                   backend_step_us_};
-    if (current == g) return;
+    if (current == g) {
+        return;
+    }
     running_ = g.running;
     configured_ = g.configured;
     output_uncertain_ = g.output_uncertain;
@@ -150,7 +188,9 @@ void GeneratorOutput::apply_remote(const RemoteGenerator& g) {
 }
 
 void GeneratorOutput::connection_lost() {
-    if (!request_pending_) return;
+    if (!request_pending_) {
+        return;
+    }
     request_pending_ = false;
     origin_ = "unknown";
     last_error_ = tr("Operação do gerador interrompida. Estado remoto desconhecido.");
@@ -177,7 +217,9 @@ void GeneratorOutput::restore(bool configured) {
 }
 
 void GeneratorOutput::report_error(const QString& error) {
-    if (last_error_ == error) return;
+    if (last_error_ == error) {
+        return;
+    }
     last_error_ = error;
     emit stateChanged();
 }

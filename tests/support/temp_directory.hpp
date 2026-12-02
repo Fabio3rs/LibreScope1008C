@@ -44,7 +44,10 @@ public:
             std::error_code error;
             if (fs::create_directory(path_, error)) {
                 fs::permissions(path_, fs::perms::owner_all, fs::perm_options::replace, error);
-                if (keep_) std::fprintf(stderr, "[sandbox] %s\n", path_.string().c_str());
+                if (keep_) {
+                    std::fprintf(stderr, "[sandbox] %s\n",
+                                 path_.string().c_str());
+                }
                 return;
             }
             if (error && error != std::errc::file_exists) {
@@ -55,7 +58,9 @@ public:
     }
 
     ~TempDirectory() {
-        if (keep_ || path_.empty()) return;
+        if (keep_ || path_.empty()) {
+            return;
+        }
         std::error_code error;
         std::filesystem::remove_all(path_, error);
     }

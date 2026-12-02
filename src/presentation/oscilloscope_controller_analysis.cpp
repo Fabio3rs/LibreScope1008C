@@ -38,12 +38,21 @@ namespace hantek::presentation {
 void OscilloscopeController::setup_spectrum() {
     spectrum_.set_source([this](int channel, std::size_t points) -> std::expected<SpectrumEngine::Input, QString> {
         std::lock_guard lock(data_mutex_);
-        if (channel < 0 || channel >= 8 || !latest_batch_.has_voltage_samples(channel))
-            return std::unexpected(tr("Canal selecionado sem amostras para FFT."));
-        if (!latest_batch_.is_sample_rate_valid()) return std::unexpected(tr("Taxa de amostragem indisponível para FFT."));
+        if (channel < 0 || channel >= 8 ||
+            !latest_batch_.has_voltage_samples(channel)) {
+            return std::unexpected(
+                tr("Canal selecionado sem amostras para FFT."));
+        }
+        if (!latest_batch_.is_sample_rate_valid()) {
+            return std::unexpected(
+                tr("Taxa de amostragem indisponível para FFT."));
+        }
         const auto& samples = latest_batch_.channels[channel];
-        if (samples.size() < 16)
-            return std::unexpected(tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.").arg(samples.size()));
+        if (samples.size() < 16) {
+            return std::unexpected(
+                tr("FFT requer pelo menos 16 amostras. Trecho atual: %1.")
+                    .arg(samples.size()));
+        }
         return SpectrumEngine::Input{
             std::vector<float>(samples.begin(), samples.begin() + static_cast<std::ptrdiff_t>(std::min(samples.size(), points))),
             latest_batch_.sample_rate_hz};
@@ -77,8 +86,9 @@ void OscilloscopeController::trigger_fft_calculation(bool new_samples) {
 std::optional<ChannelWindow> OscilloscopeController::channel_window(int channel) const {
     std::lock_guard lock(data_mutex_);
     if (!latest_batch_.is_sample_rate_valid() || channel < 0 || channel >= 8 ||
-        !latest_batch_.has_voltage_samples(channel))
+        !latest_batch_.has_voltage_samples(channel)) {
         return std::nullopt;
+    }
     return ChannelWindow{latest_batch_.channels[channel], latest_batch_.sample_rate_hz,
                          latest_batch_.transforms[channel].unit};
 }
@@ -112,20 +122,29 @@ void OscilloscopeController::setup_cursors() {
     cursors_.set_input([this](int source) -> std::optional<CursorEngine::Input> {
         if (source >= 0 && source < 8) {
             std::lock_guard lock(data_mutex_);
-            if (!latest_batch_.has_voltage_samples(source)) return std::nullopt;
+            if (!latest_batch_.has_voltage_samples(source)) {
+                return std::nullopt;
+            }
             const bool time_available = latest_batch_.is_sample_rate_valid();
             return CursorEngine::Input{latest_batch_.transforms[source].unit, latest_batch_.channels[source],
                                        latest_batch_.sample_rate_hz, time_available};
         }
         if (source == 8) {
-            return math_.read([](const auto& r) -> std::optional<CursorEngine::Input> {
-                if (!r.valid) return std::nullopt;
-                return CursorEngine::Input{r.unit, r.samples, r.sample_rate_hz, true};
-            });
+            return math_.read(
+                [](const auto &r) -> std::optional<CursorEngine::Input> {
+                    if (!r.valid) {
+                        return std::nullopt;
+                    }
+                    return CursorEngine::Input{r.unit, r.samples,
+                                               r.sample_rate_hz, true};
+                });
         }
         if (source == 9) {
-            return reference_.read([](const auto& ref) -> std::optional<CursorEngine::Input> {
-                if (ref.empty()) return std::nullopt;
+            return reference_.read([](const auto &ref)
+                                       -> std::optional<CursorEngine::Input> {
+                if (ref.empty()) {
+                    return std::nullopt;
+                }
                 const auto rate = ref.sample_rate_hz;
                 return CursorEngine::Input{ref.unit, ref.samples, rate, std::isfinite(rate) && rate > 0.0};
             });
@@ -137,7 +156,9 @@ void OscilloscopeController::setup_cursors() {
     connect(&preferences_, &InterfacePreferences::themeChanged, this, [this] { emit channelConfigChanged(-1); });
     connect(&preferences_, &InterfacePreferences::languageChanged, this, &OscilloscopeController::measurementsUpdated);
     connect(&reference_, &ReferenceChannel::changed, this, [this] {
-        if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
+        if (cursors_.mode() > 0 && cursors_.source() == 9) {
+            trigger_cursor_calculation();
+        }
     });
 }
 
@@ -146,7 +167,9 @@ void OscilloscopeController::setup_cursors() {
 void OscilloscopeController::trigger_cursor_calculation() { cursors_.compute(); }
 
 std::expected<dsp::ReferenceTrace, QString> OscilloscopeController::capture_reference(int source_channel) {
-    if (source_channel < 0 || source_channel >= 8) return std::unexpected(QString("Canal de referência inválido."));
+    if (source_channel < 0 || source_channel >= 8) {
+        return std::unexpected(QString("Canal de referência inválido."));
+    }
     core::SampleBatch batch_copy;
     bool has_acquisition_metadata;
     {
@@ -157,8 +180,13 @@ std::expected<dsp::ReferenceTrace, QString> OscilloscopeController::capture_refe
     }
     auto ref = dsp::ReferenceManager::capture_from_channel(
         source_channel, batch_copy, batch_copy.transforms[source_channel], "REF");
-    if (!has_acquisition_metadata) ref.acquisition.reset();
-    if (ref.empty()) return std::unexpected(QString("O canal selecionado ainda não tem amostras para capturar."));
+    if (!has_acquisition_metadata) {
+        ref.acquisition.reset();
+    }
+    if (ref.empty()) {
+        return std::unexpected(QString(
+            "O canal selecionado ainda não tem amostras para capturar."));
+    }
     ref.display_volt_div = channels_[source_channel].volt_div;
     ref.display_offset_volts = channels_[source_channel].offset_volts;
     return ref;

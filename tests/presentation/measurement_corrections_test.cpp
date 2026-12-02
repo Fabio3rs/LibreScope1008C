@@ -77,8 +77,10 @@ void test_pre_meas_increasing_ramp_minimum_defect_fixed() {
 // later overwritten, so the DLL reports min -500 instead of -2000.
 void test_pre_meas_early_minimum() {
     std::vector<int16_t> samples = {-2000, 0, 0, 0, 0};
-    for (int i = 0; i < 2000; ++i)
-        samples.push_back(static_cast<int16_t>(std::lround(500 * std::sin(2 * std::numbers::pi * i / 100.0))));
+    for (int i = 0; i < 2000; ++i) {
+        samples.push_back(static_cast<int16_t>(
+            std::lround(500 * std::sin(2 * std::numbers::pi * i / 100.0))));
+    }
     const auto pt = SignalProcessor::pre_meas(samples);
     TEST_ASSERT(pt.min_trough() == -2000);
     TEST_ASSERT(pt.max_peak() == 500);
@@ -91,8 +93,10 @@ void test_frequency_non_integer_period() {
     constexpr double rate = 100'000.0;
     for (const double period : {101.0, 37.0, 100.5}) {
         std::vector<float> samples(4000);
-        for (size_t i = 0; i < samples.size(); ++i)
-            samples[i] = static_cast<float>(std::sin(2 * std::numbers::pi * static_cast<double>(i) / period));
+        for (size_t i = 0; i < samples.size(); ++i) {
+            samples[i] = static_cast<float>(std::sin(
+                2 * std::numbers::pi * static_cast<double>(i) / period));
+        }
         const auto st = SignalProcessor::calculate_all_measurements(samples, rate);
         const double expected = rate / period;
         TEST_ASSERT(st.freq_valid);
@@ -204,11 +208,17 @@ void test_ignition_invalidation_when_signal_lost() {
     // 1. Envia sinal de centelha válido
     std::vector<float> spark_waveform(600, 0.0f);
     size_t idx = 100;
-    for (size_t i = 0; i < 10; ++i) spark_waveform[idx + i] = static_cast<float>(i) * 1200.0f;
+    for (size_t i = 0; i < 10; ++i) {
+        spark_waveform[idx + i] = static_cast<float>(i) * 1200.0f;
+    }
     idx += 60;
-    for (size_t i = 0; i < 150; ++i) spark_waveform[idx + i] = 1800.0f;
+    for (size_t i = 0; i < 150; ++i) {
+        spark_waveform[idx + i] = 1800.0f;
+    }
     idx += 150;
-    for (size_t i = 0; i < 100; ++i) spark_waveform[idx + i] = std::sin(static_cast<float>(i)) * 2000.0f;
+    for (size_t i = 0; i < 100; ++i) {
+        spark_waveform[idx + i] = std::sin(static_cast<float>(i)) * 2000.0f;
+    }
 
     controller.analyze_ignition(spark_waveform, 100'000.0);
     TEST_ASSERT(!controller.diagnostic_text().isEmpty());

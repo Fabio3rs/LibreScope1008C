@@ -22,14 +22,18 @@ inline void bind_interface_preferences(presentation::OscilloscopeController& con
         "showSidebar", "showMeasurements", "language"
     };
     for (const auto* key : keys) {
-        if (settings.contains(QString("interface/") + key)) scope.setProperty(key, settings.value(QString("interface/") + key));
+        if (settings.contains(QString("interface/") + key)) {
+            scope.setProperty(key, settings.value(QString("interface/") + key));
+        }
     }
     QObject::connect(&scope, &presentation::InterfacePreferences::changed,
                      &settings, [&scope, &settings, keys] {
         for (const auto* key : keys) {
             const auto current = scope.property(key);
             const auto path = QString("interface/") + key;
-            if (settings.value(path) != current) settings.setValue(path, current);
+            if (settings.value(path) != current) {
+                settings.setValue(path, current);
+            }
         }
     });
 }

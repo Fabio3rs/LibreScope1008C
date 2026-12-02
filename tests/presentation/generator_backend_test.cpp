@@ -46,7 +46,9 @@ bool poll_condition(Fn check, int ms = 6000) {
     t.start();
     while (t.elapsed() < ms) {
         QCoreApplication::processEvents();
-        if (check()) return true;
+        if (check()) {
+            return true;
+        }
         QThread::msleep(20);
     }
     return false;
@@ -146,8 +148,9 @@ void test_usb_generator_protocol_exchange() {
     setup_mock_open(mock_ptr);
     require(dev.open().has_value(), "could not reopen after a failed generator upload");
     mock_ptr->recorded_writes.clear();
-    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB8, 0xB9})
+    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB8, 0xB9}) {
         mock_ptr->queue_response({ack});
+    }
     require(dev.configure_generator(50, pattern).has_value() && mock_ptr->recorded_writes.size() == 5,
             "reopened device did not resend the full configuration");
 
@@ -257,13 +260,17 @@ void test_usb_generator_readback() {
     require(mock_ptr->recorded_writes[0] == std::vector<uint8_t>({0xB7, 0x00}), "Slot select 0 mismatch");
     require(mock_ptr->recorded_writes[1] == std::vector<uint8_t>({0xBA}), "Query 0xBA mismatch");
     const std::vector<uint8_t> cached_pattern(40, 0xff);
-    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) mock_ptr->queue_response({ack});
+    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) {
+        mock_ptr->queue_response({ack});
+    }
     require(dev.configure_generator(50, cached_pattern).has_value(), "could not prime generator cache");
     mock_ptr->queue_response({0xB7});
     mock_ptr->queue_response(readback_packet);
     require(dev.readback_generator_pattern().has_value(), "could not read divergent pattern");
     mock_ptr->recorded_writes.clear();
-    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) mock_ptr->queue_response({ack});
+    for (uint8_t ack : {0xB7, 0xBF, 0xB8, 0xB9}) {
+        mock_ptr->queue_response({ack});
+    }
     require(dev.configure_generator(50, cached_pattern).has_value() && mock_ptr->recorded_writes.size() == 4,
             "divergent readback did not invalidate generator cache");
 
@@ -443,9 +450,12 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
     try {
         require(daemon.waitForStarted(5000), "daemon startup failed");
         require(poll_condition([&] {
-            if (!client.is_connected()) client.connect_to(hantek::service::socket_name(name));
-            return client.is_connected() || client.wait_connected(100);
-        }), "daemon unavailable");
+                    if (!client.is_connected()) {
+                        client.connect_to(hantek::service::socket_name(name));
+                    }
+                    return client.is_connected() || client.wait_connected(100);
+                }),
+                "daemon unavailable");
 
         const auto status = [&] {
             auto reply = client.call_sync<api::GetStatus>({});
@@ -481,7 +491,9 @@ void test_local_service_ipc_generator(const QString& daemon_path) {
 
         // 2. Configura gerador via IPC
         std::vector<std::uint8_t> pattern;
-        for (int i = 0; i < 40; ++i) pattern.push_back((i % 2 == 0) ? 0xFF : 0x00);
+        for (int i = 0; i < 40; ++i) {
+            pattern.push_back((i % 2 == 0) ? 0xFF : 0x00);
+        }
         const auto cfg_reply = configure(40, pattern);
         require(cfg_reply.has_value(), "generator configure failed");
         require(cfg_reply->generator.configured, "generator must be configured");

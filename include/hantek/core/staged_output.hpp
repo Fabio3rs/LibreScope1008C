@@ -20,7 +20,9 @@ public:
     StagedOutput& operator=(const StagedOutput&) = delete;
 
     ~StagedOutput() {
-        if (directory_.empty()) return;
+        if (directory_.empty()) {
+            return;
+        }
         std::error_code error;
         std::filesystem::remove(file_, error);
         std::filesystem::remove(directory_, error);
@@ -31,8 +33,13 @@ public:
                                                           : std::filesystem::path(".");
         std::error_code error;
         std::filesystem::create_directories(parent, error);
-        if (error) return false;
-        if (!replace && (std::filesystem::exists(destination, error) || error)) return false;
+        if (error) {
+            return false;
+        }
+        if (!replace &&
+            (std::filesystem::exists(destination, error) || error)) {
+            return false;
+        }
 
         std::random_device random;
         for (int attempt = 0; attempt < 8; ++attempt) {
@@ -42,7 +49,9 @@ public:
                 file_ = directory_ / "payload";
                 return true;
             }
-            if (error) return false;
+            if (error) {
+                return false;
+            }
         }
         return false;
     }

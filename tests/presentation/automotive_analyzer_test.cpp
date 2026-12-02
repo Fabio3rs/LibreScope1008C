@@ -59,7 +59,9 @@ void test_ignition_secondary_synthetic() {
 
     // Caso B: Polaridade Negativa (DIS canal invertido)
     std::vector<float> samples_neg = samples;
-    for (auto& s : samples_neg) s = -s;
+    for (auto &s : samples_neg) {
+        s = -s;
+    }
 
     auto diag_neg_auto = AutomotiveAnalyzer::analyze_ignition(
         samples_neg, sample_rate, core::PhysicalUnit::Kilovolts, IgnitionPolarity::Auto);

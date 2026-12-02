@@ -30,7 +30,9 @@ double uniform01(uint64_t& state) noexcept {
 double gaussian_approx(uint64_t& state) noexcept {
     // Sum of 6 uniforms centered at 0, variance = 0.5 -> scale by sqrt(2) for N(0,1)
     double sum = 0.0;
-    for (int i = 0; i < 6; ++i) sum += uniform01(state);
+    for (int i = 0; i < 6; ++i) {
+        sum += uniform01(state);
+    }
     return (sum - 3.0) * 1.4142135623730951;
 }
 
@@ -44,16 +46,26 @@ float eval_synthetic_volts(
                    (global_idx * 0xA0761D6478BD642FULL);
 
     const auto effective_kind = [&]() -> SyntheticSignalKind {
-        if (kind != SyntheticSignalKind::MixedChannels) return kind;
+        if (kind != SyntheticSignalKind::MixedChannels) {
+            return kind;
+        }
         switch (channel_idx % 8) {
-        case 0: return SyntheticSignalKind::Square;
-        case 1: return SyntheticSignalKind::Sine;
-        case 2: return SyntheticSignalKind::Ignition;
-        case 3: return SyntheticSignalKind::CkpCmp;
-        case 4: return SyntheticSignalKind::Pwm;
-        case 5: return SyntheticSignalKind::DcNoise;
-        case 6: return SyntheticSignalKind::Constant;
-        default: return SyntheticSignalKind::Transients;
+        case 0:
+            return SyntheticSignalKind::Square;
+        case 1:
+            return SyntheticSignalKind::Sine;
+        case 2:
+            return SyntheticSignalKind::Ignition;
+        case 3:
+            return SyntheticSignalKind::CkpCmp;
+        case 4:
+            return SyntheticSignalKind::Pwm;
+        case 5:
+            return SyntheticSignalKind::DcNoise;
+        case 6:
+            return SyntheticSignalKind::Constant;
+        default:
+            return SyntheticSignalKind::Transients;
         }
     }();
 
@@ -87,8 +99,12 @@ float eval_synthetic_volts(
         // Periodic automotive ignition waveform: baseline 0 V, dwell -1.5 V, KV spike +16 V + damped ringdown
         const uint64_t period = 2000;
         const uint64_t pos = (global_idx + channel_idx * 250) % period;
-        if (pos < 400) return static_cast<float>(0.02 * gaussian_approx(rng));
-        if (pos < 900) return static_cast<float>(-1.5 + 0.03 * gaussian_approx(rng));
+        if (pos < 400) {
+            return static_cast<float>(0.02 * gaussian_approx(rng));
+        }
+        if (pos < 900) {
+            return static_cast<float>(-1.5 + 0.03 * gaussian_approx(rng));
+        }
         if (pos < 915) {
             const double x = static_cast<double>(pos - 900) / 15.0;
             return static_cast<float>(16.0 * std::sin(3.14159265 * x));
@@ -107,7 +123,9 @@ float eval_synthetic_volts(
             const uint64_t cycle = 60 * tooth_len;
             const uint64_t pos = global_idx % cycle;
             const uint64_t tooth = pos / tooth_len;
-            if (tooth >= 58) return 0.0f;
+            if (tooth >= 58) {
+                return 0.0f;
+            }
             const double ph = static_cast<double>(pos % tooth_len) / tooth_len;
             return static_cast<float>(4.5 * std::sin(kTwoPi * ph));
         } else {
@@ -165,7 +183,9 @@ uint16_t eval_synthetic_raw16(
 } // namespace
 
 DistributionStats compute_distribution(std::vector<double>& values) {
-    if (values.empty()) return {};
+    if (values.empty()) {
+        return {};
+    }
     std::sort(values.begin(), values.end());
     const double sum = std::accumulate(values.begin(), values.end(), 0.0);
     auto pct = [&](double f) {
@@ -185,10 +205,14 @@ DistributionStats compute_distribution(std::vector<double>& values) {
 std::optional<LsrecFileCharacterization> characterize_lsrec_file(const std::filesystem::path& path) {
     std::error_code ec;
     const uint64_t file_size = std::filesystem::file_size(path, ec);
-    if (ec) return std::nullopt;
+    if (ec) {
+        return std::nullopt;
+    }
 
     recording::CaptureReader reader(recording::CaptureReader::sequential_buffer_bytes);
-    if (!reader.open(path)) return std::nullopt;
+    if (!reader.open(path)) {
+        return std::nullopt;
+    }
     const auto audit = reader.audit_integrity();
 
     LsrecFileCharacterization info;
@@ -228,7 +252,9 @@ std::optional<LsrecFileCharacterization> characterize_lsrec_file(const std::file
             info.payload_bytes += bh.payload_bytes;
             pts_vec.push_back(static_cast<double>(bh.points_per_channel));
             payload_vec.push_back(static_cast<double>(bh.payload_bytes));
-            if (!first_ts) first_ts = bh.timestamp_ns;
+            if (!first_ts) {
+                first_ts = bh.timestamp_ns;
+            }
             if (prev_ts && bh.timestamp_ns >= *prev_ts) {
                 inter_block_ms_vec.push_back(static_cast<double>(bh.timestamp_ns - *prev_ts) / 1e6);
             }
@@ -300,7 +326,9 @@ bool generate_synthetic_lsrec(
     const std::filesystem::path& output_path,
     const SyntheticCorpusSpec& spec) {
     const uint8_t ch_count = std::popcount(spec.channel_mask);
-    if (ch_count == 0) return false;
+    if (ch_count == 0) {
+        return false;
+    }
 
     std::optional<recording::CaptureTransformExtension> transforms;
     if (spec.format == recording::SampleStorageFormat::RawAdc12_Int16) {
@@ -308,7 +336,9 @@ bool generate_synthetic_lsrec(
     }
     recording::ChannelRanges ranges{};
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (spec.channel_mask & (1u << ch)) ranges[ch] = 3; // 20V
+        if (spec.channel_mask & (1u << ch)) {
+            ranges[ch] = 3; // 20V
+        }
     }
     const recording::CaptureSegmentIdentity identity{
         .session_uuid = {0x53, 0x59, 0x4E, 0x54, 0x48, 0x01, 0x40, 0x00,
@@ -366,7 +396,9 @@ bool generate_synthetic_lsrec(
             generate_synthetic_samples_raw16(spec.signal, ch_count, block_pts, sample_offset, spec.seed, raw_planar);
             size_t active_i = 0;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(spec.channel_mask & (1u << ch))) continue;
+                if (!(spec.channel_mask & (1u << ch))) {
+                    continue;
+                }
                 batch.transforms[ch] = transforms->channels[ch].to_transform();
                 batch.raw_channels[ch].assign(
                     raw_planar.data() + active_i * block_pts,
@@ -377,7 +409,9 @@ bool generate_synthetic_lsrec(
             generate_synthetic_samples_float32(spec.signal, ch_count, block_pts, sample_offset, spec.seed, float_planar);
             size_t active_i = 0;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(spec.channel_mask & (1u << ch))) continue;
+                if (!(spec.channel_mask & (1u << ch))) {
+                    continue;
+                }
                 batch.channels[ch].assign(
                     float_planar.data() + active_i * block_pts,
                     float_planar.data() + (active_i + 1) * block_pts);
@@ -394,7 +428,9 @@ bool generate_synthetic_lsrec(
             }
         }
 
-        if (!writer.write_batch(batch)) return false;
+        if (!writer.write_batch(batch)) {
+            return false;
+        }
         sample_offset += block_pts;
         ts_ns += dt_ns;
     }
@@ -408,10 +444,14 @@ bool stream_lsrec_raw_blocks(
     const std::function<bool(const recording::BlockHeader&, std::span<const uint8_t>)>& on_block,
     std::vector<uint8_t>* out_trailer_bytes) {
     out_header = {};
-    if (out_trailer_bytes) out_trailer_bytes->clear();
+    if (out_trailer_bytes) {
+        out_trailer_bytes->clear();
+    }
 
     std::ifstream is(path, std::ios::binary);
-    if (!is) return false;
+    if (!is) {
+        return false;
+    }
 
     is.read(reinterpret_cast<char*>(&out_header.fixed), sizeof(out_header.fixed));
     if (!is || out_header.fixed.header_size < sizeof(recording::CaptureFileHeader) ||
@@ -424,7 +464,9 @@ bool stream_lsrec_raw_blocks(
     const size_t ext_bytes = out_header.fixed.header_size - sizeof(recording::CaptureFileHeader);
     if (ext_bytes > 0) {
         is.read(reinterpret_cast<char*>(out_header.raw_header_bytes.data() + sizeof(out_header.fixed)), ext_bytes);
-        if (!is) return false;
+        if (!is) {
+            return false;
+        }
     }
 
     const uint32_t ver = out_header.fixed.version;
@@ -449,7 +491,9 @@ bool stream_lsrec_raw_blocks(
         recording::BlockHeader bh{};
         is.read(reinterpret_cast<char*>(&bh), sizeof(bh));
         const auto got = is.gcount();
-        if (got == 0 && is.eof()) break;
+        if (got == 0 && is.eof()) {
+            break;
+        }
 
         if (got >= static_cast<std::streamsize>(recording::USB_GAP_TRAILER.size()) &&
             std::memcmp(&bh, recording::USB_GAP_TRAILER.data(), recording::USB_GAP_TRAILER.size()) == 0) {
@@ -467,9 +511,14 @@ bool stream_lsrec_raw_blocks(
             std::memcpy(tr.data(), &bh, copied);
             if (copied < tr.size()) {
                 is.read(reinterpret_cast<char*>(tr.data() + copied), tr.size() - copied);
-                if (is.gcount() != static_cast<std::streamsize>(tr.size() - copied)) break;
+                if (is.gcount() !=
+                    static_cast<std::streamsize>(tr.size() - copied)) {
+                    break;
+                }
             }
-            if (out_trailer_bytes) *out_trailer_bytes = std::move(tr);
+            if (out_trailer_bytes) {
+                *out_trailer_bytes = std::move(tr);
+            }
             break;
         }
         if (got != sizeof(bh) || bh.sync_marker != recording::BLOCK_SYNC_MARKER ||
@@ -479,9 +528,13 @@ bool stream_lsrec_raw_blocks(
         payload.resize(bh.payload_bytes);
         if (bh.payload_bytes > 0) {
             is.read(reinterpret_cast<char*>(payload.data()), bh.payload_bytes);
-            if (is.gcount() != static_cast<std::streamsize>(bh.payload_bytes)) break;
+            if (is.gcount() != static_cast<std::streamsize>(bh.payload_bytes)) {
+                break;
+            }
         }
-        if (!on_block(bh, payload)) break;
+        if (!on_block(bh, payload)) {
+            break;
+        }
     }
     return true;
 }

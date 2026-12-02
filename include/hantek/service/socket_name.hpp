@@ -32,7 +32,9 @@ inline QString socket_directory() {
 
 inline QString socket_name(const QString& name) {
     static const QRegularExpression valid_name(QStringLiteral("\\A[a-zA-Z0-9_-]{1,64}\\z"));
-    if (!valid_name.match(name).hasMatch()) return {};
+    if (!valid_name.match(name).hasMatch()) {
+        return {};
+    }
 #ifdef Q_OS_WIN
     return "librescope-v1-" + name;
 #else

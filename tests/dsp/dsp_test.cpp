@@ -16,8 +16,12 @@ TEST(DspTest, DutyCycleMeasurement50Percent) {
     std::vector<float> samples;
     samples.reserve(300);
     for (int cycle = 0; cycle < 3; ++cycle) {
-        for (int i = 0; i < 50; ++i) samples.push_back(5.0f);
-        for (int i = 0; i < 50; ++i) samples.push_back(0.0f);
+        for (int i = 0; i < 50; ++i) {
+            samples.push_back(5.0f);
+        }
+        for (int i = 0; i < 50; ++i) {
+            samples.push_back(0.0f);
+        }
     }
 
     auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
@@ -29,8 +33,12 @@ TEST(DspTest, DutyCycleMeasurement50Percent) {
 TEST(DspTest, DutyCycleMeasurement60Percent) {
     std::vector<float> samples;
     for (int cycle = 0; cycle < 3; ++cycle) {
-        for (int i = 0; i < 60; ++i) samples.push_back(5.0f);
-        for (int i = 0; i < 40; ++i) samples.push_back(0.0f);
+        for (int i = 0; i < 60; ++i) {
+            samples.push_back(5.0f);
+        }
+        for (int i = 0; i < 40; ++i) {
+            samples.push_back(0.0f);
+        }
     }
 
     auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
@@ -42,8 +50,12 @@ TEST(DspTest, PulseWidth25Percent) {
     std::vector<float> samples;
     samples.reserve(300);
     for (int cycle = 0; cycle < 3; ++cycle) {
-        for (int i = 0; i < 25; ++i) samples.push_back(12.0f);
-        for (int i = 0; i < 75; ++i) samples.push_back(0.0f);
+        for (int i = 0; i < 25; ++i) {
+            samples.push_back(12.0f);
+        }
+        for (int i = 0; i < 75; ++i) {
+            samples.push_back(0.0f);
+        }
     }
 
     auto meas = SignalProcessor::measure_pulse(samples, 100'000.0);
@@ -181,8 +193,9 @@ TEST(DspTest, FftNyquistBinScaling) {
     constexpr size_t n = 256;
     constexpr double fs = 16'000.0;
     std::vector<float> samples(n);
-    for (size_t i = 0; i < n; ++i)
+    for (size_t i = 0; i < n; ++i) {
         samples[i] = i % 2 == 0 ? 1.0f : -1.0f;
+    }
 
     for (const auto scale : {FftScaleType::Linear, FftScaleType::Decibels, FftScaleType::DecibelsRms}) {
         const bool linear = scale == FftScaleType::Linear;
@@ -192,8 +205,9 @@ TEST(DspTest, FftNyquistBinScaling) {
         EXPECT_EQ(result.peak_bin_index, n / 2);
         EXPECT_EQ(result.peak_frequency, fs / 2);
         EXPECT_EQ(result.magnitudes.back(), (linear ? 1.0 : 0.0));
-        for (size_t bin = 0; bin < n / 2; ++bin)
+        for (size_t bin = 0; bin < n / 2; ++bin) {
             EXPECT_EQ(result.magnitudes[bin], (linear ? 0.0 : -120.0));
+        }
     }
 }
 
@@ -203,8 +217,9 @@ TEST(DspTest, BatchFrequencyPartialPeriods) {
     for (size_t phase : {0, 25, 73}) {
         auto& samples = batch.channels[0];
         samples.clear();
-        for (size_t i = 0; i < 348; ++i)
+        for (size_t i = 0; i < 348; ++i) {
             samples.push_back((i + phase) % 100 < 50 ? 1.8f : -0.2f);
+        }
         EXPECT_NEAR(batch.calculate_statistics(0).estimated_freq_hz, 1000.0, 0.01);
     }
     batch.channels[0] = {-0.2f, 1.8f, 1.8f, -0.2f};

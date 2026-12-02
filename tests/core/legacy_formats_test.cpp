@@ -587,10 +587,12 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     EXPECT_EQ(duplicate_segment.error(), ScopeDrcError::InvalidRecord);
 #endif
 
-    for (const auto* name : {"recover.0.drc", "recover.3.drc"})
+    for (const auto *name : {"recover.0.drc", "recover.3.drc"}) {
         std::filesystem::copy_file(path, path.parent_path() / name);
-    for (const auto* name : {"recover.1.drc", "recover.4.drc"})
+    }
+    for (const auto *name : {"recover.1.drc", "recover.4.drc"}) {
         std::filesystem::copy_file(broken_path, path.parent_path() / name);
+    }
     const auto unreadable = path.parent_path() / "recover.2.drc";
     { std::ofstream output(unreadable, std::ios::binary); output << "short"; }
     auto recovered = IndexedScopeDrcSession::open(unreadable);
@@ -641,7 +643,9 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
         [&](std::size_t written, std::size_t total) {
             EXPECT_EQ(total, 6u);
             progress.push_back(written);
-            if (written == 1) cancel_export = true;
+            if (written == 1) {
+                cancel_export = true;
+            }
         });
     ASSERT_FALSE(mid_export.has_value());
     EXPECT_EQ(mid_export.error(), ScopeDrcError::Cancelled);
@@ -650,6 +654,9 @@ TEST(LegacyFormatsTest, ScopeDrcStream) {
     ASSERT_FALSE(truncated_export.has_value());
     EXPECT_EQ(truncated_export.error(), ScopeDrcError::Truncated);
     EXPECT_FALSE(std::filesystem::exists(new_csv));
-    for (const auto& entry : std::filesystem::directory_iterator(path.parent_path()))
-        EXPECT_FALSE(entry.path().filename().string().starts_with(".librescope-output-"));
+    for (const auto &entry :
+         std::filesystem::directory_iterator(path.parent_path())) {
+        EXPECT_FALSE(entry.path().filename().string().starts_with(
+            ".librescope-output-"));
+    }
 }

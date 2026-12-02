@@ -35,9 +35,15 @@ api::HistoryPage history_page(const core::SampleBatch& batch, std::size_t ch, st
     page.configuration_segment = batch.configuration_segment_id;
     page.gap_before = batch.has_gap_before();
     page.session_id = batch.session_id;
-    if (batch.trigger_sample_index) page.trigger_sample_index = *batch.trigger_sample_index;
-    if (batch.gap_duration_ns) page.gap_duration_ns = batch.gap_duration_ns;
-    if (batch.utc_anchor_ns) page.utc_anchor_ns = batch.utc_anchor_ns;
+    if (batch.trigger_sample_index) {
+        page.trigger_sample_index = *batch.trigger_sample_index;
+    }
+    if (batch.gap_duration_ns) {
+        page.gap_duration_ns = batch.gap_duration_ns;
+    }
+    if (batch.utc_anchor_ns) {
+        page.utc_anchor_ns = batch.utc_anchor_ns;
+    }
     page.host_time_ns = batch.host_timestamp_ns;
     page.host_arrival_ns = batch.host_arrival_ns;
     const auto& volts = batch.channels[ch];
@@ -66,23 +72,34 @@ api::HistoryStatus AcquisitionSession::history_status() {
 }
 
 rpc::Result<api::HistoryPage> AcquisitionSession::history_block(const api::HistoryBlockRequest& r) {
-    if (r.channel < 1 || r.channel > 8) return reject("history query requires channel 1..8");
+    if (r.channel < 1 || r.channel > 8) {
+        return reject("history query requires channel 1..8");
+    }
     const auto ch = static_cast<std::size_t>(r.channel - 1);
     const auto range = preview_.history.share_range(r.generation, r.sequence, 1);
-    if (!range || !range->front()) return reject("history block no longer available");
+    if (!range || !range->front()) {
+        return reject("history block no longer available");
+    }
     const auto& batch = *range->front();
-    if (r.offset >= batch.sample_count(ch)) return reject("history channel or offset outside block");
+    if (r.offset >= batch.sample_count(ch)) {
+        return reject("history channel or offset outside block");
+    }
     return history_page(batch, ch, r.offset, api::history_page_points);
 }
 
 rpc::Result<api::HistoryRange> AcquisitionSession::history_range(const api::HistoryRangeRequest& r) {
-    if (r.channel < 1 || r.channel > 8) return reject("history query requires channel 1..8");
-    if (r.blocks < 1 || r.blocks > AcquisitionHistory::max_query_blocks)
+    if (r.channel < 1 || r.channel > 8) {
+        return reject("history query requires channel 1..8");
+    }
+    if (r.blocks < 1 || r.blocks > AcquisitionHistory::max_query_blocks) {
         return reject("history_range requires a block count from 1 to " +
                       std::to_string(AcquisitionHistory::max_query_blocks));
+    }
     const auto requested = r.page_points.value_or(api::history_page_points);
-    if (requested > api::history_page_points)
-        return reject("history_range page_points must be from 0 to " + std::to_string(api::history_page_points));
+    if (requested > api::history_page_points) {
+        return reject("history_range page_points must be from 0 to " +
+                      std::to_string(api::history_page_points));
+    }
     bool triggered;
     {
         std::lock_guard lock(mutex_);
@@ -90,7 +107,9 @@ rpc::Result<api::HistoryRange> AcquisitionSession::history_range(const api::Hist
     }
     const auto ch = static_cast<std::size_t>(r.channel - 1);
     const auto range = preview_.history.share_range(r.generation, r.sequence, r.blocks);
-    if (!range) return reject("invalid history generation or sequence range");
+    if (!range) {
+        return reject("invalid history generation or sequence range");
+    }
     // Each point costs 4 bytes of float32 and 2 of raw16; keep room for metadata.
     const auto page_points = static_cast<std::uint32_t>(std::min<std::size_t>(
         requested, (rpc::max_payload_size / range->size() - 1024) / 6));
@@ -111,16 +130,23 @@ rpc::Result<api::HistoryRange> AcquisitionSession::history_range(const api::Hist
         }
         using B = api::SpanBoundary;
         auto boundary = B::ContinuityUnverified;
-        if (block->has_gap_before()) boundary = B::AcquisitionGap;
-        else if (!previous) boundary = index == 0 ? B::RangeStart : B::UnavailableBefore;
-        else if (block->session_id != previous->session_id) boundary = B::SessionChange;
-        else if (!same_channel_configuration(*previous, *block, ch) || block->source != previous->source)
+        if (block->has_gap_before()) {
+            boundary = B::AcquisitionGap;
+        } else if (!previous) {
+            boundary = index == 0 ? B::RangeStart : B::UnavailableBefore;
+        } else if (block->session_id != previous->session_id) {
+            boundary = B::SessionChange;
+        } else if (!same_channel_configuration(*previous, *block, ch) ||
+                   block->source != previous->source) {
             boundary = B::ConfigurationChange;
-        else if (triggered) boundary = B::TriggeredWindow;
-        else if (previous->channels[ch].size() == previous->sample_count(ch) &&
-                 block->channels[ch].size() == block->sample_count(ch) &&
-                 contiguous_sample_batches(*previous, *block, ch))
+        } else if (triggered) {
+            boundary = B::TriggeredWindow;
+        } else if (previous->channels[ch].size() ==
+                       previous->sample_count(ch) &&
+                   block->channels[ch].size() == block->sample_count(ch) &&
+                   contiguous_sample_batches(*previous, *block, ch)) {
             boundary = B::Contiguous;
+        }
         span.boundary_before = boundary;
         span.page = history_page(*block, ch, 0, page_points);
         result.spans.push_back(std::move(span));

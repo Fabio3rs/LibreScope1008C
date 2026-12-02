@@ -38,7 +38,9 @@ inline uint64_t elapsed_ns(Clock::time_point t0) noexcept {
 }
 
 inline bool checked_mul(size_t a, size_t b, size_t& out) noexcept {
-    if (a != 0 && b > std::numeric_limits<size_t>::max() / a) return false;
+    if (a != 0 && b > std::numeric_limits<size_t>::max() / a) {
+        return false;
+    }
     out = a * b;
     return true;
 }
@@ -77,7 +79,9 @@ void compute_group_masks(
     uint8_t& out_count) noexcept {
     out_masks.fill(0);
     out_count = 0;
-    if (active_mask == 0) return;
+    if (active_mask == 0) {
+        return;
+    }
 
     switch (grouping) {
     case ChannelGrouping::Combined:
@@ -87,19 +91,25 @@ void compute_group_masks(
     case ChannelGrouping::PerChannel:
         for (uint8_t c = 0; c < 8; ++c) {
             const uint8_t m = static_cast<uint8_t>(1u << c);
-            if (active_mask & m) out_masks[out_count++] = m;
+            if (active_mask & m) {
+                out_masks[out_count++] = m;
+            }
         }
         return;
     case ChannelGrouping::Group2:
         for (uint8_t g = 0; g < 4; ++g) {
             const uint8_t m = static_cast<uint8_t>(active_mask & (0x03u << (g * 2)));
-            if (m != 0) out_masks[out_count++] = m;
+            if (m != 0) {
+                out_masks[out_count++] = m;
+            }
         }
         return;
     case ChannelGrouping::Group4:
         for (uint8_t g = 0; g < 2; ++g) {
             const uint8_t m = static_cast<uint8_t>(active_mask & (0x0Fu << (g * 4)));
-            if (m != 0) out_masks[out_count++] = m;
+            if (m != 0) {
+                out_masks[out_count++] = m;
+            }
         }
         return;
     }
@@ -114,13 +124,20 @@ bool valid_enum_grouping(uint8_t v) noexcept { return v <= static_cast<uint8_t>(
 
 bool parse_lsrec_raw_header(std::span<const uint8_t> raw, RawLsrecHeaderInfo& out) {
     out = {};
-    if (raw.size() < sizeof(recording::CaptureFileHeader) || raw.size() > 4096) return false;
+    if (raw.size() < sizeof(recording::CaptureFileHeader) ||
+        raw.size() > 4096) {
+        return false;
+    }
     std::memcpy(&out.fixed, raw.data(), sizeof(out.fixed));
-    if (out.fixed.header_size != raw.size()) return false;
+    if (out.fixed.header_size != raw.size()) {
+        return false;
+    }
 
     const auto hdr_crc = recording::Crc32::calculate(
         {reinterpret_cast<const uint8_t*>(&out.fixed), sizeof(recording::CaptureFileHeader) - sizeof(uint32_t)});
-    if (out.fixed.header_crc32 != hdr_crc) return false;
+    if (out.fixed.header_crc32 != hdr_crc) {
+        return false;
+    }
     if (out.fixed.active_channels_mask == 0 ||
         out.fixed.channel_count != static_cast<uint8_t>(std::popcount(out.fixed.active_channels_mask))) {
         return false;
@@ -133,22 +150,31 @@ bool parse_lsrec_raw_header(std::span<const uint8_t> raw, RawLsrecHeaderInfo& ou
     if (out.fixed.version == recording::CAPTURE_FORMAT_VERSION_4 ||
         (out.fixed.version == recording::CAPTURE_FORMAT_VERSION_5 &&
          ext_bytes == sizeof(recording::CaptureTransformExtension) + sizeof(recording::CaptureSegmentExtension))) {
-        if (cursor + sizeof(recording::CaptureTransformExtension) > raw.size()) return false;
+        if (cursor + sizeof(recording::CaptureTransformExtension) >
+            raw.size()) {
+            return false;
+        }
         recording::CaptureTransformExtension ext{};
         std::memcpy(&ext, raw.data() + cursor, sizeof(ext));
         const uint32_t ext_crc = recording::Crc32::calculate(
             {reinterpret_cast<const uint8_t*>(&ext), offsetof(recording::CaptureTransformExtension, crc32)});
-        if (ext.crc32 != ext_crc) return false;
+        if (ext.crc32 != ext_crc) {
+            return false;
+        }
         out.transforms = ext;
         cursor += sizeof(ext);
     }
 
     if (out.fixed.version == recording::CAPTURE_FORMAT_VERSION_5) {
-        if (cursor + sizeof(recording::CaptureSegmentExtension) != raw.size()) return false;
+        if (cursor + sizeof(recording::CaptureSegmentExtension) != raw.size()) {
+            return false;
+        }
         recording::CaptureSegmentExtension seg_ext{};
         std::memcpy(seg_ext.data(), raw.data() + cursor, seg_ext.size());
         auto id = recording::decode_segment_identity(seg_ext);
-        if (!id) return false;
+        if (!id) {
+            return false;
+        }
         out.identity = *id;
     } else if (cursor != raw.size()) {
         return false;
@@ -199,7 +225,10 @@ uint32_t source_block_crc32(const RawLsrecHeaderInfo& hdr_info,
                             std::vector<uint8_t>& payload) {
     payload.clear();
     for (size_t c = 0; c < 8; ++c) {
-        if (bm.channel_mask & (1u << c)) payload.insert(payload.end(), ch_bytes[c].begin(), ch_bytes[c].end());
+        if (bm.channel_mask & (1u << c)) {
+            payload.insert(payload.end(), ch_bytes[c].begin(),
+                           ch_bytes[c].end());
+        }
     }
     const auto* tw = reinterpret_cast<const uint8_t*>(trailing.data());
     payload.insert(payload.end(), tw, tw + trailing.size() * sizeof(uint16_t));
@@ -223,7 +252,9 @@ uint32_t source_block_crc32(const RawLsrecHeaderInfo& hdr_info,
 // ============================================================================
 ExperimentalChunkWriter::ExperimentalChunkWriter() = default;
 ExperimentalChunkWriter::~ExperimentalChunkWriter() {
-    if (is_open_) (void)finalize(recording::ClosureReason::Interrupted, false, false, {});
+    if (is_open_) {
+        (void)finalize(recording::ClosureReason::Interrupted, false, false, {});
+    }
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::open(
@@ -238,7 +269,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open(
     std::optional<recording::CaptureTransformExtension> transforms,
     std::optional<recording::CaptureSegmentIdentity> identity,
     const ArchEV2Options& options) {
-    if (is_open_) return std::unexpected(core::DeviceError::DeviceBusy);
+    if (is_open_) {
+        return std::unexpected(core::DeviceError::DeviceBusy);
+    }
     if (channel_mask == 0 || (ranges && !recording::valid_channel_ranges(channel_mask, *ranges)) ||
         (identity && !recording::valid_segment_identity(*identity)) ||
         (transforms && (format != recording::SampleStorageFormat::RawAdc12_Int16 ||
@@ -314,7 +347,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open_from_lsrec_
     const ArchEV2Options& options,
     bool preverified_input_crcs,
     recording::CaptureCreation creation) {
-    if (is_open_) return std::unexpected(core::DeviceError::DeviceBusy);
+    if (is_open_) {
+        return std::unexpected(core::DeviceError::DeviceBusy);
+    }
     if (hdr.raw_header_bytes.size() < sizeof(recording::CaptureFileHeader) ||
         hdr.fixed.active_channels_mask == 0 ||
         hdr.fixed.channel_count != static_cast<uint8_t>(std::popcount(hdr.fixed.active_channels_mask))) {
@@ -323,7 +358,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open_from_lsrec_
 
     if (options.stdio_buffer_bytes > 0) {
         stdio_buf_.reset(new (std::nothrow) char[options.stdio_buffer_bytes]);
-        if (!stdio_buf_) return std::unexpected(core::DeviceError::BufferOverflow);
+        if (!stdio_buf_) {
+            return std::unexpected(core::DeviceError::BufferOverflow);
+        }
     } else {
         stdio_buf_.reset();
     }
@@ -334,12 +371,16 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open_from_lsrec_
                          _S_IREAD | _S_IWRITE);
     if (fd >= 0) {
         fp_ = _fdopen(fd, "wb");
-        if (!fp_) _close(fd);
+        if (!fp_) {
+            _close(fd);
+        }
     }
 #else
     fp_ = std::fopen(file_path.c_str(), creation == recording::CaptureCreation::Exclusive ? "wbx" : "wb");
 #endif
-    if (!fp_) return std::unexpected(core::DeviceError::IoError);
+    if (!fp_) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     if (stdio_buf_) {
         if (std::setvbuf(fp_, stdio_buf_.get(), _IOFBF, options.stdio_buffer_bytes) != 0) {
@@ -389,8 +430,12 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::open_from_lsrec_
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::write_raw_bytes(const void* data, size_t n) {
-    if (!fp_) return std::unexpected(core::DeviceError::InvalidState);
-    if (n == 0) return {};
+    if (!fp_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    if (n == 0) {
+        return {};
+    }
     const auto t0 = Clock::now();
     if (std::fwrite(data, 1, n, fp_) != n || std::ferror(fp_)) {
         stats_.fwrite_ns += elapsed_ns(t0);
@@ -414,8 +459,14 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::write_preamble(b
     pre.lsrec_header_size = static_cast<uint32_t>(hdr_.raw_header_bytes.size());
     pre.preamble_crc32 = calc_preamble_crc(pre);
 
-    if (auto r = write_raw_bytes(&pre, sizeof(pre)); !r) return r;
-    if (auto r = write_raw_bytes(hdr_.raw_header_bytes.data(), hdr_.raw_header_bytes.size()); !r) return r;
+    if (auto r = write_raw_bytes(&pre, sizeof(pre)); !r) {
+        return r;
+    }
+    if (auto r = write_raw_bytes(hdr_.raw_header_bytes.data(),
+                                 hdr_.raw_header_bytes.size());
+        !r) {
+        return r;
+    }
     return {};
 }
 
@@ -447,7 +498,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_slice_int
     }
 
     if (hit_bytes || hit_blocks || hit_samples || hit_deadline) {
-        if (auto r = flush_chunk_internal(hit_deadline); !r) return r;
+        if (auto r = flush_chunk_internal(hit_deadline); !r) {
+            return r;
+        }
     }
 
     if (pending_.empty()) {
@@ -469,7 +522,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_slice_int
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
     const core::SampleBatch& batch,
     uint8_t extra_flags) {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
 
     const auto t_prep0 = Clock::now();
     const bool extended = recording::has_extended_capture_header(hdr_.fixed.version);
@@ -487,7 +542,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
     uint8_t active_mask = 0;
     for (size_t ch = 0; ch < 8; ++ch) {
         const size_t count = raw ? batch.raw_channels[ch].size() : batch.channels[ch].size();
-        if (count == 0) continue;
+        if (count == 0) {
+            continue;
+        }
         if (stride == 0 || count > recording::MAX_BLOCK_PAYLOAD_BYTES / stride ||
             (pts != 0 && pts != count)) {
             return std::unexpected(core::DeviceError::InvalidParameter);
@@ -530,13 +587,17 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_batch(
     scratch_lsrec_payload_.resize(total_pay_bytes);
     uint8_t* dst = scratch_lsrec_payload_.data();
     for (size_t ch = 0; ch < 8; ++ch) {
-        if (!(active_mask & (1u << ch))) continue;
+        if (!(active_mask & (1u << ch))) {
+            continue;
+        }
         const void* src = raw ? static_cast<const void*>(batch.raw_channels[ch].data())
                               : static_cast<const void*>(batch.channels[ch].data());
         std::memcpy(dst, src, ch_bytes);
         dst += ch_bytes;
     }
-    if (tw_bytes > 0) std::memcpy(dst, batch.trailing_adc_words.data(), tw_bytes);
+    if (tw_bytes > 0) {
+        std::memcpy(dst, batch.trailing_adc_words.data(), tw_bytes);
+    }
 
     recording::BlockHeader bh{};
     bh.sync_marker = recording::BLOCK_SYNC_MARKER;
@@ -559,7 +620,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_raw_block
     const recording::BlockHeader& bh,
     std::span<const uint8_t> payload,
     bool preverified_crc) {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
 
     const auto t_prep0 = Clock::now();
     const bool extended = recording::has_extended_capture_header(hdr_.fixed.version);
@@ -593,8 +656,12 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_raw_block
         }
     }
 
-    if (bh.flags & recording::Flag_GapDetected) ++gaps_count_;
-    if (bh.flags & recording::Flag_BufferOverrun) ++overruns_count_;
+    if (bh.flags & recording::Flag_GapDetected) {
+        ++gaps_count_;
+    }
+    if (bh.flags & recording::Flag_BufferOverrun) {
+        ++overruns_count_;
+    }
     stats_.logical_lsrec_bytes += sizeof(recording::BlockHeader) + payload.size();
     ++stats_.blocks_written;
     stats_.total_samples_per_ch += bh.points_per_channel;
@@ -642,7 +709,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_raw_block
                 meta.split_state = first ? BlockSplitState::SplitStart
                                          : (last ? BlockSplitState::SplitEnd : BlockSplitState::SplitMid);
                 ++stats_.split_slices_written;
-                if (auto r = append_slice_internal(meta, slice_pay); !r) return r;
+                if (auto r = append_slice_internal(meta, slice_pay); !r) {
+                    return r;
+                }
 
                 offset_pts += cur_pts;
                 ++part_idx;
@@ -671,13 +740,17 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::append_raw_block
 }
 
 std::expected<bool, core::DeviceError> ExperimentalChunkWriter::poll_deadline() {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
     if (pending_.empty() || options_.max_chunk_duration.count() <= 0 ||
         options_.deadline_clock != DeadlineClock::HostMonotonic) {
         return false;
     }
     if (monotonic_deadline_expired()) {
-        if (auto r = flush_chunk_internal(true); !r) return std::unexpected(r.error());
+        if (auto r = flush_chunk_internal(true); !r) {
+            return std::unexpected(r.error());
+        }
         return true;
     }
     return false;
@@ -688,12 +761,16 @@ bool ExperimentalChunkWriter::monotonic_deadline_expired() const noexcept {
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk() {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
     return flush_chunk_internal(false);
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_internal(bool from_deadline) {
-    if (pending_.empty()) return {};
+    if (pending_.empty()) {
+        return {};
+    }
 
     // Check fault injection for chunk writes
     if (stats_.chunks_written >= fault_.trigger_after_chunks) {
@@ -718,7 +795,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
     for (const auto& p : pending_) {
         pts_total += p.meta.points_per_channel;
         tw_total += p.meta.trailing_adc_words;
-        if (p.meta.split_state != BlockSplitState::Whole) has_splits = true;
+        if (p.meta.split_state != BlockSplitState::Whole) {
+            has_splits = true;
+        }
     }
 
     // 1. Encode Block Directory (and trailing words)
@@ -743,10 +822,18 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
     }
     const uint32_t dir_crc = recording::Crc32::calculate(dir_encoded_);
     uint8_t chunk_flags = 0;
-    if (tw_total > 0) chunk_flags |= V2_HasTrailingWords;
-    if (options_.write_envelopes) chunk_flags |= V2_HasEnvelopes;
-    if (has_splits) chunk_flags |= V2_HasSplitBlocks;
-    if (preverified_crcs_) chunk_flags |= V2_PreverifiedCrcs;
+    if (tw_total > 0) {
+        chunk_flags |= V2_HasTrailingWords;
+    }
+    if (options_.write_envelopes) {
+        chunk_flags |= V2_HasEnvelopes;
+    }
+    if (has_splits) {
+        chunk_flags |= V2_HasSplitBlocks;
+    }
+    if (preverified_crcs_) {
+        chunk_flags |= V2_PreverifiedCrcs;
+    }
 
     std::span<const uint8_t> stored_dir = dir_encoded_;
     if (options_.compress_block_dir && options_.codec != CodecId::None &&
@@ -766,12 +853,16 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
     std::array<uint8_t, 8> group_masks{};
     uint8_t group_count = 0;
     compute_group_masks(chunk_mask, options_.channel_grouping, group_masks, group_count);
-    if (group_count == 0) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (group_count == 0) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     std::array<uint8_t, 8> ch_slot{};
     uint8_t slot_counter = 0;
     for (uint8_t c = 0; c < 8; ++c) {
-        if (chunk_mask & (1u << c)) ch_slot[c] = slot_counter++;
+        if (chunk_mask & (1u << c)) {
+            ch_slot[c] = slot_counter++;
+        }
     }
 
     std::vector<ArchEV2GroupDesc> group_descs(group_count);
@@ -797,7 +888,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                 const size_t pts = slice.meta.points_per_channel;
                 size_t local_c = 0;
                 for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
-                    if (!(gm & (1u << phys_c))) continue;
+                    if (!(gm & (1u << phys_c))) {
+                        continue;
+                    }
                     const uint16_t* src_ptr = reinterpret_cast<const uint16_t*>(
                         slice.payload.data() + ch_slot[phys_c] * pts * sizeof(uint16_t));
                     std::memcpy(group_u16_.data() + local_c * pts_total + dst_sample,
@@ -810,16 +903,24 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                             const auto xf = hdr_.transforms->channels[phys_c].to_transform();
                             for (size_t i = 0; i < pts; ++i) {
                                 const float v = xf.raw_to_physical(src_ptr[i]);
-                                if (v < lo) lo = v;
-                                if (v > hi) hi = v;
+                                if (v < lo) {
+                                    lo = v;
+                                }
+                                if (v > hi) {
+                                    hi = v;
+                                }
                             }
                         } else {
                             uint16_t u_lo = src_ptr[0];
                             uint16_t u_hi = src_ptr[0];
                             for (size_t i = 1; i < pts; ++i) {
                                 const uint16_t u = src_ptr[i];
-                                if (u < u_lo) u_lo = u;
-                                if (u > u_hi) u_hi = u;
+                                if (u < u_lo) {
+                                    u_lo = u;
+                                }
+                                if (u > u_hi) {
+                                    u_hi = u;
+                                }
                             }
                             lo = std::min(lo, static_cast<float>(u_lo));
                             hi = std::max(hi, static_cast<float>(u_hi));
@@ -838,7 +939,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                 const size_t pts = slice.meta.points_per_channel;
                 size_t local_c = 0;
                 for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
-                    if (!(gm & (1u << phys_c))) continue;
+                    if (!(gm & (1u << phys_c))) {
+                        continue;
+                    }
                     const uint32_t* src_ptr = reinterpret_cast<const uint32_t*>(
                         slice.payload.data() + ch_slot[phys_c] * pts * sizeof(uint32_t));
                     std::memcpy(group_u32_.data() + local_c * pts_total + dst_sample,
@@ -850,9 +953,15 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                         const float* fptr = reinterpret_cast<const float*>(src_ptr);
                         for (size_t i = 0; i < pts; ++i) {
                             const float v = fptr[i];
-                            if (!std::isfinite(v)) continue;
-                            if (v < lo) lo = v;
-                            if (v > hi) hi = v;
+                            if (!std::isfinite(v)) {
+                                continue;
+                            }
+                            if (v < lo) {
+                                lo = v;
+                            }
+                            if (v > hi) {
+                                hi = v;
+                            }
                         }
                         env.min_val = lo;
                         env.max_val = hi;
@@ -878,7 +987,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
                 : encode_float32_planar(options_.float_filter, group_u32_, g_ch_cnt, pts_total, filtered_bytes_, scratch_u32_);
         }
         stats_.filter_ns += elapsed_ns(t_flt0);
-        if (!flt_ok) return std::unexpected(core::DeviceError::IoError);
+        if (!flt_ok) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
 
         const auto t_cmp0 = Clock::now();
         bool cmp_ok = false;
@@ -890,7 +1001,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
             cmp_ok = codec_.compress(options_.codec, options_.level, filtered_bytes_, comp_buf_, options_.threads, false);
         }
         stats_.compress_ns += elapsed_ns(t_cmp0);
-        if (!cmp_ok) return std::unexpected(core::DeviceError::IoError);
+        if (!cmp_ok) {
+            return std::unexpected(core::DeviceError::IoError);
+        }
 
         uint8_t g_flags = 0;
         if (options_.allow_raw_fallback && options_.codec != CodecId::None && comp_buf_.size() >= g_raw_bytes) {
@@ -958,14 +1071,29 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush_chunk_inte
         return std::unexpected(core::DeviceError::IoError);
     }
 
-    if (auto r = write_raw_bytes(&ch, sizeof(ch)); !r) return r;
-    if (auto r = write_raw_bytes(group_descs.data(), group_descs.size() * sizeof(ArchEV2GroupDesc)); !r) return r;
-    if (!chunk_envelopes.empty()) {
-        if (auto r = write_raw_bytes(chunk_envelopes.data(), chunk_envelopes.size() * sizeof(ArchEV2Envelope)); !r) return r;
+    if (auto r = write_raw_bytes(&ch, sizeof(ch)); !r) {
+        return r;
     }
-    if (auto r = write_raw_bytes(stored_dir.data(), stored_dir.size()); !r) return r;
+    if (auto r = write_raw_bytes(group_descs.data(),
+                                 group_descs.size() * sizeof(ArchEV2GroupDesc));
+        !r) {
+        return r;
+    }
+    if (!chunk_envelopes.empty()) {
+        if (auto r = write_raw_bytes(chunk_envelopes.data(),
+                                     chunk_envelopes.size() *
+                                         sizeof(ArchEV2Envelope));
+            !r) {
+            return r;
+        }
+    }
+    if (auto r = write_raw_bytes(stored_dir.data(), stored_dir.size()); !r) {
+        return r;
+    }
     for (const auto& gp : group_payloads) {
-        if (auto r = write_raw_bytes(gp.data(), gp.size()); !r) return r;
+        if (auto r = write_raw_bytes(gp.data(), gp.size()); !r) {
+            return r;
+        }
     }
 
     const uint64_t chunk_total_bytes = current_offset_ - chunk_file_offset;
@@ -1026,15 +1154,21 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::fsync_now() {
     stats_.max_fsync_ns = std::max(stats_.max_fsync_ns, ns);
     ++stats_.fsync_count;
     last_fsync_at_ = Clock::now();
-    if (!ok) return std::unexpected(core::DeviceError::IoError);
+    if (!ok) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     last_fsync_offset_ = current_offset_;
     return {};
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush(bool close_open_chunk) {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
     if (close_open_chunk) {
-        if (auto r = flush_chunk_internal(false); !r) return r;
+        if (auto r = flush_chunk_internal(false); !r) {
+            return r;
+        }
     }
     if (fault_.point == WriterFaultPoint::FlushError &&
         stats_.chunks_written >= fault_.trigger_after_chunks) {
@@ -1056,8 +1190,12 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::flush(bool close
 }
 
 std::expected<void, core::DeviceError> ExperimentalChunkWriter::sync() {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
-    if (auto r = flush(true); !r) return r;
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
+    if (auto r = flush(true); !r) {
+        return r;
+    }
     return fsync_now();
 }
 
@@ -1066,7 +1204,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::finalize(
     bool write_lsrec_completion_trailer,
     bool terminal_usb_gap,
     std::span<const uint8_t> preserved_lsrec_trailer) {
-    if (!is_open_) return {};
+    if (!is_open_) {
+        return {};
+    }
 
     auto cleanup_close = [&]() {
         if (fp_) {
@@ -1138,9 +1278,15 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::finalize(
 
         const uint32_t idx_crc = idx_raw.empty() ? 0u : recording::Crc32::calculate(idx_raw);
         uint32_t ft_flags = 0;
-        if (!trailer_bytes.empty()) ft_flags |= V2Footer_HasLsrecTrailer;
-        if (options_.write_envelopes) ft_flags |= V2Footer_HasEnvelopes;
-        if (terminal_usb_gap) ft_flags |= V2Footer_IsTerminalGap;
+        if (!trailer_bytes.empty()) {
+            ft_flags |= V2Footer_HasLsrecTrailer;
+        }
+        if (options_.write_envelopes) {
+            ft_flags |= V2Footer_HasEnvelopes;
+        }
+        if (terminal_usb_gap) {
+            ft_flags |= V2Footer_IsTerminalGap;
+        }
 
         std::vector<uint8_t> idx_comp;
         std::span<const uint8_t> stored_idx = idx_raw;
@@ -1216,7 +1362,9 @@ std::expected<void, core::DeviceError> ExperimentalChunkWriter::finalize(
 
     const bool closed = std::fclose(std::exchange(fp_, nullptr)) == 0;
     is_open_ = false;
-    if (!synced || !closed) return std::unexpected(core::DeviceError::IoError);
+    if (!synced || !closed) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     return {};
 }
 
@@ -1276,7 +1424,9 @@ bool compress_file_arch_e_v2(
         return false;
     }
     if (!opened) {
-        if (!writer.open_from_lsrec_header(output_lsrecx, hdr, options, true)) return false;
+        if (!writer.open_from_lsrec_header(output_lsrecx, hdr, options, true)) {
+            return false;
+        }
     }
     const bool term_gap = trailer_bytes.size() == recording::USB_GAP_TRAILER.size() &&
                           std::memcmp(trailer_bytes.data(), recording::USB_GAP_TRAILER.data(), trailer_bytes.size()) == 0;
@@ -1315,7 +1465,9 @@ void ArchEV2Reader::clear_cache() noexcept {
 }
 
 void ArchEV2Reader::close() {
-    if (impl_->file.is_open()) impl_->file.close();
+    if (impl_->file.is_open()) {
+        impl_->file.close();
+    }
     impl_->file_size = 0;
     is_open_ = false;
     used_footer_ = false;
@@ -1334,13 +1486,17 @@ void ArchEV2Reader::close() {
 }
 
 uint64_t ArchEV2Reader::total_samples_per_channel() const noexcept {
-    if (index_.empty()) return 0;
+    if (index_.empty()) {
+        return 0;
+    }
     return index_.back().first_sample_offset + index_.back().total_samples_per_ch;
 }
 
 uint64_t ArchEV2Reader::total_blocks() const noexcept {
     uint64_t n = 0;
-    for (const auto& e : index_) n += e.block_count;
+    for (const auto &e : index_) {
+        n += e.block_count;
+    }
     return n;
 }
 
@@ -1355,7 +1511,9 @@ bool ArchEV2Reader::validate_index_consistency(uint64_t max_data_end) const noex
     uint64_t expected_sample = 0;
     for (size_t i = 0; i < index_.size(); ++i) {
         const auto& e = index_[i];
-        if (e.file_offset < expected_min_off) return false;
+        if (e.file_offset < expected_min_off) {
+            return false;
+        }
         if (e.chunk_total_bytes < sizeof(ArchEV2ChunkHeader) ||
             e.chunk_total_bytes > kMaxSafeV2FrameBytes) {
             return false;
@@ -1363,9 +1521,15 @@ bool ArchEV2Reader::validate_index_consistency(uint64_t max_data_end) const noex
         if (e.file_offset > max_data_end || e.chunk_total_bytes > max_data_end - e.file_offset) {
             return false;
         }
-        if (e.block_count == 0 || e.total_samples_per_ch == 0) return false;
-        if ((e.channel_mask & ~lsrec_header_.fixed.active_channels_mask) != 0) return false;
-        if (e.first_sample_offset != expected_sample) return false;
+        if (e.block_count == 0 || e.total_samples_per_ch == 0) {
+            return false;
+        }
+        if ((e.channel_mask & ~lsrec_header_.fixed.active_channels_mask) != 0) {
+            return false;
+        }
+        if (e.first_sample_offset != expected_sample) {
+            return false;
+        }
         if (e.first_sample_offset > std::numeric_limits<uint64_t>::max() - e.total_samples_per_ch) {
             return false;
         }
@@ -1385,7 +1549,9 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
     }
 
     impl_->file.open(path, std::ios::binary);
-    if (!impl_->file) return false;
+    if (!impl_->file) {
+        return false;
+    }
     impl_->file_size = fsz;
 
     ArchEV2FilePreamble pre{};
@@ -1401,7 +1567,9 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
 
     std::vector<uint8_t> raw_hdr(pre.lsrec_header_size);
     impl_->file.read(reinterpret_cast<char*>(raw_hdr.data()), raw_hdr.size());
-    if (!impl_->file || !parse_lsrec_raw_header(raw_hdr, lsrec_header_)) return false;
+    if (!impl_->file || !parse_lsrec_raw_header(raw_hdr, lsrec_header_)) {
+        return false;
+    }
 
     data_start_ = sizeof(ArchEV2FilePreamble) + pre.lsrec_header_size;
     data_end_ = fsz;
@@ -1449,7 +1617,10 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                     entries_bytes + env_bytes <= raw_idx.size()) {
 
                     index_.resize(ft.chunk_count);
-                    if (entries_bytes > 0) std::memcpy(index_.data(), raw_idx.data(), entries_bytes);
+                    if (entries_bytes > 0) {
+                        std::memcpy(index_.data(), raw_idx.data(),
+                                    entries_bytes);
+                    }
                     size_t pos = entries_bytes;
                     if (expect_env && env_bytes > 0) {
                         session_envelopes_.resize(static_cast<size_t>(ft.chunk_count) * ch_cnt);
@@ -1524,11 +1695,17 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
             impl_->file.seekg(static_cast<std::streamoff>(cur), std::ios::beg);
             impl_->file.read(reinterpret_cast<char*>(scan.data()), to_read);
             const size_t got = static_cast<size_t>(impl_->file.gcount());
-            if (got < 4) break;
-            for (size_t i = 0; i + 4 <= got; ++i) {
-                if (read_le32(scan.data() + i) == kArchEV2ChunkSync) return cur + i;
+            if (got < 4) {
+                break;
             }
-            if (got < scan.size()) break;
+            for (size_t i = 0; i + 4 <= got; ++i) {
+                if (read_le32(scan.data() + i) == kArchEV2ChunkSync) {
+                    return cur + i;
+                }
+            }
+            if (got < scan.size()) {
+                break;
+            }
             cur += got - 3;
         }
         return std::nullopt;
@@ -1540,11 +1717,17 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
         impl_->file.clear();
         impl_->file.seekg(static_cast<std::streamoff>(pos), std::ios::beg);
         impl_->file.read(reinterpret_cast<char*>(&ch), sizeof(ch));
-        if (!impl_->file) break;
+        if (!impl_->file) {
+            break;
+        }
 
         auto valid_header_basics = [&]() -> bool {
-            if (ch.sync_marker != kArchEV2ChunkSync) return false;
-            if (ch.header_crc32 != calc_chunk_header_crc(ch)) return false;
+            if (ch.sync_marker != kArchEV2ChunkSync) {
+                return false;
+            }
+            if (ch.header_crc32 != calc_chunk_header_crc(ch)) {
+                return false;
+            }
             if (!valid_enum_codec(ch.codec) || !valid_enum_raw_filter(ch.raw_filter) ||
                 !valid_enum_float_filter(ch.float_filter) || !valid_enum_dir_layout(ch.dir_layout) ||
                 !valid_enum_crc_strat(ch.crc_strategy) || !valid_enum_grouping(ch.channel_grouping)) {
@@ -1565,19 +1748,28 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
             const size_t env_bytes = has_env ? static_cast<size_t>(std::popcount(ch.channel_mask)) * sizeof(ArchEV2Envelope) : 0;
             const uint64_t extra = static_cast<uint64_t>(ch.group_count) * sizeof(ArchEV2GroupDesc) + env_bytes +
                                    ch.block_dir_stored_bytes + ch.payload_total_stored_bytes;
-            if (sizeof(ch) + extra > kMaxSafeV2FrameBytes || pos + sizeof(ch) + extra > fsz) return false;
+            if (sizeof(ch) + extra > kMaxSafeV2FrameBytes ||
+                pos + sizeof(ch) + extra > fsz) {
+                return false;
+            }
 
             // Validate group table + envelope CRC before accepting (eliminates false sync hits)
             std::vector<ArchEV2GroupDesc> g(ch.group_count);
             impl_->file.read(reinterpret_cast<char*>(g.data()), g.size() * sizeof(ArchEV2GroupDesc));
-            if (!impl_->file) return false;
+            if (!impl_->file) {
+                return false;
+            }
             std::vector<ArchEV2Envelope> envs;
             if (has_env) {
                 envs.resize(std::popcount(ch.channel_mask));
                 impl_->file.read(reinterpret_cast<char*>(envs.data()), envs.size() * sizeof(ArchEV2Envelope));
-                if (!impl_->file) return false;
+                if (!impl_->file) {
+                    return false;
+                }
             }
-            if (group_table_crc(g, envs) != ch.group_table_crc32) return false;
+            if (group_table_crc(g, envs) != ch.group_table_crc32) {
+                return false;
+            }
             uint64_t sum_stored = 0;
             for (const auto& gd : g) {
                 if ((gd.phys_channel_mask & ch.channel_mask) != gd.phys_channel_mask ||
@@ -1587,7 +1779,9 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                 }
                 sum_stored += gd.stored_bytes;
             }
-            if (sum_stored != ch.payload_total_stored_bytes) return false;
+            if (sum_stored != ch.payload_total_stored_bytes) {
+                return false;
+            }
 
             const uint64_t chunk_total = sizeof(ch) + extra;
             index_.push_back(ArchEV2IndexEntry{
@@ -1604,16 +1798,22 @@ bool ArchEV2Reader::open(const std::filesystem::path& path, bool verify_chunk_he
                 .first_timestamp_ns = ch.first_timestamp_ns,
                 .last_timestamp_ns = ch.last_timestamp_ns,
             });
-            for (const auto& ev : envs) session_envelopes_.push_back(ev);
+            for (const auto &ev : envs) {
+                session_envelopes_.push_back(ev);
+            }
             pos += chunk_total;
             return true;
         };
 
-        if (valid_header_basics()) continue;
+        if (valid_header_basics()) {
+            continue;
+        }
 
         auto next = resync_next(pos + (ch.sync_marker == kArchEV2ChunkSync ? 4 : 1));
         if (!next) {
-            if (ch.sync_marker == kArchEV2ChunkSync) ++corrupted_chunks_skipped_;
+            if (ch.sync_marker == kArchEV2ChunkSync) {
+                ++corrupted_chunks_skipped_;
+            }
             break;
         }
         ++corrupted_chunks_skipped_;
@@ -1632,7 +1832,9 @@ bool ArchEV2Reader::load_chunk_disk_header(
     std::vector<ArchEV2GroupDesc>& out_groups,
     std::vector<ArchEV2Envelope>& out_envs,
     uint64_t* out_bytes_read) {
-    if (chunk_idx >= index_.size()) return false;
+    if (chunk_idx >= index_.size()) {
+        return false;
+    }
     const auto& entry = index_[chunk_idx];
     impl_->file.clear();
     impl_->file.seekg(static_cast<std::streamoff>(entry.file_offset), std::ios::beg);
@@ -1653,14 +1855,18 @@ bool ArchEV2Reader::load_chunk_disk_header(
 
     out_groups.resize(out_hdr.group_count);
     impl_->file.read(reinterpret_cast<char*>(out_groups.data()), out_groups.size() * sizeof(ArchEV2GroupDesc));
-    if (!impl_->file) return false;
+    if (!impl_->file) {
+        return false;
+    }
 
     const bool has_env = (out_hdr.chunk_flags & V2_HasEnvelopes) != 0;
     out_envs.clear();
     if (has_env) {
         out_envs.resize(std::popcount(out_hdr.channel_mask));
         impl_->file.read(reinterpret_cast<char*>(out_envs.data()), out_envs.size() * sizeof(ArchEV2Envelope));
-        if (!impl_->file) return false;
+        if (!impl_->file) {
+            return false;
+        }
     }
 
     const uint64_t header_bytes = sizeof(out_hdr) + out_groups.size() * sizeof(ArchEV2GroupDesc) +
@@ -1669,9 +1875,13 @@ bool ArchEV2Reader::load_chunk_disk_header(
         entry.chunk_total_bytes) {
         return false;
     }
-    if (out_bytes_read) *out_bytes_read += header_bytes;
+    if (out_bytes_read) {
+        *out_bytes_read += header_bytes;
+    }
 
-    if (group_table_crc(out_groups, out_envs) != out_hdr.group_table_crc32) return false;
+    if (group_table_crc(out_groups, out_envs) != out_hdr.group_table_crc32) {
+        return false;
+    }
     uint64_t expected_pay = 0;
     const bool is_raw = recording::has_extended_capture_header(lsrec_header_.fixed.version) &&
                         lsrec_header_.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
@@ -1693,25 +1903,35 @@ bool ArchEV2Reader::load_chunk_disk_header(
 }
 
 std::optional<size_t> ArchEV2Reader::seek_chunk_by_sample(uint64_t sample_idx) const noexcept {
-    if (index_.empty()) return std::nullopt;
+    if (index_.empty()) {
+        return std::nullopt;
+    }
     auto it = std::upper_bound(index_.begin(), index_.end(), sample_idx,
         [](uint64_t s, const ArchEV2IndexEntry& e) {
             return s < e.first_sample_offset + e.total_samples_per_ch;
         });
-    if (it == index_.end()) return std::nullopt;
+    if (it == index_.end()) {
+        return std::nullopt;
+    }
     return static_cast<size_t>(std::distance(index_.begin(), it));
 }
 
 std::optional<size_t> ArchEV2Reader::seek_chunk_by_timestamp(uint64_t ts_ns) const noexcept {
-    if (index_.empty()) return std::nullopt;
+    if (index_.empty()) {
+        return std::nullopt;
+    }
     auto it = std::upper_bound(index_.begin(), index_.end(), ts_ns,
         [](uint64_t ts, const ArchEV2IndexEntry& e) { return ts < e.last_timestamp_ns; });
-    if (it == index_.end()) return index_.size() - 1;
+    if (it == index_.end()) {
+        return index_.size() - 1;
+    }
     return static_cast<size_t>(std::distance(index_.begin(), it));
 }
 
 void ArchEV2Reader::evict_cache_if_needed(size_t needed_bytes) {
-    if (cache_limit_bytes_ == 0) return;
+    if (cache_limit_bytes_ == 0) {
+        return;
+    }
     while (!lru_list_.empty() && cache_used_bytes_ + needed_bytes > cache_limit_bytes_) {
         const auto& back = lru_list_.back();
         cache_used_bytes_ -= back.approx_bytes;
@@ -1731,9 +1951,15 @@ template <class V> size_t vector_heap_bytes(const V& v) {
 }
 size_t batch_heap_bytes(const core::SampleBatch& b) {
     size_t bytes = vector_heap_bytes(b.trailing_adc_words);
-    for (const auto& c : b.channels) bytes += vector_heap_bytes(c);
-    for (const auto& r : b.raw_channels) bytes += vector_heap_bytes(r);
-    if (b.session_id.capacity() > 15) bytes += b.session_id.capacity() + 1 + kAllocOverhead;
+    for (const auto &c : b.channels) {
+        bytes += vector_heap_bytes(c);
+    }
+    for (const auto &r : b.raw_channels) {
+        bytes += vector_heap_bytes(r);
+    }
+    if (b.session_id.capacity() > 15) {
+        bytes += b.session_id.capacity() + 1 + kAllocOverhead;
+    }
     return bytes;
 }
 }  // namespace
@@ -1743,7 +1969,9 @@ size_t ArchEV2Reader::cached_blob_bytes(const CachedBlob& blob) noexcept {
     size_t bytes = sizeof(CachedBlob) + 2 * kAllocOverhead + 4 * sizeof(void*) + sizeof(uint64_t);
     bytes += vector_heap_bytes(blob.raw_bytes) + vector_heap_bytes(blob.metas) + vector_heap_bytes(blob.trailing);
     bytes += vector_heap_bytes(blob.batches);
-    for (const auto& b : blob.batches) bytes += batch_heap_bytes(b);
+    for (const auto &b : blob.batches) {
+        bytes += batch_heap_bytes(b);
+    }
     return bytes;
 }
 
@@ -1766,7 +1994,9 @@ void ArchEV2Reader::put_cache(uint64_t key, CachedBlob&& blob) {
 
 ArchEV2Reader::CachedBlob* ArchEV2Reader::get_cache(uint64_t key) {
     auto it = lru_map_.find(key);
-    if (it == lru_map_.end()) return nullptr;
+    if (it == lru_map_.end()) {
+        return nullptr;
+    }
     lru_list_.splice(lru_list_.begin(), lru_list_, it->second);
     return &*it->second;
 }
@@ -1779,9 +2009,15 @@ bool ArchEV2Reader::read_chunk_batches(
     std::vector<uint16_t>* out_trailing_flat,
     ChunkReadSummary* out_summary) {
     out_batches.clear();
-    if (out_metas) out_metas->clear();
-    if (out_trailing_flat) out_trailing_flat->clear();
-    if (chunk_idx >= index_.size()) return false;
+    if (out_metas) {
+        out_metas->clear();
+    }
+    if (out_trailing_flat) {
+        out_trailing_flat->clear();
+    }
+    if (chunk_idx >= index_.size()) {
+        return false;
+    }
 
     const uint64_t dir_cache_key = (static_cast<uint64_t>(CacheUnit::BlockDirectory) << 56) | chunk_idx;
     const uint64_t chunk_dec_key = (static_cast<uint64_t>(CacheUnit::DecompressedChunk) << 56) | chunk_idx;
@@ -1794,8 +2030,12 @@ bool ArchEV2Reader::read_chunk_batches(
         if (auto* hit = get_cache(chunk_dec_key)) {
             ++cache_hits_;
             out_batches = hit->batches;
-            if (out_metas) *out_metas = hit->metas;
-            if (out_trailing_flat) *out_trailing_flat = hit->trailing;
+            if (out_metas) {
+                *out_metas = hit->metas;
+            }
+            if (out_trailing_flat) {
+                *out_trailing_flat = hit->trailing;
+            }
             if (out_summary) {
                 ++out_summary->cache_hits;
                 out_summary->verification.file_preamble_ok = true;
@@ -1822,24 +2062,37 @@ bool ArchEV2Reader::read_chunk_batches(
     if (cache_unit_ == CacheUnit::CompressedChunk) {
         if (auto* hit = get_cache(chunk_cmp_key)) {
             ++cache_hits_;
-            if (out_summary) ++out_summary->cache_hits;
+            if (out_summary) {
+                ++out_summary->cache_hits;
+            }
             mem_chunk_blob = hit->raw_bytes;
             using_comp_cache = true;
         }
     }
 
     if (using_comp_cache) {
-        if (mem_chunk_blob.size() < sizeof(ArchEV2ChunkHeader)) return false;
+        if (mem_chunk_blob.size() < sizeof(ArchEV2ChunkHeader)) {
+            return false;
+        }
         std::memcpy(&ch, mem_chunk_blob.data(), sizeof(ch));
-        if (ch.sync_marker != kArchEV2ChunkSync || ch.header_crc32 != calc_chunk_header_crc(ch)) return false;
+        if (ch.sync_marker != kArchEV2ChunkSync ||
+            ch.header_crc32 != calc_chunk_header_crc(ch)) {
+            return false;
+        }
         size_t p = sizeof(ch);
         groups.resize(ch.group_count);
-        if (p + groups.size() * sizeof(ArchEV2GroupDesc) > mem_chunk_blob.size()) return false;
+        if (p + groups.size() * sizeof(ArchEV2GroupDesc) >
+            mem_chunk_blob.size()) {
+            return false;
+        }
         std::memcpy(groups.data(), mem_chunk_blob.data() + p, groups.size() * sizeof(ArchEV2GroupDesc));
         p += groups.size() * sizeof(ArchEV2GroupDesc);
         if (ch.chunk_flags & V2_HasEnvelopes) {
             envs.resize(std::popcount(ch.channel_mask));
-            if (p + envs.size() * sizeof(ArchEV2Envelope) > mem_chunk_blob.size()) return false;
+            if (p + envs.size() * sizeof(ArchEV2Envelope) >
+                mem_chunk_blob.size()) {
+                return false;
+            }
             std::memcpy(envs.data(), mem_chunk_blob.data() + p, envs.size() * sizeof(ArchEV2Envelope));
         }
     } else {
@@ -1852,11 +2105,15 @@ bool ArchEV2Reader::read_chunk_batches(
             impl_->file.clear();
             impl_->file.seekg(static_cast<std::streamoff>(index_[chunk_idx].file_offset), std::ios::beg);
             impl_->file.read(reinterpret_cast<char*>(mem_chunk_blob.data()), csz);
-            if (!impl_->file) return false;
+            if (!impl_->file) {
+                return false;
+            }
             bytes_read = csz; // full chunk disk transfer accounted cleanly
             using_comp_cache = true;
             ++cache_misses_;
-            if (out_summary) ++out_summary->cache_misses;
+            if (out_summary) {
+                ++out_summary->cache_misses;
+            }
             CachedBlob cb;
             cb.key = chunk_cmp_key;
             cb.raw_bytes = mem_chunk_blob;
@@ -1866,7 +2123,9 @@ bool ArchEV2Reader::read_chunk_batches(
 
     const uint8_t req_mask = (selective_channel_mask == 0xFF)
         ? ch.channel_mask : static_cast<uint8_t>(selective_channel_mask & ch.channel_mask);
-    if (req_mask == 0) return false;
+    if (req_mask == 0) {
+        return false;
+    }
 
     const CodecId codec_id = static_cast<CodecId>(ch.codec);
     const DirLayout dir_layout = static_cast<DirLayout>(ch.dir_layout);
@@ -1886,7 +2145,9 @@ bool ArchEV2Reader::read_chunk_batches(
     if (cache_unit_ == CacheUnit::BlockDirectory) {
         if (auto* dhit = get_cache(dir_cache_key)) {
             ++cache_hits_;
-            if (out_summary) ++out_summary->cache_hits;
+            if (out_summary) {
+                ++out_summary->cache_hits;
+            }
             metas = dhit->metas;
             trailing_flat = dhit->trailing;
             dir_from_cache = true;
@@ -1897,33 +2158,45 @@ bool ArchEV2Reader::read_chunk_batches(
         std::vector<uint8_t> dir_stored(ch.block_dir_stored_bytes);
         if (!dir_stored.empty()) {
             if (using_comp_cache) {
-                if (chunk_hdr_and_tbl_bytes + dir_stored.size() > mem_chunk_blob.size()) return false;
+                if (chunk_hdr_and_tbl_bytes + dir_stored.size() >
+                    mem_chunk_blob.size()) {
+                    return false;
+                }
                 std::memcpy(dir_stored.data(), mem_chunk_blob.data() + chunk_hdr_and_tbl_bytes, dir_stored.size());
             } else {
                 impl_->file.clear();
                 impl_->file.seekg(static_cast<std::streamoff>(dir_offset), std::ios::beg);
                 impl_->file.read(reinterpret_cast<char*>(dir_stored.data()), dir_stored.size());
-                if (!impl_->file) return false;
+                if (!impl_->file) {
+                    return false;
+                }
                 bytes_read += dir_stored.size();
             }
         }
         std::span<const uint8_t> dir_raw_span = dir_stored;
         std::vector<uint8_t> dir_dec;
         if (ch.chunk_flags & V2_CompressedBlockDir) {
-            if (!impl_->codec.decompress(codec_id, dir_stored, ch.block_dir_raw_bytes, dir_dec)) return false;
+            if (!impl_->codec.decompress(codec_id, dir_stored,
+                                         ch.block_dir_raw_bytes, dir_dec)) {
+                return false;
+            }
             dec_bytes += dir_dec.size();
             dir_raw_span = dir_dec;
         } else if (dir_stored.size() != ch.block_dir_raw_bytes) {
             return false;
         }
-        if (recording::Crc32::calculate(dir_raw_span) != ch.dir_crc32) return false;
+        if (recording::Crc32::calculate(dir_raw_span) != ch.dir_crc32) {
+            return false;
+        }
         const size_t max_tw = static_cast<size_t>(ch.block_count) * 8;
         if (!decode_block_directory(dir_layout, crc_strat, dir_raw_span, ch.block_count, max_tw, metas, trailing_flat)) {
             return false;
         }
         if (cache_unit_ == CacheUnit::BlockDirectory) {
             ++cache_misses_;
-            if (out_summary) ++out_summary->cache_misses;
+            if (out_summary) {
+                ++out_summary->cache_misses;
+            }
             CachedBlob cb;
             cb.key = dir_cache_key;
             cb.metas = metas;
@@ -1937,13 +2210,23 @@ bool ArchEV2Reader::read_chunk_batches(
     size_t sum_tw = 0;
     const uint8_t ch_cnt = lsrec_header_.fixed.channel_count;
     for (const auto& bm : metas) {
-        if (bm.points_per_channel == 0 || bm.points_per_channel > ch.total_samples_per_ch) return false;
-        if (bm.channel_mask != ch.channel_mask) return false;
-        if (!recording::valid_scan_tail(ch_cnt, bm.trailing_adc_words, bm.physical_scan_width)) return false;
+        if (bm.points_per_channel == 0 ||
+            bm.points_per_channel > ch.total_samples_per_ch) {
+            return false;
+        }
+        if (bm.channel_mask != ch.channel_mask) {
+            return false;
+        }
+        if (!recording::valid_scan_tail(ch_cnt, bm.trailing_adc_words,
+                                        bm.physical_scan_width)) {
+            return false;
+        }
         sum_pts += bm.points_per_channel;
         sum_tw += bm.trailing_adc_words;
     }
-    if (sum_pts != ch.total_samples_per_ch || sum_tw != trailing_flat.size()) return false;
+    if (sum_pts != ch.total_samples_per_ch || sum_tw != trailing_flat.size()) {
+        return false;
+    }
 
     const bool is_raw = recording::has_extended_capture_header(lsrec_header_.fixed.version) &&
                         lsrec_header_.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
@@ -1971,7 +2254,9 @@ bool ArchEV2Reader::read_chunk_batches(
         if (cache_unit_ == CacheUnit::ChannelGroupFrames) {
             if (auto* ghit = get_cache(grp_key)) {
                 ++cache_hits_;
-                if (out_summary) ++out_summary->cache_hits;
+                if (out_summary) {
+                    ++out_summary->cache_hits;
+                }
                 raw_group_bytes = ghit->raw_bytes;
                 got_from_cache = true;
             }
@@ -1981,27 +2266,38 @@ bool ArchEV2Reader::read_chunk_batches(
         if (!got_from_cache) {
             if (cache_unit_ != CacheUnit::None && !using_comp_cache) {
                 ++cache_misses_;
-                if (out_summary) ++out_summary->cache_misses;
+                if (out_summary) {
+                    ++out_summary->cache_misses;
+                }
             }
             std::vector<uint8_t> g_stored(gd.stored_bytes);
             if (!g_stored.empty()) {
                 if (using_comp_cache) {
-                    if (mem_pay_cursor + g_stored.size() > mem_chunk_blob.size()) return false;
+                    if (mem_pay_cursor + g_stored.size() >
+                        mem_chunk_blob.size()) {
+                        return false;
+                    }
                     std::memcpy(g_stored.data(), mem_chunk_blob.data() + mem_pay_cursor, g_stored.size());
                 } else {
                     impl_->file.clear();
                     impl_->file.seekg(static_cast<std::streamoff>(pay_cursor), std::ios::beg);
                     impl_->file.read(reinterpret_cast<char*>(g_stored.data()), g_stored.size());
-                    if (!impl_->file) return false;
+                    if (!impl_->file) {
+                        return false;
+                    }
                     bytes_read += g_stored.size();
                 }
             }
 
             if (gd.flags & V2Group_UncompressedFallback) {
-                if (g_stored.size() != gd.raw_bytes) return false;
+                if (g_stored.size() != gd.raw_bytes) {
+                    return false;
+                }
                 raw_group_bytes = std::move(g_stored);
             } else if (codec_id == CodecId::Flac) {
-                if (!is_raw) return false;
+                if (!is_raw) {
+                    return false;
+                }
                 std::vector<uint16_t> dec16;
                 if (!impl_->codec.decompress_flac_raw16(g_stored, g_ch_cnt, ch.total_samples_per_ch, dec16)) {
                     return false;
@@ -2014,7 +2310,9 @@ bool ArchEV2Reader::read_chunk_batches(
                     ? raw_filtered_byte_size(rf, static_cast<size_t>(g_ch_cnt) * ch.total_samples_per_ch)
                     : float_filtered_byte_size(ff, static_cast<size_t>(g_ch_cnt) * ch.total_samples_per_ch);
                 std::vector<uint8_t> flt;
-                if (!impl_->codec.decompress(codec_id, g_stored, flt_sz, flt)) return false;
+                if (!impl_->codec.decompress(codec_id, g_stored, flt_sz, flt)) {
+                    return false;
+                }
                 dec_bytes += flt.size();
                 if (is_raw) {
                     std::vector<uint16_t> out16;
@@ -2049,7 +2347,9 @@ bool ArchEV2Reader::read_chunk_batches(
         const size_t ch_plane_bytes = static_cast<size_t>(ch.total_samples_per_ch) * sample_sz;
         size_t local_c = 0;
         for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
-            if (!(gd.phys_channel_mask & (1u << phys_c))) continue;
+            if (!(gd.phys_channel_mask & (1u << phys_c))) {
+                continue;
+            }
             if (is_raw) {
                 phys_u16[phys_c].resize(ch.total_samples_per_ch);
                 std::memcpy(phys_u16[phys_c].data(), raw_group_bytes.data() + local_c * ch_plane_bytes, ch_plane_bytes);
@@ -2085,7 +2385,9 @@ bool ArchEV2Reader::read_chunk_batches(
         batch.has_discontinuity = (bm.flags & recording::Flag_GapDetected) != 0;
 
         for (uint8_t phys_c = 0; phys_c < 8; ++phys_c) {
-            if (!(req_mask & (1u << phys_c))) continue;
+            if (!(req_mask & (1u << phys_c))) {
+                continue;
+            }
             if (is_raw) {
                 batch.raw_channels[phys_c].assign(
                     phys_u16[phys_c].data() + sample_cursor,
@@ -2117,12 +2419,18 @@ bool ArchEV2Reader::read_chunk_batches(
         trailing_for_cache = trailing_flat;
     }
 
-    if (out_metas) *out_metas = metas;
-    if (out_trailing_flat) *out_trailing_flat = std::move(trailing_flat);
+    if (out_metas) {
+        *out_metas = metas;
+    }
+    if (out_trailing_flat) {
+        *out_trailing_flat = std::move(trailing_flat);
+    }
 
     if (cache_dec_chunk) {
         ++cache_misses_;
-        if (out_summary) ++out_summary->cache_misses;
+        if (out_summary) {
+            ++out_summary->cache_misses;
+        }
         CachedBlob cb;
         cb.key = chunk_dec_key;
         cb.batches = out_batches;
@@ -2155,10 +2463,16 @@ bool ArchEV2Reader::read_sample_window(
     uint8_t selective_channel_mask,
     ChunkReadSummary* out_summary) {
     out_batches.clear();
-    if (out_summary) *out_summary = {};
-    if (index_.empty() || sample_count == 0) return false;
+    if (out_summary) {
+        *out_summary = {};
+    }
+    if (index_.empty() || sample_count == 0) {
+        return false;
+    }
     const uint64_t total = total_samples_per_channel();
-    if (start_sample >= total || sample_count > total - start_sample) return false;
+    if (start_sample >= total || sample_count > total - start_sample) {
+        return false;
+    }
 
     const uint64_t win_key = (static_cast<uint64_t>(CacheUnit::SampleWindow) << 56) ^
                              ((start_sample * 11400714819323198485ULL) ^
@@ -2176,7 +2490,9 @@ bool ArchEV2Reader::read_sample_window(
     }
 
     auto first = seek_chunk_by_sample(start_sample);
-    if (!first) return false;
+    if (!first) {
+        return false;
+    }
 
     const uint64_t end_sample = start_sample + sample_count;
     std::vector<core::SampleBatch> tmp;
@@ -2185,7 +2501,9 @@ bool ArchEV2Reader::read_sample_window(
     uint64_t pending_split_seq = 0;
 
     for (size_t ci = *first; ci < index_.size(); ++ci) {
-        if (index_[ci].first_sample_offset >= end_sample) break;
+        if (index_[ci].first_sample_offset >= end_sample) {
+            break;
+        }
         ChunkReadSummary sub{};
         const bool has_split = (index_[ci].chunk_flags & V2_HasSplitBlocks) != 0;
         if (!read_chunk_batches(ci, tmp, selective_channel_mask,
@@ -2210,7 +2528,9 @@ bool ArchEV2Reader::read_sample_window(
             }
             const auto st = tmp_metas[i].split_state;
             if (st == BlockSplitState::SplitStart || !pending_split || pending_split_seq != tmp[i].sequence_id) {
-                if (pending_split) out_batches.push_back(std::move(*pending_split));
+                if (pending_split) {
+                    out_batches.push_back(std::move(*pending_split));
+                }
                 pending_split = std::move(tmp[i]);
                 pending_split_seq = pending_split->sequence_id;
             } else {
@@ -2235,11 +2555,15 @@ bool ArchEV2Reader::read_sample_window(
             }
         }
     }
-    if (pending_split) out_batches.push_back(std::move(*pending_split));
+    if (pending_split) {
+        out_batches.push_back(std::move(*pending_split));
+    }
 
     if (cache_unit_ == CacheUnit::SampleWindow && !out_batches.empty()) {
         ++cache_misses_;
-        if (out_summary) ++out_summary->cache_misses;
+        if (out_summary) {
+            ++out_summary->cache_misses;
+        }
         CachedBlob cb;
         cb.key = win_key;
         cb.batches = out_batches;
@@ -2258,36 +2582,52 @@ bool SplitReassembler::same_block(const ArchEV2BlockMeta& m) const noexcept {
 
 // The delivered block was consumed: clears it without counting a loss.
 void SplitReassembler::release() {
-    if (!ready_) return;
+    if (!ready_) {
+        return;
+    }
     ready_ = false;
     state_ = State::Idle;
     drop();
 }
 
 void SplitReassembler::drop() {
-    if (state_ == State::Open) ++dropped_;
+    if (state_ == State::Open) {
+        ++dropped_;
+    }
     state_ = State::Idle;
     payload_bytes_ = 0;
-    for (auto& v : bytes_) v.clear();
+    for (auto &v : bytes_) {
+        v.clear();
+    }
     trailing_.clear();
 }
 
 bool SplitReassembler::append(const ArchEV2BlockMeta& m, const core::SampleBatch& b) {
     const bool final_slice = m.split_state == BlockSplitState::Whole || m.split_state == BlockSplitState::SplitEnd;
     // Only the last slice carries the block's trailing words.
-    if (!final_slice && m.trailing_adc_words != 0) return false;
-    if (b.trailing_adc_words.size() != m.trailing_adc_words) return false;
+    if (!final_slice && m.trailing_adc_words != 0) {
+        return false;
+    }
+    if (b.trailing_adc_words.size() != m.trailing_adc_words) {
+        return false;
+    }
     const auto channels = static_cast<uint64_t>(std::popcount(static_cast<unsigned>(m.channel_mask)));
     const uint64_t slice_bytes = channels * m.points_per_channel * sample_size_ +
                                  uint64_t{m.trailing_adc_words} * sizeof(uint16_t);
-    if (slice_bytes > max_payload_bytes_ - payload_bytes_) return false;
+    if (slice_bytes > max_payload_bytes_ - payload_bytes_) {
+        return false;
+    }
     const size_t n = static_cast<size_t>(m.points_per_channel) * sample_size_;
     const bool raw = sample_size_ == sizeof(uint16_t);
     for (size_t c = 0; c < 8; ++c) {
-        if (!(m.channel_mask & (1u << c))) continue;
+        if (!(m.channel_mask & (1u << c))) {
+            continue;
+        }
         const size_t available = raw ? b.raw_channels[c].size() * sizeof(uint16_t)
                                      : b.channels[c].size() * sizeof(float);
-        if (available != n) return false;
+        if (available != n) {
+            return false;
+        }
         const auto* ptr = raw ? reinterpret_cast<const uint8_t*>(b.raw_channels[c].data())
                               : reinterpret_cast<const uint8_t*>(b.channels[c].data());
         bytes_[c].insert(bytes_[c].end(), ptr, ptr + n);
@@ -2317,10 +2657,14 @@ bool SplitReassembler::push(const ArchEV2BlockMeta& m, const core::SampleBatch& 
         if (!append(m, b)) {
             drop();
             orphan_seq_ = m.seq_id;  // Its remaining slices are orphans of a counted block.
-            if (m.split_state == BlockSplitState::SplitStart) state_ = State::Orphan;
+            if (m.split_state == BlockSplitState::SplitStart) {
+                state_ = State::Orphan;
+            }
             return false;
         }
-        if (m.split_state == BlockSplitState::Whole) ready_ = true;
+        if (m.split_state == BlockSplitState::Whole) {
+            ready_ = true;
+        }
         return ready_;
     case BlockSplitState::SplitMid:
     case BlockSplitState::SplitEnd:
@@ -2331,7 +2675,9 @@ bool SplitReassembler::push(const ArchEV2BlockMeta& m, const core::SampleBatch& 
                 state_ = m.split_state == BlockSplitState::SplitEnd ? State::Idle : State::Orphan;
                 return false;
             }
-            if (m.split_state == BlockSplitState::SplitEnd) ready_ = true;
+            if (m.split_state == BlockSplitState::SplitEnd) {
+                ready_ = true;
+            }
             return ready_;
         }
         break;
@@ -2383,11 +2729,15 @@ bool FileByteSink::finish() {
 
 ComparingByteSink::ComparingByteSink(const std::filesystem::path& expected)
     : is_(expected, std::ios::binary), buffer_(size_t{1} << 16) {
-    if (!is_) read_error_ = true;
+    if (!is_) {
+        read_error_ = true;
+    }
 }
 
 bool ComparingByteSink::write(std::span<const uint8_t> bytes) {
-    if (mismatch_ || read_error_) return false;
+    if (mismatch_ || read_error_) {
+        return false;
+    }
     while (!bytes.empty()) {
         const size_t n = std::min(bytes.size(), buffer_.size());
         is_.read(reinterpret_cast<char*>(buffer_.data()), static_cast<std::streamsize>(n));
@@ -2408,7 +2758,9 @@ bool ComparingByteSink::write(std::span<const uint8_t> bytes) {
 }
 
 bool ComparingByteSink::finish() {
-    if (mismatch_ || read_error_) return false;
+    if (mismatch_ || read_error_) {
+        return false;
+    }
     const auto next = is_.peek();
     if (is_.bad()) {
         read_error_ = true;
@@ -2422,8 +2774,12 @@ bool ComparingByteSink::finish() {
 }
 
 bool ArchEV2Reader::inspect_source_trailer(RecoveryReport& report) const noexcept {
-    if (lsrec_trailer_.empty()) return false;
-    if (std::ranges::equal(lsrec_trailer_, recording::USB_GAP_TRAILER)) return true;
+    if (lsrec_trailer_.empty()) {
+        return false;
+    }
+    if (std::ranges::equal(lsrec_trailer_, recording::USB_GAP_TRAILER)) {
+        return true;
+    }
 
     recording::CaptureCompletionTrailer trailer{};
     if (lsrec_trailer_.size() != sizeof(trailer)) {
@@ -2448,7 +2804,9 @@ bool ArchEV2Reader::recovered_all_blocks(const RecoveryReport& report) const noe
         // mismatch to the source. A valid index can allow holes between chunks.
         uint64_t offset = data_start_;
         for (const auto& entry : index_) {
-            if (entry.file_offset != offset) return false;
+            if (entry.file_offset != offset) {
+                return false;
+            }
             offset += entry.chunk_total_bytes;
         }
         return offset == data_end_;
@@ -2488,7 +2846,9 @@ static void record_recovered_block(RecoveryReport& report, std::optional<uint64_
 
 bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
     out_report = {};
-    if (index_.empty()) return false;
+    if (index_.empty()) {
+        return false;
+    }
 
     std::vector<core::SampleBatch> batches;
     std::vector<ArchEV2BlockMeta> metas;
@@ -2518,7 +2878,9 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
         const bool crc_stored = static_cast<CrcStrategy>(ch.crc_strategy) != CrcStrategy::OmitVerifiedReconstruct;
         ++out_report.chunks_recovered;
         for (size_t bi = 0; bi < metas.size(); ++bi) {
-            if (!blocks.push(metas[bi], batches[bi])) continue;
+            if (!blocks.push(metas[bi], batches[bi])) {
+                continue;
+            }
             const auto& bm = blocks.meta();
             if (crc_stored && source_block_crc32(lsrec_header_, bm, blocks.channel_bytes(), blocks.trailing_words(),
                                                  bm.points_per_channel, payload_buf) != bm.block_crc32) {
@@ -2536,7 +2898,9 @@ bool ArchEV2Reader::audit_integrity(RecoveryReport& out_report) {
     }
     out_report.chunks_lost = chunks_bad;
     const bool terminal_gap = inspect_source_trailer(out_report);
-    if (out_report.chunks_recovered == 0) return false;
+    if (out_report.chunks_recovered == 0) {
+        return false;
+    }
     classify_recovery(out_report, terminal_gap);
     return true;
 }
@@ -2545,20 +2909,29 @@ bool ArchEV2Reader::reconstruct_lsrec(
     const std::filesystem::path& output_lsrec,
     RecoveryReport& out_report) {
     out_report = {};
-    if (index_.empty()) return false;
+    if (index_.empty()) {
+        return false;
+    }
     FileByteSink sink(output_lsrec);
-    if (!sink.is_open()) return false;
+    if (!sink.is_open()) {
+        return false;
+    }
     return reconstruct_lsrec(sink, out_report);
 }
 
 bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_report) {
     out_report = {};
-    if (index_.empty()) return false;
+    if (index_.empty()) {
+        return false;
+    }
 
     const auto write = [&](const void* data, size_t size) {
         return sink.write({static_cast<const uint8_t*>(data), size});
     };
-    if (!write(lsrec_header_.raw_header_bytes.data(), lsrec_header_.raw_header_bytes.size())) return false;
+    if (!write(lsrec_header_.raw_header_bytes.data(),
+               lsrec_header_.raw_header_bytes.size())) {
+        return false;
+    }
 
     const bool is_raw = recording::has_extended_capture_header(lsrec_header_.fixed.version) &&
                         lsrec_header_.fixed.sample_format == static_cast<uint8_t>(recording::SampleStorageFormat::RawAdc12_Int16);
@@ -2582,12 +2955,18 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
         payload_buf.resize(static_cast<size_t>(ch_cnt) * ch_bytes + tw_bytes);
         uint8_t* dst = payload_buf.data();
         for (size_t c = 0; c < 8; ++c) {
-            if (!(bm.channel_mask & (1u << c))) continue;
-            if (ch_data[c].size() != ch_bytes) return false;
+            if (!(bm.channel_mask & (1u << c))) {
+                continue;
+            }
+            if (ch_data[c].size() != ch_bytes) {
+                return false;
+            }
             std::memcpy(dst, ch_data[c].data(), ch_bytes);
             dst += ch_bytes;
         }
-        if (tw_bytes > 0) std::memcpy(dst, trailing.data(), tw_bytes);
+        if (tw_bytes > 0) {
+            std::memcpy(dst, trailing.data(), tw_bytes);
+        }
 
         recording::BlockHeader bh{};
         bh.sync_marker = recording::BLOCK_SYNC_MARKER;
@@ -2607,7 +2986,10 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
         }
         bh.block_crc32 = bm.block_crc32;
 
-        if (!write(&bh, sizeof(bh)) || !write(payload_buf.data(), payload_buf.size())) return false;
+        if (!write(&bh, sizeof(bh)) ||
+            !write(payload_buf.data(), payload_buf.size())) {
+            return false;
+        }
 
         record_recovered_block(out_report, expected_sequence, bm);
         return true;
@@ -2626,9 +3008,13 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
 
         const bool omitted_crc = (static_cast<CrcStrategy>(ch.crc_strategy) == CrcStrategy::OmitVerifiedReconstruct);
         for (size_t bi = 0; bi < batches.size(); ++bi) {
-            if (!blocks.push(metas[bi], batches[bi])) continue;
-            if (!emit_lsrec_block(blocks.meta(), blocks.channel_bytes(), blocks.trailing_words(), omitted_crc))
+            if (!blocks.push(metas[bi], batches[bi])) {
+                continue;
+            }
+            if (!emit_lsrec_block(blocks.meta(), blocks.channel_bytes(),
+                                  blocks.trailing_words(), omitted_crc)) {
                 return false;
+            }
         }
         ++out_report.chunks_recovered;
     }
@@ -2651,7 +3037,9 @@ bool ArchEV2Reader::reconstruct_lsrec(LsrecByteSink& sink, RecoveryReport& out_r
     }
     written = written && sink.finish();
 
-    if (out_report.chunks_recovered == 0 || !written) return false;
+    if (out_report.chunks_recovered == 0 || !written) {
+        return false;
+    }
     classify_recovery(out_report, terminal_gap);
     return true;
 }
@@ -2663,14 +3051,20 @@ bool ArchEV2Reader::get_overview_envelope(
     std::vector<float>& out_max) {
     out_min.clear();
     out_max.clear();
-    if (!is_open_ || index_.empty() || phys_channel >= 8) return false;
+    if (!is_open_ || index_.empty() || phys_channel >= 8) {
+        return false;
+    }
     const uint8_t bit = static_cast<uint8_t>(1u << phys_channel);
-    if (!(lsrec_header_.fixed.active_channels_mask & bit)) return false;
+    if (!(lsrec_header_.fixed.active_channels_mask & bit)) {
+        return false;
+    }
 
     const size_t ch_cnt = lsrec_header_.fixed.channel_count;
     size_t ch_slot = 0;
     for (size_t c = 0; c < phys_channel; ++c) {
-        if (lsrec_header_.fixed.active_channels_mask & (1u << c)) ++ch_slot;
+        if (lsrec_header_.fixed.active_channels_mask & (1u << c)) {
+            ++ch_slot;
+        }
     }
 
     std::vector<ArchEV2Envelope> per_chunk_envs;
@@ -2684,7 +3078,9 @@ bool ArchEV2Reader::get_overview_envelope(
         per_chunk_envs.reserve(index_.size());
         std::vector<core::SampleBatch> batches;
         for (size_t ci = 0; ci < index_.size(); ++ci) {
-            if (!read_chunk_batches(ci, batches, bit)) return false;
+            if (!read_chunk_batches(ci, batches, bit)) {
+                return false;
+            }
             float mn = std::numeric_limits<float>::infinity();
             float mx = -std::numeric_limits<float>::infinity();
             for (const auto& b : batches) {
@@ -2692,14 +3088,24 @@ bool ArchEV2Reader::get_overview_envelope(
                     for (uint16_t raw_v : b.raw_channels[phys_channel]) {
                         const float v = lsrec_header_.transforms
                             ? b.transforms[phys_channel].raw_to_physical(raw_v) : static_cast<float>(raw_v);
-                        if (v < mn) mn = v;
-                        if (v > mx) mx = v;
+                        if (v < mn) {
+                            mn = v;
+                        }
+                        if (v > mx) {
+                            mx = v;
+                        }
                     }
                 } else {
                     for (float v : b.channels[phys_channel]) {
-                        if (!std::isfinite(v)) continue;
-                        if (v < mn) mn = v;
-                        if (v > mx) mx = v;
+                        if (!std::isfinite(v)) {
+                            continue;
+                        }
+                        if (v < mn) {
+                            mn = v;
+                        }
+                        if (v > mx) {
+                            mx = v;
+                        }
                     }
                 }
             }
@@ -2720,8 +3126,12 @@ bool ArchEV2Reader::get_overview_envelope(
         for (size_t i = cur; i < end; ++i) {
             const float lo_v = per_chunk_envs[i].min_val;
             const float hi_v = per_chunk_envs[i].max_val;
-            if (std::isfinite(lo_v) && lo_v < mn) mn = lo_v;
-            if (std::isfinite(hi_v) && hi_v > mx) mx = hi_v;
+            if (std::isfinite(lo_v) && lo_v < mn) {
+                mn = lo_v;
+            }
+            if (std::isfinite(hi_v) && hi_v > mx) {
+                mx = hi_v;
+            }
         }
         out_min.push_back(mn <= mx ? mn : std::numeric_limits<float>::quiet_NaN());
         out_max.push_back(mn <= mx ? mx : std::numeric_limits<float>::quiet_NaN());
@@ -2734,13 +3144,17 @@ bool ArchEV2Reader::get_overview_envelope(
 // ExperimentalRotatingWriter
 // ============================================================================
 ExperimentalRotatingWriter::~ExperimentalRotatingWriter() {
-    if (is_open_) (void)close(recording::ClosureReason::Interrupted, false, false);
+    if (is_open_) {
+        (void)close(recording::ClosureReason::Interrupted, false, false);
+    }
 }
 
 std::filesystem::path ExperimentalRotatingWriter::make_segment_path(size_t index) const {
     auto stem = base_path_.stem();
     auto ext = base_path_.extension();
-    if (ext.empty()) ext = ".lsrecx";
+    if (ext.empty()) {
+        ext = ".lsrecx";
+    }
     std::ostringstream oss;
     oss << "_part" << std::setfill('0') << std::setw(4) << index;
     stem += oss.str();
@@ -2757,7 +3171,9 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::open(
     recording::RotationPolicy rot_policy,
     ArchEV2Options v2_opts,
     std::optional<recording::CaptureTransformExtension> transforms) {
-    if (is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
 
     base_path_ = base_path;
     manifest_path_ = base_path_;
@@ -2774,7 +3190,9 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::open(
     transforms_ = std::move(transforms);
 
     std::random_device rd;
-    for (auto& b : session_uuid_) b = static_cast<uint8_t>(rd());
+    for (auto &b : session_uuid_) {
+        b = static_cast<uint8_t>(rd());
+    }
     session_uuid_[6] = (session_uuid_[6] & 0x0Fu) | 0x40u;
     session_uuid_[8] = (session_uuid_[8] & 0x3Fu) | 0x80u;
 
@@ -2785,7 +3203,9 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::open(
     max_rotation_ns_ = 0;
     completed_segments_.clear();
 
-    if (auto r = start_segment(0); !r) return r;
+    if (auto r = start_segment(0); !r) {
+        return r;
+    }
     is_open_ = true;
     return {};
 }
@@ -2806,7 +3226,9 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::start_segment
         next_seq, recording::CaptureCreation::Replace, std::nullopt, transforms_,
         recording::CaptureSegmentIdentity{session_uuid_, static_cast<uint32_t>(current_seg_index_)},
         v2_opts_);
-    if (!res) return res;
+    if (!res) {
+        return res;
+    }
     current_seg_first_seq_ = next_seq;
     current_seg_last_seq_ = next_seq;
     current_seg_blocks_ = 0;
@@ -2819,8 +3241,14 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::close_current
     recording::ClosureReason reason,
     bool terminal_gap,
     bool complete) {
-    if (!writer_.is_open()) return {};
-    if (auto r = writer_.finalize(reason, complete && !terminal_gap, terminal_gap); !r) return r;
+    if (!writer_.is_open()) {
+        return {};
+    }
+    if (auto r =
+            writer_.finalize(reason, complete && !terminal_gap, terminal_gap);
+        !r) {
+        return r;
+    }
     recording::SegmentRecord rec;
     rec.index = current_seg_index_;
     rec.file_path = current_seg_path_;
@@ -2839,7 +3267,9 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::close_current
 std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_batch(
     const core::SampleBatch& batch,
     uint8_t extra_flags) {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
 
     bool rotate = false;
     if (current_seg_blocks_ > 0) {
@@ -2849,7 +3279,9 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_batch(
         } else if (rot_policy_.max_segment_duration) {
             const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
                 Clock::now() - current_seg_open_);
-            if (elapsed >= *rot_policy_.max_segment_duration) rotate = true;
+            if (elapsed >= *rot_policy_.max_segment_duration) {
+                rotate = true;
+            }
         }
     }
 
@@ -2870,8 +3302,12 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_batch(
         max_rotation_ns_ = std::max<uint64_t>(max_rotation_ns_, elapsed_ns(rt0));
     }
 
-    if (batch.has_gap_before() || batch.sequence_id != expected_seq_) extra_flags |= recording::Flag_GapDetected;
-    if (auto r = writer_.append_batch(batch, extra_flags); !r) return r;
+    if (batch.has_gap_before() || batch.sequence_id != expected_seq_) {
+        extra_flags |= recording::Flag_GapDetected;
+    }
+    if (auto r = writer_.append_batch(batch, extra_flags); !r) {
+        return r;
+    }
 
     expected_seq_ = batch.sequence_id + 1;
     current_seg_last_seq_ = batch.sequence_id;
@@ -2889,14 +3325,20 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_batch(
 }
 
 std::expected<void, core::DeviceError> ExperimentalRotatingWriter::poll_deadline() {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
     auto r = writer_.poll_deadline();
-    if (!r) return std::unexpected(r.error());
+    if (!r) {
+        return std::unexpected(r.error());
+    }
     return {};
 }
 
 std::expected<void, core::DeviceError> ExperimentalRotatingWriter::flush() {
-    if (!is_open_) return std::unexpected(core::DeviceError::InvalidState);
+    if (!is_open_) {
+        return std::unexpected(core::DeviceError::InvalidState);
+    }
     return writer_.flush(true);
 }
 
@@ -2904,10 +3346,14 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::close(
     recording::ClosureReason reason,
     bool terminal_gap,
     bool complete) {
-    if (!is_open_) return {};
+    if (!is_open_) {
+        return {};
+    }
     auto r = close_current_segment(reason, terminal_gap, complete);
     is_open_ = false;
-    if (!r) return r;
+    if (!r) {
+        return r;
+    }
     return write_manifest(reason, complete && !terminal_gap);
 }
 
@@ -2945,13 +3391,17 @@ std::expected<void, core::DeviceError> ExperimentalRotatingWriter::write_manifes
 
     const std::string text = Json(root).dump();
     core::StagedOutput st;
-    if (!st.prepare(manifest_path_, true)) return std::unexpected(core::DeviceError::IoError);
+    if (!st.prepare(manifest_path_, true)) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 #ifdef _WIN32
     FILE* fp = _wfopen(st.file().c_str(), L"wb");
 #else
     FILE* fp = std::fopen(st.file().c_str(), "wb");
 #endif
-    if (!fp) return std::unexpected(core::DeviceError::IoError);
+    if (!fp) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
     const bool ok = std::fwrite(text.data(), 1, text.size(), fp) == text.size() &&
                     std::fflush(fp) == 0 &&
                     (!rot_policy_.sync_segments || recording::sync_flushed_file(fp));
@@ -2988,7 +3438,9 @@ PostRotationStats AsyncPostRotationCompressor::wait_finish() {
         stop_ = true;
     }
     cv_.notify_all();
-    if (worker_.joinable()) worker_.join();
+    if (worker_.joinable()) {
+        worker_.join();
+    }
     std::lock_guard lock(mu_);
     return stats_;
 }
@@ -3000,7 +3452,9 @@ void AsyncPostRotationCompressor::worker_loop() {
         {
             std::unique_lock lock(mu_);
             cv_.wait(lock, [this] { return stop_ || !queue_.empty(); });
-            if (queue_.empty() && stop_) break;
+            if (queue_.empty() && stop_) {
+                break;
+            }
             job = std::move(queue_.front());
             queue_.erase(queue_.begin());
         }
@@ -3012,15 +3466,21 @@ void AsyncPostRotationCompressor::worker_loop() {
         // copy of a damaged or interrupted recording is still damaged or interrupted.
         {
             recording::CaptureReader source;
-            if (source.open(job.src)) result.source_status = source.audit_integrity().status;
+            if (source.open(job.src)) {
+                result.source_status = source.audit_integrity().status;
+            }
         }
         const auto record = [&](auto&& update) {
             std::lock_guard lock(mu_);
             using S = recording::CaptureIntegrityStatus;
-            if (result.source_status == S::Complete) ++stats_.sources_complete;
-            else if (result.source_status == S::InterruptedRecoverable || result.source_status == S::RecordedGaps)
+            if (result.source_status == S::Complete) {
+                ++stats_.sources_complete;
+            } else if (result.source_status == S::InterruptedRecoverable ||
+                       result.source_status == S::RecordedGaps) {
                 ++stats_.sources_incomplete;
-            else ++stats_.sources_damaged;
+            } else {
+                ++stats_.sources_damaged;
+            }
             update();
             stats_.results.push_back(result);
         };

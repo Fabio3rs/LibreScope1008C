@@ -228,16 +228,24 @@ void test_roundtrip_serialization() {
     assert(restored.reference.name == "CURVA_PADRAO_CKP");
     assert(restored.reference.samples.size() == 7);
     assert(restored.reference.samples[3] == 3.0f);
-    if (restored.reference.sample_rate_hz != 123456.0 || restored.reference.samples.size() != 7 ||
-        restored.reference.unit != "kV" || restored.reference.nominal_range != 2 ||
+    if (restored.reference.sample_rate_hz != 123456.0 ||
+        restored.reference.samples.size() != 7 ||
+        restored.reference.unit != "kV" ||
+        restored.reference.nominal_range != 2 ||
         restored.reference.probe_attenuation != 20.0 ||
-        !std::isnan(restored.reference.samples[2]) || restored.reference.samples[3] != 3.0f)
-        throw std::runtime_error("Reference session lost its sample grid or gap");
+        !std::isnan(restored.reference.samples[2]) ||
+        restored.reference.samples[3] != 3.0f) {
+        throw std::runtime_error(
+            "Reference session lost its sample grid or gap");
+    }
     doc.reference.samples.resize(40'000, 1.0f);
     doc.reference.samples.back() = 5.0f;
     const auto [large, large_result] = storage::SessionDocument::from_json_string(doc.to_json_string(false));
-    if (!large || large->reference.samples.size() != 40'000 || large->reference.samples.back() != 5.0f)
-        throw std::runtime_error("Reference session truncated the end of the trace");
+    if (!large || large->reference.samples.size() != 40'000 ||
+        large->reference.samples.back() != 5.0f) {
+        throw std::runtime_error(
+            "Reference session truncated the end of the trace");
+    }
 
     assert(restored.generator.configured);
     assert(!restored.generator.running); // Garantido desligado

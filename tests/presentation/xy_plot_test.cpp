@@ -192,7 +192,9 @@ void test_xy_phase_uses_one_contiguous_run() {
     TEST_ASSERT(mixed.valid && mixed.phase_valid && !mixed.points[32].valid);
     TEST_ASSERT_NEAR(mixed.estimated_phase_deg, 0.0, 1e-6);
 
-    for (size_t i : {size_t{15}, size_t{47}}) y[i] = std::numeric_limits<float>::quiet_NaN();
+    for (size_t i : {size_t{15}, size_t{47}}) {
+        y[i] = std::numeric_limits<float>::quiet_NaN();
+    }
     y[31] = std::numeric_limits<float>::quiet_NaN();
     const auto fragmented = XyProcessor::compute(x, rate, unit, y, rate, unit);
     TEST_ASSERT(fragmented.valid && !fragmented.phase_valid);

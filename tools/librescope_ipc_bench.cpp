@@ -54,7 +54,9 @@ ProcessUsage process_usage(qint64 pid) {
 #ifdef _WIN32
     HANDLE process = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid))
                          : GetCurrentProcess();
-    if (!process) return usage;
+    if (!process) {
+        return usage;
+    }
     FILETIME created, exited, kernel, user;
     if (GetProcessTimes(process, &created, &exited, &kernel, &user)) {
         const auto ticks = [](FILETIME t) {
@@ -63,9 +65,13 @@ ProcessUsage process_usage(qint64 pid) {
         usage.cpu_seconds = static_cast<double>(ticks(kernel) + ticks(user)) / 1e7;
     }
     PROCESS_MEMORY_COUNTERS memory{};
-    if (GetProcessMemoryInfo(process, &memory, sizeof(memory)))
-        usage.peak_rss_mib = static_cast<double>(memory.PeakWorkingSetSize) / (1024.0 * 1024.0);
-    if (pid) CloseHandle(process);
+    if (GetProcessMemoryInfo(process, &memory, sizeof(memory))) {
+        usage.peak_rss_mib =
+            static_cast<double>(memory.PeakWorkingSetSize) / (1024.0 * 1024.0);
+    }
+    if (pid) {
+        CloseHandle(process);
+    }
 #else
     const auto path = pid ? "/proc/" + std::to_string(pid) : std::string("/proc/self");
     std::ifstream stat(path + "/stat");
@@ -87,7 +93,9 @@ ProcessUsage process_usage(qint64 pid) {
 }
 
 double percentile(std::vector<double> values, double fraction) {
-    if (values.empty()) return 0;
+    if (values.empty()) {
+        return 0;
+    }
     std::sort(values.begin(), values.end());
     const auto index = static_cast<size_t>(fraction * static_cast<double>(values.size() - 1) + 0.5);
     return values[std::min(index, values.size() - 1)];
@@ -114,22 +122,41 @@ int main(int argc, char** argv) {
     for (int i = 2; i < argc; ++i) {
         const std::string arg = argv[i];
         const auto next = [&] { return i + 1 < argc ? std::atof(argv[++i]) : 0.0; };
-        if (arg == "--channels") load.channels = static_cast<int>(next());
-        else if (arg == "--rate") load.rate = static_cast<int>(next());
-        else if (arg == "--seconds") seconds = next();
-        else if (arg == "--interval-ms") interval_ms = static_cast<int>(next());
-        else if (arg == "--no-analysis") load.analysis = false;
-        else if (arg == "--record") load.record = true;
-        else if (arg == "--device" && i + 1 < argc) load.device = argv[++i];
-        else if (arg == "--mode" && i + 1 < argc) load.mode = argv[++i];
-        else if (arg == "--fft-points") load.analysis_points = static_cast<int>(next());
-        else if (arg == "--push") push_hz = (i + 1 < argc && argv[i + 1][0] != '-') ? static_cast<int>(next()) : 20;
-        else { std::cerr << "unknown argument " << arg << '\n'; return 2; }
+        if (arg == "--channels") {
+            load.channels = static_cast<int>(next());
+        } else if (arg == "--rate") {
+            load.rate = static_cast<int>(next());
+        } else if (arg == "--seconds") {
+            seconds = next();
+        } else if (arg == "--interval-ms") {
+            interval_ms = static_cast<int>(next());
+        } else if (arg == "--no-analysis") {
+            load.analysis = false;
+        } else if (arg == "--record") {
+            load.record = true;
+        } else if (arg == "--device" && i + 1 < argc) {
+            load.device = argv[++i];
+        } else if (arg == "--mode" && i + 1 < argc) {
+            load.mode = argv[++i];
+        } else if (arg == "--fft-points") {
+            load.analysis_points = static_cast<int>(next());
+        } else if (arg == "--push") {
+            push_hz = (i + 1 < argc && argv[i + 1][0] != '-')
+                          ? static_cast<int>(next())
+                          : 20;
+        } else {
+            std::cerr << "unknown argument " << arg << '\n';
+            return 2;
+        }
     }
-    if (load.channels < 1 || load.channels > 8) return 2;
+    if (load.channels < 1 || load.channels > 8) {
+        return 2;
+    }
 
     QTemporaryDir directory;
-    if (!directory.isValid()) return 2;
+    if (!directory.isValid()) {
+        return 2;
+    }
 #ifndef Q_OS_WIN
     QTemporaryDir runtime("/tmp/ls-bench-XXXXXX");
     if (!runtime.isValid() || !qputenv("XDG_RUNTIME_DIR", QFile::encodeName(runtime.path()))) return 2;
@@ -145,7 +172,9 @@ int main(int argc, char** argv) {
     bench::Client stream;
     QElapsedTimer wait;
     wait.start();
-    while (!stream.connect(endpoint) && wait.elapsed() < 5000) QThread::msleep(20);
+    while (!stream.connect(endpoint) && wait.elapsed() < 5000) {
+        QThread::msleep(20);
+    }
     if (!stream.connected()) { std::cerr << "connect failed\n"; return 1; }
 
     if (!stream.configure(load) || !stream.start(load)) {
@@ -160,10 +189,14 @@ int main(int argc, char** argv) {
     std::thread commands([&] {
         // The control connection lives on this thread: Qt sockets are thread affine.
         bench::Client control;
-        if (!control.connect(endpoint)) return;
+        if (!control.connect(endpoint)) {
+            return;
+        }
         while (running) {
             const auto begin = std::chrono::steady_clock::now();
-            if (!control.status()) break;
+            if (!control.status()) {
+                break;
+            }
             control_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
@@ -186,7 +219,9 @@ int main(int argc, char** argv) {
             bytes += result.bytes;
             if (result.fresh) { ++new_frames; samples += result.samples; }
         });
-        while (clock.elapsed() < seconds * 1000.0 && stream.connected()) stream.pump(50);
+        while (clock.elapsed() < seconds * 1000.0 && stream.connected()) {
+            stream.pump(50);
+        }
         interval_ms = 0;
     }
     while (push_hz == 0 && clock.elapsed() < seconds * 1000.0) {
@@ -231,6 +266,8 @@ int main(int argc, char** argv) {
                 daemon_after.peak_rss_mib, client_after.peak_rss_mib);
     stream.close();
     daemon.terminate();
-    if (!daemon.waitForFinished(3000)) daemon.kill();
+    if (!daemon.waitForFinished(3000)) {
+        daemon.kill();
+    }
     return 0;
 }

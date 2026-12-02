@@ -50,7 +50,9 @@ struct ChannelTransform {
     [[nodiscard]] constexpr RawSample physical_to_raw(float physical_value) const noexcept {
         const float val = inverted ? -physical_value : physical_value;
         const float denom = (v_per_lsb * cal_gain) * probe_attenuation;
-        if (denom == 0.0f) return static_cast<RawSample>(cal_zero);
+        if (denom == 0.0f) {
+            return static_cast<RawSample>(cal_zero);
+        }
         const float raw = cal_zero + ((val - cal_offset) / denom);
         return static_cast<RawSample>(std::clamp(raw, 0.0f, 4095.0f));
     }
@@ -60,8 +62,9 @@ inline void convert_adc_to_physical(std::span<const RawSample> counts, const Cha
                                     std::vector<VoltageSample>& physical) {
     physical.clear();
     physical.reserve(counts.size());
-    for (auto count : counts)
+    for (auto count : counts) {
         physical.push_back(transform.raw_to_physical(count));
+    }
 }
 
 struct ChannelStatistics {
@@ -163,7 +166,9 @@ struct SampleBatch {
     // The two representations describe the same channel samples. A partial
     // physical scan remains separate until its channel mapping is known.
     [[nodiscard]] size_t sample_count(size_t ch) const noexcept {
-        if (ch >= channels.size()) return 0;
+        if (ch >= channels.size()) {
+            return 0;
+        }
         return std::max(channels[ch].size(), raw_channels[ch].size());
     }
 
@@ -173,7 +178,9 @@ struct SampleBatch {
 
     [[nodiscard]] bool empty() const noexcept {
         for (size_t ch = 0; ch < channels.size(); ++ch) {
-            if (is_channel_active(ch)) return false;
+            if (is_channel_active(ch)) {
+                return false;
+            }
         }
         return true;
     }
@@ -184,13 +191,17 @@ struct SampleBatch {
 
     [[nodiscard]] size_t max_voltage_sample_count() const noexcept {
         size_t count = 0;
-        for (const auto& samples : channels) count = std::max(count, samples.size());
+        for (const auto &samples : channels) {
+            count = std::max(count, samples.size());
+        }
         return count;
     }
 
     // Converte amostras cruas para grandezas físicas com o ChannelTransform correspondente
     void apply_physical_conversion(size_t ch) {
-        if (ch >= channels.size() || raw_channels[ch].empty()) return;
+        if (ch >= channels.size() || raw_channels[ch].empty()) {
+            return;
+        }
         const auto& raw = raw_channels[ch];
         auto& phys = channels[ch];
         phys.resize(raw.size());
@@ -226,7 +237,9 @@ struct SampleBatch {
         std::span<const float> s, double sample_rate_hz, TimeQuality time_quality) noexcept {
         ChannelStatistics stats{};
         const size_t n = s.size();
-        if (n == 0) return stats;
+        if (n == 0) {
+            return stats;
+        }
 
         // 1. Extremos básicos e somas para média e RMS
         float min_v = std::numeric_limits<float>::infinity();
@@ -236,14 +249,22 @@ struct SampleBatch {
         size_t finite_count = 0;
 
         for (float v : s) {
-            if (!std::isfinite(v)) continue;
+            if (!std::isfinite(v)) {
+                continue;
+            }
             ++finite_count;
-            if (v < min_v) min_v = v;
-            if (v > max_v) max_v = v;
+            if (v < min_v) {
+                min_v = v;
+            }
+            if (v > max_v) {
+                max_v = v;
+            }
             sum += v;
             sum_sq += static_cast<double>(v) * v;
         }
-        if (finite_count == 0) return stats;
+        if (finite_count == 0) {
+            return stats;
+        }
 
         stats.valid = true;
         stats.min_volts = min_v;
@@ -267,10 +288,16 @@ struct SampleBatch {
             const double inv_bin_w = 100.0 / (double(max_v) - double(min_v));
 
             for (float v : s) {
-                if (!std::isfinite(v)) continue;
+                if (!std::isfinite(v)) {
+                    continue;
+                }
                 int bin = static_cast<int>((double(v) - double(min_v)) * inv_bin_w);
-                if (bin < 0) bin = 0;
-                if (bin > 99) bin = 99;
+                if (bin < 0) {
+                    bin = 0;
+                }
+                if (bin > 99) {
+                    bin = 99;
+                }
                 ++hist[bin];
                 bin_sum[bin] += v;
             }
@@ -372,8 +399,11 @@ struct SampleBatch {
             for (size_t i = 0; i < n; ++i) {
                 const double val = s[i];
                 if (state == State::Unknown) {
-                    if (val > thresh + h) state = State::High;
-                    else if (val < thresh - h) state = State::Low;
+                    if (val > thresh + h) {
+                        state = State::High;
+                    } else if (val < thresh - h) {
+                        state = State::Low;
+                    }
                     continue;
                 }
                 const double previous = s[i - 1];
@@ -383,11 +413,16 @@ struct SampleBatch {
                     crossing = -1.0;
                     continue;
                 }
-                if (rising ? previous <= thresh : previous >= thresh)
-                    crossing = static_cast<double>(i - 1) + (thresh - previous) / (val - previous);
-                if (rising ? val <= thresh + h : val >= thresh - h) continue;
-                if (crossing >= 0.0)
+                if (rising ? previous <= thresh : previous >= thresh) {
+                    crossing = static_cast<double>(i - 1) +
+                               (thresh - previous) / (val - previous);
+                }
+                if (rising ? val <= thresh + h : val >= thresh - h) {
+                    continue;
+                }
+                if (crossing >= 0.0) {
                     (rising ? rising_edges : falling_edges).push_back(crossing);
+                }
                 state = rising ? State::High : State::Low;
                 crossing = -1.0;
             }
@@ -415,8 +450,14 @@ struct SampleBatch {
             for (size_t i = 1; i < cycle_edges.size(); ++i) {
                 const double start = cycle_edges[i - 1];
                 const double end = cycle_edges[i];
-                while (opposite < opposite_edges.size() && opposite_edges[opposite] <= start) ++opposite;
-                if (opposite == opposite_edges.size() || opposite_edges[opposite] >= end) continue;
+                while (opposite < opposite_edges.size() &&
+                       opposite_edges[opposite] <= start) {
+                    ++opposite;
+                }
+                if (opposite == opposite_edges.size() ||
+                    opposite_edges[opposite] >= end) {
+                    continue;
+                }
                 const double first = opposite_edges[opposite] - start;
                 const double second = end - opposite_edges[opposite];
                 sum_high += starts_on_rising ? first : second;
@@ -454,8 +495,10 @@ struct SampleBatch {
                         const double b = s[i + 1];
                         cycle_sum_sq += (a * a + a * b + b * b) / 3.0;
                     }
-                    if (static_cast<double>(i) < end)
-                        cycle_sum_sq += partial_energy(i, static_cast<double>(i), end);
+                    if (static_cast<double>(i) < end) {
+                        cycle_sum_sq +=
+                            partial_energy(i, static_cast<double>(i), end);
+                    }
                     stats.cycle_rms_volts = static_cast<float>(std::sqrt(cycle_sum_sq / (end - start)));
                     stats.cycle_rms_valid = true;
                 }
@@ -482,16 +525,24 @@ struct SampleBatch {
                         return static_cast<double>(i - 1) + (level - previous) / (current - previous);
                     };
                     if (current > previous) {
-                        if (current >= v90) fall_start = -1.0;
-                        if (previous <= v10 && current > v10) rise_start = crossing(v10);
+                        if (current >= v90) {
+                            fall_start = -1.0;
+                        }
+                        if (previous <= v10 && current > v10) {
+                            rise_start = crossing(v10);
+                        }
                         if (rise_start >= 0.0 && previous < v90 && current >= v90) {
                             sum_rise += (crossing(v90) - rise_start) * dt;
                             ++count_rise;
                             rise_start = -1.0;
                         }
                     } else if (current < previous) {
-                        if (current <= v10) rise_start = -1.0;
-                        if (previous >= v90 && current < v90) fall_start = crossing(v90);
+                        if (current <= v10) {
+                            rise_start = -1.0;
+                        }
+                        if (previous >= v90 && current < v90) {
+                            fall_start = crossing(v90);
+                        }
                         if (fall_start >= 0.0 && previous > v10 && current <= v10) {
                             sum_fall += (crossing(v10) - fall_start) * dt;
                             ++count_fall;

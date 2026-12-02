@@ -43,7 +43,9 @@ struct AmrDocument {
     std::vector<AmrChannel> channels;
 
     [[nodiscard]] double duration_seconds(double sample_rate_hz) const noexcept {
-        if (sample_rate_hz <= 0.0 || points_per_channel == 0) return 0.0;
+        if (sample_rate_hz <= 0.0 || points_per_channel == 0) {
+            return 0.0;
+        }
         return static_cast<double>(points_per_channel) / sample_rate_hz;
     }
 };

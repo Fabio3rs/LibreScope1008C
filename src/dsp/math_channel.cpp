@@ -66,8 +66,12 @@ MathProcessor::derive_unit(MathOperator op, core::PhysicalUnit unit_a, core::Phy
 
     if (op == MathOperator::Multiply) {
         // Se uma for adimensional, o resultado herda a unidade da outra
-        if (unit_a == PhysicalUnit::Unitless) return {unit_b, ""};
-        if (unit_b == PhysicalUnit::Unitless) return {unit_a, ""};
+        if (unit_a == PhysicalUnit::Unitless) {
+            return {unit_b, ""};
+        }
+        if (unit_b == PhysicalUnit::Unitless) {
+            return {unit_a, ""};
+        }
 
         // V * A ou A * V -> W (Watts)
         if ((base_a == "V" && base_b == "A") || (base_a == "A" && base_b == "V")) {
@@ -88,7 +92,9 @@ MathProcessor::derive_unit(MathOperator op, core::PhysicalUnit unit_a, core::Phy
 
     if (op == MathOperator::Divide) {
         // Divisão por adimensional: preserva unidade de A
-        if (unit_b == PhysicalUnit::Unitless) return {unit_a, ""};
+        if (unit_b == PhysicalUnit::Unitless) {
+            return {unit_a, ""};
+        }
 
         // V / A -> Ω (Ohms)
         if (base_a == "V" && base_b == "A") {
@@ -118,13 +124,17 @@ namespace {
 
 float divide_sample(float numerator, float denominator, MathResult& result) {
     constexpr auto invalid = std::numeric_limits<float>::quiet_NaN();
-    if (!std::isfinite(numerator) || !std::isfinite(denominator)) return invalid;
+    if (!std::isfinite(numerator) || !std::isfinite(denominator)) {
+        return invalid;
+    }
     if (std::abs(denominator) < 1e-7f) {
         result.division_by_zero_occurred = true;
         return invalid;
     }
     const float quotient = numerator / denominator;
-    if (std::isfinite(quotient)) return quotient;
+    if (std::isfinite(quotient)) {
+        return quotient;
+    }
     result.division_overflow_occurred = true;
     return invalid;
 }
@@ -225,7 +235,9 @@ MathResult MathProcessor::compute(
                     }
                     break;
                 case MathOperator::Divide:
-                    for (size_t i = 0; i < len; ++i) r[i] = divide_sample(a[i], b[i], result);
+                    for (size_t i = 0; i < len; ++i) {
+                        r[i] = divide_sample(a[i], b[i], result);
+                    }
                     break;
                 default:
                     break;
@@ -251,7 +263,10 @@ MathResult MathProcessor::compute(
                     }
                     break;
                 case MathOperator::Divide:
-                    for (size_t i = 0; i < len; ++i) r[i] = divide_sample(a[i] * scale_a, b[i] * scale_b, result);
+                    for (size_t i = 0; i < len; ++i) {
+                        r[i] = divide_sample(a[i] * scale_a, b[i] * scale_b,
+                                             result);
+                    }
                     break;
                 default:
                     break;
@@ -364,7 +379,9 @@ MathResult MathProcessor::compute_scalar(
             }
             break;
         case MathOperator::Divide:
-            for (size_t i = 0; i < len; ++i) r[i] = divide_sample(a[i], scalar_b, result);
+            for (size_t i = 0; i < len; ++i) {
+                r[i] = divide_sample(a[i], scalar_b, result);
+            }
             break;
         case MathOperator::Invert:
             for (size_t i = 0; i < len; ++i) {

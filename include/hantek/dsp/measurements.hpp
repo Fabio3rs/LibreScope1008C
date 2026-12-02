@@ -131,7 +131,9 @@ public:
         double volt_div = 1.0,
         int16_t adc_span = 4095
     ) {
-        if (adc_span <= 0) return 0.0;
+        if (adc_span <= 0) {
+            return 0.0;
+        }
         return ((volt_div * 8.0) / static_cast<double>(adc_span)) * static_cast<double>(peak - trough);
     }
 
@@ -143,19 +145,31 @@ public:
         std::span<const float> samples,
         double dt
     ) {
-        if (samples.size() < 4 || !std::isfinite(dt) || dt <= 0.0) return std::nullopt;
+        if (samples.size() < 4 || !std::isfinite(dt) || dt <= 0.0) {
+            return std::nullopt;
+        }
         float vmin = std::numeric_limits<float>::infinity();
         float vmax = -std::numeric_limits<float>::infinity();
         size_t finite_count = 0;
         for (float v : samples) {
-            if (!std::isfinite(v)) continue;
+            if (!std::isfinite(v)) {
+                continue;
+            }
             ++finite_count;
-            if (v < vmin) vmin = v;
-            if (v > vmax) vmax = v;
+            if (v < vmin) {
+                vmin = v;
+            }
+            if (v > vmax) {
+                vmax = v;
+            }
         }
-        if (finite_count < 4) return std::nullopt;
+        if (finite_count < 4) {
+            return std::nullopt;
+        }
         const double vpp = static_cast<double>(vmax) - static_cast<double>(vmin);
-        if (vpp < 0.02) return std::nullopt;
+        if (vpp < 0.02) {
+            return std::nullopt;
+        }
 
         const double low_thresh = static_cast<double>(vmin) + vpp * 0.10;
         const double high_thresh = static_cast<double>(vmin) + vpp * 0.90;
@@ -205,19 +219,31 @@ public:
         std::span<const float> samples,
         double dt
     ) {
-        if (samples.size() < 4 || !std::isfinite(dt) || dt <= 0.0) return std::nullopt;
+        if (samples.size() < 4 || !std::isfinite(dt) || dt <= 0.0) {
+            return std::nullopt;
+        }
         float vmin = std::numeric_limits<float>::infinity();
         float vmax = -std::numeric_limits<float>::infinity();
         size_t finite_count = 0;
         for (float v : samples) {
-            if (!std::isfinite(v)) continue;
+            if (!std::isfinite(v)) {
+                continue;
+            }
             ++finite_count;
-            if (v < vmin) vmin = v;
-            if (v > vmax) vmax = v;
+            if (v < vmin) {
+                vmin = v;
+            }
+            if (v > vmax) {
+                vmax = v;
+            }
         }
-        if (finite_count < 4) return std::nullopt;
+        if (finite_count < 4) {
+            return std::nullopt;
+        }
         const double vpp = static_cast<double>(vmax) - static_cast<double>(vmin);
-        if (vpp < 0.02) return std::nullopt;
+        if (vpp < 0.02) {
+            return std::nullopt;
+        }
 
         const double low_thresh = static_cast<double>(vmin) + vpp * 0.10;
         const double high_thresh = static_cast<double>(vmin) + vpp * 0.90;
@@ -272,12 +298,20 @@ public:
         float max_v = -std::numeric_limits<float>::infinity();
         size_t finite_count = 0;
         for (float v : samples) {
-            if (!std::isfinite(v)) continue;
+            if (!std::isfinite(v)) {
+                continue;
+            }
             ++finite_count;
-            if (v < min_v) min_v = v;
-            if (v > max_v) max_v = v;
+            if (v < min_v) {
+                min_v = v;
+            }
+            if (v > max_v) {
+                max_v = v;
+            }
         }
-        if (finite_count < 4) return std::nullopt;
+        if (finite_count < 4) {
+            return std::nullopt;
+        }
         const double vpp = static_cast<double>(max_v) - static_cast<double>(min_v);
         if (vpp < 0.02) {
             return std::nullopt; // Sinal muito fraco ou DC
@@ -312,7 +346,9 @@ public:
             }
         }
 
-        if (start_idx < 0.0 || fall_idx < 0.0 || next_rise_idx < 0.0) return std::nullopt;
+        if (start_idx < 0.0 || fall_idx < 0.0 || next_rise_idx < 0.0) {
+            return std::nullopt;
+        }
 
         PulseMeasurements m{};
         m.positive_width_sec = static_cast<float>((fall_idx - start_idx) * dt);
@@ -331,10 +367,14 @@ public:
         core::TriggerSlope slope,
         float level_volts
     ) {
-        if (samples.size() < 2 || !std::isfinite(level_volts)) return std::nullopt;
+        if (samples.size() < 2 || !std::isfinite(level_volts)) {
+            return std::nullopt;
+        }
 
         for (size_t i = 1; i < samples.size(); ++i) {
-            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) continue;
+            if (!std::isfinite(samples[i - 1]) || !std::isfinite(samples[i])) {
+                continue;
+            }
             if (slope == core::TriggerSlope::Rising) {
                 if (samples[i - 1] <= level_volts && samples[i] > level_volts) {
                     return i;
@@ -350,7 +390,9 @@ public:
 
     // Decimação por média de bloco para renderização responsiva
     static std::vector<float> decimate(std::span<const float> input, size_t target_points) {
-        if (input.empty() || target_points == 0) return {};
+        if (input.empty() || target_points == 0) {
+            return {};
+        }
         if (input.size() <= target_points) {
             return std::vector<float>(input.begin(), input.end());
         }
@@ -362,7 +404,9 @@ public:
         for (size_t i = 0; i < target_points; ++i) {
             size_t start = static_cast<size_t>(i * step);
             size_t end = std::min(static_cast<size_t>((i + 1) * step), input.size());
-            if (start >= end) start = end - 1;
+            if (start >= end) {
+                start = end - 1;
+            }
 
             double sum = 0.0;
             for (size_t j = start; j < end; ++j) {
@@ -409,8 +453,12 @@ public:
     }
 
     static std::vector<float> interpolate_linear_2x(std::span<const float> input) {
-        if (input.empty()) return {};
-        if (input.size() == 1) return {input[0]};
+        if (input.empty()) {
+            return {};
+        }
+        if (input.size() == 1) {
+            return {input[0]};
+        }
         return interpolate_linear(input, input.size() * 2 - 1);
     }
 };

@@ -107,13 +107,19 @@ void test_square_wave_with_overshoot_and_preshoot() {
         if (phase < 60) {
             // Nivel alto nominal = 3.0 V (duty 30%)
             // Simula overshoot de 20% no inicio do pulso (pico de 3.4 V sobre Vamp = 2.0 V)
-            if (phase < 5) sq[i] = 3.4f;
-            else sq[i] = 3.0f;
+            if (phase < 5) {
+                sq[i] = 3.4f;
+            } else {
+                sq[i] = 3.0f;
+            }
         } else {
             // Nivel baixo nominal = 1.0 V
             // Simula preshoot de 10% pouco antes da subida (vale de 0.8 V)
-            if (phase >= period_pts - 5) sq[i] = 0.8f;
-            else sq[i] = 1.0f;
+            if (phase >= period_pts - 5) {
+                sq[i] = 0.8f;
+            } else {
+                sq[i] = 1.0f;
+            }
         }
     }
 
@@ -231,13 +237,17 @@ void test_pulse_measurement_ignores_incomplete_cycle() {
 
 void test_cycle_rms_integrates_linear_segments() {
     std::vector<float> signal;
-    for (int i = 0; i < 10; ++i) signal.insert(signal.end(), {-0.5f, 0.5f, 1.5f, 0.5f});
+    for (int i = 0; i < 10; ++i) {
+        signal.insert(signal.end(), {-0.5f, 0.5f, 1.5f, 0.5f});
+    }
     const auto stats = SignalProcessor::calculate_all_measurements(signal, 4000.0);
     TEST_ASSERT(stats.cycle_rms_valid);
     TEST_ASSERT_NEAR(stats.cycle_rms_volts, std::sqrt(0.25f + 1.0f / 3.0f), 1e-6f);
 
     signal.clear();
-    for (int i = 0; i < 10; ++i) signal.insert(signal.end(), {-1.0f, -0.25f, 1.0f, 0.75f});
+    for (int i = 0; i < 10; ++i) {
+        signal.insert(signal.end(), {-1.0f, -0.25f, 1.0f, 0.75f});
+    }
     signal.insert(signal.end(), {std::numeric_limits<float>::quiet_NaN(), 10.0f});
     const auto fractional = SignalProcessor::calculate_all_measurements(signal, 4000.0);
     TEST_ASSERT(fractional.cycle_rms_valid);
@@ -248,10 +258,15 @@ void test_pulse_width_uses_interpolated_midpoint() {
     std::vector<float> signal(5000);
     for (size_t i = 0; i < signal.size(); ++i) {
         const size_t phase = i % 1000;
-        if (phase < 400) signal[i] = float(phase) / 100.0f;
-        else if (phase < 550) signal[i] = 4.0f;
-        else if (phase < 650) signal[i] = float(650 - phase) / 25.0f;
-        else signal[i] = 0.0f;
+        if (phase < 400) {
+            signal[i] = float(phase) / 100.0f;
+        } else if (phase < 550) {
+            signal[i] = 4.0f;
+        } else if (phase < 650) {
+            signal[i] = float(650 - phase) / 25.0f;
+        } else {
+            signal[i] = 0.0f;
+        }
     }
     const auto stats = SignalProcessor::calculate_all_measurements(signal, 100'000.0);
     TEST_ASSERT(stats.pulse_valid);
@@ -361,8 +376,9 @@ void test_oscilloscope_controller_get_measurement_all_twenty() {
     TEST_ASSERT(controller.getMeasurement(99, "vpp") == "---");
 
     batch.channels[0].resize(501);
-    for (size_t i = 0; i < batch.channels[0].size(); ++i)
+    for (size_t i = 0; i < batch.channels[0].size(); ++i) {
         batch.channels[0][i] = static_cast<float>(i) / 125.0f;
+    }
     controller.update_channel_measurements(batch);
     TEST_ASSERT(controller.getMeasurement(0, "rise") != "---");
     TEST_ASSERT(controller.getMeasurement(0, "fall") == "---");

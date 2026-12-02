@@ -114,7 +114,9 @@ storage::WaveformExportData make_sample_data(size_t n_points = 2000, double samp
 
 void test_report_measurements_follow_selection() {
     auto data = make_sample_data(100, 1000.0);
-    for (size_t i = 1; i < data.channels.size(); ++i) data.channels[i].active = false;
+    for (size_t i = 1; i < data.channels.size(); ++i) {
+        data.channels[i].active = false;
+    }
     auto& channel = data.channels[0];
     channel.unit.clear();
     channel.samples.assign(100, 20.0f);
@@ -166,7 +168,9 @@ void test_report_measurements_follow_selection() {
 
 void test_report_plot_breaks_at_gap() {
     storage::WaveformExportData data;
-    for (auto& channel : data.channels) channel.active = false;
+    for (auto &channel : data.channels) {
+        channel.active = false;
+    }
     auto& channel = data.channels[0];
     channel.active = true;
     channel.color = "#FF0000";
@@ -181,7 +185,10 @@ void test_report_plot_breaks_at_gap() {
         for (int y = 60; y < 340; ++y) {
             for (int x = left; x < right; ++x) {
                 const auto color = image.pixelColor(x, y);
-                if (color.red() > 180 && color.green() < 70 && color.blue() < 70) return true;
+                if (color.red() > 180 && color.green() < 70 &&
+                    color.blue() < 70) {
+                    return true;
+                }
             }
         }
         return false;
@@ -326,8 +333,12 @@ void test_multiple_channels_and_reference() {
     for (int y = 44; y < aligned.height() - 54; ++y) {
         for (int x = 64; x < aligned.width() - 34; ++x) {
             if (aligned.pixel(x, y) == reference_color) {
-                if (x < midpoint - 8) ++left_reference_pixels;
-                if (x > midpoint + 8) ++right_reference_pixels;
+                if (x < midpoint - 8) {
+                    ++left_reference_pixels;
+                }
+                if (x > midpoint + 8) {
+                    ++right_reference_pixels;
+                }
             }
         }
     }
@@ -480,7 +491,9 @@ void test_data_table_exports() {
 
     std::string last_line;
     while (std::getline(crop_in, line)) {
-        if (!line.empty()) last_line = line;
+        if (!line.empty()) {
+            last_line = line;
+        }
     }
     double t_last = first_column(last_line);
     assert(std::abs(t_last - 0.005) < 1e-9);

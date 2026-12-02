@@ -26,11 +26,15 @@ core::DeviceError indexed_read_error(ReadError error) {
 
 size_t cached_batch_bytes(const core::SampleBatch& batch) {
     size_t bytes = sizeof(batch) + batch.trailing_adc_words.capacity() * sizeof(core::RawSample);
-    if (!batch.session_id.empty()) bytes += batch.session_id.capacity() + 1;
-    for (const auto& channel : batch.channels)
+    if (!batch.session_id.empty()) {
+        bytes += batch.session_id.capacity() + 1;
+    }
+    for (const auto &channel : batch.channels) {
         bytes += channel.capacity() * sizeof(core::VoltageSample);
-    for (const auto& channel : batch.raw_channels)
+    }
+    for (const auto &channel : batch.raw_channels) {
         bytes += channel.capacity() * sizeof(core::RawSample);
+    }
     return bytes;
 }
 
@@ -42,7 +46,9 @@ double segment_sample_rate(const CaptureFileHeader& header) {
 } // namespace
 
 std::optional<uint64_t> CaptureWindowSpan::estimated_host_time_ns(uint64_t offset) const noexcept {
-    if (offset >= sample_count) return std::nullopt;
+    if (offset >= sample_count) {
+        return std::nullopt;
+    }
     return estimate_block_host_time_ns(block_timestamp_ns, static_cast<long double>(block_offset) + offset,
                                        sample_rate_hz, time_quality);
 }
@@ -78,7 +84,9 @@ IndexedCaptureReader::IndexedCaptureReader(IndexedCaptureReader&& other) noexcep
 }
 
 IndexedCaptureReader& IndexedCaptureReader::operator=(IndexedCaptureReader&& other) noexcept {
-    if (this == &other) return *this;
+    if (this == &other) {
+        return *this;
+    }
     std::scoped_lock lock(mutex_, other.mutex_);
     close();
     is_open_ = other.is_open_;
@@ -137,7 +145,9 @@ size_t IndexedCaptureReader::total_blocks() const noexcept {
 
 uint64_t IndexedCaptureReader::total_samples_per_channel() const noexcept {
     std::lock_guard lock(mutex_);
-    if (entries_.empty()) return 0;
+    if (entries_.empty()) {
+        return 0;
+    }
     return sample_end_at(entries_.size() - 1);
 }
 
@@ -148,7 +158,9 @@ double IndexedCaptureReader::sample_rate_hz() const noexcept {
 double IndexedCaptureReader::sample_rate_hz_at(uint64_t sample_index) const noexcept {
     std::lock_guard lock(mutex_);
     const auto block = seek_by_sample_index(sample_index);
-    if (!block) return 0.0;
+    if (!block) {
+        return 0.0;
+    }
     return segment_sample_rate(segments_[segment_at(*block)].header);
 }
 
@@ -156,8 +168,9 @@ uint8_t IndexedCaptureReader::channel_mask() const noexcept {
     std::lock_guard lock(mutex_);
     uint8_t mask = 0;
     for (const auto& segment : segments_) {
-        if (segment.total_samples_per_channel)
+        if (segment.total_samples_per_channel) {
             mask |= segment.header.active_channels_mask;
+        }
     }
     return mask;
 }
@@ -165,14 +178,20 @@ uint8_t IndexedCaptureReader::channel_mask() const noexcept {
 uint8_t IndexedCaptureReader::channel_mask(uint64_t start, uint64_t count) const noexcept {
     std::lock_guard lock(mutex_);
     const auto first = seek_by_sample_index(start);
-    if (!first || count == 0) return 0;
+    if (!first || count == 0) {
+        return 0;
+    }
     uint8_t mask = 0;
     for (size_t i = segment_at(*first); i < segments_.size(); ++i) {
         const auto& segment = segments_[i];
         const auto offset = segment.start_global_sample;
-        if (offset >= start && offset - start >= count) break;
-        if (segment.total_samples_per_channel && offset + segment.total_samples_per_channel > start)
+        if (offset >= start && offset - start >= count) {
+            break;
+        }
+        if (segment.total_samples_per_channel &&
+            offset + segment.total_samples_per_channel > start) {
             mask |= segment.header.active_channels_mask;
+        }
     }
     return mask;
 }
@@ -182,20 +201,31 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
     std::lock_guard lock(mutex_);
     std::array<core::PhysicalUnit, 8> units{};
     const auto first = seek_by_sample_index(start);
-    if (!first || count == 0) return units;
+    if (!first || count == 0) {
+        return units;
+    }
 
     uint8_t seen = 0;
     for (size_t i = segment_at(*first); i < segments_.size(); ++i) {
         const auto& segment = segments_[i];
         const auto offset = segment.start_global_sample;
-        if (offset >= start && offset - start >= count) break;
-        if (!segment.total_samples_per_channel || offset + segment.total_samples_per_channel <= start) continue;
+        if (offset >= start && offset - start >= count) {
+            break;
+        }
+        if (!segment.total_samples_per_channel ||
+            offset + segment.total_samples_per_channel <= start) {
+            continue;
+        }
         const auto selected = segment.header.active_channels_mask & mask;
         const auto& segment_units = segment.channel_units;
         for (size_t ch = 0; ch < units.size(); ++ch) {
             const auto bit = static_cast<uint8_t>(1u << ch);
-            if (!(selected & bit)) continue;
-            if ((seen & bit) && units[ch] != segment_units[ch]) return std::nullopt;
+            if (!(selected & bit)) {
+                continue;
+            }
+            if ((seen & bit) && units[ch] != segment_units[ch]) {
+                return std::nullopt;
+            }
             units[ch] = segment_units[ch];
             seen |= bit;
         }
@@ -205,14 +235,19 @@ std::optional<std::array<core::PhysicalUnit, 8>> IndexedCaptureReader::channel_u
 
 std::vector<uint64_t> IndexedCaptureReader::terminal_gap_offsets() const {
     std::lock_guard lock(mutex_);
-    if (empty_session_terminal_gap_) return {0};
+    if (empty_session_terminal_gap_) {
+        return {0};
+    }
     std::vector<uint64_t> offsets;
     for (const auto& segment : segments_) {
-        if (!segment.terminal_gap) continue;
+        if (!segment.terminal_gap) {
+            continue;
+        }
         const auto end = segment.start_global_sample + segment.total_samples_per_channel;
         // Interrupted empty segments can share the previous segment's boundary.
-        if (offsets.empty() || offsets.back() != end)
+        if (offsets.empty() || offsets.back() != end) {
             offsets.push_back(end);
+        }
     }
     return offsets;
 }
@@ -223,23 +258,33 @@ bool IndexedCaptureReader::has_terminal_gap_at_end() const {
 }
 
 bool IndexedCaptureReader::has_terminal_gap_at_end_locked() const noexcept {
-    if (empty_session_terminal_gap_) return true;
+    if (empty_session_terminal_gap_) {
+        return true;
+    }
     for (auto segment = segments_.rbegin(); segment != segments_.rend(); ++segment) {
-        if (segment->terminal_gap) return true;
-        if (segment->total_samples_per_channel != 0) break;
+        if (segment->terminal_gap) {
+            return true;
+        }
+        if (segment->total_samples_per_channel != 0) {
+            break;
+        }
     }
     return false;
 }
 
 uint64_t IndexedCaptureReader::start_timestamp_ns() const noexcept {
     std::lock_guard lock(mutex_);
-    if (entries_.empty()) return 0;
+    if (entries_.empty()) {
+        return 0;
+    }
     return entries_.front().timestamp_ns();
 }
 
 uint64_t IndexedCaptureReader::end_timestamp_ns() const noexcept {
     std::lock_guard lock(mutex_);
-    if (entries_.empty()) return 0;
+    if (entries_.empty()) {
+        return 0;
+    }
     return entries_.back().timestamp_ns();
 }
 
@@ -270,29 +315,38 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     const std::filesystem::path& manifest_path, const std::atomic<bool>* cancel) {
     std::lock_guard lock(mutex_);
     close();
-    if (cancel && cancel->load(std::memory_order_relaxed))
+    if (cancel && cancel->load(std::memory_order_relaxed)) {
         return std::unexpected(core::DeviceError::OperationCancelled);
+    }
 
     json11::Json json;
     {
         std::ifstream is(manifest_path);
-        if (!is.good()) return std::unexpected(core::DeviceError::DeviceNotFound);
+        if (!is.good()) {
+            return std::unexpected(core::DeviceError::DeviceNotFound);
+        }
         const std::string text((std::istreambuf_iterator<char>(is)), std::istreambuf_iterator<char>());
         std::string err;
         json = json11::Json::parse(text, err);
-        if (!err.empty()) return std::unexpected(core::DeviceError::InvalidParameter);
+        if (!err.empty()) {
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
     }
     const auto& version = json["manifest_version"];
     const bool identified = version.is_number() && version.number_value() == 2;
     if (json.object_items().contains("manifest_version") && !identified &&
-        (!version.is_number() || version.number_value() != 1))
+        (!version.is_number() || version.number_value() != 1)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const auto& session_uuid = json["session_uuid"].string_value();
-    if (identified && session_uuid.size() != 36)
+    if (identified && session_uuid.size() != 36) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     const auto& segments = json["segments"];
-    if (!segments.is_array()) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (!segments.is_array()) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const auto& segs_array = segments.array_items();
     const auto valid_segment_count = [](const json11::Json& value) {
         const auto count = value.number_value();
@@ -301,12 +355,15 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     };
     const auto& trailing_omitted = json["trailing_omitted_segments"];
     if (json.object_items().contains("trailing_omitted_segments") &&
-        !valid_segment_count(trailing_omitted))
+        !valid_segment_count(trailing_omitted)) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const bool has_omissions = trailing_omitted.number_value() > 0;
     if (segs_array.empty() &&
-        (!identified || !has_omissions || !json["final"].is_bool() || json["final"].bool_value()))
+        (!identified || !has_omissions || !json["final"].is_bool() ||
+         json["final"].bool_value())) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     uint64_t running_sample_offset = 0;
     uint64_t next_segment_index = 1;
@@ -323,14 +380,17 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
         std::filesystem::path seg_path;
         try {
             seg_path = std::filesystem::path(std::u8string(path.begin(), path.end()));
-            if (!seg_path.empty() && seg_path.is_relative())
+            if (!seg_path.empty() && seg_path.is_relative()) {
                 seg_path = manifest_path.parent_path() / seg_path;
+            }
             if (!name.empty()) {
                 auto sibling = manifest_path.parent_path() /
                     std::filesystem::path(std::u8string(name.begin(), name.end()));
                 std::error_code error;
-                if (std::filesystem::is_regular_file(sibling, error) || seg_path.empty())
+                if (std::filesystem::is_regular_file(sibling, error) ||
+                    seg_path.empty()) {
                     seg_path = std::move(sibling);
+                }
             }
         } catch (const std::filesystem::filesystem_error&) {
             close();
@@ -406,8 +466,11 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::open_session(
     }
 
     if (has_omissions) {
-        if (segments_.empty()) empty_session_terminal_gap_ = true;
-        else segments_.back().terminal_gap = true;
+        if (segments_.empty()) {
+            empty_session_terminal_gap_ = true;
+        } else {
+            segments_.back().terminal_gap = true;
+        }
     }
     index_timestamp_order();
     is_open_ = true;
@@ -426,19 +489,24 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     std::optional<std::string_view> manifest_session,
     uint32_t manifest_segment_index
 ) {
-    if (cancel && cancel->load(std::memory_order_relaxed))
+    if (cancel && cancel->load(std::memory_order_relaxed)) {
         return std::unexpected(core::DeviceError::OperationCancelled);
-    if (segment_idx > std::numeric_limits<uint32_t>::max())
+    }
+    if (segment_idx > std::numeric_limits<uint32_t>::max()) {
         return std::unexpected(core::DeviceError::InvalidParameter);
-    if (const auto opened = reader.open(path); !opened)
+    }
+    if (const auto opened = reader.open(path); !opened) {
         return std::unexpected(indexed_read_error(opened.error()));
+    }
     const auto& identity = reader.segment_identity();
     // A direct file has no manifest constraint. An empty UUID denotes a legacy manifest.
     if (manifest_session) {
         const bool matches = identity ?
             identity->index == manifest_segment_index && format_session_uuid(identity->session_uuid) == *manifest_session :
             manifest_session->empty();
-        if (!matches) return std::unexpected(core::DeviceError::InvalidParameter);
+        if (!matches) {
+            return std::unexpected(core::DeviceError::InvalidParameter);
+        }
     }
 
     const auto& header = reader.header();
@@ -448,18 +516,24 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     };
     if (expected_crc) {
         accumulate_crc(header);
-        if (reader.transform_extension()) accumulate_crc(*reader.transform_extension());
-        if (reader.segment_identity()) accumulate_crc(encode_segment_identity(*reader.segment_identity()));
+        if (reader.transform_extension()) {
+            accumulate_crc(*reader.transform_extension());
+        }
+        if (reader.segment_identity()) {
+            accumulate_crc(encode_segment_identity(*reader.segment_identity()));
+        }
     }
     const size_t first_entry_idx = entries_.size();
     const uint64_t start_sample = running_sample_offset;
     const bool raw = has_extended_capture_header(header.version) &&
                      header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     std::optional<uint64_t> expected;
-    if (has_extended_capture_header(header.version) && (header.reserved_flags & HAS_FIRST_SEQUENCE))
+    if (has_extended_capture_header(header.version) &&
+        (header.reserved_flags & HAS_FIRST_SEQUENCE)) {
         expected = static_cast<uint64_t>(header.first_sequence);
-    else if (!entries_.empty())
+    } else if (!entries_.empty()) {
         expected = sequence_at(entries_.size() - 1) + 1;
+    }
 
     bool terminal_gap = false;
     uint64_t offset = header.header_size;
@@ -473,7 +547,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
             const size_t channel_bytes = block.points_per_channel * sample_bytes;
             size_t channel_start = 0;
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
-                if (!(header.active_channels_mask & (1u << ch))) continue;
+                if (!(header.active_channels_mask & (1u << ch))) {
+                    continue;
+                }
                 const size_t begin = std::max(channel_start, offset);
                 channel_start += channel_bytes;
                 const size_t end = std::min(channel_start, offset + chunk.size());
@@ -485,7 +561,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                         value = code;
                     } else {
                         std::memcpy(&value, chunk.data() + pos - offset, sizeof(value));
-                        if (!std::isfinite(value)) continue;
+                        if (!std::isfinite(value)) {
+                            continue;
+                        }
                     }
                     envelope.min_volts[ch] = std::min(envelope.min_volts[ch], value);
                     envelope.max_volts[ch] = std::max(envelope.max_volts[ch], value);
@@ -494,8 +572,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         };
     }
     for (;;) {
-        if (cancel && cancel->load(std::memory_order_relaxed))
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
             return std::unexpected(core::DeviceError::OperationCancelled);
+        }
         BlockHeader b_hdr{};
         if (visit_payload) {
             envelope.min_volts.fill(infinity);
@@ -504,12 +583,16 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
         const auto decoded = reader.decode_next_block(nullptr, nullptr, false, &b_hdr, segment_crc, visit_payload);
         if (!decoded) {
             if (decoded.error() == ReadError::SequenceGap) {
-                if (expected_crc) accumulate_crc(USB_GAP_TRAILER);
+                if (expected_crc) {
+                    accumulate_crc(USB_GAP_TRAILER);
+                }
                 terminal_gap = true;
                 break;
             }
             if (decoded.error() == ReadError::EndOfFile) {
-                if (expected_crc && reader.completion_trailer()) accumulate_crc(*reader.completion_trailer());
+                if (expected_crc && reader.completion_trailer()) {
+                    accumulate_crc(*reader.completion_trailer());
+                }
                 break;
             }
             return std::unexpected(indexed_read_error(decoded.error()));
@@ -529,8 +612,10 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 
         append_attributes({b_hdr.trailing_adc_words, b_hdr.physical_scan_width, gap_before, b_hdr.flags});
         if (header.version >= CAPTURE_FORMAT_VERSION_3 &&
-            decode_block_time_quality(b_hdr.flags) == core::TimeQuality::Unknown)
+            decode_block_time_quality(b_hdr.flags) ==
+                core::TimeQuality::Unknown) {
             elapsed_timing_known_ = false;
+        }
         if (envelope_mode_ != EnvelopeMode::Skip) {
             for (size_t ch = 0; ch < envelope.min_volts.size(); ++ch) {
                 auto& minimum = envelope.min_volts[ch];
@@ -564,27 +649,35 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
                 overview_blocks_per_envelope_ *= 2;
             }
             if (envelope_mode_ == EnvelopeMode::Build ||
-                entries_.size() % overview_blocks_per_envelope_ == 0)
+                entries_.size() % overview_blocks_per_envelope_ == 0) {
                 envelopes_.push_back(envelope);
-            else
+            } else {
                 merge(envelopes_.back(), envelope);
+            }
         }
 
-        if (b_hdr.points_per_channel > std::numeric_limits<uint64_t>::max() - running_sample_offset)
+        if (b_hdr.points_per_channel >
+            std::numeric_limits<uint64_t>::max() - running_sample_offset) {
             return std::unexpected(core::DeviceError::IoError);
+        }
         const uint64_t block_bytes = sizeof(BlockHeader) + static_cast<uint64_t>(b_hdr.payload_bytes);
-        if (block_bytes > std::numeric_limits<uint64_t>::max() - offset)
+        if (block_bytes > std::numeric_limits<uint64_t>::max() - offset) {
             return std::unexpected(core::DeviceError::IoError);
+        }
         offset += block_bytes;
         running_sample_offset += b_hdr.points_per_channel;
         if (sequence_runs_.empty() ||
-            sequence_runs_.back().first_sequence + (entries_.size() - sequence_runs_.back().first_block) != b_hdr.seq_id)
+            sequence_runs_.back().first_sequence +
+                    (entries_.size() - sequence_runs_.back().first_block) !=
+                b_hdr.seq_id) {
             sequence_runs_.push_back({entries_.size(), b_hdr.seq_id});
+        }
         entries_.push_back(entry);
     }
 
-    if (expected_crc && file_crc != *expected_crc)
+    if (expected_crc && file_crc != *expected_crc) {
         return std::unexpected(core::DeviceError::IoError);
+    }
 
     IndexedSegment seg;
     seg.index = segment_idx;
@@ -592,8 +685,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
     seg.header = header;
     if (reader.transform_extension()) {
         seg.transform_crc32 = reader.transform_extension()->crc32;
-        for (size_t ch = 0; ch < seg.channel_units.size(); ++ch)
+        for (size_t ch = 0; ch < seg.channel_units.size(); ++ch) {
             seg.channel_units[ch] = reader.raw_transform(ch).unit;
+        }
     }
     seg.start_global_sample = start_sample;
     seg.total_samples_per_channel = running_sample_offset - start_sample;
@@ -611,7 +705,9 @@ std::expected<void, core::DeviceError> IndexedCaptureReader::index_segment_file(
 
 void IndexedCaptureReader::index_timestamp_order() {
     const auto stamp = &StoredBlock::timestamp_ns;
-    if (std::ranges::is_sorted(entries_, {}, stamp)) return;
+    if (std::ranges::is_sorted(entries_, {}, stamp)) {
+        return;
+    }
     timestamp_order_.resize(entries_.size());
     std::iota(timestamp_order_.begin(), timestamp_order_.end(), size_t{0});
     std::ranges::sort(timestamp_order_, [&](size_t left, size_t right) {
@@ -621,7 +717,9 @@ void IndexedCaptureReader::index_timestamp_order() {
 
 std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp_ns) const {
     std::lock_guard lock(mutex_);
-    if (entries_.empty()) return std::nullopt;
+    if (entries_.empty()) {
+        return std::nullopt;
+    }
 
     if (!timestamp_order_.empty()) {
         const auto it = std::ranges::upper_bound(timestamp_order_, timestamp_ns, {},
@@ -634,35 +732,47 @@ std::optional<size_t> IndexedCaptureReader::seek_by_timestamp(uint64_t timestamp
             return val < e.timestamp_ns();
         });
 
-    if (it == entries_.begin()) return 0;
+    if (it == entries_.begin()) {
+        return 0;
+    }
     return std::distance(entries_.begin(), it - 1);
 }
 
 std::optional<size_t> IndexedCaptureReader::seek_by_sample_index(uint64_t sample_index) const {
     std::lock_guard lock(mutex_);
-    if (entries_.empty()) return std::nullopt;
+    if (entries_.empty()) {
+        return std::nullopt;
+    }
 
     const auto blocks = std::views::iota(size_t{0}, entries_.size());
     const auto it = std::ranges::upper_bound(blocks, sample_index, {}, [&](size_t block) {
         return sample_end_at(block);
     });
-    if (it == blocks.end()) return std::nullopt;
+    if (it == blocks.end()) {
+        return std::nullopt;
+    }
     return *it;
 }
 
 std::optional<size_t> IndexedCaptureReader::seek_by_elapsed_seconds(double seconds) const {
     std::lock_guard lock(mutex_);
-    if (!elapsed_timing_known_ || !std::isfinite(seconds) || seconds < 0) return std::nullopt;
+    if (!elapsed_timing_known_ || !std::isfinite(seconds) || seconds < 0) {
+        return std::nullopt;
+    }
 
     const auto segment = std::ranges::upper_bound(segments_, seconds, {}, &IndexedSegment::elapsed_end_seconds);
-    if (segment == segments_.end()) return std::nullopt;
+    if (segment == segments_.end()) {
+        return std::nullopt;
+    }
     const auto blocks = std::views::iota(segment->first_entry_idx, segment->first_entry_idx + segment->entry_count);
     const auto rate = segment_sample_rate(segment->header);
     const auto block = std::ranges::upper_bound(blocks, seconds, {}, [&](size_t index) {
         return segment->elapsed_start_seconds +
             static_cast<double>(sample_offset_at(index) - segment->start_global_sample) / rate;
     });
-    if (block == blocks.begin()) return std::nullopt;
+    if (block == blocks.begin()) {
+        return std::nullopt;
+    }
     return *(block - 1);
 }
 
@@ -683,11 +793,17 @@ void IndexedCaptureReader::append_attributes(BlockAttributes attributes) {
         return;
     }
     const size_t block = entries_.size();
-    if (attributes != (attribute_runs_.empty() ? BlockAttributes{} : attribute_runs_.back().attributes))
+    if (attributes != (attribute_runs_.empty()
+                           ? BlockAttributes{}
+                           : attribute_runs_.back().attributes)) {
         attribute_runs_.push_back({block, attributes});
+    }
     // Switch once runs are more expensive than storing four bytes per block.
-    if (block < 4096 || attribute_runs_.size() <= block / (sizeof(AttributeRun) / sizeof(BlockAttributes)))
+    if (block < 4096 ||
+        attribute_runs_.size() <=
+            block / (sizeof(AttributeRun) / sizeof(BlockAttributes))) {
         return;
+    }
     auto run = attribute_runs_.begin();
     BlockAttributes current{};
     for (size_t i = 0; i <= block; ++i) {
@@ -701,7 +817,9 @@ void IndexedCaptureReader::append_attributes(BlockAttributes attributes) {
 }
 
 IndexedCaptureReader::BlockAttributes IndexedCaptureReader::attributes_at(size_t block) const {
-    if (!dense_attributes_.empty()) return dense_attributes_[block];
+    if (!dense_attributes_.empty()) {
+        return dense_attributes_[block];
+    }
     const auto run = std::ranges::upper_bound(attribute_runs_, block, {}, &AttributeRun::first_block);
     return run == attribute_runs_.begin() ? BlockAttributes{} : (run - 1)->attributes;
 }
@@ -710,8 +828,10 @@ void IndexedCaptureReader::append_offset_high(uint64_t file_offset, uint64_t sam
     const OffsetRun next{entries_.size(), static_cast<uint32_t>(file_offset >> 32),
                         static_cast<uint32_t>(sample_offset >> 32)};
     const auto prior = offset_runs_.empty() ? OffsetRun{} : offset_runs_.back();
-    if (next.file_high != prior.file_high || next.sample_high != prior.sample_high)
+    if (next.file_high != prior.file_high ||
+        next.sample_high != prior.sample_high) {
         offset_runs_.push_back(next);
+    }
 }
 
 IndexedCaptureReader::OffsetRun IndexedCaptureReader::offset_high_at(size_t block) const {
@@ -724,7 +844,9 @@ uint64_t IndexedCaptureReader::sample_offset_at(size_t block) const {
 }
 
 uint64_t IndexedCaptureReader::sample_end_at(size_t block) const {
-    if (block + 1 < entries_.size()) return sample_offset_at(block + 1);
+    if (block + 1 < entries_.size()) {
+        return sample_offset_at(block + 1);
+    }
     const auto& last = segments_.back();
     return last.start_global_sample + last.total_samples_per_channel;
 }
@@ -759,16 +881,24 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
     std::lock_guard lock(mutex_);
     out_min.clear();
     out_max.clear();
-    if (seek_targets) seek_targets->clear();
+    if (seek_targets) {
+        seek_targets->clear();
+    }
     if (envelopes_.empty()) {
-        if (gaps) gaps->clear();
+        if (gaps) {
+            gaps->clear();
+        }
         return;
     }
     const size_t ch = std::min(channel, size_t{7});
     const size_t group_width = overview_blocks_per_envelope_;
     const auto bins = max_bins ? std::min(max_bins, envelopes_.size()) : envelopes_.size();
-    if (gaps) gaps->assign(bins, false);
-    if (!bins) return;
+    if (gaps) {
+        gaps->assign(bins, false);
+    }
+    if (!bins) {
+        return;
+    }
     const bool terminal_gap = (gaps || seek_targets) && has_terminal_gap_at_end_locked();
     out_min.reserve(bins);
     out_max.reserve(bins);
@@ -788,13 +918,17 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
             const auto to = dense_attributes_.begin() + block_end;
             const auto gap = std::find_if(from, to, [](const BlockAttributes& attributes) { return attributes.gap_before; });
             has_gap = gap != to;
-            if (has_gap) target = first + static_cast<size_t>(gap - from);
+            if (has_gap) {
+                target = first + static_cast<size_t>(gap - from);
+            }
         } else if (gaps || seek_targets) {
             auto run = std::ranges::upper_bound(attribute_runs_, first, {}, &AttributeRun::first_block);
             has_gap = run != attribute_runs_.begin() && (run - 1)->attributes.gap_before;
             if (!has_gap) {
                 for (; run != attribute_runs_.end() && run->first_block < block_end; ++run) {
-                    if (!run->attributes.gap_before) continue;
+                    if (!run->attributes.gap_before) {
+                        continue;
+                    }
                     target = run->first_block;
                     has_gap = true;
                     break;
@@ -805,8 +939,12 @@ void IndexedCaptureReader::get_session_envelope(size_t channel, std::vector<floa
             target = block_end - 1;
             has_gap = true;
         }
-        if (gaps) (*gaps)[bin] = has_gap;
-        if (seek_targets) seek_targets->push_back(target);
+        if (gaps) {
+            (*gaps)[bin] = has_gap;
+        }
+        if (seek_targets) {
+            seek_targets->push_back(target);
+        }
         for (size_t i = begin; i < end; ++i) {
             minimum = std::min(minimum, envelopes_[i].min_volts[ch]);
             maximum = std::max(maximum, envelopes_[i].max_volts[ch]);
@@ -827,21 +965,28 @@ struct IndexedCaptureReader::DiskCursor {
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block_from_disk(
     size_t block_index, DiskCursor& cursor, std::optional<BlockSlice> slice) {
     const auto entry = block_metadata(block_index);
-    if (entry.segment_index >= segments_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (entry.segment_index >= segments_.size()) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
     const auto& seg = segments_[entry.segment_index];
     auto& reader = cursor.reader;
     if (cursor.segment != entry.segment_index) {
-        if (const auto opened = reader.open(seg.path); !opened)
+        if (const auto opened = reader.open(seg.path); !opened) {
             return std::unexpected(indexed_read_error(opened.error()));
-        if (reader.header().header_crc32 != seg.header.header_crc32 || reader.segment_identity() != seg.identity ||
-            (reader.transform_extension() ? reader.transform_extension()->crc32 : 0) != seg.transform_crc32)
+        }
+        if (reader.header().header_crc32 != seg.header.header_crc32 ||
+            reader.segment_identity() != seg.identity ||
+            (reader.transform_extension() ? reader.transform_extension()->crc32
+                                          : 0) != seg.transform_crc32) {
             return std::unexpected(core::DeviceError::IoError);
+        }
         cursor.segment = entry.segment_index;
         cursor.next_offset = reader.header().header_size;
     }
     if (cursor.next_offset != entry.file_offset &&
-        !reader.file_.seekg(static_cast<std::streamoff>(entry.file_offset)))
+        !reader.file_.seekg(static_cast<std::streamoff>(entry.file_offset))) {
         return std::unexpected(core::DeviceError::IoError);
+    }
 
     core::SampleBatch batch;
     BlockHeader header{};
@@ -849,22 +994,33 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     const bool raw = has_extended_capture_header(file_header.version) &&
                      file_header.sample_format == static_cast<uint8_t>(SampleStorageFormat::RawAdc12_Int16);
     const size_t sample_bytes = raw ? sizeof(core::RawSample) : sizeof(core::VoltageSample);
-    const auto visit_slice = [&](const BlockHeader& block, size_t offset, std::span<const uint8_t> chunk) {
-        if (block.points_per_channel != entry.points_per_channel) return;
+    const auto visit_slice = [&](const BlockHeader &block, size_t offset,
+                                 std::span<const uint8_t> chunk) {
+        if (block.points_per_channel != entry.points_per_channel) {
+            return;
+        }
         const size_t channel_bytes = block.points_per_channel * sample_bytes;
         size_t channel_start = 0;
         for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-            if (!(block.channel_mask & (1u << ch))) continue;
+            if (!(block.channel_mask & (1u << ch))) {
+                continue;
+            }
             const size_t start = channel_start;
             channel_start += channel_bytes;
-            if (!(slice->channel_mask & (1u << ch))) continue;
+            if (!(slice->channel_mask & (1u << ch))) {
+                continue;
+            }
             const size_t begin = std::max(start + slice->begin * sample_bytes, offset);
             const size_t end = std::min(start + slice->end * sample_bytes, offset + chunk.size());
-            if (begin >= end) continue;
+            if (begin >= end) {
+                continue;
+            }
             auto& values = batch.channels[ch];
             if (values.empty()) {
                 values.reserve(slice->end - slice->begin);
-                if (raw) batch.transforms[ch] = reader.raw_transform(ch);
+                if (raw) {
+                    batch.transforms[ch] = reader.raw_transform(ch);
+                }
             }
             for (size_t pos = begin; pos < end; pos += sample_bytes) {
                 float value;
@@ -887,18 +1043,27 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     }
     const auto decoded = reader.decode_next_block(&batch, nullptr, !slice, &header, nullptr, visit_payload,
                                                   /*include_session_id=*/!slice);
-    if (!decoded) return std::unexpected(indexed_read_error(decoded.error()));
-    if (header.seq_id != sequence_at(block_index) || header.timestamp_ns != entry.timestamp_ns ||
-        header.points_per_channel != entry.points_per_channel || header.flags != entry.flags ||
-        header.block_crc32 != entry.block_crc32 || header.trailing_adc_words != entry.trailing_adc_words ||
-        header.physical_scan_width != entry.physical_scan_width)
+    if (!decoded) {
+        return std::unexpected(indexed_read_error(decoded.error()));
+    }
+    if (header.seq_id != sequence_at(block_index) ||
+        header.timestamp_ns != entry.timestamp_ns ||
+        header.points_per_channel != entry.points_per_channel ||
+        header.flags != entry.flags ||
+        header.block_crc32 != entry.block_crc32 ||
+        header.trailing_adc_words != entry.trailing_adc_words ||
+        header.physical_scan_width != entry.physical_scan_width) {
         return std::unexpected(core::DeviceError::IoError);
+    }
 
     cursor.next_offset = entry.file_offset + sizeof(BlockHeader) + header.payload_bytes;
     batch.has_discontinuity = entry.gap_before;
     for (size_t ch = 0; ch < batch.channels.size(); ++ch) {
-        if (!batch.raw_channels[ch].empty())
-            core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
+        if (!batch.raw_channels[ch].empty()) {
+            core::convert_adc_to_physical(batch.raw_channels[ch],
+                                          batch.transforms[ch],
+                                          batch.channels[ch]);
+        }
     }
 
     return batch;
@@ -906,7 +1071,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
 
 std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_block(size_t block_index) {
     std::lock_guard lock(mutex_);
-    if (block_index >= entries_.size()) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (block_index >= entries_.size()) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     // Consulta no Cache LRU
     auto it = lru_map_.find(block_index);
@@ -920,11 +1087,15 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_b
     ++cache_misses_;
     DiskCursor cursor;
     auto disk_res = read_block_from_disk(block_index, cursor);
-    if (!disk_res) return disk_res;
+    if (!disk_res) {
+        return disk_res;
+    }
 
     // Mede tamanho em bytes do lote para o cache
     const auto batch_bytes = cached_batch_bytes(*disk_res);
-    if (batch_bytes > cache_limit_bytes_) return disk_res;
+    if (batch_bytes > cache_limit_bytes_) {
+        return disk_res;
+    }
 
     // Evicção LRU se exceder o teto de memória configurado
     while (current_cache_bytes_ > cache_limit_bytes_ - batch_bytes) {
@@ -954,14 +1125,19 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
     uint8_t channel_mask
 ) {
     std::lock_guard lock(mutex_);
-    if (spans) spans->clear();
+    if (spans) {
+        spans->clear();
+    }
     const auto available = total_samples_per_channel();
     if (count == 0 || channel_mask == 0 || (spans && max_display_points) ||
-        start_sample >= available || count > available - start_sample)
+        start_sample >= available || count > available - start_sample) {
         return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     auto start_block_opt = seek_by_sample_index(start_sample);
-    if (!start_block_opt) return std::unexpected(core::DeviceError::InvalidParameter);
+    if (!start_block_opt) {
+        return std::unexpected(core::DeviceError::InvalidParameter);
+    }
 
     size_t curr_block = *start_block_opt;
     const uint64_t end_sample = start_sample + count;
@@ -975,7 +1151,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
 
     while (curr_block < entries_.size() && samples_collected < count) {
         const auto entry = block_metadata(curr_block);
-        if (entry.global_sample_offset >= end_sample) break;
+        if (entry.global_sample_offset >= end_sample) {
+            break;
+        }
 
         const uint64_t block_start = entry.global_sample_offset;
         const uint64_t block_end = block_start + entry.points_per_channel;
@@ -1009,7 +1187,9 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
             const auto slice = read_slice
                 ? std::optional(BlockSlice{slice_begin, slice_end, channel_mask}) : std::nullopt;
             auto disk_res = read_block_from_disk(curr_block, cursor, slice);
-            if (!disk_res) return disk_res;
+            if (!disk_res) {
+                return disk_res;
+            }
             const auto batch_bytes = cached_batch_bytes(*disk_res);
             if (read_slice || batch_bytes > cache_limit_bytes_) {
                 uncached.emplace(std::move(*disk_res));
@@ -1041,23 +1221,31 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                 result.sample_rate_hz = span.sample_rate_hz;
                 // A v2 manifest verifies the same session UUID for every segment.
                 result.session_id = read_slice ? cursor.reader.session_id_ : batch.session_id;
-                if (take == count) result.time_quality = batch.time_quality;
+                if (take == count) {
+                    result.time_quality = batch.time_quality;
+                }
                 result.host_timestamp_ns = span.estimated_host_time_ns(0);
-                if (result.host_timestamp_ns)
-                    result.timestamp_seconds = static_cast<double>(*result.host_timestamp_ns) / 1e9;
+                if (result.host_timestamp_ns) {
+                    result.timestamp_seconds =
+                        static_cast<double>(*result.host_timestamp_ns) / 1e9;
+                }
             } else if (span.gap_before || result.sample_rate_hz != span.sample_rate_hz) {
                 // The individual spans retain their rates for segmented analysis and export.
                 result.sample_rate_hz = 0.0;
             }
             result.has_discontinuity |= span.gap_before;
             for (size_t ch = 0; ch < 8; ++ch) {
-                if (!(channel_mask & (1u << ch))) continue;
+                if (!(channel_mask & (1u << ch))) {
+                    continue;
+                }
                 auto& channel = result.channels[ch];
                 const auto& source = batch.channels[ch];
                 if (!source.empty()) {
                     const auto unit = batch.transforms[ch].unit;
                     if (!channel.empty() && result.transforms[ch].unit != unit) {
-                        if (spans) spans->clear();
+                        if (spans) {
+                            spans->clear();
+                        }
                         return std::unexpected(core::DeviceError::NotSupported);
                     }
                     result.transforms[ch].unit = unit;
@@ -1074,17 +1262,23 @@ std::expected<core::SampleBatch, core::DeviceError> IndexedCaptureReader::read_w
                     channel[samples_collected] = std::numeric_limits<float>::quiet_NaN();
                 }
             }
-            if (spans) spans->push_back(span);
+            if (spans) {
+                spans->push_back(span);
+            }
             samples_collected += take;
         }
         if (read_slice && uncached) {
             uncached->channels.swap(cursor.slice_channels);
-            for (auto& channel : cursor.slice_channels) channel.clear();
+            for (auto &channel : cursor.slice_channels) {
+                channel.clear();
+            }
         }
         ++curr_block;
     }
 
-    if (samples_collected != count) return std::unexpected(core::DeviceError::IoError);
+    if (samples_collected != count) {
+        return std::unexpected(core::DeviceError::IoError);
+    }
 
     if (max_display_points > 0 && samples_collected > max_display_points) {
         result.time_quality = core::TimeQuality::Unknown;

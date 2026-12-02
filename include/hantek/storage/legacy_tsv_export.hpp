@@ -46,21 +46,27 @@ public:
     }
 
     static void export_multi_channel(std::ostream& os, std::span<const ChannelExportData> channels, ExportFormat fmt) {
-        if (channels.empty()) return;
+        if (channels.empty()) {
+            return;
+        }
 
         char sep = (fmt == ExportFormat::Csv) ? ',' : '\t';
 
         // Cabeçalho unificado com nomes de canais
         for (size_t i = 0; i < channels.size(); ++i) {
             os << "CH" << channels[i].channel_id;
-            if (i + 1 < channels.size()) os << sep;
+            if (i + 1 < channels.size()) {
+                os << sep;
+            }
         }
         os << "\n";
 
         // Encontra o tamanho máximo
         size_t max_rows = 0;
         for (const auto& ch : channels) {
-            if (ch.samples.size() > max_rows) max_rows = ch.samples.size();
+            if (ch.samples.size() > max_rows) {
+                max_rows = ch.samples.size();
+            }
         }
 
         os << std::fixed << std::setprecision(4);
@@ -71,7 +77,9 @@ public:
                 } else {
                     os << "0.0000";
                 }
-                if (ch_idx + 1 < channels.size()) os << sep;
+                if (ch_idx + 1 < channels.size()) {
+                    os << sep;
+                }
             }
             os << "\n";
         }

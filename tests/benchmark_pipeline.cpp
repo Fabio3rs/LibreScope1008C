@@ -73,7 +73,9 @@ struct BenchmarkStats {
 
     static BenchmarkStats compute(const std::string& name, std::vector<double>& times_us, size_t total_bytes = 0, size_t total_samples = 0,
                                   size_t operations_per_timing = 1) {
-        if (times_us.empty()) return BenchmarkStats{name};
+        if (times_us.empty()) {
+            return BenchmarkStats{name};
+        }
 
         std::sort(times_us.begin(), times_us.end());
         double sum = std::accumulate(times_us.begin(), times_us.end(), 0.0);
@@ -137,7 +139,9 @@ std::vector<float> generate_synthetic_signal(size_t count, float freq = 1000.0f,
     for (size_t i = 0; i < count; ++i) {
         float t = i * dt;
         float v = 2.5f * std::sin(2.0f * 3.14159265f * freq * t);
-        if (i % 500 < 5) v += 3.0f; // spike transiente
+        if (i % 500 < 5) {
+            v += 3.0f; // spike transiente
+        }
         data[i] = v;
     }
     return data;
@@ -228,9 +232,14 @@ int main(int argc, char** argv) {
             cfg.enabled = ch < channel_count;
             cfg.range = hantek::core::VoltageRange::Range_20V;
             cfg.probe_attenuation = 1.0f;
-            if (!sim.configure_channel(ch, cfg)) return 1;
+            if (!sim.configure_channel(ch, cfg)) {
+                return 1;
+            }
         }
-        if (!sim.configure_sample_rate(hantek::core::SampleRateCode::Rate_200kSa)) return 1;
+        if (!sim.configure_sample_rate(
+                hantek::core::SampleRateCode::Rate_200kSa)) {
+            return 1;
+        }
 
         std::mutex cb_mutex;
         std::vector<double> times_us;
@@ -242,14 +251,20 @@ int main(int argc, char** argv) {
             std::lock_guard<std::mutex> lock(cb_mutex);
             if (last_time) {
                 times_us.push_back(std::chrono::duration<double, std::micro>(now - *last_time).count());
-                for (const auto& channel : batch.channels) total_samples += channel.size();
+                for (const auto &channel : batch.channels) {
+                    total_samples += channel.size();
+                }
             }
             last_time = now;
         });
 
-        if (!sim.start_acquisition(hantek::core::AcquisitionMode::Triggered)) return 1;
+        if (!sim.start_acquisition(hantek::core::AcquisitionMode::Triggered)) {
+            return 1;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        if (!sim.stop_acquisition()) return 1;
+        if (!sim.stop_acquisition()) {
+            return 1;
+        }
         sim.close();
 
         if (times_us.empty() || total_samples == 0) {
@@ -281,8 +296,10 @@ int main(int argc, char** argv) {
         auto transforms = raw_samples
             ? std::optional(hantek::recording::CaptureTransformExtension{}) : std::nullopt;
         if (transforms) {
-            for (size_t ch = 0; ch < channel_count; ++ch)
-                transforms->channels[ch].cal_offset = static_cast<float>(ch + 1) / 8;
+            for (size_t ch = 0; ch < channel_count; ++ch) {
+                transforms->channels[ch].cal_offset =
+                    static_cast<float>(ch + 1) / 8;
+            }
         }
         const hantek::recording::CaptureSegmentIdentity identity{.session_uuid = {1}, .index = 1};
         if (!writer.open(bench_lsrec, channel_rate * channel_count, channel_mask, format, channel_rate,
@@ -438,7 +455,9 @@ int main(int argc, char** argv) {
                 auto t0 = std::chrono::steady_clock::now();
                 for (size_t ch = 0; ch < 8; ++ch) {
                     auto stats = hantek::dsp::SignalProcessor::calculate_all_measurements(channels[ch], 200000.0);
-                    if (stats.vpp_volts < 0.0f) std::cout << " ";
+                    if (stats.vpp_volts < 0.0f) {
+                        std::cout << " ";
+                    }
                 }
                 auto t1 = std::chrono::steady_clock::now();
                 double elapsed = std::chrono::duration<double, std::micro>(t1 - t0).count();
@@ -651,13 +670,19 @@ int main(int argc, char** argv) {
                     float min_val = samples[start_idx];
                     float max_val = samples[start_idx];
                     for (size_t i = start_idx + 1; i < end_idx; ++i) {
-                        if (samples[i] < min_val) min_val = samples[i];
-                        if (samples[i] > max_val) max_val = samples[i];
+                        if (samples[i] < min_val) {
+                            min_val = samples[i];
+                        }
+                        if (samples[i] > max_val) {
+                            max_val = samples[i];
+                        }
                     }
                     accum += min_val + max_val;
                 }
             }
-            if (accum == 0.12345f) std::cout << " ";
+            if (accum == 0.12345f) {
+                std::cout << " ";
+            }
             auto t1 = std::chrono::steady_clock::now();
             times_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
         }

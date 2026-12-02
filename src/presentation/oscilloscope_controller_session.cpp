@@ -37,7 +37,9 @@
 namespace hantek::presentation {
 
 bool OscilloscopeController::saveSession(const QString& filePath) {
-    if (filePath.trimmed().isEmpty()) return false;
+    if (filePath.trimmed().isEmpty()) {
+        return false;
+    }
 
     storage::SessionDocument doc = storage::SessionDocument::create_default();
     doc.session_name = "Sessão LibreScope";
@@ -49,7 +51,9 @@ bool OscilloscopeController::saveSession(const QString& filePath) {
     doc.acquisition.timebase_index = timebase_index_;
     int active_mask = 0;
     for (int ch = 0; ch < 8; ++ch) {
-        if (isChannelActive(ch)) active_mask |= (1 << ch);
+        if (isChannelActive(ch)) {
+            active_mask |= (1 << ch);
+        }
     }
     doc.acquisition.channel_mask = (active_mask > 0) ? active_mask : 0x0F;
 
@@ -109,7 +113,10 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             return {{"success", false}, {"error", tr("Selecione o modo Sintético para importar ajustes verticais SET.")}};
         }
         std::ifstream input(QFileInfo(local).filesystemFilePath(), std::ios::binary);
-        if (!input) return {{"success", false}, {"error", tr("Não foi possível abrir o arquivo SET.")}};
+        if (!input) {
+            return {{"success", false},
+                    {"error", tr("Não foi possível abrir o arquivo SET.")}};
+        }
         const auto settings = storage::read_scope_set_channels(input);
         if (!settings) {
             return {{"success", false}, {"error", settings.error() == storage::ScopeSetError::InvalidHeader
@@ -123,7 +130,10 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             doc.channels[ch].offset_volts = channels_[ch].offset_volts;
         }
         const auto applied = storage::apply_scope_set_vertical(*settings, doc);
-        if (!applied) return {{"success", false}, {"error", QString::fromStdString(applied.error())}};
+        if (!applied) {
+            return {{"success", false},
+                    {"error", QString::fromStdString(applied.error())}};
+        }
 
         std::array<bool, 8> activation_changed{};
         {
@@ -131,7 +141,9 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             for (size_t ch = 0; ch < channels_.size(); ++ch) {
                 activation_changed[ch] = channels_[ch].active != doc.channels[ch].active;
                 channels_[ch].active = doc.channels[ch].active;
-                if (!settings->channels[ch]) continue;
+                if (!settings->channels[ch]) {
+                    continue;
+                }
                 channels_[ch].volt_div = doc.channels[ch].volt_div;
                 channels_[ch].offset_volts = doc.channels[ch].offset_volts;
                 channels_[ch].inverted = doc.channels[ch].inverted;
@@ -143,21 +155,26 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
             }
         }
         trigger_level_ = doc.trigger.level_volts;
-        if (std::ranges::any_of(activation_changed, [](bool changed) { return changed; }))
+        if (std::ranges::any_of(activation_changed,
+                                [](bool changed) { return changed; })) {
             sync_synthetic_channels();
+        }
         for (size_t ch = 0; ch < channels_.size(); ++ch) {
-            if (settings->channels[ch] || activation_changed[ch]) emit channelConfigChanged(static_cast<int>(ch));
+            if (settings->channels[ch] || activation_changed[ch]) {
+                emit channelConfigChanged(static_cast<int>(ch));
+            }
         }
         emit triggerConfigChanged();
         const bool coupling_pending = applied->coupling_omitted;
         const bool bandwidth_pending = applied->bandwidth_limit_omitted;
         QString notice;
-        if (coupling_pending && bandwidth_pending)
+        if (coupling_pending && bandwidth_pending) {
             notice = tr("O acoplamento e o limite de banda do arquivo SET não foram aplicados.");
-        else if (coupling_pending)
+        } else if (coupling_pending) {
             notice = tr("O acoplamento do arquivo SET não foi aplicado.");
-        else if (bandwidth_pending)
+        } else if (bandwidth_pending) {
             notice = tr("O limite de banda do arquivo SET não foi aplicado.");
+        }
         return {{"success", true}, {"imported_set", true}, {"import_notice", notice}};
     }
     auto [opt_doc, res] = storage::SessionDocument::load_from_file(QFileInfo(local).filesystemFilePath());
@@ -205,10 +222,14 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
 
     restore_reference(doc, reference_);
 
-    if (cursors_.mode() > 0 && cursors_.source() == 9) trigger_cursor_calculation();
+    if (cursors_.mode() > 0 && cursors_.source() == 9) {
+        trigger_cursor_calculation();
+    }
 
     restore_generator_pattern(doc, generator_.editor());
-    if (mode_ != 2) generator_.restore(doc.generator.configured);
+    if (mode_ != 2) {
+        generator_.restore(doc.generator.configured);
+    }
     emit generatorPatternChanged();
     emit generatorStateChanged();
 
@@ -219,8 +240,14 @@ QVariantMap OscilloscopeController::restoreSession(const QString& filePath) {
         int mask = doc.acquisition.channel_mask;
         if (mask < 1 || mask > 255) {
             mask = 0;
-            for (int ch = 0; ch < 8; ++ch) if (channels_[ch].active) mask |= (1 << ch);
-            if (mask == 0) mask = 0x0F;
+            for (int ch = 0; ch < 8; ++ch) {
+                if (channels_[ch].active) {
+                    mask |= (1 << ch);
+                }
+            }
+            if (mask == 0) {
+                mask = 0x0F;
+            }
         }
         configureServiceMask(service_device_.isEmpty() ? "sim" : service_device_,
                              mask, doc.acquisition.sample_rate_code,
@@ -287,7 +314,9 @@ void OscilloscopeController::resetToDefaults() {
 
     {
         generator_.editor().replace(generator::DigitalPatternModel::make_square_wave(1000.0, 40));
-        if (mode_ != 2) generator_.restore(false);
+        if (mode_ != 2) {
+            generator_.restore(false);
+        }
     }
     emit generatorPatternChanged();
     emit generatorStateChanged();

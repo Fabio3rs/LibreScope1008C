@@ -68,7 +68,9 @@ public:
     [[nodiscard]] std::span<const uint16_t> words() const noexcept { return std::span<const uint16_t>(words_.data(), num_points_); }
     [[nodiscard]] std::vector<uint8_t> to_byte_positions() const {
         std::vector<uint8_t> result(num_points_);
-        for (size_t i = 0; i < num_points_; ++i) result[i] = static_cast<uint8_t>(words_[i] & 0xFF);
+        for (size_t i = 0; i < num_points_; ++i) {
+            result[i] = static_cast<uint8_t>(words_[i] & 0xFF);
+        }
         return result;
     }
 

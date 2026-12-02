@@ -49,7 +49,9 @@ std::vector<std::string> split_lines(std::string_view s) {
             line.remove_suffix(1);
         }
         lines.emplace_back(line);
-        if (pos == std::string_view::npos) break;
+        if (pos == std::string_view::npos) {
+            break;
+        }
         start = pos + 1;
     }
     return lines;
@@ -65,7 +67,9 @@ json11::Json parse_json(const std::string& s) {
 std::chrono::seconds recovery_timeout() {
     if (const char* env = std::getenv("LIBRESCOPE_RECOVERY_TEST_TIMEOUT")) {
         const int v = std::atoi(env);
-        if (v > 0) return std::chrono::seconds(v);
+        if (v > 0) {
+            return std::chrono::seconds(v);
+        }
     }
     return std::chrono::seconds(12);
 }

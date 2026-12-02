@@ -60,14 +60,17 @@ int export_drc_csv(const std::filesystem::path& input_path, const std::filesyste
     using namespace hantek::storage;
     const auto result = export_scope_drc_csv(input_path, output_path, recover_session, &g_cancelled);
     if (!result) {
-        if (result.error() == ScopeDrcError::UnsupportedProbe)
+        if (result.error() == ScopeDrcError::UnsupportedProbe) {
             std::cerr << "Perfil de ponta DRC sem unidade confirmada.\n";
+        }
         std::cerr << "Falha ao exportar o segmento DRC.\n";
         return 1;
     }
     std::cout << "Quadros DRC exportados: " << result->frames << '\n';
-    if (result->damaged_segments)
-        std::cout << "Segmentos com erro de leitura: " << result->damaged_segments << '\n';
+    if (result->damaged_segments) {
+        std::cout << "Segmentos com erro de leitura: "
+                  << result->damaged_segments << '\n';
+    }
     return 0;
 }
 
@@ -110,11 +113,15 @@ static int run_export(int argc, char* argv[]) try {
             output_path = hantek::service::argument_path(argv[++i]);
         } else if ((arg == "-f" || arg == "--format") && i + 1 < argc) {
             std::string fmt = argv[++i];
-            if (fmt == "csv") options.format = hantek::recording::ExportFileFormat::Csv;
-            else if (fmt == "tsv" || fmt == "txt") options.format = hantek::recording::ExportFileFormat::LegacyTsv;
-            else if (fmt == "amr") options.format = hantek::recording::ExportFileFormat::Amr;
-            else if (fmt == "scope-csv") options.format = hantek::recording::ExportFileFormat::ScopeCsv;
-            else {
+            if (fmt == "csv") {
+                options.format = hantek::recording::ExportFileFormat::Csv;
+            } else if (fmt == "tsv" || fmt == "txt") {
+                options.format = hantek::recording::ExportFileFormat::LegacyTsv;
+            } else if (fmt == "amr") {
+                options.format = hantek::recording::ExportFileFormat::Amr;
+            } else if (fmt == "scope-csv") {
+                options.format = hantek::recording::ExportFileFormat::ScopeCsv;
+            } else {
                 std::cerr << "Erro: formato desconhecido '" << fmt << "'. Escolha: csv, tsv, amr, scope-csv.\n";
                 return 1;
             }
@@ -129,37 +136,54 @@ static int run_export(int argc, char* argv[]) try {
                     size_t comma = chs.find(',', pos);
                     std::string token = chs.substr(pos, (comma == std::string::npos) ? std::string::npos : (comma - pos));
                     unsigned ch = 0;
-                    if (!parse_nonnegative(token, ch) || ch < 1 || ch > 8)
+                    if (!parse_nonnegative(token, ch) || ch < 1 || ch > 8) {
                         return bad_argument(arg);
+                    }
                     mask |= static_cast<uint8_t>(1u << (ch - 1));
-                    if (comma == std::string::npos) break;
+                    if (comma == std::string::npos) {
+                        break;
+                    }
                     pos = comma + 1;
                 }
                 options.channel_mask = mask;
             }
         } else if (arg == "--time-ref" && i + 1 < argc) {
             std::string tr = argv[++i];
-            if (tr == "relative") options.time_reference = hantek::recording::TimeReference::RelativeSeconds;
-            else if (tr == "absolute") options.time_reference = hantek::recording::TimeReference::AbsoluteTimestamp;
-            else if (tr == "sample") options.time_reference = hantek::recording::TimeReference::SampleIndex;
-            else {
+            if (tr == "relative") {
+                options.time_reference =
+                    hantek::recording::TimeReference::RelativeSeconds;
+            } else if (tr == "absolute") {
+                options.time_reference =
+                    hantek::recording::TimeReference::AbsoluteTimestamp;
+            } else if (tr == "sample") {
+                options.time_reference =
+                    hantek::recording::TimeReference::SampleIndex;
+            } else {
                 std::cerr << "Erro: referencia de tempo invalida '" << tr << "'.\n";
                 return 1;
             }
         } else if ((arg == "--start" || arg == "--count") && i + 1 < argc) {
             uint64_t value = 0;
-            if (!parse_nonnegative(argv[++i], value)) return bad_argument(arg);
+            if (!parse_nonnegative(argv[++i], value)) {
+                return bad_argument(arg);
+            }
             (arg == "--start" ? options.start_sample : options.sample_count) = value;
         } else if (arg == "--chunk" && i + 1 < argc) {
-            if (!parse_nonnegative(argv[++i], options.chunk_samples)) return bad_argument(arg);
+            if (!parse_nonnegative(argv[++i], options.chunk_samples)) {
+                return bad_argument(arg);
+            }
         } else if (arg == "--replay-cache-mib") {
             const std::string_view value = i + 1 < argc ? argv[++i] : "";
             size_t count = 0;
-            if (!parse_nonnegative(value, count) || count > std::numeric_limits<size_t>::max() / mib)
+            if (!parse_nonnegative(value, count) ||
+                count > std::numeric_limits<size_t>::max() / mib) {
                 return bad_argument(arg);
+            }
             cache_limit = count * mib;
         } else if (arg == "--precision" && i + 1 < argc) {
-            if (!parse_nonnegative(argv[++i], options.float_precision)) return bad_argument(arg);
+            if (!parse_nonnegative(argv[++i], options.float_precision)) {
+                return bad_argument(arg);
+            }
         } else if (arg == "--keep-partial") {
             options.keep_partial_on_error = true;
         } else if (input_path.empty() && !arg.empty() && arg[0] != '-') {
@@ -178,9 +202,13 @@ static int run_export(int argc, char* argv[]) try {
         return 1;
     }
     if (options.format == hantek::recording::ExportFileFormat::ScopeCsv) {
-        if (scope_template.empty()) return bad_argument("--scope-template");
+        if (scope_template.empty()) {
+            return bad_argument("--scope-template");
+        }
         const auto settings = hantek::storage::read_scope_csv(scope_template);
-        if (!settings) return bad_argument("--scope-template");
+        if (!settings) {
+            return bad_argument("--scope-template");
+        }
         if (!hantek::storage::valid_scope_csv_clock(settings->clock_setting_seconds)) {
             std::cerr << "Erro: CLOCK do modelo fora da tabela de bases de tempo do Scope.exe.\n";
             return 1;
@@ -229,9 +257,13 @@ static int run_export(int argc, char* argv[]) try {
         int filled = static_cast<int>(prog.progress_fraction * bar_width);
         std::cout << "\r[EXPORTANDO] [";
         for (int i = 0; i < bar_width; ++i) {
-            if (i < filled) std::cout << "=";
-            else if (i == filled) std::cout << ">";
-            else std::cout << " ";
+            if (i < filled) {
+                std::cout << "=";
+            } else if (i == filled) {
+                std::cout << ">";
+            } else {
+                std::cout << " ";
+            }
         }
         std::cout << "] " << std::fixed << std::setprecision(1) << (prog.progress_fraction * 100.0) << "% ("
                   << prog.samples_written << "/" << prog.total_samples << ")" << std::flush;
@@ -246,8 +278,10 @@ static int run_export(int argc, char* argv[]) try {
         if (res.error() == hantek::core::DeviceError::NotSupported) {
             if (options.format == hantek::recording::ExportFileFormat::Csv) {
                 std::cerr << "Selecione um intervalo com unidade constante para cada canal exportado.\n";
-                if (options.time_reference == hantek::recording::TimeReference::RelativeSeconds)
+                if (options.time_reference ==
+                    hantek::recording::TimeReference::RelativeSeconds) {
                     std::cerr << "Para blocos sem relogio conhecido, use --time-ref sample ou absolute.\n";
+                }
             } else if (options.format == hantek::recording::ExportFileFormat::ScopeCsv) {
                 std::cerr << "O Scope CSV requer um intervalo sem lacunas, com taxa constante e amostras em volts representaveis na escala do modelo.\n";
             } else {
@@ -276,8 +310,12 @@ static int run_export(int argc, char* argv[]) try {
               << "  Amostras / canal:  " << sum.samples_written_per_channel << "\n"
               << "  Tamanho em disco:  " << sum.bytes_written << " bytes\n"
               << "  Duracao das amostras (sem intervalos): ";
-    if (sum.duration_seconds > 0) std::cout << std::fixed << std::setprecision(4) << sum.duration_seconds << " s\n";
-    else std::cout << "desconhecida\n";
+    if (sum.duration_seconds > 0) {
+        std::cout << std::fixed << std::setprecision(4) << sum.duration_seconds
+                  << " s\n";
+    } else {
+        std::cout << "desconhecida\n";
+    }
     std::cout << "  Lacunas (gaps):    " << sum.gaps_recorded << "\n";
 
     return 0;
@@ -295,7 +333,9 @@ int wmain(int argc, wchar_t** wide_args) {
         arguments.emplace_back(utf8.begin(), utf8.end());
     }
     std::vector<char*> argv;
-    for (auto& argument : arguments) argv.push_back(argument.data());
+    for (auto &argument : arguments) {
+        argv.push_back(argument.data());
+    }
     argv.push_back(nullptr);
     return run_export(argc, argv.data());
 }

@@ -39,7 +39,9 @@ void pack12_samples(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
 
 bool unpack12_samples(std::span<const uint8_t> in, size_t n, std::vector<uint16_t>& out) {
     const size_t expected = (n * 3 + 1) / 2;
-    if (in.size() != expected) return false;
+    if (in.size() != expected) {
+        return false;
+    }
     out.resize(n);
     size_t i = 0;
     size_t o = 0;
@@ -55,7 +57,9 @@ bool unpack12_samples(std::span<const uint8_t> in, size_t n, std::vector<uint16_
     if (o < n) {
         const uint8_t b0 = in[i];
         const uint8_t b1 = in[i + 1];
-        if ((b1 & 0xF0u) != 0) return false;
+        if ((b1 & 0xF0u) != 0) {
+            return false;
+        }
         out[o] = static_cast<uint16_t>(b0 | ((b1 & 0x0Fu) << 8));
     }
     return true;
@@ -74,7 +78,9 @@ void byte_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
 }
 
 bool byte_unshuffle_u16(std::span<const uint8_t> in, size_t n, std::vector<uint16_t>& out) {
-    if (in.size() != n * 2) return false;
+    if (in.size() != n * 2) {
+        return false;
+    }
     out.resize(n);
     const uint8_t* lo = in.data();
     const uint8_t* hi = in.data() + n;
@@ -102,7 +108,9 @@ void bit_shuffle_u16(std::span<const uint16_t> in, std::vector<uint8_t>& out) {
 
 bool bit_unshuffle_u16(std::span<const uint8_t> in, size_t n, std::vector<uint16_t>& out) {
     const size_t plane_bytes = (n + 7) / 8;
-    if (in.size() != 16 * plane_bytes) return false;
+    if (in.size() != 16 * plane_bytes) {
+        return false;
+    }
     out.assign(n, 0);
     for (size_t b = 0; b < 16; ++b) {
         const uint8_t* plane = in.data() + b * plane_bytes;
@@ -133,7 +141,9 @@ void byte_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
 }
 
 bool byte_unshuffle_u32(std::span<const uint8_t> in, size_t n, std::vector<uint32_t>& out) {
-    if (in.size() != n * 4) return false;
+    if (in.size() != n * 4) {
+        return false;
+    }
     out.resize(n);
     const uint8_t* p0 = in.data();
     const uint8_t* p1 = p0 + n;
@@ -166,7 +176,9 @@ void bit_shuffle_u32(std::span<const uint32_t> in, std::vector<uint8_t>& out) {
 
 bool bit_unshuffle_u32(std::span<const uint8_t> in, size_t n, std::vector<uint32_t>& out) {
     const size_t plane_bytes = (n + 7) / 8;
-    if (in.size() != 32 * plane_bytes) return false;
+    if (in.size() != 32 * plane_bytes) {
+        return false;
+    }
     out.assign(n, 0);
     for (size_t b = 0; b < 32; ++b) {
         const uint8_t* plane = in.data() + b * plane_bytes;
@@ -322,14 +334,21 @@ bool encode_raw16_planar(
     size_t points_per_channel,
     std::vector<uint8_t>& out,
     std::vector<uint16_t>& scratch_u16) {
-    if (planar_samples.size() != channel_count * points_per_channel) return false;
+    if (planar_samples.size() != channel_count * points_per_channel) {
+        return false;
+    }
     if (filter == RawFilter::Pack12 || filter == RawFilter::Delta1Mod12Pack12) {
-        if (std::ranges::any_of(planar_samples, [](uint16_t v) { return v > 4095u; })) return false;
+        if (std::ranges::any_of(planar_samples,
+                                [](uint16_t v) { return v > 4095u; })) {
+            return false;
+        }
     }
     switch (filter) {
     case RawFilter::None:
         out.resize(planar_samples.size() * sizeof(uint16_t));
-        if (!out.empty()) std::memcpy(out.data(), planar_samples.data(), out.size());
+        if (!out.empty()) {
+            std::memcpy(out.data(), planar_samples.data(), out.size());
+        }
         return true;
     case RawFilter::Pack12:
         pack12_samples(planar_samples, out);
@@ -337,12 +356,16 @@ bool encode_raw16_planar(
     case RawFilter::Delta1ZigZag:
         apply_delta1_zigzag(planar_samples, channel_count, points_per_channel, scratch_u16);
         out.resize(scratch_u16.size() * sizeof(uint16_t));
-        if (!out.empty()) std::memcpy(out.data(), scratch_u16.data(), out.size());
+        if (!out.empty()) {
+            std::memcpy(out.data(), scratch_u16.data(), out.size());
+        }
         return true;
     case RawFilter::Delta2ZigZag:
         apply_delta2_zigzag(planar_samples, channel_count, points_per_channel, scratch_u16);
         out.resize(scratch_u16.size() * sizeof(uint16_t));
-        if (!out.empty()) std::memcpy(out.data(), scratch_u16.data(), out.size());
+        if (!out.empty()) {
+            std::memcpy(out.data(), scratch_u16.data(), out.size());
+        }
         return true;
     case RawFilter::ByteShuffle:
         byte_shuffle_u16(planar_samples, out);
@@ -380,22 +403,34 @@ bool decode_raw16_planar(
     const size_t total = channel_count * points_per_channel;
     switch (filter) {
     case RawFilter::None:
-        if (encoded.size() != total * sizeof(uint16_t)) return false;
+        if (encoded.size() != total * sizeof(uint16_t)) {
+            return false;
+        }
         out_planar.resize(total);
-        if (!encoded.empty()) std::memcpy(out_planar.data(), encoded.data(), encoded.size());
+        if (!encoded.empty()) {
+            std::memcpy(out_planar.data(), encoded.data(), encoded.size());
+        }
         return true;
     case RawFilter::Pack12:
         return unpack12_samples(encoded, total, out_planar);
     case RawFilter::Delta1ZigZag:
-        if (encoded.size() != total * sizeof(uint16_t)) return false;
+        if (encoded.size() != total * sizeof(uint16_t)) {
+            return false;
+        }
         scratch_u16.resize(total);
-        if (!encoded.empty()) std::memcpy(scratch_u16.data(), encoded.data(), encoded.size());
+        if (!encoded.empty()) {
+            std::memcpy(scratch_u16.data(), encoded.data(), encoded.size());
+        }
         undo_delta1_zigzag(scratch_u16, channel_count, points_per_channel, out_planar);
         return true;
     case RawFilter::Delta2ZigZag:
-        if (encoded.size() != total * sizeof(uint16_t)) return false;
+        if (encoded.size() != total * sizeof(uint16_t)) {
+            return false;
+        }
         scratch_u16.resize(total);
-        if (!encoded.empty()) std::memcpy(scratch_u16.data(), encoded.data(), encoded.size());
+        if (!encoded.empty()) {
+            std::memcpy(scratch_u16.data(), encoded.data(), encoded.size());
+        }
         undo_delta2_zigzag(scratch_u16, channel_count, points_per_channel, out_planar);
         return true;
     case RawFilter::ByteShuffle:
@@ -403,19 +438,27 @@ bool decode_raw16_planar(
     case RawFilter::BitShuffle:
         return bit_unshuffle_u16(encoded, total, out_planar);
     case RawFilter::Delta1ByteShuffle:
-        if (!byte_unshuffle_u16(encoded, total, scratch_u16)) return false;
+        if (!byte_unshuffle_u16(encoded, total, scratch_u16)) {
+            return false;
+        }
         undo_delta1_zigzag(scratch_u16, channel_count, points_per_channel, out_planar);
         return true;
     case RawFilter::Delta1BitShuffle:
-        if (!bit_unshuffle_u16(encoded, total, scratch_u16)) return false;
+        if (!bit_unshuffle_u16(encoded, total, scratch_u16)) {
+            return false;
+        }
         undo_delta1_zigzag(scratch_u16, channel_count, points_per_channel, out_planar);
         return true;
     case RawFilter::Delta2ByteShuffle:
-        if (!byte_unshuffle_u16(encoded, total, scratch_u16)) return false;
+        if (!byte_unshuffle_u16(encoded, total, scratch_u16)) {
+            return false;
+        }
         undo_delta2_zigzag(scratch_u16, channel_count, points_per_channel, out_planar);
         return true;
     case RawFilter::Delta1Mod12Pack12:
-        if (!unpack12_samples(encoded, total, scratch_u16)) return false;
+        if (!unpack12_samples(encoded, total, scratch_u16)) {
+            return false;
+        }
         undo_delta1_mod12(scratch_u16, channel_count, points_per_channel, out_planar);
         return true;
     }
@@ -429,11 +472,15 @@ bool encode_float32_planar(
     size_t points_per_channel,
     std::vector<uint8_t>& out,
     std::vector<uint32_t>& scratch_u32) {
-    if (planar_words.size() != channel_count * points_per_channel) return false;
+    if (planar_words.size() != channel_count * points_per_channel) {
+        return false;
+    }
     switch (filter) {
     case FloatFilter::None:
         out.resize(planar_words.size() * sizeof(uint32_t));
-        if (!out.empty()) std::memcpy(out.data(), planar_words.data(), out.size());
+        if (!out.empty()) {
+            std::memcpy(out.data(), planar_words.data(), out.size());
+        }
         return true;
     case FloatFilter::ByteShuffle:
         byte_shuffle_u32(planar_words, out);
@@ -453,8 +500,11 @@ bool encode_float32_planar(
                 prev = cur;
             }
         }
-        if (filter == FloatFilter::XorByteShuffle) byte_shuffle_u32(scratch_u32, out);
-        else bit_shuffle_u32(scratch_u32, out);
+        if (filter == FloatFilter::XorByteShuffle) {
+            byte_shuffle_u32(scratch_u32, out);
+        } else {
+            bit_shuffle_u32(scratch_u32, out);
+        }
         return true;
     }
     }
@@ -471,9 +521,13 @@ bool decode_float32_planar(
     const size_t total = channel_count * points_per_channel;
     switch (filter) {
     case FloatFilter::None:
-        if (encoded.size() != total * sizeof(uint32_t)) return false;
+        if (encoded.size() != total * sizeof(uint32_t)) {
+            return false;
+        }
         out_planar.resize(total);
-        if (!encoded.empty()) std::memcpy(out_planar.data(), encoded.data(), encoded.size());
+        if (!encoded.empty()) {
+            std::memcpy(out_planar.data(), encoded.data(), encoded.size());
+        }
         return true;
     case FloatFilter::ByteShuffle:
         return byte_unshuffle_u32(encoded, total, out_planar);
@@ -484,7 +538,9 @@ bool decode_float32_planar(
         const bool ok = (filter == FloatFilter::XorByteShuffle)
             ? byte_unshuffle_u32(encoded, total, scratch_u32)
             : bit_unshuffle_u32(encoded, total, scratch_u32);
-        if (!ok) return false;
+        if (!ok) {
+            return false;
+        }
         out_planar.resize(total);
         for (size_t ch = 0; ch < channel_count; ++ch) {
             const size_t base = ch * points_per_channel;

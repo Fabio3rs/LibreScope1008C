@@ -23,11 +23,20 @@ public:
 
     [[nodiscard]] ServiceLink::RecordingOptions options() const {
         ServiceLink::RecordingOptions options;
-        if (segment_mib_ > 0) options.rotate_bytes = std::uint64_t(segment_mib_) * 1024 * 1024;
-        if (segment_seconds_ > 0) options.rotate_seconds = std::uint64_t(segment_seconds_);
-        if (disk_reserve_mib_ >= 0) options.disk_reserve_bytes = std::uint64_t(disk_reserve_mib_) * 1024 * 1024;
+        if (segment_mib_ > 0) {
+            options.rotate_bytes = std::uint64_t(segment_mib_) * 1024 * 1024;
+        }
+        if (segment_seconds_ > 0) {
+            options.rotate_seconds = std::uint64_t(segment_seconds_);
+        }
+        if (disk_reserve_mib_ >= 0) {
+            options.disk_reserve_bytes =
+                std::uint64_t(disk_reserve_mib_) * 1024 * 1024;
+        }
         options.sync_on_close = sync_on_close_;
-        if (flush_ms_ > 0) options.flush_ms = static_cast<std::uint32_t>(flush_ms_);
+        if (flush_ms_ > 0) {
+            options.flush_ms = static_cast<std::uint32_t>(flush_ms_);
+        }
         options.directory = directory_;
         return options;
     }

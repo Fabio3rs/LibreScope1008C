@@ -11,50 +11,68 @@ void InterfacePreferences::assign(const Values& values) {
     v_ = values;
     v_.grid_intensity = std::clamp(v_.grid_intensity, 0.05, 1.0);
     emit changed();
-    if (theme) emit themeChanged();
-    if (language) emit languageChanged();
+    if (theme) {
+        emit themeChanged();
+    }
+    if (language) {
+        emit languageChanged();
+    }
 }
 
 void InterfacePreferences::set_theme(const QString& theme) {
-    if (v_.theme == theme) return;
+    if (v_.theme == theme) {
+        return;
+    }
     v_.theme = theme;
     emit changed();
     emit themeChanged();
 }
 
 void InterfacePreferences::set_grid_style(const QString& style) {
-    if (v_.grid_style == style) return;
+    if (v_.grid_style == style) {
+        return;
+    }
     v_.grid_style = style;
     emit changed();
 }
 
 void InterfacePreferences::set_grid_intensity(double intensity) {
     intensity = std::clamp(intensity, 0.05, 1.0);
-    if (std::abs(v_.grid_intensity - intensity) <= 1e-4) return;
+    if (std::abs(v_.grid_intensity - intensity) <= 1e-4) {
+        return;
+    }
     v_.grid_intensity = intensity;
     emit changed();
 }
 
 void InterfacePreferences::set_show_grid(bool show) {
-    if (v_.show_grid == show) return;
+    if (v_.show_grid == show) {
+        return;
+    }
     v_.show_grid = show;
     emit changed();
 }
 
 void InterfacePreferences::set_show_sidebar(bool show) {
-    if (v_.show_sidebar == show) return;
+    if (v_.show_sidebar == show) {
+        return;
+    }
     v_.show_sidebar = show;
     emit changed();
 }
 
 void InterfacePreferences::set_show_measurements(bool show) {
-    if (v_.show_measurements == show) return;
+    if (v_.show_measurements == show) {
+        return;
+    }
     v_.show_measurements = show;
     emit changed();
 }
 
 void InterfacePreferences::set_language(const QString& language) {
-    if (v_.language == language) return;
+    if (v_.language == language) {
+        return;
+    }
     v_.language = language;
     emit changed();
     emit languageChanged();

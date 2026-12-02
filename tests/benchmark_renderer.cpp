@@ -62,7 +62,9 @@ static QPainterSimStats benchmark_qpainter_path(const std::vector<float>& sample
                 accum += x + y;
                 total_points++;
             }
-            if (accum == 0.12345f) std::cout << " "; // Evita eliminação por otimizador
+            if (accum == 0.12345f) {
+                std::cout << " "; // Evita eliminação por otimizador
+            }
         }
 
         auto t1 = std::chrono::high_resolution_clock::now();
@@ -114,8 +116,12 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
                     float min_val = samples[start_idx];
                     float max_val = samples[start_idx];
                     for (size_t i = start_idx + 1; i < end_idx; ++i) {
-                        if (samples[i] < min_val) min_val = samples[i];
-                        if (samples[i] > max_val) max_val = samples[i];
+                        if (samples[i] < min_val) {
+                            min_val = samples[i];
+                        }
+                        if (samples[i] > max_val) {
+                            max_val = samples[i];
+                        }
                     }
 
                     float x = static_cast<float>(px);
@@ -124,7 +130,9 @@ static SceneGraphSimStats benchmark_scenegraph_path(const std::vector<float>& sa
                     accum += x + y1 + y2;
                     total_vertices_per_frame += 2;
                 }
-                if (accum == 0.12345f) std::cout << " ";
+                if (accum == 0.12345f) {
+                    std::cout << " ";
+                }
             } else {
                 total_vertices_per_frame += n_samples;
             }

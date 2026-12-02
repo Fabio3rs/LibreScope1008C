@@ -15,8 +15,11 @@ QString tr(const char* text) {
 void prepare_replay_batch(core::SampleBatch& batch, std::array<core::ChannelStatistics, 8>& stats) {
     batch.source = core::SignalSource::RecordingReplay;
     for (std::size_t ch = 0; ch < 8; ++ch) {
-        if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty())
-            core::convert_adc_to_physical(batch.raw_channels[ch], batch.transforms[ch], batch.channels[ch]);
+        if (!batch.raw_channels[ch].empty() && batch.channels[ch].empty()) {
+            core::convert_adc_to_physical(batch.raw_channels[ch],
+                                          batch.transforms[ch],
+                                          batch.channels[ch]);
+        }
         stats[ch] = batch.calculate_statistics(ch);
     }
 }
@@ -29,7 +32,10 @@ ReplayFrame read_replay_frame(const std::shared_ptr<recording::CaptureReader>& r
         const auto blocks = index->total_blocks();
         if (block < blocks) {
             const auto& entry = index->index_entry(block);
-            if (entry.gap_before) frame.gap = tr("Lacuna antes da sequência %1").arg(entry.seq_id);
+            if (entry.gap_before) {
+                frame.gap =
+                    tr("Lacuna antes da sequência %1").arg(entry.seq_id);
+            }
             auto batch = index->read_block(block);
             if (batch) {
                 frame.batch = std::move(*batch);
@@ -46,7 +52,9 @@ ReplayFrame read_replay_frame(const std::shared_ptr<recording::CaptureReader>& r
                                   .arg(QString::fromLatin1(core::to_string(batch.error()).data()));
             }
             frame.cache_bytes = index->cache_memory_bytes();
-            if (block + 1 == blocks) frame.terminal_gap = index->has_terminal_gap_at_end();
+            if (block + 1 == blocks) {
+                frame.terminal_gap = index->has_terminal_gap_at_end();
+            }
         } else if (index->has_terminal_gap_at_end()) {
             frame.terminal_gap = true;
         }
@@ -72,7 +80,9 @@ ReplayFrame read_replay_frame(const std::shared_ptr<recording::CaptureReader>& r
                             .arg(gap.end_offset);
         }, stop);
     }
-    if (frame.batch) prepare_replay_batch(*frame.batch, frame.stats);
+    if (frame.batch) {
+        prepare_replay_batch(*frame.batch, frame.stats);
+    }
     return frame;
 }
 

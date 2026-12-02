@@ -122,7 +122,9 @@ public:
         const auto& resp = tx.response_rx;
         pending_rx_.pop_front();
 
-        if (tx.response_delay.count() > 0) elapsed_ms_.fetch_add(tx.response_delay.count());
+        if (tx.response_delay.count() > 0) {
+            elapsed_ms_.fetch_add(tx.response_delay.count());
+        }
         if (strict_mode_ && resp.size() > buffer.size()) {
             divergence_error_ = "Receive buffer too small for trace response";
             return std::unexpected(core::DeviceError::BufferOverflow);

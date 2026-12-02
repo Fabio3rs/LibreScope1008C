@@ -37,7 +37,9 @@ public:
 
 protected:
     int_type overflow(int_type ch) override {
-        if (traits_type::eq_int_type(ch, traits_type::eof())) return traits_type::not_eof(ch);
+        if (traits_type::eq_int_type(ch, traits_type::eof())) {
+            return traits_type::not_eof(ch);
+        }
         std::lock_guard lock(mutex_);
         text_.push_back(traits_type::to_char_type(ch));
         return ch;
@@ -55,8 +57,9 @@ private:
 
 template <class Condition> void wait_until(Condition ready) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!ready() && std::chrono::steady_clock::now() < deadline)
+    while (!ready() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 }
 
 class InterruptedStreamTransport final : public hantek::protocol::ITransport {
@@ -73,11 +76,15 @@ public:
         std::span<const uint8_t> data, uint32_t) override {
         command_ = data.front();
         if (command_ == 0xB0) {
-            if (sessions_ && (++reopen_attempts_ == 1 || !allow_reopen_))
-                return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
+            if (sessions_ && (++reopen_attempts_ == 1 || !allow_reopen_)) {
+                return std::unexpected(
+                    hantek::core::DeviceError::DeviceNotFound);
+            }
             ++sessions_;
             polls_ = 0;
-            if (sessions_ == 2 && stop_on_reopen_) stop_on_reopen_->request_stop();
+            if (sessions_ == 2 && stop_on_reopen_) {
+                stop_on_reopen_->request_stop();
+            }
         }
         return {};
     }
@@ -95,18 +102,23 @@ public:
         }
         if (command_ == 0xC7 || command_ == 0xC9) {
             ++polls_;
-            if (interrupt_rearm_ && sessions_ == 2)
-                return std::unexpected(hantek::core::DeviceError::DeviceNotFound);
+            if (interrupt_rearm_ && sessions_ == 2) {
+                return std::unexpected(
+                    hantek::core::DeviceError::DeviceNotFound);
+            }
             const bool interrupted_poll = sessions_ == 1 && polls_ == 2;
-            if (interrupted_poll && interrupted_command_ == command_)
+            if (interrupted_poll && interrupted_command_ == command_) {
                 return std::unexpected(read_error_);
+            }
             buffer[0] = 0;
             buffer[1] = polls_ == 1 || interrupted_poll ? (command_ == 0xC7 ? 60 : 40) : 0;
             return 2;
         }
         if (command_ == 0xC8 || command_ == 0xCA) {
-            if (sessions_ == 1 && polls_ == 2 && interrupted_command_ == command_)
+            if (sessions_ == 1 && polls_ == 2 &&
+                interrupted_command_ == command_) {
                 return std::unexpected(read_error_);
+            }
             std::fill(buffer.begin(), buffer.end(), uint8_t{0});
             const size_t row_bytes = command_ == 0xC8 ? 6 : 4;
             for (size_t row = 0; row + row_bytes <= buffer.size(); row += row_bytes) {
@@ -146,9 +158,13 @@ void check_stream_read_interruption(
         "--channels", "2", "--storage", "raw", "--duration", scan ? "6" : "2",
         "--usb-timing", "--output", path.string()
     };
-    if (rotate_on_resume) args.insert(args.end(), {"--rotate-bytes", "1"});
+    if (rotate_on_resume) {
+        args.insert(args.end(), {"--rotate-bytes", "1"});
+    }
     std::vector<char*> argv;
-    for (auto& arg : args) argv.push_back(arg.data());
+    for (auto &arg : args) {
+        argv.push_back(arg.data());
+    }
     std::atomic_bool running{true};
     std::ostringstream errors;
     hantek::service::Preview preview;
@@ -165,7 +181,9 @@ void check_stream_read_interruption(
                 read_error, interrupt_rearm, interrupted_command, stop_during_reopen ? &stop : nullptr));
     }();
     ASSERT_EQ(result, 0) << errors.str();
-    if (stop_during_reopen) EXPECT_TRUE(stop.stop_requested());
+    if (stop_during_reopen) {
+        EXPECT_TRUE(stop.stop_requested());
+    }
     const auto log = output.str();
     EXPECT_TRUE(log.contains(scan ? "0xCA IN" : interrupted_command == 0xC7 ? "0xC7 IN" : "0xC8 IN"));
 
@@ -290,14 +308,18 @@ public:
     std::expected<void, hantek::core::DeviceError> write_bulk(
         std::span<const uint8_t> data, uint32_t) override {
         command_ = data.front();
-        if (command_ == 0xC2) ++forced_;
+        if (command_ == 0xC2) {
+            ++forced_;
+        }
         return {};
     }
 
     std::expected<size_t, hantek::core::DeviceError> read_bulk(
         std::span<uint8_t> buffer, uint32_t) override {
         buffer[0] = command_;
-        if (command_ != 0xA5) return 1;
+        if (command_ != 0xA5) {
+            return 1;
+        }
         buffer[1] = 0;
         polled_ = true;
         polls_.fetch_add(1);
@@ -341,7 +363,9 @@ void check_acquisition_cancellation(bool record) {
         args.push_back("--no-record");
     }
     std::vector<char*> argv;
-    for (auto& a : args) argv.push_back(a.data());
+    for (auto &a : args) {
+        argv.push_back(a.data());
+    }
 
     std::jthread worker([&](std::stop_token st) {
         result = hantek::service::run_acquisition(
@@ -350,8 +374,9 @@ void check_acquisition_cancellation(bool record) {
     });
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (!polled && std::chrono::steady_clock::now() < deadline)
+    while (!polled && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
     EXPECT_TRUE(polled);
     EXPECT_TRUE(running);
     EXPECT_EQ(preview.get_state(), hantek::service::Preview::State::Armed);
@@ -377,9 +402,13 @@ void check_single_trigger_timeout(bool automatic, bool record = false) {
     } else {
         args.push_back("--no-record");
     }
-    if (automatic) args.insert(args.end(), {"--trigger", "auto"});
+    if (automatic) {
+        args.insert(args.end(), {"--trigger", "auto"});
+    }
     std::vector<char*> argv;
-    for (auto& arg : args) argv.push_back(arg.data());
+    for (auto &arg : args) {
+        argv.push_back(arg.data());
+    }
     std::atomic_bool running{true};
     std::atomic_bool polled{false};
     unsigned forced = 0;
@@ -433,7 +462,9 @@ public:
             return 2;
         }
         buffer[0] = command_;
-        if (command_ != 0xA5) return 1;
+        if (command_ != 0xA5) {
+            return 1;
+        }
         buffer[1] = 2;
         return 2;
     }
@@ -503,7 +534,9 @@ TEST(AcquisitionStateMachineTest, RunAcquisitionSingleMode) {
         "--single"
     };
     std::vector<char*> argv;
-    for (auto& a : args) argv.push_back(a.data());
+    for (auto &a : args) {
+        argv.push_back(a.data());
+    }
 
     std::jthread worker([&]() {
         hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors);
@@ -517,7 +550,9 @@ TEST(AcquisitionStateMachineTest, RunAcquisitionSingleMode) {
     EXPECT_EQ(preview.single_acquisitions_completed.load(), 1u);
     EXPECT_EQ(preview.get_state(), hantek::service::Preview::State::Completed);
     running = false;
-    if (worker.joinable()) worker.join();
+    if (worker.joinable()) {
+        worker.join();
+    }
 
     auto [rev, snap] = preview.read(512, "");
     ASSERT_TRUE(snap.has_value());
@@ -571,7 +606,9 @@ TEST(AcquisitionStateMachineTest, RunAcquisitionPreviewOnlyNoRecord) {
         "--duration", "1"
     };
     std::vector<char*> argv;
-    for (auto& a : args) argv.push_back(a.data());
+    for (auto &a : args) {
+        argv.push_back(a.data());
+    }
 
     int res = hantek::service::run_acquisition(static_cast<int>(argv.size()), argv.data(), running, &preview, errors);
     EXPECT_EQ(res, 0);
@@ -603,7 +640,9 @@ TEST(AcquisitionStateMachineTest, SingleRecordsOneCapturedUsbWindowHeadlessly) {
         "--output", path.string(), "--verify"
     };
     std::vector<char*> argv;
-    for (auto& arg : args) argv.push_back(arg.data());
+    for (auto &arg : args) {
+        argv.push_back(arg.data());
+    }
     std::atomic_bool running{true};
     std::ostringstream errors;
     const auto result = hantek::service::run_acquisition(

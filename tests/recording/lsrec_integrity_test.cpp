@@ -308,8 +308,10 @@ void test_v3_metadata_crc_and_v2_compatibility() {
     const auto path = LsrecIntegrityTest_temp_dir() / "metadata_versions.lsrec";
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(path, 100'000, 0x0F)));
-    for (uint64_t seq = 0; seq < 3; ++seq)
-        EXPECT_TRUE(static_cast<bool>(writer.write_batch(make_test_batch(seq, 2'000'000'000ULL + seq * 10'000'000ULL))));
+    for (uint64_t seq = 0; seq < 3; ++seq) {
+        EXPECT_TRUE(static_cast<bool>(writer.write_batch(
+            make_test_batch(seq, 2'000'000'000ULL + seq * 10'000'000ULL))));
+    }
     EXPECT_TRUE(static_cast<bool>(writer.close()));
 
     const auto original = read_entire_file(path);
@@ -343,7 +345,9 @@ void test_v3_metadata_crc_and_v2_compatibility() {
         const auto payload = std::span(legacy).subspan(payload_offset, block.payload_bytes);
         block.block_crc32 = Crc32::calculate(payload);
         std::memcpy(legacy.data() + offset, &block, sizeof(block));
-        if (seq == 1) middle_payload = payload_offset;
+        if (seq == 1) {
+            middle_payload = payload_offset;
+        }
         offset = payload_offset + block.payload_bytes;
     }
     write_entire_file(path, legacy);
@@ -582,7 +586,9 @@ void test_recovery_refuses_aliases_and_existing_destinations() {
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 100'000, 0x04)));
     auto batch = make_test_batch(0, 2'000'000'000ULL);
-    for (const auto ch : {0, 1, 3}) batch.channels[ch].clear();
+    for (const auto ch : {0, 1, 3}) {
+        batch.channels[ch].clear();
+    }
     EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
     EXPECT_TRUE(static_cast<bool>(writer.close(true)));
     const auto original = read_entire_file(source);
@@ -634,8 +640,11 @@ void test_recovery_does_not_publish_empty_output() {
     const auto report = recover_capture(source, destination);
     EXPECT_TRUE(static_cast<bool>(report && !report->success && report->valid_blocks_recovered == 0));
     EXPECT_TRUE(static_cast<bool>(!std::filesystem::exists(destination)));
-    for (const auto& entry : std::filesystem::directory_iterator(directory))
-        EXPECT_TRUE(static_cast<bool>(!entry.path().filename().string().starts_with(".librescope-output-")));
+    for (const auto &entry : std::filesystem::directory_iterator(directory)) {
+        EXPECT_TRUE(
+            static_cast<bool>(!entry.path().filename().string().starts_with(
+                ".librescope-output-")));
+    }
 }
 
 void test_crc32_unaligned_and_incremental() {
@@ -648,8 +657,9 @@ void test_crc32_unaligned_and_incremental() {
     const auto reference = [](std::span<const uint8_t> data, uint32_t crc) {
         for (uint8_t byte : data) {
             crc ^= byte;
-            for (int bit = 0; bit < 8; ++bit)
+            for (int bit = 0; bit < 8; ++bit) {
                 crc = (crc >> 1) ^ (crc & 1 ? 0xedb88320u : 0u);
+            }
         }
         return ~crc;
     };
@@ -738,8 +748,10 @@ void check_integrity_across_byte_boundaries(bool raw,
                                bool header_valid, bool indexable, const std::string& context) {
         write_entire_file(candidate, bytes);
         CaptureReader reader;
-        if (reader.open(candidate).has_value() != header_valid)
-            throw std::runtime_error(context + ": unexpected file header verdict");
+        if (reader.open(candidate).has_value() != header_valid) {
+            throw std::runtime_error(context +
+                                     ": unexpected file header verdict");
+        }
         if (!header_valid) {
             if (check_index) {
                 IndexedCaptureReader index;
@@ -750,13 +762,20 @@ void check_integrity_across_byte_boundaries(bool raw,
             return;
         }
         const auto report = reader.audit_integrity();
-        if (report.status == CaptureIntegrityStatus::Complete || report.total_blocks_found > complete_blocks)
-            throw std::runtime_error(context + ": audit accepted more data than the file can verify");
+        if (report.status == CaptureIntegrityStatus::Complete ||
+            report.total_blocks_found > complete_blocks) {
+            throw std::runtime_error(
+                context +
+                ": audit accepted more data than the file can verify");
+        }
         if (check_index) {
             IndexedCaptureReader index;
             if (index.open_file(candidate).has_value() != indexable ||
-                (indexable && index.total_blocks() != complete_blocks))
-                throw std::runtime_error(context + ": index disagrees with the verified block boundary");
+                (indexable && index.total_blocks() != complete_blocks)) {
+                throw std::runtime_error(
+                    context +
+                    ": index disagrees with the verified block boundary");
+            }
         }
     };
 
@@ -764,15 +783,19 @@ void check_integrity_across_byte_boundaries(bool raw,
     CaptureWriter writer;
     const auto format = raw ? SampleStorageFormat::RawAdc12_Int16 : SampleStorageFormat::Float32_Volts;
     std::optional<CaptureTransformExtension> extension;
-    if (raw) extension.emplace();
+    if (raw) {
+        extension.emplace();
+    }
     EXPECT_TRUE(static_cast<bool>(writer.open(original, 100'000.0, 0x0F, format, 0, {}, CaptureCreation::Exclusive,
                             {}, false, extension, identity)));
     writer.enable_completion_trailer(true);
     for (size_t i = 0; i < block_count; ++i) {
         auto batch = make_test_batch(i, 1'000'000'000ULL + i * 10'000'000ULL, points);
         if (raw) {
-            for (size_t ch = 0; ch < 4; ++ch)
-                batch.raw_channels[ch].assign(points, static_cast<core::RawSample>(2048 + ch + i));
+            for (size_t ch = 0; ch < 4; ++ch) {
+                batch.raw_channels[ch].assign(
+                    points, static_cast<core::RawSample>(2048 + ch + i));
+            }
         }
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
     }
@@ -901,15 +924,20 @@ void check_recovery_with_intact_final_block_and_trailer(bool raw,
     const size_t block_bytes = sizeof(BlockHeader) + points * 4 * (raw ? sizeof(core::RawSample) : sizeof(float));
     const auto format = raw ? SampleStorageFormat::RawAdc12_Int16 : SampleStorageFormat::Float32_Volts;
     std::optional<CaptureTransformExtension> extension;
-    if (raw) extension.emplace();
+    if (raw) {
+        extension.emplace();
+    }
     CaptureWriter writer;
     EXPECT_TRUE(static_cast<bool>(writer.open(source, 100'000, 0x0F, format,
                             0, 10, CaptureCreation::Exclusive, {}, false, extension, identity)));
     for (uint64_t seq = 10; seq < 13; ++seq) {
         auto batch = make_test_batch(seq, 1'000'000'000 + seq * 10'000'000, points);
-        if (raw)
-            for (size_t ch = 0; ch < 4; ++ch)
-                batch.raw_channels[ch].assign(points, static_cast<core::RawSample>(2048 + ch + seq));
+        if (raw) {
+            for (size_t ch = 0; ch < 4; ++ch) {
+                batch.raw_channels[ch].assign(
+                    points, static_cast<core::RawSample>(2048 + ch + seq));
+            }
+        }
         EXPECT_TRUE(static_cast<bool>(writer.write_batch(batch)));
     }
     EXPECT_TRUE(static_cast<bool>(writer.close(false, ClosureReason::Normal, true)));

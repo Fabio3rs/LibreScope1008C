@@ -46,16 +46,20 @@ int import_set_vertical(const char* set_path, const char* session_path) {
         std::cerr << result.error << '\n';
         return 1;
     }
-    for (const auto& warning : result.warnings) std::cerr << warning << '\n';
+    for (const auto &warning : result.warnings) {
+        std::cerr << warning << '\n';
+    }
     const auto applied = storage::apply_scope_set_vertical(*settings, *session);
     if (!applied) {
         std::cerr << applied.error() << '\n';
         return 1;
     }
-    if (applied->coupling_omitted)
+    if (applied->coupling_omitted) {
         std::cerr << "O acoplamento do arquivo SET não foi aplicado.\n";
-    if (applied->bandwidth_limit_omitted)
+    }
+    if (applied->bandwidth_limit_omitted) {
         std::cerr << "O limite de banda do arquivo SET não foi aplicado.\n";
+    }
     std::cout << session->to_json_string(true) << '\n';
     return std::cout ? 0 : 1;
 }
@@ -74,17 +78,25 @@ int run_doctor(const char* cli_path, std::span<char*> options) {
     const auto sibling = (directory / L"librescope_doctor.exe").wstring();
     std::vector<const wchar_t*> args{L"librescope_doctor.exe"};
     for (const std::string_view option : options) {
-        if (option == "--json") args.push_back(L"--json");
-        else if (option == "--claim") args.push_back(L"--claim");
-        else if (option == "--protocol") args.push_back(L"--protocol");
-        else args.push_back(L"--unknown");
+        if (option == "--json") {
+            args.push_back(L"--json");
+        } else if (option == "--claim") {
+            args.push_back(L"--claim");
+        } else if (option == "--protocol") {
+            args.push_back(L"--protocol");
+        } else {
+            args.push_back(L"--unknown");
+        }
     }
     args.push_back(nullptr);
     auto result = directory.empty() ? _wspawnvp(_P_WAIT, args[0], args.data())
                                     : _wspawnv(_P_WAIT, sibling.c_str(), args.data());
-    if (result == -1 && errno == ENOENT && !directory.empty())
+    if (result == -1 && errno == ENOENT && !directory.empty()) {
         result = _wspawnvp(_P_WAIT, args[0], args.data());
-    if (result != -1) return static_cast<int>(result);
+    }
+    if (result != -1) {
+        return static_cast<int>(result);
+    }
 #else
     const auto directory = std::filesystem::path(cli_path).parent_path();
     const auto sibling = directory / "librescope_doctor";
@@ -128,14 +140,18 @@ void print_help(const char* prog_name) {
 }
 
 std::string render_sparkline(std::span<const float> samples, size_t width = 24) {
-    if (samples.empty() || width == 0) return "";
+    if (samples.empty() || width == 0) {
+        return "";
+    }
     static const char levels[] = " _.-~*";
     const size_t num_levels = sizeof(levels) - 1;
 
     float min_v = *std::min_element(samples.begin(), samples.end());
     float max_v = *std::max_element(samples.begin(), samples.end());
     float span = max_v - min_v;
-    if (span <= 1e-6f) span = 1.0f;
+    if (span <= 1e-6f) {
+        span = 1.0f;
+    }
 
     std::string spark;
     spark.reserve(width);
@@ -151,16 +167,36 @@ std::string render_sparkline(std::span<const float> samples, size_t width = 24) 
 }
 
 core::SampleRateCode parse_rate(std::string_view r) {
-    if (r == "2.4M") return core::SampleRateCode::Rate_2_4MSa;
-    if (r == "800k") return core::SampleRateCode::Rate_800kSa;
-    if (r == "400k") return core::SampleRateCode::Rate_400kSa;
-    if (r == "200k") return core::SampleRateCode::Rate_200kSa;
-    if (r == "80k")  return core::SampleRateCode::Rate_80kSa;
-    if (r == "40k")  return core::SampleRateCode::Rate_40kSa;
-    if (r == "20k")  return core::SampleRateCode::Rate_20kSa;
-    if (r == "8k")   return core::SampleRateCode::Rate_8kSa;
-    if (r == "4k")   return core::SampleRateCode::Rate_4kSa;
-    if (r == "2k")   return core::SampleRateCode::Rate_2kSa;
+    if (r == "2.4M") {
+        return core::SampleRateCode::Rate_2_4MSa;
+    }
+    if (r == "800k") {
+        return core::SampleRateCode::Rate_800kSa;
+    }
+    if (r == "400k") {
+        return core::SampleRateCode::Rate_400kSa;
+    }
+    if (r == "200k") {
+        return core::SampleRateCode::Rate_200kSa;
+    }
+    if (r == "80k") {
+        return core::SampleRateCode::Rate_80kSa;
+    }
+    if (r == "40k") {
+        return core::SampleRateCode::Rate_40kSa;
+    }
+    if (r == "20k") {
+        return core::SampleRateCode::Rate_20kSa;
+    }
+    if (r == "8k") {
+        return core::SampleRateCode::Rate_8kSa;
+    }
+    if (r == "4k") {
+        return core::SampleRateCode::Rate_4kSa;
+    }
+    if (r == "2k") {
+        return core::SampleRateCode::Rate_2kSa;
+    }
     return core::SampleRateCode::Rate_200kSa;
 }
 
@@ -168,7 +204,9 @@ core::SampleRateCode parse_rate(std::string_view r) {
 
 static int run_cli(int argc, char* argv[]) {
     if (argc > 1 && std::string_view(argv[1]) == "--import-set-vertical") {
-        if (argc == 4) return import_set_vertical(argv[2], argv[3]);
+        if (argc == 4) {
+            return import_set_vertical(argv[2], argv[3]);
+        }
         std::cerr << "Uso: hantek_cli --import-set-vertical entrada.set sessao.json\n";
         return 2;
     }
@@ -447,7 +485,9 @@ static int run_cli(int argc, char* argv[]) {
     {
         std::lock_guard<std::mutex> lock(batch_mutex);
         for (size_t ch = 0; ch < 8; ++ch) {
-            if (!last_batch.is_channel_active(ch)) continue;
+            if (!last_batch.is_channel_active(ch)) {
+                continue;
+            }
 
             std::cout << std::left
                       << std::setw(6)  << ("CH" + std::to_string(ch + 1))
@@ -498,7 +538,9 @@ static int run_cli(int argc, char* argv[]) {
                 for (size_t ch = 0; ch < 8; ++ch) {
                     if (!recorded_channels[ch].empty()) {
                         csv << ",";
-                        if (i < recorded_channels[ch].size()) csv << recorded_channels[ch][i];
+                        if (i < recorded_channels[ch].size()) {
+                            csv << recorded_channels[ch][i];
+                        }
                     }
                 }
                 csv << "\n";
@@ -529,7 +571,9 @@ int wmain(int argc, wchar_t** wide_args) {
     }
     std::vector<char*> argv;
     argv.reserve(arguments.size() + 1);
-    for (auto& argument : arguments) argv.push_back(argument.data());
+    for (auto &argument : arguments) {
+        argv.push_back(argument.data());
+    }
     argv.push_back(nullptr);
     return run_cli(argc, argv.data());
 }
