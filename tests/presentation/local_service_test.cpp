@@ -19,6 +19,8 @@
 #include <QThread>
 #include <QTimer>
 #include <QUuid>
+#include <algorithm>
+#include <array>
 #include <iostream>
 #include <bit>
 #include <cmath>
@@ -195,8 +197,20 @@ TEST(LocalServiceTest, RoundTripAndLimits) {
         const auto hello = client.call_sync<api::Hello>(future);
         require(!hello && hello.error().code == rpc::ErrorCode::UnsupportedVersion, "unsupported version accepted");
         const auto supported = client.call_sync<api::Hello>(api::HelloRequest{});
-        require(supported && supported->methods.size() == 19 && supported->events.size() == 2,
-                "handshake did not list the service contracts");
+        require(supported.has_value(), "handshake failed for the supported version");
+        constexpr std::array expectedMethods{
+            api::Hello::id, api::GetStatus::id, api::Configure::id, api::Start::id,
+            api::StartInDirectory::id, api::Stop::id, api::Cancel::id, api::Reconnect::id,
+            api::GetRecording::id, api::GetPreview::id, api::Subscribe::id, api::Unsubscribe::id,
+            api::ConfigureHistory::id, api::GetHistory::id, api::GetHistoryBlock::id,
+            api::GetHistoryRange::id, api::ConfigureGenerator::id, api::StartGenerator::id,
+            api::StopGenerator::id, api::ReadGenerator::id
+        };
+        constexpr std::array expectedEvents{api::StatusChanged::id, api::PreviewEvent::id};
+        require(std::ranges::is_permutation(supported->methods, expectedMethods),
+                "handshake advertised unexpected service methods");
+        require(std::ranges::is_permutation(supported->events, expectedEvents),
+                "handshake advertised unexpected service events");
         require(!configure(sim(0)), "empty channel mask accepted");
         const auto idle = status();
         require(idle.state == api::State::Idle, "expected idle");
