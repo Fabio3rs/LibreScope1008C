@@ -116,7 +116,7 @@ struct ChannelConfig {
     VoltageRange range{VoltageRange::Range_20V};
     float probe_attenuation{1.0f}; // 1.0 (1:1), 10.0 (10:1), 20.0 (atenuador 20:1 automotivo)
     float offset_volts{0.0f};
-    std::string name{""};
+    std::string name{};
 };
 
 // Informações de identificação do hardware
@@ -125,8 +125,8 @@ struct DeviceInfo {
     uint16_t pid{0x5725};
     std::string manufacturer{"Hantek"};
     std::string product{"1008C"};
-    std::string serial_number{""};
-    std::string firmware_version{""};
+    std::string serial_number{};
+    std::string firmware_version{};
 };
 
 // Origem do lote de dados (G09: contrato unificado de dados)

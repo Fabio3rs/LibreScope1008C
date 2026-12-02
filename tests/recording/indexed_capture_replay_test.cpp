@@ -824,7 +824,7 @@ void test_windowed_read_and_decimation() {
 
     // A contagem de amostras da janela decimada respeita o orçamento de tela
     EXPECT_TRUE(static_cast<bool>(win.channels[0].size() <= 512));
-    EXPECT_TRUE(static_cast<bool>(win.channels[0].size() > 0));
+    EXPECT_FALSE(win.channels[0].empty());
     EXPECT_TRUE(static_cast<bool>(std::ranges::any_of(win.channels[0], [](float value) { return std::isnan(value); })));
 
     const auto display = reader.read_window(1998, 4, 512);

@@ -104,7 +104,7 @@ struct ChannelStatistics {
 struct SampleBatch {
     // Identidade e proveniência (G09)
     uint64_t sequence_id{0};
-    std::string session_id{""};
+    std::string session_id{};
     SignalSource source{SignalSource::UsbHardware};
     uint32_t configuration_segment_id{0}; // Segmento de configuração homogênea
 

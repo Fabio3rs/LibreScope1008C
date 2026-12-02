@@ -173,11 +173,11 @@ static int run_cli(int argc, char* argv[]) {
         return 2;
     }
     std::string mode = "sim";
-    std::string file_path = "";
+    std::string file_path;
     int channels = 4;
     std::string rate_str = "200k";
     double duration = 1.5;
-    std::string export_csv = "";
+    std::string export_csv;
     bool show_sparkline = false;
     bool run_generator = false;
     std::string gen_preset = "square";
