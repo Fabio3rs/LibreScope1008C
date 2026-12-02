@@ -98,9 +98,14 @@ void ServiceLink::send_start(const api::StartRequest& request, RawDone done) {
     client_.call<api::Start>(request, std::move(done));
 }
 
-void ServiceLink::start(const RecordingOptions& options, bool single, Done done) {
+void ServiceLink::start(const RecordingOptions& options, bool single, bool record, Done done) {
     api::StartRequest request;
     if (single) request.single = true;
+    request.record = record;
+    if (!record) {
+        send_start(request, outcome(std::move(done)));
+        return;
+    }
     request.recording.rotate_bytes = options.rotate_bytes;
     request.recording.rotate_seconds = options.rotate_seconds;
     request.recording.disk_reserve_bytes = options.disk_reserve_bytes;

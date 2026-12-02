@@ -163,6 +163,12 @@ QVariantList OscilloscopeController::serviceRateOptions(const QString& device, c
     return options;
 }
 
+void OscilloscopeController::preview() {
+    if (mode_ != 2) return;
+    if (!service_ready()) attach_service();
+    else if (!is_running_) request_service_acquisition(false, false);
+}
+
 void OscilloscopeController::single() {
     if (replay_.index_cancel || replay_.scope_csv_loaded || replay_.drc) return;
     if (mode_ == 2) {

@@ -64,7 +64,10 @@ public:
     // dropped if it is refused or not confirmed exactly.
     Configure configure(const QString& device, const QJsonObject& settings, bool exact,
                         std::function<void(Outcome, bool confirmed)> done);
-    void start(const RecordingOptions& options, bool single, Done done);
+    // record=false observes the signal without creating a file: the recording
+    // options are left out, since the service rejects them without recording.
+    // record is always sent, because the service remembers the last choice.
+    void start(const RecordingOptions& options, bool single, bool record, Done done);
     void stop(bool cancel, Done done);
     void set_history_budget(std::uint64_t bytes, Done done);
     // Preview frames for the Qt client; Roll joins blocks for deep FFTs.

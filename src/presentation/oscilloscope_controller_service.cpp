@@ -203,10 +203,10 @@ void OscilloscopeController::request_service_configuration(const QString& device
     }
 }
 
-void OscilloscopeController::request_service_acquisition(bool single) {
+void OscilloscopeController::request_service_acquisition(bool single, bool record) {
     if (!service_link_.ready()) return;
     service_error_.clear();
-    service_link_.start(recording_.options(), single, service_outcome());
+    service_link_.start(recording_.options(), single, record, service_outcome());
 }
 
 void OscilloscopeController::request_service_stop(bool cancel) {

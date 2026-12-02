@@ -63,7 +63,8 @@ ToolBar {
             enabled: scopeController && !scopeController.replay.csvLoaded && !scopeController.replay.drcLoaded && !scopeController.replay.indexing
             success: scopeController && scopeController.running
             text: scopeController && scopeController.mode === 2
-                  ? (scopeController.running ? "Parar gravação" : (scopeController.serviceReady ? "Iniciar" : "Conectar"))
+                  ? (scopeController.running ? (scopeController.isRecording ? "Parar gravação" : "Parar")
+                                             : (scopeController.serviceReady ? "Gravar" : "Conectar"))
                   : scopeController && scopeController.canExportReplay
                   ? (scopeController.running ? "⏸ Pausar" : "▶ Reproduzir")
                   : (scopeController && scopeController.running ? "⏸ Pausar" : "▶ Iniciar")
@@ -75,6 +76,19 @@ ToolBar {
                 if (scopeController.running) scopeController.stop()
                 else scopeController.start()
             }
+        }
+
+        // Observes the signal continuously without creating a file, like the
+        // original software's run mode. Hidden while running: the run button stops.
+        TouchButton {
+            id: previewBtn
+            objectName: "previewButton"
+            Layout.minimumHeight: 44
+            visible: scopeController && scopeController.mode === 2 && scopeController.serviceReady &&
+                     !scopeController.running
+            text: "Visualizar"
+            Accessible.name: "Visualizar o sinal sem gravar arquivo"
+            onClicked: if (scopeController) scopeController.preview()
         }
 
         TouchButton {
@@ -122,12 +136,14 @@ ToolBar {
             color: ScopeTheme.textPrimary
         }
 
-        Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: toolBar.windowWidth >= 1000 }
+        Rectangle { width: 1; height: 24; color: ScopeTheme.border; visible: cursoresBtn.visible && toolBar.windowWidth >= 1000 }
 
         TouchButton {
             id: cursoresBtn
             Layout.minimumHeight: 44
-            visible: toolBar.windowWidth >= 980
+            // The service mode needs room for Gravar and Visualizar; at 1024 px the
+            // cursors stay in Funções ("Cursores T / V") and the kiosk button on screen.
+            visible: toolBar.windowWidth >= (scopeController && scopeController.mode === 2 ? 1100 : 980)
             text: "Cursores 📐"
             highlighted: toolBar.showCursors
             Accessible.name: "Alternar cursores de medição"
@@ -197,9 +213,12 @@ ToolBar {
 
         StatusBadge {
             visible: scopeController && scopeController.mode === 2
-            stateType: scopeController.running ? "recording" : (scopeController.serviceReady ? "run" : "warning")
-            text: scopeController.running ? "Gravando" : (scopeController.serviceReady ? "Conectado" : "Desconectado")
-            iconSymbol: scopeController.running ? "●" : (scopeController.serviceReady ? "✓" : "⚠")
+            objectName: "serviceBadge"
+            readonly property bool recording: scopeController.running && scopeController.isRecording
+            stateType: recording ? "recording" : (scopeController.serviceReady ? "run" : "warning")
+            text: recording ? "Gravando" : scopeController.running ? "Ao vivo"
+                : (scopeController.serviceReady ? "Conectado" : "Desconectado")
+            iconSymbol: recording ? "●" : scopeController.running ? "▶" : (scopeController.serviceReady ? "✓" : "⚠")
             MouseArea {
                 anchors.fill: parent
                 onClicked: {

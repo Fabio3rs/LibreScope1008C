@@ -179,6 +179,35 @@ static int run_quick_smoke(int argc, char* argv[]) {
             return smoke_failure(__LINE__);
         return window->close() ? 0 : 1;
     }
+    if (args.contains("--exercise-service-preview")) {
+        scope_ctrl.set_mode(2);
+        auto* preview = window->findChild<QQuickItem*>("previewButton");
+        auto* run = window->findChild<QQuickItem*>("runButton");
+        auto* badge = window->findChild<QObject*>("serviceBadge");
+        if (!preview || !run || !badge || !QTest::qWaitFor([&] {
+                // x > 0: the row layout has placed the button that just appeared;
+                // before that a click at its centre lands on "Funções".
+                return scope_ctrl.service_ready() && !scope_ctrl.is_running() && preview->isVisible() &&
+                       preview->x() > 0 && run->property("text").toString() == "Gravar";
+            }, 5000))
+            return smoke_failure(__LINE__);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                         preview->mapToScene(preview->boundingRect().center()).toPoint());
+        // The signal arrives and keeps arriving, with no file and no recording.
+        if (!QTest::qWaitFor([&] {
+                return scope_ctrl.is_running() && scope_ctrl.service_status() == "acquiring" &&
+                       !scope_ctrl.get_channel_data_copy(0).empty();
+            }, 8000))
+            return smoke_failure(__LINE__);
+        if (scope_ctrl.is_recording() || !scope_ctrl.recording_manifest().isEmpty() || preview->isVisible() ||
+            run->property("text").toString() != "Parar" || badge->property("text").toString() != "Ao vivo")
+            return smoke_failure(__LINE__);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                         run->mapToScene(run->boundingRect().center()).toPoint());
+        if (!QTest::qWaitFor([&] { return !scope_ctrl.is_running() && preview->isVisible(); }, 8000))
+            return smoke_failure(__LINE__);
+        return window->close() ? 0 : 1;
+    }
     if (args.contains("--exercise-service-single")) {
         scope_ctrl.set_mode(2);
         auto* single = window->findChild<QQuickItem*>("singleButton");

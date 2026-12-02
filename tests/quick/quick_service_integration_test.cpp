@@ -115,6 +115,27 @@ TEST(QuickServiceIntegrationTest, ObserveServiceRecordingAndSingleShot) {
     EXPECT_TRUE(manifest["final"].bool_value());
     EXPECT_GE(manifest["segments"].array_items().size(), 2u);
 
+    // Visualizar: the GUI observes the signal and stops; nothing is written, and
+    // the next recording (Single below) still creates a file.
+    const auto capture_files = [&] {
+        size_t n = 0;
+        for (const auto& e : std::filesystem::directory_iterator(sb.recordings()))
+            n += e.path().extension() == ".lsrec" || e.path().extension() == ".json";
+        return n;
+    };
+    const auto files_before_preview = capture_files();
+    auto gui_preview = hantek::test::run_process({
+        .args = {self_exe, "--exercise-service-preview"},
+        .env = gui_env,
+        .timeout = std::chrono::seconds(20),
+    });
+    EXPECT_TRUE(gui_preview.ok()) << gui_preview.stdout_bytes << "\n" << gui_preview.stderr_bytes;
+    auto previewed = peer.call<api::GetStatus>();
+    ASSERT_TRUE(previewed.has_value());
+    EXPECT_FALSE(previewed->recording);
+    EXPECT_TRUE(previewed->file.empty());
+    EXPECT_EQ(capture_files(), files_before_preview);
+
     auto gui_single = hantek::test::run_process({
         .args = {self_exe, "--exercise-service-single"},
         .env = gui_env,

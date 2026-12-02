@@ -213,6 +213,8 @@ public:
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void single();
+    /// Local service: shows the signal continuously without recording a file.
+    Q_INVOKABLE void preview();
     Q_INVOKABLE bool loadAmrFile(const QString& filePath);
     Q_INVOKABLE bool applyPreset(const QString& presetId);
     Q_INVOKABLE bool exportCsv(const QString& filePath);
@@ -383,7 +385,7 @@ private:
     void update_service_subscription(bool force = false);
     void request_service_configuration(const QString& device, const QJsonObject& settings,
                                        const QString& preset = {}, const QString& procedure = {});
-    void request_service_acquisition(bool single);
+    void request_service_acquisition(bool single, bool record = true);
     void request_service_stop(bool cancel);
     void request_service_history(std::uint64_t bytes);
     ServiceLink::Done service_outcome(bool history = false);
